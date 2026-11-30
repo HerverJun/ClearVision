@@ -15,6 +15,7 @@ using ClearVision.Product.Desktop.Station;
 using ClearVision.Product.Desktop.Triggers;
 using ClearVision.Product.Infrastructure.AI;
 using ClearVision.Product.Infrastructure.AI.AgentRun;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Logging;
 using ClearVision.Product.Infrastructure.Metrics;
 using ClearVision.Product.Infrastructure.Services;
@@ -267,6 +268,7 @@ static class Program
         _webPort = ResolveWebPort(stationIngressOptions);
 
         builder.Services.AddAiFlowGeneration(builder.Configuration);
+        builder.Services.AddSingleton<AgentV2SessionManager>();
         builder.Services.AddVisionServices(builder.Configuration);
         builder.Services.AddSingleton<AutoTuneExecutionGate>();
         builder.Services.AddOpenTelemetry()
@@ -358,6 +360,7 @@ static class Program
         app.MapSettingsEndpoints();
         app.MapTemplateMaintenanceEndpoints();
         app.MapAgentRunEndpoints();
+        app.MapVisionAgentV2Endpoints();
         app.MapPlcEndpoints();
         app.MapTcpEndpoints();
         app.MapStationCommunicationEndpoints();

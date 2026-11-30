@@ -1,0 +1,418 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using OpenCvSharp;
+
+namespace ClearVision.Product.Infrastructure.AI.AgentV2;
+
+/// <summary>
+/// 沙盒产出的图像语义角色，显式区分输入图、纯输出图与可视化叠加图。
+/// </summary>
+public enum AgentV2ImageRole
+{
+    Input,
+    ActualOutput,
+    RenderedOverlay
+}
+
+/// <summary>
+/// 沙盒执行产生的一张可持久化与可回传视觉模型的图像制品。
+/// </summary>
+public sealed record AgentV2ImageArtifact(
+    string ImageId,
+    int RunIndex,
+    string NodeAlias,
+    Guid NodeId,
+    string NodeName,
+    OperatorType OperatorType,
+    AgentV2ImageRole Role,
+    string SourceKey,
+    string FilePath,
+    int Width,
+    int Height,
+    string Note);
+
+/// <summary>
+/// 记录一次参数修改前后的精确变化，便于追踪与验收展示。
+/// </summary>
+public sealed record AgentV2ParameterChange(
+    int StepIndex,
+    string NodeAlias,
+    Guid NodeId,
+    string NodeName,
+    string ParameterName,
+    string? OldValue,
+    string? NewValue,
+    DateTimeOffset TimestampUtc);
+
+/// <summary>
+/// 记录一次沙盒试跑的关键结果摘要。
+/// </summary>
+public sealed record AgentV2SandboxRunRecord(
+    int RunIndex,
+    string SampleImagePath,
+    bool IsSuccess,
+    long ExecutionTimeMs,
+    string? ErrorMessage,
+    IReadOnlyList<string> SkippedSideEffectNodes,
+    IReadOnlyList<AgentV2NodeRunSummary> Nodes,
+    IReadOnlyList<AgentV2ImageArtifact> Images);
+
+/// <summary>
+/// 单个节点的精简运行摘要。
+/// </summary>
+public sealed record AgentV2NodeRunSummary(
+    string NodeAlias,
+    Guid NodeId,
+    string NodeName,
+    OperatorType OperatorType,
+    bool IsSuccess,
+    long ExecutionTimeMs,
+    string? ErrorMessage,
+    Dictionary<string, object?> Outputs);
+
+/// <summary>
+/// 供前端或演示程序实时订阅的轻量进度事件。
+/// </summary>
+public sealed record AgentV2ProgressEvent(
+    string Kind,
+    string Message,
+    object? Data = null);
+
+/// <summary>
+/// 单次视觉 Agent 会话的内存工作区状态（旁路隔离，不污染数据库与旧栈）。
+/// </summary>
+public sealed class AgentV2SessionState
+{
+    private readonly object _sync = new();
+    private int _runCounter;
+    private int _paramStepCounter;
+    private int _draftBuildRevision;
+
+    public string SessionId { get; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// 沙盒结果图落盘目录（用于展示、复查与前端预览）。
+    /// </summary>
+    public string ArtifactDirectory { get; }
+
+    /// <summary>
+    /// 当前会话绑定的工程 ID（可空，切工程时用于严格隔离上下文）。
+    /// </summary>
+    public string? BoundProjectId { get; set; }
+
+    /// <summary>
+    /// 上次从前端画布同步进会话的规范流程哈希，用于判断用户是否回画布手动编辑或切换了流程。
+    /// </summary>
+    public string? LastSyncedCanvasFlowHash { get; set; }
+
+    /// <summary>
+    /// 载入已有画布流程时保存的原始 JSON 快照；若仅做局部参数微调（未整图重建），导出时原地 Patch 以 100% 保留判定配置、节点元数据与所有原始 ID。
+    /// </summary>
+    public JsonElement? OriginalCanvasFlowJson { get; set; }
+
+    /// <summary>
+    /// 载入已有画布流程时的原始流程 ID。
+    /// </summary>
+    public Guid? OriginalFlowId { get; set; }
+
+    /// <summary>
+    /// 载入已有画布流程时的原始连线 ID 映射（key: srcOp|srcPort|tgtOp|tgtPort）。
+    /// </summary>
+    public Dictionary<string, Guid> OriginalConnectionIds { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 标记当前会话草稿是否通过 set_flow_draft 进行了结构重建（false 表示沿用原画布结构仅做改参）。
+    /// </summary>
+    public bool HasStructuralDraftRebuild { get; set; }
+
+    /// <summary>
+    /// 当前会话已通过 set_flow_draft 构建草稿的版本号。
+    /// </summary>
+    public int DraftBuildRevision => Volatile.Read(ref _draftBuildRevision);
+
+    /// <summary>
+    /// 记录自上次载入画布以来被 patch_node_parameters 修改过的节点参数键（nodeId:paramName）。
+    /// </summary>
+    public HashSet<string> PatchedNodeParameters { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 当前会话最新选中的默认样本图 ID（run_flow_on_image 仅接受本会话注册的图片 ID）。
+    /// </summary>
+    public string? DefaultSampleImageId { get; set; }
+
+    /// <summary>
+    /// 当前会话绑定的默认样本图路径（仅由本会话已注册样本图推导，不接受工具外部任意路径）。
+    /// </summary>
+    public string? DefaultSampleImagePath { get; set; }
+
+    /// <summary>
+    /// 本会话已显式选择/上传的样本图集合（SampleImageId -> Artifact）。
+    /// </summary>
+    public ConcurrentDictionary<string, AgentV2ImageArtifact> SessionSampleImages { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 当前正在沙盒中构建与迭代的流程草稿。
+    /// </summary>
+    public OperatorFlow? CurrentFlow { get; set; }
+
+    /// <summary>
+    /// 模型可读短别名（如 "n1"/"blob"）到真实算子 GUID 的映射。
+    /// </summary>
+    public Dictionary<string, Guid> AliasToNodeId { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 真实算子 GUID 到模型可读短别名的反向映射。
+    /// </summary>
+    public Dictionary<Guid, string> NodeIdToAlias { get; } = new();
+
+    /// <summary>
+    /// 待在下一次模型请求中自动以多模态观察消息回传给 VLM 的图像队列。
+    /// </summary>
+    public ConcurrentQueue<AgentV2ImageArtifact> PendingVisualObservations { get; } = new();
+
+    /// <summary>
+    /// 实际已经通过 DelegatingChatClient 注入并发送给视觉模型的图像记录。
+    /// </summary>
+    public List<AgentV2ImageArtifact> DeliveredVisualObservations { get; } = new();
+
+    /// <summary>
+    /// 本会话的全部参数调整轨迹。
+    /// </summary>
+    public List<AgentV2ParameterChange> ParameterChanges { get; } = new();
+
+    /// <summary>
+    /// 本会话的全部沙盒执行历史。
+    /// </summary>
+    public List<AgentV2SandboxRunRecord> RunHistory { get; } = new();
+
+    /// <summary>
+    /// 本会话已产出的所有图像索引（ImageId -> Artifact，含上传样本图与沙盒结果图）。
+    /// </summary>
+    public ConcurrentDictionary<string, AgentV2ImageArtifact> ImageIndex { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 当前轮次的动态进度事件接收器（支持多轮会话复用同一 ChatClientAgent 时切换 SSE 推流通道）。
+    /// </summary>
+    public Action<AgentV2ProgressEvent>? ActiveProgressSink { get; set; }
+
+    public void EmitProgress(AgentV2ProgressEvent ev)
+    {
+        ActiveProgressSink?.Invoke(ev);
+    }
+
+    public AgentV2SessionState(string artifactDirectory, string? defaultSampleImagePath = null)
+    {
+        ArtifactDirectory = Path.GetFullPath(artifactDirectory);
+        Directory.CreateDirectory(ArtifactDirectory);
+
+        if (!string.IsNullOrWhiteSpace(defaultSampleImagePath) && File.Exists(defaultSampleImagePath))
+        {
+            RegisterSampleImageFromFile(defaultSampleImagePath);
+        }
+    }
+
+    public int NextRunIndex() => Interlocked.Increment(ref _runCounter);
+
+    public int NextParamStepIndex() => Interlocked.Increment(ref _paramStepCounter);
+
+    public int IncrementDraftBuildRevision() => Interlocked.Increment(ref _draftBuildRevision);
+
+    public static string BuildConnectionLookupKey(Guid srcOp, Guid srcPort, Guid tgtOp, Guid tgtPort)
+        => $"{srcOp:N}|{srcPort:N}|{tgtOp:N}|{tgtPort:N}";
+
+    public static string BuildPatchedParameterKey(Guid nodeId, string parameterName)
+        => $"{nodeId:N}:{parameterName.Trim().ToLowerInvariant()}";
+
+    public void MarkParameterPatched(Guid nodeId, string parameterName)
+    {
+        lock (_sync)
+        {
+            PatchedNodeParameters.Add(BuildPatchedParameterKey(nodeId, parameterName));
+        }
+    }
+
+    public bool IsParameterPatched(Guid nodeId, string parameterName)
+    {
+        lock (_sync)
+        {
+            return PatchedNodeParameters.Contains(BuildPatchedParameterKey(nodeId, parameterName));
+        }
+    }
+
+    public void ClearCurrentFlowState()
+    {
+        lock (_sync)
+        {
+            CurrentFlow = null;
+            AliasToNodeId.Clear();
+            NodeIdToAlias.Clear();
+            OriginalCanvasFlowJson = null;
+            OriginalFlowId = null;
+            OriginalConnectionIds.Clear();
+            PatchedNodeParameters.Clear();
+            HasStructuralDraftRebuild = false;
+        }
+    }
+
+    public void RegisterSampleImage(AgentV2ImageArtifact artifact)
+    {
+        ImageIndex[artifact.ImageId] = artifact;
+        SessionSampleImages[artifact.ImageId] = artifact;
+        DefaultSampleImageId = artifact.ImageId;
+        DefaultSampleImagePath = artifact.FilePath;
+    }
+
+    public AgentV2ImageArtifact RegisterSampleImageFromFile(string localFilePath, string? displayFileName = null)
+    {
+        var fullPath = Path.GetFullPath(localFilePath);
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException($"图像文件不存在: {fullPath}");
+        }
+
+        using var mat = Cv2.ImRead(fullPath, ImreadModes.Color);
+        if (mat.Empty())
+        {
+            throw new InvalidOperationException("文件无法解码为有效图像。");
+        }
+
+        var imageId = $"sample_{Guid.NewGuid():N}"[..18];
+        var ext = Path.GetExtension(fullPath);
+        if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
+        var safeFile = Path.Combine(ArtifactDirectory, $"{imageId}{ext}");
+        File.Copy(fullPath, safeFile, overwrite: true);
+
+        var artifact = new AgentV2ImageArtifact(
+            imageId,
+            0,
+            "user",
+            Guid.Empty,
+            string.IsNullOrWhiteSpace(displayFileName) ? Path.GetFileName(fullPath) : displayFileName,
+            OperatorType.ImageAcquisition,
+            AgentV2ImageRole.Input,
+            "Upload",
+            safeFile,
+            mat.Width,
+            mat.Height,
+            "本会话已选样本原图");
+
+        RegisterSampleImage(artifact);
+        return artifact;
+    }
+
+    public bool TryResolveSessionSampleImage(
+        string? sampleImageId,
+        out AgentV2ImageArtifact? artifact,
+        out string? error)
+    {
+        artifact = null;
+        error = null;
+
+        if (!string.IsNullOrWhiteSpace(sampleImageId))
+        {
+            var trimmed = sampleImageId.Trim();
+            if (!SessionSampleImages.TryGetValue(trimmed, out var found))
+            {
+                var availableIds = SessionSampleImages.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+                var availableHint = availableIds.Count > 0
+                    ? $"当前会话可用样本图 ID: [{string.Join(", ", availableIds)}]"
+                    : "当前会话尚未选择任何样本图";
+                error = $"样本图 ID '{trimmed}' 未在当前会话中注册。run_flow_on_image 仅接受本会话已选图片的 imageId，不接受本地路径。{availableHint}。";
+                return false;
+            }
+
+            if (!File.Exists(found.FilePath))
+            {
+                error = $"样本图 '{trimmed}' 对应的会话缓存文件已失效，请重新选择图片。";
+                return false;
+            }
+
+            artifact = found;
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(DefaultSampleImageId) &&
+            SessionSampleImages.TryGetValue(DefaultSampleImageId, out var defArt) &&
+            File.Exists(defArt.FilePath))
+        {
+            artifact = defArt;
+            return true;
+        }
+
+        error = "当前会话尚未选择样本图，请先让用户在面板中选择、拖入或粘贴一张样本图后再试跑。";
+        return false;
+    }
+
+    public IReadOnlyList<AgentV2ImageArtifact> ListSampleImages()
+    {
+        return SessionSampleImages.Values
+            .Where(a => File.Exists(a.FilePath))
+            .OrderBy(a => a.ImageId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public void RecordDeliveredImage(AgentV2ImageArtifact artifact)
+    {
+        lock (_sync)
+        {
+            DeliveredVisualObservations.Add(artifact);
+        }
+    }
+
+    public void RecordParameterChange(AgentV2ParameterChange change)
+    {
+        lock (_sync)
+        {
+            ParameterChanges.Add(change);
+        }
+    }
+
+    public void RecordRun(AgentV2SandboxRunRecord record)
+    {
+        lock (_sync)
+        {
+            RunHistory.Add(record);
+        }
+    }
+
+    public bool TryResolveNodeId(string nodeRef, out Guid nodeId)
+    {
+        if (string.IsNullOrWhiteSpace(nodeRef))
+        {
+            nodeId = Guid.Empty;
+            return false;
+        }
+
+        var trimmed = nodeRef.Trim();
+        if (AliasToNodeId.TryGetValue(trimmed, out nodeId))
+        {
+            return true;
+        }
+
+        if (Guid.TryParse(trimmed, out var parsedId))
+        {
+            nodeId = parsedId;
+            return CurrentFlow?.Operators.Any(o => o.Id == parsedId) == true;
+        }
+
+        var byName = CurrentFlow?.Operators.FirstOrDefault(
+            o => string.Equals(o.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (byName != null)
+        {
+            nodeId = byName.Id;
+            return true;
+        }
+
+        nodeId = Guid.Empty;
+        return false;
+    }
+
+    public string GetNodeAlias(Guid nodeId)
+    {
+        return NodeIdToAlias.TryGetValue(nodeId, out var alias)
+            ? alias
+            : nodeId.ToString("N")[..8];
+    }
+}

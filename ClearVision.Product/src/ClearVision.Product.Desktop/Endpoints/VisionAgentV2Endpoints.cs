@@ -1,0 +1,304 @@
+using System.Text.Json;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace ClearVision.Product.Desktop.Endpoints;
+
+/// <summary>
+/// 阶段 2 桌面端新 Vision Agent 旁路端点（/api/ai-v2/*）：
+/// 零侵入旧 /api/ai/* 与旧审批流，提供模型列表、会话创建、选图上传、真 SSE 流式对话、取消与结果图拉取。
+/// </summary>
+public static class VisionAgentV2Endpoints
+{
+    private static readonly JsonSerializerOptions SseJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = false
+    };
+
+    public static IEndpointRouteBuilder MapVisionAgentV2Endpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/ai-v2");
+
+        group.MapGet("/models", (AgentV2SessionManager manager) =>
+        {
+            return Results.Ok(new { models = manager.ListAvailableModels() });
+        });
+
+        group.MapPost("/sessions", (CreateSessionRequest? req, AgentV2SessionManager manager) =>
+        {
+            var managed = manager.CreateSession(
+                req?.CurrentFlow,
+                req?.SampleImagePath,
+                req?.ProjectId,
+                req?.CanvasFlowHash);
+            return Results.Ok(new
+            {
+                sessionId = managed.State.SessionId,
+                projectId = managed.State.BoundProjectId,
+                hasFlow = managed.State.CurrentFlow != null,
+                operatorCount = managed.State.CurrentFlow?.Operators.Count ?? 0
+            });
+        });
+
+        group.MapPost("/sessions/{sessionId}/attachments", async (
+            string sessionId,
+            HttpContext httpContext,
+            AgentV2SessionManager manager,
+            CancellationToken ct) =>
+        {
+            var managed = manager.GetSession(sessionId);
+            if (managed == null)
+            {
+                return Results.NotFound(new { error = "会话不存在或已过期，请新建会话。" });
+            }
+
+            try
+            {
+                AgentV2ImageArtifact artifact;
+                if (httpContext.Request.HasFormContentType)
+                {
+                    var form = await httpContext.Request.ReadFormAsync(ct);
+                    var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+                    if (file == null || file.Length == 0)
+                    {
+                        return Results.BadRequest(new { error = "未接收到图像文件。" });
+                    }
+
+                    if (file.Length > 25 * 1024 * 1024)
+                    {
+                        return Results.BadRequest(new { error = "图像文件超过 25MB 上限。" });
+                    }
+
+                    await using var ms = new MemoryStream();
+                    await file.CopyToAsync(ms, ct);
+                    artifact = await manager.SaveUploadedImageBytesAsync(managed, ms.ToArray(), file.FileName, ct);
+                }
+                else
+                {
+                    var body = await httpContext.Request.ReadFromJsonAsync<AttachImageRequest>(ct);
+                    if (body == null)
+                    {
+                        return Results.BadRequest(new { error = "请求体为空。" });
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(body.FilePath))
+                    {
+                        artifact = manager.RegisterImageFile(managed, body.FilePath, body.FileName);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(body.DataBase64))
+                    {
+                        var rawBase64 = body.DataBase64;
+                        var commaIdx = rawBase64.IndexOf(',');
+                        if (commaIdx >= 0)
+                        {
+                            rawBase64 = rawBase64[(commaIdx + 1)..];
+                        }
+                        var bytes = Convert.FromBase64String(rawBase64);
+                        artifact = await manager.SaveUploadedImageBytesAsync(
+                            managed,
+                            bytes,
+                            body.FileName ?? "paste.png",
+                            ct);
+                    }
+                    else
+                    {
+                        return Results.BadRequest(new { error = "请提供 filePath、dataBase64 或 multipart 文件。" });
+                    }
+                }
+
+                return Results.Ok(new
+                {
+                    imageId = artifact.ImageId,
+                    fileName = artifact.NodeName,
+                    filePath = artifact.FilePath,
+                    width = artifact.Width,
+                    height = artifact.Height,
+                    role = artifact.Role.ToString(),
+                    imageUrl = $"/api/ai-v2/sessions/{sessionId}/images/{artifact.ImageId}"
+                });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        group.MapPost("/sessions/{sessionId}/chat/stream", async (
+            string sessionId,
+            ChatTurnRequest req,
+            HttpContext httpContext,
+            AgentV2SessionManager manager,
+            CancellationToken ct) =>
+        {
+            var managed = manager.GetSession(sessionId);
+            if (managed == null)
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+                await httpContext.Response.WriteAsJsonAsync(new { error = "会话不存在或已过期。" }, ct);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(req.Message))
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await httpContext.Response.WriteAsJsonAsync(new { error = "消息内容不能为空。" }, ct);
+                return;
+            }
+
+            httpContext.Response.Headers.ContentType = "text/event-stream; charset=utf-8";
+            httpContext.Response.Headers.CacheControl = "no-cache, no-store";
+            httpContext.Response.Headers["X-Accel-Buffering"] = "no";
+
+            await foreach (var ev in manager.StreamTurnAsync(
+                managed,
+                req.Message.Trim(),
+                req.ImageId,
+                req.CurrentFlow,
+                req.ProjectId,
+                req.CanvasFlowHash,
+                req.ModelId,
+                maxToolIterations: 12,
+                requestAborted: ct))
+            {
+                var payload = BuildSseEventPayload(sessionId, ev);
+                var json = JsonSerializer.Serialize(payload, SseJsonOptions);
+                await httpContext.Response.WriteAsync($"event: {ev.Kind}\ndata: {json}\n\n", ct);
+                await httpContext.Response.Body.FlushAsync(ct);
+            }
+        });
+
+        group.MapPost("/sessions/{sessionId}/cancel", (string sessionId, AgentV2SessionManager manager) =>
+        {
+            var cancelled = manager.CancelActiveTurn(sessionId);
+            return Results.Ok(new { cancelled });
+        });
+
+        group.MapGet("/sessions/{sessionId}/images/{imageId}", (
+            string sessionId,
+            string imageId,
+            AgentV2SessionManager manager) =>
+        {
+            if (!manager.TryGetImageArtifact(sessionId, imageId, out var artifact) || artifact == null)
+            {
+                return Results.NotFound(new { error = "图像不存在或会话已清理。" });
+            }
+
+            var ext = Path.GetExtension(artifact.FilePath).ToLowerInvariant();
+            var contentType = ext switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".bmp" => "image/bmp",
+                ".webp" => "image/webp",
+                _ => "image/png"
+            };
+
+            return Results.File(artifact.FilePath, contentType);
+        });
+
+        return app;
+    }
+
+    private static object BuildSseEventPayload(string sessionId, AgentV2ProgressEvent ev)
+    {
+        switch (ev.Kind)
+        {
+            case "vision_image_sent" when ev.Data is AgentV2ImageArtifact img:
+                return new
+                {
+                    kind = ev.Kind,
+                    message = ev.Message,
+                    image = FormatImageDto(sessionId, img)
+                };
+
+            case "sandbox_run_completed" when ev.Data is AgentV2SandboxRunRecord run:
+                return new
+                {
+                    kind = ev.Kind,
+                    message = ev.Message,
+                    run = new
+                    {
+                        run.RunIndex,
+                        run.IsSuccess,
+                        run.ExecutionTimeMs,
+                        run.ErrorMessage,
+                        run.SkippedSideEffectNodes,
+                        nodes = run.Nodes.Select(n => new
+                        {
+                            n.NodeAlias,
+                            n.NodeName,
+                            operatorType = n.OperatorType.ToString(),
+                            n.IsSuccess,
+                            n.ExecutionTimeMs,
+                            n.ErrorMessage,
+                            n.Outputs
+                        }),
+                        images = run.Images
+                            .Where(i => i.Role != AgentV2ImageRole.Input)
+                            .Select(i => FormatImageDto(sessionId, i))
+                    }
+                };
+
+            case "parameter_changed" when ev.Data is AgentV2ParameterChange ch:
+                return new
+                {
+                    kind = ev.Kind,
+                    message = ev.Message,
+                    change = ch
+                };
+
+            default:
+                return new
+                {
+                    kind = ev.Kind,
+                    message = ev.Message,
+                    data = ev.Data
+                };
+        }
+    }
+
+    private static object FormatImageDto(string sessionId, AgentV2ImageArtifact img)
+    {
+        return new
+        {
+            imageId = img.ImageId,
+            runIndex = img.RunIndex,
+            nodeAlias = img.NodeAlias,
+            nodeName = img.NodeName,
+            operatorType = img.OperatorType.ToString(),
+            role = img.Role.ToString(),
+            sourceKey = img.SourceKey,
+            width = img.Width,
+            height = img.Height,
+            note = img.Note,
+            imageUrl = $"/api/ai-v2/sessions/{sessionId}/images/{img.ImageId}"
+        };
+    }
+
+    public sealed class CreateSessionRequest
+    {
+        public string? ProjectId { get; set; }
+        public JsonElement? CurrentFlow { get; set; }
+        public string? CanvasFlowHash { get; set; }
+        public string? SampleImagePath { get; set; }
+    }
+
+    public sealed class AttachImageRequest
+    {
+        public string? FilePath { get; set; }
+        public string? FileName { get; set; }
+        public string? DataBase64 { get; set; }
+    }
+
+    public sealed class ChatTurnRequest
+    {
+        public string Message { get; set; } = string.Empty;
+        public string? ImageId { get; set; }
+        public string? ProjectId { get; set; }
+        public JsonElement? CurrentFlow { get; set; }
+        public string? CanvasFlowHash { get; set; }
+        public string? ModelId { get; set; }
+    }
+}
