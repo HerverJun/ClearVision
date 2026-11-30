@@ -32,6 +32,8 @@ export class FlowEditorInteraction {
         this.history = [];
         this.historyIndex = -1;
         this.maxHistorySize = 50;
+        this._transactionDepth = 0;
+        this._appliedCommitIds = new Set();
         this.templateSelector = null;
         this.cleanup = [];
         this.originalCanvasHandlers = null;
@@ -593,6 +595,7 @@ export class FlowEditorInteraction {
         this.canvas.notifyViewStateChanged?.();
 
         if (shouldSave) {
+            this.canvas.markFlowStructureChanged?.('moveNode');
             this.saveState();
         }
     }
@@ -621,47 +624,65 @@ export class FlowEditorInteraction {
      * 绑定键盘快捷键
      */
     bindKeyboardShortcuts() {
+        const isEditableTarget = (target) => {
+            if (!target || typeof target !== 'object') {
+                return false;
+            }
+            const tag = String(target.tagName || '').toUpperCase();
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+                return true;
+            }
+            if (target.isContentEditable) {
+                return true;
+            }
+            return Boolean(target.closest?.('input, textarea, select, [contenteditable="true"]'));
+        };
+
+        const isFlowEditorVisible = () => {
+            const editorEl = document.getElementById('flow-editor');
+            return !editorEl || !editorEl.classList.contains('hidden');
+        };
+
         const keydownHandler = (e) => {
+            if (isEditableTarget(e.target) || !isFlowEditorVisible()) {
+                return;
+            }
+
+            const key = String(e.key || '').toLowerCase();
+
             // 复制
-            if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+            if ((e.ctrlKey || e.metaKey) && key === 'c') {
                 e.preventDefault();
                 this.copySelectedNodes();
             }
 
             // 粘贴
-            if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+            if ((e.ctrlKey || e.metaKey) && key === 'v') {
                 e.preventDefault();
                 this.pasteNodes();
             }
 
             // 删除
             if (e.key === 'Delete' || e.key === 'Backspace') {
-                // 如果焦点在输入框、文本区域或可编辑元素中，不拦截
-                if (e.target.tagName === 'INPUT' || 
-                    e.target.tagName === 'TEXTAREA' || 
-                    e.target.tagName === 'SELECT' || 
-                    e.target.isContentEditable) {
-                    return;
-                }
                 e.preventDefault();
                 e.stopPropagation?.();
                 this.deleteSelectedItems();
             }
 
             // 撤销
-            if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && key === 'z') {
                 e.preventDefault();
                 this.undo();
             }
 
             // 重做
-            if ((e.ctrlKey || e.metaKey) && e.key === 'y') {
+            if ((e.ctrlKey || e.metaKey) && (key === 'y' || (e.shiftKey && key === 'z'))) {
                 e.preventDefault();
                 this.redo();
             }
 
             // 全选
-            if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+            if ((e.ctrlKey || e.metaKey) && key === 'a') {
                 e.preventDefault();
                 this.selectAll();
             }
@@ -1334,26 +1355,187 @@ export class FlowEditorInteraction {
         return false;
     }
 
-    saveState() {
+    _captureCoreSnapshot() {
+        return JSON.stringify({
+            nodes: Array.from(this.canvas.nodes.entries()),
+            connections: [...this.canvas.connections],
+            decisionConfiguration: this.canvas.decisionConfiguration
+                ? JSON.parse(JSON.stringify(this.canvas.decisionConfiguration))
+                : null
+        });
+    }
+
+    _captureSnapshot(meta = null) {
         const state = {
             nodes: Array.from(this.canvas.nodes.entries()),
-            connections: [...this.canvas.connections]
+            connections: [...this.canvas.connections],
+            decisionConfiguration: this.canvas.decisionConfiguration
+                ? JSON.parse(JSON.stringify(this.canvas.decisionConfiguration))
+                : null
         };
+        if (meta && typeof meta === 'object') {
+            state.meta = { ...meta };
+        }
+        return JSON.stringify(state);
+    }
+
+    _parseHistoryEntry(raw) {
+        if (!raw) {
+            return null;
+        }
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+
+    _extractCoreFromEntry(entry) {
+        if (!entry) {
+            return '';
+        }
+        return JSON.stringify({
+            nodes: entry.nodes || [],
+            connections: entry.connections || [],
+            decisionConfiguration: entry.decisionConfiguration ?? null
+        });
+    }
+
+    saveState(options = {}) {
+        if (this._transactionDepth > 0 && options.bypassTransaction !== true) {
+            return;
+        }
+
+        const snapshot = this._captureSnapshot(options.meta || null);
 
         // 移除当前指针之后的历史
         this.history = this.history.slice(0, this.historyIndex + 1);
 
         // 添加新状态
-        this.history.push(JSON.stringify(state));
+        this.history.push(snapshot);
 
         // 限制历史大小
         if (this.history.length > this.maxHistorySize) {
             this.history.shift();
+            this.historyIndex = this.history.length - 1;
         } else {
             this.historyIndex++;
         }
 
-        this.syncProjectFlow();
+        if (options.syncProject !== false) {
+            this.syncProjectFlow();
+        }
+    }
+
+    resetHistory(options = {}) {
+        const { syncProject = false } = options;
+        this.history = [];
+        this.historyIndex = -1;
+        this._appliedCommitIds.clear();
+        this.saveState({ syncProject, bypassTransaction: true });
+        return this.history.length;
+    }
+
+    getCurrentHistoryMeta() {
+        if (this.historyIndex < 0 || this.historyIndex >= this.history.length) {
+            return null;
+        }
+        return this._parseHistoryEntry(this.history[this.historyIndex])?.meta || null;
+    }
+
+    canUndoCommit(commitId) {
+        if (!commitId || this.historyIndex <= 0) {
+            return false;
+        }
+        return this.getCurrentHistoryMeta()?.aiCommitId === commitId;
+    }
+
+    undoCommit(commitId) {
+        if (!this.canUndoCommit(commitId)) {
+            return false;
+        }
+        this.undo();
+        return true;
+    }
+
+    applyFlowTransaction(flow, options = {}) {
+        const {
+            commitId = null,
+            source = 'ai-v2',
+            onApplied = null
+        } = options;
+
+        if (!flow || typeof flow !== 'object') {
+            throw new Error('无效的流程数据，无法应用到画布。');
+        }
+
+        if (commitId && this._appliedCommitIds.has(commitId)) {
+            return {
+                applied: false,
+                duplicate: true,
+                commitId,
+                flowRevision: this.canvas.getFlowRevision?.() ?? 0
+            };
+        }
+
+        // 若应用前有未入栈的实时修改（例如属性面板改参），先将其作为基线快照压栈，保证单次撤销精准回到应用前。
+        const currentCore = this._captureCoreSnapshot();
+        const topEntry = this.historyIndex >= 0 ? this._parseHistoryEntry(this.history[this.historyIndex]) : null;
+        if (!topEntry || this._extractCoreFromEntry(topEntry) !== currentCore) {
+            this.saveState({ syncProject: false, bypassTransaction: true });
+        }
+
+        const rollbackRaw = this._captureSnapshot(null);
+        this._transactionDepth += 1;
+        try {
+            const flowClone = JSON.parse(JSON.stringify(flow));
+            this.canvas.deserialize(flowClone);
+            this.resetTransientInteractionAfterRestore();
+            this.reconcileSelectionAfterRestore();
+            this.canvas.render();
+
+            if (commitId) {
+                this._appliedCommitIds.add(commitId);
+            }
+
+            this.saveState({
+                syncProject: true,
+                bypassTransaction: true,
+                meta: commitId ? { aiCommitId: commitId, source } : { source }
+            });
+
+            const serialized = typeof this.canvas.serialize === 'function' ? this.canvas.serialize() : flowClone;
+            if (typeof onApplied === 'function') {
+                onApplied(serialized);
+            }
+
+            return {
+                applied: true,
+                duplicate: false,
+                commitId,
+                flow: serialized,
+                flowRevision: this.canvas.getFlowRevision?.() ?? 0
+            };
+        } catch (error) {
+            // 反序列化或提交失败时完整回滚，不留半成品、不压入脏历史。
+            const rollbackState = this._parseHistoryEntry(rollbackRaw);
+            if (rollbackState) {
+                this.canvas.nodes = new Map(rollbackState.nodes || []);
+                this.canvas.connections = rollbackState.connections || [];
+                this.canvas.decisionConfiguration = rollbackState.decisionConfiguration ?? null;
+                this.canvas._rebuildConnectionIndex?.();
+                this.resetTransientInteractionAfterRestore();
+                this.reconcileSelectionAfterRestore();
+                this.canvas.markFlowStructureChanged?.('transaction-rollback');
+                this.canvas.render();
+            }
+            if (commitId) {
+                this._appliedCommitIds.delete(commitId);
+            }
+            throw error;
+        } finally {
+            this._transactionDepth = Math.max(0, this._transactionDepth - 1);
+        }
     }
 
     /**
@@ -1361,7 +1543,11 @@ export class FlowEditorInteraction {
      */
     undo() {
         if (this.historyIndex > 0) {
+            const undoneCommitId = this.getCurrentHistoryMeta()?.aiCommitId || null;
             this.historyIndex--;
+            if (undoneCommitId) {
+                this._appliedCommitIds.delete(undoneCommitId);
+            }
             this.restoreState();
             showToast('已撤销', 'info');
         } else {
@@ -1375,6 +1561,10 @@ export class FlowEditorInteraction {
     redo() {
         if (this.historyIndex < this.history.length - 1) {
             this.historyIndex++;
+            const redoneCommitId = this.getCurrentHistoryMeta()?.aiCommitId || null;
+            if (redoneCommitId) {
+                this._appliedCommitIds.add(redoneCommitId);
+            }
             this.restoreState();
             showToast('已重做', 'info');
         } else {
@@ -1389,6 +1579,7 @@ export class FlowEditorInteraction {
         const state = JSON.parse(this.history[this.historyIndex]);
         this.canvas.nodes = new Map(state.nodes);
         this.canvas.connections = state.connections;
+        this.canvas.decisionConfiguration = state.decisionConfiguration ?? null;
         this.canvas._rebuildConnectionIndex?.();
         this.resetTransientInteractionAfterRestore();
         this.reconcileSelectionAfterRestore();

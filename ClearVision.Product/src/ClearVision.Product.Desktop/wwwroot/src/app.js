@@ -278,6 +278,8 @@ function isInspectionActiveForBackgroundWork() {
     return state?.isRealtime === true || state?.isRunning === true || state?.status === 'running';
 }
 let aiPanelModulePromise = null;
+let aiV2PanelModulePromise = null;
+const AI_PANEL_MODE_STORAGE_KEY = 'cv_ai_panel_mode';
 
 // Encoding cleanup: previous comment text was unreadable.
 let autoSaveInterval = null;
@@ -421,6 +423,32 @@ function loadAiPanelModule() {
     }
 
     return aiPanelModulePromise;
+}
+
+function loadAiV2PanelModule() {
+    if (!aiV2PanelModulePromise) {
+        aiV2PanelModulePromise = import('./features/ai-v2/aiV2Panel.js');
+    }
+
+    return aiV2PanelModulePromise;
+}
+
+function getPreferredAiPanelMode() {
+    try {
+        return window.localStorage?.getItem?.(AI_PANEL_MODE_STORAGE_KEY) === 'legacy'
+            ? 'legacy'
+            : 'v2';
+    } catch {
+        return 'v2';
+    }
+}
+
+function setPreferredAiPanelMode(mode) {
+    try {
+        window.localStorage?.setItem?.(AI_PANEL_MODE_STORAGE_KEY, mode === 'legacy' ? 'legacy' : 'v2');
+    } catch {
+        // ignore storage failures
+    }
 }
 
 function updateAuthenticatedUserDisplay() {
@@ -2527,6 +2555,44 @@ async function ensureStationMonitorView() {
     return stationMonitorView;
 }
 
+function mountLegacyReturnToV2Banner() {
+    const container = document.getElementById('ai-view');
+    if (!container || container.querySelector('#aiv2-return-banner')) {
+        return;
+    }
+
+    const btn = document.createElement('button');
+    btn.id = 'aiv2-return-banner';
+    btn.type = 'button';
+    btn.textContent = '切回新版 Agent V2';
+    btn.style.cssText = 'position:fixed;right:20px;bottom:38px;z-index:260;padding:6px 12px;border-radius:999px;border:1px solid var(--brand-red-border);background:var(--brand-red-solid);color:#fff;font-size:12px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-md);';
+    btn.addEventListener('click', () => {
+        void switchAiPanelMode('v2');
+    });
+    container.appendChild(btn);
+}
+
+async function switchAiPanelMode(targetMode) {
+    const normalized = targetMode === 'legacy' ? 'legacy' : 'v2';
+    setPreferredAiPanelMode(normalized);
+
+    try {
+        aiPanel?.dispose?.();
+    } catch (error) {
+        debugLogger.warn('[App] 释放旧 AI 面板实例失败:', error);
+    }
+    aiPanel = null;
+
+    const container = document.getElementById('ai-view');
+    if (container) {
+        container.innerHTML = '';
+    }
+
+    const nextPanel = await ensureAiPanel();
+    nextPanel?.activate?.();
+    showToast(normalized === 'v2' ? '已切换到新版视觉 Agent V2' : '已临时切回旧版 AI 面板', 'info');
+}
+
 async function ensureAiPanel() {
     if (aiPanel) {
         return aiPanel;
@@ -2536,6 +2602,29 @@ async function ensureAiPanel() {
     if (!flowCanvasService) {
         debugLogger.warn('[App] FlowCanvas 未就绪，无法初始化 AI 面板');
         return null;
+    }
+
+    const mode = getPreferredAiPanelMode();
+    if (mode !== 'legacy') {
+        const { AiV2Panel } = await loadAiV2PanelModule();
+        aiPanel = new AiV2Panel('ai-view', flowCanvasService, {
+            getFlowEditorInteraction: () => flowEditorInteraction,
+            getCurrentProject,
+            getProjectManager: () => projectManager,
+            ensureProjectForAppliedFlow,
+            switchView: async (view) => {
+                setCurrentView(view);
+                syncActiveNavButton(view);
+                await switchView(view);
+            },
+            onSwitchToLegacy: () => {
+                void switchAiPanelMode('legacy');
+            },
+            showToast
+        });
+        serviceRegistry.register('aiPanel', aiPanel);
+        debugLogger.debug('[App] 视觉 Agent V2 面板初始化完成');
+        return aiPanel;
     }
 
     const { AiPanel } = await loadAiPanelModule();
@@ -2561,8 +2650,9 @@ async function ensureAiPanel() {
             }
         }
     });
+    mountLegacyReturnToV2Banner();
     serviceRegistry.register('aiPanel', aiPanel);
-    debugLogger.debug('[App] AI 面板初始化完成');
+    debugLogger.debug('[App] 旧版 AI 面板初始化完成');
     return aiPanel;
 }
 
@@ -2687,6 +2777,7 @@ async function bootstrapApp() {
 
 async function handleProjectChange(project) {
     eventBus.emit('project:changed', { project });
+    const previousProjectId = nodePreviewProjectId;
     const nextProjectId = project?.id || null;
     if (nodePreviewProjectId !== nextProjectId) {
         clearStudioPreviewInputFrame();
@@ -2700,6 +2791,7 @@ async function handleProjectChange(project) {
     }
     if (!project?.id) {
         flowCanvas?.setGlobalVariableSchema?.(null);
+        flowEditorInteraction?.resetHistory?.({ syncProject: false });
         inspectionController.setProject(null);
         inspectionPanel?.setProjectContext?.(null);
         resultPanel?.setProjectContext?.(null);
@@ -2711,16 +2803,25 @@ async function handleProjectChange(project) {
     inspectionPanel?.setProjectContext?.(project.id);
     flowCanvas?.setGlobalVariableSchema?.(project.globalVariables || project.GlobalVariables);
 
+    const isSameProjectRefresh = previousProjectId !== null && previousProjectId === nextProjectId;
+    const preserveAiCommitHistory = previousProjectId === null &&
+        Boolean(flowEditorInteraction?.getCurrentHistoryMeta?.()?.aiCommitId);
+
     if (flowCanvas) {
-        withProjectFlowSyncSuppressed(() => {
-            if (project.flow) {
-                debugLogger.debug('[App] 当前工程已切换，加载流程数据:', project.flow);
-                flowCanvas.deserialize(project.flow);
-            } else {
-                debugLogger.debug('[App] 当前工程没有流程数据，清空画布');
-                flowCanvas.clear();
+        if (!preserveAiCommitHistory) {
+            withProjectFlowSyncSuppressed(() => {
+                if (project.flow) {
+                    debugLogger.debug('[App] 当前工程已切换，加载流程数据:', project.flow);
+                    flowCanvas.deserialize(project.flow);
+                } else {
+                    debugLogger.debug('[App] 当前工程没有流程数据，清空画布');
+                    flowCanvas.clear();
+                }
+            });
+            if (!isSameProjectRefresh) {
+                flowEditorInteraction?.resetHistory?.({ syncProject: false });
             }
-        });
+        }
     }
 
     resultPanel?.setProjectContext?.(project.id);
@@ -2728,9 +2829,11 @@ async function handleProjectChange(project) {
 
     promptLocalDraftRestore(project);
 
-    setCurrentView('flow');
-    syncActiveNavButton('flow');
-    await switchView('flow');
+    if (!preserveAiCommitHistory) {
+        setCurrentView('flow');
+        syncActiveNavButton('flow');
+        await switchView('flow');
+    }
 }
 
 function syncCurrentProjectFlowFromCanvas(options = {}) {
