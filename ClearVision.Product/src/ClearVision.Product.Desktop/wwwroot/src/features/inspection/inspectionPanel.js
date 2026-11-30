@@ -13,6 +13,7 @@ import { showToast } from '../../shared/components/uiComponents.js';
 import { normalizeCanonicalOutcome } from './canonicalOutcome.mjs';
 
 const DEFAULT_MISSING_MATERIAL_TIMEOUT_SECONDS = 120;
+const MAX_SELECTED_INSPECTION_IMAGE_BYTES = 20 * 1024 * 1024;
 const RECENT_RESULTS_PREVIEW_LIMIT = 3;
 const PENDING_ANALYSIS_CARD_LIMIT = 24;
 const PENDING_ANALYSIS_FIELD_LIMIT = 16;
@@ -26,6 +27,23 @@ function debugInspectionPanelLog(...args) {
     if (globalThis.CV_DEBUG_INSPECTION === true) {
         console.debug(...args);
     }
+}
+
+function canRunWithSelectedImage(flow) {
+    if (!flow?.operators?.length) return false;
+
+    return flow.operators
+        .filter(node => node.type === 'ImageAcquisition' && node.isEnabled !== false)
+        .every(node => {
+            const readParameter = name => {
+                const parameter = node.parameters?.find(item => item.name?.toLowerCase() === name);
+                return parameter?.value ?? parameter?.defaultValue ?? '';
+            };
+            const sourceType = String(readParameter('sourcetype')).split('|')[0].trim().toLowerCase();
+            return sourceType !== 'camera'
+                && !String(readParameter('filepath')).trim()
+                && !flow.connections?.some(connection => connection.targetOperatorId === node.id);
+        });
 }
 
 // 检测统计状态
@@ -304,9 +322,25 @@ class InspectionPanel {
         this.setButtonsState(false);
     }
 
-    async handleRunSingle() {
-        if (this._isDisposed) {
+    async handleRunSingle(sampleFile = null) {
+        if (this._isDisposed || (sampleFile && getInspectionState().isRunning)) {
             return;
+        }
+
+        const project = getCurrentProject();
+        if (sampleFile) {
+            if (!project?.id) {
+                showToast('请先打开工程', 'warning');
+                return;
+            }
+            if (!canRunWithSelectedImage(inspectionController.getCurrentFlowData())) {
+                showToast('选图运行需要有流程。若含图像采集，请使用文件模式的起始节点并留空文件路径。', 'warning');
+                return;
+            }
+            if (!sampleFile.size || sampleFile.size > MAX_SELECTED_INSPECTION_IMAGE_BYTES) {
+                showToast('请选择不超过 20 MB 的非空图片', 'warning');
+                return;
+            }
         }
 
         const runRequestSeq = this.beginRunRequest();
@@ -319,12 +353,19 @@ class InspectionPanel {
             this.updateProtectionNotice('单次运行中。若长时间没有返回结果，界面会在这里解释触发了哪条保护规则。', 'info');
             this.armProtectionWatchdog('等待单次检测结果');
 
-            const project = getCurrentProject();
             if (project) {
                 inspectionController.setProject(project.id);
             }
 
-            await inspectionController.executeSingle();
+            if (sampleFile) {
+                const imageData = new Uint8Array(await sampleFile.arrayBuffer());
+                if (!this.isRunRequestActive(runRequestSeq) || getCurrentProject()?.id !== project.id) {
+                    return;
+                }
+                await inspectionController.executeSingle(imageData);
+            } else {
+                await inspectionController.executeSingle();
+            }
         } catch (error) {
             if (!this.isRunRequestActive(runRequestSeq)) {
                 return;
@@ -332,6 +373,12 @@ class InspectionPanel {
 
             console.error('[InspectionPanel] 单次运行失败:', error);
             this.updateStatus('error', '运行失败');
+            if (sampleFile) {
+                const message = error?.payload?.action === 'ConfigureFinalDecision'
+                    ? '请在流程的「最终判定」中设置 OK / NG 条件后再运行'
+                    : (error?.message || '选图运行失败');
+                showToast(message, 'error');
+            }
         } finally {
             if (!this.isRunRequestActive(runRequestSeq)) {
                 return;
@@ -801,6 +848,8 @@ class InspectionPanel {
                             </svg>
                             <span>连续运行</span>
                         </button>
+                        <button type="button" class="btn-inspection btn-run-selected-image" id="btn-run-selected-image">选图运行</button>
+                        <input type="file" id="inspection-sample-input" accept="image/*" hidden />
                         <button class="btn-inspection btn-stop" id="btn-stop" title="停止" disabled>
                             <svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
@@ -890,6 +939,15 @@ class InspectionPanel {
                 this.handleRunSingle();
             });
         }
+
+        const sampleInput = this.container.querySelector('#inspection-sample-input');
+        const runSelectedImageBtn = this.container.querySelector('#btn-run-selected-image');
+        this.addDomListener(runSelectedImageBtn, 'click', () => sampleInput.click());
+        this.addDomListener(sampleInput, 'change', () => {
+            const file = sampleInput.files?.[0];
+            sampleInput.value = '';
+            if (file) void this.handleRunSingle(file);
+        });
         
         // 连续运行按钮
         const runContinuousBtn = this.container.querySelector('#btn-run-continuous');
@@ -1267,12 +1325,17 @@ class InspectionPanel {
      */
     setButtonsState(isRunning) {
         const runSingleBtn = this.container.querySelector('#btn-run-single');
+        const runSelectedImageBtn = this.container.querySelector('#btn-run-selected-image');
         const runContinuousBtn = this.container.querySelector('#btn-run-continuous');
         const stopBtn = this.container.querySelector('#btn-stop');
         
         if (runSingleBtn) {
             runSingleBtn.disabled = isRunning;
             runSingleBtn.classList.toggle('disabled', isRunning);
+        }
+
+        if (runSelectedImageBtn) {
+            runSelectedImageBtn.disabled = isRunning;
         }
         
         if (runContinuousBtn) {

@@ -135,8 +135,12 @@
     color: var(--brand-on-red);
 }
 
+.btn-run-selected-image,
 .btn-stop {
     grid-column: 1 / -1;
+}
+
+.btn-stop {
     border-color: var(--status-ng-border);
     color: var(--status-ng-strong);
 }
