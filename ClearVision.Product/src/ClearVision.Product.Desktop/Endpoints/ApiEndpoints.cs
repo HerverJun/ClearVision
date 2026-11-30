@@ -590,8 +590,12 @@ public static class ApiEndpoints
         {
             try
             {
+                var session = context.Items["CurrentUser"] as ClearVision.Product.Application.Services.UserSession;
+                var principal = session is null
+                    ? null
+                    : new ExecutionPrincipal(session.UserId, session.Username, session.Role, IsAuthenticated: true);
                 var authority = BuildExecutionRequestAuthority(
-                    context,
+                    principal,
                     request.ExpectedProjectRevision,
                     request.CapabilityManifest,
                     request.ConfirmationId,
@@ -1662,7 +1666,20 @@ public static class ApiEndpoints
         string? auditId)
     {
         var session = context.Items["CurrentUser"] as ClearVision.Product.Desktop.Middleware.UserSession;
-        if (session == null || string.IsNullOrWhiteSpace(session.UserId))
+        var principal = session is null
+            ? null
+            : new ExecutionPrincipal(session.UserId, session.Username, session.Role, IsAuthenticated: true);
+        return BuildExecutionRequestAuthority(principal, expectedProjectRevision, declaredCapabilities, confirmationId, auditId);
+    }
+
+    private static ExecutionRequestAuthority BuildExecutionRequestAuthority(
+        ExecutionPrincipal? principal,
+        long? expectedProjectRevision,
+        IReadOnlyList<string>? declaredCapabilities,
+        string? confirmationId,
+        string? auditId)
+    {
+        if (principal is null || string.IsNullOrWhiteSpace(principal.SubjectId))
         {
             throw new ExecutionAdmissionService.ExecutionAdmissionRejectedException(
                 ExecutionAdmissionResult.Reject(
@@ -1694,11 +1711,7 @@ public static class ApiEndpoints
         }
 
         return new ExecutionRequestAuthority(
-            new ExecutionPrincipal(
-                session.UserId,
-                session.Username,
-                session.Role,
-                IsAuthenticated: true),
+            principal,
             expectedProjectRevision,
             manifest,
             confirmationId,
