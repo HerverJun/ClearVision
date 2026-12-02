@@ -255,7 +255,7 @@ class Dialog {
             : `
                 <div class="project-list">
                     ${projects.map(p => `
-                        <div class="project-list-item" data-id="${Dialog.escapeHtml(p.id)}">
+                        <div class="project-list-item project-list-item--dialog" data-id="${Dialog.escapeHtml(p.id)}">
                             <div class="project-info">
                                 <span class="project-name">${Dialog.escapeHtml(p.name)}</span>
                                 <span class="project-date">${new Date(p.modifiedAt || p.createdAt).toLocaleDateString()}</span>

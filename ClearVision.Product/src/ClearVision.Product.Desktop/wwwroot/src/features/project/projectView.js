@@ -282,7 +282,7 @@ export class ProjectView {
             : 'title="只有工程师或管理员可以删除项目" disabled';
         
         return `
-            <div class="project-list-item" data-id="${project.id}">
+            <div class="project-list-item project-list-item--with-thumb" data-id="${project.id}">
                 <div class="project-list-thumbnail">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                         <path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/>
@@ -313,10 +313,10 @@ export class ProjectView {
      */
     getStatusConfig(status) {
         const configs = {
-            'ready': { label: '就绪', color: '#34c759' },
-            'running': { label: '运行中', color: '#5ac8fa' },
-            'error': { label: '错误', color: '#e74c3c' },
-            'draft': { label: '草稿', color: '#95a5a6' }
+            'ready': { label: '就绪', color: 'var(--status-ok)' },
+            'running': { label: '运行中', color: 'var(--status-info)' },
+            'error': { label: '错误', color: 'var(--status-ng)' },
+            'draft': { label: '草稿', color: 'var(--status-idle)' }
         };
         return configs[status] || configs['ready'];
     }

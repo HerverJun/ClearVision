@@ -1,13 +1,28 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>登录 - ClearVision</title>
+    <script>
+        (function () {
+            const storageKey = 'cv_theme';
+            const validThemes = new Set(['light', 'dark']);
+            let theme = 'dark';
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+            try {
+                const storedTheme = window.localStorage.getItem(storageKey);
+                if (validThemes.has(storedTheme)) {
+                    theme = storedTheme;
+                }
+            } catch {
+                // Ignore storage failures and keep the default theme.
+            }
+
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.colorScheme = theme;
+        })();
+    </script>
 
     <link rel="stylesheet" href="src/features/auth/auth.css">
 </head>

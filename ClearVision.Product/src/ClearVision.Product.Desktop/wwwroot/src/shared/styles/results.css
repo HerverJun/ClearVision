@@ -268,6 +268,13 @@
     position: relative;
     width: 100%;
     height: 100%;
+    min-height: 0;
+}
+
+.area-chart-wrapper {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 6px;
 }
 
 .gauge-svg,
@@ -279,10 +286,89 @@
     filter: none;
 }
 
+.area-chart-wrapper .area-chart-svg {
+    display: block;
+    min-height: 0;
+    max-height: none;
+}
+
 .gauge-svg #gauge-arc-fill,
 .area-chart-svg .chart-glow,
 .radar-svg .chart-glow {
     filter: none;
+}
+
+.chart-legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--brand-red);
+    display: inline-block;
+}
+
+.chart-legend-label {
+    font-size: var(--font-size-xs);
+    color: var(--text-muted);
+}
+
+.gauge-gradient-start {
+    stop-color: var(--brand-red);
+}
+
+.gauge-gradient-end {
+    stop-color: var(--status-ok);
+}
+
+.gauge-track-arc {
+    stroke: var(--border-color);
+}
+
+.gauge-ticks {
+    stroke: var(--text-muted);
+    opacity: 0.45;
+}
+
+.radar-grid-rings,
+.radar-grid-axes {
+    stroke: var(--border-color);
+    opacity: 0.85;
+}
+
+.radar-data-poly {
+    fill: var(--brand-red-soft);
+    fill-opacity: 1;
+    stroke: var(--brand-red);
+}
+
+.radar-data-points {
+    fill: var(--brand-red);
+    stroke: var(--bg-surface);
+}
+
+.radar-axis-labels {
+    fill: var(--text-secondary);
+    font-family: var(--font-display);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.area-gradient-top {
+    stop-color: var(--brand-red);
+    stop-opacity: 0.28;
+}
+
+.area-gradient-bottom {
+    stop-color: var(--brand-red);
+    stop-opacity: 0.02;
+}
+
+.area-chart-grid {
+    stroke: var(--border-color);
+    opacity: 0.7;
+}
+
+.area-chart-line {
+    stroke: var(--brand-red);
 }
 
 .gauge-value-overlay {
@@ -308,6 +394,7 @@
 .area-chart-xlabels {
     display: flex;
     justify-content: space-between;
+    line-height: 1.2;
 }
 
 .advanced-stats-grid {
