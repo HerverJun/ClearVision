@@ -29,6 +29,10 @@ export function installAiTab(SettingsView) {
             this._pendingFormEdits = {};
             this.aiReasoningSupportPreview = null;
             this._aiReasoningSupportRequestId += 1;
+            if (this.aiDiscoverState && this.aiDiscoverState.modelId !== this.editingAiModelId) {
+                this.aiDiscoverState = null;
+            }
+            await this.loadAiProviders();
         }
         ,
         isRuntimePreviewPilotDeveloperUiEnabled() {
@@ -395,14 +399,14 @@ export function installAiTab(SettingsView) {
                         const message = result.sanitizedMessage || result.message || result.errorCode || "";
                         const latency = Number.isFinite(Number(result.latencyMs)) ? ` (${result.latencyMs} ms)` : "";
                         if (ok) {
-                            if (resultEl) { resultEl.textContent = "OK " + message + latency; resultEl.style.color = "#4caf50"; }
+                            if (resultEl) { resultEl.textContent = "OK " + message + latency; resultEl.className = "ai-test-result is-ok"; }
                             showToast("AI connection test succeeded", "success");
                         } else {
-                            if (resultEl) { resultEl.textContent = `${result.errorCode || "failed"}: ${message}${latency}`; resultEl.style.color = "var(--cinnabar)"; }
+                            if (resultEl) { resultEl.textContent = `${result.errorCode || "failed"}: ${message}${latency}`; resultEl.className = "ai-test-result is-error"; }
                             showToast("AI connection test failed: " + message, "error");
                         }
                     } catch (err) {
-                        if (resultEl) { resultEl.textContent = '❌ 请求失败: ' + err.message; resultEl.style.color = 'var(--cinnabar)'; }
+                        if (resultEl) { resultEl.textContent = '❌ 请求失败: ' + err.message; resultEl.className = 'ai-test-result is-error'; }
                         showToast('AI 请求失败: ' + err.message, 'error');
                     } finally {
                         btn.disabled = !this.hasCapability(Capabilities.AI_MODELS_TEST) ||
@@ -598,11 +602,16 @@ export function installAiTab(SettingsView) {
                     this.scheduleAiReasoningSupportPreview();
                 }
 
+                if (['cfg-ai-provider', 'cfg-ai-protocol', 'cfg-ai-baseurl', 'cfg-ai-wireapi'].includes(el.id)) {
+                    this.scheduleAiEndpointPreview();
+                }
+
                 if (['cfg-ai-reasoning-mode', 'cfg-ai-reasoning-effort'].includes(el.id)) {
                     this.syncAiReasoningUiState();
                 }
             };
 
+            this.bindAiProviderToolEvents(aiTab);
             aiTab.addEventListener('input', handleAiFieldChange);
             aiTab.addEventListener('change', handleAiFieldChange);
 
@@ -753,7 +762,7 @@ export function installAiTab(SettingsView) {
                 const id = this.escapeHtml(m.id || '');
                 const name = this.escapeHtml(m.name || '-');
                 const provider = String(m.provider || '');
-                const providerHtml = this.escapeHtml(provider || '-');
+                const providerHtml = this.escapeHtml(this.getAiProviderDisplayName(m) || provider || '-');
                 const model = this.escapeHtml(m.model || '-');
                 const roles = this.normalizeAiRoleBindings(m.roleBindings, m.modelRole);
                 const roleHtml = roles.map(role => `<span class="type-badge" style="margin-right:4px;">${this.escapeHtml(role)}</span>`).join('');
@@ -770,17 +779,19 @@ export function installAiTab(SettingsView) {
                         <td>
                             ${m.isActive
                                 ? '<span class="settings-status-badge status-connected settings-ai-active-badge"><span class="status-dot"></span> 已启用</span>'
-                                : `<button class="cv-btn settings-btn-light" style="padding:2px 8px; font-size:12px; height:24px;" data-action="activate" data-id="${id}" ${activateDisabled}>设为激活</button>`}
+                                : `<button class="cv-btn settings-btn-light ai-table-role-btn" data-action="activate" data-id="${id}" ${activateDisabled}>设为激活</button>`}
                         </td>
                         <td>
-                            <button class="action-icon-btn" data-action="edit" data-id="${id}" title="编辑" aria-label="编辑模型 ${name}">
-                                <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/></svg>
-                            </button>
-                            <button class="cv-btn settings-btn-light" style="padding:2px 8px; font-size:12px; height:24px;" data-action="default-planner" data-id="${id}" ${defaultDisabled}>Planner</button>
-                            <button class="cv-btn settings-btn-light" style="padding:2px 8px; font-size:12px; height:24px;" data-action="default-shadow-eval" data-id="${id}" ${defaultDisabled}>Shadow</button>
-                            <button class="action-icon-btn" data-action="delete" data-id="${id}" title="删除" aria-label="删除模型 ${name}" ${deleteDisabled} style="color:var(--cinnabar);">
-                                <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-                            </button>
+                            <div class="ai-table-actions">
+                                <button class="action-icon-btn" data-action="edit" data-id="${id}" title="编辑" aria-label="编辑模型 ${name}">
+                                    <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z"/></svg>
+                                </button>
+                                <button class="cv-btn settings-btn-light ai-table-role-btn" data-action="default-planner" data-id="${id}" ${defaultDisabled}>Planner</button>
+                                <button class="cv-btn settings-btn-light ai-table-role-btn" data-action="default-shadow-eval" data-id="${id}" ${defaultDisabled}>Shadow</button>
+                                <button class="action-icon-btn" data-action="delete" data-id="${id}" title="删除" aria-label="删除模型 ${name}" ${deleteDisabled} style="color:var(--cinnabar);">
+                                    <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                                </button>
+                            </div>
                         </td>
                     </tr>
                 `;
@@ -796,7 +807,7 @@ export function installAiTab(SettingsView) {
 
             const m = this.aiModels.find(x => x.id === this.editingAiModelId);
             if (!m) {
-                formContainer.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text-muted);">请选择一个模型进行编辑</div>';
+                formContainer.innerHTML = '<div class="ai-detail-empty">请在上方列表中选择一个模型进行编辑</div>';
                 return;
             }
 
@@ -821,138 +832,169 @@ export function installAiTab(SettingsView) {
             const lastTestLatency = Number.isFinite(Number(m.lastTestLatencyMs)) ? `${m.lastTestLatencyMs} ms` : '-';
 
             formContainer.innerHTML = `
-                <div class="settings-ai-identity-fields" style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:16px;">
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>Model Name</label>
-                         <input type="text" class="cv-input" id="cfg-ai-name" value="${nameValue}" placeholder="Local alias">
-                     </div>
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>Display Name</label>
-                         <input type="text" class="cv-input" id="cfg-ai-display-name" value="${displayNameValue}" placeholder="Workbench label">
-                     </div>
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>API 协议</label>
-                         <select class="cv-input" id="cfg-ai-provider">
-                             <option value="OpenAI API" ${m.provider==='OpenAI API'?'selected':''}>OpenAI API</option>
-                             <option value="Anthropic Claude" ${m.provider==='Anthropic Claude'?'selected':''}>Anthropic Claude</option>
-                             <option value="OpenAI Compatible" ${m.provider==='OpenAI Compatible'?'selected':''}>OpenAI 兼容服务</option>
-                         </select>
-                     </div>
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>Protocol</label>
-                         <select class="cv-input" id="cfg-ai-protocol">
-                             <option value="openai_compatible" ${protocol === "openai_compatible" ? "selected" : ""}>OpenAI Compatible</option>
-                             <option value="anthropic" ${protocol === "anthropic" ? "selected" : ""}>Anthropic</option>
-                             <option value="azure_openai" ${protocol === "azure_openai" ? "selected" : ""}>Azure OpenAI</option>
-                             <option value="ollama_native" ${protocol === "ollama_native" ? "selected" : ""}>Ollama Native</option>
-                         </select>
-                     </div>
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>API 接口</label>
-                         <select class="cv-input" id="cfg-ai-wireapi">
-                             <option value="chat_completions" ${wireApi === 'chat_completions' ? 'selected' : ''}>Chat Completions</option>
-                             <option value="responses" ${wireApi === 'responses' ? 'selected' : ''}>Responses</option>
-                         </select>
-                     </div>
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>Auth Mode</label>
-                         <select class="cv-input" id="cfg-ai-authmode">
-                             <option value="bearer" ${authMode === "bearer" ? "selected" : ""}>Bearer</option>
-                             <option value="header_key" ${authMode === "header_key" ? "selected" : ""}>Header Key</option>
-                             <option value="none" ${authMode === "none" ? "selected" : ""}>None</option>
-                         </select>
-                     </div>
-                     <div class="settings-fieldset" style="flex:1;">
-                         <label>模型选择</label>
-                         <input type="text" class="cv-input" id="cfg-ai-model" value="${modelValue}" placeholder="如 deepseek-chat">
-                      </div>
-                 </div>
-                 <div class="settings-fieldset" style="margin-bottom:16px;">
-                     <label>API Endpoint (Host & Path)</label>
-                     <div style="display:flex;">
-                          <span style="padding:10px 12px; background:#f8fafc; border:1px solid #cbd5e1; border-right:none; border-radius:6px 0 0 6px; color:#64748b;">URL:</span>
-                          <input type="text" class="cv-input" id="cfg-ai-baseurl" value="${baseUrlValue}" placeholder="如 https://api.deepseek.com/v1" style="border-radius:0 6px 6px 0;">
-                      </div>
-                 </div>
-                  <div style="display:flex; gap:16px;">
-                      <div class="settings-fieldset" style="flex:2;">
-                          <label>API Key</label>
-                         <div class="input-with-suffix" style="position:relative;">
-                              <input type="password" class="cv-input" id="cfg-ai-apikey" value="" placeholder="${apiKeyPlaceholderValue}" style="padding-right:36px; font-family:monospace;">
-                             <button class="icon-action-btn" id="btn-toggle-apikey" style="position:absolute; right:10px; top:50%; transform:translateY(-50%);">👁</button>
-                         </div>
-                              <label style="display:flex; align-items:center; gap:8px; margin-top:8px; font-size:12px; color:#64748b;">
-                                  <input type="checkbox" id="cfg-ai-apikey-clear"> Clear saved key
-                              </label>
-                     </div>
-                      <div class="settings-fieldset" style="flex:1;">
-                          <label>请求超时 (ms)</label>
-                          <input type="number" class="cv-input" id="cfg-ai-timeout" value="${timeoutValue}">
-                      </div>
-                  </div>
-                   <div style="display:flex; gap:16px; margin-top:16px; align-items:flex-start;">
-                       <div class="settings-fieldset" style="flex:2;">
-                           <label>Model Roles</label>
-                           <div style="display:flex; flex-wrap:wrap; gap:8px; padding:8px 0;">
-                               <label><input type="checkbox" data-ai-role="generation" ${roles.includes("generation") ? "checked" : ""}> generation</label>
-                               <label><input type="checkbox" data-ai-role="planner" ${roles.includes("planner") ? "checked" : ""}> planner</label>
-                               <label><input type="checkbox" data-ai-role="vision-agent-shadow-eval" ${roles.includes("vision-agent-shadow-eval") ? "checked" : ""}> shadow eval</label>
-                           </div>
-                           <div hidden data-ai-shadow-eval-entry="hidden">Shadow eval execution entry is developer-hidden by default.</div>
-                       </div>
-                       <div class="settings-fieldset" style="flex:1;">
-                           <label>Priority</label>
-                           <input type="number" class="cv-input" id="cfg-ai-priority" value="${priorityValue}" min="1" max="10000">
-                       </div>
-                       <div class="settings-fieldset" style="flex:1;">
-                           <label>Enabled</label>
-                           <label style="display:flex; align-items:center; gap:8px; height:38px;"><input type="checkbox" id="cfg-ai-enabled" ${m.isEnabled === false ? "" : "checked"}> Enabled</label>
-                       </div>
-                   </div>
-                   <div class="settings-fieldset" style="margin-top:16px;">
-                       <label>Remark</label>
-                       <textarea class="cv-input" id="cfg-ai-remark" rows="2">${remarkValue}</textarea>
-                   </div>
-                   <div style="margin-top:12px; font-size:12px; color:#64748b; display:flex; gap:16px; flex-wrap:wrap;">
-                       <span>Last test: <strong>${lastTestStatus}</strong></span>
-                       <span>At: ${lastTestAt}</span>
-                       <span>Latency: ${lastTestLatency}</span>
-                   </div>
-                  <details class="settings-fieldset" style="margin-top:16px; border:1px solid var(--border-color); border-radius:10px; padding:12px 14px; background:var(--bg-subtle);" open>
-                      <summary style="cursor:pointer; font-weight:700; color:#1e293b;">推理 / Thinking</summary>
-                      <div style="display:flex; gap:16px; margin-top:14px;">
-                          <div class="settings-fieldset" style="flex:1;">
-                              <label>推理模式</label>
-                              <select class="cv-input" id="cfg-ai-reasoning-mode">
-                                  <option value="auto" ${reasoning.mode === 'auto' ? 'selected' : ''}>Auto</option>
-                                  <option value="off" ${reasoning.mode === 'off' ? 'selected' : ''}>Off</option>
-                                  <option value="on" ${reasoning.mode === 'on' ? 'selected' : ''}>On</option>
-                              </select>
-                          </div>
-                          <div class="settings-fieldset" style="flex:1;">
-                              <label>思考强度</label>
-                              <select class="cv-input" id="cfg-ai-reasoning-effort">
-                                  <option value="low" ${reasoning.effort === 'low' ? 'selected' : ''}>Low</option>
-                                  <option value="medium" ${reasoning.effort === 'medium' ? 'selected' : ''}>Medium</option>
-                                  <option value="high" ${reasoning.effort === 'high' ? 'selected' : ''}>High</option>
-                                  <option value="xhigh" ${reasoning.effort === 'xhigh' ? 'selected' : ''}>XHigh</option>
-                              </select>
-                          </div>
-                      </div>
-                      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px;">
-                           <span style="font-size:12px; font-weight:700; color:#475569;">识别模型族</span>
-                           <span id="ai-reasoning-family" style="font-size:12px; padding:4px 8px; border-radius:999px; background:#eef2ff; color:#3730a3;">${this.escapeHtml(`${support.familyName} (${support.familyId})`)}</span>
-                           <span id="ai-reasoning-note" style="font-size:12px; color:#64748b;">${this.escapeHtml(this.getAiReasoningNote(support))}</span>
-                       </div>
-                       <div id="ai-reasoning-help" style="margin-top:8px; font-size:12px; line-height:1.6; color:#475569;">${this.escapeHtml(support.helpText || '')}</div>
-                   </details>
-                  <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:24px;">
-                      <button class="cv-btn settings-btn-light" id="btn-ai-test" ${this.hasCapability(Capabilities.AI_MODELS_TEST) && this.hasCapability(Capabilities.AI_MODELS_UPDATE) ? '' : 'disabled aria-disabled="true"'}>🔗 测试连接</button>
-                      <button class="cv-btn settings-btn-danger" id="btn-ai-save" ${this.hasCapability(Capabilities.AI_MODELS_UPDATE) && this.hasCapability(Capabilities.AI_MODELS_ACTIVATE) ? '' : 'disabled aria-disabled="true"'}>💾 保存并应用该模型集</button>
-                 </div>
-                  <div id="ai-test-result" style="margin-top:10px; text-align:right; font-size:13px; font-weight:500;"></div>
+                ${this.renderAiProviderToolbarHtml(m)}
+
+                <section class="ai-form-section">
+                    <h4 class="ai-form-section-title">连接与鉴权</h4>
+                    <div class="ai-form-grid-4 settings-ai-identity-fields">
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-provider">服务商类型</label>
+                            <select class="cv-input" id="cfg-ai-provider">
+                                <option value="OpenAI API" ${m.provider==='OpenAI API'?'selected':''}>OpenAI API</option>
+                                <option value="Anthropic Claude" ${m.provider==='Anthropic Claude'?'selected':''}>Anthropic Claude</option>
+                                <option value="OpenAI Compatible" ${m.provider==='OpenAI Compatible'?'selected':''}>OpenAI 兼容服务</option>
+                            </select>
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-protocol">通信协议 (Protocol)</label>
+                            <select class="cv-input" id="cfg-ai-protocol">
+                                <option value="openai_compatible" ${protocol === "openai_compatible" ? "selected" : ""}>OpenAI Compatible</option>
+                                <option value="anthropic" ${protocol === "anthropic" ? "selected" : ""}>Anthropic</option>
+                                <option value="azure_openai" ${protocol === "azure_openai" ? "selected" : ""}>Azure OpenAI</option>
+                                <option value="ollama_native" ${protocol === "ollama_native" ? "selected" : ""}>Ollama Native</option>
+                            </select>
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-wireapi">API 接口</label>
+                            <select class="cv-input" id="cfg-ai-wireapi">
+                                <option value="chat_completions" ${wireApi === 'chat_completions' ? 'selected' : ''}>Chat Completions</option>
+                                <option value="responses" ${wireApi === 'responses' ? 'selected' : ''}>Responses</option>
+                            </select>
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-authmode">鉴权方式 (Auth Mode)</label>
+                            <select class="cv-input" id="cfg-ai-authmode">
+                                <option value="bearer" ${authMode === "bearer" ? "selected" : ""}>Bearer</option>
+                                <option value="header_key" ${authMode === "header_key" ? "selected" : ""}>Header Key</option>
+                                <option value="none" ${authMode === "none" ? "selected" : ""}>None</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="settings-fieldset">
+                        <label for="cfg-ai-baseurl">API 地址 (Base URL)</label>
+                        <input type="text" class="cv-input font-mono" id="cfg-ai-baseurl" value="${baseUrlValue}" placeholder="如 https://api.deepseek.com/v1">
+                        <div id="ai-endpoint-preview" class="settings-ai-endpoint-preview"></div>
+                    </div>
+
+                    <div class="ai-form-grid-key">
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-apikey">API Key</label>
+                            <div class="input-with-suffix">
+                                <input type="password" class="cv-input ai-apikey-input" id="cfg-ai-apikey" value="" placeholder="${apiKeyPlaceholderValue}">
+                                <button type="button" class="icon-action-btn ai-apikey-toggle-btn" id="btn-toggle-apikey" title="显示/隐藏密钥" aria-label="显示或隐藏 API Key">👁</button>
+                            </div>
+                            <label class="ai-checkbox-line">
+                                <input type="checkbox" id="cfg-ai-apikey-clear"> 清空已保存密钥 (Clear saved key)
+                            </label>
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-timeout">请求超时 (ms)</label>
+                            <input type="number" class="cv-input" id="cfg-ai-timeout" value="${timeoutValue}">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="ai-form-section">
+                    <h4 class="ai-form-section-title">模型标识与名称</h4>
+                    <div class="settings-fieldset">
+                        <label for="cfg-ai-model">模型选择 (Model ID)</label>
+                        <div class="settings-ai-model-picker">
+                            <input type="text" class="cv-input font-mono" id="cfg-ai-model" list="ai-discover-datalist" value="${modelValue}" placeholder="如 deepseek-chat，或点击右侧从上游获取">
+                            <button type="button" class="cv-btn settings-btn-light" id="btn-ai-discover" ${this.hasCapability(Capabilities.AI_MODELS_TEST) ? '' : 'disabled aria-disabled="true"'}>🔍 获取模型</button>
+                        </div>
+                        <datalist id="ai-discover-datalist">${this.renderAiDiscoverDatalistHtml()}</datalist>
+                        <div id="ai-discover-panel">${this.renderAiDiscoverPanelHtml(m)}</div>
+                    </div>
+
+                    <div class="ai-form-grid-2">
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-name">模型名称 (Model Name)</label>
+                            <input type="text" class="cv-input" id="cfg-ai-name" value="${nameValue}" placeholder="本地别名，如 DeepSeek Chat">
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-display-name">显示名称 (Display Name)</label>
+                            <input type="text" class="cv-input" id="cfg-ai-display-name" value="${displayNameValue}" placeholder="工作台展示标签">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="ai-form-section">
+                    <h4 class="ai-form-section-title">角色路由与推理配置</h4>
+                    <div class="ai-form-grid-roles">
+                        <div class="settings-fieldset">
+                            <label>模型角色 (Model Roles)</label>
+                            <div class="ai-roles-group">
+                                <label class="settings-toggle-row"><input type="checkbox" data-ai-role="generation" ${roles.includes("generation") ? "checked" : ""}> generation</label>
+                                <label class="settings-toggle-row"><input type="checkbox" data-ai-role="planner" ${roles.includes("planner") ? "checked" : ""}> planner</label>
+                                <label class="settings-toggle-row"><input type="checkbox" data-ai-role="vision-agent-shadow-eval" ${roles.includes("vision-agent-shadow-eval") ? "checked" : ""}> shadow eval</label>
+                            </div>
+                            <div hidden data-ai-shadow-eval-entry="hidden">Shadow eval execution entry is developer-hidden by default.</div>
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-priority">优先级 (Priority)</label>
+                            <input type="number" class="cv-input" id="cfg-ai-priority" value="${priorityValue}" min="1" max="10000">
+                        </div>
+                        <div class="settings-fieldset">
+                            <label for="cfg-ai-enabled">启用状态 (Enabled)</label>
+                            <label class="settings-toggle-row"><input type="checkbox" id="cfg-ai-enabled" ${m.isEnabled === false ? "" : "checked"}> 已启用</label>
+                        </div>
+                    </div>
+
+                    <details class="ai-reasoning-details" open>
+                        <summary class="ai-reasoning-summary">推理 / Thinking</summary>
+                        <div class="ai-reasoning-body">
+                            <div class="ai-form-grid-2">
+                                <div class="settings-fieldset">
+                                    <label for="cfg-ai-reasoning-mode">推理模式</label>
+                                    <select class="cv-input" id="cfg-ai-reasoning-mode">
+                                        <option value="auto" ${reasoning.mode === 'auto' ? 'selected' : ''}>Auto</option>
+                                        <option value="off" ${reasoning.mode === 'off' ? 'selected' : ''}>Off</option>
+                                        <option value="on" ${reasoning.mode === 'on' ? 'selected' : ''}>On</option>
+                                    </select>
+                                </div>
+                                <div class="settings-fieldset">
+                                    <label for="cfg-ai-reasoning-effort">思考强度</label>
+                                    <select class="cv-input" id="cfg-ai-reasoning-effort">
+                                        <option value="low" ${reasoning.effort === 'low' ? 'selected' : ''}>Low</option>
+                                        <option value="medium" ${reasoning.effort === 'medium' ? 'selected' : ''}>Medium</option>
+                                        <option value="high" ${reasoning.effort === 'high' ? 'selected' : ''}>High</option>
+                                        <option value="xhigh" ${reasoning.effort === 'xhigh' ? 'selected' : ''}>XHigh</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="ai-reasoning-meta">
+                                <span class="ai-reasoning-meta-label">识别模型族</span>
+                                <span id="ai-reasoning-family" class="ai-reasoning-family-badge">${this.escapeHtml(`${support.familyName} (${support.familyId})`)}</span>
+                                <span id="ai-reasoning-note" class="ai-reasoning-note">${this.escapeHtml(this.getAiReasoningNote(support))}</span>
+                            </div>
+                            <div id="ai-reasoning-help" class="ai-reasoning-help">${this.escapeHtml(support.helpText || '')}</div>
+                        </div>
+                    </details>
+
+                    <div class="settings-fieldset">
+                        <label for="cfg-ai-remark">备注 (Remark)</label>
+                        <textarea class="cv-input" id="cfg-ai-remark" rows="2" placeholder="可选备注说明">${remarkValue}</textarea>
+                    </div>
+                </section>
+
+                <div class="ai-form-footer">
+                    <div class="ai-form-footer-meta">
+                        <div class="ai-last-test-line">
+                            <span>最近测试：<strong>${lastTestStatus}</strong></span>
+                            <span>延迟：${lastTestLatency}</span>
+                            <span>时间：${lastTestAt}</span>
+                        </div>
+                        <div id="ai-test-result" class="ai-test-result"></div>
+                    </div>
+                    <div class="ai-form-footer-actions">
+                        <button type="button" class="cv-btn settings-btn-light" id="btn-ai-test" ${this.hasCapability(Capabilities.AI_MODELS_TEST) && this.hasCapability(Capabilities.AI_MODELS_UPDATE) ? '' : 'disabled aria-disabled="true"'}>🔗 测试连接</button>
+                        <button type="button" class="cv-btn settings-btn-danger" id="btn-ai-save" ${this.hasCapability(Capabilities.AI_MODELS_UPDATE) && this.hasCapability(Capabilities.AI_MODELS_ACTIVATE) ? '' : 'disabled aria-disabled="true"'}>💾 保存并应用该模型集</button>
+                    </div>
+                </div>
             `;
             this.syncAiReasoningUiState();
+            this.scheduleAiEndpointPreview(true);
             if (!this.hasCapability(Capabilities.AI_MODELS_UPDATE)) {
                 formContainer.querySelectorAll('input, select, textarea').forEach(control => {
                     control.disabled = true;
@@ -1044,15 +1086,15 @@ export function installAiTab(SettingsView) {
                         <td>${item.redacted ? '&lt;redacted&gt;' : 'no'}</td>
                     </tr>
                 `).join('')
-                : '<tr><td colspan="7" style="color:#64748b;">No catalog loaded.</td></tr>';
+                : '<tr><td colspan="7" class="rp-muted">No catalog loaded.</td></tr>';
             const readinessHtml = readiness
                 ? `
-                    <div data-rp-readiness-status="${this.sanitizeRuntimePreviewPilotValue(readiness.status)}" style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; font-size:12px;">
+                    <div data-rp-readiness-status="${this.sanitizeRuntimePreviewPilotValue(readiness.status)}" class="rp-readiness-summary">
                         <span>Status: <strong>${this.sanitizeRuntimePreviewPilotValue(readiness.status)}</strong></span>
                         <span>Can run: <strong>${readiness.canRunMetadataPilot ? 'true' : 'false'}</strong></span>
                         <span>Draft editable: <strong>${readiness.workflowDraftAllowed !== false ? 'true' : 'false'}</strong></span>
                     </div>
-                    <pre style="margin-top:8px; white-space:pre-wrap; font-size:11px; max-height:180px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                    <pre class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                         blockingIssues: readiness.blockingIssues || [],
                         missingResources: readiness.missingResources || [],
                         pendingActions: readiness.pendingActions || [],
@@ -1061,7 +1103,7 @@ export function installAiTab(SettingsView) {
                         allowlistCoverage: readiness.allowlistCoverage || {}
                     }, null, 2))}</pre>
                 `
-                : '<div style="font-size:12px; color:#64748b;">Readiness has not been run.</div>';
+                : '<div class="rp-muted">Readiness has not been run.</div>';
             const sessionRows = sessions.length
                 ? sessions.slice(0, 10).map(session => `
                     <tr>
@@ -1072,27 +1114,27 @@ export function installAiTab(SettingsView) {
                         <td>${this.sanitizeRuntimePreviewPilotValue(session.reportId || '')}</td>
                     </tr>
                 `).join('')
-                : '<tr><td colspan="5" style="color:#64748b;">No RuntimePreview sessions.</td></tr>';
+                : '<tr><td colspan="5" class="rp-muted">No RuntimePreview sessions.</td></tr>';
             const diffHtml = configDiff.length
-                ? `<pre data-rp-allowlist-diff="true" style="margin-top:8px; white-space:pre-wrap; font-size:11px; max-height:120px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(configDiff, null, 2))}</pre>`
-                : '<div data-rp-allowlist-diff="true" style="font-size:12px; color:#64748b;">No catalog allowlist diff.</div>';
+                ? `<pre data-rp-allowlist-diff="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(configDiff, null, 2))}</pre>`
+                : '<div data-rp-allowlist-diff="true" class="rp-muted">No catalog allowlist diff.</div>';
             const reportHtml = report
                 ? `
-                    <div data-rp-report-preview="true" style="font-size:12px;">
+                    <div data-rp-report-preview="true" class="rp-report-summary">
                         <div>Report: <strong>${this.sanitizeRuntimePreviewPilotValue(report.reportId)}</strong></div>
                         <div>Preview ready: <strong>${report.previewReady ? 'true' : 'false'}</strong></div>
                         <div>Real resources touched: <strong>${report.realResourcesTouched ? 'true' : 'false'}</strong></div>
                     </div>
-                    <pre data-rp-audit-timeline="true" style="margin-top:8px; white-space:pre-wrap; font-size:11px; max-height:160px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                    <pre data-rp-audit-timeline="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                         simulatedTimeline: report.simulation?.timeline || [],
                         auditTimeline: report.auditEvents || [],
                         permissionDecision: report.permissionDecision || {},
                         resourceHandles: report.resourceHandles || []
                     }, null, 2))}</pre>
                 `
-                : '<div style="font-size:12px; color:#64748b;">No report selected.</div>';
+                : '<div class="rp-muted">No report selected.</div>';
             const replayHtml = replay
-                ? `<pre data-rp-session-replay="true" style="white-space:pre-wrap; font-size:11px; max-height:140px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-session-replay="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     sessionId: replay.sessionId,
                     reportId: replay.reportId,
                     previewReady: replay.previewReady,
@@ -1100,17 +1142,17 @@ export function installAiTab(SettingsView) {
                     auditEvents: replay.auditEvents || [],
                     realResourcesTouched: replay.realResourcesTouched
                 }, null, 2))}</pre>`
-                : '<div data-rp-session-replay="true" style="font-size:12px; color:#64748b;">No replay loaded.</div>';
+                : '<div data-rp-session-replay="true" class="rp-muted">No replay loaded.</div>';
             const exportHtml = reportExport
-                ? `<pre data-rp-report-export-payload="true" style="white-space:pre-wrap; font-size:11px; max-height:120px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-report-export-payload="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     fileName: reportExport.fileName,
                     exportedAtUtc: reportExport.exportedAtUtc,
                     metadataOnly: reportExport.metadataOnly,
                     realResourcesTouched: reportExport.realResourcesTouched
                 }, null, 2))}</pre>`
-                : '<div data-rp-report-export-payload="true" style="font-size:12px; color:#64748b;">No report export loaded.</div>';
+                : '<div data-rp-report-export-payload="true" class="rp-muted">No report export loaded.</div>';
             const deployReadinessHtml = deployReadiness
-                ? `<pre data-rp-deploy-readiness-report="true" style="white-space:pre-wrap; font-size:11px; max-height:160px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-deploy-readiness-report="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     reportId: deployReadiness.reportId,
                     sessionId: deployReadiness.sessionId,
                     previewReady: deployReadiness.previewReady,
@@ -1121,45 +1163,45 @@ export function installAiTab(SettingsView) {
                     realResourcesTouched: deployReadiness.realResourcesTouched,
                     pendingActions: deployReadiness.pendingActions || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-deploy-readiness-report="true" style="font-size:12px; color:#64748b;">No deploy readiness report generated.</div>';
+                : '<div data-rp-deploy-readiness-report="true" class="rp-muted">No deploy readiness report generated.</div>';
             const scenarioEvidenceHtml = scenarioEvidence
-                ? `<pre data-rp-scenario-evidence="true" style="white-space:pre-wrap; font-size:11px; max-height:180px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-scenario-evidence="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     caseCount: scenarioEvidence.caseCount,
                     passedCaseCount: scenarioEvidence.passedCaseCount,
                     accepted: scenarioEvidence.accepted,
                     realResourcesTouched: scenarioEvidence.realResourcesTouched,
                     cases: scenarioEvidence.cases || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-scenario-evidence="true" style="font-size:12px; color:#64748b;">Scenario evidence has not been loaded.</div>';
+                : '<div data-rp-scenario-evidence="true" class="rp-muted">Scenario evidence has not been loaded.</div>';
             const cleanupHtml = cleanup
-                ? `<pre data-rp-retention-cleanup="true" style="white-space:pre-wrap; font-size:11px; max-height:100px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(cleanup, null, 2))}</pre>`
-                : '<div data-rp-retention-cleanup="true" style="font-size:12px; color:#64748b;">No retention cleanup result.</div>';
+                ? `<pre data-rp-retention-cleanup="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(cleanup, null, 2))}</pre>`
+                : '<div data-rp-retention-cleanup="true" class="rp-muted">No retention cleanup result.</div>';
 
             return `
                 <details class="settings-modern-card" data-runtime-preview-pilot-admin="hidden" ${developerEnabled ? '' : 'hidden'}>
-                    <summary class="settings-card-header" style="cursor:pointer;">
+                    <summary class="settings-card-header">
                         <span>RuntimePreview Pilot Console v1.1</span>
                         <span class="settings-status-badge ${config.enabled ? 'status-connected' : 'status-disconnected'}" style="margin-left:auto;">
                             <span class="status-dot"></span> ${config.enabled ? 'enabled' : 'disabled'}
                         </span>
                     </summary>
-                    <div class="settings-card-body" id="runtime-preview-pilot-panel">
-                        <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px;">
+                    <div class="settings-card-stack rp-pilot-panel" id="runtime-preview-pilot-panel">
+                        <div class="settings-grid-3">
                             <label class="settings-fieldset"><span>Enabled</span><input type="checkbox" id="cfg-rp-enabled" ${config.enabled ? 'checked' : ''}></label>
                             <label class="settings-fieldset"><span>Mode</span><input class="cv-input" value="metadata_only" disabled></label>
                             <label class="settings-fieldset"><span>Fallback offline</span><input type="checkbox" id="cfg-rp-fallback" ${config.fallbackToOffline ? 'checked' : ''}></label>
                             <label class="settings-fieldset"><span>Max artifacts</span><input class="cv-input" type="number" id="cfg-rp-max-artifacts" value="${config.maxPreviewArtifacts}" min="1" max="50"></label>
                             <label class="settings-fieldset"><span>Max metadata bytes</span><input class="cv-input" type="number" id="cfg-rp-max-metadata" value="${config.maxMetadataBytes}" min="1" max="524288"></label>
-                            <div class="settings-fieldset"><span>Safety</span><div style="font-size:12px;">metadata_only, denyExternalPath=true, denyImageBytes=true</div></div>
+                            <div class="settings-fieldset"><span>Safety</span><div class="rp-muted">metadata_only, denyExternalPath=true, denyImageBytes=true</div></div>
                         </div>
-                        <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:12px;">
+                        <div class="settings-grid-2">
                             <label class="settings-fieldset"><span>Camera allowlist</span><input class="cv-input" id="cfg-rp-allow-cameras" value="${listValue(config.allowedCameraBindingIds)}"></label>
                             <label class="settings-fieldset"><span>Model allowlist</span><input class="cv-input" id="cfg-rp-allow-models" value="${listValue(config.allowedModelIds)}"></label>
                             <label class="settings-fieldset"><span>Template allowlist</span><input class="cv-input" id="cfg-rp-allow-templates" value="${listValue(config.allowedTemplateIds)}"></label>
                             <label class="settings-fieldset"><span>Flow allowlist</span><input class="cv-input" id="cfg-rp-allow-flows" value="${listValue(config.allowedFlowIds)}"></label>
                             <label class="settings-fieldset"><span>Resource root allowlist</span><input class="cv-input" id="cfg-rp-allow-roots" value="${listValue(config.allowedResourceRoots)}"></label>
                         </div>
-                        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+                        <div class="rp-controls-row rp-controls-row--end">
                             <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-refresh">Refresh catalog</button>
                             <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-apply-catalog-allowlist">Apply catalog allowlist</button>
                             <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-readiness">Run readiness</button>
@@ -1169,53 +1211,57 @@ export function installAiTab(SettingsView) {
                             <button class="cv-btn settings-btn-danger" id="btn-runtime-preview-pilot-save">Save pilot config</button>
                         </div>
                         ${diffHtml}
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;">
-                            <h4 style="margin:0 0 8px;">Catalog</h4>
-                            <table class="settings-modern-table" data-rp-catalog-table="true">
-                                <thead><tr><th>Allow</th><th>Type</th><th>ID</th><th>Name</th><th>Source</th><th>Safe</th><th>Redacted</th></tr></thead>
-                                <tbody>${catalogHtml}</tbody>
-                            </table>
+                        <div class="rp-section">
+                            <h4 class="rp-section-title">Catalog</h4>
+                            <div class="settings-card-table-wrapper">
+                                <table class="settings-modern-table" data-rp-catalog-table="true">
+                                    <thead><tr><th>Allow</th><th>Type</th><th>ID</th><th>Name</th><th>Source</th><th>Safe</th><th>Redacted</th></tr></thead>
+                                    <tbody>${catalogHtml}</tbody>
+                                </table>
+                            </div>
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;">
-                            <h4 style="margin:0 0 8px;">Readiness</h4>
+                        <div class="rp-section">
+                            <h4 class="rp-section-title">Readiness</h4>
                             ${readinessHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-session-console="true">
-                            <h4 style="margin:0 0 8px;">Session Console</h4>
-                            <div style="display:flex; gap:8px; margin-bottom:8px;">
+                        <div class="rp-section" data-rp-session-console="true">
+                            <h4 class="rp-section-title">Session Console</h4>
+                            <div class="rp-controls-row">
                                 <input class="cv-input" id="cfg-rp-session-id" placeholder="sessionId for replay/report/export/cancel" value="${this.sanitizeRuntimePreviewPilotValue(this.runtimePreviewPilotSelectedSessionId || '')}">
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-load-report">Load report</button>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-replay-session">Replay session</button>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-export-report">Export report</button>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-cancel-session">Cancel session</button>
                             </div>
-                            <table class="settings-modern-table" data-rp-session-list="true">
-                                <thead><tr><th>Session</th><th>Status</th><th>Readiness</th><th>Permission</th><th>Report</th></tr></thead>
-                                <tbody>${sessionRows}</tbody>
-                            </table>
+                            <div class="settings-card-table-wrapper">
+                                <table class="settings-modern-table" data-rp-session-list="true">
+                                    <thead><tr><th>Session</th><th>Status</th><th>Readiness</th><th>Permission</th><th>Report</th></tr></thead>
+                                    <tbody>${sessionRows}</tbody>
+                                </table>
+                            </div>
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-report-export="true">
-                            <h4 style="margin:0 0 8px;">Audit timeline & report preview</h4>
+                        <div class="rp-section" data-rp-report-export="true">
+                            <h4 class="rp-section-title">Audit timeline & report preview</h4>
                             ${reportHtml}
                             ${replayHtml}
                             ${exportHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-deploy-readiness="true">
-                            <h4 style="margin:0 0 8px;">Deploy readiness report</h4>
+                        <div class="rp-section" data-rp-deploy-readiness="true">
+                            <h4 class="rp-section-title">Deploy readiness report</h4>
                             ${deployReadinessHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-scenario-evidence-panel="true">
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                <h4 style="margin:0 0 8px;">Scenario evidence</h4>
+                        <div class="rp-section" data-rp-scenario-evidence-panel="true">
+                            <div class="rp-section-head">
+                                <h4 class="rp-section-title">Scenario evidence</h4>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-scenario-evidence">Load scenario evidence</button>
                             </div>
                             ${scenarioEvidenceHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-retention-panel="true">
-                            <h4 style="margin:0 0 8px;">Retention cleanup</h4>
-                            <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-                                <input class="cv-input" type="number" id="cfg-rp-retention-days" value="30" min="1" max="365" style="max-width:120px;">
-                                <input class="cv-input" type="number" id="cfg-rp-max-sessions" value="200" min="1" max="5000" style="max-width:120px;">
+                        <div class="rp-section" data-rp-retention-panel="true">
+                            <h4 class="rp-section-title">Retention cleanup</h4>
+                            <div class="rp-controls-row">
+                                <input class="cv-input rp-input-compact" type="number" id="cfg-rp-retention-days" value="30" min="1" max="365">
+                                <input class="cv-input rp-input-compact" type="number" id="cfg-rp-max-sessions" value="200" min="1" max="5000">
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-cleanup">Run cleanup</button>
                             </div>
                             ${cleanupHtml}
@@ -1239,89 +1285,51 @@ export function installAiTab(SettingsView) {
             return `
                 <div class="settings-section-title">
                     <h2>AI 模型配置</h2>
+                    <p>统一管理云端与本地大语言模型连接、上游模型发现、角色路由与推理参数。</p>
                 </div>
                 ${this.renderScopeNotice('ai')}
-                <!-- Model list -->
-                <div class="settings-modern-card">
-                    <div class="settings-card-header" style="background:var(--bg-surface); border-bottom:1px solid var(--border-color); display:flex; flex-wrap:wrap; gap:12px;">
-                        <h3 id="ai-models-heading" style="margin:0; font-size:14px; font-weight:600;">大语言模型</h3>
-                        <div style="margin-left:auto;">
-                            <button type="button" class="cv-btn settings-btn-light" style="height:32px;" id="btn-add-llm" aria-label="添加模型" ${createDisabled}>+ 添加模型</button>
+
+                <div class="ai-settings-stack">
+                    <!-- 模型列表 -->
+                    <div class="settings-modern-card">
+                        <div class="settings-card-header">
+                            <h3 id="ai-models-heading" style="margin:0; font-size:14px; font-weight:600;">大语言模型</h3>
+                            <div class="ai-header-actions">
+                                <span class="settings-status-badge status-connected ai-active-summary-badge" title="当前激活模型">
+                                    <span class="status-dot"></span> 当前激活：<span id="ai-performance-model-name">${this.escapeHtml(aiInfo)}</span>
+                                </span>
+                                <button type="button" class="cv-btn settings-btn-light" id="btn-add-llm" aria-label="添加模型" ${createDisabled}>+ 添加模型</button>
+                            </div>
+                        </div>
+                        <div class="settings-card-table-wrapper">
+                            <table class="settings-modern-table" id="ai-models-table" aria-labelledby="ai-models-heading">
+                                <thead>
+                                    <tr>
+                                        <th>名称</th>
+                                        <th>服务商 / 协议</th>
+                                        <th>模型标识</th>
+                                        <th>角色</th>
+                                        <th>状态</th>
+                                        <th>操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Javascript Dynamically Inserted Here -->
+                                </tbody>
+                            </table>
                         </div>
                     </div>
-                    <div class="settings-card-table-wrapper">
-                        <table class="settings-modern-table" id="ai-models-table" aria-labelledby="ai-models-heading">
-                            <thead>
-                                <tr>
-                                    <th>名称</th>
-                                    <th>协议</th>
-                                    <th>模型标识</th>
-                                    <th>角色</th>
-                                    <th>状态</th>
-                                    <th>操作</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <!-- Javascript Dynamically Inserted Here -->
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
 
-                <!-- Block 2: 详情配置 -->
-                <div style="display:flex; gap:24px;">
-                    <div class="settings-modern-card" style="flex:2;">
-                        <div class="settings-card-header" style="background:var(--bg-surface);">
+                    <!-- 所选模型详情配置 -->
+                    <div class="settings-modern-card">
+                        <div class="settings-card-header">
                             <div class="settings-header-left">
                                 <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z" fill="var(--text-muted)"/></svg>
                                 <span>配置所选模型</span>
                             </div>
                         </div>
-                        <div class="settings-card-body" id="ai-detail-form">
+                        <div class="settings-card-body ai-detail-card-body" id="ai-detail-form">
                             <!-- Loaded by JS -->
-                        </div>
-                    </div>
-
-                    <div class="settings-modern-card" style="flex:1; border:1px solid var(--border-color); box-shadow:none;">
-                        <div class="settings-card-body" style="text-align:center; padding:32px 24px;">
-                            <h3 style="font-size:15px; color:#475569; margin:0 0 24px;">API 性能概览</h3>
-
-                            <div style="position:relative; width:140px; height:140px; margin:0 auto 24px;">
-                                <!-- Fake Donut Chart SVG -->
-                                <svg viewBox="0 0 36 36" style="width:100%; height:100%;">
-                                    <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#f1f5f9" stroke-width="4"></path>
-                                    <path d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="#10b981" stroke-width="4" stroke-dasharray="80, 100" stroke-dashoffset="0" style="transition: stroke-dasharray 1s ease-out;"></path>
-                                </svg>
-                                <div style="position:absolute; top:50%; left:50%; transform:translate(-50%, -50%);">
-                                    <div style="font-size:32px; font-weight:700; color:var(--text-primary); line-height:1;">450</div>
-                                    <div style="font-size:12px; color:#94a3b8; font-weight:600; text-transform:uppercase;">ms</div>
-                                </div>
-                            </div>
-
-                            <div style="font-size:13px; font-weight:600; color:#10b981; margin-bottom:24px;">● 网络延迟 (Latency)</div>
-
-                            <div style="text-align:left; font-size:13px; border-top:1px dashed var(--border-color); padding-top:16px;">
-                                <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-                                    <span class="text-muted">Token 消耗 (Daily)</span>
-                                    <span class="font-bold">14.2K / 50K</span>
-                                </div>
-                                <div style="background:#e2e8f0; height:6px; border-radius:3px; overflow:hidden; margin-bottom:16px;">
-                                    <div style="background:#3b82f6; width:28%; height:100%;"></div>
-                                </div>
-
-                                <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
-                                    <span class="text-muted">RPM (Requests/Min)</span>
-                                    <span class="font-bold">45 / 100</span>
-                                </div>
-                                <div style="background:#e2e8f0; height:6px; border-radius:3px; overflow:hidden;">
-                                    <div style="background:#ec4899; width:45%; height:100%;"></div>
-                                </div>
-                            </div>
-
-                            <div style="background:#ecfdf5; border:1px solid #d1fae5; border-radius:8px; padding:12px; margin-top:24px; text-align:left; font-size:12px; color:#065f46; display:flex; gap:8px;">
-                                <svg viewBox="0 0 24 24" style="width:16px; height:16px; fill:#10b981; flex-shrink:0;"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
-                                当前激活模型：<span id="ai-performance-model-name">${this.escapeHtml(aiInfo)}</span>。连接健康状态以测试连接与最近一次生成诊断为准。
-                            </div>
                         </div>
                     </div>
                 </div>

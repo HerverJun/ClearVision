@@ -524,8 +524,7 @@ export function installCameraTab(SettingsView) {
                     ? 'status-dot'
                     : (isDisconnected ? 'status-dot status-error' : 'status-dot');
                 const statusText = this.escapeHtml(rawConnectionStatus || '未知');
-                const bgClass = index === 0 ? '#fee2e2' : '#e0e7ff';
-                const fgClass = index === 0 ? 'var(--cinnabar)' : 'var(--primary)';
+                const avatarToneClass = index === 0 ? 'is-primary' : 'is-secondary';
                 const isSelected = this.selectedCameraBindingId === b.id;
                 const bindingId = this.escapeHtml(b.id || '');
                 const displayName = this.escapeHtml(b.displayName || '未命名相机');
@@ -539,7 +538,7 @@ export function installCameraTab(SettingsView) {
                 <tr class="camera-row" data-id="${bindingId}" style="cursor: pointer; background:${isSelected ? 'var(--panel-bg)' : 'transparent'};">
                     <td>
                         <div style="display:flex; align-items:center; gap:12px;">
-                            <div style="width:32px; height:32px; background:${bgClass}; border-radius:8px; display:flex; align-items:center; justify-content:center; color:${fgClass};">
+                            <div class="camera-row-avatar ${avatarToneClass}">
                                 <svg viewBox="0 0 24 24" style="width:18px;height:18px;fill:currentColor;"><path d="M12 4C7.58 4 4 7.58 4 12s3.58 8 8 8 8-3.58 8-8-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6zM12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zm0 8c-1.65 0-3-1.35-3-3s1.35-3 3-3 3 1.35 3 3-1.35 3-3 3z"/></svg>
                             </div>
                             <div>
@@ -1642,31 +1641,31 @@ export function installCameraTab(SettingsView) {
                 </div>
 
                 <!-- Parameters Card -->
-                <div class="settings-modern-card" style="margin-top:24px; background:#fafbfc;">
-                    <div class="settings-card-header" style="background:var(--bg-surface); display:flex; justify-content:space-between;">
+                <div class="settings-modern-card">
+                    <div class="settings-card-header">
                         <div class="settings-header-left">
-                            <svg viewBox="0 0 24 24" class="settings-header-icon" style="fill:#94a3b8;"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+                            <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
                             <span>参数配置: <span id="current-cam-name">未选择相机</span></span>
                         </div>
                     </div>
-                    <div class="settings-card-body">
-                        <div id="camera-selection-hint" class="settings-field-hint" style="display:block; margin-bottom:16px;">
+                    <div class="settings-card-stack">
+                        <div id="camera-selection-hint" class="settings-field-hint">
                             请先在上方绑定列表中选择一台相机，再进行预览、二维平面标定或参数保存。
                         </div>
-                        <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:24px; margin-bottom: 16px;">
+                        <div class="settings-grid-4">
                             <div class="settings-fieldset">
                                 <label>曝光时间 (Exposure Time)</label>
-                                <div class="input-with-suffix" style="position:relative;">
-                                    <input type="number" class="cv-input" id="cam-param-exposure" value="" style="padding-right:36px;">
-                                    <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">µs</span>
+                                <div class="input-with-suffix">
+                                    <input type="number" class="cv-input has-suffix-sm" id="cam-param-exposure" value="">
+                                    <span class="input-suffix-unit">µs</span>
                                 </div>
                                 <span class="settings-field-hint">范围: 10 - 1000000 µs</span>
                             </div>
                             <div class="settings-fieldset">
                                 <label>增益 (Gain)</label>
-                                <div class="input-with-suffix" style="position:relative;">
-                                    <input type="number" step="0.1" class="cv-input" id="cam-param-gain" value="" style="padding-right:36px;">
-                                    <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">dB</span>
+                                <div class="input-with-suffix">
+                                    <input type="number" step="0.1" class="cv-input has-suffix-sm" id="cam-param-gain" value="">
+                                    <span class="input-suffix-unit">dB</span>
                                 </div>
                                 <span class="settings-field-hint">范围: 0.0 - 24.0 dB</span>
                             </div>
@@ -1693,22 +1692,22 @@ export function installCameraTab(SettingsView) {
                                 <span class="settings-field-hint">仅作用于当前所选相机</span>
                             </div>
                         </div>
-                        <div style="display:grid; grid-template-columns:minmax(280px, 1fr); gap:24px; margin-bottom: 24px;">
+                        <div class="settings-grid-2">
                             <div class="settings-fieldset">
                                 <label>采集帧率 (Frame Rate)</label>
-                                <div class="input-with-suffix" style="position:relative;">
-                                    <input type="number" class="cv-input" id="cam-param-target-frame-rate" value="" min="1" max="120" style="padding-right:36px;" disabled readonly aria-disabled="true">
-                                    <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">fps</span>
+                                <div class="input-with-suffix">
+                                    <input type="number" class="cv-input has-suffix-sm" id="cam-param-target-frame-rate" value="" min="1" max="120" disabled readonly aria-disabled="true">
+                                    <span class="input-suffix-unit">fps</span>
                                 </div>
                                 <span class="settings-field-hint" id="cam-param-target-frame-rate-hint">帧驱动模式（Continuous / External）下可编辑；默认 30 fps，范围 1 - 120。</span>
                             </div>
                         </div>
-                        <div style="border-top:1px solid var(--border-color); padding-top:20px; margin-bottom:24px;">
-                            <div class="settings-header-left" style="margin-bottom:14px;">
-                                <svg viewBox="0 0 24 24" class="settings-header-icon" style="fill:#64748b;"><path d="M7 2v11h3v9l7-12h-4l4-8H7z"/></svg>
+                        <div class="settings-sub-section">
+                            <div class="settings-sub-section-title">
+                                <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M7 2v11h3v9l7-12h-4l4-8H7z"/></svg>
                                 <span>触发来源 / 触发方式</span>
                             </div>
-                            <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:24px;">
+                            <div class="settings-grid-4">
                                 <div class="settings-fieldset">
                                     <label>软件触发来源</label>
                                     <select class="cv-input" id="cam-param-software-trigger-source">
@@ -1730,43 +1729,44 @@ export function installCameraTab(SettingsView) {
                                 </div>
                                 <div class="settings-fieldset">
                                     <label>回车防抖时间</label>
-                                    <div class="input-with-suffix" style="position:relative;">
-                                        <input type="number" class="cv-input" id="cam-param-enter-debounce" value="200" min="0" max="5000" style="padding-right:42px;" disabled readonly aria-disabled="true">
-                                        <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">ms</span>
+                                    <div class="input-with-suffix">
+                                        <input type="number" class="cv-input has-suffix-sm" id="cam-param-enter-debounce" value="200" min="0" max="5000" disabled readonly aria-disabled="true">
+                                        <span class="input-suffix-unit">ms</span>
                                     </div>
                                     <span class="settings-field-hint">过滤 USB 回车重复触发。</span>
                                 </div>
                                 <div class="settings-fieldset">
                                     <label>回车等待超时</label>
-                                    <div class="input-with-suffix" style="position:relative;">
-                                        <input type="number" class="cv-input" id="cam-param-enter-timeout" value="30000" min="100" max="600000" style="padding-right:42px;" disabled readonly aria-disabled="true">
-                                        <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">ms</span>
+                                    <div class="input-with-suffix">
+                                        <input type="number" class="cv-input has-suffix-sm" id="cam-param-enter-timeout" value="30000" min="100" max="600000" disabled readonly aria-disabled="true">
+                                        <span class="input-suffix-unit">ms</span>
                                     </div>
                                     <span class="settings-field-hint">超过该时间未收到回车触发则报错。</span>
                                 </div>
                             </div>
-                            <div style="display:grid; grid-template-columns: 2fr 1fr; gap:24px; margin-top:16px; align-items:end;">
+                            <div class="camera-trigger-device-grid">
                                 <div class="settings-fieldset">
                                     <label>回车设备过滤</label>
-                                    <div style="display:flex; gap:8px;">
+                                    <div class="settings-inline-row">
                                         <input type="text" class="cv-input" id="cam-param-enter-device-id" value="" placeholder="留空表示接受任意键盘类回车设备" disabled readonly aria-disabled="true">
                                         <button type="button" class="cv-btn settings-btn-light" id="btn-learn-enter-trigger-device" disabled>学习 USB 设备</button>
                                     </div>
                                     <span class="settings-field-hint">学习后只接受该 USB 回车光电设备，避免普通键盘误触。</span>
                                 </div>
                                 <div class="settings-fieldset">
-                                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                        <input type="checkbox" id="cam-param-ignore-enter-busy" checked style="width:16px; height:16px; accent-color:var(--cinnabar);" disabled>
-                                        忙碌时忽略新触发
+                                    <label>触发防重入</label>
+                                    <label class="settings-checkbox-line">
+                                        <input type="checkbox" id="cam-param-ignore-enter-busy" checked disabled>
+                                        <span>忙碌时忽略新触发</span>
                                     </label>
-                                    <span class="settings-field-hint" style="margin-left:24px;">防止同一工件重复拍照。</span>
+                                    <span class="settings-field-hint settings-checkbox-hint">防止同一工件重复拍照。</span>
                                 </div>
                             </div>
-                            <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:24px; margin-top:16px;">
+                            <div class="camera-serial-grid">
                                 <div class="settings-fieldset">
                                     <label>串口号</label>
-                                    <div style="display:flex; gap:8px;">
-                                        <input type="text" class="cv-input" id="cam-param-serial-port-name" value="" placeholder="自动识别" style="min-width:0;" disabled readonly aria-disabled="true">
+                                    <div class="settings-inline-row">
+                                        <input type="text" class="cv-input" id="cam-param-serial-port-name" value="" placeholder="自动识别" disabled readonly aria-disabled="true">
                                         <button type="button" class="cv-btn settings-btn-light" id="btn-refresh-serial-photoelectric-port" ${triggerDisabled}>识别</button>
                                         <button type="button" class="cv-btn settings-btn-light" id="btn-test-serial-photoelectric" ${triggerDisabled}>测试</button>
                                     </div>
@@ -1779,54 +1779,58 @@ export function installCameraTab(SettingsView) {
                                 </div>
                                 <div class="settings-fieldset">
                                     <label>串口防抖时间</label>
-                                    <div class="input-with-suffix" style="position:relative;">
-                                        <input type="number" class="cv-input" id="cam-param-serial-debounce" value="200" min="0" max="5000" style="padding-right:42px;" disabled readonly aria-disabled="true">
-                                        <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">ms</span>
+                                    <div class="input-with-suffix">
+                                        <input type="number" class="cv-input has-suffix-sm" id="cam-param-serial-debounce" value="200" min="0" max="5000" disabled readonly aria-disabled="true">
+                                        <span class="input-suffix-unit">ms</span>
                                     </div>
                                     <span class="settings-field-hint">过滤遮挡帧重复触发。</span>
                                 </div>
                                 <div class="settings-fieldset">
                                     <label>串口等待超时</label>
-                                    <div class="input-with-suffix" style="position:relative;">
-                                        <input type="number" class="cv-input" id="cam-param-serial-timeout" value="30000" min="100" max="600000" style="padding-right:42px;" disabled readonly aria-disabled="true">
-                                        <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">ms</span>
+                                    <div class="input-with-suffix">
+                                        <input type="number" class="cv-input has-suffix-sm" id="cam-param-serial-timeout" value="30000" min="100" max="600000" disabled readonly aria-disabled="true">
+                                        <span class="input-suffix-unit">ms</span>
                                     </div>
                                     <span class="settings-field-hint">收到遮挡帧 01 11 后触发。</span>
                                 </div>
                             </div>
-                            <div class="settings-fieldset" style="margin-top:16px;">
-                                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                    <input type="checkbox" id="cam-param-ignore-serial-busy" checked style="width:16px; height:16px; accent-color:var(--cinnabar);" disabled>
-                                    串口忙碌时忽略新触发
+                            <div class="settings-fieldset">
+                                <label class="settings-checkbox-line">
+                                    <input type="checkbox" id="cam-param-ignore-serial-busy" checked disabled>
+                                    <span>串口忙碌时忽略新触发</span>
                                 </label>
-                                <span class="settings-field-hint" style="margin-left:24px;">仅串口光电触发来源下生效。</span>
+                                <span class="settings-field-hint settings-checkbox-hint">仅串口光电触发来源下生效。</span>
                             </div>
                         </div>
-                        <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:24px;">
-                            <div class="settings-fieldset">
-                                <label>图像宽度 (Width)</label>
-                                <div class="input-with-suffix" style="position:relative;">
-                                    <input type="number" class="cv-input" value="" style="padding-right:36px;" disabled readonly aria-disabled="true">
-                                    <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">px</span>
+                        <div class="settings-sub-section">
+                            <div class="settings-grid-2">
+                                <div class="settings-fieldset">
+                                    <label>图像宽度 (Width)</label>
+                                    <div class="input-with-suffix">
+                                        <input type="number" class="cv-input has-suffix-sm" value="" disabled readonly aria-disabled="true">
+                                        <span class="input-suffix-unit">px</span>
+                                    </div>
+                                    <span class="settings-field-hint">宽高参数暂未开放编辑，避免误以为已经保存生效。</span>
                                 </div>
-                                <span class="settings-field-hint">宽高参数暂未开放编辑，避免误以为已经保存生效。</span>
-                            </div>
-                            <div class="settings-fieldset">
-                                <label>图像高度 (Height)</label>
-                                <div class="input-with-suffix" style="position:relative;">
-                                    <input type="number" class="cv-input" value="" style="padding-right:36px;" disabled readonly aria-disabled="true">
-                                    <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:13px;">px</span>
+                                <div class="settings-fieldset">
+                                    <label>图像高度 (Height)</label>
+                                    <div class="input-with-suffix">
+                                        <input type="number" class="cv-input has-suffix-sm" value="" disabled readonly aria-disabled="true">
+                                        <span class="input-suffix-unit">px</span>
+                                    </div>
+                                    <span class="settings-field-hint">宽高参数暂未开放编辑，避免误以为已经保存生效。</span>
                                 </div>
-                                <span class="settings-field-hint">宽高参数暂未开放编辑，避免误以为已经保存生效。</span>
                             </div>
                         </div>
                     </div>
-                    <div class="settings-card-body" style="border-top:1px solid var(--border-color); display:flex; justify-content:flex-end; gap:12px; padding:16px 24px;">
-                        <button class="cv-btn settings-btn-light" id="btn-reset-camera-params">重置当前值</button>
-                        <button class="cv-btn settings-btn-danger" id="btn-save-camera-params" ${hardwareDisabled}>
-                            <svg viewBox="0 0 24 24" style="width:16px; height:16px; margin-right:6px; fill:currentColor;"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
-                            保存当前相机参数
-                        </button>
+                    <div class="settings-card-footer settings-card-footer--end">
+                        <div class="settings-card-footer-actions">
+                            <button class="cv-btn settings-btn-light" id="btn-reset-camera-params">重置当前值</button>
+                            <button class="cv-btn settings-btn-danger" id="btn-save-camera-params" ${hardwareDisabled}>
+                                <svg viewBox="0 0 24 24" style="width:16px; height:16px; margin-right:6px; fill:currentColor;"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
+                                保存当前相机参数
+                            </button>
+                        </div>
                     </div>
                 </div>
             `;

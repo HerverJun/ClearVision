@@ -5,6 +5,7 @@ import { LifecycleRegistry } from './lifecycleRegistry.js';
 import settingsApi from './settingsApi.js';
 import { installSettingsNormalizers } from './settingsNormalizers.js';
 import { installAiTab } from './tabs/aiTab.js';
+import { installAiProviderTools } from './tabs/aiProviderTools.js';
 import { installCameraTab } from './tabs/cameraTab.js';
 import { installPlcTab } from './tabs/plcTab.js';
 import { installRuntimePreviewPilotConsole } from './tabs/runtimePreviewPilotConsole.js';
@@ -429,7 +430,7 @@ export class SettingsView {
                         <div class="settings-panel settings-panel--full" data-section="database">${this.renderDatabaseTab()}</div>
                         <div class="settings-panel settings-panel--standard" data-section="runtime">${this.renderRuntimeTab()}</div>
                         <div class="settings-panel settings-panel--wide" data-section="cameras">${this.renderCameraTab()}</div>
-                        <div class="settings-panel settings-panel--full" data-section="ai">${this.renderAiTab()}</div>
+                        <div class="settings-panel settings-panel--wide" data-section="ai">${this.renderAiTab()}</div>
                         ${this.canManageRuntimePreviewPilot && this.isRuntimePreviewPilotDeveloperUiEnabled?.() ? `<div class="settings-panel settings-panel--full" data-section="runtime-preview-pilot">${this.renderRuntimePreviewPilotConsoleTab()}</div>` : ''}
                         ${this.canManageUsers ? `<div class="settings-panel settings-panel--wide" data-section="users">${this.renderUserManagementTab()}</div>` : ''}
                     </div>
@@ -674,6 +675,7 @@ installPlcTab(SettingsView);
 installTcpTab(SettingsView);
 installStationTab(SettingsView);
 installAiTab(SettingsView);
+installAiProviderTools(SettingsView);
 installRuntimePreviewPilotConsole(SettingsView);
 installCameraTab(SettingsView);
 installSystemTabs(SettingsView);

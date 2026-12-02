@@ -444,7 +444,7 @@ export function installTcpTab(SettingsView) {
         renderTcpProfileList() {
             if (!Array.isArray(this.tcpProfiles) || this.tcpProfiles.length === 0) {
                 return `
-                    <div style="padding: 24px; color: var(--text-muted); text-align: center;">
+                    <div class="tcp-profile-empty">
                         暂无 TCP Profile
                     </div>
                 `;
@@ -453,14 +453,17 @@ export function installTcpTab(SettingsView) {
             return this.tcpProfiles.map(profile => {
                 const active = profile.id === this.getSelectedTcpProfile()?.id;
                 const statusMeta = this.getTcpStatusMeta(profile);
+                const endpoint = profile.mode === 'Server'
+                    ? `${profile.localHost}:${profile.localPort}`
+                    : `${profile.remoteHost}:${profile.remotePort}`;
                 return `
-                    <button type="button" class="settings-list-item ${active ? 'active' : ''}" data-action="select-tcp-profile" data-profile-id="${this.escapeHtml(profile.id)}" data-tcp-profile-id="${this.escapeHtml(profile.id)}" style="width:100%; text-align:left;">
-                        <span style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
-                            <strong>${this.escapeHtml(profile.name)}</strong>
-                            <span class="settings-status-badge ${statusMeta.className}" style="white-space:nowrap;"><span class="status-dot"></span> ${statusMeta.text}</span>
+                    <button type="button" class="tcp-profile-item ${active ? 'active' : ''}" data-action="select-tcp-profile" data-profile-id="${this.escapeHtml(profile.id)}" data-tcp-profile-id="${this.escapeHtml(profile.id)}">
+                        <span class="tcp-profile-item-head">
+                            <strong class="tcp-profile-item-name" title="${this.escapeHtml(profile.name)}">${this.escapeHtml(profile.name)}</strong>
+                            <span class="settings-status-badge ${statusMeta.className}"><span class="status-dot"></span> ${statusMeta.text}</span>
                         </span>
-                        <span style="display:block; margin-top:6px; color:var(--text-muted); font-size:12px;">
-                            ${this.escapeHtml(profile.mode)} · ${this.escapeHtml(profile.mode === 'Server' ? `${profile.localHost}:${profile.localPort}` : `${profile.remoteHost}:${profile.remotePort}`)}
+                        <span class="tcp-profile-item-meta" title="${this.escapeHtml(`${profile.mode} · ${endpoint}`)}">
+                            ${this.escapeHtml(profile.mode)} · ${this.escapeHtml(endpoint)}
                         </span>
                     </button>
                 `;
@@ -472,7 +475,7 @@ export function installTcpTab(SettingsView) {
             if (!Array.isArray(frames) || frames.length === 0) {
                 return `
                     <tr>
-                        <td colspan="5" style="text-align:center; padding: 20px; color: var(--text-muted);">暂无收发日志</td>
+                        <td colspan="5" class="tcp-profile-empty">暂无收发日志</td>
                     </tr>
                 `;
             }
@@ -486,8 +489,8 @@ export function installTcpTab(SettingsView) {
                         <td>${this.escapeHtml(when)}</td>
                         <td>${this.escapeHtml(frame?.direction || '')}</td>
                         <td>${Number.parseInt(`${frame?.byteCount ?? 0}`, 10) || 0}</td>
-                        <td style="max-width:360px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${this.escapeHtml(text)}">${this.escapeHtml(text)}</td>
-                        <td style="max-width:360px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${this.escapeHtml(hex)}">${this.escapeHtml(hex)}</td>
+                        <td class="tcp-log-cell-ellipsis" title="${this.escapeHtml(text)}">${this.escapeHtml(text)}</td>
+                        <td class="tcp-log-cell-ellipsis" title="${this.escapeHtml(hex)}">${this.escapeHtml(hex)}</td>
                     </tr>
                 `;
             }).join('');
@@ -509,7 +512,7 @@ export function installTcpTab(SettingsView) {
                     </div>
                     ${this.renderScopeNotice('tcp')}
                     <div class="settings-modern-card">
-                        <div class="settings-card-body" style="display:flex; align-items:center; justify-content:center; min-height:260px;">
+                        <div class="tcp-empty-card">
                             <button class="cv-btn cv-btn-primary" id="btn-add-tcp-profile" ${profileMutationDisabled}>新增 Profile</button>
                         </div>
                     </div>
@@ -530,48 +533,48 @@ export function installTcpTab(SettingsView) {
                 </div>
                 ${this.renderScopeNotice('tcp')}
 
-                <div style="display:grid; grid-template-columns:minmax(220px, 280px) minmax(0, 1fr); gap:20px; align-items:start;">
+                <div class="tcp-settings-layout">
                     <div class="settings-modern-card">
                         <div class="settings-card-header">
                             <div class="settings-header-left">
                                 <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M4 7h16v2H4V7zm0 4h16v2H4v-2zm0 4h16v2H4v-2z"/></svg>
                                 <span>Profile</span>
                             </div>
-                            <button class="cv-btn settings-btn-light" id="btn-add-tcp-profile" ${profileMutationDisabled} style="padding:4px 10px;">新增</button>
+                            <button class="cv-btn settings-btn-light" id="btn-add-tcp-profile" ${profileMutationDisabled}>新增</button>
                         </div>
-                        <div class="settings-card-body" style="display:flex; flex-direction:column; gap:8px;">
+                        <div class="tcp-profile-list">
                             ${this.renderTcpProfileList()}
                         </div>
                     </div>
 
-                    <div style="display:flex; flex-direction:column; gap:20px;">
+                    <div class="tcp-settings-main">
                         <div class="settings-modern-card">
                             <div class="settings-card-header has-badge">
                                 <div class="settings-header-left">
                                     <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M3 5h18v4H3V5zm2 2v0h14V7H5zm-2 4h8v8H3v-8zm2 2v4h4v-4H5zm8-2h8v8h-8v-8zm2 2v4h4v-4h-4z"/></svg>
                                     <span>${this.escapeHtml(selected.name)}</span>
                                 </div>
-                                <div style="display:flex; gap:8px; align-items:center;">
+                                <div class="settings-btn-group">
                                     <div class="settings-status-badge ${statusMeta.className}" title="${this.escapeHtml(status?.lastError || '')}">
                                         <span class="status-dot"></span> ${statusMeta.text}
                                     </div>
                                     <button class="cv-btn settings-btn-light" id="btn-tcp-refresh" ${operationDisabled}>刷新</button>
                                 </div>
                             </div>
-                            <div class="settings-card-body">
-                                <div class="horizontal-flex">
-                                    <div class="settings-fieldset" style="flex:2;">
+                            <div class="settings-card-stack">
+                                <div class="tcp-basic-grid">
+                                    <div class="settings-fieldset">
                                         <label>名称</label>
                                         <input class="cv-input" data-tcp-field="name" value="${this.escapeHtml(selected.name)}">
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>启用</label>
                                         <label class="settings-toggle-row">
                                             <input type="checkbox" data-tcp-field="enabled" ${selected.enabled ? 'checked' : ''}>
                                             <span>Enabled</span>
                                         </label>
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1.2;">
+                                    <div class="settings-fieldset">
                                         <label>模式</label>
                                         <select class="cv-input" data-tcp-field="mode">
                                             <option value="Client" ${selected.mode === 'Client' ? 'selected' : ''}>Client</option>
@@ -580,79 +583,78 @@ export function installTcpTab(SettingsView) {
                                     </div>
                                 </div>
 
-                                <div class="horizontal-flex" style="margin-top:16px;">
-                                    <div class="settings-fieldset" style="flex:1.6;">
+                                <div class="tcp-endpoint-grid">
+                                    <div class="settings-fieldset">
                                         <label>远端 IP</label>
                                         <input class="cv-input" data-tcp-field="remoteHost" value="${this.escapeHtml(selected.remoteHost)}">
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>远端端口</label>
                                         <input type="number" class="cv-input" data-tcp-field="remotePort" value="${selected.remotePort || ''}">
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1.6;">
+                                    <div class="settings-fieldset">
                                         <label>本地监听 IP</label>
                                         <input class="cv-input" data-tcp-field="localHost" value="${this.escapeHtml(selected.localHost)}">
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>本地监听端口</label>
                                         <input type="number" class="cv-input" data-tcp-field="localPort" value="${selected.localPort || ''}">
                                     </div>
                                 </div>
 
-                                <div class="horizontal-flex" style="margin-top:16px;">
-                                    <div class="settings-fieldset" style="flex:1;">
+                                <div class="tcp-frame-grid">
+                                    <div class="settings-fieldset">
                                         <label>编码</label>
                                         <select class="cv-input" data-tcp-field="encoding">
                                             ${['UTF8', 'ASCII', 'GBK', 'HEX'].map(item => `<option value="${item}" ${selected.encoding === item ? 'selected' : ''}>${item}</option>`).join('')}
                                         </select>
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>报文模式</label>
                                         <select class="cv-input" data-tcp-field="frameMode">
                                             ${['Raw', 'Line', 'Hex', 'FixedLength'].map(item => `<option value="${item}" ${frameMode === item ? 'selected' : ''}>${item}</option>`).join('')}
                                         </select>
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>行结束符</label>
                                         <select class="cv-input" data-tcp-field="lineEnding" ${frameMode === 'Line' ? '' : 'disabled'}>
                                             ${['None', 'CR', 'LF', 'CRLF'].map(item => `<option value="${item}" ${selected.lineEnding === item ? 'selected' : ''}>${item}</option>`).join('')}
                                         </select>
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>固定长度</label>
                                         <input type="number" class="cv-input" data-tcp-field="fixedLength" value="${selected.fixedLength || ''}" ${frameMode === 'FixedLength' ? '' : 'disabled'}>
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>超时(ms)</label>
                                         <input type="number" class="cv-input" data-tcp-field="timeoutMs" value="${selected.timeoutMs || 5000}">
                                     </div>
                                 </div>
 
-                                <div class="horizontal-flex" style="margin-top:16px; align-items:center;">
+                                <div class="tcp-flags-row">
                                     <label class="settings-toggle-row"><input type="checkbox" data-tcp-field="keepAlive" ${selected.keepAlive ? 'checked' : ''}> <span>KeepAlive</span></label>
                                     <label class="settings-toggle-row"><input type="checkbox" data-tcp-field="reconnect" ${selected.reconnect ? 'checked' : ''}> <span>Reconnect</span></label>
                                     <label class="settings-toggle-row"><input type="checkbox" data-tcp-field="connectOnStartup" ${selected.connectOnStartup ? 'checked' : ''}> <span>ConnectOnStartup</span></label>
                                 </div>
 
-                                <div class="settings-fieldset" style="margin-top:16px;">
+                                <div class="settings-fieldset">
                                     <label>说明</label>
                                     <input class="cv-input" data-tcp-field="description" value="${this.escapeHtml(selected.description)}">
                                 </div>
-
-                                <div style="display:flex; justify-content:space-between; gap:12px; margin-top:18px;">
-                                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                                        ${isServer ? `
-                                            <button class="cv-btn settings-btn-dark" id="btn-tcp-server-start" ${operationDisabled}>开始监听</button>
-                                            <button class="cv-btn settings-btn-light" id="btn-tcp-server-stop" ${operationDisabled}>停止监听</button>
-                                        ` : `
-                                            <button class="cv-btn settings-btn-dark" id="btn-tcp-connect" ${operationDisabled}>连接</button>
-                                            <button class="cv-btn settings-btn-light" id="btn-tcp-disconnect" ${operationDisabled}>断开</button>
-                                        `}
-                                    </div>
-                                    <div style="display:flex; gap:8px;">
-                                        <button class="cv-btn settings-btn-light" id="btn-delete-tcp-profile" ${profileMutationDisabled}>删除</button>
-                                        <button class="cv-btn cv-btn-primary" id="btn-save-tcp" ${profileMutationDisabled}>保存 Profile</button>
-                                    </div>
+                            </div>
+                            <div class="settings-card-footer">
+                                <div class="settings-btn-group">
+                                    ${isServer ? `
+                                        <button class="cv-btn settings-btn-dark" id="btn-tcp-server-start" ${operationDisabled}>开始监听</button>
+                                        <button class="cv-btn settings-btn-light" id="btn-tcp-server-stop" ${operationDisabled}>停止监听</button>
+                                    ` : `
+                                        <button class="cv-btn settings-btn-dark" id="btn-tcp-connect" ${operationDisabled}>连接</button>
+                                        <button class="cv-btn settings-btn-light" id="btn-tcp-disconnect" ${operationDisabled}>断开</button>
+                                    `}
+                                </div>
+                                <div class="settings-card-footer-actions">
+                                    <button class="cv-btn settings-btn-light" id="btn-delete-tcp-profile" ${profileMutationDisabled}>删除</button>
+                                    <button class="cv-btn cv-btn-primary" id="btn-save-tcp" ${profileMutationDisabled}>保存 Profile</button>
                                 </div>
                             </div>
                         </div>
@@ -665,22 +667,26 @@ export function installTcpTab(SettingsView) {
                                 </div>
                                 <label class="settings-toggle-row"><input type="checkbox" id="tcp-wait-response" checked> <span>WaitResponse</span></label>
                             </div>
-                            <div class="settings-card-body">
-                                <div class="horizontal-flex">
-                                    <div class="settings-fieldset" style="flex:1;">
+                            <div class="settings-card-stack">
+                                <div class="settings-grid-2">
+                                    <div class="settings-fieldset">
                                         <label>发送文本</label>
                                         <textarea class="cv-input" id="tcp-send-text" rows="3">${this.escapeHtml(textValue)}</textarea>
-                                        <button class="cv-btn settings-btn-dark" id="btn-tcp-send-text" ${operationDisabled} style="margin-top:8px;">发送文本</button>
+                                        <div class="settings-btn-group">
+                                            <button class="cv-btn settings-btn-dark" id="btn-tcp-send-text" ${operationDisabled}>发送文本</button>
+                                        </div>
                                     </div>
-                                    <div class="settings-fieldset" style="flex:1;">
+                                    <div class="settings-fieldset">
                                         <label>发送 HEX</label>
                                         <textarea class="cv-input" id="tcp-send-hex" rows="3" placeholder="50494E47">${this.escapeHtml(hexValue)}</textarea>
-                                        <button class="cv-btn settings-btn-dark" id="btn-tcp-send-hex" ${operationDisabled} style="margin-top:8px;">发送 HEX</button>
+                                        <div class="settings-btn-group">
+                                            <button class="cv-btn settings-btn-dark" id="btn-tcp-send-hex" ${operationDisabled}>发送 HEX</button>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="settings-fieldset" style="margin-top:12px;">
+                                <div class="settings-fieldset">
                                     <label>最近响应</label>
-                                    <pre id="tcp-last-response" style="min-height:42px; max-height:120px; overflow:auto; padding:10px; background:rgba(15,23,42,0.08); border-radius:6px; white-space:pre-wrap;"></pre>
+                                    <pre id="tcp-last-response" class="tcp-response-pre"></pre>
                                 </div>
                             </div>
                         </div>

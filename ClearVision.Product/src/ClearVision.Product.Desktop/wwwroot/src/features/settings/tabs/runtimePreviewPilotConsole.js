@@ -61,7 +61,7 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                         <td>${this.sanitizeRuntimePreviewPilotValue(item.businessExplanation)}</td>
                     </tr>
                 `).join('')
-                : '<tr><td colspan="5" style="color:#64748b;">Scenario corpus has not been loaded.</td></tr>';
+                : '<tr><td colspan="5" class="rp-muted">Scenario corpus has not been loaded.</td></tr>';
             const redactedRows = redactedCases.length
                 ? redactedCases.slice(0, 24).map(item => `
                     <tr>
@@ -74,7 +74,7 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                         <td>${this.sanitizeRuntimePreviewPilotValue(item.expectedEngineerAction)}</td>
                     </tr>
                 `).join('')
-                : '<tr><td colspan="7" style="color:#64748b;">Redacted flow corpus has not been loaded.</td></tr>';
+                : '<tr><td colspan="7" class="rp-muted">Redacted flow corpus has not been loaded.</td></tr>';
             const releaseDecisionState = preReleaseReview?.releaseReviewAllowed === true
                 ? 'releaseAllowed'
                 : preReleaseReview?.requiresEngineerApproval === true
@@ -83,14 +83,14 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                         ? 'blocked'
                         : 'notRun';
             const releaseDecisionSummaryHtml = preReleaseReview
-                ? `<div data-rp-release-decision-state="${this.sanitizeRuntimePreviewPilotValue(releaseDecisionState)}" style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:8px;">
-                    <div data-rp-release-allowed-state="${preReleaseReview.releaseReviewAllowed === true}" style="padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:${preReleaseReview.releaseReviewAllowed === true ? '#dcfce7' : '#f8fafc'};">releaseAllowed: ${this.sanitizeRuntimePreviewPilotValue(preReleaseReview.releaseReviewAllowed === true)}</div>
-                    <div data-rp-approval-required-state="${preReleaseReview.requiresEngineerApproval === true}" style="padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:${preReleaseReview.requiresEngineerApproval === true ? '#fef3c7' : '#f8fafc'};">approvalRequired: ${this.sanitizeRuntimePreviewPilotValue(preReleaseReview.requiresEngineerApproval === true)}</div>
-                    <div data-rp-blocked-state="${preReleaseReview.releaseReviewAllowed !== true && preReleaseReview.requiresEngineerApproval !== true}" style="padding:8px; border:1px solid #cbd5e1; border-radius:8px; background:${preReleaseReview.releaseReviewAllowed !== true && preReleaseReview.requiresEngineerApproval !== true ? '#fee2e2' : '#f8fafc'};">blocked: ${this.sanitizeRuntimePreviewPilotValue(preReleaseReview.releaseReviewAllowed !== true && preReleaseReview.requiresEngineerApproval !== true)}</div>
+                ? `<div data-rp-release-decision-state="${this.sanitizeRuntimePreviewPilotValue(releaseDecisionState)}" class="rp-decision-grid">
+                    <div data-rp-release-allowed-state="${preReleaseReview.releaseReviewAllowed === true}" class="rp-decision-card ${preReleaseReview.releaseReviewAllowed === true ? 'is-allowed' : ''}">releaseAllowed: ${this.sanitizeRuntimePreviewPilotValue(preReleaseReview.releaseReviewAllowed === true)}</div>
+                    <div data-rp-approval-required-state="${preReleaseReview.requiresEngineerApproval === true}" class="rp-decision-card ${preReleaseReview.requiresEngineerApproval === true ? 'is-approval' : ''}">approvalRequired: ${this.sanitizeRuntimePreviewPilotValue(preReleaseReview.requiresEngineerApproval === true)}</div>
+                    <div data-rp-blocked-state="${preReleaseReview.releaseReviewAllowed !== true && preReleaseReview.requiresEngineerApproval !== true}" class="rp-decision-card ${preReleaseReview.releaseReviewAllowed !== true && preReleaseReview.requiresEngineerApproval !== true ? 'is-blocked' : ''}">blocked: ${this.sanitizeRuntimePreviewPilotValue(preReleaseReview.releaseReviewAllowed !== true && preReleaseReview.requiresEngineerApproval !== true)}</div>
                 </div>`
-                : '<div data-rp-release-decision-state="notRun" style="font-size:12px; color:#64748b; margin-bottom:8px;">Release decision has not been generated.</div>';
+                : '<div data-rp-release-decision-state="notRun" class="rp-muted">Release decision has not been generated.</div>';
             const preReleaseHtml = preReleaseReview
-                ? `<pre data-rp-pre-release-review-report="true" style="white-space:pre-wrap; font-size:11px; max-height:210px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-pre-release-review-report="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     reviewId: preReleaseReview.reviewId,
                     caseId: preReleaseReview.caseId,
                     sessionId: preReleaseReview.sessionId,
@@ -116,9 +116,9 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     deploymentExecuted: preReleaseReview.deploymentExecuted,
                     realResourcesTouched: preReleaseReview.realResourcesTouched
                 }, null, 2))}</pre>`
-                : '<div data-rp-pre-release-review-report="true" style="font-size:12px; color:#64748b;">No pre-release review report generated.</div>';
+                : '<div data-rp-pre-release-review-report="true" class="rp-muted">No pre-release review report generated.</div>';
             const packageHtml = packageReadiness
-                ? `<pre data-rp-package-readiness-report="true" style="white-space:pre-wrap; font-size:11px; max-height:170px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-package-readiness-report="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     reportId: packageReadiness.reportId,
                     sessionId: packageReadiness.sessionId,
                     readyForPackage: packageReadiness.readyForPackage,
@@ -138,9 +138,9 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     resourceTrace: packageReadiness.resourceTrace || [],
                     dependencyTrace: packageReadiness.dependencyTrace || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-package-readiness-report="true" style="font-size:12px; color:#64748b;">No package readiness report generated.</div>';
+                : '<div data-rp-package-readiness-report="true" class="rp-muted">No package readiness report generated.</div>';
             const manifestHtml = manifestDryRun
-                ? `<pre data-rp-manifest-dry-run-report="true" style="white-space:pre-wrap; font-size:11px; max-height:190px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-manifest-dry-run-report="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     manifestId: manifestDryRun.manifestId,
                     manifestHash: manifestDryRun.manifestHash,
                     workflowDraftHash: manifestDryRun.workflowDraftHash,
@@ -160,9 +160,9 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     packageCreated: manifestDryRun.packageCreated,
                     deploymentExecuted: manifestDryRun.deploymentExecuted
                 }, null, 2))}</pre>`
-                : '<div data-rp-manifest-dry-run-report="true" style="font-size:12px; color:#64748b;">No manifest dry-run report generated.</div>';
+                : '<div data-rp-manifest-dry-run-report="true" class="rp-muted">No manifest dry-run report generated.</div>';
             const stationHtml = stationCompatibility
-                ? `<pre data-rp-station-compatibility-report="true" style="white-space:pre-wrap; font-size:11px; max-height:190px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-station-compatibility-report="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     reportId: stationCompatibility.reportId,
                     manifestId: stationCompatibility.manifestId,
                     stationProfileId: stationCompatibility.stationProfileId,
@@ -181,9 +181,9 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     networkPolicy: stationCompatibility.stationProfile?.networkPolicy || 'redacted',
                     plcWriteAllowed: stationCompatibility.stationProfile?.plcWriteAllowed === true
                 }, null, 2))}</pre>`
-                : '<div data-rp-station-compatibility-report="true" style="font-size:12px; color:#64748b;">No station compatibility dry-run generated.</div>';
+                : '<div data-rp-station-compatibility-report="true" class="rp-muted">No station compatibility dry-run generated.</div>';
             const operatorHtml = operatorValidation
-                ? `<pre data-rp-operator-contract-validation-report="true" style="white-space:pre-wrap; font-size:11px; max-height:190px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-operator-contract-validation-report="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     reportId: operatorValidation.reportId,
                     manifestId: operatorValidation.manifestId,
                     stationProfileId: operatorValidation.stationProfileId,
@@ -194,9 +194,9 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     requiredEngineerApprovals: operatorValidation.requiredEngineerApprovals || [],
                     contractResults: operatorValidation.contractResults || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-operator-contract-validation-report="true" style="font-size:12px; color:#64748b;">No operator contract validation generated.</div>';
+                : '<div data-rp-operator-contract-validation-report="true" class="rp-muted">No operator contract validation generated.</div>';
             const stationProfilesHtml = stationProfiles
-                ? `<pre data-rp-station-profiles="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-station-profiles="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     profileCount: stationProfiles.profileCount,
                     profiles: stationProfileRows.map(item => ({
                         stationProfileId: item.stationProfileId,
@@ -211,18 +211,18 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                         networkPolicy: item.networkPolicy || 'redacted'
                     }))
                 }, null, 2))}</pre>`
-                : '<div data-rp-station-profiles="true" style="font-size:12px; color:#64748b;">No station profiles loaded.</div>';
+                : '<div data-rp-station-profiles="true" class="rp-muted">No station profiles loaded.</div>';
             const operatorRegistryHtml = operatorRegistry
-                ? `<pre data-rp-operator-contract-registry="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-operator-contract-registry="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     operatorContractVersion: operatorRegistry.operatorContractVersion,
                     contractCount: operatorRegistry.contractCount,
                     coveragePass: operatorCoverage?.coveragePass,
                     missingOperatorTypes: operatorCoverage?.missingOperatorTypes || [],
                     contracts: operatorRegistry.contracts || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-operator-contract-registry="true" style="font-size:12px; color:#64748b;">No operator contract registry loaded.</div>';
+                : '<div data-rp-operator-contract-registry="true" class="rp-muted">No operator contract registry loaded.</div>';
             const operatorCoverageHtml = operatorCoverage
-                ? `<pre data-rp-operator-contract-coverage="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-operator-contract-coverage="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     reportId: operatorCoverage.reportId,
                     operatorContractVersion: operatorCoverage.operatorContractVersion,
                     contractCount: operatorCoverage.contractCount,
@@ -230,21 +230,21 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     missingOperatorTypes: operatorCoverage.missingOperatorTypes || [],
                     coveredOperatorTypes: operatorCoverage.coveredOperatorTypes || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-operator-contract-coverage="true" style="font-size:12px; color:#64748b;">No operator contract coverage report loaded.</div>';
+                : '<div data-rp-operator-contract-coverage="true" class="rp-muted">No operator contract coverage report loaded.</div>';
             const governanceIndexHtml = governanceIndex
-                ? `<pre data-rp-governance-index="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(governanceIndex, null, 2))}</pre>`
-                : '<div data-rp-governance-index="true" style="font-size:12px; color:#64748b;">No governance index loaded.</div>';
+                ? `<pre data-rp-governance-index="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(governanceIndex, null, 2))}</pre>`
+                : '<div data-rp-governance-index="true" class="rp-muted">No governance index loaded.</div>';
             const artifactSummaryHtml = governanceExport
-                ? `<pre data-rp-artifact-report-summary="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-artifact-report-summary="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     exportId: governanceExport.exportId,
                     streamCounts: governanceExport.indexSummary || {},
                     redactionPass: governanceExport.redactionPass,
                     metadataOnly: governanceExport.metadataOnly,
                     realResourcesTouched: governanceExport.realResourcesTouched
                 }, null, 2))}</pre>`
-                : '<div data-rp-artifact-report-summary="true" style="font-size:12px; color:#64748b;">No artifact report summary preview loaded.</div>';
+                : '<div data-rp-artifact-report-summary="true" class="rp-muted">No artifact report summary preview loaded.</div>';
             const governanceExportHtml = governanceExport
-                ? `<pre data-rp-governance-export="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-governance-export="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     exportId: governanceExport.exportId,
                     generatedAtUtc: governanceExport.generatedAtUtc,
                     indexSummary: governanceExport.indexSummary,
@@ -252,85 +252,89 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                     metadataOnly: governanceExport.metadataOnly,
                     realResourcesTouched: governanceExport.realResourcesTouched
                 }, null, 2))}</pre>`
-                : '<div data-rp-governance-export="true" style="font-size:12px; color:#64748b;">No governance export loaded.</div>';
+                : '<div data-rp-governance-export="true" class="rp-muted">No governance export loaded.</div>';
             const lookupHtml = governanceLookup
-                ? `<pre data-rp-governance-lookup="true" style="white-space:pre-wrap; font-size:11px; max-height:130px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(governanceLookup, null, 2))}</pre>`
-                : '<div data-rp-governance-lookup="true" style="font-size:12px; color:#64748b;">No lookup result loaded.</div>';
+                ? `<pre data-rp-governance-lookup="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify(governanceLookup, null, 2))}</pre>`
+                : '<div data-rp-governance-lookup="true" class="rp-muted">No lookup result loaded.</div>';
             const explanationHtml = explanation
-                ? `<pre data-rp-agent-explanation="true" style="white-space:pre-wrap; font-size:11px; max-height:170px; overflow:auto;">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
+                ? `<pre data-rp-agent-explanation="true" class="rp-pre">${this.sanitizeRuntimePreviewPilotValue(JSON.stringify({
                     caseCount: explanation.caseCount,
                     passedCaseCount: explanation.passedCaseCount,
                     accepted: explanation.accepted,
                     expectedFields: ['readyStateExplanation', 'missingResourceExplanation', 'packageRiskExplanation', 'operatorContractExplanation', 'stationCompatibilityExplanation', 'releaseDecisionExplanation', 'workflowDraftVsReleaseExplanation', 'nextEngineerAction'],
                     cases: explanation.cases || []
                 }, null, 2))}</pre>`
-                : '<div data-rp-agent-explanation="true" style="font-size:12px; color:#64748b;">Agent explanation benchmark has not been loaded.</div>';
+                : '<div data-rp-agent-explanation="true" class="rp-muted">Agent explanation benchmark has not been loaded.</div>';
 
             return `
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-scenario-corpus-panel="true">
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                <h4 style="margin:0 0 8px;">Scenario Corpus</h4>
-                                <div style="display:flex; gap:8px; align-items:center;">
-                                    <select class="cv-input" id="cfg-rp-scenario-case-id" style="min-width:260px;">${corpusOptions}</select>
+                        <div class="rp-section" data-rp-scenario-corpus-panel="true">
+                            <div class="rp-section-head">
+                                <h4 class="rp-section-title">Scenario Corpus</h4>
+                                <div class="rp-controls-row">
+                                    <select class="cv-input" id="cfg-rp-scenario-case-id">${corpusOptions}</select>
                                     <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-load-corpus">Load corpus</button>
                                     <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-run-selected-scenario">Run selected scenario</button>
                                 </div>
                             </div>
-                            <table class="settings-modern-table" data-rp-scenario-corpus="true">
-                                <thead><tr><th>Case</th><th>Scenario</th><th>Status</th><th>Risk</th><th>Business explanation</th></tr></thead>
-                                <tbody>${corpusRows}</tbody>
-                            </table>
+                            <div class="settings-card-table-wrapper">
+                                <table class="settings-modern-table" data-rp-scenario-corpus="true">
+                                    <thead><tr><th>Case</th><th>Scenario</th><th>Status</th><th>Risk</th><th>Business explanation</th></tr></thead>
+                                    <tbody>${corpusRows}</tbody>
+                                </table>
+                            </div>
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-redacted-flow-corpus-panel="true">
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                <h4 style="margin:0 0 8px;">Redacted Flow Corpus</h4>
-                                <div style="display:flex; gap:8px; align-items:center;">
-                                    <select class="cv-input" id="cfg-rp-redacted-flow-case-id" style="min-width:260px;">${redactedOptions}</select>
-                                    <select class="cv-input" id="cfg-rp-station-profile-id" style="min-width:260px;">${stationProfileOptions}</select>
+                        <div class="rp-section" data-rp-redacted-flow-corpus-panel="true">
+                            <div class="rp-section-head">
+                                <h4 class="rp-section-title">Redacted Flow Corpus</h4>
+                                <div class="rp-controls-row">
+                                    <select class="cv-input" id="cfg-rp-redacted-flow-case-id">${redactedOptions}</select>
+                                    <select class="cv-input" id="cfg-rp-station-profile-id">${stationProfileOptions}</select>
                                     <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-load-redacted-flow-corpus">Load redacted flows</button>
                                     <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-load-station-profiles">Load station profiles</button>
                                     <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-load-operator-contract-registry">Load contracts</button>
                                     <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-run-redacted-flow-chain">Run full review chain</button>
                                 </div>
                             </div>
-                            <table class="settings-modern-table" data-rp-redacted-flow-corpus="true">
-                                <thead><tr><th>Case</th><th>Station profile</th><th>Workflow kind</th><th>Manifest risk</th><th>Station</th><th>Decision</th><th>Engineer action</th></tr></thead>
-                                <tbody>${redactedRows}</tbody>
-                            </table>
+                            <div class="settings-card-table-wrapper">
+                                <table class="settings-modern-table" data-rp-redacted-flow-corpus="true">
+                                    <thead><tr><th>Case</th><th>Station profile</th><th>Workflow kind</th><th>Manifest risk</th><th>Station</th><th>Decision</th><th>Engineer action</th></tr></thead>
+                                    <tbody>${redactedRows}</tbody>
+                                </table>
+                            </div>
                             ${stationProfilesHtml}
                             ${operatorRegistryHtml}
                             ${operatorCoverageHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-pre-release-review-panel="true">
-                            <h4 style="margin:0 0 8px;">Release review decision</h4>
+                        <div class="rp-section" data-rp-pre-release-review-panel="true">
+                            <h4 class="rp-section-title">Release review decision</h4>
                             ${releaseDecisionSummaryHtml}
                             ${preReleaseHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-package-readiness-panel="true">
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                <h4 style="margin:0 0 8px;">Package readiness bridge</h4>
+                        <div class="rp-section" data-rp-package-readiness-panel="true">
+                            <div class="rp-section-head">
+                                <h4 class="rp-section-title">Package readiness bridge</h4>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-package-readiness">Package readiness report</button>
                             </div>
                             ${packageHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-manifest-dry-run-panel="true">
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                <h4 style="margin:0 0 8px;">RuntimePackage manifest dry-run</h4>
+                        <div class="rp-section" data-rp-manifest-dry-run-panel="true">
+                            <div class="rp-section-head">
+                                <h4 class="rp-section-title">RuntimePackage manifest dry-run</h4>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-manifest-dry-run">Manifest dry-run</button>
                             </div>
                             ${manifestHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-station-compatibility-panel="true">
-                            <h4 style="margin:0 0 8px;">Station compatibility dry-run</h4>
+                        <div class="rp-section" data-rp-station-compatibility-panel="true">
+                            <h4 class="rp-section-title">Station compatibility dry-run</h4>
                             ${stationHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-operator-contract-validation-panel="true">
-                            <h4 style="margin:0 0 8px;">Operator contract validation</h4>
+                        <div class="rp-section" data-rp-operator-contract-validation-panel="true">
+                            <h4 class="rp-section-title">Operator contract validation</h4>
                             ${operatorHtml}
                         </div>
-                        <div style="margin-top:14px; border-top:1px solid var(--border-color); padding-top:12px;" data-rp-governance-panel="true">
-                            <h4 style="margin:0 0 8px;">Governance index, lookup, and export</h4>
-                            <div style="display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px;">
+                        <div class="rp-section" data-rp-governance-panel="true">
+                            <h4 class="rp-section-title">Governance index, lookup, and export</h4>
+                            <div class="rp-lookup-grid">
                                 <input class="cv-input" id="cfg-rp-lookup-session-id" placeholder="sessionId">
                                 <input class="cv-input" id="cfg-rp-lookup-report-id" placeholder="reportId">
                                 <input class="cv-input" id="cfg-rp-lookup-case-id" placeholder="caseId">
@@ -339,7 +343,7 @@ export function installRuntimePreviewPilotConsole(SettingsView) {
                                 <input class="cv-input" id="cfg-rp-lookup-station-profile-id" placeholder="stationProfileId">
                                 <input class="cv-input" id="cfg-rp-lookup-operator-type" placeholder="operatorType">
                             </div>
-                            <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+                            <div class="rp-controls-row rp-controls-row--end">
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-governance-index">Load index</button>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-governance-lookup">Lookup</button>
                                 <button class="cv-btn settings-btn-light" id="btn-runtime-preview-pilot-governance-export">Export manifest</button>

@@ -435,12 +435,11 @@ export function installStationTab(SettingsView) {
                 const active = mode === value;
                 return `
                     <button type="button"
-                        class="cv-btn station-mode-option"
+                        class="station-mode-option"
                         data-station-mode="${value}"
-                        aria-pressed="${active ? 'true' : 'false'}"
-                        style="flex:1; min-width:140px; height:auto; min-height:74px; padding:12px 14px; border-radius:8px; border:1px solid ${active ? 'var(--cinnabar)' : '#cbd5e1'}; background:${active ? 'rgba(231, 76, 60, 0.08)' : '#fff'}; color:${active ? 'var(--cinnabar)' : 'var(--text-color)'}; text-align:left; display:flex; flex-direction:column; gap:6px; cursor:pointer;">
-                        <strong style="font-size:14px;">${meta.label}</strong>
-                        <span style="font-size:12px; line-height:1.35; color:var(--text-muted);">${meta.title}</span>
+                        aria-pressed="${active ? 'true' : 'false'}">
+                        <strong class="station-mode-option-title">${meta.label}</strong>
+                        <span class="station-mode-option-desc">${meta.title}</span>
                     </button>
                 `;
             };
@@ -479,33 +478,33 @@ export function installStationTab(SettingsView) {
                             <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M4 5h16v6H4V5zm2 2v2h12V7H6zm-2 6h7v6H4v-6zm2 2v2h3v-2H6zm7-2h7v6h-7v-6zm2 2v2h3v-2h-3z"/></svg>
                             <span>通讯模式</span>
                         </div>
-                        <div class="settings-status-badge ${isDisabled ? 'status-disconnected' : 'status-connected'}" style="${isDisabled ? 'color:#64748b;' : ''}">
+                        <div class="settings-status-badge ${isDisabled ? '' : 'status-connected'}">
                             <span class="status-dot"></span> ${modeMeta.badge}
                         </div>
                     </div>
-                    <div class="settings-card-body">
-                        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:22px;">
+                    <div class="settings-card-stack">
+                        <div class="station-mode-grid">
                             ${modeButton('Disabled')}
                             ${modeButton('LocalLoopback')}
                             ${modeButton('LanController')}
                         </div>
-                        <div class="horizontal-flex" style="padding:0; align-items:flex-start; flex-wrap:wrap;">
-                            <div class="settings-fieldset" style="flex:1; min-width:180px;">
+                        <div class="station-params-grid">
+                            <div class="settings-fieldset">
                                 <label>Studio 监听端口</label>
                                 <input type="number" class="cv-input" id="cfg-station-port" min="1" max="65535" value="${settings.port || 5000}" ${isDisabled ? 'disabled' : ''}>
                                 <span class="settings-field-hint">本机通讯默认使用 127.0.0.1:${settings.port || 5000}。</span>
                             </div>
-                            <div class="settings-fieldset" style="flex:1.5; min-width:240px;">
+                            <div class="settings-fieldset">
                                 <label>LAN 主机名/IP</label>
                                 <input type="text" class="cv-input" id="cfg-station-lan-host" list="station-lan-addresses" value="${this.escapeHtml(settings.lanHost || settings.lanAddresses[0] || '')}" ${isDisabled ? 'disabled' : ''} placeholder="192.168.1.20">
                                 <datalist id="station-lan-addresses">${lanAddressOptions}</datalist>
                                 <span class="settings-field-hint">${settings.lanAddresses.length ? `已识别: ${settings.lanAddresses.map(item => this.escapeHtml(item)).join('、')}` : '未识别到非回环 IPv4，可手动填写。'}</span>
                             </div>
-                            <div class="settings-fieldset" style="min-width:190px;">
+                            <div class="settings-fieldset">
                                 <label>本机 Station 同步</label>
-                                <label style="display:flex; align-items:center; gap:10px; height:40px; font-size:13px; color:var(--text-color);">
+                                <label class="settings-checkbox-line">
                                     <input type="checkbox" id="cfg-station-local-sync" ${settings.localStationSyncEnabled ? 'checked' : ''} ${isDisabled ? 'disabled' : ''}>
-                                    写入本机 Station 配置
+                                    <span>写入本机 Station 配置</span>
                                 </label>
                                 <span class="settings-field-hint">仅管理这台电脑上的 Station。</span>
                             </div>
@@ -519,20 +518,22 @@ export function installStationTab(SettingsView) {
                             <svg viewBox="0 0 24 24" class="settings-header-icon"><path d="M12 1a5 5 0 00-5 5v3H6a2 2 0 00-2 2v9a2 2 0 002 2h12a2 2 0 002-2v-9a2 2 0 00-2-2h-1V6a5 5 0 00-5-5zm-3 8V6a3 3 0 116 0v3H9z"/></svg>
                             <span>共享 Token</span>
                         </div>
-                        <div class="settings-status-badge ${settings.token?.hasToken ? 'status-connected' : 'status-disconnected'}" style="${settings.token?.hasToken ? '' : 'color:#b45309;'}">
+                        <div class="settings-status-badge ${settings.token?.hasToken ? 'status-connected' : 'status-pending'}">
                             <span class="status-dot"></span> ${settings.token?.hasToken ? '已生成' : '未生成'}
                         </div>
                     </div>
-                    <div class="settings-card-body">
-                        <div class="horizontal-flex" style="padding:0; align-items:flex-end; flex-wrap:wrap;">
-                            <div class="settings-fieldset" style="flex:1; min-width:280px;">
+                    <div class="settings-card-stack">
+                        <div class="station-token-row">
+                            <div class="settings-fieldset">
                                 <label>Station token</label>
-                                <input type="text" class="cv-input font-mono" readonly value="${this.escapeHtml(tokenDisplay)}">
+                                <input type="text" class="cv-input font-mono" id="cfg-station-token" readonly value="${this.escapeHtml(tokenDisplay)}">
                                 <span class="settings-field-hint">LAN 模式必须携带 token；保存启用通讯时会自动生成。</span>
                             </div>
-                            <button class="cv-btn settings-btn-light" id="btn-reveal-station-token" ${tokenMutationDisabled} style="padding:0 16px;">显示</button>
-                            <button class="cv-btn settings-btn-light" id="btn-copy-station-token" ${tokenMutationDisabled} style="padding:0 16px;">复制</button>
-                            <button class="cv-btn settings-btn-dark" id="btn-regenerate-station-token" ${tokenMutationDisabled}>重新生成</button>
+                            <div class="station-token-actions">
+                                <button class="cv-btn settings-btn-light" id="btn-reveal-station-token" ${tokenMutationDisabled}>显示</button>
+                                <button class="cv-btn settings-btn-light" id="btn-copy-station-token" ${tokenMutationDisabled}>复制</button>
+                                <button class="cv-btn settings-btn-dark" id="btn-regenerate-station-token" ${tokenMutationDisabled}>重新生成</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -544,44 +545,44 @@ export function installStationTab(SettingsView) {
                             <span>连接片段与运行状态</span>
                         </div>
                     </div>
-                    <div class="settings-card-body">
-                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:16px; margin-bottom:18px;">
-                            <div style="border:1px solid var(--border-color); border-radius:8px; padding:14px;">
-                                <div style="font-size:13px; font-weight:600; margin-bottom:8px;">本机 Station</div>
-                                <pre class="font-mono" style="white-space:pre-wrap; word-break:break-all; margin:0; font-size:12px; line-height:1.5;">${this.escapeHtml(localSnippet)}</pre>
+                    <div class="settings-card-stack">
+                        <div class="settings-grid-2">
+                            <div class="station-snippet-box">
+                                <div class="station-snippet-title">本机 Station</div>
+                                <pre class="station-snippet-code">${this.escapeHtml(localSnippet)}</pre>
                             </div>
-                            <div style="border:1px solid var(--border-color); border-radius:8px; padding:14px;">
-                                <div style="font-size:13px; font-weight:600; margin-bottom:8px;">远端 Station</div>
-                                <pre class="font-mono" style="white-space:pre-wrap; word-break:break-all; margin:0; font-size:12px; line-height:1.5;">${this.escapeHtml(remoteSnippet)}</pre>
+                            <div class="station-snippet-box">
+                                <div class="station-snippet-title">远端 Station</div>
+                                <pre class="station-snippet-code">${this.escapeHtml(remoteSnippet)}</pre>
                             </div>
                         </div>
-                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:16px;">
-                            <div>
-                                <label style="display:block; font-size:13px; font-weight:600; margin-bottom:8px;">配置路径</label>
-                                <div class="font-mono" style="font-size:12px; line-height:1.6; word-break:break-all;">
+                        <div class="settings-grid-2">
+                            <div class="station-info-block">
+                                <label class="station-info-label">配置路径</label>
+                                <div class="station-info-paths">
                                     Studio: ${this.escapeHtml(settings.paths?.studio || '')}<br>
                                     Station: ${this.escapeHtml(settings.paths?.localStation || '')}
                                 </div>
                             </div>
-                            <div>
-                                <label style="display:block; font-size:13px; font-weight:600; margin-bottom:8px;">重启提示</label>
-                                <ul style="margin:0; padding-left:18px; color:var(--text-muted); font-size:13px; line-height:1.6;">
+                            <div class="station-info-block">
+                                <label class="station-info-label">重启提示</label>
+                                <ul class="station-info-list">
                                     ${restartMessages.map(item => `<li>${this.escapeHtml(item)}</li>`).join('')}
                                 </ul>
                             </div>
                         </div>
-                        <div style="margin-top:18px; padding:12px 14px; border-radius:8px; background:var(--bg-subtle); border:1px solid var(--border-color);">
-                            <ul style="margin:0; padding-left:18px; color:var(--text-muted); font-size:12px; line-height:1.6;">
+                        <div class="station-diagnostics-box">
+                            <ul class="station-info-list">
                                 ${diagnosticsHtml}
                             </ul>
                         </div>
                     </div>
                 </div>
 
-                <div class="settings-floating-footer">
-                    <button class="cv-btn settings-btn-light" id="btn-open-station-monitor" style="padding:0 14px;">Station 监控</button>
-                    <button class="cv-btn settings-btn-light" id="btn-reset-station-communication" style="width:100px;">取消</button>
-                    <button class="cv-btn settings-btn-danger" id="btn-save-station-communication" ${settingsMutationDisabled} style="width:150px;">保存 Station 设置</button>
+                <div class="settings-tab-actions">
+                    <button class="cv-btn settings-btn-light" id="btn-open-station-monitor">Station 监控</button>
+                    <button class="cv-btn settings-btn-light" id="btn-reset-station-communication">取消</button>
+                    <button class="cv-btn settings-btn-danger" id="btn-save-station-communication" ${settingsMutationDisabled}>保存 Station 设置</button>
                 </div>
             `;
         }
