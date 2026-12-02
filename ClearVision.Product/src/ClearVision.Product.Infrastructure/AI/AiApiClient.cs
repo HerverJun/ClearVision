@@ -356,47 +356,11 @@ public class AiApiClient
         };
     }
 
-    private static string BuildOpenAiApiUrl(AiGenerationOptions options)
-    {
-        var apiUrl = "https://api.openai.com/v1/chat/completions";
-        if (!string.IsNullOrWhiteSpace(options.BaseUrl))
-        {
-            apiUrl = options.BaseUrl.Trim();
-            if (!UrlPathEndsWith(apiUrl, "/chat/completions"))
-            {
-                if (!UrlPathContains(apiUrl, "/v1/") &&
-                    !UrlPathEndsWith(apiUrl, "/v1"))
-                {
-                    apiUrl = AppendPathSegment(apiUrl, "v1");
-                }
+    private static string BuildOpenAiApiUrl(AiGenerationOptions options) =>
+        AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOpenAiChatUrl(options.BaseUrl), options.ExtraQuery);
 
-                apiUrl = AppendPathSegment(apiUrl, "chat/completions");
-            }
-        }
-
-        return AppendQueryParameters(apiUrl, options.ExtraQuery);
-    }
-
-    private static string BuildOpenAiResponsesApiUrl(AiGenerationOptions options)
-    {
-        var apiUrl = "https://api.openai.com/v1/responses";
-        if (!string.IsNullOrWhiteSpace(options.BaseUrl))
-        {
-            apiUrl = options.BaseUrl.Trim();
-            if (!UrlPathEndsWith(apiUrl, "/responses"))
-            {
-                if (!UrlPathContains(apiUrl, "/v1/") &&
-                    !UrlPathEndsWith(apiUrl, "/v1"))
-                {
-                    apiUrl = AppendPathSegment(apiUrl, "v1");
-                }
-
-                apiUrl = AppendPathSegment(apiUrl, "responses");
-            }
-        }
-
-        return AppendQueryParameters(apiUrl, options.ExtraQuery);
-    }
+    private static string BuildOpenAiResponsesApiUrl(AiGenerationOptions options) =>
+        AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOpenAiResponsesUrl(options.BaseUrl), options.ExtraQuery);
 
     private static string BuildAzureOpenAiApiUrl(AiGenerationOptions options)
     {
@@ -433,19 +397,8 @@ public class AiApiClient
         return AppendQueryParameters(apiUrl, extraQuery);
     }
 
-    private static string BuildOllamaChatApiUrl(AiGenerationOptions options)
-    {
-        var apiUrl = string.IsNullOrWhiteSpace(options.BaseUrl)
-            ? "http://localhost:11434"
-            : options.BaseUrl!.Trim();
-
-        if (!UrlPathEndsWith(apiUrl, "/api/chat"))
-        {
-            apiUrl = AppendPathSegment(apiUrl, "api/chat");
-        }
-
-        return AppendQueryParameters(apiUrl, options.ExtraQuery);
-    }
+    private static string BuildOllamaChatApiUrl(AiGenerationOptions options) =>
+        AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOllamaChatUrl(options.BaseUrl), options.ExtraQuery);
 
     private static string ResolveProtocol(AiGenerationOptions options)
     {
@@ -706,7 +659,7 @@ public class AiApiClient
         var support = AiReasoningModelFamilyCatalog.Resolve(options.Provider, options.Model, options.BaseUrl, options.Protocol);
         var requestBody = BuildAnthropicRequestBody(systemPrompt, messages, options, stream: false, support);
 
-        var apiUrl = AppendQueryParameters(options.BaseUrl ?? "https://api.anthropic.com/v1/messages", options.ExtraQuery);
+        var apiUrl = AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveAnthropicMessagesUrl(options.BaseUrl), options.ExtraQuery);
         var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
         ApplyAuthHeaders(request, options, AiModelConfig.AuthModeHeaderKey, "x-api-key");
         request.Headers.Remove("anthropic-version");
@@ -777,7 +730,7 @@ public class AiApiClient
         var support = AiReasoningModelFamilyCatalog.Resolve(options.Provider, options.Model, options.BaseUrl, options.Protocol);
         var requestBody = BuildAnthropicRequestBody(systemPrompt, messages, options, stream: true, support);
 
-        var apiUrl = AppendQueryParameters(options.BaseUrl ?? "https://api.anthropic.com/v1/messages", options.ExtraQuery);
+        var apiUrl = AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveAnthropicMessagesUrl(options.BaseUrl), options.ExtraQuery);
         var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
         ApplyAuthHeaders(request, options, AiModelConfig.AuthModeHeaderKey, "x-api-key");
         request.Headers.Remove("anthropic-version");

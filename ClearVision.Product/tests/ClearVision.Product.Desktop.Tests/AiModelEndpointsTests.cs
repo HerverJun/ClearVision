@@ -1633,6 +1633,155 @@ public class AiModelEndpointsTests
         return appConfig;
     }
 
+    private static StringContent Json(object payload) =>
+        new(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+    private static HttpResponseMessage JsonResponse(string body) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(body, Encoding.UTF8, "application/json")
+    };
+
+    [Fact]
+    public async Task ProviderEndpoints_ShouldMaskKeyAndRejectDeleteWhileReferenced()
+    {
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        using var create = await host.Client.PostAsync("/api/ai/providers", Json(new
+        {
+            name = "DeepSeek",
+            provider = "OpenAI Compatible",
+            baseUrl = "https://api.deepseek.com",
+            apiKey = "provider-secret-key"
+        }));
+        var createJson = await create.Content.ReadAsStringAsync();
+        create.StatusCode.Should().Be(HttpStatusCode.OK, createJson);
+        createJson.Should().NotContain("provider-secret-key");
+        using var createDoc = JsonDocument.Parse(createJson);
+        var providerId = createDoc.RootElement.GetProperty("id").GetString()!;
+        createDoc.RootElement.GetProperty("hasApiKey").GetBoolean().Should().BeTrue();
+
+        using var batch = await host.Client.PostAsync($"/api/ai/providers/{providerId}/models/batch", Json(new
+        {
+            models = new[] { new { model = "deepseek-chat" }, new { model = "deepseek-chat" }, new { model = "deepseek-reasoner" } }
+        }));
+        var batchJson = await batch.Content.ReadAsStringAsync();
+        batch.StatusCode.Should().Be(HttpStatusCode.OK, batchJson);
+        batchJson.Should().NotContain("provider-secret-key");
+        using var batchDoc = JsonDocument.Parse(batchJson);
+        batchDoc.RootElement.GetProperty("added").GetArrayLength().Should().Be(2);
+        batchDoc.RootElement.GetProperty("skipped").GetInt32().Should().Be(1);
+        host.AiConfigStore.GetAll().Count(m => m.ProviderId == providerId).Should().Be(2);
+
+        using var list = await host.Client.GetAsync("/api/ai/providers");
+        var listJson = await list.Content.ReadAsStringAsync();
+        listJson.Should().NotContain("provider-secret-key");
+        using var listDoc = JsonDocument.Parse(listJson);
+        listDoc.RootElement.EnumerateArray()
+            .First(x => x.GetProperty("id").GetString() == providerId)
+            .GetProperty("modelCount").GetInt32().Should().Be(2);
+
+        using var blocked = await host.Client.DeleteAsync($"/api/ai/providers/{providerId}");
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var update = await host.Client.PutAsync($"/api/ai/providers/{providerId}", Json(new
+        {
+            name = "DeepSeek 2",
+            provider = "OpenAI Compatible",
+            baseUrl = "https://api2.deepseek.com"
+        }));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+        host.AiConfigStore.GetAll().Where(m => m.ProviderId == providerId)
+            .Should().OnlyContain(m => m.BaseUrl == "https://api2.deepseek.com" && m.ApiKey == "provider-secret-key");
+    }
+
+    [Fact]
+    public async Task DiscoverModels_ShouldUseDraftAndFallBackToStoredKeyWithoutEchoingIt()
+    {
+        HttpRequestMessage? captured = null;
+        await using var host = await AiModelEndpointTestHost.CreateAsync((request, _) =>
+        {
+            captured = request;
+            return Task.FromResult(JsonResponse("{\"data\":[{\"id\":\"m-b\"},{\"id\":\"m-a\"}]}"));
+        });
+        var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "Stored",
+            BaseUrl = "https://stored.example/v1",
+            ApiKey = "stored-secret-key"
+        });
+
+        using var response = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            providerId = provider.Id,
+            protocol = "openai_compatible",
+            baseUrl = "https://draft.example/api/paas/v4"
+        }));
+
+        var json = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, json);
+        json.Should().NotContain("stored-secret-key");
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
+        document.RootElement.GetProperty("models").EnumerateArray().Select(x => x.GetProperty("id").GetString())
+            .Should().Equal("m-a", "m-b");
+        captured!.RequestUri!.ToString().Should().Be("https://draft.example/api/paas/v4/models");
+        captured.Headers.Authorization!.Parameter.Should().Be("stored-secret-key");
+    }
+
+    [Fact]
+    public async Task DiscoverModels_WithoutAnyKey_ShouldReportMissingKeyAndNeverCallUpstream()
+    {
+        var called = false;
+        await using var host = await AiModelEndpointTestHost.CreateAsync((_, _) =>
+        {
+            called = true;
+            return Task.FromResult(JsonResponse("{}"));
+        });
+
+        using var response = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            protocol = "openai_compatible",
+            baseUrl = "https://x.example/v1"
+        }));
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        document.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("errorCode").GetString().Should().Be("missing_api_key");
+        called.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task EndpointPreview_ShouldReturnResolvedUrlsFromSingleRuleSource()
+    {
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        using var response = await host.Client.PostAsync("/api/ai/endpoint-preview", Json(new
+        {
+            protocol = "openai_compatible",
+            baseUrl = "https://open.bigmodel.cn/api/paas/v4"
+        }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        document.RootElement.GetProperty("chatUrl").GetString()
+            .Should().Be("https://open.bigmodel.cn/api/paas/v4/chat/completions");
+        document.RootElement.GetProperty("modelsUrl").GetString()
+            .Should().Be("https://open.bigmodel.cn/api/paas/v4/models");
+        document.RootElement.GetProperty("modelsSupported").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ProviderEndpoints_ForNonAdmin_ShouldBeForbidden()
+    {
+        await using var host = await AiModelEndpointTestHost.CreateAsync(userRole: "Operator");
+
+        using var list = await host.Client.GetAsync("/api/ai/providers");
+        using var discover = await host.Client.PostAsync("/api/ai/providers/discover", Json(new { protocol = "openai_compatible" }));
+
+        list.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        discover.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     private sealed class AiModelEndpointTestHost : IAsyncDisposable
     {
         private readonly WebApplication _app;
@@ -1728,6 +1877,7 @@ public class AiModelEndpointsTests
                 ? new HttpClient()
                 : new HttpClient(new CaptureHandler(aiSendAsync));
             builder.Services.AddSingleton(new AiApiClient(httpClient, aiConfigStore));
+            builder.Services.AddSingleton(new AiUpstreamModelCatalog(httpClient));
 
             var app = builder.Build();
             app.Use(async (context, next) =>

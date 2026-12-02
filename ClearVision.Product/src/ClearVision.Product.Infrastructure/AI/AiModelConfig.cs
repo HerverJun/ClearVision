@@ -42,6 +42,9 @@ public class AiModelConfig
 
     public string Provider { get; set; } = "OpenAI Compatible";
 
+    /// <summary>所属服务商（连接）ID；连接字段在运行时由服务商填充。</summary>
+    public string? ProviderId { get; set; }
+
     /// <summary>真实 API 密钥（GET 接口不返回此字段）</summary>
     public string ApiKey { get; set; } = string.Empty;
 

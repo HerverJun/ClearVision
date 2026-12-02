@@ -391,6 +391,8 @@ public static class SettingsEndpoints
         });
 
         // 创建新模型
+        app.MapAiProviderEndpoints();
+
         app.MapPost("/api/ai/models", (AiModelCreateRequest request, AiConfigStore configStore, HttpContext context) =>
         {
             if (!IsAdmin(context))
@@ -406,6 +408,7 @@ public static class SettingsEndpoints
                     Name = request.Name ?? "新建模型",
                     DisplayName = request.DisplayName,
                     Provider = request.Provider ?? AiModelConfig.GetLegacyProviderByProtocol(request.Protocol),
+                    ProviderId = request.ProviderId,
                     ApiKey = request.ApiKey ?? "",
                     Model = request.Model ?? string.Empty,
                     BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl,
@@ -455,6 +458,7 @@ public static class SettingsEndpoints
                     Name = request.Name!,
                     DisplayName = request.DisplayName,
                     Provider = request.Provider!,
+                    ProviderId = request.ProviderId,
                     ApiKey = request.ApiKey ?? "", // 空字符串 → 保留原值（由 AiConfigStore.Update 处理）
                     Model = request.Model ?? string.Empty,
                     BaseUrl = request.BaseUrl,
@@ -2716,7 +2720,7 @@ public static class SettingsEndpoints
         return (int)Math.Clamp(stopwatch.ElapsedMilliseconds, 0, int.MaxValue);
     }
 
-    private static AiApiKeyUpdateMode ResolveApiKeyUpdateMode(string? apiKeyOperation, string? apiKey)
+    internal static AiApiKeyUpdateMode ResolveApiKeyUpdateMode(string? apiKeyOperation, string? apiKey)
     {
         var normalized = string.IsNullOrWhiteSpace(apiKeyOperation)
             ? (string.IsNullOrWhiteSpace(apiKey) ? "keep" : "replace")
@@ -2744,12 +2748,13 @@ public static class SettingsEndpoints
         m.Capabilities
     };
 
-    private static object ToAiModelResponse(AiModelConfig m) => new
+    internal static object ToAiModelResponse(AiModelConfig m) => new
     {
         m.Id,
         m.Name,
         m.DisplayName,
         m.Provider,
+        m.ProviderId,
         hasApiKey = !string.IsNullOrWhiteSpace(m.ApiKey),
         apiKeyMasked = AiSecretSanitizer.MaskApiKey(!string.IsNullOrWhiteSpace(m.ApiKey)),
         m.Model,
@@ -2778,7 +2783,7 @@ public static class SettingsEndpoints
         ReasoningSupport = m.GetReasoningSupport()
     };
 
-    private static Dictionary<string, string>? MaskSensitiveStringMap(Dictionary<string, string>? values)
+    internal static Dictionary<string, string>? MaskSensitiveStringMap(Dictionary<string, string>? values)
     {
         if (values == null)
         {
@@ -2796,7 +2801,7 @@ public static class SettingsEndpoints
         return result;
     }
 
-    private static Dictionary<string, JsonElement>? MaskSensitiveJsonMap(Dictionary<string, JsonElement>? values)
+    internal static Dictionary<string, JsonElement>? MaskSensitiveJsonMap(Dictionary<string, JsonElement>? values)
     {
         if (values == null)
         {
@@ -3471,7 +3476,7 @@ public static class SettingsEndpoints
                displayName.Contains("bthenum", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Dictionary<string, string>? CloneStringMap(Dictionary<string, string>? source)
+    internal static Dictionary<string, string>? CloneStringMap(Dictionary<string, string>? source)
     {
         if (source == null)
             return null;
@@ -3479,7 +3484,7 @@ public static class SettingsEndpoints
         return source.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static Dictionary<string, JsonElement>? CloneJsonMap(Dictionary<string, JsonElement>? source)
+    internal static Dictionary<string, JsonElement>? CloneJsonMap(Dictionary<string, JsonElement>? source)
     {
         if (source == null)
             return null;
@@ -3565,6 +3570,7 @@ public class AiModelCreateRequest
     public string? Name { get; set; }
     public string? DisplayName { get; set; }
     public string? Provider { get; set; }
+    public string? ProviderId { get; set; }
     public string? ApiKey { get; set; }
     public string? ApiKeyOperation { get; set; }
     public string? Model { get; set; }
@@ -3592,6 +3598,7 @@ public class AiModelUpdateRequest
     public string? Name { get; set; }
     public string? DisplayName { get; set; }
     public string? Provider { get; set; }
+    public string? ProviderId { get; set; }
     public string? ApiKey { get; set; }
     public string? ApiKeyOperation { get; set; }
     public string? Model { get; set; }

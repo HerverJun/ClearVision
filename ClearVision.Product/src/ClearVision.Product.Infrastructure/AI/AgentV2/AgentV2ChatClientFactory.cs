@@ -70,28 +70,7 @@ public static class AgentV2ChatClientFactory
 
     public static Uri NormalizeOpenAiBaseEndpoint(string? baseUrl)
     {
-        if (string.IsNullOrWhiteSpace(baseUrl))
-        {
-            return new Uri("https://api.openai.com/v1");
-        }
-
-        var trimmed = baseUrl.Trim().TrimEnd('/');
-        string[] suffixes = ["/chat/completions", "/responses"];
-        foreach (var suffix in suffixes)
-        {
-            if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            {
-                trimmed = trimmed[..^suffix.Length].TrimEnd('/');
-                break;
-            }
-        }
-
-        if (!trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed += "/v1";
-        }
-
-        return new Uri(trimmed);
+        return new Uri(AiEndpointResolver.ResolveOpenAiBaseUrl(baseUrl));
     }
 
     /// <summary>

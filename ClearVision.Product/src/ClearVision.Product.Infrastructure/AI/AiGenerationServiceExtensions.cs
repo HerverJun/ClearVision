@@ -50,6 +50,8 @@ public static class AiGenerationServiceExtensions
             client.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
         });
 
+        services.AddHttpClient<AiUpstreamModelCatalog>();
+
         // 注册核心组件
         services.AddSingleton<IOperatorKnowledgeGraphService, OperatorKnowledgeGraphService>();
         services.AddScoped<IOperatorKnowledgeRetriever, OperatorKnowledgeRetriever>();

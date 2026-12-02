@@ -10,16 +10,20 @@ namespace ClearVision.Product.Infrastructure.AI;
 
 internal sealed class AiModelGenerationDocument
 {
-    public int SchemaVersion { get; set; } = 2;
+    public int SchemaVersion { get; set; } = 3;
 
     public string GenerationId { get; set; } = string.Empty;
+
+    public List<AiProviderConfig> Providers { get; set; } = new();
 
     public List<AiModelConfig> Models { get; set; } = new();
 
     public List<string> SecretModelIds { get; set; } = new();
+
+    public List<string> SecretProviderIds { get; set; } = new();
 }
 
-internal sealed record AiModelLoadResult(List<AiModelConfig> Models, string GenerationId);
+internal sealed record AiModelLoadResult(List<AiModelConfig> Models, string GenerationId, List<AiProviderConfig> Providers);
 
 /// <summary>
 /// Runtime store for AI model profiles.
@@ -30,6 +34,7 @@ public class AiConfigStore
     private readonly Microsoft.Extensions.Logging.ILogger<AiConfigStore> _logger;
     private readonly object _lock;
     private List<AiModelConfig> _models = new();
+    private List<AiProviderConfig> _providers = new();
     private readonly AiGenerationOptions _initialOptions;
     private readonly string _modelsFilePath;
     private readonly string _modelsBackupFilePath;
@@ -89,6 +94,7 @@ public class AiConfigStore
         {
             var loaded = LoadOrMigrate(_initialOptions);
             _models = loaded.Models;
+            _providers = loaded.Providers;
         }
     }
 
@@ -182,11 +188,40 @@ public class AiConfigStore
 
             var candidate = CloneModel(candidateModels[index]);
             ApplyUpdatedValues(candidate, updated, apiKeyUpdateMode);
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            if (!string.IsNullOrWhiteSpace(updated.ProviderId))
+            {
+                // 显式指定服务商：连接字段以服务商为准，忽略请求里的连接字段。
+                var target = candidateProviders.FirstOrDefault(p => p.Id == updated.ProviderId)
+                    ?? throw new InvalidOperationException($"服务商 {updated.ProviderId} 不存在。");
+                target.ApplyTo(candidate);
+            }
+            else
+            {
+                // 旧接口：把连接字段写穿到所属服务商（同服务商的其它模型随之同步）。
+                var owner = candidateProviders.FirstOrDefault(p => p.Id == candidate.ProviderId);
+                if (owner != null)
+                {
+                    owner.Provider = candidate.Provider;
+                    owner.Protocol = candidate.Protocol;
+                    owner.BaseUrl = candidate.BaseUrl;
+                    owner.AuthMode = candidate.AuthMode;
+                    owner.AuthHeaderName = candidate.AuthHeaderName;
+                    owner.ApiKey = candidate.ApiKey;
+                    owner.ExtraHeaders = CloneStringDictionary(candidate.ExtraHeaders);
+                    owner.ExtraQuery = CloneStringDictionary(candidate.ExtraQuery);
+                    owner.ExtraBody = CloneJsonDictionary(candidate.ExtraBody);
+                    owner.UpdatedAt = DateTimeOffset.UtcNow;
+                    owner.Normalize();
+                    owner.ApplyTo(candidate);
+                }
+            }
+
             candidate.UpdatedAt = DateTimeOffset.UtcNow;
             candidate.ValidateReasoningConfiguration();
             candidate.NormalizeAdvancedFields();
             candidateModels[index] = candidate;
-            CommitAndActivateCandidateLocked(candidateModels, "update");
+            CommitAndActivateCandidateLocked(candidateModels, "update", candidateProviders);
             committed = CloneModel(candidate);
         }
 
@@ -203,16 +238,25 @@ public class AiConfigStore
             if (candidateModels.Count <= 1)
                 throw new InvalidOperationException("至少需保留一个模型配置");
 
+            var removedProviderId = candidateModels.FirstOrDefault(x => x.Id == id)?.ProviderId;
             var removed = candidateModels.RemoveAll(x => x.Id == id);
             if (removed == 0)
                 return false;
+
+            // 删除服务商的最后一个模型时一并删除服务商及其密钥，避免遗留无人引用的 Key。
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            if (!string.IsNullOrWhiteSpace(removedProviderId) &&
+                !candidateModels.Any(x => x.ProviderId == removedProviderId))
+            {
+                candidateProviders.RemoveAll(x => x.Id == removedProviderId);
+            }
 
             if (!candidateModels.Any(x => x.IsActive) && candidateModels.Count > 0)
             {
                 candidateModels[0].IsActive = true;
             }
 
-            CommitAndActivateCandidateLocked(candidateModels, "delete");
+            CommitAndActivateCandidateLocked(candidateModels, "delete", candidateProviders);
         }
 
         _logger.LogInformation("[AiConfigStore] 删除模型: {Id}", SanitizeLogValue(id));
@@ -319,7 +363,7 @@ public class AiConfigStore
         lock (_lock)
         {
             var candidateModels = CreateDefaultModels(_initialOptions);
-            CommitAndActivateCandidateLocked(candidateModels, "reset");
+            CommitAndActivateCandidateLocked(candidateModels, "reset", new List<AiProviderConfig>());
             resetModels = candidateModels.Select(CloneModel).ToList();
         }
 
@@ -372,13 +416,14 @@ public class AiConfigStore
 
             if (TryLoadLegacyModelList(_modelsFilePath, out var legacyModels, out var legacyError))
             {
-                var generationId = PersistGeneration(legacyModels, "migrate_legacy_model_list");
+                var legacyProviders = EnsureProviders(legacyModels, new List<AiProviderConfig>());
+                var generationId = PersistGeneration(legacyModels, legacyProviders, "migrate_legacy_model_list");
                 CleanupSecretGenerationResidue(generationId);
                 _logger.LogInformation(
                     "[AiConfigStore] Migrated {Count} legacy AI models into generation {GenerationId}",
                     legacyModels.Count,
                     generationId);
-                return new AiModelLoadResult(legacyModels, generationId);
+                return new AiModelLoadResult(legacyModels, generationId, legacyProviders);
             }
 
             Exception? backupGenerationError = null;
@@ -400,13 +445,14 @@ public class AiConfigStore
                 // Restore the complete legacy generation first. If migration is interrupted,
                 // restart can still read this active legacy document and retry safely.
                 RestoreBackupDocument();
-                var generationId = PersistGeneration(legacyBackupModels, "recover_legacy_model_backup");
+                var legacyBackupProviders = EnsureProviders(legacyBackupModels, new List<AiProviderConfig>());
+                var generationId = PersistGeneration(legacyBackupModels, legacyBackupProviders, "recover_legacy_model_backup");
                 CleanupSecretGenerationResidue(generationId);
                 _logger.LogWarning(
                     "[AiConfigStore] Recovered {Count} AI models from the previous legacy generation into {GenerationId}.",
                     legacyBackupModels.Count,
                     generationId);
-                return new AiModelLoadResult(legacyBackupModels, generationId);
+                return new AiModelLoadResult(legacyBackupModels, generationId, legacyBackupProviders);
             }
 
             throw new AiConfigPersistenceException(
@@ -451,10 +497,11 @@ public class AiConfigStore
                 migrated.NormalizeAdvancedFields();
 
                 var models = new List<AiModelConfig> { migrated };
-                var generationId = PersistGeneration(models, "migrate_legacy_config");
+                var migratedProviders = EnsureProviders(models, new List<AiProviderConfig>());
+                var generationId = PersistGeneration(models, migratedProviders, "migrate_legacy_config");
                 TryDeleteLegacyConfigFile();
                 CleanupSecretGenerationResidue(generationId);
-                return new AiModelLoadResult(models, generationId);
+                return new AiModelLoadResult(models, generationId, migratedProviders);
             }
             catch (AiConfigPersistenceException)
             {
@@ -468,9 +515,232 @@ public class AiConfigStore
 
         _logger.LogInformation("[AiConfigStore] Initializing AI models from appsettings defaults");
         var result = CreateDefaultModels(fallback);
-        var initialGenerationId = PersistGeneration(result, "initialize");
+        var initialProviders = EnsureProviders(result, new List<AiProviderConfig>());
+        var initialGenerationId = PersistGeneration(result, initialProviders, "initialize");
         CleanupSecretGenerationResidue(initialGenerationId);
-        return new AiModelLoadResult(result, initialGenerationId);
+        return new AiModelLoadResult(result, initialGenerationId, initialProviders);
+    }
+
+    public List<AiProviderConfig> GetProviders()
+    {
+        lock (_lock)
+        {
+            return _providers.Select(x => x.Clone()).ToList();
+        }
+    }
+
+    public AiProviderConfig? GetProviderById(string id)
+    {
+        lock (_lock)
+        {
+            return _providers.FirstOrDefault(x => x.Id == id)?.Clone();
+        }
+    }
+
+    public AiProviderConfig AddProvider(AiProviderConfig provider)
+    {
+        AiProviderConfig committed;
+        lock (_lock)
+        {
+            ReloadAuthoritativeModelsLocked();
+            var candidateModels = _models.Select(CloneModel).ToList();
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            var candidate = provider.Clone();
+            if (string.IsNullOrWhiteSpace(candidate.Id))
+            {
+                candidate.Id = $"provider_{Guid.NewGuid():N}";
+            }
+
+            if (candidateProviders.Any(x => string.Equals(x.Id, candidate.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"AI provider id already exists: {candidate.Id}");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            candidate.CreatedAt = now;
+            candidate.UpdatedAt = now;
+            candidate.Normalize();
+            candidateProviders.Add(candidate);
+            CommitAndActivateCandidateLocked(candidateModels, "add_provider", candidateProviders);
+            committed = candidate.Clone();
+        }
+
+        _logger.LogInformation("[AiConfigStore] 新增服务商: {Id}", SanitizeLogValue(committed.Id));
+        return committed;
+    }
+
+    public AiProviderConfig? UpdateProvider(string id, AiProviderConfig updated, AiApiKeyUpdateMode apiKeyUpdateMode)
+    {
+        AiProviderConfig committed;
+        lock (_lock)
+        {
+            ReloadAuthoritativeModelsLocked();
+            var candidateModels = _models.Select(CloneModel).ToList();
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            var target = candidateProviders.FirstOrDefault(x => x.Id == id);
+            if (target == null)
+                return null;
+
+            var protocolChanged = updated.Protocol != null &&
+                !string.Equals(updated.Protocol, target.Protocol, StringComparison.OrdinalIgnoreCase);
+            target.Name = string.IsNullOrWhiteSpace(updated.Name) ? target.Name : updated.Name;
+            target.Provider = string.IsNullOrWhiteSpace(updated.Provider) ? target.Provider : updated.Provider;
+            target.Protocol = updated.Protocol ?? target.Protocol;
+            target.BaseUrl = updated.BaseUrl;
+            target.AuthMode = updated.AuthMode ?? (protocolChanged ? null : target.AuthMode);
+            target.AuthHeaderName = updated.AuthHeaderName ??
+                (protocolChanged || updated.AuthMode != null ? null : target.AuthHeaderName);
+            if (updated.ExtraHeaders != null)
+                target.ExtraHeaders = CloneStringDictionary(updated.ExtraHeaders);
+            if (updated.ExtraQuery != null)
+                target.ExtraQuery = CloneStringDictionary(updated.ExtraQuery);
+            if (updated.ExtraBody != null)
+                target.ExtraBody = CloneJsonDictionary(updated.ExtraBody);
+
+            switch (apiKeyUpdateMode)
+            {
+                case AiApiKeyUpdateMode.Replace:
+                    target.ApiKey = updated.ApiKey ?? string.Empty;
+                    break;
+                case AiApiKeyUpdateMode.Clear:
+                    target.ApiKey = string.Empty;
+                    break;
+                default:
+                    if (!string.IsNullOrEmpty(updated.ApiKey))
+                        target.ApiKey = updated.ApiKey;
+                    break;
+            }
+
+            target.UpdatedAt = DateTimeOffset.UtcNow;
+            target.Normalize();
+            foreach (var model in candidateModels.Where(x => x.ProviderId == id))
+            {
+                target.ApplyTo(model);
+                model.UpdatedAt = target.UpdatedAt;
+                model.NormalizeAdvancedFields();
+            }
+
+            CommitAndActivateCandidateLocked(candidateModels, "update_provider", candidateProviders);
+            committed = target.Clone();
+        }
+
+        _logger.LogInformation("[AiConfigStore] 更新服务商: {Id}", SanitizeLogValue(id));
+        return committed;
+    }
+
+    /// <summary>删除服务商；仍有模型引用时抛出 <see cref="InvalidOperationException"/>。</summary>
+    public bool DeleteProvider(string id)
+    {
+        lock (_lock)
+        {
+            ReloadAuthoritativeModelsLocked();
+            var candidateModels = _models.Select(CloneModel).ToList();
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            if (!candidateProviders.Any(x => x.Id == id))
+                return false;
+
+            var referenced = candidateModels.Count(x => x.ProviderId == id);
+            if (referenced > 0)
+                throw new InvalidOperationException($"服务商仍被 {referenced} 个模型引用，请先删除这些模型。");
+
+            candidateProviders.RemoveAll(x => x.Id == id);
+            CommitAndActivateCandidateLocked(candidateModels, "delete_provider", candidateProviders);
+        }
+
+        _logger.LogInformation("[AiConfigStore] 删除服务商: {Id}", SanitizeLogValue(id));
+        return true;
+    }
+
+    /// <summary>在同一次持久化中为服务商批量创建模型；同一服务商下已存在的模型 ID 会被跳过。</summary>
+    public List<AiModelConfig>? AddModelsBatch(string providerId, IEnumerable<AiModelConfig> newModels)
+    {
+        var added = new List<AiModelConfig>();
+        lock (_lock)
+        {
+            ReloadAuthoritativeModelsLocked();
+            var candidateModels = _models.Select(CloneModel).ToList();
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            var provider = candidateProviders.FirstOrDefault(x => x.Id == providerId);
+            if (provider == null)
+                return null;
+
+            foreach (var source in newModels)
+            {
+                var candidate = CloneModel(source);
+                candidate.Id = $"model_{Guid.NewGuid():N}";
+                provider.ApplyTo(candidate);
+                if (string.IsNullOrWhiteSpace(candidate.Model) ||
+                    candidateModels.Any(x => x.ProviderId == providerId &&
+                        string.Equals(x.Model, candidate.Model, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                StampNewModel(candidate);
+                candidate.ValidateReasoningConfiguration();
+                candidate.Capabilities = (candidate.Capabilities?.Clone() ??
+                    AiModelCapabilities.Infer(candidate.Provider, candidate.Model)).Normalize();
+                candidate.IsActive = candidateModels.Count == 0;
+                candidateModels.Add(candidate);
+                added.Add(candidate);
+            }
+
+            if (added.Count > 0)
+            {
+                CommitAndActivateCandidateLocked(candidateModels, "add_models_batch", candidateProviders);
+            }
+        }
+
+        return added.Select(CloneModel).ToList();
+    }
+
+    /// <summary>
+    /// 确保每个模型都挂在一个服务商下，并把服务商的连接字段写入模型运行时视图。
+    /// 没有服务商的模型（旧版数据）按「协议+地址+鉴权+Key+额外字段」分组，同组共享一个服务商。
+    /// </summary>
+    private static List<AiProviderConfig> EnsureProviders(List<AiModelConfig> models, List<AiProviderConfig> providers)
+    {
+        var byId = new Dictionary<string, AiProviderConfig>(StringComparer.OrdinalIgnoreCase);
+        foreach (var provider in providers)
+        {
+            if (string.IsNullOrWhiteSpace(provider.Id))
+            {
+                provider.Id = $"provider_{Guid.NewGuid():N}";
+            }
+
+            byId[provider.Id] = provider;
+        }
+
+        var byFingerprint = new Dictionary<string, AiProviderConfig>(StringComparer.Ordinal);
+        foreach (var model in models)
+        {
+            if (!string.IsNullOrWhiteSpace(model.ProviderId) && byId.TryGetValue(model.ProviderId, out var owner))
+            {
+                owner.ApplyTo(model);
+                continue;
+            }
+
+            var derived = AiProviderConfig.FromModel(model);
+            var fingerprint = derived.Fingerprint();
+            if (!byFingerprint.TryGetValue(fingerprint, out owner))
+            {
+                // 确定性 ID：未迁移的旧文档每次重新加载都会得到同一个服务商 ID。
+                var deterministicId = $"provider_{model.Id}";
+                if (!byId.ContainsKey(deterministicId))
+                {
+                    derived.Id = deterministicId;
+                }
+
+                owner = derived;
+                providers.Add(owner);
+                byId[owner.Id] = owner;
+                byFingerprint[fingerprint] = owner;
+            }
+
+            owner.ApplyTo(model);
+        }
+
+        return providers;
     }
 
     private static void EnsureOneActive(List<AiModelConfig> models)
@@ -521,10 +791,16 @@ public class AiConfigStore
         model.NormalizeAdvancedFields();
     }
 
-    private void CommitAndActivateCandidateLocked(List<AiModelConfig> candidateModels, string operation)
+    private void CommitAndActivateCandidateLocked(
+        List<AiModelConfig> candidateModels,
+        string operation,
+        List<AiProviderConfig>? candidateProviders = null)
     {
-        var durableGenerationId = PersistGeneration(candidateModels, operation);
+        var providers = candidateProviders ?? _providers.Select(x => x.Clone()).ToList();
+        EnsureProviders(candidateModels, providers);
+        var durableGenerationId = PersistGeneration(candidateModels, providers, operation);
         _models = candidateModels.Select(CloneModel).ToList();
+        _providers = providers.Select(x => x.Clone()).ToList();
         CleanupSecretGenerationResidue(durableGenerationId);
     }
 
@@ -532,9 +808,13 @@ public class AiConfigStore
     {
         var loaded = LoadOrMigrate(_initialOptions);
         _models = loaded.Models;
+        _providers = loaded.Providers;
     }
 
-    private string PersistGeneration(IReadOnlyList<AiModelConfig> models, string operation)
+    private string PersistGeneration(
+        IReadOnlyList<AiModelConfig> models,
+        IReadOnlyList<AiProviderConfig> providers,
+        string operation)
     {
         var generationId = Guid.NewGuid().ToString("N");
         var candidateSecretDirectory = Path.Combine(_secretsRoot, $".candidate-{generationId}");
@@ -555,14 +835,14 @@ public class AiConfigStore
             stage = "candidate_secrets";
             var candidateSecretStore = new DpapiFileAiApiKeySecretStore(candidateSecretDirectory);
             var secretModelIds = new List<string>();
-            foreach (var model in models.Where(item => !string.IsNullOrWhiteSpace(item.ApiKey)))
+            foreach (var provider in providers.Where(item => !string.IsNullOrWhiteSpace(item.ApiKey)))
             {
                 _faultInjector.OnStage(
                     AiPersistenceStage.ModelSecretCandidateWrite,
                     "ai_models",
                     candidateSecretDirectory);
-                candidateSecretStore.Save(model.Id, model.ApiKey);
-                secretModelIds.Add(model.Id);
+                candidateSecretStore.Save(provider.Id, provider.ApiKey);
+                secretModelIds.Add(provider.Id);
             }
 
             _faultInjector.OnStage(
@@ -573,10 +853,17 @@ public class AiConfigStore
             stage = "candidate_document";
             var document = new AiModelGenerationDocument
             {
-                SchemaVersion = 2,
+                SchemaVersion = 3,
                 GenerationId = generationId,
+                Providers = providers.Select(item =>
+                {
+                    var clone = item.Clone();
+                    clone.ApiKey = string.Empty;
+                    return clone;
+                }).ToList(),
                 Models = models.Select(CloneModelForPersistence).ToList(),
-                SecretModelIds = secretModelIds
+                SecretModelIds = new List<string>(),
+                SecretProviderIds = secretModelIds
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .OrderBy(item => item, StringComparer.OrdinalIgnoreCase)
                     .ToList()
@@ -656,10 +943,13 @@ public class AiConfigStore
             var json = File.ReadAllText(documentPath);
             var document = JsonSerializer.Deserialize<AiModelGenerationDocument>(json, JsonOptions)
                 ?? throw new JsonException("AI model generation document deserialized to null.");
-            if (document.SchemaVersion != 2 ||
+            var isV3 = document.SchemaVersion == 3;
+            if ((document.SchemaVersion != 2 && !isV3) ||
                 document.Models == null ||
                 document.Models.Count == 0 ||
-                document.SecretModelIds == null)
+                (isV3
+                    ? document.SecretProviderIds == null || document.Providers == null
+                    : document.SecretModelIds == null))
             {
                 throw new InvalidDataException("AI model generation document is incomplete.");
             }
@@ -678,44 +968,69 @@ public class AiConfigStore
 
             EnsureUniqueModelIds(document.Models);
             EnsureOneActive(document.Models);
-            EnsureCapabilities(document.Models);
-            EnsureAdvancedFields(document.Models);
 
-            var modelIds = document.Models
-                .Select(model => model.Id)
+            var providers = isV3 ? document.Providers! : new List<AiProviderConfig>();
+            var ownerIds = (isV3
+                    ? providers.Select(provider => provider.Id)
+                    : document.Models.Select(model => model.Id))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var secretIds = document.SecretModelIds
+            var secretIds = (isV3 ? document.SecretProviderIds! : document.SecretModelIds)
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (!secretIds.IsSubsetOf(modelIds))
+            if (!secretIds.IsSubsetOf(ownerIds))
             {
                 throw new InvalidDataException("The AI secret generation references an unknown model.");
             }
 
             var secretStore = new DpapiFileAiApiKeySecretStore(secretDirectory);
-            foreach (var model in document.Models)
+            string ReadSecret(string ownerId)
             {
-                model.ApiKey = string.Empty;
-                if (!secretIds.Contains(model.Id))
+                if (!secretIds.Contains(ownerId))
                 {
-                    continue;
+                    return string.Empty;
                 }
 
-                if (!secretStore.TryRead(model.Id, out var apiKey))
+                if (!secretStore.TryRead(ownerId, out var apiKey))
                 {
                     throw new InvalidDataException("The referenced AI secret generation is incomplete.");
                 }
 
-                model.ApiKey = apiKey;
+                return apiKey;
             }
 
-            result = new AiModelLoadResult(document.Models, generationId);
+            if (isV3)
+            {
+                var providerIds = providers.Select(provider => provider.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (document.Models.Any(model => string.IsNullOrWhiteSpace(model.ProviderId) || !providerIds.Contains(model.ProviderId)))
+                {
+                    throw new InvalidDataException("An AI model references an unknown provider.");
+                }
+
+                foreach (var provider in providers)
+                {
+                    provider.ApiKey = ReadSecret(provider.Id);
+                    provider.Normalize();
+                }
+            }
+            else
+            {
+                foreach (var model in document.Models)
+                {
+                    model.ApiKey = ReadSecret(model.Id);
+                }
+            }
+
+            EnsureProviders(document.Models, providers);
+            EnsureCapabilities(document.Models);
+            EnsureAdvancedFields(document.Models);
+
+            result = new AiModelLoadResult(document.Models, generationId, providers);
             error = null;
             return true;
         }
         catch (Exception ex)
         {
-            result = new AiModelLoadResult(new List<AiModelConfig>(), string.Empty);
+            result = new AiModelLoadResult(new List<AiModelConfig>(), string.Empty, new List<AiProviderConfig>());
             error = ex;
             return false;
         }
@@ -931,7 +1246,13 @@ public class AiConfigStore
     private static AiModelConfig CloneModelForPersistence(AiModelConfig model)
     {
         var clone = CloneModel(model);
+        // 连接字段（含密钥）由服务商持久化，模型文档只保留 ProviderId。
         clone.ApiKey = string.Empty;
+        clone.BaseUrl = null;
+        clone.AuthHeaderName = null;
+        clone.ExtraHeaders = null;
+        clone.ExtraQuery = null;
+        clone.ExtraBody = null;
         return clone;
     }
 
@@ -941,6 +1262,7 @@ public class AiConfigStore
         Name = model.Name,
         DisplayName = model.DisplayName,
         Provider = model.Provider,
+        ProviderId = model.ProviderId,
         ApiKey = model.ApiKey,
         Model = model.Model,
         BaseUrl = model.BaseUrl,
