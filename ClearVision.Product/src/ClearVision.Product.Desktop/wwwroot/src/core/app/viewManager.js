@@ -91,6 +91,13 @@ export function createViewManager(options) {
         getSettingsView
     } = options;
 
+    let navigationGeneration = 0;
+    let activeView = null;
+
+    function isActiveNavigation(generation, view) {
+        return generation === navigationGeneration && activeView === view;
+    }
+
     function syncActiveNavButton(view) {
         documentRef.querySelectorAll('.nav-btn').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.view === view);
@@ -114,12 +121,19 @@ export function createViewManager(options) {
     }
 
     async function switchView(view) {
+        navigationGeneration += 1;
+        const generation = navigationGeneration;
+        activeView = view;
+
         console.log(`[ViewManager] switch view: ${view}`);
         eventBus?.emit?.('view:changed', { view });
 
         const containers = getViewContainers(documentRef);
         if (view !== 'settings') {
             getSettingsView?.()?.deactivate?.();
+        }
+        if (view !== 'stations') {
+            serviceRegistry?.get?.('stationMonitorView')?.deactivate?.();
         }
         hideAllViews(containers);
 
@@ -148,11 +162,19 @@ export function createViewManager(options) {
         switch (view) {
             case 'flow':
                 containers.flow?.classList.remove('hidden');
-                scheduleFrame(() => getFlowCanvas()?.resize?.());
+                scheduleFrame(() => {
+                    if (!isActiveNavigation(generation, view)) {
+                        return;
+                    }
+                    getFlowCanvas()?.resize?.();
+                });
                 break;
             case 'image':
                 containers.image?.classList.remove('hidden');
                 scheduleFrame(() => {
+                    if (!isActiveNavigation(generation, view)) {
+                        return;
+                    }
                     const imageViewer = serviceRegistry?.get?.('imageViewer');
                     imageViewer?.imageCanvas?.resize?.();
                     if (typeof restoreInspectionImageViewer === 'function') {
@@ -172,8 +194,14 @@ export function createViewManager(options) {
             case 'inspection': {
                 containers.inspection?.classList.remove('hidden');
                 const panel = await ensureInspectionPanelReady();
+                if (!isActiveNavigation(generation, view)) {
+                    return;
+                }
                 initializeInspectionImageViewer();
                 scheduleFrame(() => {
+                    if (!isActiveNavigation(generation, view)) {
+                        return;
+                    }
                     const inspectionImageViewer = serviceRegistry?.get?.('inspectionImageViewer');
                     inspectionImageViewer?.imageCanvas?.resize?.();
 
@@ -195,25 +223,44 @@ export function createViewManager(options) {
             case 'results': {
                 containers.results?.classList.remove('hidden');
                 const panel = await ensureResultPanel();
+                if (!isActiveNavigation(generation, view)) {
+                    return;
+                }
                 await loadInspectionHistory?.();
+                if (!isActiveNavigation(generation, view)) {
+                    return;
+                }
                 panel?.render?.();
                 break;
             }
             case 'stations': {
                 containers.stations?.classList.remove('hidden');
                 const monitorView = await ensureStationMonitorView();
+                if (!isActiveNavigation(generation, view)) {
+                    monitorView?.deactivate?.();
+                    return;
+                }
                 await monitorView?.activate?.();
+                if (!isActiveNavigation(generation, view)) {
+                    monitorView?.deactivate?.();
+                }
                 break;
             }
             case 'project': {
                 containers.project?.classList.remove('hidden');
                 const viewInstance = await ensureProjectView();
+                if (!isActiveNavigation(generation, view)) {
+                    return;
+                }
                 viewInstance?.refresh?.();
                 break;
             }
             case 'ai': {
                 containers.ai?.classList.remove('hidden');
                 const panel = await ensureAiPanel();
+                if (!isActiveNavigation(generation, view)) {
+                    return;
+                }
                 panel?.activate?.();
                 break;
             }
@@ -221,7 +268,14 @@ export function createViewManager(options) {
                 containers.settings?.classList.remove('hidden');
                 {
                     const viewInstance = await ensureSettingsView?.();
+                    if (!isActiveNavigation(generation, view)) {
+                        viewInstance?.deactivate?.();
+                        return;
+                    }
                     await viewInstance?.refresh?.();
+                    if (!isActiveNavigation(generation, view)) {
+                        viewInstance?.deactivate?.();
+                    }
                 }
                 break;
             default:

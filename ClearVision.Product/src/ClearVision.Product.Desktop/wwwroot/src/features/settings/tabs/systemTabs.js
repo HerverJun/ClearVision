@@ -41,7 +41,7 @@ export function installSystemTabs(SettingsView) {
                             <label>软件标题 (Software Title)</label>
                             <div class="input-with-icon">
                                 <svg class="input-icon" viewBox="0 0 24 24"><path d="M5 4v3h5.5v12h3V7H19V4z"/></svg>
-                                <input type="text" class="cv-input" id="cfg-softwareTitle" value="${general.softwareTitle || ''}" placeholder="ClearVision">
+                                <input type="text" class="cv-input" id="cfg-softwareTitle" value="${this.escapeHtml(general.softwareTitle || '')}" placeholder="ClearVision">
                             </div>
                             <span class="settings-field-hint">将显示在系统顶部的全局标题栏上</span>
                         </div>
@@ -128,7 +128,7 @@ export function installSystemTabs(SettingsView) {
                             <div class="settings-inline-row">
                                 <div class="input-with-icon">
                                     <svg class="input-icon settings-icon-warning" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
-                                    <input type="text" class="cv-input" id="cfg-imageSavePath" value="${storage.imageSavePath || 'D:\\VisionData\\Images'}">
+                                    <input type="text" class="cv-input" id="cfg-imageSavePath" value="${this.escapeHtml(storage.imageSavePath || 'D:\\VisionData\\Images')}">
                                 </div>
                                 <button class="cv-btn settings-btn-light" id="btn-change-image-save-path" ${isFeatureEnabled('storage.pathPicker') ? '' : 'disabled'} title="${pathPickerFeature.title}">${getFeatureButtonLabel('storage.pathPicker', '更改目录')}</button>
                             </div>
