@@ -27,6 +27,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("LabelBy", "Label By", "enum", DefaultValue = "Area", Options = new[] { "Area|Area", "Circularity|Circularity", "AspectRatio|AspectRatio", "Position|Position" })]
 [OperatorParam("Thresholds", "Thresholds", "string", DefaultValue = "[]")]
 [OperatorParam("DrawLabels", "Draw Labels", "bool", DefaultValue = true)]
+[OperatorParam("ThresholdMode", "图像输入模式", "enum", DefaultValue = "Otsu", Options = new[] { "Otsu|原图自动分割", "InputBinary|前景掩码" }, Description = "仅在未连接 Blobs 时使用。原图按亮目标自动分割；掩码中非零像素为前景。")]
 public class BlobLabelingOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.BlobLabeling;
@@ -69,7 +70,8 @@ public class BlobLabelingOperator : OperatorBase
         }
         else
         {
-            blobs = DetectBlobsFromImage(src);
+            var mode = GetStringParam(@operator, "ThresholdMode", "Otsu");
+            blobs = DetectBlobsFromImage(src, mode.Equals("InputBinary", StringComparison.OrdinalIgnoreCase));
         }
 
         var result = src.Clone();
@@ -130,6 +132,12 @@ public class BlobLabelingOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
+        var mode = GetStringParam(@operator, "ThresholdMode", "Otsu");
+        if (!mode.Equals("Otsu", StringComparison.OrdinalIgnoreCase) &&
+            !mode.Equals("InputBinary", StringComparison.OrdinalIgnoreCase))
+        {
+            return ValidationResult.Invalid("ThresholdMode must be Otsu or InputBinary.");
+        }
         var labelBy = GetStringParam(@operator, "LabelBy", "Area");
         var valid = new[] { "Area", "Circularity", "AspectRatio", "Position" };
         if (!valid.Contains(labelBy, StringComparer.OrdinalIgnoreCase))
@@ -146,20 +154,18 @@ public class BlobLabelingOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static List<BlobMeasurement> DetectBlobsFromImage(Mat src)
+    private static List<BlobMeasurement> DetectBlobsFromImage(Mat src, bool inputBinary)
     {
-        using var gray = new Mat();
-        if (src.Channels() == 1)
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        using var binary = new Mat();
+        if (inputBinary)
         {
-            src.CopyTo(gray);
+            Cv2.Compare(gray, 0, binary, CmpType.NE);
         }
         else
         {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+            BlobSegmentation.ApplyOtsu(gray, binary);
         }
-
-        using var binary = new Mat();
-        Cv2.Threshold(gray, binary, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
         Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
         return contours
             .Select(CreateBlobMeasurement)
@@ -171,7 +177,7 @@ public class BlobLabelingOperator : OperatorBase
     private static string ResolveLabel(
         string labelBy,
         double feature,
-        Point center,
+        Point2d center,
         Size imageSize,
         IReadOnlyList<LabelThreshold> thresholds)
     {
@@ -284,7 +290,8 @@ public class BlobLabelingOperator : OperatorBase
         var perimeter = Math.Max(1e-6, Cv2.ArcLength(contour, true));
         var circularity = 4 * Math.PI * area / (perimeter * perimeter);
         var rect = Cv2.BoundingRect(contour);
-        var center = new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+        var moments = Cv2.Moments(contour);
+        var center = new Point2d(moments.M10 / moments.M00, moments.M01 / moments.M00);
         var aspectRatio = rect.Width / (double)Math.Max(1, rect.Height);
         return new BlobMeasurement(contour, rect, center, area, circularity, aspectRatio);
     }
@@ -297,37 +304,32 @@ public class BlobLabelingOperator : OperatorBase
             return false;
         }
 
-        if (raw is Point[][] contourArray)
-        {
-            blobs = contourArray.Select(CreateBlobMeasurement).Where(blob => blob != null).Cast<BlobMeasurement>().ToList();
-            return blobs.Count > 0;
-        }
-
-        if (raw is IEnumerable<Point[]> contours)
-        {
-            blobs = contours.Select(CreateBlobMeasurement).Where(blob => blob != null).Cast<BlobMeasurement>().ToList();
-            return blobs.Count > 0;
-        }
-
         if (raw is IEnumerable<object> enumerable)
         {
+            var hasItems = false;
             foreach (var item in enumerable)
             {
+                hasItems = true;
                 if (TryParseBlobItem(item, out var blob))
                 {
                     blobs.Add(blob);
                 }
             }
 
-            return blobs.Count > 0;
+            return !hasItems || blobs.Count > 0;
         }
 
-        return TryParseBlobItem(raw, out var singleBlob) && (blobs = new List<BlobMeasurement> { singleBlob }) != null;
+        if (!TryParseBlobItem(raw, out var singleBlob))
+        {
+            return false;
+        }
+        blobs.Add(singleBlob);
+        return true;
     }
 
     private static bool TryParseBlobItem(object? raw, out BlobMeasurement blob)
     {
-        blob = new BlobMeasurement(Array.Empty<Point>(), new Rect(), new Point(), 0, 0, 0);
+        blob = default!;
         if (raw == null)
         {
             return false;
@@ -363,7 +365,7 @@ public class BlobLabelingOperator : OperatorBase
 
     private static bool TryParseBlobDictionary(IDictionary<string, object> dict, out BlobMeasurement blob)
     {
-        blob = new BlobMeasurement(Array.Empty<Point>(), new Rect(), new Point(), 0, 0, 0);
+        blob = default!;
         if (!TryGetDouble(dict, "X", out var x) ||
             !TryGetDouble(dict, "Y", out var y) ||
             !TryGetDouble(dict, "Width", out var width) ||
@@ -380,7 +382,10 @@ public class BlobLabelingOperator : OperatorBase
         var aspectRatio = TryGetDouble(dict, "AspectRatio", out var explicitAspectRatio)
             ? explicitAspectRatio
             : rect.Width / (double)Math.Max(1, rect.Height);
-        var center = new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+        var center = TryGetDouble(dict, "CenterX", out var centerX) && double.IsFinite(centerX) &&
+                     TryGetDouble(dict, "CenterY", out var centerY) && double.IsFinite(centerY)
+            ? new Point2d(centerX, centerY)
+            : new Point2d(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
 
         blob = new BlobMeasurement(Array.Empty<Point>(), rect, center, area, circularity, aspectRatio);
         return area > 0;
@@ -417,5 +422,5 @@ public class BlobLabelingOperator : OperatorBase
     }
 
     private sealed record LabelThreshold(string Name, double Min, double Max);
-    private sealed record BlobMeasurement(Point[] Contour, Rect Rect, Point Center, double Area, double Circularity, double AspectRatio);
+    private sealed record BlobMeasurement(Point[] Contour, Rect Rect, Point2d Center, double Area, double Circularity, double AspectRatio);
 }

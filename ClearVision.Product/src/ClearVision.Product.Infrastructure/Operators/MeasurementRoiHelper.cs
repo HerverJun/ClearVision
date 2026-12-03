@@ -12,22 +12,21 @@ internal static class MeasurementRoiHelper
         var w = ReadIntParameter(@operator, "RoiW", 0);
         var h = ReadIntParameter(@operator, "RoiH", 0);
 
-        x = Math.Clamp(x, 0, Math.Max(0, width - 1));
-        y = Math.Clamp(y, 0, Math.Max(0, height - 1));
+        return ClipToImage(x, y, w, h, width, height);
+    }
 
-        if (w <= 0)
+    public static Rect ClipToImage(int x, int y, int w, int h, int width, int height)
+    {
+        var left = Math.Max(0, x);
+        var top = Math.Max(0, y);
+        // A zero extent means "to the edge" on that axis.
+        var right = w == 0 ? width : Math.Min(width, (long)x + w);
+        var bottom = h == 0 ? height : Math.Min(height, (long)y + h);
+        if (right <= left || bottom <= top)
         {
-            w = width - x;
+            return default;
         }
-
-        if (h <= 0)
-        {
-            h = height - y;
-        }
-
-        w = Math.Clamp(w, 1, Math.Max(1, width - x));
-        h = Math.Clamp(h, 1, Math.Max(1, height - y));
-        return new Rect(x, y, w, h);
+        return new Rect(left, top, (int)(right - left), (int)(bottom - top));
     }
 
     public static int ReadIntParameter(Operator @operator, string name, int fallback)

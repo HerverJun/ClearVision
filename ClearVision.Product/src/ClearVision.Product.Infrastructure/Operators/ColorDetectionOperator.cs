@@ -553,17 +553,7 @@ public class ColorDetectionOperator : OperatorBase
         var roiW = GetOptionalInt(@operator, "RoiW") ?? 0;
         var roiH = GetOptionalInt(@operator, "RoiH") ?? 0;
 
-        if (roiW <= 0)
-        {
-            roiW = src.Width - roiX;
-        }
-
-        if (roiH <= 0)
-        {
-            roiH = src.Height - roiY;
-        }
-
-        return ClampRect(new Rect(roiX, roiY, roiW, roiH), src.Width, src.Height);
+        return MeasurementRoiHelper.ClipToImage(roiX, roiY, roiW, roiH, src.Width, src.Height);
     }
 
     private static bool TryResolveReferenceLab(Operator @operator, Dictionary<string, object>? inputs, out CieLab referenceLab)
@@ -709,15 +699,6 @@ public class ColorDetectionOperator : OperatorBase
             long l => (value = l) == l,
             _ => double.TryParse(entry.Value.ToString(), out value)
         };
-    }
-
-    private static Rect ClampRect(Rect rect, int width, int height)
-    {
-        var x = Math.Clamp(rect.X, 0, Math.Max(0, width - 1));
-        var y = Math.Clamp(rect.Y, 0, Math.Max(0, height - 1));
-        var w = Math.Clamp(rect.Width, 0, width - x);
-        var h = Math.Clamp(rect.Height, 0, height - y);
-        return new Rect(x, y, w, h);
     }
 
     private static Mat CreateSimpleMask(Mat converted, int low0, int high0, int low1, int high1, int low2, int high2)

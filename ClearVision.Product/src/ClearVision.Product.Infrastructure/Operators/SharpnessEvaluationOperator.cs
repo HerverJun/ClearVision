@@ -85,6 +85,10 @@ public class SharpnessEvaluationOperator : OperatorBase
         }
 
         var roi = MeasurementRoiHelper.ResolveRoi(@operator, src.Width, src.Height);
+        if (roi.Width <= 0 || roi.Height <= 0)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("ROI is invalid"));
+        }
         using var roiSource = new Mat(src, roi);
         using var convertedRoiGray = new Mat();
         var roiGray = roiSource;

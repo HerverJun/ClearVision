@@ -30,7 +30,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("ValLow", DisabledWhenAll = new[] { "EnableColorFilter==false" }, HiddenWhenAll = new[] { "EnableColorFilter==false" }, IgnoredWhenAll = new[] { "EnableColorFilter==false" }, ReasonCode = "BLOB_HSV_ONLY_WITH_COLOR_FILTER")]
 [OperatorParameterRule("ValHigh", DisabledWhenAll = new[] { "EnableColorFilter==false" }, HiddenWhenAll = new[] { "EnableColorFilter==false" }, IgnoredWhenAll = new[] { "EnableColorFilter==false" }, ReasonCode = "BLOB_HSV_ONLY_WITH_COLOR_FILTER")]
 [InputPort("Image", "二值图像", PortDataType.Image, IsRequired = true, Description = "用于连通域分析的二值图或可自动阈值化的灰度图。")]
-[InputPort("SourceImage", "参考图像", PortDataType.Image, IsRequired = false, Description = "可选，仅作为标注结果的参考底图，不替代主 Image 输入。")]
+[InputPort("SourceImage", "参考图像", PortDataType.Image, IsRequired = false, Description = "可选，作为标注底图，启用 HSV 颜色过滤时也作为颜色来源。")]
 [OutputPort("Image", "标记图像", PortDataType.Image, Description = "绘制 Blob 边界与中心点的可视化图像。")]
 [OutputPort("Blobs", "Blob结果列表", PortDataType.BlobList, Description = "兼容旧流程端口名的 Blob 结果字典列表，包含边界框、中心、面积及常用度量；不是 Contour 或 Region。")]
 [OutputPort("BlobFeatures", "Blob详细特征", PortDataType.BlobFeatureList, Description = "稳定输出的 Blob 详细特征列表：关闭详细特征时为空列表；开启时 Area、Circularity、CenterX 等旧字段保留在条目顶层，并提供 Features 嵌套别名。不是轮廓或像素区域。")]
@@ -93,7 +93,7 @@ public class BlobDetectionOperator : OperatorBase
         // 颜色预过滤
         Mat processedSrc = src;
         Mat? colorMask = null;
-        if (enableColorFilter)
+        if (enableColorFilter && src.Type() == MatType.CV_8UC3)
         {
             colorMask = ApplyColorFilter(src, hueLow, hueHigh, satLow, satHigh, valLow, valHigh);
             if (colorMask != null)
@@ -206,7 +206,18 @@ public class BlobDetectionOperator : OperatorBase
                 return Task.FromResult(OperatorExecutionOutput.Failure(FormatFeatureFilterError(compileError)));
             }
 
-            Mat sourceMat = sourceWrapper?.GetMat() ?? src;
+        var sourceMat = sourceWrapper?.GetMat() ?? src;
+        if (enableColorFilter)
+        {
+            if (sourceMat.Empty() || (sourceMat.Type() != MatType.CV_8UC3 && sourceMat.Type() != MatType.CV_8UC4))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("HSV 颜色过滤需要 8 位彩色图像。请使用彩色主图或连接彩色参考图。"));
+            }
+            if (sourceMat.Size() != src.Size())
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("HSV 颜色过滤要求参考图与主图尺寸一致。"));
+            }
+        }
         if (sourceMat.Empty())
         {
             sourceMat = src;
@@ -241,20 +252,12 @@ public class BlobDetectionOperator : OperatorBase
             }
 
             using var binary = new Mat();
-            ApplyAutomaticThreshold(gray, binary);
-
-            if (color.Equals("Black", StringComparison.OrdinalIgnoreCase))
-            {
-                Cv2.BitwiseNot(binary, binary);
-            }
+            BlobSegmentation.ApplyOtsu(gray, binary, color.Equals("Black", StringComparison.OrdinalIgnoreCase));
 
             if (enableColorFilter)
             {
-                colorMask = ApplyColorFilter(sourceMat ?? src, hueLow, hueHigh, satLow, satHigh, valLow, valHigh);
-                if (colorMask != null && colorMask.Size() == binary.Size())
-                {
-                    Cv2.BitwiseAnd(binary, colorMask, binary);
-                }
+                colorMask = ApplyColorFilter(sourceMat, hueLow, hueHigh, satLow, satHigh, valLow, valHigh);
+                Cv2.BitwiseAnd(binary, colorMask, binary);
             }
 
             using var labels = new Mat();
@@ -555,20 +558,6 @@ public class BlobDetectionOperator : OperatorBase
         }
 
         return -1;
-    }
-
-    private static void ApplyAutomaticThreshold(Mat gray, Mat binary)
-    {
-        Cv2.MinMaxLoc(gray, out double minVal, out double maxVal);
-        if (maxVal <= minVal)
-        {
-            // Low-dynamic frames are effectively uniform; keep output stable and avoid full-foreground masks.
-            binary.Create(gray.Rows, gray.Cols, MatType.CV_8UC1);
-            binary.SetTo(Scalar.Black);
-            return;
-        }
-
-        Cv2.Threshold(gray, binary, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
     }
 
     private static int CountHoles(HierarchyIndex[] hierarchy, int externalIndex)
@@ -1257,30 +1246,21 @@ public class BlobDetectionOperator : OperatorBase
     /// <summary>
     /// 应用HSV颜色范围过滤
     /// </summary>
-    private Mat? ApplyColorFilter(Mat src, int hueLow, int hueHigh, int satLow, int satHigh, int valLow, int valHigh)
+    private static Mat ApplyColorFilter(Mat src, int hueLow, int hueHigh, int satLow, int satHigh, int valLow, int valHigh)
     {
+        using var bgr = new Mat();
+        if (src.Type() == MatType.CV_8UC4)
+        {
+            Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
+        }
+        using var hsv = new Mat();
+        Cv2.CvtColor(bgr.Empty() ? src : bgr, hsv, ColorConversionCodes.BGR2HSV);
+        var normalizedHueLow = NormalizeHueBound(hueLow);
+        var normalizedHueHigh = NormalizeHueBound(hueHigh);
+
+        var mask = new Mat();
         try
         {
-            using var hsv = new Mat();
-            if (src.Channels() == 3)
-            {
-                Cv2.CvtColor(src, hsv, ColorConversionCodes.BGR2HSV);
-            }
-            else if (src.Channels() == 1)
-            {
-                // 灰度图无法应用HSV过滤，返回空掩码
-                return null;
-            }
-            else
-            {
-                return null;
-            }
-
-            // 创建HSV范围掩码
-            var normalizedHueLow = NormalizeHueBound(hueLow);
-            var normalizedHueHigh = NormalizeHueBound(hueHigh);
-            var mask = new Mat();
-
             if (normalizedHueLow <= normalizedHueHigh)
             {
                 var lower = new Scalar(normalizedHueLow, satLow, valLow);
@@ -1300,7 +1280,8 @@ public class BlobDetectionOperator : OperatorBase
         }
         catch
         {
-            return null;
+            mask.Dispose();
+            throw;
         }
     }
 

@@ -58,6 +58,62 @@ public class BlobDetectionOperatorTests
         result.IsSuccess.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("White", false, 0)]
+    [InlineData("Black", false, 0)]
+    [InlineData("Black", true, 1)]
+    public async Task ExecuteAsync_WithWhiteBackground_CountsOnlyActualForeground(string color, bool hasBlackSquare, int expected)
+    {
+        var op = new Operator("test", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Color", color, "enum"));
+        using var mat = new Mat(64, 64, MatType.CV_8UC1, Scalar.White);
+        if (hasBlackSquare)
+        {
+            Cv2.Rectangle(mat, new Rect(10, 10, 20, 20), Scalar.Black, -1);
+        }
+        using var image = new ImageWrapper(mat.Clone());
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(expected);
+        result.OutputData["Blobs"].Should().BeAssignableTo<System.Collections.ICollection>().Which.Count.Should().Be(expected);
+        result.OutputData.Should().ContainKey("Image");
+    }
+
+    [Theory]
+    [InlineData(null, "彩色图像")]
+    [InlineData(80, "尺寸一致")]
+    [InlineData(64, null)]
+    public async Task ExecuteAsync_WithHsvFilter_UsesAnAlignedColorImage(int? referenceSize, string? expectedError)
+    {
+        var op = new Operator("test", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("EnableColorFilter", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("SatLow", 200, "int"));
+        using var mask = new Mat(64, 64, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(mask, new Rect(10, 10, 20, 20), Scalar.White, -1);
+        using var image = new ImageWrapper(mask.Clone());
+        using var reference = referenceSize is int size
+            ? new ImageWrapper(new Mat(size, size, MatType.CV_8UC3, Scalar.White))
+            : null;
+        var inputs = TestHelpers.CreateImageInputs(image);
+        if (reference != null)
+        {
+            inputs["SourceImage"] = reference;
+        }
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        if (expectedError != null)
+        {
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain(expectedError);
+        }
+        else
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(0);
+        }
+    }
+
     [Fact]
     public async Task ExecuteAsync_WithValidImage_ShouldReturnSuccess()
     {
