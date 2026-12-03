@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-09-01T13:02:46.2283692+08:00",
-  "generationFingerprint": "0A9685B5A8E6CADE4D2E8B16473732B7A80EFEAE6E541FD25190AE9724C848BA",
+  "generatedAt": "2026-12-03T20:18:34.8665094+08:00",
+  "generationFingerprint": "09370BABCE29D4EF2D375A0E83D4A3826FDF502287D2CFB20474AF12FB25E9D4",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -17,7 +17,16 @@
     "added": [],
     "removed": [],
     "reclassified": [],
-    "evidenceDelta": []
+    "evidenceDelta": [
+      "BlobAnalysis",
+      "BlobLabeling",
+      "ColorDetection",
+      "HttpRequest",
+      "ResultJudgment",
+      "ResultOutput",
+      "SharpnessEvaluation",
+      "TextSave"
+    ]
   },
   "categories": {
     "采集": {
@@ -9939,7 +9948,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "896918CF9B07260F53FF2B19704EB5445C688CD7682AA9F2BADAA9AD1010962D",
+      "generationFingerprint": "8723559D7A6CDB3567EB3999019CCE5FEF3D8D094253FF593E4618A5E5778FB8",
       "docPath": "算子资料/算子名片/BlobAnalysis.md"
     },
     {
@@ -12756,6 +12765,26 @@
           "max": null,
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "ThresholdMode",
+          "displayName": "图像输入模式",
+          "dataType": "enum",
+          "description": "仅在未连接 Blobs 时使用。原图按亮目标自动分割；掩码中非零像素为前景。",
+          "defaultValue": "Otsu",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Otsu",
+              "label": "原图自动分割"
+            },
+            {
+              "value": "InputBinary",
+              "label": "前景掩码"
+            }
+          ]
         }
       ],
       "parameterConditions": [],
@@ -12835,7 +12864,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "FE849935D52A45C263D03B072708204D98C225C948B01BAC06AB9D5D17B35156",
+      "generationFingerprint": "DAEDBFF1458D6AA2676105CF403334894BA98E7E1077A7536DFED87B4E8300AA",
       "docPath": "算子资料/算子名片/BlobLabeling.md"
     },
     {
@@ -13466,7 +13495,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ColorDetectionImageContractProvider"
       ],
-      "generationFingerprint": "7FC15AEA6072ED2E8E4B972492A39FA48688B2F8FC45DD2FF6A941FBBBC54EC7",
+      "generationFingerprint": "30DE3E5879DE5B6F246A07B4905CE62951DDE7040A41112AFA1A2DC3C3FDC37F",
       "docPath": "算子资料/算子名片/ColorDetection.md"
     },
     {
@@ -17829,7 +17858,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "0FE236CADF8A6072A6617596CB03CB84BB56BDA1C3496F87EB73B69E19757F19",
+      "generationFingerprint": "974EB6AD0CAD4841D75136F748625E9C414426349949F40C0F870FDB3F130DDC",
       "docPath": "算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -42998,7 +43027,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "7333F779253445A60AE8E15A9A9E2A76D962FE2A568320FA96C2C102CC4CCDEF",
+      "generationFingerprint": "AA6A6E2B1635DD2B38BB7776DF75EE4EE10DF4B2B9BBF9130141161A60F4A036",
       "docPath": "算子资料/算子名片/ResultJudgment.md"
     },
     {
@@ -43415,7 +43444,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "A89C8CE5EECD82CFA258DFBBAA6A6CBF6E3C29F2F013F3E51761F260FAECA017",
+      "generationFingerprint": "0567517B4707A111AB70056628534E5699DA1C2D1E27DD76879BD70D9DA64A6A",
       "docPath": "算子资料/算子名片/HttpRequest.md"
     },
     {
@@ -48360,7 +48389,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "D090637C95E00274567686C42336670F2A13050660A511889E418B6E7E3716C6",
+      "generationFingerprint": "BD2245F406C2B3EECBBE3310ED81D5FC73F31991661C8AC833DD318DACCBB398",
       "docPath": "算子资料/算子名片/ResultOutput.md"
     },
     {
@@ -48545,7 +48574,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "889EAA9585719A5A277CC1B651B0E8C56BCF8103C29297D48A181EAA43A36FE6",
+      "generationFingerprint": "B030486F53653F4ECF944E62FE940B33EA0507DC9CF451C5AD18C4C770B1B6F0",
       "docPath": "算子资料/算子名片/TextSave.md"
     }
   ]

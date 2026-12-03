@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-09-01 13:02:46 +08:00`
+> 生成时间 / Generated At: `2026-12-03 20:18:34 +08:00`
 > 算子总数 / Total Operators: **158**
 
 ## 分类统计 / Category Summary
@@ -91,7 +91,7 @@
 ### 特征提取 / `FeatureExtraction` (13)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.BlobLabeling` | Blob分类标注 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.0.1` | 该算子用于按面积、圆度、宽高比或位置对 Blob/连通区域分类，输出标签列表并可绘制… | [BlobLabeling](./operators/BlobLabeling.md) |
+| `OperatorType.BlobLabeling` | Blob分类标注 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.0.1` | 该算子用于按面积、圆度、宽高比或位置对 Blob/连通区域分类，输出标签列表并可绘制… | [BlobLabeling](./operators/BlobLabeling.md) |
 | `OperatorType.CodeRecognition` | 条码识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 2 | `1.0.0` | 该算子用于一维码/二维码识别，支持 QR、Code128、DataMatrix 等多… | [CodeRecognition](./operators/CodeRecognition.md) |
 | `OperatorType.ColorDetection` | 颜色分析 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 10 | 18 | `2.0.1` | 该算子用于对图像执行平均色、主色和范围分析，并支持 HSV 区间检查与 Lab De… | [ColorDetection](./operators/ColorDetection.md) |
 | `OperatorType.ContourDetection` | 轮廓检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 11 | `1.0.0` | 该算子用于查找图像轮廓，提取边缘点集和层次关系，供后续测量和拟合使用。运行时从声明输… | [ContourDetection](./operators/ContourDetection.md) |
