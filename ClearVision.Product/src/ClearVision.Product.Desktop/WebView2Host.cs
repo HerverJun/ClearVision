@@ -299,6 +299,49 @@ public sealed class WebView2Host : IAsyncDisposable
     }
 
     /// <summary>
+    /// 导航到新版 Studio 前端试用入口。
+    /// </summary>
+    public bool TryNavigateToStudioFrontendPreview()
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!_isInitialized || _webView.CoreWebView2 is null)
+        {
+            return false;
+        }
+
+        var previewDecision = StudioStartupPageResolver.TryResolveStudioFrontendPreview();
+        if (previewDecision == null)
+        {
+            return false;
+        }
+
+        _webView.Source = StudioStartupPageResolver.CreateInitialPageUri(
+            Program.GetWebPort(),
+            previewDecision);
+        return true;
+    }
+
+    /// <summary>
+    /// 切回旧版正式前端入口。
+    /// </summary>
+    public void NavigateToLegacyFrontend()
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!_isInitialized || _webView.CoreWebView2 is null)
+        {
+            return;
+        }
+
+        var legacyDecision = StudioStartupPageResolver.Resolve(new StudioOptions());
+        if (legacyDecision.IsNavigable)
+        {
+            _webView.Source = StudioStartupPageResolver.CreateInitialPageUri(
+                Program.GetWebPort(),
+                legacyDecision);
+        }
+    }
+
+    /// <summary>
     /// 加载初始页面。
     /// </summary>
     private void LoadInitialPage()

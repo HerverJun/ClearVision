@@ -89,9 +89,14 @@ function portKey(nodeId, portIndex) {
 
 class FlowCanvas {
 
-    constructor(canvasId) {
+    constructor(canvasId, options = {}) {
         this.canvas = document.getElementById(canvasId);
         this.ctx = this.canvas.getContext('2d');
+        this.onToast = typeof options?.onToast === 'function' ? options.onToast : null;
+        this.onRunNode = typeof options?.onRunNode === 'function' ? options.onRunNode : null;
+        this.getOperatorMetadata = typeof options?.getOperatorMetadata === 'function' ? options.getOperatorMetadata : null;
+        this.onShowNodeHelp = typeof options?.onShowNodeHelp === 'function' ? options.onShowNodeHelp : null;
+        this._contextMenuOutsideTimer = null;
         this.nodes = new Map();
         this.connections = [];
         this.decisionConfiguration = null;
@@ -306,6 +311,16 @@ class FlowCanvas {
             }
         });
         this._themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    }
+
+    notifyToast(message, type = 'info') {
+        if (typeof this.onToast === 'function') {
+            this.onToast(message, type);
+            return;
+        }
+        if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
+            window.showToast(message, type);
+        }
     }
 
     /**
@@ -1459,14 +1474,14 @@ class FlowCanvas {
         if (!this.checkTypeCompatibility(sourceType, targetType)) {
             const incompatibilityMessage = this.getPortTypeMismatchMessage(sourceType, targetType);
             console.warn(incompatibilityMessage);
-            if (window.showToast) window.showToast(incompatibilityMessage, 'warning');
+            this.notifyToast(incompatibilityMessage, 'warning');
             this.cancelConnection();
             return;
         }
 
         if (this.connectingFrom.nodeId === nodeId) {
             console.warn('[FlowCanvas] 不能连接到同一节点。');
-            if (window.showToast) window.showToast('不能连接到同一节点', 'warning');
+            this.notifyToast('不能连接到同一节点', 'warning');
             this.cancelConnection();
             return;
         }
@@ -1480,7 +1495,7 @@ class FlowCanvas {
 
         if (existingConn) {
             console.warn('[FlowCanvas] 连接已存在。');
-            if (window.showToast) window.showToast('连接已存在', 'warning');
+            this.notifyToast('连接已存在', 'warning');
             this.cancelConnection();
             return;
         }
@@ -1492,14 +1507,14 @@ class FlowCanvas {
 
         if (targetPortOccupied) {
             console.warn('[FlowCanvas] 目标输入端口已被占用。');
-            if (window.showToast) window.showToast('目标输入端口已被占用', 'warning');
+            this.notifyToast('目标输入端口已被占用', 'warning');
             this.cancelConnection();
             return;
         }
 
         if (this.wouldCreateCycle(this.connectingFrom.nodeId, nodeId)) {
             console.warn('[FlowCanvas] 该连接会形成环路。');
-            if (window.showToast) window.showToast('该连接会形成环路', 'warning');
+            this.notifyToast('该连接会形成环路', 'warning');
             this.cancelConnection();
             return;
         }
@@ -2314,12 +2329,10 @@ class FlowCanvas {
                     existingConns.forEach(conn => {
                         this.removeConnection(conn.id);
                     });
-                    if (window.showToast) {
-                        const msg = existingConns.length === 1
-                            ? '已断开该端口的连接'
-                            : `已断开 ${existingConns.length} 条连接`;
-                        window.showToast(msg, 'info');
-                    }
+                    const msg = existingConns.length === 1
+                        ? '已断开该端口的连接'
+                        : `已断开 ${existingConns.length} 条连接`;
+                    this.notifyToast(msg, 'info');
                     if (flowDebugEnabled()) {
                         console.log('[FlowCanvas] Removed existing connections:', existingConns.map(c => c.id));
                     }
@@ -2339,9 +2352,7 @@ class FlowCanvas {
                 if (existingConn) {
                     // 移除输入端口现有连线。
                     this.removeConnection(existingConn.id);
-                    if (window.showToast) {
-                        window.showToast('连接已断开', 'info');
-                    }
+                    this.notifyToast('连接已断开', 'info');
                     if (flowDebugEnabled()) {
                         console.log('[FlowCanvas] Removed existing connection:', existingConn.id);
                     }
@@ -2767,12 +2778,20 @@ class FlowCanvas {
         }
 
         // Click outside to close the menu
-        setTimeout(() => {
+        this._contextMenuOutsideTimer = setTimeout(() => {
+            this._contextMenuOutsideTimer = null;
+            if (!this.contextMenu) {
+                return;
+            }
             document.addEventListener('click', this._clickOutsideHandler);
         }, 0);
     }
 
     hideContextMenu() {
+        if (this._contextMenuOutsideTimer !== null) {
+            clearTimeout(this._contextMenuOutsideTimer);
+            this._contextMenuOutsideTimer = null;
+        }
         if (this.contextMenu) {
             this.contextMenu.remove();
             this.contextMenu = null;
@@ -2864,11 +2883,16 @@ class FlowCanvas {
             console.log('[FlowCanvas] Run node:', nodeId);
         }
         const node = this.nodes.get(nodeId);
+        if (typeof this.onRunNode === 'function') {
+            if (node) {
+                this.onRunNode(node);
+            }
+            return;
+        }
+
         const coordinator = window.nodePreviewCoordinator;
         if (!node || !coordinator?.setActiveNode || !coordinator?.requestActivePreview) {
-            if (window.showToast) {
-                window.showToast('当前环境未启用节点调试预览', 'warning');
-            }
+            this.notifyToast('当前环境未启用节点调试预览', 'warning');
             return;
         }
 
@@ -2878,9 +2902,7 @@ class FlowCanvas {
             force: true,
             trigger: 'manual'
         });
-        if (window.showToast) {
-            window.showToast('已开始运行到此节点的调试预览', 'info');
-        }
+        this.notifyToast('已开始运行到此节点的调试预览', 'info');
     }
 
     /**
@@ -2936,7 +2958,8 @@ class FlowCanvas {
      * Encoding cleanup: previous comment text was unreadable.
      */
     showNodeHelp(node) {
-        const metadata = window.operatorLibraryPanel?.metadataByType?.get?.(node.type)
+        const metadata = this.getOperatorMetadata?.(node.type)
+            || window.operatorLibraryPanel?.metadataByType?.get?.(node.type)
             || window.operatorLibraryPanel?.getOperators?.()?.find?.(operator => operator?.type === node.type)
             || {};
         const displayName = metadata.displayName || metadata.DisplayName || node.title || node.type;
@@ -2961,6 +2984,11 @@ class FlowCanvas {
             `输出：${summarizePorts(outputs)}`,
             `必填参数：${requiredParams.length > 0 ? requiredParams.join('，') : '无'}`
         ].join('\n');
+
+        if (typeof this.onShowNodeHelp === 'function') {
+            this.onShowNodeHelp({ node, metadata, content });
+            return;
+        }
 
         alert(content);
     }

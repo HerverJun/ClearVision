@@ -90,7 +90,85 @@
   <ItemGroup>
     <Content Remove="FrontendV2\**\*" />
     <None Remove="FrontendV2\**\*" />
+    <Content Remove="StudioFrontend\**\*" />
+    <None Remove="StudioFrontend\**\*" />
   </ItemGroup>
+
+  <!-- StudioFrontend (Vue 3 + TS) preview entry built to wwwroot/app -->
+  <PropertyGroup>
+    <StudioFrontendRoot>$(MSBuildThisFileDirectory)StudioFrontend\</StudioFrontendRoot>
+    <StudioFrontendIntermediateDist Condition="$([System.IO.Path]::IsPathRooted('$(BaseIntermediateOutputPath)')) == 'true'">$(BaseIntermediateOutputPath)$(Configuration)\$(TargetFramework)\StudioFrontend\dist</StudioFrontendIntermediateDist>
+    <StudioFrontendIntermediateDist Condition="$([System.IO.Path]::IsPathRooted('$(BaseIntermediateOutputPath)')) != 'true'">$(MSBuildThisFileDirectory)$(BaseIntermediateOutputPath)$(Configuration)\$(TargetFramework)\StudioFrontend\dist</StudioFrontendIntermediateDist>
+    <SkipStudioFrontendBuild Condition="'$(SkipStudioFrontendBuild)' == ''">false</SkipStudioFrontendBuild>
+    <StudioFrontendNodeExecutable Condition="'$(StudioFrontendNodeExecutable)' == '' and '$(CLEARVISION_NODE)' != ''">$(CLEARVISION_NODE)</StudioFrontendNodeExecutable>
+    <StudioFrontendNodeExecutable Condition="'$(StudioFrontendNodeExecutable)' == ''">node</StudioFrontendNodeExecutable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <StudioFrontendBuildInput Include="$(StudioFrontendRoot)index.html" />
+    <StudioFrontendBuildInput Include="$(StudioFrontendRoot)package.json" />
+    <StudioFrontendBuildInput Include="$(StudioFrontendRoot)tsconfig.json" />
+    <StudioFrontendBuildInput Include="$(StudioFrontendRoot)vite.config.ts" />
+    <StudioFrontendBuildInput Include="$(StudioFrontendRoot)src\**\*" />
+    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\core\canvas\flowCanvas.js" />
+    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\core\canvas\flowCanvasAdapter.js" />
+    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\core\canvas\portTypeCompatibility.mjs" />
+    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\shared\operatorVisuals.js" />
+    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\shared\operatorDisplayNames.js" />
+    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\shared\operatorSearch.js" />
+  </ItemGroup>
+
+  <Target Name="BuildStudioFrontend"
+          BeforeTargets="BeforeBuild"
+          Condition="Exists('$(StudioFrontendRoot)package.json') and '$(SkipStudioFrontendBuild)' != 'true'"
+          Inputs="@(StudioFrontendBuildInput)"
+          Outputs="$(StudioFrontendIntermediateDist)\index.html;$(StudioFrontendIntermediateDist)\.vite\manifest.json">
+    <Error Condition="!Exists('$(StudioFrontendRoot)node_modules\vite\bin\vite.js')"
+           Text="StudioFrontend dependencies are missing. Run 'npm install' inside $(StudioFrontendRoot) before building Desktop." />
+    <Message Importance="high" Text="Building StudioFrontend preview assets into $(StudioFrontendIntermediateDist)" />
+    <RemoveDir Directories="$(StudioFrontendIntermediateDist)" />
+    <Exec WorkingDirectory="$(StudioFrontendRoot)"
+          Command="&quot;$(StudioFrontendNodeExecutable)&quot; node_modules\vite\bin\vite.js build"
+          EnvironmentVariables="VITE_OUT_DIR=$(StudioFrontendIntermediateDist)" />
+  </Target>
+
+  <Target Name="CollectStudioFrontendAssets"
+          DependsOnTargets="BuildStudioFrontend"
+          Condition="Exists('$(StudioFrontendIntermediateDist)\index.html')">
+    <ItemGroup>
+      <StudioFrontendDistAsset Include="$(StudioFrontendIntermediateDist)\**\*" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyStudioFrontendAssetsToOutput"
+          AfterTargets="AfterBuild"
+          DependsOnTargets="CollectStudioFrontendAssets"
+          Condition="'@(StudioFrontendDistAsset)' != ''">
+    <RemoveDir Directories="$(OutDir)wwwroot\app" />
+    <Copy SourceFiles="@(StudioFrontendDistAsset)"
+          DestinationFiles="@(StudioFrontendDistAsset->'$(OutDir)wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <RemoveDir Directories="$(MSBuildThisFileDirectory)wwwroot\app" Condition="'$(Configuration)' == 'Debug'" />
+    <Copy SourceFiles="@(StudioFrontendDistAsset)"
+          DestinationFiles="@(StudioFrontendDistAsset->'$(MSBuildThisFileDirectory)wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'$(Configuration)' == 'Debug'" />
+  </Target>
+
+  <Target Name="CopyStudioFrontendAssetsToPublish"
+          AfterTargets="Publish"
+          DependsOnTargets="CollectStudioFrontendAssets"
+          Condition="'$(PublishDir)' != '' and '@(StudioFrontendDistAsset)' != ''">
+    <RemoveDir Directories="$(PublishDir)wwwroot\app" />
+    <Copy SourceFiles="@(StudioFrontendDistAsset)"
+          DestinationFiles="@(StudioFrontendDistAsset->'$(PublishDir)wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CleanStudioFrontendAssets" AfterTargets="Clean">
+    <RemoveDir Directories="$(StudioFrontendIntermediateDist)" />
+    <RemoveDir Directories="$(OutDir)wwwroot\app" Condition="'$(OutDir)' != ''" />
+  </Target>
 
   <PropertyGroup>
     <HuaraySdkPath>$(MSBuildThisFileDirectory)..\..\lib\HuaraySDK\x64\</HuaraySdkPath>

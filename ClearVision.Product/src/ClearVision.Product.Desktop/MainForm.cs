@@ -113,6 +113,26 @@ public partial class MainForm : Form
         refreshMenuItem.ToolTipText = "Ctrl+F5 强制刷新";
 
         viewMenu.DropDownItems.Add(refreshMenuItem);
+        viewMenu.DropDownItems.Add(new ToolStripSeparator());
+
+        var studioPreviewMenuItem = new ToolStripMenuItem("试用新版前端 (Studio)", null, (s, e) =>
+        {
+            if (!_webView2Host.TryNavigateToStudioFrontendPreview())
+            {
+                MessageBox.Show(
+                    "未找到新版前端构建产物 (wwwroot/app/index.html)。",
+                    "提示",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        });
+        viewMenu.DropDownItems.Add(studioPreviewMenuItem);
+
+        var legacyFrontendMenuItem = new ToolStripMenuItem("切回旧版前端", null, (s, e) =>
+        {
+            _webView2Host.NavigateToLegacyFrontend();
+        });
+        viewMenu.DropDownItems.Add(legacyFrontendMenuItem);
 
         // 开发工具菜单项（仅DEBUG模式）
 #if DEBUG

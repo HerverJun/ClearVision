@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  --color-bg: var(--cv-bg);
+  --color-surface: var(--cv-surface);
+  --color-surface-2: var(--cv-surface-2);
+  --color-surface-hover: var(--cv-surface-hover);
+  --color-border: var(--cv-border);
+  --color-border-strong: var(--cv-border-strong);
+
+  --color-fg: var(--cv-fg);
+  --color-fg-muted: var(--cv-fg-muted);
+  --color-fg-subtle: var(--cv-fg-subtle);
+
+  --color-brand: var(--cv-brand);
+  --color-brand-soft: var(--cv-brand-soft);
+
+  --color-action: var(--cv-action);
+  --color-action-hover: var(--cv-action-hover);
+  --color-action-fg: var(--cv-action-fg);
+  --color-action-soft: var(--cv-action-soft);
+
+  --color-ok: var(--cv-ok);
+  --color-ok-soft: var(--cv-ok-soft);
+  --color-ng: var(--cv-ng);
+  --color-ng-soft: var(--cv-ng-soft);
+  --color-warn: var(--cv-warn);
+  --color-warn-soft: var(--cv-warn-soft);
+
+  --font-sans: var(--cv-font-sans);
+  --font-mono: var(--cv-font-mono);
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--cv-font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  * {
+    border-color: var(--cv-border);
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--cv-border-strong);
+    border-radius: 999px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

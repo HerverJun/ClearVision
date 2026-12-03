@@ -50,6 +50,9 @@ yarn-error.log*
 *.tsbuildinfo
 /ClearVision.Product/src/ClearVision.Product.Desktop/FrontendV2/dist/
 /ClearVision.Product/src/ClearVision.Product.Desktop/FrontendV2/.vite/
+/ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/dist/
+/ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/.vite/
+/ClearVision.Product/src/ClearVision.Product.Desktop/wwwroot/app/
 
 # Logs and diagnostics
 *.log

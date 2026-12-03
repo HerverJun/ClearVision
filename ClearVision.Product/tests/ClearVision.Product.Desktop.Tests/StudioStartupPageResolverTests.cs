@@ -46,6 +46,40 @@ public sealed class StudioStartupPageResolverTests : IDisposable
     }
 
     [Fact]
+    public void Resolve_WhenStudioFrontendPreviewEnabledAndBuilt_ShouldUseAppPreviewEntry()
+    {
+        var legacyRoot = CreateProductionRoot();
+        var appDir = Path.Combine(legacyRoot, "app");
+        Directory.CreateDirectory(appDir);
+        File.WriteAllText(Path.Combine(appDir, "index.html"), "<!doctype html>studio-preview");
+
+        var decision = StudioStartupPageResolver.Resolve(
+            new StudioOptions { StudioFrontendPreviewEnabled = true },
+            legacyWebRoot: legacyRoot);
+
+        decision.Kind.Should().Be(StudioStartupPageKind.StudioFrontendPreview);
+        decision.IsNavigable.Should().BeTrue();
+        decision.PagePath.Should().Be(StudioStartupPageResolver.StudioFrontendPreviewPagePath);
+        StudioStartupPageResolver.CreateInitialPageUri(5000, decision)
+            .ToString()
+            .Should()
+            .Be("https://app.local/app/index.html");
+    }
+
+    [Fact]
+    public void Resolve_WhenStudioFrontendPreviewEnabledButMissing_ShouldFallbackToLegacyIndex()
+    {
+        var legacyRoot = CreateProductionRoot();
+
+        var decision = StudioStartupPageResolver.Resolve(
+            new StudioOptions { StudioFrontendPreviewEnabled = true },
+            legacyWebRoot: legacyRoot);
+
+        decision.Kind.Should().Be(StudioStartupPageKind.Legacy);
+        decision.PagePath.Should().Be(StudioStartupPageResolver.LegacyPagePath);
+    }
+
+    [Fact]
     public void StudioOptions_ShouldNotExposeWorkspaceV2RuntimeSwitch()
     {
         typeof(StudioOptions).GetProperty("WorkspaceV2Enabled").Should().BeNull();

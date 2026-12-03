@@ -5,6 +5,7 @@ namespace ClearVision.Product.Desktop;
 internal enum StudioStartupPageKind
 {
     Legacy,
+    StudioFrontendPreview,
     Welcome
 }
 
@@ -14,12 +15,14 @@ internal sealed record StudioStartupPageDecision(
     string? RequiredFilePath,
     string? DiagnosticMessage)
 {
-    public bool IsNavigable => Kind is StudioStartupPageKind.Legacy;
+    public bool IsNavigable => Kind is StudioStartupPageKind.Legacy or StudioStartupPageKind.StudioFrontendPreview;
 }
 
 internal static class StudioStartupPageResolver
 {
     public const string LegacyPagePath = "/index.html";
+    public const string StudioFrontendPreviewPagePath = "/app/index.html";
+    public const string StudioFrontendPreviewEnvVar = "CLEARVISION_STUDIO_FRONTEND";
 
     public static StudioStartupPageDecision Resolve(
         StudioOptions options,
@@ -27,7 +30,46 @@ internal static class StudioStartupPageResolver
         string? legacyWebRoot = null)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (ShouldUseStudioFrontendPreview(options))
+        {
+            var previewDecision = TryResolveStudioFrontendPreview(baseDirectory, legacyWebRoot);
+            if (previewDecision != null)
+            {
+                return previewDecision;
+            }
+        }
+
         return ResolveLegacy(baseDirectory, legacyWebRoot);
+    }
+
+    public static bool ShouldUseStudioFrontendPreview(StudioOptions options)
+    {
+        if (options.StudioFrontendPreviewEnabled)
+        {
+            return true;
+        }
+
+        var envValue = Environment.GetEnvironmentVariable(StudioFrontendPreviewEnvVar);
+        return string.Equals(envValue, "1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(envValue, "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static StudioStartupPageDecision? TryResolveStudioFrontendPreview(
+        string? baseDirectory = null,
+        string? legacyWebRoot = null)
+    {
+        var root = legacyWebRoot ?? DesktopWebRootResolver.Resolve(baseDirectory);
+        var previewIndexPath = Path.Combine(root, "app", "index.html");
+        if (!File.Exists(previewIndexPath))
+        {
+            return null;
+        }
+
+        return new StudioStartupPageDecision(
+            StudioStartupPageKind.StudioFrontendPreview,
+            StudioFrontendPreviewPagePath,
+            previewIndexPath,
+            DiagnosticMessage: null);
     }
 
     public static Uri CreateInitialPageUri(int webPort, StudioStartupPageDecision decision)

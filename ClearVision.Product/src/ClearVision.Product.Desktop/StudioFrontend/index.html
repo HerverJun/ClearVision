@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' https://app.local; script-src 'self' 'unsafe-inline' https://app.local; style-src 'self' 'unsafe-inline' https://app.local; img-src 'self' data: blob: https://app.local http://localhost:* http://127.0.0.1:*; font-src 'self' data: https://app.local; connect-src 'self' https://app.local http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'self';"
+    />
+    <title>ClearVision Studio</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (function () {
+        var key = 'cv_theme';
+        var theme = 'dark';
+        try {
+          var stored = window.localStorage.getItem(key);
+          if (stored === 'light' || stored === 'dark') theme = stored;
+        } catch (e) {}
+        var root = document.documentElement;
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme;
+        root.classList.toggle('dark', theme === 'dark');
+      })();
+    </script>
+  </head>
+  <body class="bg-bg text-fg antialiased selection:bg-action/25 selection:text-fg overflow-hidden">
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

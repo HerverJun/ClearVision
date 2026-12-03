@@ -1,0 +1,103 @@
+:root {
+  color-scheme: light;
+
+  --cv-bg: #f4f5f7;
+  --cv-surface: #ffffff;
+  --cv-surface-2: #eef0f4;
+  --cv-surface-hover: #e5e8ef;
+  --cv-border: #d8dde6;
+  --cv-border-strong: #bcc4d2;
+
+  --cv-fg: #141923;
+  --cv-fg-muted: #525d70;
+  --cv-fg-subtle: #78849a;
+
+  /* Brand identity (cinnabar) stays separate from actions & NG */
+  --cv-brand: #b6453c;
+  --cv-brand-soft: rgba(182, 69, 60, 0.12);
+
+  /* Operational action blue */
+  --cv-action: #166f9f;
+  --cv-action-hover: #105f8a;
+  --cv-action-fg: #ffffff;
+  --cv-action-soft: rgba(22, 111, 159, 0.11);
+
+  /* Strict industrial outcome semantics */
+  --cv-ok: #15803d;
+  --cv-ok-soft: rgba(21, 128, 61, 0.12);
+  --cv-ng: #dc2626;
+  --cv-ng-soft: rgba(220, 38, 38, 0.12);
+  --cv-warn: #b45309;
+  --cv-warn-soft: rgba(180, 83, 9, 0.12);
+
+  --cv-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --cv-font-mono: "Cascadia Code", Consolas, "Courier New", monospace;
+
+  /* FlowCanvas theme variables consumed directly by legacy FlowCanvas.readThemePalette() */
+  --flow-canvas-grid: rgba(100, 116, 139, 0.18);
+  --flow-canvas-node-background-start: rgba(255, 255, 255, 0.96);
+  --flow-canvas-node-background-end: rgba(241, 245, 249, 0.98);
+  --flow-canvas-node-selected-start: rgba(224, 242, 254, 0.98);
+  --flow-canvas-node-selected-end: rgba(186, 230, 253, 0.98);
+  --flow-canvas-node-border: rgba(100, 116, 139, 0.35);
+  --flow-canvas-node-text: #0f172a;
+  --flow-canvas-node-muted-text: rgba(51, 65, 85, 0.72);
+  --flow-canvas-node-shadow: rgba(15, 23, 42, 0.12);
+  --flow-canvas-node-badge-background: rgba(241, 245, 249, 0.95);
+  --flow-canvas-port-outline: #ffffff;
+  --flow-canvas-connection: #166f9f;
+  --flow-canvas-connection-selected: #0c4a6e;
+  --flow-canvas-guide: #0284c7;
+  --flow-canvas-minimap-viewport: rgba(22, 111, 159, 0.85);
+  --flow-canvas-minimap-selected: #166f9f;
+  --flow-canvas-minimap-disabled: #94a3b8;
+}
+
+:root[data-theme="dark"],
+.dark {
+  color-scheme: dark;
+
+  --cv-bg: #0e1116;
+  --cv-surface: #151921;
+  --cv-surface-2: #1c222d;
+  --cv-surface-hover: #242b38;
+  --cv-border: #2a3241;
+  --cv-border-strong: #3b465b;
+
+  --cv-fg: #e7ecf3;
+  --cv-fg-muted: #98a4b8;
+  --cv-fg-subtle: #6e7b91;
+
+  --cv-brand: #d46258;
+  --cv-brand-soft: rgba(212, 98, 88, 0.16);
+
+  --cv-action: #2b8cc4;
+  --cv-action-hover: #389ed9;
+  --cv-action-fg: #ffffff;
+  --cv-action-soft: rgba(43, 140, 196, 0.18);
+
+  --cv-ok: #22c55e;
+  --cv-ok-soft: rgba(34, 197, 94, 0.16);
+  --cv-ng: #f87171;
+  --cv-ng-soft: rgba(248, 113, 113, 0.16);
+  --cv-warn: #f59e0b;
+  --cv-warn-soft: rgba(245, 158, 11, 0.16);
+
+  --flow-canvas-grid: rgba(148, 163, 184, 0.14);
+  --flow-canvas-node-background-start: rgba(30, 38, 52, 0.94);
+  --flow-canvas-node-background-end: rgba(21, 25, 33, 0.98);
+  --flow-canvas-node-selected-start: rgba(26, 61, 88, 0.96);
+  --flow-canvas-node-selected-end: rgba(18, 42, 64, 0.99);
+  --flow-canvas-node-border: rgba(148, 163, 184, 0.24);
+  --flow-canvas-node-text: #f1f5f9;
+  --flow-canvas-node-muted-text: rgba(148, 163, 184, 0.78);
+  --flow-canvas-node-shadow: rgba(0, 0, 0, 0.42);
+  --flow-canvas-node-badge-background: rgba(15, 20, 28, 0.92);
+  --flow-canvas-port-outline: #e2e8f0;
+  --flow-canvas-connection: #38bdf8;
+  --flow-canvas-connection-selected: #f8fafc;
+  --flow-canvas-guide: #38bdf8;
+  --flow-canvas-minimap-viewport: rgba(56, 189, 248, 0.85);
+  --flow-canvas-minimap-selected: #ffffff;
+  --flow-canvas-minimap-disabled: #64748b;
+}

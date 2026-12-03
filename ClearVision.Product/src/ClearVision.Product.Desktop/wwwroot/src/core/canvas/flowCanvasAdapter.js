@@ -362,7 +362,7 @@ function createHostedFlowCanvasAdapter(canvasId, options = {}) {
         throw new Error(`Hosted FlowCanvas canvas not found: ${key}`);
     }
 
-    const flowCanvas = new FlowCanvas(key);
+    const flowCanvas = new FlowCanvas(key, options.canvasOptions);
     const adapter = new FlowCanvasAdapter(flowCanvas, {
         ...options,
         ownsCanvas: true
