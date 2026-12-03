@@ -302,6 +302,7 @@ function debugInspectionLog(...args) {
 class InspectionController {
     constructor() {
         this.projectId = null;
+        this.activeSingleRun = null;
         this.cameraId = null;
         this.abortController = null;
         this.flowProvider = null;
@@ -349,7 +350,21 @@ class InspectionController {
      * 设置当前工程
      */
     setProject(projectId) {
+        if (this.projectId === projectId) return;
         this.projectId = projectId;
+        if (this.activeSingleRun) {
+            this.activeSingleRun = null;
+            setInspectionState({
+                ...getInspectionState(),
+                projectId,
+                isRunning: false,
+                isRealtime: false,
+                progress: 0,
+                currentOperator: null,
+                status: 'idle'
+            });
+        }
+        this.cancelLastResultImageLoad();
     }
 
     /**
@@ -931,13 +946,16 @@ class InspectionController {
      * 执行单次检测
      */
     async executeSingle(imageData = null) {
-        if (!this.projectId) {
+        const projectId = this.projectId;
+        if (!projectId) {
             throw new Error('未选择工程');
         }
 
+        const run = {};
+        this.activeSingleRun = run;
         setInspectionState({
             ...getInspectionState(),
-            projectId: this.projectId,
+            projectId,
             isRunning: true,
             progress: 0,
             status: 'running'
@@ -959,32 +977,36 @@ class InspectionController {
 
                 result = await httpClient.post('/inspection/execute', {
                     ...draftAuthority,
-                    projectId: this.projectId,
+                    projectId,
                     imageBase64: base64Data,
                     flowData
                 });
             } else if (this.cameraId) {
                 result = await httpClient.post('/inspection/execute', {
                     ...draftAuthority,
-                    projectId: this.projectId,
+                    projectId,
                     cameraId: this.cameraId,
                     flowData
                 });
             } else {
                 result = await httpClient.post('/inspection/execute', {
                     ...draftAuthority,
-                    projectId: this.projectId,
+                    projectId,
                     flowData
                 });
             }
 
+            if (this.activeSingleRun !== run) return;
             this.handleInspectionCompleted(result);
             return result;
 
         } catch (error) {
+            if (this.activeSingleRun !== run) return;
             console.error('[InspectionController] 检测执行失败:', error);
             this.handleInspectionError(error);
             throw error;
+        } finally {
+            if (this.activeSingleRun === run) this.activeSingleRun = null;
         }
     }
 
@@ -1793,6 +1815,7 @@ class InspectionController {
     }
 
     dispose() {
+        this.activeSingleRun = null;
         this.abortController?.abort?.();
         this.abortController = null;
         this.unsubscribeFromSseEvents();

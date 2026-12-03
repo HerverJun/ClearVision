@@ -16,6 +16,7 @@ import {
 } from './aiV2Api.js';
 
 const PICK_PARAM_NAME = 'aiV2SampleImage';
+let nextFilePickerId = 0;
 
 const QUICK_PROMPTS = [
     {
@@ -191,6 +192,10 @@ export class AiV2Panel {
         this.options = options;
 
         this.sessionId = null;
+        this.sessionCreation = null;
+        this.sessionGeneration = 0;
+        this.imageSelection = 0;
+        this.pendingFilePicker = null;
         this.boundProjectId = this.options.getCurrentProject?.()?.id || null;
         this._bindingSelfCreatedProject = false;
         this.models = [];
@@ -236,11 +241,15 @@ export class AiV2Panel {
             return;
         }
         this.disposed = true;
+        this.sessionGeneration += 1;
+        this.sessionCreation = null;
+        this.pendingFilePicker = null;
         this.abortController?.abort?.();
         this.abortController = null;
         if (this.sessionId && this.isStreaming) {
             void cancelV2Turn(this.sessionId);
         }
+        this.activeAssistantTurn = null;
         this.cleanupCallbacks.splice(0).forEach(fn => {
             try {
                 fn();
@@ -328,16 +337,7 @@ export class AiV2Panel {
         const hadSessionOrTurns = Boolean(this.sessionId || this.turns.length > 0 || this.activeImage);
         this.boundProjectId = nextProjectId;
 
-        if (this.isStreaming) {
-            void this._handleStop();
-        }
-
-        this.sessionId = null;
-        this.turns = [];
-        this.activeAssistantTurn = null;
-        this._clearActiveImage();
-        this.imageCache.revokeAll();
-        this._renderMessagesEmpty();
+        this._clearSession();
         this._updateProjectContextBadge();
 
         if (!silent && hadSessionOrTurns) {
@@ -510,9 +510,12 @@ export class AiV2Panel {
         on(this.els.btnPickImage, 'click', () => {
             if (this.isStreaming) return;
             const hasNativeWebView = Boolean(window.chrome?.webview && !webMessageBridge.mockMode);
+            const selection = ++this.imageSelection;
+            const parameterName = hasNativeWebView ? `${PICK_PARAM_NAME}-${++nextFilePickerId}` : null;
+            this.pendingFilePicker = { selection, parameterName };
             if (hasNativeWebView) {
                 webMessageBridge.sendMessage('PickFileCommand', {
-                    parameterName: PICK_PARAM_NAME,
+                    parameterName,
                     filter: 'Image Files|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All Files|*.*'
                 });
             } else {
@@ -523,8 +526,10 @@ export class AiV2Panel {
 
         on(this.els.fileInput, 'change', async (e) => {
             const file = e.target?.files?.[0];
-            if (!file) return;
-            await this._attachBrowserFile(file);
+            const picker = this.pendingFilePicker;
+            if (!file || !picker || picker.parameterName !== null || picker.selection !== this.imageSelection) return;
+            this.pendingFilePicker = null;
+            await this._attachBrowserFile(file, picker.selection);
         });
 
         // 监听工程切换：切换工程后立即隔离旧会话与上下文，确保 Agent 读到新工程的画布流程
@@ -536,13 +541,14 @@ export class AiV2Panel {
         // WebView2 原生选图返回
         const offFilePicked = webMessageBridge.on('FilePickedEvent', async (data) => {
             const payload = data?.payload || data || {};
-            if (payload.parameterName !== PICK_PARAM_NAME) {
-                return;
-            }
+            const picker = this.pendingFilePicker;
+            if (!picker?.parameterName || payload.parameterName !== picker.parameterName ||
+                picker.selection !== this.imageSelection) return;
+            this.pendingFilePicker = null;
             if (payload.isCancelled || !payload.filePath) {
                 return;
             }
-            await this._attachLocalFilePath(String(payload.filePath).trim());
+            await this._attachLocalFilePath(String(payload.filePath).trim(), picker.selection);
         });
         this.cleanupCallbacks.push(offFilePicked);
 
@@ -748,30 +754,45 @@ export class AiV2Panel {
             return this.sessionId;
         }
 
+        if (this.disposed) return null;
+        if (this.sessionCreation) return this.sessionCreation;
+
+        const generation = this.sessionGeneration;
         const baseline = this._captureCanvasBaseline();
-        const res = await createV2Session({
+        this.sessionCreation = createV2Session({
             projectId: baseline.projectId,
             currentFlow: baseline.flow,
             canvasFlowHash: baseline.canonicalFlowHash
+        }).then(res => {
+            if (generation !== this.sessionGeneration) return null;
+            if (!res?.sessionId) {
+                throw new Error('后端未返回有效会话 ID。');
+            }
+            this.sessionId = res.sessionId;
+            return this.sessionId;
+        }).finally(() => {
+            if (generation === this.sessionGeneration) this.sessionCreation = null;
         });
-        if (!res?.sessionId) {
-            throw new Error('后端未返回有效会话 ID。');
-        }
-        this.sessionId = res.sessionId;
-        this.boundProjectId = baseline.projectId;
-        return this.sessionId;
+        return this.sessionCreation;
     }
 
-    async _resetSession() {
-        if (this.isStreaming) {
-            await this._handleStop();
-        }
+    _clearSession() {
+        void this._handleStop();
+        this.sessionGeneration += 1;
+        this.sessionCreation = null;
         this.sessionId = null;
         this.turns = [];
         this.activeAssistantTurn = null;
+        this.abortController = null;
+        this._setStreamingUi(false);
         this._clearActiveImage();
+        this._closeLightbox();
         this.imageCache.revokeAll();
         this._renderMessagesEmpty();
+    }
+
+    _resetSession() {
+        this._clearSession();
         this._toast('已新建视觉助手会话', 'info');
     }
 
@@ -811,55 +832,52 @@ export class AiV2Panel {
     }
 
     _clearActiveImage() {
+        this.imageSelection += 1;
+        this.pendingFilePicker = null;
         this._revokeActiveImagePreview();
         this.activeImage = null;
         this._renderAttachmentBar();
     }
 
-    async _attachBrowserFile(file) {
-        try {
-            const sessionId = await this._ensureSession();
-            const uploaded = await uploadV2ImageFile(sessionId, file);
-            const localObjectUrl = URL.createObjectURL(file);
-            this._revokeActiveImagePreview();
-            this.activeImage = {
-                imageId: uploaded.imageId,
-                fileName: uploaded.fileName || file.name || 'sample.png',
-                filePath: uploaded.filePath || '',
-                width: uploaded.width || 0,
-                height: uploaded.height || 0,
-                imageUrl: uploaded.imageUrl || '',
-                previewUrl: localObjectUrl,
-                localObjectUrl
-            };
-            this._renderAttachmentBar();
-            this._toast(`已载入样本图：${this.activeImage.fileName} (${this.activeImage.width}×${this.activeImage.height})`, 'success');
-        } catch (error) {
-            console.error('[AiV2Panel] 上传样本图失败:', error);
-            this._toast(`样本图上传失败: ${error?.message || error}`, 'error');
-        }
+    _attachBrowserFile(file, selection = ++this.imageSelection) {
+        return this._attachImage({ file, selection });
     }
 
-    async _attachLocalFilePath(filePath) {
+    _attachLocalFilePath(filePath, selection) {
+        return this._attachImage({ filePath, selection });
+    }
+
+    async _attachImage({ file, filePath, selection }) {
+        const isCurrent = () => !this.disposed && selection === this.imageSelection;
         try {
             const sessionId = await this._ensureSession();
-            const uploaded = await registerV2ImagePath(sessionId, filePath);
-            const previewUrl = uploaded.imageUrl ? await this.imageCache.load(uploaded.imageUrl) : '';
+            if (!sessionId || !isCurrent()) return;
+            const uploaded = file
+                ? await uploadV2ImageFile(sessionId, file)
+                : await registerV2ImagePath(sessionId, filePath);
+            if (!isCurrent()) return;
+            const localObjectUrl = file ? URL.createObjectURL(file) : '';
+            const previewUrl = localObjectUrl || (uploaded.imageUrl ? await this.imageCache.load(uploaded.imageUrl) : '');
+            if (!isCurrent()) {
+                this.imageCache.revoke(uploaded.imageUrl);
+                return;
+            }
             this._revokeActiveImagePreview();
             this.activeImage = {
                 imageId: uploaded.imageId,
-                fileName: uploaded.fileName || filePath.split(/[\\/]/).pop() || 'sample.png',
-                filePath: uploaded.filePath || filePath,
+                fileName: uploaded.fileName || file?.name || filePath?.split(/[\\/]/).pop() || 'sample.png',
+                filePath: uploaded.filePath || filePath || '',
                 width: uploaded.width || 0,
                 height: uploaded.height || 0,
                 imageUrl: uploaded.imageUrl || '',
                 previewUrl,
-                localObjectUrl: ''
+                localObjectUrl
             };
             this._renderAttachmentBar();
             this._toast(`已选择样本图：${this.activeImage.fileName} (${this.activeImage.width}×${this.activeImage.height})`, 'success');
         } catch (error) {
-            console.error('[AiV2Panel] 注册本地样本图失败:', error);
+            if (!isCurrent()) return;
+            console.error('[AiV2Panel] 加载样本图失败:', error);
             this._toast(`加载本地样本图失败: ${error?.message || error}`, 'error');
         }
     }
@@ -946,13 +964,17 @@ export class AiV2Panel {
         this.els.emptyState?.remove?.();
         this.els.emptyState = null;
 
+        const generation = this.sessionGeneration;
         let sessionId;
         try {
             sessionId = await this._ensureSession();
         } catch (error) {
-            this._toast(`初始化会话失败: ${error?.message || error}`, 'error');
+            if (generation === this.sessionGeneration) {
+                this._toast(`初始化会话失败: ${error?.message || error}`, 'error');
+            }
             return;
         }
+        if (!sessionId || generation !== this.sessionGeneration || this.isStreaming) return;
 
         const baseline = this._captureCanvasBaseline();
         const turnImage = this.activeImage ? { ...this.activeImage } : null;
@@ -982,10 +1004,13 @@ export class AiV2Panel {
                 },
                 {
                     signal: this.abortController.signal,
-                    onEvent: (kind, payload) => this._handleSseEvent(assistantTurn, kind, payload)
+                    onEvent: (kind, payload) => {
+                        if (this.activeAssistantTurn === assistantTurn) this._handleSseEvent(assistantTurn, kind, payload);
+                    }
                 }
             );
         } catch (error) {
+            if (this.activeAssistantTurn !== assistantTurn) return;
             if (error?.name === 'AbortError') {
                 assistantTurn.status = 'cancelled';
                 this._appendStep(assistantTurn, 'cancelled', '已主动停止当前生成。');
@@ -997,14 +1022,16 @@ export class AiV2Panel {
             }
             this._renderAssistantTurn(assistantTurn);
         } finally {
-            if (assistantTurn.status === 'streaming') {
-                assistantTurn.status = 'done';
-                this._renderAssistantTurn(assistantTurn);
+            if (this.activeAssistantTurn === assistantTurn) {
+                if (assistantTurn.status === 'streaming') {
+                    assistantTurn.status = 'done';
+                    this._renderAssistantTurn(assistantTurn);
+                }
+                this.activeAssistantTurn = null;
+                this.abortController = null;
+                this._setStreamingUi(false);
+                this.els.input?.focus?.();
             }
-            this.activeAssistantTurn = null;
-            this.abortController = null;
-            this._setStreamingUi(false);
-            this.els.input?.focus?.();
         }
     }
 

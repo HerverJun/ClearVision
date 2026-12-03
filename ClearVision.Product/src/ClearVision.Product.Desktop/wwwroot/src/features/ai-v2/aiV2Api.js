@@ -246,7 +246,7 @@ export class AuthImageCache {
                 throw new Error(`加载结果图失败 (HTTP ${response.status})`);
             }
             const blob = await response.blob();
-            if (this._disposed) {
+            if (this._inFlight.get(resolved) !== promise) {
                 return '';
             }
             const objectUrl = URL.createObjectURL(blob);
@@ -258,8 +258,16 @@ export class AuthImageCache {
         try {
             return await promise;
         } finally {
-            this._inFlight.delete(resolved);
+            if (this._inFlight.get(resolved) === promise) this._inFlight.delete(resolved);
         }
+    }
+
+    revoke(imageUrl) {
+        const resolved = resolveApiUrl(imageUrl);
+        const objectUrl = this._objectUrls.get(resolved);
+        if (!objectUrl) return;
+        URL.revokeObjectURL(objectUrl);
+        this._objectUrls.delete(resolved);
     }
 
     revokeAll() {

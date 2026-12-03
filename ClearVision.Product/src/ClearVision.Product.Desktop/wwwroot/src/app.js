@@ -213,6 +213,8 @@ let resultPanel = null;
 let inspectionPanel = null;
 let stationMonitorView = null;
 let aiPanel = null;
+let aiPanelCreation = null;
+let aiPanelGeneration = 0;
 let globalVariablePanel = null;
 let settingsView = null;
 let viewManager = null;
@@ -277,8 +279,6 @@ function isInspectionActiveForBackgroundWork() {
     const state = inspectionController.getState?.();
     return state?.isRealtime === true || state?.isRunning === true || state?.status === 'running';
 }
-let aiPanelModulePromise = null;
-let aiV2PanelModulePromise = null;
 const AI_PANEL_MODE_STORAGE_KEY = 'cv_ai_panel_mode';
 
 // Encoding cleanup: previous comment text was unreadable.
@@ -415,22 +415,6 @@ function loadInspectionPanelModule() {
     }
 
     return inspectionPanelModulePromise;
-}
-
-function loadAiPanelModule() {
-    if (!aiPanelModulePromise) {
-        aiPanelModulePromise = import('./features/ai/aiPanel.js');
-    }
-
-    return aiPanelModulePromise;
-}
-
-function loadAiV2PanelModule() {
-    if (!aiV2PanelModulePromise) {
-        aiV2PanelModulePromise = import('./features/ai-v2/aiV2Panel.js');
-    }
-
-    return aiV2PanelModulePromise;
 }
 
 function getPreferredAiPanelMode() {
@@ -2575,38 +2559,59 @@ function mountLegacyReturnToV2Banner() {
 async function switchAiPanelMode(targetMode) {
     const normalized = targetMode === 'legacy' ? 'legacy' : 'v2';
     setPreferredAiPanelMode(normalized);
+    clearAiPanel();
 
+    const nextPanel = await ensureAiPanel();
+    if (!nextPanel || nextPanel !== aiPanel) return;
+    nextPanel.activate?.();
+    showToast(normalized === 'v2' ? '已切换到新版视觉 Agent V2' : '已临时切回旧版 AI 面板', 'info');
+}
+
+function invalidateAiPanelCreation() {
+    aiPanelGeneration += 1;
+    aiPanelCreation = null;
+}
+
+function clearAiPanel() {
+    invalidateAiPanelCreation();
+    const panel = aiPanel;
+    aiPanel = null;
     try {
-        aiPanel?.dispose?.();
+        panel?.dispose?.();
     } catch (error) {
         debugLogger.warn('[App] 释放旧 AI 面板实例失败:', error);
     }
-    aiPanel = null;
+    serviceRegistry.unregister('aiPanel', panel);
 
     const container = document.getElementById('ai-view');
     if (container) {
         container.innerHTML = '';
     }
-
-    const nextPanel = await ensureAiPanel();
-    nextPanel?.activate?.();
-    showToast(normalized === 'v2' ? '已切换到新版视觉 Agent V2' : '已临时切回旧版 AI 面板', 'info');
 }
 
-async function ensureAiPanel() {
+function ensureAiPanel() {
     if (aiPanel) {
-        return aiPanel;
+        return Promise.resolve(aiPanel);
     }
+    if (!aiPanelCreation) {
+        const generation = aiPanelGeneration;
+        aiPanelCreation = createAiPanel(getPreferredAiPanelMode(), generation).finally(() => {
+            if (generation === aiPanelGeneration) aiPanelCreation = null;
+        });
+    }
+    return aiPanelCreation;
+}
 
+async function createAiPanel(mode, generation) {
     const flowCanvasService = serviceRegistry.get('flowCanvasAdapter') || serviceRegistry.get('flowCanvas');
     if (!flowCanvasService) {
         debugLogger.warn('[App] FlowCanvas 未就绪，无法初始化 AI 面板');
         return null;
     }
 
-    const mode = getPreferredAiPanelMode();
     if (mode !== 'legacy') {
-        const { AiV2Panel } = await loadAiV2PanelModule();
+        const { AiV2Panel } = await import('./features/ai-v2/aiV2Panel.js');
+        if (generation !== aiPanelGeneration) return null;
         aiPanel = new AiV2Panel('ai-view', flowCanvasService, {
             getFlowEditorInteraction: () => flowEditorInteraction,
             getCurrentProject,
@@ -2627,7 +2632,8 @@ async function ensureAiPanel() {
         return aiPanel;
     }
 
-    const { AiPanel } = await loadAiPanelModule();
+    const { AiPanel } = await import('./features/ai/aiPanel.js');
+    if (generation !== aiPanelGeneration) return null;
     aiPanel = new AiPanel('ai-view', flowCanvasService, {
         getOperators: () => operatorLibraryPanel?.getOperators?.() || [],
         showToast,
@@ -2656,12 +2662,10 @@ async function ensureAiPanel() {
     return aiPanel;
 }
 
-window.addEventListener('pagehide', () => {
-    aiPanel?.dispose?.();
-    aiPanel = null;
-}, { once: true });
+window.addEventListener('pagehide', clearAiPanel, { once: true });
 
 async function switchView(view) {
+    if (view !== 'ai' && aiPanelCreation) invalidateAiPanelCreation();
     return getViewManager().switchView(view);
 }
 

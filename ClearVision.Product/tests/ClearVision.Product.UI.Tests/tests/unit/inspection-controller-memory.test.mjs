@@ -35,6 +35,7 @@ globalThis.window = {
 
 const {
   default: inspectionController,
+  getInspectionState,
   createLightweightInspectionResult,
   getInlineResultImageBase64,
   loadImageUrlAsBase64,
@@ -204,6 +205,54 @@ test('executeSingle encodes large Uint8Array images without expanding the whole 
   assert.deepEqual(capturedRequest.capabilityManifest, []);
   assert.deepEqual(capturedRequest.flowData, { operators: [], connections: [] });
   assert.equal(capturedRequest.imageBase64, originalBuffer.from(payloadBytes).toString('base64'));
+});
+
+test('single detection ignores old successes and errors after switching projects', async (t) => {
+  const originalPost = httpClient.post;
+  const originalProject = inspectionController.projectId;
+  const pending = [];
+  const completed = [];
+  const errors = [];
+  const images = [];
+  const unsubscribeCompleted = inspectionController.onInspectionCompleted(result => completed.push(result.id));
+  const unsubscribeError = inspectionController.onInspectionError(error => errors.push(error));
+  inspectionController.setImageSinks([image => images.push(image)]);
+  httpClient.post = (_path, request) => new Promise((resolve, reject) => {
+    pending.push({ projectId: request.projectId, resolve, reject });
+  });
+  t.after(() => {
+    httpClient.post = originalPost;
+    inspectionController.setProject(originalProject);
+    inspectionController.setImageSinks([]);
+    unsubscribeCompleted();
+    unsubscribeError();
+  });
+
+  inspectionController.setProject('single-A');
+  const first = inspectionController.executeSingle();
+  inspectionController.setProject('single-B');
+  assert.equal(getInspectionState().isRunning, false);
+  const second = inspectionController.executeSingle();
+  inspectionController.setProject('single-A');
+  const current = inspectionController.executeSingle();
+  inspectionController.setProject('single-A');
+
+  assert.deepEqual(pending.map(request => request.projectId), ['single-A', 'single-B', 'single-A']);
+  pending[0].resolve({ id: 'stale-A', projectId: 'single-A', outputImageBase64: 'OLD' });
+  pending[1].reject(new Error('stale B error'));
+  await Promise.all([first, second]);
+  assert.equal(getInspectionState().isRunning, true);
+  assert.deepEqual(completed, []);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(images, []);
+
+  pending[2].resolve({ id: 'current-A', projectId: 'single-A', outputImageBase64: 'AQID', status: 'OK' });
+  await current;
+  assert.deepEqual(completed, ['current-A']);
+  assert.deepEqual(images, ['data:image/png;base64,AQID']);
+  assert.equal(inspectionController.getLastResult().id, 'current-A');
+  assert.equal(getInspectionState().projectId, 'single-A');
+  assert.equal(getInspectionState().isRunning, false);
 });
 
 test('createLightweightInspectionResult removes inline images while preserving metadata', () => {
