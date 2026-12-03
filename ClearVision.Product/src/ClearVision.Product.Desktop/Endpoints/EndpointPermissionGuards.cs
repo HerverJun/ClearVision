@@ -133,4 +133,44 @@ public static class EndpointPermissionGuards
         var principalName = context.User?.Identity?.Name;
         return string.IsNullOrWhiteSpace(principalName) ? string.Empty : principalName.Trim();
     }
+
+    public static bool TryGetAuthenticatedSession(
+        HttpContext context,
+        out string userId,
+        out string username,
+        out string role)
+    {
+        if (context.Items.TryGetValue("CurrentUser", out var userObj))
+        {
+            switch (userObj)
+            {
+                case ClearVision.Product.Application.Services.UserSession appSession
+                    when !string.IsNullOrWhiteSpace(appSession.UserId):
+                    userId = appSession.UserId;
+                    username = appSession.Username ?? string.Empty;
+                    role = appSession.Role ?? string.Empty;
+                    return true;
+                case ClearVision.Product.Desktop.Middleware.UserSession middlewareSession
+                    when !string.IsNullOrWhiteSpace(middlewareSession.UserId):
+                    userId = middlewareSession.UserId;
+                    username = middlewareSession.Username ?? string.Empty;
+                    role = middlewareSession.Role ?? string.Empty;
+                    return true;
+            }
+        }
+
+        var claimUserId = context.User?.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!string.IsNullOrWhiteSpace(claimUserId))
+        {
+            userId = claimUserId;
+            username = context.User?.Identity?.Name ?? string.Empty;
+            role = context.User?.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+            return true;
+        }
+
+        userId = string.Empty;
+        username = string.Empty;
+        role = string.Empty;
+        return false;
+    }
 }

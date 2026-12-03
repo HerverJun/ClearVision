@@ -1665,10 +1665,13 @@ public static class ApiEndpoints
         string? confirmationId,
         string? auditId)
     {
-        var session = context.Items["CurrentUser"] as ClearVision.Product.Desktop.Middleware.UserSession;
-        var principal = session is null
-            ? null
-            : new ExecutionPrincipal(session.UserId, session.Username, session.Role, IsAuthenticated: true);
+        var principal = EndpointPermissionGuards.TryGetAuthenticatedSession(
+            context,
+            out var userId,
+            out var username,
+            out var role)
+            ? new ExecutionPrincipal(userId, username, role, IsAuthenticated: true)
+            : null;
         return BuildExecutionRequestAuthority(principal, expectedProjectRevision, declaredCapabilities, confirmationId, auditId);
     }
 

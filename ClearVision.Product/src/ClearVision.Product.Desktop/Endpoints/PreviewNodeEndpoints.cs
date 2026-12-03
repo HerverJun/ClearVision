@@ -2929,8 +2929,11 @@ public static class PreviewNodeEndpoints
         IProjectRepository projectRepository,
         CancellationToken cancellationToken)
     {
-        var session = context.Items["CurrentUser"] as ClearVision.Product.Desktop.Middleware.UserSession;
-        if (session == null || string.IsNullOrWhiteSpace(session.UserId))
+        if (!EndpointPermissionGuards.TryGetAuthenticatedSession(
+                context,
+                out var sessionUserId,
+                out var sessionUsername,
+                out var sessionRole))
         {
             return BoundPreviewAuthority.Rejected(ExecutionAdmissionResult.Reject(
                 "ADMISSION_PRINCIPAL_REQUIRED",
@@ -2982,9 +2985,9 @@ public static class PreviewNodeEndpoints
         var flowHash = ExecutionFlowIdentity.ComputeFlowHash(requestedFlow);
         var authority = new ExecutionRequestAuthority(
             new ExecutionPrincipal(
-                session.UserId,
-                session.Username,
-                session.Role,
+                sessionUserId,
+                sessionUsername,
+                sessionRole,
                 IsAuthenticated: true),
             project.PersistenceRevision,
             new ExecutionCapabilityManifest(declaredCapabilities, isExplicit: true),
