@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeftRight, Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-vue-next';
 import {
   REMEMBERED_USERNAME_KEY,
+  consumeAuthNotice,
+  consumeTempPrefillUsername,
   isInstallationAlreadyCompletedError,
   useAuthStore,
+  type AuthNoticeTone,
 } from '@/stores/auth';
+import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
 
+const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 
-const theme = ref<'light' | 'dark'>(
-  document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
-);
+const theme = ref<'light' | 'dark'>(getCurrentTheme());
 
 function readRememberedUsername(): string {
   try {
@@ -23,10 +26,27 @@ function readRememberedUsername(): string {
   }
 }
 
+function writeRememberedUsername(username: string | null): void {
+  try {
+    if (username && username.trim()) {
+      window.localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
+    } else {
+      window.localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+    }
+  } catch {
+    // ignore storage failure
+  }
+}
+
+// 尊重“记住用户名”持久化偏好：
+// - 勾选框仅由 localStorage.cv_remembered_username 决定；
+// - 改密重登等临时预填仅填充用户名输入框，不修改持久化偏好也不擅自勾选。
 const initialRememberedUsername = readRememberedUsername();
+const initialTempPrefillUsername = consumeTempPrefillUsername();
+const initialNotice = consumeAuthNotice();
 
 // 普通登录表单状态
-const loginUsername = ref(initialRememberedUsername);
+const loginUsername = ref(initialTempPrefillUsername || initialRememberedUsername);
 const loginPassword = ref('');
 const rememberUsername = ref(Boolean(initialRememberedUsername));
 const showLoginPassword = ref(false);
@@ -39,7 +59,8 @@ const showSetupPassword = ref(false);
 const showSetupConfirmPassword = ref(false);
 
 const submitting = ref(false);
-const errorMessage = ref('');
+const noticeMessage = ref(initialNotice?.message ?? '');
+const noticeTone = ref<AuthNoticeTone>(initialNotice?.tone ?? 'error');
 
 const isSetupMode = computed(() => auth.needsSetup);
 
@@ -60,42 +81,44 @@ const setupRules = computed<string[]>(() => {
   return rules;
 });
 
-function writeRememberedUsername(username: string | null): void {
-  try {
-    if (username && username.trim()) {
-      window.localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
-    } else {
-      window.localStorage.removeItem(REMEMBERED_USERNAME_KEY);
-    }
-  } catch {
-    // ignore storage failure
-  }
+function setNotice(message: string, tone: AuthNoticeTone = 'error'): void {
+  noticeMessage.value = message;
+  noticeTone.value = tone;
 }
 
-function toggleTheme(): void {
-  const next = theme.value === 'dark' ? 'light' : 'dark';
-  theme.value = next;
-  document.documentElement.dataset.theme = next;
-  document.documentElement.style.colorScheme = next;
-  try {
-    window.localStorage.setItem('cv_theme', next);
-  } catch {
-    // ignore
-  }
-  window.dispatchEvent(new CustomEvent('cv:theme-changed', { detail: { theme: next } }));
+function handleToggleTheme(): void {
+  theme.value = toggleStudioTheme();
 }
 
 function backToLegacy(): void {
   window.location.assign('/login.html');
 }
 
+function resolvePostLoginDestination(loggedInUsername: string): string | { name: 'projects' } {
+  const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect.trim() : '';
+  const sameAsInvalidated =
+    Boolean(auth.lastInvalidatedUsername) &&
+    auth.lastInvalidatedUsername!.toLowerCase() === loggedInUsername.toLowerCase();
+
+  // 仅允许同一账号在 401 重登后回到原工作台路径；不同账号登录一律进入工程列表防止跨账号上下文混淆
+  if (
+    sameAsInvalidated &&
+    rawRedirect.startsWith('/') &&
+    !rawRedirect.startsWith('/login') &&
+    !rawRedirect.startsWith('//')
+  ) {
+    return rawRedirect;
+  }
+  return { name: 'projects' };
+}
+
 async function handleLoginSubmit(): Promise<void> {
-  errorMessage.value = '';
+  setNotice('');
   const username = loginUsername.value.trim();
   const password = loginPassword.value;
 
   if (!username || !password) {
-    errorMessage.value = '请输入用户名和密码';
+    setNotice('请输入用户名和密码', 'error');
     return;
   }
 
@@ -103,38 +126,40 @@ async function handleLoginSubmit(): Promise<void> {
   try {
     await auth.login(username, password);
     writeRememberedUsername(rememberUsername.value ? username : null);
-    await router.replace({ name: 'projects' });
+    const dest = resolvePostLoginDestination(username);
+    auth.lastInvalidatedUsername = null;
+    await router.replace(dest);
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : '用户名或密码错误';
+    setNotice(err instanceof Error ? err.message : '用户名或密码错误', 'error');
   } finally {
     submitting.value = false;
   }
 }
 
 async function handleSetupSubmit(): Promise<void> {
-  errorMessage.value = '';
+  setNotice('');
   const username = setupUsername.value.trim();
   const password = setupPassword.value;
   const confirmPassword = setupConfirmPassword.value;
 
   if (!username) {
-    errorMessage.value = '请输入管理员账号';
+    setNotice('请输入管理员账号', 'error');
     return;
   }
   if (username.length < auth.setupStatus.usernameMinLength) {
-    errorMessage.value = `用户名长度不能少于 ${auth.setupStatus.usernameMinLength} 位`;
+    setNotice(`用户名长度不能少于 ${auth.setupStatus.usernameMinLength} 位`, 'error');
     return;
   }
   if (!password || !confirmPassword) {
-    errorMessage.value = '请输入密码并确认密码';
+    setNotice('请输入密码并确认密码', 'error');
     return;
   }
   if (password !== confirmPassword) {
-    errorMessage.value = '两次输入的密码不一致';
+    setNotice('两次输入的密码不一致', 'error');
     return;
   }
   if (password.length < auth.setupStatus.passwordMinLength) {
-    errorMessage.value = `密码长度不能少于 ${auth.setupStatus.passwordMinLength} 位`;
+    setNotice(`密码长度不能少于 ${auth.setupStatus.passwordMinLength} 位`, 'error');
     return;
   }
 
@@ -148,15 +173,14 @@ async function handleSetupSubmit(): Promise<void> {
       loginUsername.value = username;
       loginPassword.value = '';
       await auth.refreshSetupStatus();
-      errorMessage.value = err instanceof Error ? err.message : '系统已完成初始化，请直接登录';
+      setNotice(err instanceof Error ? err.message : '系统已完成初始化，请直接登录', 'warning');
       return;
     }
-    errorMessage.value = err instanceof Error ? err.message : '管理员初始化失败';
+    setNotice(err instanceof Error ? err.message : '管理员初始化失败', 'error');
   } finally {
     submitting.value = false;
   }
 }
-
 </script>
 
 <template>
@@ -178,7 +202,7 @@ async function handleSetupSubmit(): Promise<void> {
         class="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg cursor-pointer transition-colors"
         :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
         data-testid="login-theme-toggle"
-        @click="toggleTheme"
+        @click="handleToggleTheme"
       >
         <Sun v-if="theme === 'dark'" class="size-3.5" />
         <Moon v-else class="size-3.5" />
@@ -410,14 +434,21 @@ async function handleSetupSubmit(): Promise<void> {
         </button>
       </form>
 
-      <!-- Error Notice -->
+      <!-- Semantic Notice / Error Banner (supports success/info/warning/error from session events) -->
       <div
-        v-if="errorMessage"
-        class="mt-4 rounded-md border border-ng/30 bg-ng-soft px-3 py-2.5 text-center text-[13px] leading-snug text-ng-soft-fg"
+        v-if="noticeMessage"
+        class="mt-4 rounded-md border px-3 py-2.5 text-center text-[13px] leading-snug"
+        :class="{
+          'border-ok/35 bg-ok-soft text-ok-soft-fg': noticeTone === 'success',
+          'border-info/35 bg-info-soft text-info-soft-fg': noticeTone === 'info',
+          'border-warn/35 bg-warn-soft text-warn-soft-fg': noticeTone === 'warning',
+          'border-ng/30 bg-ng-soft text-ng-soft-fg': noticeTone === 'error',
+        }"
         role="alert"
+        :data-notice-tone="noticeTone"
         data-testid="login-error-alert"
       >
-        {{ errorMessage }}
+        {{ noticeMessage }}
       </div>
 
       <!-- Footer -->

@@ -96,6 +96,7 @@ class FlowCanvas {
         this.onRunNode = typeof options?.onRunNode === 'function' ? options.onRunNode : null;
         this.getOperatorMetadata = typeof options?.getOperatorMetadata === 'function' ? options.getOperatorMetadata : null;
         this.onShowNodeHelp = typeof options?.onShowNodeHelp === 'function' ? options.onShowNodeHelp : null;
+        this.readOnly = Boolean(options?.readOnly);
         this._contextMenuOutsideTimer = null;
         this.nodes = new Map();
         this.connections = [];
@@ -1440,7 +1441,30 @@ class FlowCanvas {
      * @param {string} nodeId - 起始节点ID
      * Encoding cleanup: previous comment text was unreadable.
      */
+    setReadOnly(readOnly) {
+        const next = Boolean(readOnly);
+        if (this.readOnly === next) {
+            return;
+        }
+        this.readOnly = next;
+        if (next) {
+            if (this.isConnecting) {
+                this.cancelConnection();
+            }
+            this.draggedNode = null;
+            this.dragStartNodeState = null;
+            this.hideContextMenu();
+            if (this.canvas) {
+                this.canvas.style.cursor = 'default';
+            }
+            this.invalidate();
+        }
+    }
+
     startConnection(nodeId, portIndex) {
+        if (this.readOnly) {
+            return;
+        }
         this.isConnecting = true;
         this.connectingFrom = { nodeId, portIndex, isOutput: true };
         this.canvas.style.cursor = 'crosshair';
@@ -1456,6 +1480,10 @@ class FlowCanvas {
      * Encoding cleanup: previous comment text was unreadable.
      */
     finishConnection(nodeId, portIndex) {
+        if (this.readOnly) {
+            this.cancelConnection();
+            return;
+        }
         if (!this.isConnecting || !this.connectingFrom) return;
 
         const sourceNode = this.nodes.get(this.connectingFrom.nodeId);
@@ -2317,9 +2345,9 @@ class FlowCanvas {
         // 记录当前鼠标位置。
         this.mousePosition = { x, y };
 
-        // 优先处理端口点击。
+        // 优先处理端口点击（只读模式禁止点击端口断线或拉新线）。
         const port = this.getPortAt(x, y);
-        if (port) {
+        if (port && !this.readOnly) {
             if (port.isOutput) {
                 // 点击输出端口时，先断开已有输出连线。
                 const existingConns = this.getConnectionsAtPort(port.nodeId, port.portIndex, true);
@@ -2372,8 +2400,8 @@ class FlowCanvas {
             if (x >= node.x && x <= node.x + node.width &&
                 y >= node.y && y <= node.y + node.height) {
                 this.selectedNode = id;
-                // 左键点击节点时准备拖拽。
-                if (e.button === 0) {
+                // 左键点击节点时准备拖拽（只读模式仅选中查看，禁止拖节点）。
+                if (e.button === 0 && !this.readOnly) {
                     this.draggedNode = id;
                     this.dragOffset = { x: x - node.x, y: y - node.y };
                     this.dragStartNodeState = { id, x: node.x, y: node.y };
@@ -2628,6 +2656,9 @@ class FlowCanvas {
         }
 
         if (e.key === 'Delete' || e.key === 'Backspace') {
+            if (this.readOnly) {
+                return;
+            }
             if (this.selectedNode || this.selectedConnection) {
                 this.requestSelectionDelete('keyboard');
                 return;
@@ -2682,6 +2713,10 @@ class FlowCanvas {
             this.selectedNode = null;
             this.selectedConnection = connection;
             this.markSelectionChanged('context-menu-connection');
+            if (this.readOnly) {
+                this.hideContextMenu();
+                return;
+            }
             if (typeof this.onSelectionDeleteRequested === 'function' && !confirm('确定删除选中的连接吗？')) {
                 return;
             }
@@ -2733,13 +2768,17 @@ class FlowCanvas {
         menu.style.boxShadow = '0 8px 32px rgba(0, 0, 0, 0.3)';
         menu.style.animation = 'contextMenuFadeIn 0.15s ease-out';
 
-        const menuItems = [
-            { icon: '>', label: '运行到此节点/调试预览', action: () => this.runNode(nodeId) },
-            { icon: '+', label: '复制节点', action: () => this.requestNodeDuplicate(nodeId, 'context-menu-node') },
-            { icon: 'x', label: '删除节点', action: () => this.requestSelectionDelete('context-menu-node'), danger: true },
-            { icon: '!', label: node.disabled ? '启用节点' : '禁用节点', action: () => this.requestNodeDisabledToggle(nodeId, 'context-menu-node') },
-            { icon: '?', label: '查看帮助', action: () => this.showNodeHelp(node) }
-        ];
+        const menuItems = this.readOnly
+            ? [
+                { icon: '?', label: '查看帮助', action: () => this.showNodeHelp(node) }
+            ]
+            : [
+                { icon: '>', label: '运行到此节点/调试预览', action: () => this.runNode(nodeId) },
+                { icon: '+', label: '复制节点', action: () => this.requestNodeDuplicate(nodeId, 'context-menu-node') },
+                { icon: 'x', label: '删除节点', action: () => this.requestSelectionDelete('context-menu-node'), danger: true },
+                { icon: '!', label: node.disabled ? '启用节点' : '禁用节点', action: () => this.requestNodeDisabledToggle(nodeId, 'context-menu-node') },
+                { icon: '?', label: '查看帮助', action: () => this.showNodeHelp(node) }
+            ];
 
         menuItems.forEach(item => {
             const menuItem = document.createElement('div');
@@ -2803,6 +2842,9 @@ class FlowCanvas {
      * 清空画布
      */
     requestSelectionDelete(reason = 'unknown') {
+        if (this.readOnly) {
+            return false;
+        }
         if (typeof this.onSelectionDeleteRequested === 'function') {
             return this.onSelectionDeleteRequested({
                 reason,
@@ -2815,6 +2857,9 @@ class FlowCanvas {
     }
 
     requestNodeDuplicate(nodeId, reason = 'unknown') {
+        if (this.readOnly) {
+            return false;
+        }
         if (typeof this.onNodeDuplicateRequested === 'function') {
             return this.onNodeDuplicateRequested({
                 reason,
@@ -2826,6 +2871,9 @@ class FlowCanvas {
     }
 
     requestNodeDisabledToggle(nodeId, reason = 'unknown') {
+        if (this.readOnly) {
+            return false;
+        }
         if (typeof this.onNodeDisabledToggleRequested === 'function') {
             return this.onNodeDisabledToggleRequested({
                 reason,

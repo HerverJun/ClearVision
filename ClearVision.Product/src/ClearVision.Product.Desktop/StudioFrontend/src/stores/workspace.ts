@@ -4,7 +4,15 @@ import {
   getOperatorPreviewCostPolicy,
   type OperatorPreviewCostPolicy,
 } from '@legacy/features/flow-editor/previewCoordinator.js';
-import { apiClient, ApiError, isPersistenceConflictError } from '@/lib/apiClient';
+import {
+  apiClient,
+  ApiError,
+  captureApiSessionSnapshot,
+  getApiSessionEpoch,
+  isPersistenceConflictError,
+  isStaleSessionError,
+} from '@/lib/apiClient';
+import { useAuthStore } from '@/stores/auth';
 import {
   createClientUuid,
   createDraftExecutionAuthority,
@@ -30,6 +38,7 @@ export interface SaveProjectOptions {
 export interface SaveProjectOutcome {
   saved: boolean;
   conflict: boolean;
+  staleSession?: boolean;
   revision: number | null;
   errorMessage?: string;
 }
@@ -127,30 +136,87 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     previewLoading.value = false;
   }
 
+  /**
+   * 登出、401 失效、修改密码或切换账号时彻底重置工作台全部会话态内存，杜绝跨账号串数据。
+   */
+  function resetWorkspaceSession(): { wasDirty: boolean } {
+    const wasDirty = dirty.value;
+    invalidatePendingPreview();
+    projects.value = [];
+    loadingProjects.value = false;
+    currentProject.value = null;
+    persistenceRevision.value = null;
+    savedGlobalVariablesSignature.value = '';
+    dirty.value = false;
+    saving.value = false;
+    saveError.value = null;
+    conflictMessage.value = null;
+    selectedNode.value = null;
+    flowRevision.value = 0;
+    previewStale.value = false;
+    previewResult.value = null;
+    previewError.value = null;
+    previewLastUpdatedAt.value = null;
+    previewInputImageBase64.value = null;
+    previewInputImageName.value = null;
+    flowSnapshotProvider = null;
+    debugSessionId = createClientUuid();
+    return { wasDirty };
+  }
+
   async function fetchProjects(): Promise<ProjectSummary[]> {
+    const snap = captureApiSessionSnapshot();
     loadingProjects.value = true;
     try {
-      const data = await apiClient.get<ProjectSummary[]>('/projects');
+      const data = await apiClient.get<ProjectSummary[]>('/projects', {
+        sessionEpoch: snap.sessionEpoch,
+        authToken: snap.authToken,
+      });
+      if (getApiSessionEpoch() !== snap.sessionEpoch) {
+        return projects.value;
+      }
       projects.value = Array.isArray(data) ? data : [];
       return projects.value;
+    } catch (error) {
+      if (isStaleSessionError(error) || getApiSessionEpoch() !== snap.sessionEpoch) {
+        return projects.value;
+      }
+      throw error;
     } finally {
-      loadingProjects.value = false;
+      if (getApiSessionEpoch() === snap.sessionEpoch) {
+        loadingProjects.value = false;
+      }
     }
   }
 
   async function fetchOperatorLibrary(): Promise<OperatorMetadata[]> {
     if (operators.value.length > 0) return operators.value;
+    const snap = captureApiSessionSnapshot();
     loadingOperators.value = true;
     try {
-      const data = await apiClient.get<OperatorMetadata[]>('/operators/library');
+      const data = await apiClient.get<OperatorMetadata[]>('/operators/library', {
+        sessionEpoch: snap.sessionEpoch,
+        authToken: snap.authToken,
+      });
+      if (getApiSessionEpoch() !== snap.sessionEpoch) {
+        return operators.value;
+      }
       operators.value = Array.isArray(data) ? data : [];
       return operators.value;
+    } catch (error) {
+      if (isStaleSessionError(error) || getApiSessionEpoch() !== snap.sessionEpoch) {
+        return operators.value;
+      }
+      throw error;
     } finally {
-      loadingOperators.value = false;
+      if (getApiSessionEpoch() === snap.sessionEpoch) {
+        loadingOperators.value = false;
+      }
     }
   }
 
-  async function openProject(projectId: string): Promise<ProjectDetail> {
+  async function openProject(projectId: string): Promise<ProjectDetail | null> {
+    const snap = captureApiSessionSnapshot();
     invalidatePendingPreview();
     conflictMessage.value = null;
     saveError.value = null;
@@ -160,18 +226,35 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     previewStale.value = false;
     previewLastUpdatedAt.value = null;
 
-    const detail = await apiClient.get<ProjectDetail>(`/projects/${projectId}`);
-    currentProject.value = detail;
-    persistenceRevision.value = readPersistenceRevision(detail as unknown as Record<string, unknown>);
-    savedGlobalVariablesSignature.value = detail.globalVariables
-      ? JSON.stringify(detail.globalVariables)
-      : '';
-    dirty.value = false;
-    debugSessionId = createClientUuid();
-    return detail;
+    try {
+      const detail = await apiClient.get<ProjectDetail>(`/projects/${projectId}`, {
+        sessionEpoch: snap.sessionEpoch,
+        authToken: snap.authToken,
+      });
+      if (getApiSessionEpoch() !== snap.sessionEpoch) {
+        return null;
+      }
+      currentProject.value = detail;
+      persistenceRevision.value = readPersistenceRevision(detail as unknown as Record<string, unknown>);
+      savedGlobalVariablesSignature.value = detail.globalVariables
+        ? JSON.stringify(detail.globalVariables)
+        : '';
+      dirty.value = false;
+      debugSessionId = createClientUuid();
+      return detail;
+    } catch (error) {
+      if (isStaleSessionError(error) || getApiSessionEpoch() !== snap.sessionEpoch) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   function markDirty(nextFlowRevision?: number): void {
+    const auth = useAuthStore();
+    if (auth.isAuthenticated && !auth.canEditProject) {
+      return;
+    }
     dirty.value = true;
     if (typeof nextFlowRevision === 'number') {
       flowRevision.value = nextFlowRevision;
@@ -211,20 +294,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   /**
-   * 节点参数被修改后调用：立即失效旧防抖与旧请求，标为过期；
-   * 仅当开启自动预览且该算子满足旧版成本策略允许自动预览时，在停止 350ms 后发起 1 次请求。
+   * 参数编辑后统一入口：
+   * - 无 Draft 预览权限的角色（Operator）绝不发起自动预览；
+   * - 轻量算子在连续改参停止 350ms 后仅发一次预览请求；
+   * - 真实相机采集与高成本算子禁止自动预览，维持手动触发。
    */
   function notifyParameterEdited(nodeId: string): void {
     invalidatePendingPreview();
-    previewStale.value = true;
+    if (previewResult.value) {
+      previewStale.value = true;
+    }
 
-    const activeProject = currentProject.value;
-    const activeNode = selectedNode.value;
-    if (!activeProject || !activeNode || activeNode.id !== nodeId) {
+    const auth = useAuthStore();
+    if (auth.isAuthenticated && !auth.canPreviewDraft) {
       return;
     }
 
-    if (!autoPreviewEnabled.value) {
+    const activeProject = currentProject.value;
+    const activeNode = selectedNode.value;
+    if (!autoPreviewEnabled.value || !activeProject || !activeNode || activeNode.id !== nodeId) {
       return;
     }
 
@@ -238,11 +326,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     const scheduledSeq = previewSequence;
     const scheduledProjectId = activeProject.id;
+    const scheduledEpoch = getApiSessionEpoch();
     previewPendingDebounce.value = true;
     previewDebounceTimer = setTimeout(() => {
       previewDebounceTimer = null;
       previewPendingDebounce.value = false;
       if (
+        scheduledEpoch !== getApiSessionEpoch() ||
         scheduledSeq !== previewSequence ||
         currentProject.value?.id !== scheduledProjectId ||
         selectedNode.value?.id !== nodeId
@@ -276,10 +366,30 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectOutcome> {
+    const auth = useAuthStore();
+    if (auth.isAuthenticated && !auth.canEditProject) {
+      const msg = '当前账号没有编辑工程的权限（需要工程师或管理员权限）';
+      saveError.value = msg;
+      return { saved: false, conflict: false, revision: persistenceRevision.value, errorMessage: msg };
+    }
+
     const project = currentProject.value;
     if (!project) {
       return { saved: false, conflict: false, revision: null, errorMessage: '当前未打开工程' };
     }
+
+    // 锁定本次多步保存链所属的会话代次与令牌，绝不允许中途借用新账号会话继续提交后续步骤
+    const saveSnap = captureApiSessionSnapshot();
+    const stepOpts = {
+      sessionEpoch: saveSnap.sessionEpoch,
+      authToken: saveSnap.authToken,
+      suppressUnauthorizedHandler: true,
+    };
+    const assertSameSession = (): void => {
+      if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+        throw new ApiError('会话已切换', { status: 0, code: 'STALE_SESSION' });
+      }
+    };
 
     saving.value = true;
     saveError.value = null;
@@ -291,6 +401,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ? options.expectedRevisionOverride
         : persistenceRevision.value;
 
+    let completedSteps = 0;
+
     try {
       const projectPayload: Record<string, unknown> = {
         name: project.name,
@@ -300,18 +412,34 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         projectPayload.expectedPersistenceRevision = expectedRevision;
       }
 
+      if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+        return { saved: false, conflict: false, staleSession: true, revision: null };
+      }
       const savedMeta = await apiClient.put<Record<string, unknown>>(
         `/projects/${project.id}`,
-        projectPayload
+        projectPayload,
+        stepOpts
       );
+      if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+        return { saved: false, conflict: false, staleSession: true, revision: null };
+      }
+      completedSteps = 1;
       let nextRevision = readPersistenceRevision(savedMeta) ?? expectedRevision;
 
       let savedFlowResponse: Record<string, unknown> | null = null;
       if (liveFlow) {
+        if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+          return { saved: false, conflict: false, staleSession: true, revision: null };
+        }
         savedFlowResponse = await apiClient.put<Record<string, unknown>>(
           `/projects/${project.id}/flow`,
-          toUpdateFlowRequest(liveFlow, nextRevision)
+          toUpdateFlowRequest(liveFlow, nextRevision),
+          stepOpts
         );
+        if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+          return { saved: false, conflict: false, staleSession: true, revision: null };
+        }
+        completedSteps = 2;
         const flowRev = readPersistenceRevision(savedFlowResponse);
         if (flowRev !== null) {
           nextRevision = flowRev;
@@ -320,6 +448,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
       const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
       if (project.globalVariables && currentGvSig !== savedGlobalVariablesSignature.value) {
+        if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+          return { saved: false, conflict: false, staleSession: true, revision: null };
+        }
         const gvPayload: Record<string, unknown> = {
           schema: project.globalVariables,
         };
@@ -328,14 +459,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         }
         const savedGv = await apiClient.put<Record<string, unknown>>(
           `/projects/${project.id}/global-variables`,
-          gvPayload
+          gvPayload,
+          stepOpts
         );
+        if (getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+          return { saved: false, conflict: false, staleSession: true, revision: null };
+        }
+        completedSteps = 3;
         const gvRev = readPersistenceRevision(savedGv);
         if (gvRev !== null) {
           nextRevision = gvRev;
         }
         savedGlobalVariablesSignature.value = currentGvSig;
       }
+
+      assertSameSession();
 
       const mergedFlow =
         (savedFlowResponse?.flow as ProjectFlowData | undefined) ??
@@ -355,6 +493,27 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
       return { saved: true, conflict: false, revision: nextRevision };
     } catch (error) {
+      if (isStaleSessionError(error) || getApiSessionEpoch() !== saveSnap.sessionEpoch) {
+        return { saved: false, conflict: false, staleSession: true, revision: null };
+      }
+
+      if (error instanceof ApiError && error.status === 401) {
+        const notice =
+          completedSteps > 0
+            ? '保存中途登录状态失效，部分修改可能已写入，请重新登录后打开工程核对保存结果。'
+            : undefined;
+        auth.handleUnauthorized({
+          sessionEpoch: saveSnap.sessionEpoch,
+          notice,
+        });
+        return {
+          saved: false,
+          conflict: false,
+          revision: null,
+          errorMessage: notice || '登录状态无效，请重新登录。',
+        };
+      }
+
       const message = error instanceof Error ? error.message : '保存工程失败';
       if (isPersistenceConflictError(error)) {
         conflictMessage.value = `保存被拒绝（版本冲突 ${error instanceof ApiError && error.code ? error.code : '409'}）：工程已被更新，当前修改未覆盖服务端内容。`;
@@ -374,7 +533,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         errorMessage: message,
       };
     } finally {
-      saving.value = false;
+      if (getApiSessionEpoch() === saveSnap.sessionEpoch) {
+        saving.value = false;
+      }
     }
   }
 
@@ -383,6 +544,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function previewNode(targetNodeId?: string): Promise<NodePreviewResult | null> {
+    const auth = useAuthStore();
+    if (auth.isAuthenticated && !auth.canPreviewDraft) {
+      return null;
+    }
+
     const project = currentProject.value;
     const nodeId = targetNodeId ?? selectedNode.value?.id;
     if (!project || !nodeId) {
@@ -392,6 +558,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     invalidatePendingPreview();
     const seq = previewSequence;
     const projectId = project.id;
+    const snap = captureApiSessionSnapshot();
     const controller = new AbortController();
     previewAbort = controller;
     previewLoading.value = true;
@@ -423,6 +590,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     );
 
     const isStillCurrent = (): boolean =>
+      snap.sessionEpoch === getApiSessionEpoch() &&
       seq === previewSequence &&
       currentProject.value?.id === projectId &&
       selectedNode.value?.id === nodeId;
@@ -439,11 +607,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           flowRevision: flowRevision.value,
           flowData: normalizedFlow,
           inputImageBase64: previewInputImageBase64.value ?? undefined,
-          parameters: Object.keys(parameters).length > 0 ? parameters : undefined,
-          imageFormat: '.png',
+          parameters,
           timeoutMs: policy.timeoutMs,
         },
-        { signal: controller.signal }
+        {
+          signal: controller.signal,
+          sessionEpoch: snap.sessionEpoch,
+          authToken: snap.authToken,
+        }
       );
 
       if (!isStillCurrent()) {
@@ -453,23 +624,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       previewResult.value = response;
       previewStale.value = false;
       previewLastUpdatedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-      if (!response.success) {
-        previewError.value = response.errorMessage || '节点预览执行失败';
+      if (!response.success && response.errorMessage) {
+        previewError.value = response.errorMessage;
       }
       return response;
     } catch (error) {
+      if (isStaleSessionError(error) || !isStillCurrent()) {
+        return null;
+      }
       if (error instanceof DOMException && error.name === 'AbortError') {
         return null;
       }
-      if (!isStillCurrent()) {
-        return null;
-      }
-      previewError.value = error instanceof Error ? error.message : '节点预览请求失败';
+      previewError.value = error instanceof Error ? error.message : '节点预览失败';
       return null;
     } finally {
-      if (seq === previewSequence) {
-        previewLoading.value = false;
+      if (previewAbort === controller) {
         previewAbort = null;
+      }
+      if (snap.sessionEpoch === getApiSessionEpoch() && seq === previewSequence) {
+        previewLoading.value = false;
       }
     }
   }
@@ -484,8 +657,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     saveError,
     conflictMessage,
     operators,
-    operatorMap,
     loadingOperators,
+    operatorMap,
     selectedNode,
     selectedMetadata,
     selectedPreviewPolicy,
@@ -496,12 +669,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     previewStale,
     previewResult,
     previewError,
-    previewWarning,
-    previewImageSourceKind,
     previewLastUpdatedAt,
     previewInputImageBase64,
     previewInputImageName,
+    previewWarning,
+    previewImageSourceKind,
     setFlowSnapshotProvider,
+    invalidatePendingPreview,
+    resetWorkspaceSession,
     fetchProjects,
     fetchOperatorLibrary,
     openProject,
@@ -510,9 +685,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     setAutoPreviewEnabled,
     setPreviewInputImage,
     notifyParameterEdited,
-    invalidatePendingPreview,
     saveProject,
-    previewNode,
     cancelPreview,
+    previewNode,
   };
 });

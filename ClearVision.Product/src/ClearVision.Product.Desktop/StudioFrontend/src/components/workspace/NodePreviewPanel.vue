@@ -22,20 +22,26 @@ import { formatDurationMs } from '@/lib/utils';
 import type { PreviewImageSourceKind } from '@/stores/workspace';
 import type { FlowOperatorNode, NodePreviewResult } from '@/types/studio';
 
-const props = defineProps<{
-  node: FlowOperatorNode | null;
-  loading: boolean;
-  pendingDebounce: boolean;
-  stale: boolean;
-  autoPreviewEnabled: boolean;
-  costPolicy: OperatorPreviewCostPolicy;
-  result: NodePreviewResult | null;
-  error: string | null;
-  previewWarning: string | null;
-  imageSourceKind: PreviewImageSourceKind;
-  lastUpdatedAt: string | null;
-  inputImageName?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    node: FlowOperatorNode | null;
+    loading: boolean;
+    pendingDebounce: boolean;
+    stale: boolean;
+    autoPreviewEnabled: boolean;
+    costPolicy: OperatorPreviewCostPolicy;
+    result: NodePreviewResult | null;
+    error: string | null;
+    previewWarning: string | null;
+    imageSourceKind: PreviewImageSourceKind;
+    lastUpdatedAt: string | null;
+    inputImageName?: string | null;
+    canPreview?: boolean;
+  }>(),
+  {
+    canPreview: true,
+  }
+);
 
 const emit = defineEmits<{
   'select-input-image': [payload: { base64: string | null; fileName: string | null }];
@@ -53,6 +59,7 @@ const probeText = ref(PIXEL_PROBE_DEFAULT_MESSAGE);
 const pixelProbe = new ImagePixelProbe();
 
 function triggerFileSelect(): void {
+  if (!props.canPreview) return;
   fileInputRef.value?.click();
 }
 
@@ -188,13 +195,17 @@ function handleImagePointerLeave(): void {
           </span>
         </div>
 
-        <label class="inline-flex items-center gap-1.5 text-[11px] text-fg-muted select-none cursor-pointer shrink-0">
+        <label
+          class="inline-flex items-center gap-1.5 text-[11px] text-fg-muted select-none shrink-0"
+          :class="canPreview ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'"
+        >
           <input
             type="checkbox"
-            :checked="autoPreviewEnabled"
-            class="size-3.5 rounded accent-[var(--cv-action)] cursor-pointer"
+            :checked="canPreview && autoPreviewEnabled"
+            :disabled="!canPreview"
+            class="size-3.5 rounded accent-[var(--cv-action)] cursor-pointer disabled:cursor-not-allowed"
             data-testid="toggle-auto-preview"
-            @change="(e) => emit('toggle-auto-preview', (e.target as HTMLInputElement).checked)"
+            @change="(e) => { if (canPreview) emit('toggle-auto-preview', (e.target as HTMLInputElement).checked); }"
           />
           <span>自动预览</span>
         </label>
@@ -208,12 +219,14 @@ function handleImagePointerLeave(): void {
             type="file"
             accept="image/*"
             class="hidden"
+            :disabled="!canPreview"
             data-testid="preview-file-input"
             @change="handleFileChange"
           />
           <button
             type="button"
-            class="inline-flex h-6.5 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors cursor-pointer"
+            :disabled="!canPreview"
+            class="inline-flex h-6.5 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             :class="
               inputImageName
                 ? 'border-info/35 bg-info-soft text-info-soft-fg'
@@ -226,7 +239,7 @@ function handleImagePointerLeave(): void {
             <span class="truncate max-w-24">{{ inputImageName || '导入测试图' }}</span>
           </button>
           <button
-            v-if="inputImageName"
+            v-if="inputImageName && canPreview"
             type="button"
             title="清除测试图"
             class="inline-flex size-6 items-center justify-center rounded border border-border text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
@@ -239,20 +252,21 @@ function handleImagePointerLeave(): void {
         <div class="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            :disabled="!node || loading"
-            class="inline-flex h-6.5 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-medium text-fg hover:border-border-strong hover:bg-surface-2 disabled:opacity-45 cursor-pointer transition-colors"
+            :disabled="!canPreview || !node || loading"
+            :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '执行节点预览'"
+            class="inline-flex h-6.5 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-medium text-fg hover:border-border-strong hover:bg-surface-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
             data-testid="btn-preview-selected-node"
-            @click="emit('manual-preview')"
+            @click="canPreview && emit('manual-preview')"
           >
             <Play class="size-3 text-action" />
             <span>手动预览</span>
           </button>
           <button
             type="button"
-            :disabled="!loading && !pendingDebounce"
-            class="inline-flex h-6.5 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors"
+            :disabled="!canPreview || (!loading && !pendingDebounce)"
+            class="inline-flex h-6.5 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             data-testid="btn-cancel-preview"
-            @click="emit('cancel-preview')"
+            @click="canPreview && emit('cancel-preview')"
           >
             <Square class="size-2.5" />
             <span>取消</span>
@@ -260,9 +274,19 @@ function handleImagePointerLeave(): void {
         </div>
       </div>
 
+      <!-- Read-Only Operator Preview Restriction Notice -->
+      <div
+        v-if="!canPreview"
+        class="flex items-start gap-1.5 rounded-md border border-info/30 bg-info-soft px-2.5 py-1.5 text-[11px] leading-snug text-info-soft-fg"
+        data-testid="preview-permission-notice"
+      >
+        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-info" />
+        <span>当前角色为只读浏览模式，节点预览走草稿执行准入，需要工程师或管理员权限。</span>
+      </div>
+
       <!-- High-Cost / Camera Auto-Preview Restriction Banner (from legacy getOperatorPreviewCostPolicy) -->
       <div
-        v-if="node && !costPolicy.autoPreviewAllowed && costPolicy.reason"
+        v-else-if="node && !costPolicy.autoPreviewAllowed && costPolicy.reason"
         class="flex items-start gap-1.5 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-[11px] leading-snug text-warn-soft-fg"
         data-testid="preview-cost-policy-notice"
       >
@@ -345,10 +369,12 @@ function handleImagePointerLeave(): void {
           <div v-else class="flex h-full w-full flex-col items-center justify-center px-4 text-center">
             <span class="text-xs text-slate-400">
               {{
-                !node
-                  ? '请选择一个算子'
-                  : previewWarning
-                    ? '仅结果摘要（图像载荷已省略）'
+                !canPreview
+                  ? '只读浏览模式：节点预览需要工程师或管理员权限'
+                  : !node
+                    ? '请选择一个算子'
+                    : previewWarning
+                      ? '仅结果摘要（图像载荷已省略）'
                     : result
                       ? '该节点本次执行未产出图像，以下为结构化结果摘要'
                       : '请导入测试图或点击「手动预览」'

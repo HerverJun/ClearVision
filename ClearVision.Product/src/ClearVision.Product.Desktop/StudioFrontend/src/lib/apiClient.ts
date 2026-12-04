@@ -1,3 +1,5 @@
+import { translatePermissionErrorCode } from '@/lib/permissions';
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -15,6 +17,17 @@ export class ApiError extends Error {
   }
 }
 
+export class StaleSessionError extends Error {
+  constructor(message = '请求所属的登录会话已切换或失效') {
+    super(message);
+    this.name = 'StaleSessionError';
+  }
+}
+
+export function isStaleSessionError(error: unknown): boolean {
+  return error instanceof StaleSessionError;
+}
+
 export function isPersistenceConflictError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
   if (error.status === 409) {
@@ -26,7 +39,7 @@ export function isPersistenceConflictError(error: unknown): boolean {
 
 const TOKEN_KEY = 'cv_auth_token';
 
-function readAuthToken(): string | null {
+function readStoredAuthToken(): string | null {
   try {
     return window.sessionStorage.getItem(TOKEN_KEY) || window.localStorage.getItem(TOKEN_KEY);
   } catch {
@@ -52,7 +65,57 @@ export function resolveApiBaseUrl(): string {
   return `${protocol}//${hostname}:${port || '5000'}/api`;
 }
 
-type UnauthorizedListener = () => void;
+export interface ApiSessionSnapshot {
+  sessionEpoch: number;
+  authToken: string | null;
+}
+
+interface ActiveSessionState {
+  epoch: number;
+  token: string | null;
+  controller: AbortController;
+}
+
+let activeSession: ActiveSessionState = {
+  epoch: 0,
+  token: null,
+  controller: new AbortController(),
+};
+
+/**
+ * 同步当前活动会话代次与令牌，并立即中止上一会话所有在途受保护请求。
+ */
+export function syncApiSessionBinding(nextToken: string | null): number {
+  const prevController = activeSession.controller;
+  const nextEpoch = activeSession.epoch + 1;
+  activeSession = {
+    epoch: nextEpoch,
+    token: nextToken && nextToken.trim() ? nextToken.trim() : null,
+    controller: new AbortController(),
+  };
+  prevController.abort(new StaleSessionError());
+  return nextEpoch;
+}
+
+export function getApiSessionEpoch(): number {
+  return activeSession.epoch;
+}
+
+export function captureApiSessionSnapshot(): ApiSessionSnapshot {
+  return {
+    sessionEpoch: activeSession.epoch,
+    authToken: activeSession.token ?? readStoredAuthToken(),
+  };
+}
+
+export interface UnauthorizedEventContext {
+  status: number;
+  path: string;
+  sessionEpoch: number;
+  notice?: string;
+}
+
+type UnauthorizedListener = (context: UnauthorizedEventContext) => void;
 let unauthorizedHandler: UnauthorizedListener | null = null;
 
 export function setUnauthorizedHandler(handler: UnauthorizedListener | null): void {
@@ -63,6 +126,40 @@ export interface RequestOptions {
   signal?: AbortSignal;
   skipAuth?: boolean;
   headers?: Record<string, string>;
+  /** 显式锁定发起时的会话代次（例如多步保存链、登录后的 /auth/me 水合） */
+  sessionEpoch?: number;
+  /** 显式锁定发起时的令牌，避免在异步间隙错读新会话令牌 */
+  authToken?: string | null;
+  /** 如为 true，401 时不自动触发全局未授权回跳（调用方自行兜底，例如中途保存失效写定制提示） */
+  suppressUnauthorizedHandler?: boolean;
+}
+
+function createLinkedAbortController(signals: Array<AbortSignal | undefined>): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  const cleanups: Array<() => void> = [];
+
+  for (const sig of signals) {
+    if (!sig) continue;
+    if (sig.aborted) {
+      controller.abort(sig.reason);
+      break;
+    }
+    const onAbort = () => {
+      controller.abort(sig.reason);
+    };
+    sig.addEventListener('abort', onAbort, { once: true });
+    cleanups.push(() => sig.removeEventListener('abort', onAbort));
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      for (const fn of cleanups) fn();
+    },
+  };
 }
 
 async function request<T>(
@@ -75,17 +172,30 @@ async function request<T>(
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
 
+  const isProtected = !options.skipAuth;
+  const boundEpoch =
+    options.sessionEpoch !== undefined ? options.sessionEpoch : activeSession.epoch;
+  const boundToken = isProtected
+    ? options.authToken !== undefined
+      ? options.authToken
+      : (activeSession.token ?? readStoredAuthToken())
+    : null;
+
+  if (isProtected && options.sessionEpoch !== undefined && boundEpoch !== activeSession.epoch) {
+    throw new StaleSessionError();
+  }
+
   const headers: Record<string, string> = {
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...(options.headers ?? {}),
   };
 
-  if (!options.skipAuth) {
-    const token = readAuthToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
+  if (isProtected && boundToken) {
+    headers.Authorization = `Bearer ${boundToken}`;
   }
+
+  const sessionSignal = isProtected ? activeSession.controller.signal : undefined;
+  const linked = createLinkedAbortController([options.signal, sessionSignal]);
 
   let response: Response;
   try {
@@ -93,16 +203,37 @@ async function request<T>(
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: options.signal,
+      signal: linked.signal,
     });
   } catch (err) {
+    if (isProtected && boundEpoch !== activeSession.epoch) {
+      throw new StaleSessionError();
+    }
+    if (err instanceof StaleSessionError) {
+      throw err;
+    }
     if (err instanceof DOMException && err.name === 'AbortError') {
+      if (isProtected && boundEpoch !== activeSession.epoch) {
+        throw new StaleSessionError();
+      }
       throw err;
     }
     throw new ApiError(err instanceof Error ? err.message : '网络请求失败，请检查本地服务状态');
+  } finally {
+    linked.cleanup();
+  }
+
+  // 关键跨会话防串写守卫：若等待响应期间会话已切换/失效，丢弃迟到的 200 或 401 响应，
+  // 绝不把账号 A 的数据写进账号 B，也绝不用账号 A 的迟到 401 把已登录的账号 B 踢下线。
+  if (isProtected && boundEpoch !== activeSession.epoch) {
+    throw new StaleSessionError();
   }
 
   const rawText = await response.text();
+  if (isProtected && boundEpoch !== activeSession.epoch) {
+    throw new StaleSessionError();
+  }
+
   let parsed: Record<string, unknown> | null = null;
   if (rawText) {
     try {
@@ -113,11 +244,8 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    if (response.status === 401 && !options.skipAuth) {
-      unauthorizedHandler?.();
-    }
     const code = String(parsed?.code ?? parsed?.Code ?? parsed?.errorCode ?? '');
-    const message = String(
+    const rawMessage = String(
       parsed?.error ??
       parsed?.Error ??
       parsed?.detail ??
@@ -126,7 +254,21 @@ async function request<T>(
       parsed?.Message ??
       `请求失败 (HTTP ${response.status})`
     );
-    throw new ApiError(message, {
+
+    if (response.status === 401 && isProtected && !options.suppressUnauthorizedHandler) {
+      unauthorizedHandler?.({
+        status: 401,
+        path: normalizedPath,
+        sessionEpoch: boundEpoch,
+      });
+    }
+
+    const displayMessage =
+      response.status === 403
+        ? translatePermissionErrorCode(code, rawMessage)
+        : rawMessage;
+
+    throw new ApiError(displayMessage, {
       status: response.status,
       code,
       payload: parsed,

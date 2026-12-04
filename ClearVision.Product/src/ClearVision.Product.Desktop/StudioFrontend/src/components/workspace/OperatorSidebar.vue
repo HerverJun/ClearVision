@@ -10,10 +10,16 @@ import type { OperatorMetadata } from '@/types/studio';
 const RECENT_STORAGE_KEY = 'cv_studio_recent_operators';
 const FAVORITE_STORAGE_KEY = 'cv_studio_favorite_operators';
 
-const props = defineProps<{
-  operators: OperatorMetadata[];
-  loading: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    operators: OperatorMetadata[];
+    loading: boolean;
+    readOnly?: boolean;
+  }>(),
+  {
+    readOnly: false,
+  }
+);
 
 const emit = defineEmits<{
   'add-operator': [operator: OperatorMetadata];
@@ -174,12 +180,16 @@ function labelOf(op: OperatorMetadata): string {
 }
 
 function handleClickAdd(op: OperatorMetadata): void {
+  if (props.readOnly) return;
   recordRecent(op.type);
   emit('add-operator', op);
 }
 
 function handleDragStart(event: DragEvent, op: OperatorMetadata): void {
-  if (!event.dataTransfer) return;
+  if (props.readOnly || !event.dataTransfer) {
+    event.preventDefault();
+    return;
+  }
   recordRecent(op.type);
   const payload = JSON.stringify(op);
   event.dataTransfer.effectAllowed = 'copy';
@@ -347,6 +357,10 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <div v-if="readOnly" class="shrink-0 border-b border-border bg-info-soft px-3.5 py-1.5 text-[11px] text-info-soft-fg" data-testid="operator-sidebar-readonly-hint">
+        只读浏览模式：可查看算子列表，添加或拖入需工程师/管理员权限
+      </div>
+
       <div class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5">
         <div v-if="flyoutItems.length === 0" class="py-12 text-center text-xs text-fg-subtle">
           {{
@@ -362,8 +376,9 @@ onUnmounted(() => {
           <div
             v-for="op in flyoutItems"
             :key="op.type"
-            draggable="true"
-            class="group flex items-center gap-2.5 px-1.5 py-2 transition-colors duration-100 hover:bg-surface-2 cursor-grab active:cursor-grabbing"
+            :draggable="!readOnly"
+            class="group flex items-center gap-2.5 px-1.5 py-2 transition-colors duration-100"
+            :class="readOnly ? 'opacity-80 cursor-default' : 'hover:bg-surface-2 cursor-grab active:cursor-grabbing'"
             :data-operator-type="op.type"
             :data-testid="`flyout-operator-${op.type}`"
             @dragstart="(e) => handleDragStart(e, op)"
@@ -399,6 +414,7 @@ onUnmounted(() => {
                 <Star class="size-3.5" :class="favoriteSet.has(op.type) && 'fill-current'" />
               </button>
               <span
+                v-if="!readOnly"
                 title="点击添加到画布"
                 class="inline-flex size-6 items-center justify-center rounded border border-transparent text-fg-subtle group-hover:border-action/25 group-hover:bg-action-soft group-hover:text-action transition-colors"
               >

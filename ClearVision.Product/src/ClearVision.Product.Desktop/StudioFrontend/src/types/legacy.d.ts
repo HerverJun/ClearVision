@@ -1,5 +1,6 @@
 declare module '@legacy/core/canvas/flowCanvasAdapter.js' {
   export interface FlowCanvasHostOptions {
+    readOnly?: boolean;
     onToast?: (message: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
     onRunNode?: (node: Record<string, unknown>) => void;
     getOperatorMetadata?: (type: string) => Record<string, unknown> | undefined;
@@ -12,6 +13,8 @@ declare module '@legacy/core/canvas/flowCanvasAdapter.js' {
 
   export interface HostedFlowCanvasAdapter {
     readonly raw: {
+      readOnly?: boolean;
+      setReadOnly?: (readOnly: boolean) => void;
       nodes: Map<string, Record<string, unknown>>;
       connections: Record<string, unknown>[];
       selectedNode: string | null;
@@ -165,6 +168,29 @@ declare module '@legacy/features/flow-editor/imagePixelProbe.mjs' {
       point: { clientX: number; clientY: number },
       imageElement: HTMLImageElement | null
     ): PixelProbeResult;
+  }
+}
+
+declare module '@legacy/core/canvas/flowCanvas.js' {
+  export default class FlowCanvas {
+    readOnly: boolean;
+    scale: number;
+    offset: { x: number; y: number };
+    nodes: Map<string, Record<string, unknown>>;
+    connections: Record<string, unknown>[];
+    selectedNode: string | null;
+    selectedConnection: Record<string, unknown> | null;
+    isConnecting: boolean;
+    constructor(canvasId: string, options?: Record<string, unknown>);
+    setReadOnly(readOnly: boolean): void;
+    deserialize(flow: Record<string, unknown>): void;
+    serialize(): { operators: Record<string, unknown>[]; connections: Record<string, unknown>[] };
+    getPortPosition(nodeId: string, portIndex: number, isOutput: boolean): { x: number; y: number };
+    hideContextMenu(): void;
+    requestSelectionDelete(reason?: string): boolean;
+    requestNodeDuplicate(nodeId: string, reason?: string): boolean;
+    requestNodeDisabledToggle(nodeId: string, reason?: string): boolean;
+    destroy(): void;
   }
 }
 

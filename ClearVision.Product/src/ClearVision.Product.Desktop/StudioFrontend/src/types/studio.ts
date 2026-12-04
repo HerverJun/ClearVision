@@ -1,8 +1,15 @@
+export interface PasswordPolicy {
+  minimumLength: number | null;
+}
+
 export interface AuthUser {
   id?: string;
+  userId?: string;
   username: string;
   displayName?: string;
   role?: string;
+  capabilities?: string[];
+  passwordPolicy?: PasswordPolicy;
 }
 
 export interface AuthSession {

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { Search, RefreshCw, FolderOpen, Clock, LayoutGrid, List } from 'lucide-vue-next';
 import { useWorkspaceStore } from '@/stores/workspace';
+import { isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 
@@ -28,6 +29,7 @@ async function refresh(): Promise<void> {
   try {
     await workspace.fetchProjects();
   } catch (err) {
+    if (isStaleSessionError(err)) return;
     loadError.value = err instanceof Error ? err.message : '加载工程列表失败';
     pushToast(loadError.value, 'error');
   }

@@ -3,7 +3,9 @@ import { computed, inject, onMounted, onUnmounted, ref, shallowRef, watch } from
 import { useRoute } from 'vue-router';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import { Save, Maximize2, RefreshCw, AlertTriangle, Play } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
+import { isStaleSessionError } from '@/lib/apiClient';
 import {
   STUDIO_TOPBAR_ACTIONS_SELECTOR,
   STUDIO_TOPBAR_READY_KEY,
@@ -17,6 +19,7 @@ import NodePreviewPanel from '@/components/workspace/NodePreviewPanel.vue';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
 const route = useRoute();
+const auth = useAuthStore();
 const workspace = useWorkspaceStore();
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
@@ -26,6 +29,8 @@ const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
 
 const projectId = computed(() => String(route.params.id ?? ''));
+const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
+const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft);
 
 async function loadProject(id: string): Promise<void> {
   if (!id) return;
@@ -34,8 +39,10 @@ async function loadProject(id: string): Promise<void> {
   try {
     await workspace.fetchOperatorLibrary();
     const detail = await workspace.openProject(id);
+    if (!detail) return;
     canvasFlow.value = detail.flow ? structuredClone(detail.flow) : { operators: [], connections: [] };
   } catch (err) {
+    if (isStaleSessionError(err)) return;
     loadError.value = err instanceof Error ? err.message : '加载工程失败';
     pushToast(loadError.value, 'error');
   } finally {
@@ -48,10 +55,15 @@ function handleSelectionChange(node: FlowOperatorNode | null): void {
 }
 
 function handleStructureChange(nextFlowRev: number): void {
+  if (isReadOnly.value) return;
   workspace.markDirty(nextFlowRev);
 }
 
 function handleAddOperator(operator: OperatorMetadata): void {
+  if (isReadOnly.value) {
+    pushToast('当前账号为只读模式，添加算子需要工程师或管理员权限', 'warning');
+    return;
+  }
   const added = canvasHostRef.value?.addOperator(operator);
   if (added) {
     pushToast(`已添加算子：${operator.displayName || operator.type}`, 'info', 2000);
@@ -59,10 +71,12 @@ function handleAddOperator(operator: OperatorMetadata): void {
 }
 
 function handleOperatorDropped(operator: OperatorMetadata): void {
+  if (isReadOnly.value) return;
   pushToast(`已拖入算子：${operator.displayName || operator.type}`, 'info', 2000);
 }
 
 function handleUpdateParameters(payload: { nodeId: string; patch: Record<string, unknown> }): void {
+  if (isReadOnly.value) return;
   const definitions = workspace.selectedMetadata?.parameters as Record<string, unknown>[] | undefined;
   const updated = canvasHostRef.value?.patchNodeParameters(
     payload.nodeId,
@@ -75,6 +89,10 @@ function handleUpdateParameters(payload: { nodeId: string; patch: Record<string,
 }
 
 async function handlePreviewNode(nodeId?: string): Promise<void> {
+  if (!canPreview.value) {
+    pushToast('当前账号为只读浏览模式，节点预览需要工程师或管理员权限', 'warning');
+    return;
+  }
   const targetId = nodeId ?? workspace.selectedNode?.id;
   if (!targetId) {
     pushToast('请先选中一个算子节点', 'warning');
@@ -89,7 +107,12 @@ async function handlePreviewNode(nodeId?: string): Promise<void> {
 }
 
 async function handleSave(): Promise<void> {
+  if (isReadOnly.value) {
+    pushToast('当前账号为只读模式，保存工程需要工程师或管理员权限', 'warning');
+    return;
+  }
   const outcome = await workspace.saveProject();
+  if (outcome.staleSession) return;
   if (outcome.saved) {
     pushToast(`工程已保存（rev #${outcome.revision ?? '--'}）`, 'success');
   } else if (outcome.conflict) {
@@ -161,8 +184,8 @@ onUnmounted(() => {
       <UiButton
         variant="secondary"
         size="xs"
-        :disabled="!workspace.selectedNode || workspace.previewLoading"
-        title="预览当前选中节点"
+        :disabled="!canPreview || !workspace.selectedNode || workspace.previewLoading"
+        :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
         data-testid="btn-topbar-preview"
         @click="handlePreviewNode()"
       >
@@ -173,8 +196,8 @@ onUnmounted(() => {
       <UiButton
         variant="primary"
         size="xs"
-        :disabled="workspace.saving || !workspace.currentProject"
-        title="保存工程 (Ctrl+S)"
+        :disabled="isReadOnly || workspace.saving || !workspace.currentProject"
+        :title="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : '保存工程 (Ctrl+S)'"
         data-testid="btn-save-project"
         @click="handleSave"
       >
@@ -204,6 +227,7 @@ onUnmounted(() => {
       <OperatorSidebar
         :operators="workspace.operators"
         :loading="workspace.loadingOperators"
+        :read-only="isReadOnly"
         @add-operator="handleAddOperator"
       />
 
@@ -216,6 +240,7 @@ onUnmounted(() => {
               :project-id="projectId"
               :node="workspace.selectedNode"
               :metadata="workspace.selectedMetadata"
+              :read-only="isReadOnly"
               @update-parameters="handleUpdateParameters"
             />
           </SplitterPanel>
@@ -232,6 +257,7 @@ onUnmounted(() => {
               ref="canvasHostRef"
               :flow="canvasFlow"
               :operator-map="workspace.operatorMap"
+              :read-only="isReadOnly"
               @selection-change="handleSelectionChange"
               @structure-change="handleStructureChange"
               @run-node="(id) => handlePreviewNode(id)"
@@ -249,6 +275,7 @@ onUnmounted(() => {
           <SplitterPanel :default-size="28" :min-size="20" :max-size="40" class="min-w-[260px] h-full">
             <NodePreviewPanel
               :node="workspace.selectedNode"
+              :can-preview="canPreview"
               :loading="workspace.previewLoading"
               :pending-debounce="workspace.previewPendingDebounce"
               :stale="workspace.previewStale"

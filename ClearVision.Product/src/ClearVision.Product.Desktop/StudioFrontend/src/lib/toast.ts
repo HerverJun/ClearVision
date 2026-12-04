@@ -31,6 +31,10 @@ export function dismissToast(id: number): void {
   }
 }
 
+export function clearToasts(): void {
+  items.splice(0, items.length);
+}
+
 export function useToasts() {
-  return { items, pushToast, dismissToast };
+  return { items, pushToast, dismissToast, clearToasts };
 }

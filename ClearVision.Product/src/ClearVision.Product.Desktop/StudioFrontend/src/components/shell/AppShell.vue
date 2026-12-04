@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Sun, Moon, ArrowLeftRight, FolderKanban, Workflow, LogOut, User } from 'lucide-vue-next';
+import {
+  DialogRoot,
+  DialogPortal,
+  DialogOverlay,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from 'reka-ui';
+import { Sun, Moon, ArrowLeftRight, FolderKanban, Workflow, User, Eye } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
+import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
+import AccountMenu from '@/components/shell/AccountMenu.vue';
 import UiButton from '@/components/ui/UiButton.vue';
 
 const route = useRoute();
@@ -15,9 +25,8 @@ const workspace = useWorkspaceStore();
 const topbarActionsReady = ref(false);
 provide(STUDIO_TOPBAR_READY_KEY, topbarActionsReady);
 
-const theme = ref<'dark' | 'light'>(
-  document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
-);
+const theme = ref<'dark' | 'light'>(getCurrentTheme());
+const legacySwitchConfirmOpen = ref(false);
 
 const isWorkspaceActive = computed(() => route.name === 'workspace');
 const isProjectsActive = computed(() => route.name === 'projects');
@@ -26,27 +35,21 @@ onMounted(() => {
   topbarActionsReady.value = true;
 });
 
-function toggleTheme(): void {
-  const next = theme.value === 'dark' ? 'light' : 'dark';
-  theme.value = next;
-  document.documentElement.dataset.theme = next;
-  document.documentElement.style.colorScheme = next;
-  document.documentElement.classList.toggle('dark', next === 'dark');
-  try {
-    window.localStorage.setItem('cv_theme', next);
-  } catch {
-    // ignore
-  }
-  window.dispatchEvent(new CustomEvent('cv:theme-changed', { detail: { theme: next } }));
+function handleToggleTheme(): void {
+  theme.value = toggleStudioTheme();
 }
 
-function switchToLegacyFrontend(): void {
+function proceedSwitchLegacy(): void {
+  legacySwitchConfirmOpen.value = false;
   window.location.assign('/index.html');
 }
 
-async function handleLogout(): Promise<void> {
-  await auth.logout();
-  await router.replace({ name: 'login' });
+function requestSwitchToLegacyFrontend(): void {
+  if (workspace.dirty && auth.canEditProject) {
+    legacySwitchConfirmOpen.value = true;
+    return;
+  }
+  proceedSwitchLegacy();
 }
 </script>
 
@@ -117,7 +120,7 @@ async function handleLogout(): Promise<void> {
           size="xs"
           title="切回旧版正式前端 (/index.html)"
           data-testid="btn-switch-legacy"
-          @click="switchToLegacyFrontend"
+          @click="requestSwitchToLegacyFrontend"
         >
           <ArrowLeftRight class="size-3.5 shrink-0" />
           <span class="hidden md:inline">旧入口</span>
@@ -128,21 +131,13 @@ async function handleLogout(): Promise<void> {
           class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer shrink-0"
           :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
           data-testid="btn-toggle-theme"
-          @click="toggleTheme"
+          @click="handleToggleTheme"
         >
           <Sun v-if="theme === 'dark'" class="size-4" />
           <Moon v-else class="size-4" />
         </button>
 
-        <button
-          type="button"
-          class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer shrink-0"
-          title="退出登录"
-          data-testid="btn-logout"
-          @click="handleLogout"
-        >
-          <LogOut class="size-3.5" />
-        </button>
+        <AccountMenu />
       </div>
     </header>
 
@@ -160,9 +155,18 @@ async function handleLogout(): Promise<void> {
           <span class="max-w-28 truncate font-medium">
             {{ auth.user?.displayName || auth.user?.username || '--' }}
           </span>
+          <span class="text-[10px] text-fg-subtle">({{ auth.roleLabel }})</span>
         </span>
         <span class="h-3 w-px bg-border" aria-hidden="true" />
-        <span v-if="workspace.dirty" class="inline-flex items-center gap-1 text-warn-soft-fg font-medium">
+        <span
+          v-if="auth.isReadOnlyRole"
+          class="inline-flex items-center gap-1 text-info-soft-fg font-medium"
+          data-testid="footer-readonly-badge"
+        >
+          <Eye class="size-3" />
+          只读模式
+        </span>
+        <span v-else-if="workspace.dirty" class="inline-flex items-center gap-1 text-warn-soft-fg font-medium">
           <span class="size-1.5 rounded-full bg-warn" />
           有未保存修改
         </span>
@@ -192,5 +196,39 @@ async function handleLogout(): Promise<void> {
         </span>
       </div>
     </footer>
+
+    <!-- Unsaved Work Confirmation Before Switching Back to Legacy Frontend -->
+    <DialogRoot v-model:open="legacySwitchConfirmOpen">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent
+          class="fixed top-1/2 left-1/2 z-[160] w-[min(400px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+          data-testid="legacy-switch-dirty-confirm-dialog"
+        >
+          <DialogTitle class="text-sm font-semibold text-fg">当前工程有未保存修改</DialogTitle>
+          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
+            切回旧入口会离开当前工作台，尚未保存的修改将会丢失。确定要直接切换吗？
+          </DialogDescription>
+          <div class="mt-5 flex items-center justify-end gap-2">
+            <UiButton
+              variant="secondary"
+              size="sm"
+              data-testid="legacy-switch-cancel"
+              @click="legacySwitchConfirmOpen = false"
+            >
+              留在工作台
+            </UiButton>
+            <UiButton
+              variant="danger"
+              size="sm"
+              data-testid="legacy-switch-proceed"
+              @click="proceedSwitchLegacy"
+            >
+              放弃修改并切换
+            </UiButton>
+          </div>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
   </div>
 </template>

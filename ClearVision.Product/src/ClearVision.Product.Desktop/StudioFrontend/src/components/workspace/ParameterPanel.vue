@@ -46,9 +46,11 @@ const props = withDefaults(
     projectId?: string;
     node: FlowOperatorNode | null;
     metadata: OperatorMetadata | undefined;
+    readOnly?: boolean;
   }>(),
   {
     projectId: '',
+    readOnly: false,
   }
 );
 
@@ -211,13 +213,13 @@ function numericValue(param: NormalizedParam): number {
 }
 
 function emitUpdate(name: string, value: unknown): void {
-  if (!props.node) return;
+  if (!props.node || props.readOnly) return;
   emit('update-parameter', { nodeId: props.node.id, name, value });
   emit('update-parameters', { nodeId: props.node.id, patch: { [name]: value } });
 }
 
 function emitBatchUpdate(patch: Record<string, unknown>): void {
-  if (!props.node) return;
+  if (!props.node || props.readOnly) return;
   emit('update-parameters', { nodeId: props.node.id, patch });
 }
 
@@ -237,7 +239,7 @@ function isPickingParam(paramName: string): boolean {
 }
 
 function handlePickFile(param: NormalizedParam): void {
-  if (!props.node) return;
+  if (!props.node || props.readOnly) return;
   if (pendingPick.value) {
     return;
   }
@@ -268,6 +270,10 @@ function handlePickFile(param: NormalizedParam): void {
 }
 
 function handleFilePickedEvent(event: Record<string, unknown>): void {
+  if (props.readOnly) {
+    pendingPick.value = null;
+    return;
+  }
   const active = pendingPick.value;
   if (!active) {
     // 切换节点、切换工程或离开工作台后的迟到回调一律丢弃
@@ -366,8 +372,17 @@ onUnmounted(() => {
     data-testid="property-inspector-panel"
   >
     <!-- Panel Header -->
-    <div class="flex h-10 shrink-0 items-center justify-between border-b border-border px-3.5">
-      <span class="text-xs font-semibold text-fg">属性检查器</span>
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3.5">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="text-xs font-semibold text-fg">属性检查器</span>
+        <span
+          v-if="readOnly"
+          class="rounded border border-info/30 bg-info-soft px-1.5 py-0.25 text-[10px] font-medium text-info-soft-fg"
+          data-testid="property-readonly-badge"
+        >
+          只读
+        </span>
+      </div>
       <span v-if="node" class="truncate font-mono text-[10px] text-fg-subtle max-w-28" :title="node.id">
         {{ node.id.slice(0, 8) }}
       </span>
@@ -457,7 +472,8 @@ onUnmounted(() => {
           <div v-if="param.kind === 'bool'" class="flex items-center justify-between pt-0.5">
             <SwitchRoot
               :model-value="Boolean(param.value)"
-              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
+              :disabled="readOnly"
+              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
               @update:model-value="(val) => emitUpdate(param.name, Boolean(val))"
             >
               <SwitchThumb
@@ -473,10 +489,12 @@ onUnmounted(() => {
           <SelectRoot
             v-else-if="param.kind === 'enum'"
             :model-value="String(param.value ?? '')"
+            :disabled="readOnly"
             @update:model-value="(val) => emitUpdate(param.name, val)"
           >
             <SelectTrigger
-              class="flex h-8 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg hover:border-border-strong focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
+              :disabled="readOnly"
+              class="flex h-8 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
             >
               <SelectValue placeholder="请选择..." class="truncate" />
               <ChevronDown class="size-3.5 shrink-0 text-fg-subtle" />
@@ -511,7 +529,8 @@ onUnmounted(() => {
               :min="param.min"
               :max="param.max"
               :step="param.step"
-              class="flex h-8 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
+              :disabled="readOnly"
+              class="flex h-8 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
               @update:model-value="(val) => { if (typeof val === 'number' && Number.isFinite(val)) emitUpdate(param.name, param.kind === 'int' ? Math.round(val) : val); }"
             >
               <NumberFieldDecrement
@@ -536,7 +555,8 @@ onUnmounted(() => {
                 :min="param.min"
                 :max="param.max"
                 :step="param.step"
-                class="relative flex h-4 w-full touch-none select-none items-center"
+                :disabled="readOnly"
+                class="relative flex h-4 w-full touch-none select-none items-center data-[disabled]:opacity-50"
                 @update:model-value="(vals) => { if (vals && typeof vals[0] === 'number') emitUpdate(param.name, param.kind === 'int' ? Math.round(vals[0]) : vals[0]); }"
               >
                 <SliderTrack class="relative h-1.5 grow rounded-full bg-surface-2">
@@ -559,16 +579,17 @@ onUnmounted(() => {
               type="text"
               :value="String(param.value ?? '')"
               :title="String(param.value ?? '')"
+              :disabled="readOnly"
               placeholder="输入文件路径或点击右侧浏览..."
               :data-testid="`param-input-${param.name}`"
-              class="h-8 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+              class="h-8 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
               @change="(e) => emitUpdate(param.name, (e.target as HTMLInputElement).value)"
             />
             <button
               type="button"
-              :disabled="Boolean(pendingPick)"
+              :disabled="readOnly || Boolean(pendingPick)"
               :aria-busy="isPickingParam(param.name)"
-              :title="isPickingParam(param.name) ? '等待文件选择...' : '浏览选择文件'"
+              :title="readOnly ? '只读模式：无法选择文件' : isPickingParam(param.name) ? '等待文件选择...' : '浏览选择文件'"
               :data-testid="`param-pick-file-${param.name}`"
               class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-xs font-semibold text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
               @click="handlePickFile(param)"
@@ -583,8 +604,9 @@ onUnmounted(() => {
             v-else
             type="text"
             :value="String(param.value ?? '')"
+            :disabled="readOnly"
             :data-testid="`param-input-${param.name}`"
-            class="h-8 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+            class="h-8 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
             @change="(e) => emitUpdate(param.name, (e.target as HTMLInputElement).value)"
           />
 

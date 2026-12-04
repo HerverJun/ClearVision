@@ -10,10 +10,16 @@ import { OPERATOR_DRAG_MIME, screenClientPointToWorld } from '@/lib/canvasCoords
 import { pushToast } from '@/lib/toast';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
-const props = defineProps<{
-  flow: ProjectFlowData | null;
-  operatorMap: Map<string, OperatorMetadata>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    flow: ProjectFlowData | null;
+    operatorMap: Map<string, OperatorMetadata>;
+    readOnly?: boolean;
+  }>(),
+  {
+    readOnly: false,
+  }
+);
 
 const emit = defineEmits<{
   'selection-change': [node: FlowOperatorNode | null];
@@ -148,8 +154,10 @@ function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
 onMounted(() => {
   adapter = createHostedFlowCanvasAdapter(canvasId, {
     canvasOptions: {
+      readOnly: props.readOnly,
       onToast: (message, tone) => pushToast(message, tone ?? 'info'),
       onRunNode: (node) => {
+        if (props.readOnly) return;
         const nodeId = String(node?.id ?? '');
         if (nodeId) emit('run-node', nodeId);
       },
@@ -170,7 +178,7 @@ onMounted(() => {
   });
 
   unsubscribeStructure = adapter.subscribeStructureState(() => {
-    if (hydratingFlow || !adapter) return;
+    if (hydratingFlow || props.readOnly || !adapter) return;
     emit('structure-change', adapter.getRevision());
   });
 
@@ -190,6 +198,16 @@ watch(
   () => props.flow,
   (nextFlow) => {
     syncFlowIntoCanvas(nextFlow);
+  }
+);
+
+watch(
+  () => props.readOnly,
+  (nextReadOnly) => {
+    adapter?.raw.setReadOnly?.(Boolean(nextReadOnly));
+    if (nextReadOnly) {
+      isDragOver.value = false;
+    }
   }
 );
 
@@ -215,7 +233,7 @@ function patchNodeParameters(
   patch: Record<string, unknown>,
   parameterDefinitions?: Record<string, unknown>[]
 ): boolean {
-  if (!adapter) return false;
+  if (!adapter || props.readOnly) return false;
   const result = adapter.patchNodeParameters(nodeId, toPlainData(patch), {
     allowCreateParameters: true,
     parameterDefinitions: parameterDefinitions ? toPlainData(parameterDefinitions) : undefined,
@@ -233,7 +251,7 @@ function addOperatorAt(
   worldX: number,
   worldY: number
 ): FlowOperatorNode | null {
-  if (!adapter) return null;
+  if (!adapter || props.readOnly) return null;
   const plainOperator = toPlainData(operator) as Record<string, unknown>;
   const config = buildOperatorNodeConfig(operator.type, plainOperator);
   const created = adapter.addNode(operator.type, worldX, worldY, config) as FlowOperatorNode;
@@ -245,7 +263,7 @@ function addOperatorAt(
 }
 
 function addOperator(operator: OperatorMetadata): FlowOperatorNode | null {
-  if (!adapter) return null;
+  if (!adapter || props.readOnly) return null;
   const viewState = adapter.getViewState();
   const rect = hostRef.value?.getBoundingClientRect();
   const width = rect?.width || 800;
@@ -264,6 +282,7 @@ function addOperator(operator: OperatorMetadata): FlowOperatorNode | null {
 }
 
 function handleDragOver(event: DragEvent): void {
+  if (props.readOnly) return;
   const types = event.dataTransfer?.types ? Array.from(event.dataTransfer.types) : [];
   if (types.includes(OPERATOR_DRAG_MIME) || types.includes('text/plain')) {
     event.preventDefault();
@@ -282,7 +301,7 @@ function handleDragLeave(event: DragEvent): void {
 
 function handleDrop(event: DragEvent): void {
   isDragOver.value = false;
-  if (!adapter || !event.dataTransfer) return;
+  if (props.readOnly || !adapter || !event.dataTransfer) return;
 
   const rawJson = event.dataTransfer.getData(OPERATOR_DRAG_MIME);
   const rawType = event.dataTransfer.getData('text/plain');
@@ -352,6 +371,16 @@ defineExpose({
     @drop="handleDrop"
   >
     <canvas ref="canvasRef" :id="canvasId" class="block h-full w-full" />
+
+    <!-- Subtle Read-Only Badge (top-left, clear of minimap & zoom pill) -->
+    <div
+      v-if="readOnly"
+      class="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-info/35 bg-surface/95 px-2.5 py-1 text-[11px] font-medium text-info-soft-fg cv-shadow-card backdrop-blur-xs"
+      data-testid="canvas-readonly-badge"
+    >
+      <span class="size-1.5 rounded-full bg-info" />
+      <span>只读浏览模式</span>
+    </div>
 
     <!-- Bottom-Left Floating Zoom Control Pill (Deliberately separated from bottom-right native FlowCanvas minimap) -->
     <div
