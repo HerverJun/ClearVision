@@ -21,16 +21,20 @@ const props = withDefaults(
 
 const classes = computed(() =>
   cn(
-    'inline-flex items-center justify-center gap-1.5 rounded font-medium transition-colors select-none cursor-pointer',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/60',
+    'inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors duration-100 ease-out select-none cursor-pointer',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 focus-visible:ring-offset-1 focus-visible:ring-offset-surface',
     'disabled:opacity-45 disabled:pointer-events-none',
-    props.size === 'xs' && 'h-6 px-2 text-xs',
-    props.size === 'sm' && 'h-7 px-2.5 text-xs',
-    props.size === 'md' && 'h-8 px-3 text-[13px]',
-    props.variant === 'primary' && 'bg-action text-action-fg hover:bg-action-hover border border-transparent',
-    props.variant === 'secondary' && 'bg-surface-2 text-fg hover:bg-surface-hover border border-border',
-    props.variant === 'ghost' && 'bg-transparent text-fg-muted hover:text-fg hover:bg-surface-2 border border-transparent',
-    props.variant === 'danger' && 'bg-ng-soft text-ng hover:bg-ng/25 border border-ng/30',
+    props.size === 'xs' && 'h-7 px-2.5 text-xs',
+    props.size === 'sm' && 'h-8 px-3 text-xs',
+    props.size === 'md' && 'h-9 px-3.5 text-[13px]',
+    props.variant === 'primary' &&
+      'bg-action text-action-fg hover:bg-action-hover border border-action/90 shadow-xs',
+    props.variant === 'secondary' &&
+      'bg-surface text-fg hover:bg-surface-2 hover:border-border-strong border border-border',
+    props.variant === 'ghost' &&
+      'bg-transparent text-fg-muted hover:text-fg hover:bg-surface-2 border border-transparent',
+    props.variant === 'danger' &&
+      'bg-ng-soft text-ng-soft-fg hover:bg-ng/20 border border-ng/30',
     props.class
   )
 );

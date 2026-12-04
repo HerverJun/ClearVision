@@ -7,7 +7,7 @@ const { items, dismissToast } = useToasts();
 
 <template>
   <div
-    class="pointer-events-none fixed right-3 bottom-3 z-[200] flex flex-col gap-2 max-w-sm"
+    class="pointer-events-none fixed right-3 bottom-9 z-[200] flex flex-col gap-2 max-w-sm"
     aria-live="polite"
   >
     <div

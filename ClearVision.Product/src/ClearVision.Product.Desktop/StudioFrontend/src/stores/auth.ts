@@ -1,17 +1,76 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { apiClient, setUnauthorizedHandler } from '@/lib/apiClient';
+import { apiClient, ApiError, setUnauthorizedHandler } from '@/lib/apiClient';
 import type { AuthUser } from '@/types/studio';
 
-const TOKEN_KEY = 'cv_auth_token';
-const USER_KEY = 'cv_current_user';
+export const TOKEN_KEY = 'cv_auth_token';
+export const USER_KEY = 'cv_current_user';
+export const REMEMBERED_USERNAME_KEY = 'cv_remembered_username';
+export const AUTH_BINDING_CHANGED_EVENT = 'clearvision:auth-binding-changed';
+export const INSTALLATION_ALREADY_COMPLETED_CODE = 'INSTALLATION_ALREADY_COMPLETED';
+
+export interface InitialAdminSetupStatus {
+  requiresInitialAdminSetup: boolean;
+  usernameMinLength: number;
+  passwordMinLength: number;
+  requiresUppercase: boolean;
+  requiresLowercase: boolean;
+  requiresDigit: boolean;
+}
+
+const DEFAULT_SETUP_STATUS: InitialAdminSetupStatus = {
+  requiresInitialAdminSetup: false,
+  usernameMinLength: 3,
+  passwordMinLength: 6,
+  requiresUppercase: false,
+  requiresLowercase: false,
+  requiresDigit: false,
+};
+
+export function notifyAuthBindingChanged(): void {
+  try {
+    window.dispatchEvent(new CustomEvent(AUTH_BINDING_CHANGED_EVENT));
+  } catch {
+    // Storage remains authoritative when DOM events are unavailable.
+  }
+}
+
+export function isInstallationAlreadyCompletedError(error: unknown): boolean {
+  if (error instanceof ApiError && error.status === 409) {
+    const code = error.code.trim().toUpperCase();
+    return (
+      code === INSTALLATION_ALREADY_COMPLETED_CODE ||
+      error.message.includes('已完成初始化')
+    );
+  }
+  return error instanceof Error && error.message.includes('系统已完成初始化');
+}
+
+function normalizeSetupStatus(raw: Record<string, unknown> | null | undefined): InitialAdminSetupStatus {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SETUP_STATUS };
+  }
+  const usernameMinRaw = Number(raw.usernameMinLength ?? raw.UsernameMinLength);
+  const passwordMinRaw = Number(raw.passwordMinLength ?? raw.PasswordMinLength);
+  return {
+    requiresInitialAdminSetup: Boolean(
+      raw.requiresInitialAdminSetup ?? raw.RequiresInitialAdminSetup ?? false
+    ),
+    usernameMinLength: Number.isFinite(usernameMinRaw) && usernameMinRaw > 0 ? usernameMinRaw : 3,
+    passwordMinLength: Number.isFinite(passwordMinRaw) && passwordMinRaw > 0 ? passwordMinRaw : 6,
+    requiresUppercase: Boolean(raw.requiresUppercase ?? raw.RequiresUppercase ?? false),
+    requiresLowercase: Boolean(raw.requiresLowercase ?? raw.RequiresLowercase ?? false),
+    requiresDigit: Boolean(raw.requiresDigit ?? raw.RequiresDigit ?? false),
+  };
+}
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(null);
   const user = ref<AuthUser | null>(null);
   const initialized = ref(false);
-  const needsSetup = ref(false);
+  const setupStatus = ref<InitialAdminSetupStatus>({ ...DEFAULT_SETUP_STATUS });
 
+  const needsSetup = computed(() => setupStatus.value.requiresInitialAdminSetup);
   const isAuthenticated = computed(() => Boolean(token.value && user.value));
 
   function persistSession(nextToken: string, nextUser: AuthUser): void {
@@ -25,6 +84,7 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // ignore storage failure
     }
+    notifyAuthBindingChanged();
   }
 
   function clearSession(): void {
@@ -38,7 +98,13 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // ignore
     }
+    notifyAuthBindingChanged();
   }
+
+  // 注册 401 统一清理钩子，确保任意 401 响应均清理会话并通知宿主绑定失效
+  setUnauthorizedHandler(() => {
+    clearSession();
+  });
 
   function loadStoredSession(): { token: string | null; user: AuthUser | null } {
     try {
@@ -53,6 +119,18 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function refreshSetupStatus(): Promise<InitialAdminSetupStatus> {
+    try {
+      const raw = await apiClient.get<Record<string, unknown>>('/auth/setup-status', {
+        skipAuth: true,
+      });
+      setupStatus.value = normalizeSetupStatus(raw);
+    } catch {
+      setupStatus.value = { ...DEFAULT_SETUP_STATUS };
+    }
+    return setupStatus.value;
+  }
+
   async function bootstrap(): Promise<void> {
     if (initialized.value) return;
 
@@ -60,24 +138,20 @@ export const useAuthStore = defineStore('auth', () => {
       clearSession();
     });
 
-    try {
-      const setupStatus = await apiClient.get<{ requiresInitialAdminSetup?: boolean; RequiresInitialAdminSetup?: boolean }>(
-        '/auth/setup-status',
-        { skipAuth: true }
-      );
-      needsSetup.value = Boolean(
-        setupStatus?.requiresInitialAdminSetup ?? setupStatus?.RequiresInitialAdminSetup
-      );
-    } catch {
-      needsSetup.value = false;
-    }
+    await refreshSetupStatus();
 
     const stored = loadStoredSession();
     if (stored.token) {
       token.value = stored.token;
       user.value = stored.user;
       try {
-        const me = await apiClient.get<{ user?: AuthUser; User?: AuthUser; username?: string; displayName?: string; role?: string }>('/auth/me');
+        const me = await apiClient.get<{
+          user?: AuthUser;
+          User?: AuthUser;
+          username?: string;
+          displayName?: string;
+          role?: string;
+        }>('/auth/me');
         const resolvedUser = me?.user ?? me?.User ?? (me?.username ? (me as AuthUser) : stored.user);
         if (resolvedUser) {
           persistSession(stored.token, resolvedUser);
@@ -91,24 +165,37 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function login(username: string, password: string): Promise<void> {
-    const res = await apiClient.post<{ token?: string; Token?: string; user?: AuthUser; User?: AuthUser }>(
-      '/auth/login',
-      { username, password },
-      { skipAuth: true }
-    );
+    const res = await apiClient.post<{
+      token?: string;
+      Token?: string;
+      user?: AuthUser;
+      User?: AuthUser;
+    }>('/auth/login', { username, password }, { skipAuth: true });
     const nextToken = res?.token ?? res?.Token;
     const nextUser = res?.user ?? res?.User;
     if (!nextToken || !nextUser) {
       throw new Error('登录响应缺少会话信息');
     }
-    needsSetup.value = false;
+    setupStatus.value = {
+      ...setupStatus.value,
+      requiresInitialAdminSetup: false,
+    };
     persistSession(nextToken, nextUser);
   }
 
-  async function setupAdmin(username: string, password: string): Promise<void> {
-    const res = await apiClient.post<{ token?: string; Token?: string; user?: AuthUser; User?: AuthUser }>(
+  async function setupAdmin(
+    username: string,
+    password: string,
+    confirmPassword: string
+  ): Promise<void> {
+    const res = await apiClient.post<{
+      token?: string;
+      Token?: string;
+      user?: AuthUser;
+      User?: AuthUser;
+    }>(
       '/auth/setup-admin',
-      { username, password },
+      { username, password, confirmPassword },
       { skipAuth: true }
     );
     const nextToken = res?.token ?? res?.Token;
@@ -116,7 +203,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (!nextToken || !nextUser) {
       throw new Error('初始化管理员响应缺少会话信息');
     }
-    needsSetup.value = false;
+    setupStatus.value = {
+      ...setupStatus.value,
+      requiresInitialAdminSetup: false,
+    };
     persistSession(nextToken, nextUser);
   }
 
@@ -134,8 +224,10 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     user,
     initialized,
+    setupStatus,
     needsSetup,
     isAuthenticated,
+    refreshSetupStatus,
     bootstrap,
     login,
     setupAdmin,

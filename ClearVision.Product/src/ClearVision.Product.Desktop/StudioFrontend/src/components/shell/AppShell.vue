@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Sun, Moon, ArrowLeftRight, FolderKanban, Workflow, LogOut, User } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
+import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import UiButton from '@/components/ui/UiButton.vue';
 
 const route = useRoute();
@@ -11,12 +12,19 @@ const router = useRouter();
 const auth = useAuthStore();
 const workspace = useWorkspaceStore();
 
+const topbarActionsReady = ref(false);
+provide(STUDIO_TOPBAR_READY_KEY, topbarActionsReady);
+
 const theme = ref<'dark' | 'light'>(
-  document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
+  document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
 );
 
 const isWorkspaceActive = computed(() => route.name === 'workspace');
 const isProjectsActive = computed(() => route.name === 'projects');
+
+onMounted(() => {
+  topbarActionsReady.value = true;
+});
 
 function toggleTheme(): void {
   const next = theme.value === 'dark' ? 'light' : 'dark';
@@ -43,41 +51,67 @@ async function handleLogout(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col bg-bg text-fg">
-    <header class="flex h-10 shrink-0 items-center justify-between border-b border-border bg-surface px-3">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="flex items-center gap-2 select-none">
-          <span class="size-2.5 rounded-sm bg-brand inline-block" />
-          <span class="text-sm font-semibold tracking-tight text-fg">ClearVision</span>
-          <span class="rounded bg-action-soft px-1.5 py-0.5 text-[10px] font-medium text-action">
-            Studio 试用
+  <div class="flex h-full w-full flex-col bg-bg text-fg overflow-hidden">
+    <!-- Single 52px ClearVision Quiet Precision Top Bar -->
+    <header
+      class="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3.5"
+    >
+      <div class="flex items-center gap-3 min-w-0 shrink-0">
+        <!-- Brand -->
+        <div class="flex items-center gap-2 select-none shrink-0">
+          <span class="text-[15px] font-bold tracking-tight text-fg">ClearVision</span>
+          <span
+            class="hidden sm:inline-flex items-center rounded border border-action/25 bg-action-soft px-1.5 py-0.5 text-[10px] font-semibold text-action-soft-fg"
+          >
+            Studio
           </span>
         </div>
 
+        <!-- Primary Nav (Cinnabar outlined active pill, zero dead routes) -->
         <nav class="flex items-center gap-1" aria-label="主导航">
           <button
             type="button"
-            class="inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="isProjectsActive ? 'bg-action-soft text-action' : 'text-fg-muted hover:text-fg hover:bg-surface-2'"
+            class="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors duration-100 cursor-pointer"
+            :class="
+              isProjectsActive
+                ? 'border-action/65 bg-action-soft text-action-soft-fg font-semibold'
+                : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg'
+            "
             @click="router.push({ name: 'projects' })"
           >
-            <FolderKanban class="size-3.5" />
+            <FolderKanban class="size-3.5 shrink-0" />
             <span>工程</span>
           </button>
+
           <button
             type="button"
-            class="inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-40"
+            class="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors duration-100 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             :disabled="!workspace.currentProject"
-            :class="isWorkspaceActive ? 'bg-action-soft text-action' : 'text-fg-muted hover:text-fg hover:bg-surface-2'"
+            :title="workspace.currentProject ? `打开流程工作台：${workspace.currentProject.name}` : '请先在工程列表中打开工程'"
+            :class="
+              isWorkspaceActive
+                ? 'border-action/65 bg-action-soft text-action-soft-fg font-semibold'
+                : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg'
+            "
             @click="workspace.currentProject && router.push({ name: 'workspace', params: { id: workspace.currentProject.id } })"
           >
-            <Workflow class="size-3.5" />
-            <span>流程工作台</span>
+            <Workflow class="size-3.5 shrink-0" />
+            <span>流程</span>
           </button>
         </nav>
       </div>
 
-      <div class="flex items-center gap-2">
+      <!-- Right: Workspace Teleport Action Slot + Global Utility Controls -->
+      <div class="flex items-center gap-2 min-w-0">
+        <!-- Stable Teleport Anchor for Active Route Actions (e.g. Workspace Save / Preview / Reload / Fit) -->
+        <div
+          id="studio-topbar-actions"
+          data-testid="studio-topbar-actions"
+          class="flex items-center gap-1.5 min-w-0"
+        />
+
+        <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
+
         <UiButton
           variant="secondary"
           size="xs"
@@ -85,28 +119,30 @@ async function handleLogout(): Promise<void> {
           data-testid="btn-switch-legacy"
           @click="switchToLegacyFrontend"
         >
-          <ArrowLeftRight class="size-3" />
-          <span>切回旧入口</span>
+          <ArrowLeftRight class="size-3.5 shrink-0" />
+          <span class="hidden md:inline">旧入口</span>
         </UiButton>
 
-        <UiButton
-          variant="ghost"
-          size="xs"
+        <button
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer shrink-0"
           :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
           data-testid="btn-toggle-theme"
           @click="toggleTheme"
         >
-          <Sun v-if="theme === 'dark'" class="size-3.5" />
-          <Moon v-else class="size-3.5" />
-        </UiButton>
+          <Sun v-if="theme === 'dark'" class="size-4" />
+          <Moon v-else class="size-4" />
+        </button>
 
-        <div class="flex items-center gap-1.5 border-l border-border pl-2 text-xs text-fg-muted">
-          <User class="size-3.5" />
-          <span class="max-w-28 truncate">{{ auth.user?.displayName || auth.user?.username || '--' }}</span>
-          <UiButton variant="ghost" size="xs" title="退出登录" @click="handleLogout">
-            <LogOut class="size-3" />
-          </UiButton>
-        </div>
+        <button
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer shrink-0"
+          title="退出登录"
+          data-testid="btn-logout"
+          @click="handleLogout"
+        >
+          <LogOut class="size-3.5" />
+        </button>
       </div>
     </header>
 
@@ -114,19 +150,46 @@ async function handleLogout(): Promise<void> {
       <slot />
     </main>
 
-    <footer class="flex h-6 shrink-0 items-center justify-between border-t border-border bg-surface px-3 text-[11px] text-fg-subtle">
-      <div class="flex items-center gap-3">
-        <span>入口: <code class="font-mono text-fg-muted">/app/index.html</code></span>
-        <span v-if="workspace.currentProject" class="tabular-nums">
-          工程: <strong class="font-medium text-fg-muted">{{ workspace.currentProject.name }}</strong>
-          <span v-if="workspace.persistenceRevision !== null" class="ml-1.5 text-action">
-            rev #{{ workspace.persistenceRevision }}
+    <!-- 26px Precision Status Footer (aligned with legacy footer height & layout) -->
+    <footer
+      class="flex h-[26px] shrink-0 items-center justify-between gap-3 border-t border-border bg-surface px-3 text-[11px] text-fg-muted"
+    >
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="inline-flex items-center gap-1 text-fg">
+          <User class="size-3 text-fg-subtle" />
+          <span class="max-w-28 truncate font-medium">
+            {{ auth.user?.displayName || auth.user?.username || '--' }}
           </span>
         </span>
+        <span class="h-3 w-px bg-border" aria-hidden="true" />
+        <span v-if="workspace.dirty" class="inline-flex items-center gap-1 text-warn-soft-fg font-medium">
+          <span class="size-1.5 rounded-full bg-warn" />
+          有未保存修改
+        </span>
+        <span v-else-if="workspace.currentProject" class="inline-flex items-center gap-1 text-ok-soft-fg">
+          <span class="size-1.5 rounded-full bg-ok" />
+          就绪
+        </span>
+        <span v-else class="text-fg-subtle">就绪</span>
       </div>
-      <div class="flex items-center gap-2">
-        <span v-if="workspace.dirty" class="text-warn">● 有未保存修改</span>
-        <span v-else-if="workspace.currentProject" class="text-ok">● 已同步</span>
+
+      <div class="flex items-center gap-2.5 min-w-0 shrink-0 tabular-nums">
+        <span class="hidden sm:inline text-fg-subtle">ClearVision</span>
+        <span v-if="workspace.currentProject" class="h-3 w-px bg-border hidden sm:inline" aria-hidden="true" />
+        <span
+          v-if="workspace.currentProject"
+          class="max-w-48 truncate font-medium text-fg"
+          data-testid="footer-project-name"
+        >
+          {{ workspace.currentProject.name }}
+        </span>
+        <span
+          v-if="workspace.persistenceRevision !== null"
+          class="rounded border border-border bg-toolbar px-1.5 py-0.25 font-mono text-[10px] text-fg-muted"
+          data-testid="workspace-revision-badge"
+        >
+          rev #{{ workspace.persistenceRevision }}
+        </span>
       </div>
     </footer>
   </div>

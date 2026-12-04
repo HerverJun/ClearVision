@@ -4,6 +4,7 @@
 @theme inline {
   --color-bg: var(--cv-bg);
   --color-surface: var(--cv-surface);
+  --color-toolbar: var(--cv-toolbar);
   --color-surface-2: var(--cv-surface-2);
   --color-surface-hover: var(--cv-surface-hover);
   --color-border: var(--cv-border);
@@ -20,13 +21,21 @@
   --color-action-hover: var(--cv-action-hover);
   --color-action-fg: var(--cv-action-fg);
   --color-action-soft: var(--cv-action-soft);
+  --color-action-soft-fg: var(--cv-action-soft-fg);
+
+  --color-info: var(--cv-info);
+  --color-info-soft: var(--cv-info-soft);
+  --color-info-soft-fg: var(--cv-info-soft-fg);
 
   --color-ok: var(--cv-ok);
   --color-ok-soft: var(--cv-ok-soft);
+  --color-ok-soft-fg: var(--cv-ok-soft-fg);
   --color-ng: var(--cv-ng);
   --color-ng-soft: var(--cv-ng-soft);
+  --color-ng-soft-fg: var(--cv-ng-soft-fg);
   --color-warn: var(--cv-warn);
   --color-warn-soft: var(--cv-warn-soft);
+  --color-warn-soft-fg: var(--cv-warn-soft-fg);
 
   --font-sans: var(--cv-font-sans);
   --font-mono: var(--cv-font-mono);
@@ -43,6 +52,7 @@
     font-family: var(--cv-font-sans);
     font-size: 13px;
     line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
   }
 
   * {
@@ -50,8 +60,8 @@
   }
 
   ::-webkit-scrollbar {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
   }
 
   ::-webkit-scrollbar-track {
@@ -62,8 +72,84 @@
     background: var(--cv-border-strong);
     border-radius: 999px;
   }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--cv-fg-subtle);
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.cv-shadow-card {
+  box-shadow: var(--cv-shadow-card);
+}
+
+.cv-shadow-float {
+  box-shadow: var(--cv-shadow-float);
+}
+
+.cv-canvas-dots {
+  background-color: var(--cv-bg);
+  background-image: radial-gradient(var(--cv-canvas-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.cv-flow-canvas-surface {
+  background-color: var(--flow-canvas-background);
+  border-color: var(--flow-canvas-border);
+}
+
+/* Native FlowCanvas minimap theme styling */
+.cv-flow-canvas-surface .flow-minimap {
+  background: var(--flow-canvas-minimap-background);
+  border: 1px solid var(--flow-canvas-minimap-border);
+  box-shadow: var(--cv-shadow-float);
+  transition: width 140ms ease, height 140ms ease;
+}
+
+.cv-flow-canvas-surface .flow-minimap-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--flow-canvas-minimap-border);
+  background: var(--cv-surface);
+  color: var(--flow-canvas-node-text);
+  font-family: var(--cv-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  transition: background-color 100ms ease, border-color 100ms ease;
+}
+
+.cv-flow-canvas-surface .flow-minimap-toggle:hover {
+  background: var(--cv-surface-hover);
+  border-color: var(--cv-border-strong);
+}
+
+.cv-flow-canvas-surface .flow-port-tooltip {
+  position: absolute;
+  z-index: 180;
+  max-width: min(380px, calc(100% - 16px));
+  padding: 6px 9px;
+  border: 1px solid var(--cv-border-strong);
+  border-radius: 6px;
+  background: var(--cv-surface);
+  color: var(--cv-fg);
+  box-shadow: var(--cv-shadow-float);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+.cv-flow-canvas-surface .flow-port-tooltip[hidden] {
+  display: none;
+}
+
+/* Hide native Edge / WebView2 reveal & clear buttons when custom password toggle is rendered */
+.cv-password-input::-ms-reveal,
+.cv-password-input::-ms-clear {
+  display: none;
 }

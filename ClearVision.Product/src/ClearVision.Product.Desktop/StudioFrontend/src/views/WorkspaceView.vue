@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, inject, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
-import { ArrowLeft, Save, Maximize2, RefreshCw, AlertTriangle, Play } from 'lucide-vue-next';
+import { Save, Maximize2, RefreshCw, AlertTriangle, Play } from 'lucide-vue-next';
 import { useWorkspaceStore } from '@/stores/workspace';
+import {
+  STUDIO_TOPBAR_ACTIONS_SELECTOR,
+  STUDIO_TOPBAR_READY_KEY,
+} from '@/lib/topbarSlot';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import OperatorSidebar from '@/components/workspace/OperatorSidebar.vue';
@@ -13,8 +17,8 @@ import NodePreviewPanel from '@/components/workspace/NodePreviewPanel.vue';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
 const route = useRoute();
-const router = useRouter();
 const workspace = useWorkspaceStore();
+const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
 const canvasHostRef = ref<InstanceType<typeof FlowCanvasHost> | null>(null);
 const loadingProject = ref(false);
@@ -22,9 +26,6 @@ const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
 
 const projectId = computed(() => String(route.params.id ?? ''));
-const selectedMetadata = computed(() =>
-  workspace.selectedNode ? workspace.operatorMap.get(workspace.selectedNode.type) : undefined
-);
 
 async function loadProject(id: string): Promise<void> {
   if (!id) return;
@@ -57,13 +58,20 @@ function handleAddOperator(operator: OperatorMetadata): void {
   }
 }
 
-function handleUpdateParameter(payload: { nodeId: string; name: string; value: unknown }): void {
-  const definitions = selectedMetadata.value?.parameters as Record<string, unknown>[] | undefined;
-  canvasHostRef.value?.patchNodeParameters(
+function handleOperatorDropped(operator: OperatorMetadata): void {
+  pushToast(`已拖入算子：${operator.displayName || operator.type}`, 'info', 2000);
+}
+
+function handleUpdateParameters(payload: { nodeId: string; patch: Record<string, unknown> }): void {
+  const definitions = workspace.selectedMetadata?.parameters as Record<string, unknown>[] | undefined;
+  const updated = canvasHostRef.value?.patchNodeParameters(
     payload.nodeId,
-    { [payload.name]: payload.value },
+    payload.patch,
     definitions
   );
+  if (updated) {
+    workspace.notifyParameterEdited(payload.nodeId);
+  }
 }
 
 async function handlePreviewNode(nodeId?: string): Promise<void> {
@@ -74,7 +82,7 @@ async function handlePreviewNode(nodeId?: string): Promise<void> {
   }
   const res = await workspace.previewNode(targetId);
   if (res?.success) {
-    pushToast(`节点预览完成（${res.executionTimeMs ?? 0} ms）`, 'success', 2200);
+    pushToast(`节点预览完成（${res.executionTimeMs ?? 0} ms）`, 'success', 2000);
   } else if (workspace.previewError) {
     pushToast(workspace.previewError, 'error');
   }
@@ -118,141 +126,148 @@ watch(projectId, (nextId, prevId) => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeyDown);
-  workspace.cancelPreview();
+  workspace.invalidatePendingPreview();
   workspace.setFlowSnapshotProvider(null);
 });
 </script>
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg">
-    <!-- Compact Workspace Command Bar -->
-    <div class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-surface px-3">
-      <div class="flex items-center gap-2 min-w-0">
-        <UiButton variant="ghost" size="xs" data-testid="btn-back-projects" @click="router.push({ name: 'projects' })">
-          <ArrowLeft class="size-3.5" />
-          工程列表
-        </UiButton>
-        <span class="text-border-strong">/</span>
-        <span class="truncate text-xs font-semibold text-fg" data-testid="workspace-project-name">
-          {{ workspace.currentProject?.name || '加载中...' }}
-        </span>
-        <span
-          v-if="workspace.persistenceRevision !== null"
-          class="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-fg-muted"
-          data-testid="workspace-revision-badge"
-        >
-          rev #{{ workspace.persistenceRevision }}
-        </span>
-        <span v-if="workspace.dirty" class="rounded bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn">
-          未保存
-        </span>
-      </div>
+    <!-- Teleport Workspace Actions Directly into Single 52px AppShell Topbar -->
+    <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
+      <UiButton
+        variant="ghost"
+        size="xs"
+        title="适应画布视口"
+        data-testid="btn-fit-canvas"
+        @click="canvasHostRef?.fitToView()"
+      >
+        <Maximize2 class="size-3.5 shrink-0" />
+        <span class="hidden xl:inline">适应视口</span>
+      </UiButton>
 
-      <div class="flex items-center gap-1.5">
-        <UiButton variant="ghost" size="xs" title="适应画布" @click="canvasHostRef?.fitToView()">
-          <Maximize2 class="size-3.5" />
-          适应视口
-        </UiButton>
-        <UiButton
-          variant="secondary"
-          size="xs"
-          :disabled="loadingProject"
-          title="从服务端重新加载最新权威工程"
-          data-testid="btn-reload-project"
-          @click="loadProject(projectId)"
-        >
-          <RefreshCw class="size-3" :class="loadingProject && 'animate-spin'" />
-          重新加载
-        </UiButton>
-        <UiButton
-          variant="secondary"
-          size="xs"
-          :disabled="!workspace.selectedNode || workspace.previewLoading"
-          @click="handlePreviewNode()"
-        >
-          <Play class="size-3" />
-          预览选中节点
-        </UiButton>
-        <UiButton
-          variant="primary"
-          size="xs"
-          :disabled="workspace.saving || !workspace.currentProject"
-          data-testid="btn-save-project"
-          @click="handleSave"
-        >
-          <Save class="size-3" />
-          <span>{{ workspace.saving ? '保存中...' : '保存 (Ctrl+S)' }}</span>
-        </UiButton>
-      </div>
-    </div>
+      <UiButton
+        variant="secondary"
+        size="xs"
+        :disabled="loadingProject"
+        title="从服务端重新加载最新权威工程"
+        data-testid="btn-reload-project"
+        @click="loadProject(projectId)"
+      >
+        <RefreshCw class="size-3 shrink-0" :class="loadingProject && 'animate-spin'" />
+        <span class="hidden lg:inline">重载</span>
+      </UiButton>
+
+      <UiButton
+        variant="secondary"
+        size="xs"
+        :disabled="!workspace.selectedNode || workspace.previewLoading"
+        title="预览当前选中节点"
+        data-testid="btn-topbar-preview"
+        @click="handlePreviewNode()"
+      >
+        <Play class="size-3 shrink-0 text-action" />
+        <span class="hidden md:inline">预览</span>
+      </UiButton>
+
+      <UiButton
+        variant="primary"
+        size="xs"
+        :disabled="workspace.saving || !workspace.currentProject"
+        title="保存工程 (Ctrl+S)"
+        data-testid="btn-save-project"
+        @click="handleSave"
+      >
+        <Save class="size-3.5 shrink-0" />
+        <span>{{ workspace.saving ? '保存中...' : '保存' }}</span>
+      </UiButton>
+    </Teleport>
 
     <!-- Conflict / Error Banner -->
     <div
       v-if="workspace.conflictMessage || loadError"
-      class="flex shrink-0 items-center justify-between gap-3 border-b border-ng/40 bg-ng-soft px-3 py-1.5 text-xs text-ng"
+      class="mx-2 mt-2 flex shrink-0 items-center justify-between gap-3 rounded-lg border border-ng/35 bg-ng-soft px-3.5 py-2 text-xs text-ng-soft-fg"
       data-testid="workspace-conflict-banner"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <AlertTriangle class="size-4 shrink-0" />
-        <span class="truncate">{{ workspace.conflictMessage || loadError }}</span>
+        <AlertTriangle class="size-4 shrink-0 text-ng" />
+        <span class="truncate font-medium">{{ workspace.conflictMessage || loadError }}</span>
       </div>
       <UiButton variant="danger" size="xs" @click="loadProject(projectId)">
         刷新权威版本
       </UiButton>
     </div>
 
-    <!-- Three-Pane Resizable Studio Workbench via Reka UI Splitter -->
-    <div class="flex-1 min-h-0 overflow-hidden">
-      <SplitterGroup direction="horizontal" class="h-full w-full" @layout="handleSplitterLayout">
-        <SplitterPanel :default-size="18" :min-size="13" :max-size="30" class="min-w-0">
-          <OperatorSidebar
-            :operators="workspace.operators"
-            :loading="workspace.loadingOperators"
-            @add-operator="handleAddOperator"
-          />
-        </SplitterPanel>
+    <!-- Four-Island Floating Workbench (8px breathing gap, zero edge-to-edge iron bars) -->
+    <div class="flex flex-1 min-h-0 gap-2 p-2 overflow-hidden">
+      <!-- Island 1: Fixed 68px Operator Icon Rail + Floating Flyout -->
+      <OperatorSidebar
+        :operators="workspace.operators"
+        :loading="workspace.loadingOperators"
+        @add-operator="handleAddOperator"
+      />
 
-        <SplitterResizeHandle class="w-1 bg-border hover:bg-action/70 transition-colors cursor-col-resize" />
+      <!-- Islands 2, 3, 4: Full-Height Inspector | Dominant Engineering Canvas | Full-Height Preview Workbench -->
+      <div class="flex-1 min-w-0 h-full overflow-hidden">
+        <SplitterGroup direction="horizontal" class="h-full w-full" @layout="handleSplitterLayout">
+          <!-- Island 2: Full-Height Property Inspector (min 232px) -->
+          <SplitterPanel :default-size="21" :min-size="16" :max-size="30" class="min-w-[232px] h-full">
+            <ParameterPanel
+              :project-id="projectId"
+              :node="workspace.selectedNode"
+              :metadata="workspace.selectedMetadata"
+              @update-parameters="handleUpdateParameters"
+            />
+          </SplitterPanel>
 
-        <SplitterPanel :default-size="52" :min-size="30" class="min-w-0">
-          <FlowCanvasHost
-            ref="canvasHostRef"
-            :flow="canvasFlow"
-            :operator-map="workspace.operatorMap"
-            @selection-change="handleSelectionChange"
-            @structure-change="handleStructureChange"
-            @run-node="(id) => handlePreviewNode(id)"
-          />
-        </SplitterPanel>
+          <SplitterResizeHandle
+            class="group relative w-2 shrink-0 cursor-col-resize flex items-center justify-center focus:outline-none"
+          >
+            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
+          </SplitterResizeHandle>
 
-        <SplitterResizeHandle class="w-1 bg-border hover:bg-action/70 transition-colors cursor-col-resize" />
+          <!-- Island 3: Dominant Cool-Gray Engineering Canvas (min 360px) -->
+          <SplitterPanel :default-size="51" :min-size="32" class="min-w-[360px] h-full">
+            <FlowCanvasHost
+              ref="canvasHostRef"
+              :flow="canvasFlow"
+              :operator-map="workspace.operatorMap"
+              @selection-change="handleSelectionChange"
+              @structure-change="handleStructureChange"
+              @run-node="(id) => handlePreviewNode(id)"
+              @operator-dropped="handleOperatorDropped"
+            />
+          </SplitterPanel>
 
-        <SplitterPanel :default-size="30" :min-size="20" :max-size="45" class="min-w-0">
-          <SplitterGroup direction="vertical" class="h-full w-full">
-            <SplitterPanel :default-size="56" :min-size="25" class="min-h-0">
-              <ParameterPanel
-                :node="workspace.selectedNode"
-                :metadata="selectedMetadata"
-                :preview-loading="workspace.previewLoading"
-                @update-parameter="handleUpdateParameter"
-                @preview-node="(id) => handlePreviewNode(id)"
-              />
-            </SplitterPanel>
+          <SplitterResizeHandle
+            class="group relative w-2 shrink-0 cursor-col-resize flex items-center justify-center focus:outline-none"
+          >
+            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
+          </SplitterResizeHandle>
 
-            <SplitterResizeHandle class="h-1 bg-border hover:bg-action/70 transition-colors cursor-row-resize" />
-
-            <SplitterPanel :default-size="44" :min-size="20" class="min-h-0">
-              <NodePreviewPanel
-                :loading="workspace.previewLoading"
-                :result="workspace.previewResult"
-                :error="workspace.previewError"
-                :input-image-name="workspace.previewInputImageName"
-                @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
-              />
-            </SplitterPanel>
-          </SplitterGroup>
-        </SplitterPanel>
-      </SplitterGroup>
+          <!-- Island 4: Full-Height Preview Workbench (min 260px) -->
+          <SplitterPanel :default-size="28" :min-size="20" :max-size="40" class="min-w-[260px] h-full">
+            <NodePreviewPanel
+              :node="workspace.selectedNode"
+              :loading="workspace.previewLoading"
+              :pending-debounce="workspace.previewPendingDebounce"
+              :stale="workspace.previewStale"
+              :auto-preview-enabled="workspace.autoPreviewEnabled"
+              :cost-policy="workspace.selectedPreviewPolicy"
+              :result="workspace.previewResult"
+              :error="workspace.previewError"
+              :preview-warning="workspace.previewWarning"
+              :image-source-kind="workspace.previewImageSourceKind"
+              :last-updated-at="workspace.previewLastUpdatedAt"
+              :input-image-name="workspace.previewInputImageName"
+              @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
+              @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
+              @manual-preview="handlePreviewNode()"
+              @cancel-preview="workspace.cancelPreview()"
+            />
+          </SplitterPanel>
+        </SplitterGroup>
+      </div>
     </div>
   </div>
 </template>

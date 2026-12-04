@@ -45,6 +45,9 @@ export interface OperatorMetadata {
   displayName: string;
   category: string;
   description?: string;
+  iconName?: string;
+  iconPath?: string;
+  color?: string;
   inputPorts?: Record<string, unknown>[];
   outputPorts?: Record<string, unknown>[];
   parameters?: OperatorParameter[];
@@ -56,6 +59,8 @@ export interface FlowOperatorNode {
   type: string;
   title?: string;
   name?: string;
+  color?: string;
+  iconPath?: string;
   x?: number;
   y?: number;
   width?: number;

@@ -19,6 +19,7 @@ declare module '@legacy/core/canvas/flowCanvasAdapter.js' {
       offset: { x: number; y: number };
       refreshThemePalette: (opts?: { invalidate?: boolean }) => boolean;
       getNodesBounds: () => { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number } | null;
+      subscribeViewState?: (listener: (state: { scale: number; offset: { x: number; y: number } }) => void) => () => void;
       notifyViewStateChanged?: () => void;
       invalidate?: () => void;
       onNodeDoubleClicked?: ((node: Record<string, unknown>) => void) | null;
@@ -70,7 +71,20 @@ declare module '@legacy/core/canvas/flowCanvasAdapter.js' {
 }
 
 declare module '@legacy/shared/operatorVisuals.js' {
-  export function buildOperatorNodeConfig(operator: Record<string, unknown>): Record<string, unknown>;
+  export const DEFAULT_OPERATOR_COLOR: string;
+  export const OPERATOR_ICON_PATHS: Readonly<Record<string, string>>;
+  export const CATEGORY_ICON_PATHS: Readonly<Record<string, string>>;
+  export function getOperatorIconPath(
+    type: string,
+    category?: string | null,
+    iconName?: string | null
+  ): string;
+  export function getCategoryIconPath(category?: string | null): string;
+  export function getOperatorColor(type: string, category?: string | null): string;
+  export function buildOperatorNodeConfig(
+    type: string,
+    data?: Record<string, unknown> | null
+  ): Record<string, unknown>;
 }
 
 declare module '@legacy/shared/operatorDisplayNames.js' {
@@ -79,4 +93,89 @@ declare module '@legacy/shared/operatorDisplayNames.js' {
 
 declare module '@legacy/shared/operatorSearch.js' {
   export function searchOperators<T extends Record<string, unknown>>(operators: T[], keyword: string): T[];
+}
+
+declare module '@legacy/features/flow-editor/previewCoordinator.js' {
+  export interface OperatorPreviewCostPolicy {
+    level: 'light' | 'high';
+    autoPreviewAllowed: boolean;
+    reason: string | null;
+    timeoutMs: number;
+  }
+
+  export function getOperatorPreviewCostPolicy(
+    node: Record<string, unknown> | null | undefined,
+    metadata?: Record<string, unknown> | null
+  ): OperatorPreviewCostPolicy;
+}
+
+declare module '@legacy/features/flow-editor/imagePixelProbe.mjs' {
+  export const PIXEL_PROBE_DEFAULT_MESSAGE: string;
+  export const PIXEL_PROBE_OUTSIDE_MESSAGE: string;
+  export const PIXEL_PROBE_NO_IMAGE_MESSAGE: string;
+  export const PIXEL_PROBE_LOADING_MESSAGE: string;
+  export const PIXEL_PROBE_UNREADABLE_MESSAGE: string;
+
+  export interface PixelProbeMappedPoint {
+    inside: boolean;
+    reason?: string;
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    scale?: number;
+    scaleX?: number;
+    scaleY?: number;
+  }
+
+  export interface PixelProbeResult {
+    kind: 'pixel' | 'outside' | 'loading' | 'unavailable';
+    message: string;
+    mapped?: PixelProbeMappedPoint;
+    rgba?: Uint8ClampedArray | number[];
+  }
+
+  export function mapPointToImagePixel(options: {
+    clientX: number;
+    clientY: number;
+    naturalWidth: number;
+    naturalHeight: number;
+    elementRect: { left: number; top: number; width: number; height: number } | null;
+    clampToImage?: boolean;
+  }): PixelProbeMappedPoint;
+
+  export function formatPixelProbeStatus(options: {
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    rgba?: Uint8ClampedArray | number[];
+    scale?: number;
+  }): string;
+
+  export class ImagePixelProbe {
+    constructor(options?: { createCanvas?: (() => HTMLCanvasElement) | null });
+    reset(): void;
+    mapPoint(
+      point: { clientX: number; clientY: number },
+      imageElement: HTMLImageElement | null,
+      options?: { clampToImage?: boolean }
+    ): PixelProbeMappedPoint;
+    probePoint(
+      point: { clientX: number; clientY: number },
+      imageElement: HTMLImageElement | null
+    ): PixelProbeResult;
+  }
+}
+
+declare module '@legacy/core/messaging/webMessageBridge.js' {
+  export interface WebMessageBridgeLike {
+    readonly mockMode: boolean;
+    sendMessage(type: string, data?: Record<string, unknown> | null, expectResponse?: boolean): Promise<unknown>;
+    on(type: string, handler: (payload: Record<string, unknown>) => void): () => void;
+    off(type: string, handler?: ((payload: Record<string, unknown>) => void) | null): void;
+  }
+
+  const webMessageBridge: WebMessageBridgeLike;
+  export default webMessageBridge;
 }
