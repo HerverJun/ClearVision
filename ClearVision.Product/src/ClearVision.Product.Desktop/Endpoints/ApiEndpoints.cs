@@ -1016,7 +1016,7 @@ public static class ApiEndpoints
         return JsonSerializer.Deserialize<T>(body, OptionalRequestJsonOptions);
     }
 
-    private static bool TryParseStableError(string? message, out string code, out string error)
+    internal static bool TryParseStableError(string? message, out string code, out string error)
     {
         code = string.Empty;
         error = string.Empty;

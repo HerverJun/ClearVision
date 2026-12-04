@@ -1,8 +1,18 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { useRoute } from 'vue-router';
-import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
-import { Save, Maximize2, RefreshCw, AlertTriangle, Play } from 'lucide-vue-next';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
+import {
+  SplitterGroup,
+  SplitterPanel,
+  SplitterResizeHandle,
+  DialogRoot,
+  DialogPortal,
+  DialogOverlay,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from 'reka-ui';
+import { Save, Maximize2, RefreshCw, AlertTriangle, Play, Download, Loader2 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { isStaleSessionError } from '@/lib/apiClient';
@@ -19,6 +29,7 @@ import NodePreviewPanel from '@/components/workspace/NodePreviewPanel.vue';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const workspace = useWorkspaceStore();
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
@@ -27,6 +38,14 @@ const canvasHostRef = ref<InstanceType<typeof FlowCanvasHost> | null>(null);
 const loadingProject = ref(false);
 const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
+const exportingDraft = ref(false);
+
+// Unsaved changes navigation guard state (covers both leave & same-component project switch)
+const unsavedGuardOpen = ref(false);
+const unsavedGuardAction = ref<'leave' | 'switch'>('leave');
+const unsavedGuardSaving = ref(false);
+let pendingNavigationResolve: ((allow: boolean) => void) | null = null;
+let loadSequence = 0;
 
 const projectId = computed(() => String(route.params.id ?? ''));
 const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
@@ -34,21 +53,102 @@ const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft)
 
 async function loadProject(id: string): Promise<void> {
   if (!id) return;
+  const seq = ++loadSequence;
   loadingProject.value = true;
   loadError.value = '';
   try {
     await workspace.fetchOperatorLibrary();
     const detail = await workspace.openProject(id);
+    if (seq !== loadSequence) return;
     if (!detail) return;
     canvasFlow.value = detail.flow ? structuredClone(detail.flow) : { operators: [], connections: [] };
   } catch (err) {
-    if (isStaleSessionError(err)) return;
+    if (seq !== loadSequence || isStaleSessionError(err)) return;
     loadError.value = err instanceof Error ? err.message : '加载工程失败';
+    // 同组件切向不存在或加载失败的新工程时，清理上一工程画布残留，避免 URL 与画布错位
+    if (workspace.currentProject?.id !== id) {
+      workspace.clearCurrentProject();
+      canvasFlow.value = null;
+    }
     pushToast(loadError.value, 'error');
   } finally {
-    loadingProject.value = false;
+    if (seq === loadSequence) {
+      loadingProject.value = false;
+    }
   }
 }
+
+function requestUnsavedDecision(action: 'leave' | 'switch'): Promise<boolean> {
+  if (!workspace.dirty || isReadOnly.value) {
+    return Promise.resolve(true);
+  }
+  if (pendingNavigationResolve) {
+    pendingNavigationResolve(false);
+    pendingNavigationResolve = null;
+  }
+  unsavedGuardAction.value = action;
+  unsavedGuardSaving.value = false;
+  unsavedGuardOpen.value = true;
+  return new Promise<boolean>((resolve) => {
+    pendingNavigationResolve = resolve;
+  });
+}
+
+function resolveUnsavedGuard(allow: boolean): void {
+  unsavedGuardOpen.value = false;
+  unsavedGuardSaving.value = false;
+  const resolver = pendingNavigationResolve;
+  pendingNavigationResolve = null;
+  resolver?.(allow);
+}
+
+function handleUnsavedGuardOpenChange(nextOpen: boolean): void {
+  if (unsavedGuardSaving.value && !nextOpen) return;
+  if (!nextOpen) {
+    resolveUnsavedGuard(false);
+  }
+}
+
+async function handleUnsavedSaveAndContinue(): Promise<void> {
+  if (unsavedGuardSaving.value) return;
+  unsavedGuardSaving.value = true;
+  try {
+    const outcome = await workspace.saveProject();
+    if (outcome.staleSession) {
+      resolveUnsavedGuard(true);
+      return;
+    }
+    if (outcome.saved) {
+      pushToast(`工程已保存（rev #${outcome.revision ?? '--'}）`, 'success');
+      resolveUnsavedGuard(true);
+      return;
+    }
+    if (outcome.conflict) {
+      pushToast(outcome.errorMessage || '工程版本冲突，保存已拒绝', 'error', 6000);
+    } else if (outcome.errorMessage) {
+      pushToast(outcome.errorMessage, 'error');
+    }
+    resolveUnsavedGuard(false);
+  } finally {
+    unsavedGuardSaving.value = false;
+  }
+}
+
+function handleUnsavedDiscardAndContinue(): void {
+  workspace.discardUnsavedChanges();
+  resolveUnsavedGuard(true);
+}
+
+onBeforeRouteLeave(async () => {
+  return await requestUnsavedDecision('leave');
+});
+
+onBeforeRouteUpdate(async (to, from) => {
+  if (String(to.params.id ?? '') === String(from.params.id ?? '')) {
+    return true;
+  }
+  return await requestUnsavedDecision('switch');
+});
 
 function handleSelectionChange(node: FlowOperatorNode | null): void {
   workspace.setSelectedNode(node);
@@ -106,6 +206,30 @@ async function handlePreviewNode(nodeId?: string): Promise<void> {
   }
 }
 
+async function handleExportCurrent(): Promise<void> {
+  if (!workspace.currentProject || exportingDraft.value) return;
+  exportingDraft.value = true;
+  try {
+    const outcome = await workspace.exportProjectJson({
+      projectId: workspace.currentProject.id,
+      mode: 'draft',
+    });
+    if (outcome.staleSession) return;
+    if (outcome.exported) {
+      pushToast(
+        outcome.includedUnsavedDraft
+          ? `已导出当前草稿（含未保存修改）：${outcome.filename}`
+          : `已导出当前工程：${outcome.filename}`,
+        'success'
+      );
+    } else if (outcome.errorMessage) {
+      pushToast(outcome.errorMessage, 'error');
+    }
+  } finally {
+    exportingDraft.value = false;
+  }
+}
+
 async function handleSave(): Promise<void> {
   if (isReadOnly.value) {
     pushToast('当前账号为只读模式，保存工程需要工程师或管理员权限', 'warning');
@@ -148,6 +272,10 @@ watch(projectId, (nextId, prevId) => {
 });
 
 onUnmounted(() => {
+  if (pendingNavigationResolve) {
+    pendingNavigationResolve(false);
+    pendingNavigationResolve = null;
+  }
   window.removeEventListener('keydown', handleKeyDown);
   workspace.invalidatePendingPreview();
   workspace.setFlowSnapshotProvider(null);
@@ -170,6 +298,22 @@ onUnmounted(() => {
       </UiButton>
 
       <UiButton
+        variant="ghost"
+        size="xs"
+        :disabled="!workspace.currentProject || exportingDraft"
+        :title="
+          workspace.dirty
+            ? '导出当前工作台草稿 JSON（包含未保存修改）'
+            : '导出当前工程 JSON'
+        "
+        data-testid="btn-export-draft-json"
+        @click="handleExportCurrent"
+      >
+        <Download class="size-3.5 shrink-0" />
+        <span class="hidden xl:inline">{{ workspace.dirty ? '导出草稿' : '导出' }}</span>
+      </UiButton>
+
+      <UiButton
         variant="secondary"
         size="xs"
         :disabled="loadingProject"
@@ -177,7 +321,7 @@ onUnmounted(() => {
         data-testid="btn-reload-project"
         @click="loadProject(projectId)"
       >
-        <RefreshCw class="size-3 shrink-0" :class="loadingProject && 'animate-spin'" />
+        <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
         <span class="hidden lg:inline">重载</span>
       </UiButton>
 
@@ -189,7 +333,7 @@ onUnmounted(() => {
         data-testid="btn-topbar-preview"
         @click="handlePreviewNode()"
       >
-        <Play class="size-3 shrink-0 text-action" />
+        <Play class="size-3.5 shrink-0 text-action" />
         <span class="hidden md:inline">预览</span>
       </UiButton>
 
@@ -216,9 +360,20 @@ onUnmounted(() => {
         <AlertTriangle class="size-4 shrink-0 text-ng" />
         <span class="truncate font-medium">{{ workspace.conflictMessage || loadError }}</span>
       </div>
-      <UiButton variant="danger" size="xs" @click="loadProject(projectId)">
-        刷新权威版本
-      </UiButton>
+      <div class="flex shrink-0 items-center gap-1.5">
+        <UiButton
+          v-if="loadError && !workspace.currentProject"
+          variant="secondary"
+          size="xs"
+          data-testid="btn-back-to-projects"
+          @click="router.push({ name: 'projects' })"
+        >
+          返回工程列表
+        </UiButton>
+        <UiButton variant="danger" size="xs" @click="loadProject(projectId)">
+          刷新权威版本
+        </UiButton>
+      </div>
     </div>
 
     <!-- Four-Island Floating Workbench (8px breathing gap, zero edge-to-edge iron bars) -->
@@ -296,5 +451,53 @@ onUnmounted(() => {
         </SplitterGroup>
       </div>
     </div>
+
+    <!-- Unsaved Changes Navigation Guard Dialog (onBeforeRouteLeave + onBeforeRouteUpdate) -->
+    <DialogRoot :open="unsavedGuardOpen" @update:open="handleUnsavedGuardOpenChange">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent
+          class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+          data-testid="workspace-unsaved-guard-dialog"
+        >
+          <DialogTitle class="text-sm font-semibold text-fg">
+            {{ unsavedGuardAction === 'switch' ? '切换工程前有未保存修改' : '离开工作台前有未保存修改' }}
+          </DialogTitle>
+          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
+            当前工程“{{ workspace.currentProject?.name || '未命名工程' }}”存在尚未保存的流程或参数修改。您可以先保存后再继续，或放弃未保存修改。
+          </DialogDescription>
+          <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="unsavedGuardSaving"
+              data-testid="unsaved-guard-stay-btn"
+              @click="resolveUnsavedGuard(false)"
+            >
+              留在当前工程
+            </UiButton>
+            <UiButton
+              variant="danger"
+              size="sm"
+              :disabled="unsavedGuardSaving"
+              data-testid="unsaved-guard-discard-btn"
+              @click="handleUnsavedDiscardAndContinue"
+            >
+              放弃修改并继续
+            </UiButton>
+            <UiButton
+              variant="primary"
+              size="sm"
+              :disabled="unsavedGuardSaving"
+              data-testid="unsaved-guard-save-btn"
+              @click="handleUnsavedSaveAndContinue"
+            >
+              <Loader2 v-if="unsavedGuardSaving" class="size-3.5 animate-spin" />
+              <span>{{ unsavedGuardSaving ? '保存中...' : '保存并继续' }}</span>
+            </UiButton>
+          </div>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
   </div>
 </template>

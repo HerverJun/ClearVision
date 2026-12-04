@@ -120,6 +120,46 @@ public sealed class ProjectMutationAuthorityTests
     }
 
     [Fact]
+    public async Task MutateAsync_WhenStoredFlowHasDifferentNonEmptyIdAndContentIdentical_ShouldNotTriggerLeaseOrIncrementRevision()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            var project = new Project("project", "description");
+            var storedFlow = CreateFlow("imported-legacy-flow");
+            storedFlow.Id = Guid.NewGuid();
+            storedFlow.Id.Should().NotBe(project.Id);
+            var submittedFlow = CreateFlow("imported-legacy-flow");
+            submittedFlow.Id = Guid.Empty;
+
+            var flowStorage = new RecordingProjectFlowStorage();
+            flowStorage.Seed(project.Id, SerializeFlow(storedFlow), 0);
+            var repository = CreateRepository(project);
+            var runtime = Substitute.For<IInspectionRuntimeCoordinator>();
+            var authority = CreateAuthority(repository, flowStorage, root, runtime);
+
+            var result = await authority.MutateAsync(
+                project.Id,
+                0,
+                ProjectMutationPatch.FlowOnly(submittedFlow));
+
+            result.Changed.Should().BeFalse();
+            result.Diff.HasChanges.Should().BeFalse();
+            project.PersistenceRevision.Should().Be(0);
+            flowStorage.SaveCount.Should().Be(0);
+            await repository.DidNotReceive().UpdateAsync(Arg.Any<Project>());
+            await runtime.DidNotReceiveWithAnyArgs().TryAcquireMutationLeaseAsync(
+                default,
+                default!,
+                default);
+        }
+        finally
+        {
+            ResetAndDelete(root);
+        }
+    }
+
+    [Fact]
     public async Task MutateAsync_StaleRevision_ShouldFailBeforeParticipantReadOrWrite()
     {
         var root = CreateTempPath();

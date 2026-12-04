@@ -37,6 +37,29 @@ export function isPersistenceConflictError(error: unknown): boolean {
   return false;
 }
 
+export function isProjectRunningConflictError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return error.status === 409 && error.code.toUpperCase() === 'GV031';
+}
+
+export function isDuplicateProjectNameError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return error.status === 409 && error.code.toUpperCase() === 'PSV027';
+}
+
+/**
+ * 判断删除操作是否进入“结果未确认”分支：
+ * - 网络断开 / 超时（status === 0 或非 ApiError 异常）
+ * - HTTP 5xx 服务端异常
+ */
+export function isUncertainDeleteError(error: unknown): boolean {
+  if (isStaleSessionError(error)) return false;
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status >= 500;
+  }
+  return true;
+}
+
 const TOKEN_KEY = 'cv_auth_token';
 
 function readStoredAuthToken(): string | null {

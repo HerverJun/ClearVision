@@ -1646,23 +1646,31 @@ public class ProjectServiceTests
     }
 
     [Fact]
-    public async Task DeleteAsync_WhenCleanupFails_ShouldThrowAndNotReportSuccess()
+    public async Task DeleteAsync_WhenDerivedCleanupFails_ShouldStillSucceedAndContinueRemainingCleanup()
     {
         var repository = Substitute.For<IProjectRepository>();
         var storage = Substitute.For<IProjectFlowStorage>();
         var assets = Substitute.For<IProjectAssetStorage>();
+        var variableStore = Substitute.For<IProjectVariableStateStore>();
+        variableStore
+            .When(s => s.Delete(Arg.Any<string>()))
+            .Do(_ => throw new DirectoryNotFoundException("legacy variable dir missing"));
+        var registry = new ProjectVariableSessionRegistry(variableStore);
         var project = new Project("demo");
         repository.GetByIdForUpdateAsync(project.Id).Returns(Task.FromResult<Project?>(project));
+        repository.GetByIdAsync(project.Id).Returns(_ => Task.FromResult<Project?>(project.IsDeleted ? null : project));
         repository.UpdateAsync(Arg.Any<Project>()).Returns(Task.CompletedTask);
         storage.DeleteFlowJsonAsync(project.Id).Returns(_ => Task.FromException(new IOException("flow cleanup failed")));
-        var sut = new ProjectService(repository, storage, new OperatorFactory(), null, null, projectAssetStorage: assets);
+        var sut = new ProjectService(repository, storage, new OperatorFactory(), null, registry, projectAssetStorage: assets);
 
         var act = async () => await sut.DeleteAsync(project.Id);
 
-        await act.Should().ThrowAsync<IOException>().WithMessage("*flow cleanup failed*");
+        await act.Should().NotThrowAsync();
         project.IsDeleted.Should().BeTrue();
         await repository.Received(1).UpdateAsync(project);
-        await assets.DidNotReceive().DeleteAssetsAsync(project.Id);
+        await storage.Received(1).DeleteFlowJsonAsync(project.Id);
+        await assets.Received(1).DeleteAssetsAsync(project.Id);
+        (await sut.GetByIdAsync(project.Id)).Should().BeNull();
     }
 
     [Fact]

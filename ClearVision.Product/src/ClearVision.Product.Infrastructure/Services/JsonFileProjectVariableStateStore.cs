@@ -858,5 +858,11 @@ internal sealed class PhysicalProjectVariableStateFileSystem : IProjectVariableS
     public void Move(string sourceFileName, string destFileName, bool overwrite) =>
         File.Move(sourceFileName, destFileName, overwrite);
 
-    public void DeleteFile(string path) => File.Delete(path);
+    public void DeleteFile(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
 }

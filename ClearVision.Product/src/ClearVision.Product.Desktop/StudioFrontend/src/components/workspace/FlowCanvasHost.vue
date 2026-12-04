@@ -177,8 +177,9 @@ onMounted(() => {
     emit('selection-change', (snapshot.selectedNode as FlowOperatorNode | null) ?? null);
   });
 
-  unsubscribeStructure = adapter.subscribeStructureState(() => {
-    if (hydratingFlow || props.readOnly || !adapter) return;
+  unsubscribeStructure = adapter.subscribeStructureState((state) => {
+    const reason = (state as { reason?: string } | undefined)?.reason;
+    if (reason === 'initial' || hydratingFlow || props.readOnly || !adapter) return;
     emit('structure-change', adapter.getRevision());
   });
 

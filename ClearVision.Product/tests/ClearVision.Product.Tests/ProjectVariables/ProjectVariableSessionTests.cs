@@ -982,6 +982,37 @@ public sealed class ProjectVariableSessionTests
     }
 
     [Fact]
+    public void JsonFileStateStore_Delete_WhenLegacyDirectoryDoesNotExist_ShouldNotThrow()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionProjectVariableDeleteMissingLegacy", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var currentRoot = Path.Combine(root, "current");
+            var missingLegacyRoot = Path.Combine(root, "never-created-legacy", "ProjectVariableStates");
+            var scopeId = ProjectVariableSessionRegistry.ToProjectScopeId(Guid.NewGuid());
+            var variableId = Guid.NewGuid();
+            var schema = CreateSchema(variableId, 1);
+
+            Directory.Exists(missingLegacyRoot).Should().BeFalse();
+            var store = new JsonFileProjectVariableStateStore(currentRoot, missingLegacyRoot);
+            SaveSnapshot(store, scopeId, schema, variableId, 7L, 1);
+
+            var act = () => store.Delete(scopeId);
+
+            act.Should().NotThrow();
+            Directory.Exists(missingLegacyRoot).Should().BeFalse();
+            Directory.EnumerateFileSystemEntries(currentRoot).Should().BeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void JsonFileStateStore_DefaultPath_ShouldUseLocalAppDataProjectVariableStates()
     {
         var store = new JsonFileProjectVariableStateStore();

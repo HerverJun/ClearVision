@@ -89,9 +89,47 @@ export interface ProjectFlowData {
   [key: string]: unknown;
 }
 
+export interface ProjectAssetsSummary {
+  schemaVersion?: number;
+  calibrationAssets?: Record<string, unknown>[];
+  spatialAssets?: Record<string, unknown>[];
+  [key: string]: unknown;
+}
+
 export interface ProjectDetail extends ProjectSummary {
   flow?: ProjectFlowData;
   globalVariables?: Record<string, unknown>;
+  globalSettings?: Record<string, string>;
+  assets?: ProjectAssetsSummary;
+}
+
+export interface ProjectExportEnvelope {
+  version: string;
+  exportTime: string;
+  project: {
+    id?: string;
+    name: string;
+    description?: string;
+    createdAt?: string;
+    updatedAt?: string;
+    flow: ProjectFlowData;
+    globalVariables?: Record<string, unknown>;
+    assets?: ProjectAssetsSummary;
+  };
+}
+
+export interface DemoGuideStep {
+  step: number;
+  title: string;
+  description: string;
+  expectedResult: string;
+}
+
+export interface DemoGuideDto {
+  title: string;
+  description: string;
+  steps: DemoGuideStep[];
+  tips: string[];
 }
 
 export interface NodePreviewResult {

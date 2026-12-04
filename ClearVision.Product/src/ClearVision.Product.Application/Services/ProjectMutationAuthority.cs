@@ -100,6 +100,7 @@ public sealed class ProjectMutationAuthority
         {
             var explicitFlow = CloneFlow(
                 patch.Flow.Value ?? throw new InvalidOperationException("PMU006: flow patch cannot be null."));
+            explicitFlow.Id = project.Id;
             if (string.IsNullOrWhiteSpace(explicitFlow.Name))
             {
                 explicitFlow.Name = !string.IsNullOrWhiteSpace(authoritativeFlow?.Name)
@@ -212,9 +213,14 @@ public sealed class ProjectMutationAuthority
             return left == null && right == null;
         }
 
+        var normalizedLeft = CloneFlow(left);
+        var normalizedRight = CloneFlow(right);
+        normalizedLeft.Id = Guid.Empty;
+        normalizedRight.Id = Guid.Empty;
+
         return string.Equals(
-            JsonSerializer.Serialize(left, JsonOptions),
-            JsonSerializer.Serialize(right, JsonOptions),
+            JsonSerializer.Serialize(normalizedLeft, JsonOptions),
+            JsonSerializer.Serialize(normalizedRight, JsonOptions),
             StringComparison.Ordinal);
     }
 

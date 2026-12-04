@@ -239,6 +239,243 @@ public sealed class ProjectCreateAtomicEndpointsTests
         }
     }
 
+    [Fact]
+    public async Task ProjectCreateAndFirstFlowSave_ShouldBindFlowIdToNewProjectIdAndPreserveGraphIds()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            await using var host = await AtomicCreateHost.CreateAsync(root);
+            var sourceFlowId = Guid.NewGuid();
+            var acqNodeId = Guid.NewGuid();
+            var acqOutPortId = Guid.NewGuid();
+            var threshNodeId = Guid.NewGuid();
+            var threshInPortId = Guid.NewGuid();
+            var threshOutPortId = Guid.NewGuid();
+            var connectionId = Guid.NewGuid();
+            var thresholdParamId = Guid.NewGuid();
+
+            var importRequest = new CreateProjectRequest
+            {
+                Name = "imported-with-source-flow-id",
+                Description = "import roundtrip",
+                Flow = new OperatorFlowDto
+                {
+                    Id = sourceFlowId,
+                    Name = "",
+                    Operators =
+                    [
+                        new OperatorDto
+                        {
+                            Id = acqNodeId,
+                            Name = "图像采集",
+                            Type = OperatorType.ImageAcquisition,
+                            X = 100,
+                            Y = 120,
+                            IsEnabled = true,
+                            InputPorts = [],
+                            OutputPorts =
+                            [
+                                new PortDto
+                                {
+                                    Id = acqOutPortId,
+                                    Name = "Image",
+                                    Direction = PortDirection.Output,
+                                    DataType = PortDataType.Image
+                                }
+                            ],
+                            Parameters = []
+                        },
+                        new OperatorDto
+                        {
+                            Id = threshNodeId,
+                            Name = "二值化",
+                            Type = OperatorType.Thresholding,
+                            X = 360,
+                            Y = 120,
+                            IsEnabled = true,
+                            InputPorts =
+                            [
+                                new PortDto
+                                {
+                                    Id = threshInPortId,
+                                    Name = "Image",
+                                    Direction = PortDirection.Input,
+                                    DataType = PortDataType.Image,
+                                    IsRequired = true
+                                }
+                            ],
+                            OutputPorts =
+                            [
+                                new PortDto
+                                {
+                                    Id = threshOutPortId,
+                                    Name = "Image",
+                                    Direction = PortDirection.Output,
+                                    DataType = PortDataType.Image
+                                }
+                            ],
+                            Parameters =
+                            [
+                                new ParameterDto
+                                {
+                                    Id = thresholdParamId,
+                                    Name = "Threshold",
+                                    DisplayName = "阈值",
+                                    DataType = "double",
+                                    Value = 120.0,
+                                    DefaultValue = 128.0
+                                }
+                            ]
+                        }
+                    ],
+                    Connections =
+                    [
+                        new OperatorConnectionDto
+                        {
+                            Id = connectionId,
+                            SourceOperatorId = acqNodeId,
+                            SourcePortId = acqOutPortId,
+                            TargetOperatorId = threshNodeId,
+                            TargetPortId = threshInPortId
+                        }
+                    ]
+                }
+            };
+
+            using var createResp = await host.Client.PostAsJsonAsync("/api/projects", importRequest);
+            createResp.StatusCode.Should().Be(HttpStatusCode.Created, await createResp.Content.ReadAsStringAsync());
+            var created = await createResp.Content.ReadFromJsonAsync<ProjectDto>();
+            created.Should().NotBeNull();
+            created!.Id.Should().NotBe(Guid.Empty);
+            created.Id.Should().NotBe(sourceFlowId);
+            created.Flow.Should().NotBeNull();
+            created.Flow!.Id.Should().Be(created.Id);
+            created.Flow.Name.Should().Be("默认流程");
+
+            var createdFlowJson = await host.FlowStorage.LoadFlowJsonAsync(created.Id);
+            createdFlowJson.Should().NotBeNullOrWhiteSpace();
+            using (var doc = JsonDocument.Parse(createdFlowJson!))
+            {
+                doc.RootElement.GetProperty("id").GetGuid().Should().Be(created.Id);
+            }
+
+            // 模拟导入后修改一个参数并执行首次 Ctrl+S 显式流程保存（UpdateFlowRequest 不携带 flow.id）
+            var updatedOperators = created.Flow.Operators;
+            var threshOp = updatedOperators.Single(op => op.Id == threshNodeId);
+            threshOp.Parameters.Single(p => p.Name == "Threshold").Value = 188.0;
+
+            var saveFlowRequest = new UpdateFlowRequest
+            {
+                Name = created.Flow.Name,
+                ExpectedPersistenceRevision = created.PersistenceRevision,
+                DecisionConfiguration = created.Flow.DecisionConfiguration,
+                Operators = updatedOperators,
+                Connections = created.Flow.Connections
+            };
+
+            using var saveResp = await host.Client.PutAsJsonAsync($"/api/projects/{created.Id}/flow", saveFlowRequest);
+            saveResp.StatusCode.Should().Be(HttpStatusCode.OK, await saveResp.Content.ReadAsStringAsync());
+            var saveBody = await saveResp.Content.ReadAsStringAsync();
+            using (var saveDoc = JsonDocument.Parse(saveBody))
+            {
+                var flowElem = saveDoc.RootElement.GetProperty("flow");
+                flowElem.GetProperty("id").GetGuid().Should().Be(created.Id);
+            }
+
+            // 重查 GET /api/projects/{id} 与磁盘持久化 flow.json，确认 flow.id 始终为新 project.id 且图 ID 原值保留
+            using var reloadResp = await host.Client.GetAsync($"/api/projects/{created.Id}");
+            reloadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var reloaded = await reloadResp.Content.ReadFromJsonAsync<ProjectDto>();
+            reloaded.Should().NotBeNull();
+            reloaded!.Flow.Should().NotBeNull();
+            reloaded.Flow!.Id.Should().Be(created.Id);
+            reloaded.Flow.Operators.Select(op => op.Id).Should().BeEquivalentTo([acqNodeId, threshNodeId]);
+            reloaded.Flow.Operators.Single(op => op.Id == acqNodeId).OutputPorts.Select(p => p.Id).Should().Contain(acqOutPortId);
+            reloaded.Flow.Operators.Single(op => op.Id == threshNodeId).InputPorts.Select(p => p.Id).Should().Contain(threshInPortId);
+            reloaded.Flow.Connections.Should().ContainSingle(c =>
+                c.Id == connectionId &&
+                c.SourceOperatorId == acqNodeId &&
+                c.SourcePortId == acqOutPortId &&
+                c.TargetOperatorId == threshNodeId &&
+                c.TargetPortId == threshInPortId);
+            var reloadedThreshold = reloaded.Flow.Operators
+                .Single(op => op.Id == threshNodeId)
+                .Parameters.Single(p => p.Name == "Threshold").Value;
+            Convert.ToDouble(reloadedThreshold is JsonElement elem ? elem.GetDouble() : reloadedThreshold).Should().Be(188.0);
+
+            var savedFlowJson = await host.FlowStorage.LoadFlowJsonAsync(created.Id);
+            savedFlowJson.Should().NotBeNullOrWhiteSpace();
+            using (var doc = JsonDocument.Parse(savedFlowJson!))
+            {
+                doc.RootElement.GetProperty("id").GetGuid().Should().Be(created.Id);
+            }
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public async Task ProjectCreate_WhenFlowIdOmittedAndFlowNameExplicit_ShouldBindProjectIdAndPreserveFlowName()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            await using var host = await AtomicCreateHost.CreateAsync(root);
+            var request = CreateRequest("imported-omitted-flow-id", Guid.NewGuid());
+            request.Flow!.Id = Guid.Empty;
+            request.Flow.Name = "CustomMainFlow";
+
+            using var resp = await host.Client.PostAsJsonAsync("/api/projects", request);
+            resp.StatusCode.Should().Be(HttpStatusCode.Created, await resp.Content.ReadAsStringAsync());
+            var created = await resp.Content.ReadFromJsonAsync<ProjectDto>();
+            created.Should().NotBeNull();
+            created!.Flow!.Id.Should().Be(created.Id);
+            created.Flow.Name.Should().Be("CustomMainFlow");
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
+    [Fact]
+    public async Task ProjectDelete_WhenDerivedFlowCleanupFails_ShouldReturn204AndQueryReturns404AndCleanRemainingArtifacts()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            await using var host = await AtomicCreateHost.CreateAsync(
+                root,
+                flowFailureMode: CreateFlowFailureMode.OnDelete);
+            var variableId = Guid.NewGuid();
+
+            using var createResp = await host.Client.PostAsJsonAsync(
+                "/api/projects",
+                CreateRequest("delete-best-effort", variableId));
+            createResp.StatusCode.Should().Be(HttpStatusCode.Created, await createResp.Content.ReadAsStringAsync());
+            var created = await createResp.Content.ReadFromJsonAsync<ProjectDto>();
+            created.Should().NotBeNull();
+            (await host.AssetStorage.LoadMetadataAsync(created!.Id)).Should().NotBeNull();
+            host.Registry.LoadStateMetadata(created.Id).Should().NotBeNull();
+
+            using var deleteResp = await host.Client.DeleteAsync($"/api/projects/{created.Id}");
+            deleteResp.StatusCode.Should().Be(HttpStatusCode.NoContent, await deleteResp.Content.ReadAsStringAsync());
+
+            using var getResp = await host.Client.GetAsync($"/api/projects/{created.Id}");
+            getResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            (await host.AssetStorage.LoadMetadataAsync(created.Id)).Should().BeNull();
+            host.Registry.LoadStateMetadata(created.Id).Should().BeNull();
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     private static CreateProjectRequest CreateRequest(string name, Guid variableId) => new()
     {
         Name = name,
@@ -326,7 +563,8 @@ public sealed class ProjectCreateAtomicEndpointsTests
     {
         None = 0,
         BeforeWrite = 1,
-        AfterBodyAndMetadataWrite = 2
+        AfterBodyAndMetadataWrite = 2,
+        OnDelete = 3
     }
 
     private sealed class FaultingCreateFlowStorage : IProjectFlowStorage
@@ -375,7 +613,15 @@ public sealed class ProjectCreateAtomicEndpointsTests
 
         public Task<ProjectFlowStorageMetadata?> LoadMetadataAsync(Guid projectId) => _inner.LoadMetadataAsync(projectId);
 
-        public Task DeleteFlowJsonAsync(Guid projectId) => _inner.DeleteFlowJsonAsync(projectId);
+        public Task DeleteFlowJsonAsync(Guid projectId)
+        {
+            if (_failureMode == CreateFlowFailureMode.OnDelete && Interlocked.Exchange(ref _failuresRemaining, 0) == 1)
+            {
+                return Task.FromException(new IOException("flow delete failed after soft delete"));
+            }
+
+            return _inner.DeleteFlowJsonAsync(projectId);
+        }
     }
 
     private sealed class FailingAddProjectRepository : IProjectRepository

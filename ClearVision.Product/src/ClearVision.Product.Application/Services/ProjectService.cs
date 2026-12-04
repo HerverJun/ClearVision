@@ -100,6 +100,12 @@ public class ProjectService
         var globalVariables = request.GlobalVariables ?? new ProjectGlobalVariableSchema();
         if (request.Flow != null)
         {
+            request.Flow.Id = project.Id;
+            if (string.IsNullOrWhiteSpace(request.Flow.Name))
+            {
+                request.Flow.Name = project.Flow.Name;
+            }
+
             MigrateFlowDto(request.Flow);
             request.Flow = AdmitFlowForPersistence(request.Flow, "project.create.input");
 
@@ -496,17 +502,38 @@ public class ProjectService
         await _projectRepository.UpdateAsync(project);
         try
         {
-            _projectVariableSessions?.Delete(id);
-            await _flowStorage.DeleteFlowJsonAsync(id);
+            if (_projectVariableSessions != null)
+            {
+                try
+                {
+                    _projectVariableSessions.Delete(id);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Failed to clean variable state after deleting project {ProjectId}.", id);
+                }
+            }
+
+            try
+            {
+                await _flowStorage.DeleteFlowJsonAsync(id);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Failed to clean flow JSON after deleting project {ProjectId}.", id);
+            }
+
             if (_projectAssetStorage != null)
             {
-                await _projectAssetStorage.DeleteAssetsAsync(id);
+                try
+                {
+                    await _projectAssetStorage.DeleteAssetsAsync(id);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Failed to clean project assets after deleting project {ProjectId}.", id);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogError(ex, "Failed to clean derived project state after deleting project {ProjectId}.", id);
-            throw;
         }
         finally
         {
