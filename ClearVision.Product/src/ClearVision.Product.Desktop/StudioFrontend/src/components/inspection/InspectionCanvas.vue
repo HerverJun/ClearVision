@@ -1,0 +1,356 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Loader2, ImageOff } from 'lucide-vue-next';
+import ImageCanvas from '@legacy/core/canvas/imageCanvas.js';
+import {
+  formatPixelProbeStatus,
+  mapPointToImagePixel,
+  PIXEL_PROBE_DEFAULT_MESSAGE,
+  PIXEL_PROBE_LOADING_MESSAGE,
+  PIXEL_PROBE_NO_IMAGE_MESSAGE,
+  PIXEL_PROBE_OUTSIDE_MESSAGE,
+  PIXEL_PROBE_UNREADABLE_MESSAGE,
+} from '@legacy/features/flow-editor/imagePixelProbe.mjs';
+
+const props = withDefaults(
+  defineProps<{
+    imageUrl: string | null;
+    loading?: boolean;
+    error?: string | null;
+    outcomeLabel?: string | null;
+    outcomeTone?: string | null;
+  }>(),
+  {
+    loading: false,
+    error: null,
+    outcomeLabel: null,
+    outcomeTone: null,
+  }
+);
+
+const canvasId = `inspection-image-canvas-${Math.random().toString(36).slice(2, 10)}`;
+const stageRef = ref<HTMLDivElement | null>(null);
+const probeText = ref(PIXEL_PROBE_NO_IMAGE_MESSAGE);
+const imageSize = ref<{ width: number; height: number } | null>(null);
+const zoomPercent = ref<number>(100);
+const canvasLoadError = ref<string | null>(null);
+
+let imageCanvas: ImageCanvas | null = null;
+let stageResizeObserver: ResizeObserver | null = null;
+let sampleCtx: CanvasRenderingContext2D | null = null;
+let loadGeneration = 0;
+
+const displayError = computed(() => props.error || canvasLoadError.value);
+
+const outcomeBadgeClass = computed(() => {
+  switch (props.outcomeTone) {
+    case 'ok':
+      return 'bg-ok/25 text-[#70c3ad] border-ok/40';
+    case 'ng':
+    case 'error':
+    case 'invalid':
+      return 'bg-ng/25 text-[#ff8592] border-ng/40';
+    case 'warning':
+      return 'bg-warn/25 text-[#f0c784] border-warn/40';
+    default:
+      return 'bg-white/10 text-slate-300 border-white/15';
+  }
+});
+
+function clearSampleCache(): void {
+  sampleCtx = null;
+}
+
+function buildSampleCache(img: HTMLImageElement): void {
+  clearSampleCache();
+  const width = img.naturalWidth || img.width;
+  const height = img.naturalHeight || img.height;
+  if (!width || !height || typeof document === 'undefined') return;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) || canvas.getContext('2d');
+  if (!ctx) return;
+  try {
+    ctx.drawImage(img, 0, 0, width, height);
+    sampleCtx = ctx;
+  } catch {
+    clearSampleCache();
+  }
+}
+
+function syncZoomPercent(): void {
+  const scale = imageCanvas?.getViewState().scale ?? 1;
+  zoomPercent.value = Math.max(1, Math.round(scale * 100));
+}
+
+async function applyImageUrl(url: string | null): Promise<void> {
+  const gen = ++loadGeneration;
+  canvasLoadError.value = null;
+  clearSampleCache();
+
+  if (!url) {
+    imageCanvas?.clear();
+    imageSize.value = null;
+    zoomPercent.value = 100;
+    probeText.value = PIXEL_PROBE_NO_IMAGE_MESSAGE;
+    return;
+  }
+
+  if (!imageCanvas) return;
+  probeText.value = PIXEL_PROBE_LOADING_MESSAGE;
+  try {
+    const loaded = await imageCanvas.loadImage(url);
+    if (gen !== loadGeneration || !imageCanvas) return;
+    if (loaded && loaded.naturalWidth > 0 && loaded.naturalHeight > 0) {
+      imageSize.value = { width: loaded.naturalWidth, height: loaded.naturalHeight };
+      buildSampleCache(loaded);
+      imageCanvas.fitToScreen();
+      syncZoomPercent();
+      probeText.value = PIXEL_PROBE_DEFAULT_MESSAGE;
+    } else {
+      imageSize.value = null;
+      probeText.value = PIXEL_PROBE_NO_IMAGE_MESSAGE;
+    }
+  } catch {
+    if (gen !== loadGeneration) return;
+    imageSize.value = null;
+    canvasLoadError.value = '图像解码失败，请重新触发检测';
+    probeText.value = PIXEL_PROBE_UNREADABLE_MESSAGE;
+  }
+}
+
+function handleZoomBy(factor: number): void {
+  if (!imageCanvas || !imageSize.value) return;
+  const state = imageCanvas.getViewState();
+  const nextScale = Math.min(10, Math.max(0.1, state.scale * factor));
+  const stage = stageRef.value;
+  if (stage) {
+    const cx = stage.clientWidth / 2;
+    const cy = stage.clientHeight / 2;
+    const imgX = (cx - state.offset.x) / state.scale;
+    const imgY = (cy - state.offset.y) / state.scale;
+    imageCanvas.setViewState({
+      scale: nextScale,
+      offset: { x: cx - imgX * nextScale, y: cy - imgY * nextScale },
+    });
+  } else {
+    imageCanvas.setViewState({ scale: nextScale, offset: state.offset });
+  }
+  syncZoomPercent();
+}
+
+function handleFitToScreen(): void {
+  if (!imageCanvas || !imageSize.value) return;
+  imageCanvas.fitToScreen();
+  syncZoomPercent();
+}
+
+function handleActualSize(): void {
+  if (!imageCanvas || !imageSize.value) return;
+  imageCanvas.actualSize();
+  syncZoomPercent();
+}
+
+function handlePointerMove(event: MouseEvent): void {
+  if (!imageCanvas || !imageSize.value) {
+    probeText.value = props.loading ? PIXEL_PROBE_LOADING_MESSAGE : PIXEL_PROBE_NO_IMAGE_MESSAGE;
+    return;
+  }
+  const rect = imageCanvas.canvas.getBoundingClientRect();
+  const viewState = imageCanvas.getViewState();
+  syncZoomPercent();
+
+  const mapped = mapPointToImagePixel({
+    clientX: event.clientX,
+    clientY: event.clientY,
+    naturalWidth: imageSize.value.width,
+    naturalHeight: imageSize.value.height,
+    elementRect: {
+      left: rect.left + viewState.offset.x,
+      top: rect.top + viewState.offset.y,
+      width: imageSize.value.width * viewState.scale,
+      height: imageSize.value.height * viewState.scale,
+    },
+  });
+
+  if (!mapped.inside || mapped.x === undefined || mapped.y === undefined) {
+    probeText.value = PIXEL_PROBE_OUTSIDE_MESSAGE;
+    return;
+  }
+
+  if (!sampleCtx) {
+    probeText.value = PIXEL_PROBE_UNREADABLE_MESSAGE;
+    return;
+  }
+
+  try {
+    const pixel = sampleCtx.getImageData(mapped.x, mapped.y, 1, 1);
+    probeText.value = formatPixelProbeStatus({
+      x: mapped.x,
+      y: mapped.y,
+      width: imageSize.value.width,
+      height: imageSize.value.height,
+      rgba: pixel.data,
+      scale: viewState.scale,
+    });
+  } catch {
+    probeText.value = PIXEL_PROBE_UNREADABLE_MESSAGE;
+  }
+}
+
+function handlePointerLeave(): void {
+  probeText.value = imageSize.value ? PIXEL_PROBE_DEFAULT_MESSAGE : PIXEL_PROBE_NO_IMAGE_MESSAGE;
+}
+
+onMounted(async () => {
+  await nextTick();
+  const el = document.getElementById(canvasId);
+  if (!el) return;
+  imageCanvas = new ImageCanvas(canvasId, { interactionMode: 'legacy' });
+  if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
+    stageResizeObserver = new ResizeObserver(() => {
+      imageCanvas?.resize();
+      syncZoomPercent();
+    });
+    stageResizeObserver.observe(stageRef.value);
+  }
+  if (props.imageUrl) {
+    void applyImageUrl(props.imageUrl);
+  }
+});
+
+watch(
+  () => props.imageUrl,
+  (nextUrl) => {
+    void applyImageUrl(nextUrl);
+  }
+);
+
+onBeforeUnmount(() => {
+  loadGeneration += 1;
+  stageResizeObserver?.disconnect();
+  stageResizeObserver = null;
+  imageCanvas?.destroy();
+  imageCanvas = null;
+  clearSampleCache();
+});
+</script>
+
+<template>
+  <section
+    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-[#0d1015]"
+    data-testid="inspection-canvas-panel"
+  >
+    <!-- Top Canvas Toolbar -->
+    <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#141820] px-3 text-xs text-slate-200">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="font-medium text-slate-200">检测图像</span>
+        <span
+          v-if="outcomeLabel"
+          class="inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+          :class="outcomeBadgeClass"
+          data-testid="canvas-outcome-badge"
+        >
+          {{ outcomeLabel }}
+        </span>
+        <span v-if="imageSize" class="font-mono text-[11px] tabular-nums text-slate-400">
+          {{ imageSize.width }} × {{ imageSize.height }}
+        </span>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0">
+        <span class="mr-1 font-mono text-[11px] tabular-nums text-slate-400" data-testid="canvas-zoom-label">
+          {{ zoomPercent }}%
+        </span>
+        <button
+          type="button"
+          :disabled="!imageSize"
+          title="缩小"
+          data-testid="btn-canvas-zoom-out"
+          class="inline-flex size-6 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          @click="handleZoomBy(0.8)"
+        >
+          <ZoomOut class="size-3.5" />
+        </button>
+        <button
+          type="button"
+          :disabled="!imageSize"
+          title="放大"
+          data-testid="btn-canvas-zoom-in"
+          class="inline-flex size-6 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          @click="handleZoomBy(1.25)"
+        >
+          <ZoomIn class="size-3.5" />
+        </button>
+        <button
+          type="button"
+          :disabled="!imageSize"
+          title="适应窗口"
+          data-testid="btn-canvas-fit"
+          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-[11px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          @click="handleFitToScreen"
+        >
+          <Maximize2 class="size-3" /><span>适应</span>
+        </button>
+        <button
+          type="button"
+          :disabled="!imageSize"
+          title="1:1 原始大小"
+          data-testid="btn-canvas-actual"
+          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-[11px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          @click="handleActualSize"
+        >
+          <RotateCcw class="size-3" /><span>1:1</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ImageCanvas Stage -->
+    <div
+      ref="stageRef"
+      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-[#090b0f]"
+      data-testid="inspection-canvas-stage"
+      @mousemove="handlePointerMove"
+      @mouseleave="handlePointerLeave"
+      @wheel="syncZoomPercent"
+    >
+      <canvas :id="canvasId" class="block h-full w-full" data-testid="inspection-image-canvas" />
+
+      <div
+        v-if="loading"
+        class="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 bg-[#090b0f]/70 text-xs text-slate-200"
+      >
+        <Loader2 class="size-4 animate-spin text-action" />
+        <span>正在加载检测图像...</span>
+      </div>
+
+      <div
+        v-else-if="displayError"
+        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#090b0f]/85 px-6 text-center text-xs text-[#ff8592]"
+        data-testid="inspection-canvas-error"
+      >
+        <ImageOff class="size-6" />
+        <span>{{ displayError }}</span>
+      </div>
+
+      <div
+        v-else-if="!imageUrl"
+        class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center text-xs text-slate-400"
+        data-testid="inspection-canvas-empty"
+      >
+        <ImageOff class="size-6 text-slate-500" />
+        <span>暂无检测结果图像，请点击「单次运行」「选图运行」或启动「连续运行」</span>
+      </div>
+    </div>
+
+    <!-- Bottom Pixel Probe Bar -->
+    <div
+      class="flex min-h-[28px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#141820] px-3 py-1 font-mono text-[11px] tabular-nums text-slate-300"
+      data-testid="inspection-pixel-probe"
+    >
+      <span class="truncate" :title="probeText">{{ probeText }}</span>
+      <span class="hidden sm:inline shrink-0 text-[10px] text-slate-500">滚轮缩放 · 拖拽平移 · 双击复原</span>
+    </div>
+  </section>
+</template>

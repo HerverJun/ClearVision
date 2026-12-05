@@ -141,10 +141,18 @@ export function getApiSessionEpoch(): number {
   return activeSession.epoch;
 }
 
+export function getApiSessionSignal(): AbortSignal {
+  return activeSession.controller.signal;
+}
+
+export function getApiAuthToken(): string | null {
+  return activeSession.token ?? readStoredAuthToken();
+}
+
 export function captureApiSessionSnapshot(): ApiSessionSnapshot {
   return {
     sessionEpoch: activeSession.epoch,
-    authToken: activeSession.token ?? readStoredAuthToken(),
+    authToken: getApiAuthToken(),
   };
 }
 
@@ -202,12 +210,12 @@ function createLinkedAbortController(signals: Array<AbortSignal | undefined>): {
   };
 }
 
-async function request<T>(
+async function executeRequest(
   method: string,
   path: string,
   body?: unknown,
   options: RequestOptions = {}
-): Promise<T> {
+): Promise<{ response: Response; isProtected: boolean; boundEpoch: number }> {
   const baseUrl = resolveApiBaseUrl();
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${baseUrl}${normalizedPath}`;
@@ -218,7 +226,7 @@ async function request<T>(
   const boundToken = isProtected
     ? options.authToken !== undefined
       ? options.authToken
-      : (activeSession.token ?? readStoredAuthToken())
+      : getApiAuthToken()
     : null;
 
   if (isProtected && options.sessionEpoch !== undefined && boundEpoch !== activeSession.epoch) {
@@ -269,21 +277,21 @@ async function request<T>(
     throw new StaleSessionError();
   }
 
-  const rawText = await response.text();
-  if (isProtected && boundEpoch !== activeSession.epoch) {
-    throw new StaleSessionError();
-  }
-
-  let parsed: Record<string, unknown> | null = null;
-  if (rawText) {
-    try {
-      parsed = JSON.parse(rawText) as Record<string, unknown>;
-    } catch {
-      parsed = null;
-    }
-  }
-
   if (!response.ok) {
+    const rawText = await response.text();
+    if (isProtected && boundEpoch !== activeSession.epoch) {
+      throw new StaleSessionError();
+    }
+
+    let parsed: Record<string, unknown> | null = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+    }
+
     const code = String(parsed?.code ?? parsed?.Code ?? parsed?.errorCode ?? '');
     const rawMessage = String(
       parsed?.error ??
@@ -315,15 +323,46 @@ async function request<T>(
     });
   }
 
+  return { response, isProtected, boundEpoch };
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {}
+): Promise<T> {
+  const { response, isProtected, boundEpoch } = await executeRequest(method, path, body, options);
+  const rawText = await response.text();
+  if (isProtected && boundEpoch !== activeSession.epoch) {
+    throw new StaleSessionError();
+  }
   if (!rawText) {
     return undefined as T;
   }
 
-  return (parsed ?? (rawText as unknown)) as T;
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    return rawText as unknown as T;
+  }
+}
+
+async function requestBlob(
+  path: string,
+  options: RequestOptions = {}
+): Promise<{ blob: Blob; headers: Headers }> {
+  const { response, isProtected, boundEpoch } = await executeRequest('GET', path, undefined, options);
+  const blob = await response.blob();
+  if (isProtected && boundEpoch !== activeSession.epoch) {
+    throw new StaleSessionError();
+  }
+  return { blob, headers: response.headers };
 }
 
 export const apiClient = {
   get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, undefined, options),
+  getBlob: (path: string, options?: RequestOptions) => requestBlob(path, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('POST', path, body, options),
   put: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('PUT', path, body, options),
   delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, undefined, options),
