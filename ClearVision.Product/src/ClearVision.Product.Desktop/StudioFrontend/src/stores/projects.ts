@@ -66,10 +66,12 @@ export const useProjectsStore = defineStore('projects', () => {
   async function createProject(input: {
     name: string;
     description?: string;
+    flow?: ProjectFlowData;
   }): Promise<ProjectDetail> {
     const created = await apiClient.post<ProjectDetail>('/projects', {
       name: input.name.trim(),
       description: (input.description ?? '').trim(),
+      ...(input.flow ? { flow: input.flow } : {}),
     });
     upsertProjectSummary(created);
     return created;

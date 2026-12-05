@@ -408,6 +408,9 @@ function handleImagePointerLeave(): void {
         {{ error }}
       </div>
 
+      <!-- Reserved Assist Bar Slot -->
+      <slot name="assist-bar" :node="node" :result="result" />
+
       <!-- Current Operator Parameter Snapshot Card -->
       <div class="rounded-md border border-border bg-surface p-2.5">
         <div class="flex items-center justify-between gap-2">

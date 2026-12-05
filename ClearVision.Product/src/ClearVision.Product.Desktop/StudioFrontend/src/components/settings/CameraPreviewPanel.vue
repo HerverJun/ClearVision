@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { AlertTriangle, Aperture, Camera, Crosshair, Info, Play, Square } from 'lucide-vue-next';
+import { computed } from 'vue';
+import { AlertTriangle, Aperture, Camera, Crosshair, Play, Square } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
 import type {
   CameraBindingConfig,
@@ -24,9 +24,8 @@ const emit = defineEmits<{
   startPreview: [];
   stopPreview: [];
   softCapture: [];
+  openPlanarCalibration: [];
 }>();
-
-const showCalibrationNotice = ref(false);
 
 const activeFrameForBinding = computed(() => {
   if (!props.binding || !props.previewFrame) return null;
@@ -112,29 +111,17 @@ const frameMetaText = computed(() => {
           variant="ghost"
           size="xs"
           :disabled="!binding"
-          title="标定工具入口（M2-C 接入）"
-          data-testid="btn-calibration-placeholder"
-          @click="showCalibrationNotice = !showCalibrationNotice"
+          title="打开二维平面比例偏移标定向导"
+          data-testid="btn-open-planar-calibration"
+          @click="emit('openPlanarCalibration')"
         >
           <Crosshair class="size-3" />
-          <span>标定工具</span>
+          <span>平面标定向导</span>
         </UiButton>
       </div>
     </div>
 
     <div class="flex flex-1 flex-col gap-3 p-4">
-      <div
-        v-if="showCalibrationNotice"
-        class="flex items-start gap-2 rounded-md border border-info/30 bg-info-soft px-3 py-2 text-xs text-info-soft-fg"
-        data-testid="camera-calibration-placeholder-notice"
-      >
-        <Info class="mt-0.5 size-3.5 shrink-0" />
-        <div class="leading-relaxed">
-          <div class="font-medium">二维平面标定向导（M2-C 预留入口）</div>
-          <div>标定向导将在后续 M2-C 切片接入；当前可先完成相机绑定、参数保存与画面预览校验。</div>
-        </div>
-      </div>
-
       <div
         v-if="previewError"
         class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"

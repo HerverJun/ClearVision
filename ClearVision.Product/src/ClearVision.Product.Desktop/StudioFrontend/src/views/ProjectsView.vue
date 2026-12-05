@@ -2,19 +2,8 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
-  Search,
-  RefreshCw,
-  FolderOpen,
-  Clock,
-  LayoutGrid,
-  List,
-  FolderPlus,
-  Upload,
-  Download,
-  PencilLine,
-  Trash2,
-  BookOpen,
-  ArrowUpDown,
+  Search, RefreshCw, FolderOpen, Clock, LayoutGrid, List,
+  FolderPlus, LayoutTemplate, Upload, BookOpen, ArrowUpDown,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
@@ -27,6 +16,9 @@ import RenameProjectDialog from '@/components/projects/RenameProjectDialog.vue';
 import DeleteProjectDialog from '@/components/projects/DeleteProjectDialog.vue';
 import ImportProjectDialog from '@/components/projects/ImportProjectDialog.vue';
 import DemoGuideDialog from '@/components/projects/DemoGuideDialog.vue';
+import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
+import ProjectRowActions from '@/components/projects/ProjectRowActions.vue';
+import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
 import type { ProjectDetail, ProjectSummary } from '@/types/studio';
 
 type SortKey = 'modifiedAt' | 'createdAt' | 'name';
@@ -42,15 +34,19 @@ const viewMode = ref<'grid' | 'list'>('grid');
 const sortBy = ref<SortKey>('modifiedAt');
 
 const createDialogOpen = ref(false);
+const templateDialogOpen = ref(false);
 const importDialogOpen = ref(false);
 const demoGuideOpen = ref(false);
 const renameDialogOpen = ref(false);
 const renameTarget = ref<ProjectSummary | null>(null);
 const deleteDialogOpen = ref(false);
 const deleteTarget = ref<ProjectSummary | null>(null);
+const runtimeExportOpen = ref(false);
+const runtimeExportTarget = ref<ProjectSummary | null>(null);
 const exportingProjectId = ref<string | null>(null);
 
 const canEdit = computed(() => !auth.isAuthenticated || auth.canEditProject);
+const canExportRuntime = computed(() => auth.isAdmin);
 
 function parseTimestamp(raw?: string): number {
   if (!raw) return 0;
@@ -99,38 +95,19 @@ async function handleOpen(projectId: string): Promise<void> {
   await router.push({ name: 'workspace', params: { id: projectId } });
 }
 
-function openCreateDialog(): void {
-  if (!canEdit.value) {
-    pushToast('当前账号为只读模式，新建工程需要工程师或管理员权限', 'warning');
-    return;
-  }
-  createDialogOpen.value = true;
-}
-
-function openImportDialog(): void {
-  if (!canEdit.value) {
-    pushToast('当前账号为只读模式，导入工程需要工程师或管理员权限', 'warning');
-    return;
-  }
-  importDialogOpen.value = true;
-}
-
 function openRenameDialog(project: ProjectSummary): void {
-  if (!canEdit.value) {
-    pushToast('当前账号为只读模式，重命名工程需要工程师或管理员权限', 'warning');
-    return;
-  }
   renameTarget.value = project;
   renameDialogOpen.value = true;
 }
 
 function openDeleteDialog(project: ProjectSummary): void {
-  if (!canEdit.value) {
-    pushToast('当前账号为只读模式，删除工程需要工程师或管理员权限', 'warning');
-    return;
-  }
   deleteTarget.value = project;
   deleteDialogOpen.value = true;
+}
+
+function openRuntimeExportDialog(project: ProjectSummary): void {
+  runtimeExportTarget.value = project;
+  runtimeExportOpen.value = true;
 }
 
 async function handleExportSaved(project: ProjectSummary): Promise<void> {
@@ -150,22 +127,12 @@ async function handleExportSaved(project: ProjectSummary): Promise<void> {
   }
 }
 
-async function handleCreated(payload: {
-  project: ProjectDetail;
-  openAfterCreate: boolean;
-}): Promise<void> {
-  if (payload.openAfterCreate) {
-    await router.push({ name: 'workspace', params: { id: payload.project.id } });
-  }
+async function handleCreated(payload: { project: ProjectDetail; openAfterCreate: boolean }): Promise<void> {
+  if (payload.openAfterCreate) await handleOpen(payload.project.id);
 }
 
-async function handleImported(payload: {
-  project: ProjectDetail;
-  openAfterImport: boolean;
-}): Promise<void> {
-  if (payload.openAfterImport) {
-    await router.push({ name: 'workspace', params: { id: payload.project.id } });
-  }
+async function handleImported(payload: { project: ProjectDetail; openAfterImport: boolean }): Promise<void> {
+  if (payload.openAfterImport) await handleOpen(payload.project.id);
 }
 
 function formatDate(raw?: string): string {
@@ -233,7 +200,7 @@ onMounted(() => {
             :disabled="!canEdit"
             :title="canEdit ? '新建标准工程或示例工程' : '只读模式：新建工程需要工程师或管理员权限'"
             data-testid="btn-create-project"
-            @click="openCreateDialog"
+            @click="createDialogOpen = true"
           >
             <FolderPlus class="size-3.5" />
             <span>新建工程</span>
@@ -243,9 +210,21 @@ onMounted(() => {
             variant="secondary"
             size="sm"
             :disabled="!canEdit"
+            :title="canEdit ? '从内置或自定义流程模板创建工程' : '只读模式：从模板新建需要工程师或管理员权限'"
+            data-testid="btn-create-from-template"
+            @click="templateDialogOpen = true"
+          >
+            <LayoutTemplate class="size-3.5" />
+            <span>从模板新建</span>
+          </UiButton>
+
+          <UiButton
+            variant="secondary"
+            size="sm"
+            :disabled="!canEdit"
             :title="canEdit ? '从 .cvproj.json / .json 导入为新工程' : '只读模式：导入工程需要工程师或管理员权限'"
             data-testid="btn-import-project"
-            @click="openImportDialog"
+            @click="importDialogOpen = true"
           >
             <Upload class="size-3.5" />
             <span>导入 JSON</span>
@@ -337,13 +316,14 @@ onMounted(() => {
             }}
           </p>
           <div v-if="!keyword.trim() && canEdit" class="mt-4 flex items-center gap-2">
-            <UiButton variant="primary" size="sm" @click="openCreateDialog">
-              <FolderPlus class="size-3.5" />
-              <span>新建工程</span>
+            <UiButton variant="primary" size="sm" @click="createDialogOpen = true">
+              <FolderPlus class="size-3.5" /><span>新建工程</span>
             </UiButton>
-            <UiButton variant="secondary" size="sm" @click="openImportDialog">
-              <Upload class="size-3.5" />
-              <span>导入 JSON</span>
+            <UiButton variant="secondary" size="sm" @click="templateDialogOpen = true">
+              <LayoutTemplate class="size-3.5" /><span>从模板新建</span>
+            </UiButton>
+            <UiButton variant="secondary" size="sm" @click="importDialogOpen = true">
+              <Upload class="size-3.5" /><span>导入 JSON</span>
             </UiButton>
           </div>
         </div>
@@ -402,50 +382,18 @@ onMounted(() => {
                 <span class="truncate">{{ formatDate(project.modifiedAt || project.createdAt) }}</span>
               </span>
 
-              <div class="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  title="导出已保存工程 JSON"
-                  :disabled="exportingProjectId === project.id"
-                  :data-testid="`export-project-${project.id}`"
-                  class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
-                  @click="handleExportSaved(project)"
-                >
-                  <Download class="size-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  :disabled="!canEdit"
-                  :title="canEdit ? '重命名工程' : '只读模式：重命名需要工程师或管理员权限'"
-                  :data-testid="`rename-project-${project.id}`"
-                  class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                  @click="openRenameDialog(project)"
-                >
-                  <PencilLine class="size-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  :disabled="!canEdit"
-                  :title="canEdit ? '删除工程' : '只读模式：删除需要工程师或管理员权限'"
-                  :data-testid="`delete-project-${project.id}`"
-                  class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-ng/30 hover:bg-ng-soft hover:text-ng transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                  @click="openDeleteDialog(project)"
-                >
-                  <Trash2 class="size-3.5" />
-                </button>
-
-                <UiButton
-                  variant="primary"
-                  size="xs"
-                  :data-testid="`open-project-${project.id}`"
-                  @click="handleOpen(project.id)"
-                >
-                  <FolderOpen class="size-3" />
-                  <span>打开</span>
-                </UiButton>
-              </div>
+              <ProjectRowActions
+                :project="project"
+                :can-edit="canEdit"
+                :can-export-runtime="canExportRuntime"
+                :exporting-json="exportingProjectId === project.id"
+                variant="card"
+                @export-json="handleExportSaved"
+                @export-runtime="openRuntimeExportDialog"
+                @rename="openRenameDialog"
+                @delete="openDeleteDialog"
+                @open="handleOpen"
+              />
             </div>
           </article>
         </div>
@@ -499,50 +447,18 @@ onMounted(() => {
                   </span>
                 </td>
                 <td class="px-3.5 py-2.5 text-right">
-                  <div class="inline-flex items-center justify-end gap-1">
-                    <button
-                      type="button"
-                      title="导出已保存工程 JSON"
-                      :disabled="exportingProjectId === project.id"
-                      :data-testid="`export-project-${project.id}`"
-                      class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-surface hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
-                      @click="handleExportSaved(project)"
-                    >
-                      <Download class="size-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      :disabled="!canEdit"
-                      :title="canEdit ? '重命名工程' : '只读模式：重命名需要工程师或管理员权限'"
-                      :data-testid="`rename-project-${project.id}`"
-                      class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-border hover:bg-surface hover:text-fg transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                      @click="openRenameDialog(project)"
-                    >
-                      <PencilLine class="size-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      :disabled="!canEdit"
-                      :title="canEdit ? '删除工程' : '只读模式：删除需要工程师或管理员权限'"
-                      :data-testid="`delete-project-${project.id}`"
-                      class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-fg-muted hover:border-ng/30 hover:bg-ng-soft hover:text-ng transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                      @click="openDeleteDialog(project)"
-                    >
-                      <Trash2 class="size-3.5" />
-                    </button>
-
-                    <UiButton
-                      variant="primary"
-                      size="xs"
-                      :data-testid="`open-project-${project.id}`"
-                      @click="handleOpen(project.id)"
-                    >
-                      <FolderOpen class="size-3" />
-                      <span>打开</span>
-                    </UiButton>
-                  </div>
+                  <ProjectRowActions
+                    :project="project"
+                    :can-edit="canEdit"
+                    :can-export-runtime="canExportRuntime"
+                    :exporting-json="exportingProjectId === project.id"
+                    variant="table"
+                    @export-json="handleExportSaved"
+                    @export-runtime="openRuntimeExportDialog"
+                    @rename="openRenameDialog"
+                    @delete="openDeleteDialog"
+                    @open="handleOpen"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -574,5 +490,17 @@ onMounted(() => {
     />
 
     <DemoGuideDialog v-model:open="demoGuideOpen" />
+
+    <TemplateLibraryDialog
+      v-model:open="templateDialogOpen"
+      mode="create-project"
+      @created="(detail) => handleOpen(detail.id)"
+    />
+
+    <ExportRuntimePackageDialog
+      v-model:open="runtimeExportOpen"
+      :project-id="runtimeExportTarget?.id ?? null"
+      :project-name="runtimeExportTarget?.name"
+    />
   </div>
 </template>

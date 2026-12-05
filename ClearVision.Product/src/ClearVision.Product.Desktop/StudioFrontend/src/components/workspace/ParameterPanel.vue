@@ -120,6 +120,8 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
           <span class="font-mono text-[10px] tabular-nums text-fg-subtle">{{ visibleParamCount }} 项</span>
         </div>
 
+        <slot name="parameter-actions" :node="node" :metadata="metadata" :read-only="readOnly" />
+
         <div v-if="visibleParamCount === 0" class="py-4 text-center text-xs text-fg-subtle">
           该算子无需要配置的参数
         </div>

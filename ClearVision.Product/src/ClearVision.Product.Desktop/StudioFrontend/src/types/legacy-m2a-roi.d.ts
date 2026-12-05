@@ -9,6 +9,11 @@ declare module '@legacy/features/flow-editor/roiGeometry.mjs' {
     height: number;
   }
 
+  export interface RoiViewport {
+    scale?: number;
+    offset?: { x?: number; y?: number };
+  }
+
   export interface RectParamKeys {
     x: string;
     y: string;
@@ -194,6 +199,18 @@ declare module '@legacy/features/flow-editor/roiGeometry.mjs' {
     endAngle: number,
     options?: { allowFullCircle?: boolean }
   ): number;
+  export function parsePointPairs(value: unknown): PointSequenceGeometry | null;
+  export function pointPairsToParamsJson(sequence: Partial<PointSequenceGeometry>): string;
+  export function normalizePointSequenceGeometry(sequence: Partial<PointSequenceGeometry>): PointSequenceGeometry;
+  export function validatePointSequenceGeometry(sequence: Partial<PointSequenceGeometry>, bounds?: RoiImageBounds | null): RoiValidationResult;
+  export function getPointSequenceHandlePoints(sequence: Partial<PointSequenceGeometry>): Record<string, PointSequencePoint>;
+  export function hitTestPointSequencePoint(point: Partial<RoiPoint>, sequence: Partial<PointSequenceGeometry>, viewport?: RoiViewport, handleSize?: number): string | null;
+  export function movePointSequencePoint(sequence: Partial<PointSequenceGeometry>, pointIndex: number, point: Partial<RoiPoint>, bounds?: RoiImageBounds | null): PointSequenceGeometry;
+  export function deletePointSequencePoint(sequence: Partial<PointSequenceGeometry>, pointIndex: number): PointSequenceGeometry;
+  export function togglePointSequencePointEnabled(sequence: Partial<PointSequenceGeometry>, pointIndex: number): PointSequenceGeometry;
+  export function reorderPointSequencePoint(sequence: Partial<PointSequenceGeometry>, pointIndex: number, direction: number): PointSequenceGeometry;
+  export function screenToImagePoint(point: Partial<RoiPoint>, viewport?: RoiViewport): RoiPoint;
+  export function imageToScreenPoint(point: Partial<RoiPoint>, viewport?: RoiViewport): RoiPoint;
 }
 
 declare module '@legacy/features/flow-editor/roiEditorSupport.mjs' {
@@ -282,11 +299,36 @@ declare module '@legacy/core/canvas/imageCanvas.js' {
     minimumOverlaySize?: number;
   }
 
+  export interface ImageCanvasOverlayItem {
+    id?: string;
+    type: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    radius?: number;
+    points?: Array<{ x: number; y: number }>;
+    color?: string;
+    lineWidth?: number;
+    fill?: boolean;
+    fillColor?: string;
+    text?: string;
+    fontSize?: number;
+    visible?: boolean;
+    selectable?: boolean;
+    readOnly?: boolean;
+    groupId?: string | null;
+    layer?: string;
+    zOrder?: number;
+    [key: string]: unknown;
+  }
+
   export class ImageCanvas {
     canvas: HTMLCanvasElement;
     image: HTMLImageElement | ImageBitmap | null;
     scale: number;
     offset: { x: number; y: number };
+    handleSize: number;
     interactionMode: string;
     constructor(canvasId: string, options?: ImageCanvasOptions);
     loadImage(imageSource: string | Blob | ArrayBuffer | Uint8Array): Promise<HTMLImageElement | null>;
@@ -297,6 +339,13 @@ declare module '@legacy/core/canvas/imageCanvas.js' {
     actualSize(): void;
     clear(): void;
     destroy(): void;
+    addOverlay(type: string, x: number, y: number, width: number, height: number, options?: Record<string, unknown>): Record<string, unknown>;
+    setOverlayGroup(groupId: string, overlays?: ImageCanvasOverlayItem[]): Record<string, unknown>[];
+    clearOverlayGroup(groupId: string): void;
+    removeOverlay(overlayId: string): void;
+    clearOverlays(): void;
+    getCanvasPoint(e: MouseEvent | PointerEvent | { clientX: number; clientY: number }): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiPoint;
+    getImagePointFromEvent(e: MouseEvent | PointerEvent | { clientX: number; clientY: number }): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiPoint;
     setInteractionMode(mode: string): void;
     setOverlayChangedCallback(
       callback:

@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Camera, RefreshCw, Search, Trash2 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
+import { useProjectsStore } from '@/stores/projects';
+import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
@@ -10,6 +12,8 @@ import UiButton from '@/components/ui/UiButton.vue';
 import CameraDiscoveryPanel from '@/components/settings/CameraDiscoveryPanel.vue';
 import CameraParametersPanel from '@/components/settings/CameraParametersPanel.vue';
 import CameraPreviewPanel from '@/components/settings/CameraPreviewPanel.vue';
+import PlanarCalibrationWizardDialog from '@/components/settings/PlanarCalibrationWizardDialog.vue';
+import type { PlanarSavedEventPayload } from '@/types/planarCalibration';
 import {
   createCameraBindingFromDevice,
   getCameraTriggerSummary,
@@ -20,9 +24,12 @@ import {
 
 const auth = useAuthStore();
 const cameraStore = useCameraStore();
+const projectsStore = useProjectsStore();
+const workspaceStore = useWorkspaceStore();
 
 const loadError = ref('');
 const showDiscoveryPanel = ref(false);
+const showPlanarWizard = ref(false);
 const paramsPanelRef = ref<InstanceType<typeof CameraParametersPanel> | null>(null);
 
 const canEditBindings = computed(() => auth.hasCapability(Capabilities.CAMERA_BINDINGS_UPDATE));
@@ -186,6 +193,20 @@ async function handleTestSerial(bindingId: string): Promise<void> {
     if (isStaleSessionError(err)) return;
     pushToast(describeApiError(err, '串口光电测试失败'), 'error');
   }
+}
+
+async function handlePlanarCalibrationSaved(payload: PlanarSavedEventPayload): Promise<void> {
+  const assetId = payload.asset?.assetId || '平面标定资产';
+  if (payload.projectId) {
+    try {
+      await projectsStore.refreshProjectDetail(payload.projectId);
+    } catch (err) {
+      if (isStaleSessionError(err)) return;
+      pushToast(`标定资产「${assetId}」已保存，但同步工程详情失败：${describeApiError(err)}`, 'warning');
+      return;
+    }
+  }
+  pushToast(`已保存工程标定资产：${assetId}（修订号 #${payload.persistenceRevision}）`, 'success');
 }
 
 onMounted(() => {
@@ -388,7 +409,22 @@ onBeforeUnmount(() => {
         @start-preview="handleStartPreview"
         @stop-preview="handleStopPreview"
         @soft-capture="handleSoftCapture"
+        @open-planar-calibration="showPlanarWizard = true"
       />
     </div>
+
+    <PlanarCalibrationWizardDialog
+      v-model:open="showPlanarWizard"
+      :binding="cameraStore.selectedBinding"
+      :preview-frame="cameraStore.previewFrame"
+      :capturing="cameraStore.capturing"
+      :can-capture="canCapture"
+      :project-id="workspaceStore.currentProject?.id ?? null"
+      :project-name="workspaceStore.currentProject?.name ?? null"
+      :persistence-revision="workspaceStore.persistenceRevision"
+      :can-edit-project="auth.canEditProject"
+      @capture-frame="handleSoftCapture"
+      @saved="handlePlanarCalibrationSaved"
+    />
   </div>
 </template>

@@ -50,7 +50,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const previewInputImageBase64 = ref<string | null>(null);
   const previewInputImageName = ref<string | null>(null);
 
-  let debugSessionId = createClientUuid();
+  const debugSessionId = ref(createClientUuid());
   let openRequestSequence = 0;
   let previewSequence = 0;
   let previewAbort: AbortController | null = null;
@@ -142,7 +142,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     resetPreviewState();
     previewInputImageBase64.value = null;
     previewInputImageName.value = null;
-    debugSessionId = createClientUuid();
+    debugSessionId.value = createClientUuid();
   }
 
   function discardLocalDraft(): void {
@@ -206,6 +206,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (rev !== null) persistenceRevision.value = rev;
   }
 
+  function syncCalibrationAssetSaved(projectId: string, nextRevision: number | null | undefined, nextAssets?: Record<string, unknown> | null): void {
+    if (currentProject.value?.id !== projectId) return;
+    const rev = typeof nextRevision === 'number' && Number.isFinite(nextRevision) ? nextRevision : null;
+    currentProject.value = {
+      ...currentProject.value,
+      ...(rev !== null ? { persistenceRevision: rev } : {}),
+      ...(nextAssets ? { assets: nextAssets as ProjectDetail['assets'] } : {}),
+    };
+    if (rev !== null) persistenceRevision.value = rev;
+  }
+
   function getDraftExportSnapshot(): { project: ProjectDetail; flow: ProjectFlowData | null; dirty: boolean } | null {
     if (!currentProject.value) return null;
     return {
@@ -256,7 +267,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       flowRevision.value = 0;
       const auth = useAuthStore();
       pendingLocalDraft.value = !auth.isAuthenticated || auth.canEditProject ? projectDraft.read(detail.id) : null;
-      debugSessionId = createClientUuid();
+      debugSessionId.value = createClientUuid();
       useProjectsStore().upsertProjectSummary(detail);
       return detail;
     } catch (error) {
@@ -528,7 +539,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           ...draftAuthority,
           projectId,
           targetNodeId: nodeId,
-          debugSessionId,
+          debugSessionId: debugSessionId.value,
           clientRequestSequence: seq,
           flowRevision: flowRevision.value,
           flowData: normalizedFlow,
@@ -562,9 +573,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     operators, loadingOperators, operatorMap, selectedNode, selectedMetadata, selectedPreviewPolicy,
     flowRevision, autoPreviewEnabled, previewLoading, previewPendingDebounce, previewStale,
     previewResult, previewError, previewLastUpdatedAt, previewInputImageBase64, previewInputImageName,
-    previewWarning, previewImageSourceKind,
+    previewWarning, previewImageSourceKind, debugSessionId,
     setFlowSnapshotProvider, invalidatePendingPreview, clearCurrentProject, discardUnsavedChanges,
-    restoreLocalDraft, discardLocalDraft, syncCurrentProjectDetail, syncRenamedProject,
+    restoreLocalDraft, discardLocalDraft, syncCurrentProjectDetail, syncRenamedProject, syncCalibrationAssetSaved,
     getDraftExportSnapshot, resetWorkspaceSession, fetchOperatorLibrary, openProject, markDirty,
     setGlobalVariables, setDecisionConfiguration,
     setSelectedNode, setAutoPreviewEnabled, setPreviewInputImage, notifyParameterEdited,
