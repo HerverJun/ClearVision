@@ -20,6 +20,8 @@ declare module '@legacy/core/canvas/flowCanvasAdapter.js' {
       selectedNode: string | null;
       scale: number;
       offset: { x: number; y: number };
+      decisionConfiguration?: Record<string, unknown> | null;
+      setGlobalVariableSchema?: (schema: Record<string, unknown> | null) => void;
       refreshThemePalette: (opts?: { invalidate?: boolean }) => boolean;
       getNodesBounds: () => { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number } | null;
       subscribeViewState?: (listener: (state: { scale: number; offset: { x: number; y: number } }) => void) => () => void;
@@ -181,8 +183,10 @@ declare module '@legacy/core/canvas/flowCanvas.js' {
     selectedNode: string | null;
     selectedConnection: Record<string, unknown> | null;
     isConnecting: boolean;
+    decisionConfiguration: Record<string, unknown> | null;
     constructor(canvasId: string, options?: Record<string, unknown>);
     setReadOnly(readOnly: boolean): void;
+    setGlobalVariableSchema(schema: Record<string, unknown> | null): void;
     deserialize(flow: Record<string, unknown>): void;
     serialize(): { operators: Record<string, unknown>[]; connections: Record<string, unknown>[] };
     getPortPosition(nodeId: string, portIndex: number, isOutput: boolean): { x: number; y: number };

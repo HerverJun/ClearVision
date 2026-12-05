@@ -14,9 +14,11 @@ const props = withDefaults(
   defineProps<{
     flow: ProjectFlowData | null;
     operatorMap: Map<string, OperatorMetadata>;
+    globalVariables?: Record<string, unknown> | null;
     readOnly?: boolean;
   }>(),
   {
+    globalVariables: null,
     readOnly: false,
   }
 );
@@ -133,6 +135,17 @@ function fitToView(): void {
   syncZoomBadge();
 }
 
+function setDecisionConfiguration(config: Record<string, unknown> | null): void {
+  if (!adapter) return;
+  adapter.raw.decisionConfiguration = config ? toPlainData(config) : null;
+  adapter.raw.invalidate?.();
+}
+
+function setGlobalVariableSchema(schema: Record<string, unknown> | null): void {
+  if (!adapter) return;
+  adapter.raw.setGlobalVariableSchema?.(schema ? toPlainData(schema) : null);
+}
+
 function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
   if (!adapter) return;
   hydratingFlow = true;
@@ -144,6 +157,7 @@ function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
       adapter.replaceFlow({ operators: [], connections: [] });
       syncZoomBadge();
     }
+    setGlobalVariableSchema(props.globalVariables ?? null);
     const snapshot = adapter.getSnapshot();
     emit('selection-change', (snapshot.selectedNode as FlowOperatorNode | null) ?? null);
   } finally {
@@ -199,6 +213,13 @@ watch(
   () => props.flow,
   (nextFlow) => {
     syncFlowIntoCanvas(nextFlow);
+  }
+);
+
+watch(
+  () => props.globalVariables,
+  (nextSchema) => {
+    setGlobalVariableSchema(nextSchema ?? null);
   }
 );
 
@@ -354,6 +375,8 @@ defineExpose({
   addOperator,
   addOperatorAt,
   selectNode,
+  setDecisionConfiguration,
+  setGlobalVariableSchema,
   fitToView,
   resizeCanvas,
   setViewportTransform,

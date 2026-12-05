@@ -49,7 +49,8 @@ export function isPathLikeParameter(param: FilePickerParameterLike | null | unde
   }
 
   const normalizedName = normalizeName(param.name ?? param.Name);
-  if (!normalizedName || normalizedName === 'ipaddress') {
+  // 排除非本地文件路径类参数（如 JsonExtractor.JsonPath 是 JSONPath 查询表达式）
+  if (!normalizedName || normalizedName === 'ipaddress' || normalizedName === 'jsonpath') {
     return false;
   }
 

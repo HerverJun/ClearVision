@@ -1,22 +1,26 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
-import {
-  SplitterGroup, SplitterPanel, SplitterResizeHandle,
-  DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription,
-} from 'reka-ui';
-import { Save, Maximize2, RefreshCw, AlertTriangle, Play, Download, Loader2 } from 'lucide-vue-next';
+import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
+import { Save, Maximize2, RefreshCw, AlertTriangle, Play, Download, Variable, ShieldCheck } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { pushToast } from '@/lib/toast';
+import { mergeFlowWithBaseMetadata } from '@/lib/utils';
 import UiButton from '@/components/ui/UiButton.vue';
 import OperatorSidebar from '@/components/workspace/OperatorSidebar.vue';
 import FlowCanvasHost from '@/components/workspace/FlowCanvasHost.vue';
 import ParameterPanel from '@/components/workspace/ParameterPanel.vue';
+import RoiEditorPanel from '@/components/workspace/RoiEditorPanel.vue';
 import NodePreviewPanel from '@/components/workspace/NodePreviewPanel.vue';
+import WorkspaceDialogs from '@/components/workspace/WorkspaceDialogs.vue';
+import GlobalVariableDialog from '@/components/workspace/GlobalVariableDialog.vue';
+import FinalDecisionDialog from '@/components/workspace/FinalDecisionDialog.vue';
+import type { DecisionConfigurationDto } from '@/types/decision';
+import type { ProjectGlobalVariableSchema } from '@/types/globalVariables';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
 const route = useRoute();
@@ -32,6 +36,9 @@ const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
 const exportingDraft = ref(false);
 const reloadConfirmOpen = ref(false);
+const globalVariablesDialogOpen = ref(false);
+const finalDecisionDialogOpen = ref(false);
+const dialogFlowSnapshot = shallowRef<ProjectFlowData | null>(null);
 
 // Unsaved changes navigation guard state (covers both leave & same-component project switch)
 const unsavedGuardOpen = ref(false);
@@ -43,18 +50,17 @@ let loadSequence = 0;
 const projectId = computed(() => String(route.params.id ?? ''));
 const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
 const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft);
-const pendingDraftMeta = computed(() => {
-  const draft = workspace.pendingLocalDraft;
-  if (!draft) return '';
-  const d = new Date(draft.timestamp);
-  const ts = Number.isNaN(d.getTime()) ? draft.timestamp : d.toLocaleString('zh-CN', { hour12: false });
-  const revDiff =
-    draft.basePersistenceRevision !== null &&
-    workspace.persistenceRevision !== null &&
-    draft.basePersistenceRevision !== workspace.persistenceRevision
-      ? `，基于 rev #${draft.basePersistenceRevision}，当前服务端 rev #${workspace.persistenceRevision}`
-      : '';
-  return `${ts}，${draft.nodeCount} 个节点${revDiff}`;
+const roiSourceImageBase64 = computed(
+  () => workspace.previewResult?.inputImageBase64 || workspace.previewInputImageBase64 || null
+);
+const dialogDecisionConfiguration = computed<Record<string, unknown> | null>(() => {
+  if (
+    dialogFlowSnapshot.value &&
+    Object.prototype.hasOwnProperty.call(dialogFlowSnapshot.value, 'decisionConfiguration')
+  ) {
+    return dialogFlowSnapshot.value.decisionConfiguration ?? null;
+  }
+  return workspace.currentProject?.flow?.decisionConfiguration ?? null;
 });
 
 function requestReloadProject(): void {
@@ -84,11 +90,47 @@ function handleDiscardLocalDraft(): void {
   pushToast('已丢弃本机草稿', 'info', 2000);
 }
 
+function captureDialogFlowSnapshot(): ProjectFlowData | null {
+  return mergeFlowWithBaseMetadata(
+    canvasHostRef.value?.serializeFlow() ?? null,
+    workspace.currentProject?.flow ?? null
+  );
+}
+
+function openGlobalVariablesDialog(): void {
+  if (!workspace.currentProject) return;
+  dialogFlowSnapshot.value = captureDialogFlowSnapshot();
+  globalVariablesDialogOpen.value = true;
+}
+
+function openFinalDecisionDialog(): void {
+  if (!workspace.currentProject) return;
+  dialogFlowSnapshot.value = captureDialogFlowSnapshot();
+  finalDecisionDialogOpen.value = true;
+}
+
+function handleApplyGlobalVariables(schema: ProjectGlobalVariableSchema): void {
+  const plainSchema = schema as unknown as Record<string, unknown>;
+  canvasHostRef.value?.setGlobalVariableSchema(plainSchema);
+  workspace.setGlobalVariables(plainSchema);
+  pushToast('已应用到工程草稿，请保存生效', 'success', 2500);
+}
+
+function handleApplyDecisionConfiguration(config: DecisionConfigurationDto | null): void {
+  const plainConfig = config ? (config as unknown as Record<string, unknown>) : null;
+  canvasHostRef.value?.setDecisionConfiguration(plainConfig);
+  workspace.setDecisionConfiguration(plainConfig);
+  pushToast('已应用到工程草稿，请保存生效', 'success', 2500);
+}
+
 async function loadProject(id: string): Promise<void> {
   if (!id) return;
   const seq = ++loadSequence;
   loadingProject.value = true;
   loadError.value = '';
+  globalVariablesDialogOpen.value = false;
+  finalDecisionDialogOpen.value = false;
+  dialogFlowSnapshot.value = null;
   try {
     await workspace.fetchOperatorLibrary();
     const detail = await workspace.openProject(id);
@@ -170,51 +212,32 @@ function handleUnsavedDiscardAndContinue(): void {
   resolveUnsavedGuard(true);
 }
 
-onBeforeRouteLeave(async () => {
-  return await requestUnsavedDecision('leave');
-});
+onBeforeRouteLeave(() => requestUnsavedDecision('leave'));
+onBeforeRouteUpdate((to, from) =>
+  String(to.params.id ?? '') === String(from.params.id ?? '') ? true : requestUnsavedDecision('switch')
+);
 
-onBeforeRouteUpdate(async (to, from) => {
-  if (String(to.params.id ?? '') === String(from.params.id ?? '')) {
-    return true;
-  }
-  return await requestUnsavedDecision('switch');
-});
-
-function handleSelectionChange(node: FlowOperatorNode | null): void {
-  workspace.setSelectedNode(node);
-}
-
-function handleStructureChange(nextFlowRev: number): void {
-  if (isReadOnly.value) return;
-  workspace.markDirty(nextFlowRev);
-}
+const handleSelectionChange = (node: FlowOperatorNode | null): void => workspace.setSelectedNode(node);
+const handleStructureChange = (nextFlowRev: number): void => { if (!isReadOnly.value) workspace.markDirty(nextFlowRev); };
+const handleOperatorDropped = (operator: OperatorMetadata): void => {
+  if (!isReadOnly.value) pushToast(`已拖入算子：${operator.displayName || operator.type}`, 'info', 2000);
+};
+const handleSplitterLayout = (): void => { window.requestAnimationFrame(() => canvasHostRef.value?.resizeCanvas()); };
 
 function handleAddOperator(operator: OperatorMetadata): void {
   if (isReadOnly.value) {
     pushToast('当前账号为只读模式，添加算子需要工程师或管理员权限', 'warning');
     return;
   }
-  const added = canvasHostRef.value?.addOperator(operator);
-  if (added) {
+  if (canvasHostRef.value?.addOperator(operator)) {
     pushToast(`已添加算子：${operator.displayName || operator.type}`, 'info', 2000);
   }
-}
-
-function handleOperatorDropped(operator: OperatorMetadata): void {
-  if (isReadOnly.value) return;
-  pushToast(`已拖入算子：${operator.displayName || operator.type}`, 'info', 2000);
 }
 
 function handleUpdateParameters(payload: { nodeId: string; patch: Record<string, unknown> }): void {
   if (isReadOnly.value) return;
   const definitions = workspace.selectedMetadata?.parameters as Record<string, unknown>[] | undefined;
-  const updated = canvasHostRef.value?.patchNodeParameters(
-    payload.nodeId,
-    payload.patch,
-    definitions
-  );
-  if (updated) {
+  if (canvasHostRef.value?.patchNodeParameters(payload.nodeId, payload.patch, definitions)) {
     workspace.notifyParameterEdited(payload.nodeId);
   }
 }
@@ -289,12 +312,6 @@ function handleKeyDown(event: KeyboardEvent): void {
   }
 }
 
-function handleSplitterLayout(): void {
-  window.requestAnimationFrame(() => {
-    canvasHostRef.value?.resizeCanvas();
-  });
-}
-
 onMounted(() => {
   workspace.setFlowSnapshotProvider(() => canvasHostRef.value?.serializeFlow() ?? null);
   window.addEventListener('keydown', handleKeyDown);
@@ -322,64 +339,42 @@ onUnmounted(() => {
   <div class="flex h-full flex-col overflow-hidden bg-bg">
     <!-- Teleport Workspace Actions Directly into Single 52px AppShell Topbar -->
     <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-      <UiButton
-        variant="ghost"
-        size="xs"
-        title="适应画布视口"
-        data-testid="btn-fit-canvas"
-        @click="canvasHostRef?.fitToView()"
-      >
+      <UiButton variant="ghost" size="xs" :disabled="!workspace.currentProject" title="管理工程全局变量与算子绑定" data-testid="btn-open-global-variables" @click="openGlobalVariablesDialog">
+        <Variable class="size-3.5 shrink-0" />
+        <span class="hidden xl:inline">全局变量</span>
+      </UiButton>
+      <UiButton variant="ghost" size="xs" :disabled="!workspace.currentProject" title="配置工程最终 OK/NG 判定来源" data-testid="btn-open-final-decision" @click="openFinalDecisionDialog">
+        <ShieldCheck class="size-3.5 shrink-0" />
+        <span class="hidden xl:inline">最终判定</span>
+      </UiButton>
+      <UiButton variant="ghost" size="xs" title="适应画布视口" data-testid="btn-fit-canvas" @click="canvasHostRef?.fitToView()">
         <Maximize2 class="size-3.5 shrink-0" />
         <span class="hidden xl:inline">适应视口</span>
       </UiButton>
-
       <UiButton
-        variant="ghost"
-        size="xs"
-        :disabled="!workspace.currentProject || exportingDraft"
-        :title="
-          workspace.dirty
-            ? '导出当前工作台草稿 JSON（包含未保存修改）'
-            : '导出当前工程 JSON'
-        "
-        data-testid="btn-export-draft-json"
-        @click="handleExportCurrent"
+        variant="ghost" size="xs" :disabled="!workspace.currentProject || exportingDraft"
+        :title="workspace.dirty ? '导出当前工作台草稿 JSON（包含未保存修改）' : '导出当前工程 JSON'"
+        data-testid="btn-export-draft-json" @click="handleExportCurrent"
       >
         <Download class="size-3.5 shrink-0" />
         <span class="hidden xl:inline">{{ workspace.dirty ? '导出草稿' : '导出' }}</span>
       </UiButton>
-
-      <UiButton
-        variant="secondary"
-        size="xs"
-        :disabled="loadingProject"
-        title="从服务端重新加载最新权威工程"
-        data-testid="btn-reload-project"
-        @click="requestReloadProject"
-      >
+      <UiButton variant="secondary" size="xs" :disabled="loadingProject" title="从服务端重新加载最新权威工程" data-testid="btn-reload-project" @click="requestReloadProject">
         <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
         <span class="hidden lg:inline">重载</span>
       </UiButton>
-
       <UiButton
-        variant="secondary"
-        size="xs"
-        :disabled="!canPreview || !workspace.selectedNode || workspace.previewLoading"
+        variant="secondary" size="xs" :disabled="!canPreview || !workspace.selectedNode || workspace.previewLoading"
         :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
-        data-testid="btn-topbar-preview"
-        @click="handlePreviewNode()"
+        data-testid="btn-topbar-preview" @click="handlePreviewNode()"
       >
         <Play class="size-3.5 shrink-0 text-action" />
         <span class="hidden md:inline">预览</span>
       </UiButton>
-
       <UiButton
-        variant="primary"
-        size="xs"
-        :disabled="isReadOnly || workspace.saving || !workspace.currentProject"
+        variant="primary" size="xs" :disabled="isReadOnly || workspace.saving || !workspace.currentProject"
         :title="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : '保存工程 (Ctrl+S)'"
-        data-testid="btn-save-project"
-        @click="handleSave"
+        data-testid="btn-save-project" @click="handleSave"
       >
         <Save class="size-3.5 shrink-0" />
         <span>{{ workspace.saving ? '保存中...' : '保存' }}</span>
@@ -431,9 +426,21 @@ onUnmounted(() => {
               :project-id="projectId"
               :node="workspace.selectedNode"
               :metadata="workspace.selectedMetadata"
+              :global-variables="workspace.currentProject?.globalVariables ?? null"
               :read-only="isReadOnly"
               @update-parameters="handleUpdateParameters"
-            />
+            >
+              <template #roi-editor="{ node, metadata, readOnly }">
+                <RoiEditorPanel
+                  class="mb-4"
+                  :node="node"
+                  :metadata="metadata"
+                  :source-image-base64="roiSourceImageBase64"
+                  :read-only="readOnly"
+                  @update-parameters="handleUpdateParameters"
+                />
+              </template>
+            </ParameterPanel>
           </SplitterPanel>
 
           <SplitterResizeHandle
@@ -448,6 +455,7 @@ onUnmounted(() => {
               ref="canvasHostRef"
               :flow="canvasFlow"
               :operator-map="workspace.operatorMap"
+              :global-variables="workspace.currentProject?.globalVariables ?? null"
               :read-only="isReadOnly"
               @selection-change="handleSelectionChange"
               @structure-change="handleStructureChange"
@@ -488,104 +496,41 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Unsaved Changes Navigation Guard Dialog (onBeforeRouteLeave + onBeforeRouteUpdate) -->
-    <DialogRoot :open="unsavedGuardOpen" @update:open="handleUnsavedGuardOpenChange">
-      <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
-          data-testid="workspace-unsaved-guard-dialog"
-        >
-          <DialogTitle class="text-sm font-semibold text-fg">
-            {{ unsavedGuardAction === 'switch' ? '切换工程前有未保存修改' : '离开工作台前有未保存修改' }}
-          </DialogTitle>
-          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
-            当前工程“{{ workspace.currentProject?.name || '未命名工程' }}”存在尚未保存的流程或参数修改。您可以先保存后再继续，或放弃未保存修改。
-          </DialogDescription>
-          <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
-            <UiButton
-              variant="secondary"
-              size="sm"
-              :disabled="unsavedGuardSaving"
-              data-testid="unsaved-guard-stay-btn"
-              @click="resolveUnsavedGuard(false)"
-            >
-              留在当前工程
-            </UiButton>
-            <UiButton
-              variant="danger"
-              size="sm"
-              :disabled="unsavedGuardSaving"
-              data-testid="unsaved-guard-discard-btn"
-              @click="handleUnsavedDiscardAndContinue"
-            >
-              放弃修改并继续
-            </UiButton>
-            <UiButton
-              variant="primary"
-              size="sm"
-              :disabled="unsavedGuardSaving"
-              data-testid="unsaved-guard-save-btn"
-              @click="handleUnsavedSaveAndContinue"
-            >
-              <Loader2 v-if="unsavedGuardSaving" class="size-3.5 animate-spin" />
-              <span>{{ unsavedGuardSaving ? '保存中...' : '保存并继续' }}</span>
-            </UiButton>
-          </div>
-        </DialogContent>
-      </DialogPortal>
-    </DialogRoot>
-    <!-- Dirty Reload Confirmation Dialog -->
-    <DialogRoot v-model:open="reloadConfirmOpen">
-      <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
-          data-testid="workspace-reload-confirm-dialog"
-        >
-          <DialogTitle class="text-sm font-semibold text-fg">重新加载将丢弃未保存修改</DialogTitle>
-          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
-            当前工程存在尚未保存的修改。继续重载将丢弃当前画布修改及本机草稿，并拉取服务端最新权威版本。
-          </DialogDescription>
-          <div class="mt-5 flex items-center justify-end gap-2">
-            <UiButton variant="secondary" size="sm" data-testid="reload-confirm-cancel-btn" @click="reloadConfirmOpen = false">
-              取消
-            </UiButton>
-            <UiButton variant="danger" size="sm" data-testid="reload-confirm-proceed-btn" @click="confirmReloadProject">
-              丢弃并重载
-            </UiButton>
-          </div>
-        </DialogContent>
-      </DialogPortal>
-    </DialogRoot>
-    <!-- Local Draft Recovery Modal Dialog -->
-    <DialogRoot :open="Boolean(workspace.pendingLocalDraft && !isReadOnly)">
-      <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
-          data-testid="workspace-local-draft-dialog"
-          @escape-key-down.prevent
-          @pointer-down-outside.prevent
-          @interact-outside.prevent
-        >
-          <DialogTitle class="flex items-center gap-2 text-sm font-semibold text-fg">
-            <AlertTriangle class="size-4 shrink-0 text-warn" />
-            <span>检测到本机未保存草稿</span>
-          </DialogTitle>
-          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
-            发现本机未保存草稿（{{ pendingDraftMeta }}）。请先选择恢复本机草稿或丢弃草稿，再继续操作画布。
-          </DialogDescription>
-          <div class="mt-5 flex items-center justify-end gap-2">
-            <UiButton variant="secondary" size="sm" data-testid="btn-discard-local-draft" @click="handleDiscardLocalDraft">
-              丢弃草稿
-            </UiButton>
-            <UiButton variant="primary" size="sm" data-testid="btn-restore-local-draft" @click="handleRestoreLocalDraft">
-              恢复本机草稿
-            </UiButton>
-          </div>
-        </DialogContent>
-      </DialogPortal>
-    </DialogRoot>
+    <WorkspaceDialogs
+      :unsaved-guard-open="unsavedGuardOpen"
+      :unsaved-guard-action="unsavedGuardAction"
+      :unsaved-guard-saving="unsavedGuardSaving"
+      :project-name="workspace.currentProject?.name || ''"
+      :reload-confirm-open="reloadConfirmOpen"
+      :local-draft-open="Boolean(workspace.pendingLocalDraft && !isReadOnly)"
+      :pending-local-draft="workspace.pendingLocalDraft"
+      :persistence-revision="workspace.persistenceRevision"
+      @unsaved-open-change="handleUnsavedGuardOpenChange"
+      @unsaved-stay="resolveUnsavedGuard(false)"
+      @unsaved-discard="handleUnsavedDiscardAndContinue"
+      @unsaved-save="handleUnsavedSaveAndContinue"
+      @update:reload-confirm-open="(v) => (reloadConfirmOpen = v)"
+      @reload-confirm="confirmReloadProject"
+      @draft-discard="handleDiscardLocalDraft"
+      @draft-restore="handleRestoreLocalDraft"
+    />
+
+    <GlobalVariableDialog
+      v-model:open="globalVariablesDialogOpen"
+      :schema="workspace.currentProject?.globalVariables ?? null"
+      :flow="dialogFlowSnapshot"
+      :read-only="isReadOnly"
+      @apply="handleApplyGlobalVariables"
+    />
+
+    <FinalDecisionDialog
+      v-model:open="finalDecisionDialogOpen"
+      :project-id="workspace.currentProject?.id ?? projectId"
+      :decision-configuration="dialogDecisionConfiguration"
+      :flow="dialogFlowSnapshot"
+      :operator-map="workspace.operatorMap"
+      :read-only="isReadOnly"
+      @apply="handleApplyDecisionConfiguration"
+    />
   </div>
 </template>

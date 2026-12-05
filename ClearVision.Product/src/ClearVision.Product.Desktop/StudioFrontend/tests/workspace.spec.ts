@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { AUTO_PREVIEW_DEBOUNCE_MS, useWorkspaceStore } from '@/stores/workspace';
+import { mergeFlowWithBaseMetadata } from '@/lib/utils';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -366,5 +367,40 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
 
     await vi.advanceTimersByTimeAsync(600);
     expect(previewCalls).toBe(0);
+  });
+
+  it('M2-A: mergeFlowWithBaseMetadata preserves explicit null decisionConfiguration without reviving base value', () => {
+    const base = { operators: [], connections: [], decisionConfiguration: { missingDecisionPolicy: 'Invalid' } };
+    expect(mergeFlowWithBaseMetadata({ operators: [], connections: [], decisionConfiguration: null }, base)?.decisionConfiguration).toBeNull();
+    expect(mergeFlowWithBaseMetadata({ operators: [], connections: [] }, base)?.decisionConfiguration).toEqual(base.decisionConfiguration);
+  });
+
+  it('M2-A: persists globalVariables + decisionConfiguration via 3-step PUT and preserves concurrent decision edits', async () => {
+    const calls: string[] = [];
+    let releaseFlowPut!: (r: Response) => void;
+    const gv = { schemaVersion: '1.0', variables: [{ id: 'v1', name: 'Limit', valueType: 'Int64', initialValue: 10 }], sourceBindings: [], targetBindings: [] };
+    const cfg1 = { finalDecisionBinding: null, missingDecisionPolicy: 'NotApplicable' };
+    const cfg2 = { finalDecisionBinding: { sourceOperatorId: 'op-1', sourceOutputName: 'IsOk', rule: 'Boolean', trueMeansOk: true }, missingDecisionPolicy: 'Invalid' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input), method = init?.method ?? 'GET', body = init?.body ? JSON.parse(String(init.body)) : null;
+      calls.push(`${method} ${url.replace('http://localhost:5000/api', '')}`);
+      if (method === 'GET' && url.endsWith('/projects/proj-m2a')) return jsonResponse({ id: 'proj-m2a', name: 'M2A', persistenceRevision: 2, flow: { operators: [], connections: [] } });
+      if (method === 'PUT' && url.endsWith('/projects/proj-m2a')) return jsonResponse({ id: 'proj-m2a', name: 'M2A', persistenceRevision: 3 });
+      if (method === 'PUT' && url.endsWith('/projects/proj-m2a/flow')) { expect(body?.decisionConfiguration).toEqual(cfg1); return await new Promise<Response>((r) => { releaseFlowPut = r; }); }
+      if (method === 'PUT' && url.endsWith('/projects/proj-m2a/global-variables')) { expect(body).toEqual({ schema: gv, expectedPersistenceRevision: 4 }); return jsonResponse({ projectId: 'proj-m2a', persistenceRevision: 5, schema: gv }); }
+      return jsonResponse({}, 404);
+    }));
+    const store = useWorkspaceStore();
+    await store.openProject('proj-m2a');
+    store.setGlobalVariables(gv); store.setDecisionConfiguration(cfg1);
+    expect(store.dirty).toBe(true);
+    const pendingSave = store.saveProject();
+    await vi.waitFor(() => expect(releaseFlowPut).toBeTypeOf('function'));
+    store.setDecisionConfiguration(cfg2);
+    releaseFlowPut(jsonResponse({ projectId: 'proj-m2a', persistenceRevision: 4, flow: { operators: [], connections: [], decisionConfiguration: cfg1 } }));
+    expect((await pendingSave).revision).toBe(5);
+    expect(calls).toEqual(['GET /projects/proj-m2a', 'PUT /projects/proj-m2a', 'PUT /projects/proj-m2a/flow', 'PUT /projects/proj-m2a/global-variables']);
+    expect(store.dirty).toBe(true); expect(store.persistenceRevision).toBe(5);
+    expect(store.currentProject?.flow?.decisionConfiguration).toEqual(cfg2); expect(store.currentProject?.globalVariables).toEqual(gv);
   });
 });

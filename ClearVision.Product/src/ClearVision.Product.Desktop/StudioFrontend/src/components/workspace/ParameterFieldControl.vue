@@ -1,0 +1,323 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import {
+  NumberFieldRoot, NumberFieldInput, NumberFieldIncrement, NumberFieldDecrement,
+  SliderRoot, SliderTrack, SliderRange, SliderThumb, SwitchRoot, SwitchThumb,
+  SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, SelectViewport,
+  SelectItem, SelectItemText, SelectItemIndicator,
+} from 'reka-ui';
+import { Minus, Plus, ChevronDown, Check, Loader2, Link2 } from 'lucide-vue-next';
+import webMessageBridge from '@legacy/core/messaging/webMessageBridge.js';
+import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
+import { pushToast } from '@/lib/toast';
+import {
+  FILE_PICKED_EVENT, PICK_FILE_COMMAND, PICK_FILE_COMMAND_RESULT, WEB_MESSAGE_REJECTED,
+  buildFilePickedParameterPatch, isPickFileRejectedMessage, isWebView2HostAvailable,
+  resolveFilePickerFilter, unwrapBridgePayload, type PendingFilePickRequest,
+} from '@/lib/filePicker';
+import {
+  hasSliderRange, parseCameraBindings, toBooleanValue, toNumericValue,
+  withSavedCameraBindingFallback, type CameraBindingOption, type NormalizedParameter,
+} from '@/lib/parameterPanelModel';
+import type { FlowOperatorNode } from '@/types/studio';
+
+const props = withDefaults(
+  defineProps<{
+    projectId?: string;
+    node: FlowOperatorNode;
+    param: NormalizedParameter;
+    allParams?: NormalizedParameter[];
+    readOnly?: boolean;
+    cameraBindings?: CameraBindingOption[];
+  }>(),
+  { projectId: '', allParams: undefined, readOnly: false, cameraBindings: undefined }
+);
+
+const emit = defineEmits<{
+  'update-parameters': [payload: { nodeId: string; patch: Record<string, unknown> }];
+}>();
+
+const pendingPick = ref<PendingFilePickRequest | null>(null);
+const localCameraBindings = ref<CameraBindingOption[]>([]);
+const cameraLoading = ref(false);
+const cameraError = ref('');
+let pickSeq = 0;
+let cameraLoadSeq = 0;
+
+const isGlobalBound = computed(() => Boolean(props.param.globalVariableBinding));
+const isControlDisabled = computed(() => props.readOnly || props.param.dependency.disabled || isGlobalBound.value);
+const stringValue = computed(() => String(props.param.value ?? ''));
+const boolValue = computed(() => toBooleanValue(props.param.value));
+const isCameraBinding = computed(() => props.param.kind === 'cameraBinding');
+const usesExternalCamera = computed(() => props.cameraBindings !== undefined);
+const rawCameraList = computed(() => (usesExternalCamera.value ? props.cameraBindings! : localCameraBindings.value));
+
+const selectOptions = computed(() =>
+  isCameraBinding.value
+    ? withSavedCameraBindingFallback(rawCameraList.value, props.param.value).map((b) => ({ value: b.id, label: b.label }))
+    : props.param.options
+);
+const selectedOptionLabel = computed(() => {
+  const matched = selectOptions.value.find((opt) => opt.value === stringValue.value);
+  return matched ? matched.label : isCameraBinding.value ? '' : stringValue.value;
+});
+const selectPlaceholder = computed(() =>
+  !isCameraBinding.value ? '请选择...' : cameraLoading.value ? '正在加载已绑定相机...' : '请选择已绑定相机...'
+);
+const showNoCameraHint = computed(
+  () => isCameraBinding.value && !cameraLoading.value && !cameraError.value && rawCameraList.value.length === 0
+);
+const isPicking = computed(() => {
+  const a = pendingPick.value;
+  return Boolean(a && a.projectId === props.projectId && a.nodeId === props.node.id && a.parameterName.toLowerCase() === props.param.name.toLowerCase());
+});
+
+function emitPatch(patch: Record<string, unknown>): void {
+  if (!isControlDisabled.value) emit('update-parameters', { nodeId: props.node.id, patch });
+}
+const emitSingle = (value: unknown): void => emitPatch({ [props.param.name]: value });
+function invalidatePendingPick(): void { pickSeq += 1; pendingPick.value = null; }
+
+function handlePickFile(): void {
+  if (isControlDisabled.value || pendingPick.value) return;
+  if (!isWebView2HostAvailable(webMessageBridge.mockMode)) {
+    pushToast('当前为非桌面浏览器模式，无法拉起系统文件管理器，请直接输入路径', 'warning');
+    return;
+  }
+  pendingPick.value = { requestSeq: ++pickSeq, projectId: props.projectId, nodeId: props.node.id, nodeType: props.node.type, parameterName: props.param.name };
+  try {
+    void webMessageBridge.sendMessage(PICK_FILE_COMMAND, {
+      parameterName: props.param.name,
+      filter: props.param.fileFilter || resolveFilePickerFilter({ name: props.param.name }, props.node.type),
+    });
+  } catch (err) {
+    pendingPick.value = null;
+    pushToast(err instanceof Error ? err.message : '打开文件选择器失败', 'error');
+  }
+}
+
+function handleFilePickedEvent(event: Record<string, unknown>): void {
+  if (isControlDisabled.value) { pendingPick.value = null; return; }
+  const active = pendingPick.value;
+  if (!active) return;
+  const payload = unwrapBridgePayload(event);
+  const parameterName = String(payload.ParameterName ?? payload.parameterName ?? '').trim();
+  const filePathRaw = payload.FilePath ?? payload.filePath;
+  if (
+    active.projectId !== props.projectId ||
+    active.nodeId !== props.node.id ||
+    (parameterName && active.parameterName.toLowerCase() !== parameterName.toLowerCase())
+  ) return;
+  pendingPick.value = null;
+  if (Boolean(payload.IsCancelled ?? payload.isCancelled)) return;
+  emitPatch(buildFilePickedParameterPatch({
+    node: props.node,
+    parameterName: active.parameterName,
+    filePath: filePathRaw == null ? '' : String(filePathRaw),
+    parameterDefinitions: props.allParams,
+  }));
+}
+
+function handlePickFileCommandResult(event: Record<string, unknown>): void {
+  if (!pendingPick.value) return;
+  const payload = unwrapBridgePayload(event);
+  if ((payload.success ?? payload.Success) === false) {
+    pendingPick.value = null;
+    pushToast(String(payload.errorMessage ?? payload.ErrorMessage ?? payload.error ?? '文件选择器调用失败'), 'error');
+  }
+}
+
+function handleWebMessageRejected(event: Record<string, unknown>): void {
+  if (!pendingPick.value || !isPickFileRejectedMessage(event)) return;
+  pendingPick.value = null;
+  const payload = unwrapBridgePayload(event);
+  pushToast(String(payload.errorMessage ?? payload.ErrorMessage ?? payload.error ?? '无权限打开文件选择器'), 'error');
+}
+
+async function loadCameraBindings(): Promise<void> {
+  const seq = ++cameraLoadSeq;
+  cameraLoading.value = true;
+  cameraError.value = '';
+  try {
+    const raw = await apiClient.get<Record<string, unknown>[]>('/cameras/bindings');
+    if (seq !== cameraLoadSeq) return;
+    localCameraBindings.value = parseCameraBindings(raw);
+  } catch (err) {
+    if (seq !== cameraLoadSeq || isStaleSessionError(err)) return;
+    localCameraBindings.value = [];
+    cameraError.value = describeApiError(err, '加载相机绑定失败');
+  } finally {
+    if (seq === cameraLoadSeq) cameraLoading.value = false;
+  }
+}
+
+watch(() => [props.projectId, props.node.id, props.param.name], ([p1, n1, k1], [p0, n0, k0]) => {
+  if (p1 !== p0 || n1 !== n0 || k1 !== k0) invalidatePendingPick();
+});
+
+watch(
+  () => props.param.kind === 'file',
+  (isFile, _, onCleanup) => {
+    if (!isFile) return;
+    const u1 = webMessageBridge.on(FILE_PICKED_EVENT, handleFilePickedEvent);
+    const u2 = webMessageBridge.on(PICK_FILE_COMMAND_RESULT, handlePickFileCommandResult);
+    const u3 = webMessageBridge.on(WEB_MESSAGE_REJECTED, handleWebMessageRejected);
+    onCleanup(() => { invalidatePendingPick(); u1(); u2(); u3(); });
+  },
+  { immediate: true }
+);
+
+watch(
+  () => [isCameraBinding.value, props.param.dependency.visible, usesExternalCamera.value, props.node.id] as const,
+  ([isCam, visible, external]) => {
+    if (isCam && visible && !external) void loadCameraBindings();
+    else if (!isCam || !visible) { cameraLoadSeq += 1; cameraLoading.value = false; cameraError.value = ''; }
+  },
+  { immediate: true }
+);
+</script>
+
+<template>
+  <div
+    v-if="param.dependency.visible"
+    class="space-y-1.5 min-w-0"
+    :class="param.dependency.disabled && 'opacity-75'"
+    :data-param-name="param.name"
+    :data-param-kind="param.kind"
+    :data-effective-disabled="String(param.dependency.disabled)"
+    :data-effective-required="String(param.dependency.required)"
+  >
+    <div class="flex items-baseline justify-between gap-2 min-w-0">
+      <label
+        class="min-w-0 truncate text-xs font-medium text-fg-muted"
+        :title="param.description ? `${param.displayName} (${param.name})\n${param.description}` : `${param.displayName} (${param.name})`"
+      >
+        <span>{{ param.displayName }}</span>
+        <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
+      </label>
+      <span class="shrink-0 max-w-28 truncate font-mono text-[10px] text-fg-subtle" :title="param.name">{{ param.name }}</span>
+    </div>
+
+    <div
+      v-if="param.globalVariableBinding"
+      :data-testid="`param-gv-badge-${param.name}`"
+      class="inline-flex max-w-full items-center gap-1 rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-[10px] font-medium text-info-soft-fg"
+      :title="`已绑定全局变量 ${param.globalVariableBinding.displayName}，运行时由全局变量提供`"
+    >
+      <Link2 class="size-3 shrink-0" />
+      <span class="truncate">已绑定全局变量：{{ param.globalVariableBinding.displayName }}{{ param.globalVariableBinding.missing ? '（变量缺失）' : '' }}</span>
+    </div>
+
+    <!-- Bool -->
+    <div v-if="param.kind === 'bool'" class="flex items-center justify-between pt-0.5">
+      <SwitchRoot
+        :model-value="boolValue"
+        :disabled="isControlDisabled"
+        :data-testid="`param-input-${param.name}`"
+        class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
+        @update:model-value="(val) => emitSingle(Boolean(val))"
+      >
+        <SwitchThumb class="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform duration-100 data-[state=checked]:translate-x-4" />
+      </SwitchRoot>
+      <span class="text-[11px]" :class="boolValue ? 'text-action font-medium' : 'text-fg-subtle'">{{ boolValue ? '是' : '否' }}</span>
+    </div>
+
+    <!-- Enum & CameraBinding -->
+    <div v-else-if="param.kind === 'enum' || param.kind === 'cameraBinding'" class="space-y-1">
+      <SelectRoot :model-value="stringValue || undefined" :disabled="isControlDisabled" @update:model-value="(val) => emitSingle(val)">
+        <SelectTrigger
+          :disabled="isControlDisabled"
+          :data-testid="`param-select-${param.name}`"
+          class="flex h-8 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
+        >
+          <SelectValue :placeholder="selectPlaceholder" class="truncate">
+            <template v-if="selectedOptionLabel">{{ selectedOptionLabel }}</template>
+          </SelectValue>
+          <Loader2 v-if="isCameraBinding && cameraLoading" class="size-3.5 shrink-0 animate-spin text-fg-subtle" />
+          <ChevronDown v-else class="size-3.5 shrink-0 text-fg-subtle" />
+        </SelectTrigger>
+        <SelectPortal>
+          <SelectContent position="popper" :side-offset="4" class="z-50 max-h-60 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
+            <SelectViewport class="p-1">
+              <div v-if="selectOptions.length === 0" class="px-2.5 py-2 text-[11px] text-fg-subtle">
+                {{ isCameraBinding ? (cameraLoading ? '正在加载相机绑定...' : '暂无可用相机绑定') : '暂无可选项' }}
+              </div>
+              <SelectItem
+                v-for="opt in selectOptions"
+                :key="opt.value"
+                :value="opt.value"
+                class="relative flex h-7.5 cursor-pointer select-none items-center rounded-md px-2.5 pr-7 text-xs text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg"
+              >
+                <SelectItemText>{{ opt.label }}</SelectItemText>
+                <SelectItemIndicator class="absolute right-2 inline-flex items-center"><Check class="size-3.5 text-action" /></SelectItemIndicator>
+              </SelectItem>
+            </SelectViewport>
+          </SelectContent>
+        </SelectPortal>
+      </SelectRoot>
+      <p v-if="isCameraBinding && cameraError" :data-testid="`param-camera-error-${param.name}`" class="text-[11px] leading-snug text-ng">{{ cameraError }}</p>
+      <p v-else-if="showNoCameraHint" :data-testid="`param-camera-empty-hint-${param.name}`" class="text-[11px] leading-snug text-warn">
+        暂无已绑定相机，请前往系统设置页完成相机绑定。
+      </p>
+    </div>
+
+    <!-- Int / Double -->
+    <div v-else-if="param.kind === 'int' || param.kind === 'double'" class="space-y-1.5">
+      <NumberFieldRoot
+        :model-value="toNumericValue(param)"
+        :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
+        class="flex h-8 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
+        @update:model-value="(val) => { if (typeof val === 'number' && Number.isFinite(val)) emitSingle(param.kind === 'int' ? Math.round(val) : val); }"
+      >
+        <NumberFieldDecrement class="flex h-full w-7.5 shrink-0 items-center justify-center border-r border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
+          <Minus class="size-3" />
+        </NumberFieldDecrement>
+        <NumberFieldInput :data-testid="`param-input-${param.name}`" class="h-full w-full min-w-0 bg-transparent px-2 text-center font-mono text-xs font-medium tabular-nums text-fg focus:outline-none" />
+        <NumberFieldIncrement class="flex h-full w-7.5 shrink-0 items-center justify-center border-l border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
+          <Plus class="size-3" />
+        </NumberFieldIncrement>
+      </NumberFieldRoot>
+      <div v-if="hasSliderRange(param)" class="space-y-0.5">
+        <SliderRoot
+          :model-value="[toNumericValue(param)]"
+          :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
+          class="relative flex h-4 w-full touch-none select-none items-center data-[disabled]:opacity-50"
+          @update:model-value="(vals) => { if (vals && typeof vals[0] === 'number') emitSingle(param.kind === 'int' ? Math.round(vals[0]) : vals[0]); }"
+        >
+          <SliderTrack class="relative h-1.5 grow rounded-full bg-surface-2"><SliderRange class="absolute h-full rounded-full bg-action" /></SliderTrack>
+          <SliderThumb class="block size-3.5 rounded-full border-2 border-action bg-white shadow-xs focus:outline-none focus:ring-2 focus:ring-action/25 cursor-pointer" />
+        </SliderRoot>
+        <div class="flex items-center justify-between font-mono text-[10px] tabular-nums text-fg-subtle"><span>{{ param.min }}</span><span>{{ param.max }}</span></div>
+      </div>
+    </div>
+
+    <!-- File -->
+    <div v-else-if="param.kind === 'file'" class="flex items-center gap-1.5 min-w-0">
+      <input
+        type="text" :value="stringValue" :title="stringValue" :disabled="isControlDisabled"
+        placeholder="输入文件路径或点击右侧浏览..." :data-testid="`param-input-${param.name}`"
+        class="h-8 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+        @change="(e) => emitSingle((e.target as HTMLInputElement).value)"
+      />
+      <button
+        type="button" :disabled="isControlDisabled || Boolean(pendingPick)" :aria-busy="isPicking"
+        :title="isControlDisabled ? '当前参数不可编辑' : isPicking ? '等待文件选择...' : '浏览选择文件'"
+        :data-testid="`param-pick-file-${param.name}`"
+        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-xs font-semibold text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
+        @click="handlePickFile"
+      >
+        <Loader2 v-if="isPicking" class="size-3.5 animate-spin text-action" /><span v-else class="leading-none tracking-wider">...</span>
+      </button>
+    </div>
+
+    <!-- String -->
+    <input
+      v-else type="text" :value="stringValue" :disabled="isControlDisabled" :data-testid="`param-input-${param.name}`"
+      class="h-8 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+      @change="(e) => emitSingle((e.target as HTMLInputElement).value)"
+    />
+
+    <p v-if="param.dependency.disabled && param.dependency.hint" :data-testid="`param-dependency-hint-${param.name}`" class="text-[11px] leading-snug text-warn">{{ param.dependency.hint }}</p>
+    <p v-if="param.description" class="text-[11px] leading-snug text-fg-subtle">{{ param.description }}</p>
+  </div>
+</template>

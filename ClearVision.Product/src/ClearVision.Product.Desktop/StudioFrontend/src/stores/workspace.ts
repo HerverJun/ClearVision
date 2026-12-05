@@ -278,6 +278,28 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     projectDraft.scheduleWrite();
   }
 
+  function setGlobalVariables(schema: Record<string, unknown>): void {
+    if (!currentProject.value) return;
+    currentProject.value = {
+      ...currentProject.value,
+      globalVariables: JSON.parse(JSON.stringify(schema)) as Record<string, unknown>,
+    };
+    markDirty();
+  }
+
+  function setDecisionConfiguration(config: Record<string, unknown> | null): void {
+    if (!currentProject.value) return;
+    const nextConfig = config ? (JSON.parse(JSON.stringify(config)) as Record<string, unknown>) : null;
+    currentProject.value = {
+      ...currentProject.value,
+      flow: {
+        ...(currentProject.value.flow ?? { operators: [], connections: [] }),
+        decisionConfiguration: nextConfig,
+      },
+    };
+    markDirty();
+  }
+
   function setSelectedNode(node: FlowOperatorNode | null): void {
     const previousId = selectedNode.value?.id ?? null;
     const nextId = node?.id ?? null;
@@ -412,6 +434,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         liveFlow ??
         project.flow;
       const baseProject = currentProject.value?.id === project.id ? currentProject.value : project;
+      const hasConcurrentEdit = flowRevision.value !== startFlowRevision;
 
       currentProject.value = {
         ...baseProject,
@@ -419,10 +442,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         description: String(savedMeta?.description ?? savedMeta?.Description ?? baseProject.description ?? ''),
         modifiedAt: String(savedMeta?.modifiedAt ?? savedMeta?.ModifiedAt ?? new Date().toISOString()),
         persistenceRevision: nextRevision ?? undefined,
-        flow: mergedFlow,
+        flow: hasConcurrentEdit ? baseProject.flow : mergedFlow,
       };
       persistenceRevision.value = nextRevision;
-      if (flowRevision.value === startFlowRevision) {
+      if (!hasConcurrentEdit) {
         dirty.value = false;
         pendingLocalDraft.value = null;
         projectDraft.clear(project.id);
@@ -543,6 +566,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     setFlowSnapshotProvider, invalidatePendingPreview, clearCurrentProject, discardUnsavedChanges,
     restoreLocalDraft, discardLocalDraft, syncCurrentProjectDetail, syncRenamedProject,
     getDraftExportSnapshot, resetWorkspaceSession, fetchOperatorLibrary, openProject, markDirty,
+    setGlobalVariables, setDecisionConfiguration,
     setSelectedNode, setAutoPreviewEnabled, setPreviewInputImage, notifyParameterEdited,
     saveProject, cancelPreview, previewNode,
   };

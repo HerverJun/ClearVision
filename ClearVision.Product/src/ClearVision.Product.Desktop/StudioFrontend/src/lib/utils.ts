@@ -14,6 +14,20 @@ export function readPersistenceRevision(source: Record<string, unknown> | null |
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function readOwnDecisionConfiguration(
+  source: Record<string, unknown>
+): { found: boolean; value: Record<string, unknown> | null } {
+  const hasCamel = Object.prototype.hasOwnProperty.call(source, 'decisionConfiguration');
+  const hasPascal = Object.prototype.hasOwnProperty.call(source, 'DecisionConfiguration');
+  if (hasCamel && source.decisionConfiguration !== undefined) {
+    return { found: true, value: (source.decisionConfiguration ?? null) as Record<string, unknown> | null };
+  }
+  if (hasPascal && source.DecisionConfiguration !== undefined) {
+    return { found: true, value: (source.DecisionConfiguration ?? null) as Record<string, unknown> | null };
+  }
+  return { found: hasCamel || hasPascal, value: null };
+}
+
 export function toUpdateFlowRequest(
   flow: ProjectFlowData | Record<string, unknown> | null | undefined,
   expectedPersistenceRevision?: number | null
@@ -33,7 +47,7 @@ export function toUpdateFlowRequest(
   const request: Record<string, unknown> = {
     operators,
     connections,
-    decisionConfiguration: source.decisionConfiguration ?? source.DecisionConfiguration ?? null,
+    decisionConfiguration: readOwnDecisionConfiguration(source).value,
   };
 
   const name = source.name ?? source.Name;
@@ -179,13 +193,10 @@ export function mergeFlowWithBaseMetadata(
   if (!liveFlow) return baseFlow ?? null;
   const liveRec = liveFlow as Record<string, unknown>;
   const baseRec = (baseFlow ?? {}) as Record<string, unknown>;
-  const decisionConfiguration = (
-    liveRec.decisionConfiguration ??
-    liveRec.DecisionConfiguration ??
-    baseRec.decisionConfiguration ??
-    baseRec.DecisionConfiguration ??
-    null
-  ) as Record<string, unknown> | null;
+  const liveDecision = readOwnDecisionConfiguration(liveRec);
+  const decisionConfiguration = liveDecision.found
+    ? liveDecision.value
+    : readOwnDecisionConfiguration(baseRec).value;
   const name = (liveRec.name ?? liveRec.Name ?? baseRec.name ?? baseRec.Name) as string | undefined;
   return {
     ...liveFlow,
