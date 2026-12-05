@@ -9,7 +9,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from 'reka-ui';
-import { Sun, Moon, ArrowLeftRight, FolderKanban, Workflow, User, Eye } from 'lucide-vue-next';
+import { Sun, Moon, ArrowLeftRight, FolderKanban, Workflow, Settings, User, Eye } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
@@ -30,6 +30,7 @@ const legacySwitchConfirmOpen = ref(false);
 
 const isWorkspaceActive = computed(() => route.name === 'workspace');
 const isProjectsActive = computed(() => route.name === 'projects');
+const isSettingsActive = computed(() => route.name === 'settings');
 
 onMounted(() => {
   topbarActionsReady.value = true;
@@ -100,6 +101,21 @@ function requestSwitchToLegacyFrontend(): void {
           >
             <Workflow class="size-3.5 shrink-0" />
             <span>流程</span>
+          </button>
+
+          <button
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors duration-100 cursor-pointer"
+            :class="
+              isSettingsActive
+                ? 'border-action/65 bg-action-soft text-action-soft-fg font-semibold'
+                : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg'
+            "
+            data-testid="nav-settings"
+            @click="router.push({ name: 'settings' })"
+          >
+            <Settings class="size-3.5 shrink-0" />
+            <span>设置</span>
           </button>
         </nav>
       </div>

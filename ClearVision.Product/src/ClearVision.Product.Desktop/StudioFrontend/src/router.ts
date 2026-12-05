@@ -1,9 +1,13 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import { useCameraStore } from '@/stores/camera';
+import { usePlcStore } from '@/stores/plc';
+import { useTcpStore } from '@/stores/tcp';
 import { useWorkspaceStore } from '@/stores/workspace';
 import LoginView from '@/views/LoginView.vue';
 import ProjectsView from '@/views/ProjectsView.vue';
 import WorkspaceView from '@/views/WorkspaceView.vue';
+import SettingsView from '@/views/SettingsView.vue';
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -12,6 +16,7 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/projects', name: 'projects', component: ProjectsView },
     { path: '/projects/:id/workspace', name: 'workspace', component: WorkspaceView },
+    { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/projects' },
   ],
 });
@@ -19,9 +24,18 @@ export const router = createRouter({
 export function installAuthSessionHooks(targetRouter = router): void {
   const auth = useAuthStore();
   const workspace = useWorkspaceStore();
+  const camera = useCameraStore();
+  const plc = usePlcStore();
+  const tcp = useTcpStore();
 
   auth.registerSessionHooks({
-    onResetWorkspace: () => workspace.resetWorkspaceSession(),
+    onResetWorkspace: () => {
+      const result = workspace.resetWorkspaceSession();
+      camera.reset();
+      plc.reset();
+      tcp.reset();
+      return result;
+    },
     onNavigateToLogin: async ({ preserveRedirect }) => {
       const current = targetRouter.currentRoute.value;
       if (current.name === 'login') {

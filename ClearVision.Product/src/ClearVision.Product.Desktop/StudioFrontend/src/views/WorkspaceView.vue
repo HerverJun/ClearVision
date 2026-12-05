@@ -2,29 +2,15 @@
 import { computed, inject, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import {
-  SplitterGroup,
-  SplitterPanel,
-  SplitterResizeHandle,
-  DialogRoot,
-  DialogPortal,
-  DialogOverlay,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
+  SplitterGroup, SplitterPanel, SplitterResizeHandle,
+  DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription,
 } from 'reka-ui';
 import { Save, Maximize2, RefreshCw, AlertTriangle, Play, Download, Loader2 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
-import {
-  describeApiError,
-  isPersistenceConflictError,
-  isStaleSessionError,
-} from '@/lib/apiClient';
-import {
-  STUDIO_TOPBAR_ACTIONS_SELECTOR,
-  STUDIO_TOPBAR_READY_KEY,
-} from '@/lib/topbarSlot';
+import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
+import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import OperatorSidebar from '@/components/workspace/OperatorSidebar.vue';
@@ -45,6 +31,7 @@ const loadingProject = ref(false);
 const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
 const exportingDraft = ref(false);
+const reloadConfirmOpen = ref(false);
 
 // Unsaved changes navigation guard state (covers both leave & same-component project switch)
 const unsavedGuardOpen = ref(false);
@@ -56,6 +43,46 @@ let loadSequence = 0;
 const projectId = computed(() => String(route.params.id ?? ''));
 const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
 const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft);
+const pendingDraftMeta = computed(() => {
+  const draft = workspace.pendingLocalDraft;
+  if (!draft) return '';
+  const d = new Date(draft.timestamp);
+  const ts = Number.isNaN(d.getTime()) ? draft.timestamp : d.toLocaleString('zh-CN', { hour12: false });
+  const revDiff =
+    draft.basePersistenceRevision !== null &&
+    workspace.persistenceRevision !== null &&
+    draft.basePersistenceRevision !== workspace.persistenceRevision
+      ? `，基于 rev #${draft.basePersistenceRevision}，当前服务端 rev #${workspace.persistenceRevision}`
+      : '';
+  return `${ts}，${draft.nodeCount} 个节点${revDiff}`;
+});
+
+function requestReloadProject(): void {
+  if (loadingProject.value) return;
+  if (workspace.dirty && !isReadOnly.value) {
+    reloadConfirmOpen.value = true;
+    return;
+  }
+  void loadProject(projectId.value);
+}
+
+function confirmReloadProject(): void {
+  reloadConfirmOpen.value = false;
+  workspace.discardUnsavedChanges();
+  void loadProject(projectId.value);
+}
+
+function handleRestoreLocalDraft(): void {
+  const restored = workspace.restoreLocalDraft();
+  if (!restored) return;
+  canvasFlow.value = JSON.parse(JSON.stringify(restored)) as ProjectFlowData;
+  pushToast('已恢复本机未保存草稿', 'info');
+}
+
+function handleDiscardLocalDraft(): void {
+  workspace.discardLocalDraft();
+  pushToast('已丢弃本机草稿', 'info', 2000);
+}
 
 async function loadProject(id: string): Promise<void> {
   if (!id) return;
@@ -239,7 +266,12 @@ async function handleSave(): Promise<void> {
   }
   try {
     const { revision } = await workspace.saveProject();
-    pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
+    pushToast(
+      workspace.dirty
+        ? `工程已保存（rev #${revision ?? '--'}），期间产生的新修改待再次保存`
+        : `工程已保存（rev #${revision ?? '--'}）`,
+      workspace.dirty ? 'warning' : 'success'
+    );
   } catch (err) {
     if (isStaleSessionError(err)) return;
     pushToast(
@@ -323,7 +355,7 @@ onUnmounted(() => {
         :disabled="loadingProject"
         title="从服务端重新加载最新权威工程"
         data-testid="btn-reload-project"
-        @click="loadProject(projectId)"
+        @click="requestReloadProject"
       >
         <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
         <span class="hidden lg:inline">重载</span>
@@ -374,7 +406,7 @@ onUnmounted(() => {
         >
           返回工程列表
         </UiButton>
-        <UiButton variant="danger" size="xs" @click="loadProject(projectId)">
+        <UiButton variant="danger" size="xs" data-testid="btn-refresh-authoritative" @click="requestReloadProject">
           刷新权威版本
         </UiButton>
       </div>
@@ -498,6 +530,58 @@ onUnmounted(() => {
             >
               <Loader2 v-if="unsavedGuardSaving" class="size-3.5 animate-spin" />
               <span>{{ unsavedGuardSaving ? '保存中...' : '保存并继续' }}</span>
+            </UiButton>
+          </div>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
+    <!-- Dirty Reload Confirmation Dialog -->
+    <DialogRoot v-model:open="reloadConfirmOpen">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent
+          class="fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+          data-testid="workspace-reload-confirm-dialog"
+        >
+          <DialogTitle class="text-sm font-semibold text-fg">重新加载将丢弃未保存修改</DialogTitle>
+          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
+            当前工程存在尚未保存的修改。继续重载将丢弃当前画布修改及本机草稿，并拉取服务端最新权威版本。
+          </DialogDescription>
+          <div class="mt-5 flex items-center justify-end gap-2">
+            <UiButton variant="secondary" size="sm" data-testid="reload-confirm-cancel-btn" @click="reloadConfirmOpen = false">
+              取消
+            </UiButton>
+            <UiButton variant="danger" size="sm" data-testid="reload-confirm-proceed-btn" @click="confirmReloadProject">
+              丢弃并重载
+            </UiButton>
+          </div>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
+    <!-- Local Draft Recovery Modal Dialog -->
+    <DialogRoot :open="Boolean(workspace.pendingLocalDraft && !isReadOnly)">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent
+          class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+          data-testid="workspace-local-draft-dialog"
+          @escape-key-down.prevent
+          @pointer-down-outside.prevent
+          @interact-outside.prevent
+        >
+          <DialogTitle class="flex items-center gap-2 text-sm font-semibold text-fg">
+            <AlertTriangle class="size-4 shrink-0 text-warn" />
+            <span>检测到本机未保存草稿</span>
+          </DialogTitle>
+          <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
+            发现本机未保存草稿（{{ pendingDraftMeta }}）。请先选择恢复本机草稿或丢弃草稿，再继续操作画布。
+          </DialogDescription>
+          <div class="mt-5 flex items-center justify-end gap-2">
+            <UiButton variant="secondary" size="sm" data-testid="btn-discard-local-draft" @click="handleDiscardLocalDraft">
+              丢弃草稿
+            </UiButton>
+            <UiButton variant="primary" size="sm" data-testid="btn-restore-local-draft" @click="handleRestoreLocalDraft">
+              恢复本机草稿
             </UiButton>
           </div>
         </DialogContent>
