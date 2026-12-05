@@ -171,3 +171,25 @@ export function createDraftExecutionAuthority(
     auditId,
   };
 }
+
+export function mergeFlowWithBaseMetadata(
+  liveFlow: ProjectFlowData | null | undefined,
+  baseFlow: ProjectFlowData | null | undefined
+): ProjectFlowData | null {
+  if (!liveFlow) return baseFlow ?? null;
+  const liveRec = liveFlow as Record<string, unknown>;
+  const baseRec = (baseFlow ?? {}) as Record<string, unknown>;
+  const decisionConfiguration = (
+    liveRec.decisionConfiguration ??
+    liveRec.DecisionConfiguration ??
+    baseRec.decisionConfiguration ??
+    baseRec.DecisionConfiguration ??
+    null
+  ) as Record<string, unknown> | null;
+  const name = (liveRec.name ?? liveRec.Name ?? baseRec.name ?? baseRec.Name) as string | undefined;
+  return {
+    ...liveFlow,
+    ...(name ? { name } : {}),
+    decisionConfiguration,
+  };
+}

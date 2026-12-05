@@ -9,7 +9,8 @@ import {
   DialogDescription,
 } from 'reka-ui';
 import { Upload, FileJson2, AlertTriangle, AlertCircle, Loader2, X, CheckCircle2 } from 'lucide-vue-next';
-import { useWorkspaceStore } from '@/stores/workspace';
+import { useProjectsStore } from '@/stores/projects';
+import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import {
   MAX_PROJECT_IMPORT_BYTES,
   buildCreateProjectImportPayload,
@@ -29,7 +30,7 @@ const emit = defineEmits<{
   imported: [payload: { project: ProjectDetail; openAfterImport: boolean }];
 }>();
 
-const workspace = useWorkspaceStore();
+const projectsStore = useProjectsStore();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const selectedFileName = ref('');
@@ -96,7 +97,7 @@ async function handleFileChange(event: Event): Promise<void> {
 
   try {
     const text = await readFileAsText(file);
-    const existingNames = workspace.projects.map((p) => p.name);
+    const existingNames = projectsStore.projects.map((p) => p.name);
     const parsed = parseAndValidateProjectImportJson(text, existingNames);
     parsedImport.value = parsed;
     importName.value = parsed.suggestedName;
@@ -132,23 +133,19 @@ async function handleSubmit(): Promise<void> {
       name: trimmedName,
       description: importDescription.value.trim(),
     });
-    const outcome = await workspace.importProject(payload);
-    if (outcome.staleSession) {
+    const project = await projectsStore.importProject(payload);
+    pushToast(`已导入新工程“${project.name}”`, 'success');
+    emit('update:open', false);
+    emit('imported', {
+      project,
+      openAfterImport: openAfterImport.value,
+    });
+  } catch (err) {
+    if (isStaleSessionError(err)) {
       emit('update:open', false);
       return;
     }
-
-    if (!outcome.ok || !outcome.project) {
-      errorMessage.value = outcome.errorMessage || '导入工程失败';
-      return;
-    }
-
-    pushToast(`已导入新工程“${outcome.project.name}”`, 'success');
-    emit('update:open', false);
-    emit('imported', {
-      project: outcome.project,
-      openAfterImport: openAfterImport.value,
-    });
+    errorMessage.value = describeApiError(err, '导入工程失败');
   } finally {
     submitting.value = false;
   }

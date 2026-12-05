@@ -9,7 +9,8 @@ import {
   DialogDescription,
 } from 'reka-ui';
 import { FolderPlus, Sparkles, Layers, BookOpen, Loader2, X, AlertCircle } from 'lucide-vue-next';
-import { useWorkspaceStore } from '@/stores/workspace';
+import { useProjectsStore } from '@/stores/projects';
+import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { ProjectDetail } from '@/types/studio';
@@ -26,7 +27,7 @@ const emit = defineEmits<{
   'open-guide': [];
 }>();
 
-const workspace = useWorkspaceStore();
+const projectsStore = useProjectsStore();
 
 const mode = ref<CreateMode>('standard');
 const name = ref('');
@@ -89,32 +90,28 @@ async function handleSubmit(): Promise<void> {
 
   submitting.value = true;
   try {
-    const outcome =
+    const project =
       mode.value === 'demo-full'
-        ? await workspace.createDemoProject('full')
+        ? await projectsStore.createDemoProject('full')
         : mode.value === 'demo-simple'
-          ? await workspace.createDemoProject('simple')
-          : await workspace.createProject({
+          ? await projectsStore.createDemoProject('simple')
+          : await projectsStore.createProject({
               name: name.value.trim(),
               description: description.value.trim(),
             });
 
-    if (outcome.staleSession) {
+    pushToast(`已创建工程“${project.name}”`, 'success');
+    emit('update:open', false);
+    emit('created', {
+      project,
+      openAfterCreate: openAfterCreate.value,
+    });
+  } catch (err) {
+    if (isStaleSessionError(err)) {
       emit('update:open', false);
       return;
     }
-
-    if (!outcome.ok || !outcome.project) {
-      errorMessage.value = outcome.errorMessage || '创建工程失败';
-      return;
-    }
-
-    pushToast(`已创建工程“${outcome.project.name}”`, 'success');
-    emit('update:open', false);
-    emit('created', {
-      project: outcome.project,
-      openAfterCreate: openAfterCreate.value,
-    });
+    errorMessage.value = describeApiError(err, '创建工程失败');
   } finally {
     submitting.value = false;
   }

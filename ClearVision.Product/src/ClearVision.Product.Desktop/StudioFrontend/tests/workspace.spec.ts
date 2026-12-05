@@ -83,11 +83,9 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     }));
     store.markDirty(2);
 
-    const outcome = await store.saveProject();
+    const { revision } = await store.saveProject();
 
-    expect(outcome.saved).toBe(true);
-    expect(outcome.conflict).toBe(false);
-    expect(outcome.revision).toBe(5);
+    expect(revision).toBe(5);
     expect(store.persistenceRevision).toBe(5);
     expect(store.dirty).toBe(false);
     expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
@@ -120,10 +118,11 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     await store.openProject('proj-2');
     store.markDirty(1);
 
-    const outcome = await store.saveProject({ expectedRevisionOverride: 5 });
+    await expect(store.saveProject({ expectedRevisionOverride: 5 })).rejects.toMatchObject({
+      status: 409,
+      code: 'PSV011',
+    });
 
-    expect(outcome.saved).toBe(false);
-    expect(outcome.conflict).toBe(true);
     expect(store.persistenceRevision).toBe(7);
     expect(store.conflictMessage).toContain('PSV011');
     expect(store.dirty).toBe(true);

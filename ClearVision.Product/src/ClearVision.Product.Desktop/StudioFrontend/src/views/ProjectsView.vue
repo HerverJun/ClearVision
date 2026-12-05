@@ -17,8 +17,9 @@ import {
   ArrowUpDown,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
-import { isStaleSessionError } from '@/lib/apiClient';
+import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import CreateProjectDialog from '@/components/projects/CreateProjectDialog.vue';
@@ -32,6 +33,7 @@ type SortKey = 'modifiedAt' | 'createdAt' | 'name';
 
 const router = useRouter();
 const auth = useAuthStore();
+const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
 
 const keyword = ref('');
@@ -59,8 +61,8 @@ function parseTimestamp(raw?: string): number {
 const filteredProjects = computed(() => {
   const q = keyword.value.trim().toLowerCase();
   const base = !q
-    ? [...workspace.projects]
-    : workspace.projects.filter(
+    ? [...projectsStore.projects]
+    : projectsStore.projects.filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
           (p.description ?? '').toLowerCase().includes(q) ||
@@ -85,10 +87,10 @@ const filteredProjects = computed(() => {
 async function refresh(): Promise<void> {
   loadError.value = '';
   try {
-    await workspace.fetchProjects();
+    await projectsStore.fetchProjects();
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    loadError.value = err instanceof Error ? err.message : '加载工程列表失败';
+    loadError.value = describeApiError(err, '加载工程列表失败');
     pushToast(loadError.value, 'error');
   }
 }
@@ -135,16 +137,14 @@ async function handleExportSaved(project: ProjectSummary): Promise<void> {
   if (exportingProjectId.value) return;
   exportingProjectId.value = project.id;
   try {
-    const outcome = await workspace.exportProjectJson({
+    const { filename } = await projectsStore.exportProjectJson({
       projectId: project.id,
       mode: 'saved',
     });
-    if (outcome.staleSession) return;
-    if (outcome.exported) {
-      pushToast(`已导出已保存版本：${outcome.filename}`, 'success');
-    } else if (outcome.errorMessage) {
-      pushToast(outcome.errorMessage, 'error');
-    }
+    pushToast(`已导出已保存版本：${filename}`, 'success');
+  } catch (err) {
+    if (isStaleSessionError(err)) return;
+    pushToast(describeApiError(err, '导出工程 JSON 失败'), 'error');
   } finally {
     exportingProjectId.value = null;
   }
@@ -222,7 +222,7 @@ onMounted(() => {
             class="rounded border border-border bg-toolbar px-2 py-1 font-mono text-[11px] tabular-nums text-fg-muted"
             data-testid="projects-count-badge"
           >
-            {{ filteredProjects.length }} / {{ workspace.projects.length }} 个工程
+            {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
           </span>
         </div>
 
@@ -290,11 +290,11 @@ onMounted(() => {
           <UiButton
             variant="secondary"
             size="sm"
-            :disabled="workspace.loadingProjects"
+            :disabled="projectsStore.loadingProjects"
             data-testid="btn-refresh-projects"
             @click="refresh"
           >
-            <RefreshCw class="size-3.5" :class="workspace.loadingProjects && 'animate-spin'" />
+            <RefreshCw class="size-3.5" :class="projectsStore.loadingProjects && 'animate-spin'" />
             <span class="hidden sm:inline">刷新</span>
           </UiButton>
         </div>
@@ -311,7 +311,7 @@ onMounted(() => {
         </div>
 
         <div
-          v-if="workspace.loadingProjects && workspace.projects.length === 0"
+          v-if="projectsStore.loadingProjects && projectsStore.projects.length === 0"
           class="flex flex-col items-center justify-center py-24 text-xs text-fg-subtle"
         >
           <RefreshCw class="mb-2 size-5 animate-spin text-action" />

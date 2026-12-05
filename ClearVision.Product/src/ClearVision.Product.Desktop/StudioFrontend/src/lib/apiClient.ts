@@ -47,17 +47,34 @@ export function isDuplicateProjectNameError(error: unknown): boolean {
   return error.status === 409 && error.code.toUpperCase() === 'PSV027';
 }
 
-/**
- * 判断删除操作是否进入“结果未确认”分支：
- * - 网络断开 / 超时（status === 0 或非 ApiError 异常）
- * - HTTP 5xx 服务端异常
- */
-export function isUncertainDeleteError(error: unknown): boolean {
-  if (isStaleSessionError(error)) return false;
-  if (error instanceof ApiError) {
-    return error.status === 0 || error.status >= 500;
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+export function describeApiError(error: unknown, fallback = '操作失败'): string {
+  if (isPersistenceConflictError(error)) {
+    const code = error instanceof ApiError && error.code ? error.code : '409';
+    return `版本冲突（${code}）：工程已被更新，当前修改未覆盖服务端内容。`;
   }
-  return true;
+  if (isDuplicateProjectNameError(error)) {
+    return '已存在同名工程，请更换名称后重试。';
+  }
+  if (isProjectRunningConflictError(error)) {
+    return '工程正在运行检测中，请先停止检测后再操作（GV031）。';
+  }
+  if (error instanceof ApiError && error.status === 403) {
+    return '当前账号没有执行该操作的权限。';
+  }
+  if (isNotFoundError(error)) {
+    return '工程不存在或已被删除。';
+  }
+  if (error instanceof ApiError && error.status === 0) {
+    return '无法连接本地服务，请确认程序正在运行。';
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return fallback;
 }
 
 const TOKEN_KEY = 'cv_auth_token';

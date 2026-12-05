@@ -9,7 +9,14 @@ import {
   DialogDescription,
 } from 'reka-ui';
 import { PencilLine, RefreshCw, Loader2, X, AlertTriangle, CheckCircle2 } from 'lucide-vue-next';
+import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
+import {
+  describeApiError,
+  isNotFoundError,
+  isPersistenceConflictError,
+  isStaleSessionError,
+} from '@/lib/apiClient';
 import { readPersistenceRevision } from '@/lib/utils';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -25,6 +32,7 @@ const emit = defineEmits<{
   renamed: [payload: { projectId: string; name: string; persistenceRevision?: number }];
 }>();
 
+const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
 
 const draftName = ref('');
@@ -80,33 +88,28 @@ async function handleRefreshLatest(): Promise<void> {
   infoMessage.value = '';
 
   try {
-    const res = await workspace.refreshProjectDetail(props.project.id);
-    if (res.staleSession) {
+    const latest = await projectsStore.refreshProjectDetail(props.project.id);
+    const latestRev = readPersistenceRevision(latest as unknown as Record<string, unknown>);
+    expectedRevision.value = latestRev;
+    serverName.value = latest.name;
+    conflictActive.value = false;
+
+    const trimmedDraft = draftName.value.trim();
+    if (trimmedDraft && trimmedDraft === latest.name.trim()) {
+      infoMessage.value = `服务端当前名称已为“${latest.name}”（rev #${latestRev ?? '--'}），无需重复提交。`;
+    } else {
+      infoMessage.value = `已同步最新版本（rev #${latestRev ?? '--'}），服务端当前名称为“${latest.name}”。您的输入已保留，可直接重试提交。`;
+    }
+  } catch (err) {
+    if (isStaleSessionError(err)) {
       emit('update:open', false);
       return;
     }
-
-    if (!res.found || !res.project) {
-      if (res.notFound) {
-        targetNotFound.value = true;
-        conflictActive.value = false;
-      }
-      errorMessage.value = res.errorMessage || '刷新最新版本失败';
-      return;
+    if (isNotFoundError(err)) {
+      targetNotFound.value = true;
+      conflictActive.value = false;
     }
-
-    const latestRev = readPersistenceRevision(res.project as unknown as Record<string, unknown>);
-    expectedRevision.value = latestRev;
-    serverName.value = res.project.name;
-    conflictActive.value = false;
-
-    // 保留用户输入 draftName，仅告知服务端最新名称与版本
-    const trimmedDraft = draftName.value.trim();
-    if (trimmedDraft && trimmedDraft === res.project.name.trim()) {
-      infoMessage.value = `服务端当前名称已为“${res.project.name}”（rev #${latestRev ?? '--'}），无需重复提交。`;
-    } else {
-      infoMessage.value = `已同步最新版本（rev #${latestRev ?? '--'}），服务端当前名称为“${res.project.name}”。您的输入已保留，可直接重试提交。`;
-    }
+    errorMessage.value = describeApiError(err, '刷新最新版本失败');
   } finally {
     refreshing.value = false;
   }
@@ -131,26 +134,28 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
-  // 若列表项缺少 persistenceRevision，先向服务端拉一次权威版本
   let revisionToSend = expectedRevision.value;
   if (revisionToSend === null) {
     refreshing.value = true;
-    const latest = await workspace.refreshProjectDetail(props.project.id);
-    refreshing.value = false;
-    if (latest.staleSession) {
-      emit('update:open', false);
-      return;
-    }
-    if (!latest.found || !latest.project) {
-      if (latest.notFound) {
+    try {
+      const latest = await projectsStore.refreshProjectDetail(props.project.id);
+      revisionToSend = readPersistenceRevision(latest as unknown as Record<string, unknown>);
+      expectedRevision.value = revisionToSend;
+      serverName.value = latest.name;
+    } catch (err) {
+      if (isStaleSessionError(err)) {
+        emit('update:open', false);
+        return;
+      }
+      if (isNotFoundError(err)) {
         targetNotFound.value = true;
       }
-      errorMessage.value = latest.errorMessage || '无法获取工程当前版本';
+      errorMessage.value = describeApiError(err, '无法获取工程当前版本');
       return;
+    } finally {
+      refreshing.value = false;
     }
-    revisionToSend = readPersistenceRevision(latest.project as unknown as Record<string, unknown>);
-    expectedRevision.value = revisionToSend;
-    serverName.value = latest.project.name;
+
     if (revisionToSend === null) {
       errorMessage.value = '无法获取工程当前版本，请刷新工程列表后重试';
       return;
@@ -159,44 +164,31 @@ async function handleSubmit(): Promise<void> {
 
   submitting.value = true;
   try {
-    const outcome = await workspace.renameProject(props.project.id, trimmed, revisionToSend);
-    if (outcome.staleSession) {
-      emit('update:open', false);
-      return;
-    }
-
-    if (outcome.conflict) {
-      conflictActive.value = true;
-      infoMessage.value = '';
-      errorMessage.value =
-        outcome.errorMessage ||
-        `版本冲突（本地 rev #${revisionToSend} 已过期）：工程已被更新，您的输入已保留，请刷新最新版本后重试。`;
-      return;
-    }
-
-    if (outcome.notFound) {
-      targetNotFound.value = true;
-      conflictActive.value = false;
-      errorMessage.value = outcome.errorMessage || '工程不存在或已被删除';
-      return;
-    }
-
-    if (!outcome.ok) {
-      errorMessage.value = outcome.errorMessage || '重命名工程失败';
-      return;
-    }
-
-    const updatedRev = readPersistenceRevision(
-      (outcome.project ?? {}) as unknown as Record<string, unknown>
-    );
+    const updated = await projectsStore.renameProject(props.project.id, trimmed, revisionToSend);
+    const updatedRev = readPersistenceRevision(updated as unknown as Record<string, unknown>);
     pushToast(`工程已重命名为“${trimmed}”`, 'success');
-
     emit('update:open', false);
     emit('renamed', {
       projectId: props.project.id,
       name: trimmed,
       persistenceRevision: updatedRev ?? undefined,
     });
+  } catch (err) {
+    if (isStaleSessionError(err)) {
+      emit('update:open', false);
+      return;
+    }
+    if (isPersistenceConflictError(err)) {
+      conflictActive.value = true;
+      infoMessage.value = '';
+      errorMessage.value = describeApiError(err, '工程版本冲突，您的输入已保留，请刷新最新版本后重试');
+      return;
+    }
+    if (isNotFoundError(err)) {
+      targetNotFound.value = true;
+      conflictActive.value = false;
+    }
+    errorMessage.value = describeApiError(err, '重命名工程失败');
   } finally {
     submitting.value = false;
   }

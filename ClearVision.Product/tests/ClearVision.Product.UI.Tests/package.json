@@ -6,6 +6,7 @@
   "scripts": {
     "test": "npx playwright test --reporter=list",
     "test:preview-smoke": "node tests/e2e/preview-regression.smoke.mjs",
+    "test:studio-smoke": "node tests/e2e/studio-frontend-smoke.cjs",
     "test:unit": "node tests/unit/run-all-unit-tests.mjs",
     "test:agent-ui-contract": "node tests/unit/run-agent-ui-contract-tests.mjs"
   },

@@ -14,8 +14,13 @@ import {
 } from 'reka-ui';
 import { Save, Maximize2, RefreshCw, AlertTriangle, Play, Download, Loader2 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
-import { isStaleSessionError } from '@/lib/apiClient';
+import {
+  describeApiError,
+  isPersistenceConflictError,
+  isStaleSessionError,
+} from '@/lib/apiClient';
 import {
   STUDIO_TOPBAR_ACTIONS_SELECTOR,
   STUDIO_TOPBAR_READY_KEY,
@@ -31,6 +36,7 @@ import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/type
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
 const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
@@ -64,7 +70,7 @@ async function loadProject(id: string): Promise<void> {
     canvasFlow.value = detail.flow ? structuredClone(detail.flow) : { operators: [], connections: [] };
   } catch (err) {
     if (seq !== loadSequence || isStaleSessionError(err)) return;
-    loadError.value = err instanceof Error ? err.message : '加载工程失败';
+    loadError.value = describeApiError(err, '加载工程失败');
     // 同组件切向不存在或加载失败的新工程时，清理上一工程画布残留，避免 URL 与画布错位
     if (workspace.currentProject?.id !== id) {
       workspace.clearCurrentProject();
@@ -113,21 +119,19 @@ async function handleUnsavedSaveAndContinue(): Promise<void> {
   if (unsavedGuardSaving.value) return;
   unsavedGuardSaving.value = true;
   try {
-    const outcome = await workspace.saveProject();
-    if (outcome.staleSession) {
+    const { revision } = await workspace.saveProject();
+    pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
+    resolveUnsavedGuard(true);
+  } catch (err) {
+    if (isStaleSessionError(err)) {
       resolveUnsavedGuard(true);
       return;
     }
-    if (outcome.saved) {
-      pushToast(`工程已保存（rev #${outcome.revision ?? '--'}）`, 'success');
-      resolveUnsavedGuard(true);
-      return;
-    }
-    if (outcome.conflict) {
-      pushToast(outcome.errorMessage || '工程版本冲突，保存已拒绝', 'error', 6000);
-    } else if (outcome.errorMessage) {
-      pushToast(outcome.errorMessage, 'error');
-    }
+    pushToast(
+      describeApiError(err, '保存工程失败'),
+      'error',
+      isPersistenceConflictError(err) ? 6000 : 4000
+    );
     resolveUnsavedGuard(false);
   } finally {
     unsavedGuardSaving.value = false;
@@ -210,21 +214,19 @@ async function handleExportCurrent(): Promise<void> {
   if (!workspace.currentProject || exportingDraft.value) return;
   exportingDraft.value = true;
   try {
-    const outcome = await workspace.exportProjectJson({
+    const { filename, includedUnsavedDraft } = await projectsStore.exportProjectJson({
       projectId: workspace.currentProject.id,
       mode: 'draft',
     });
-    if (outcome.staleSession) return;
-    if (outcome.exported) {
-      pushToast(
-        outcome.includedUnsavedDraft
-          ? `已导出当前草稿（含未保存修改）：${outcome.filename}`
-          : `已导出当前工程：${outcome.filename}`,
-        'success'
-      );
-    } else if (outcome.errorMessage) {
-      pushToast(outcome.errorMessage, 'error');
-    }
+    pushToast(
+      includedUnsavedDraft
+        ? `已导出当前草稿（含未保存修改）：${filename}`
+        : `已导出当前工程：${filename}`,
+      'success'
+    );
+  } catch (err) {
+    if (isStaleSessionError(err)) return;
+    pushToast(describeApiError(err, '导出工程 JSON 失败'), 'error');
   } finally {
     exportingDraft.value = false;
   }
@@ -235,14 +237,16 @@ async function handleSave(): Promise<void> {
     pushToast('当前账号为只读模式，保存工程需要工程师或管理员权限', 'warning');
     return;
   }
-  const outcome = await workspace.saveProject();
-  if (outcome.staleSession) return;
-  if (outcome.saved) {
-    pushToast(`工程已保存（rev #${outcome.revision ?? '--'}）`, 'success');
-  } else if (outcome.conflict) {
-    pushToast(outcome.errorMessage || '工程版本冲突，保存已拒绝', 'error', 6000);
-  } else if (outcome.errorMessage) {
-    pushToast(outcome.errorMessage, 'error');
+  try {
+    const { revision } = await workspace.saveProject();
+    pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
+  } catch (err) {
+    if (isStaleSessionError(err)) return;
+    pushToast(
+      describeApiError(err, '保存工程失败'),
+      'error',
+      isPersistenceConflictError(err) ? 6000 : 4000
+    );
   }
 }
 

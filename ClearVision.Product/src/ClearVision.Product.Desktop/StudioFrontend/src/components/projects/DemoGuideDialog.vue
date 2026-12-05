@@ -9,8 +9,8 @@ import {
   DialogDescription,
 } from 'reka-ui';
 import { BookOpen, Lightbulb, RefreshCw, AlertCircle, X } from 'lucide-vue-next';
-import { useWorkspaceStore } from '@/stores/workspace';
-import { isStaleSessionError } from '@/lib/apiClient';
+import { useProjectsStore } from '@/stores/projects';
+import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import UiButton from '@/components/ui/UiButton.vue';
 import type { DemoGuideDto } from '@/types/studio';
 
@@ -22,7 +22,7 @@ const emit = defineEmits<{
   'update:open': [value: boolean];
 }>();
 
-const workspace = useWorkspaceStore();
+const projectsStore = useProjectsStore();
 
 const loading = ref(false);
 const errorMessage = ref('');
@@ -32,13 +32,10 @@ async function loadGuide(): Promise<void> {
   loading.value = true;
   errorMessage.value = '';
   try {
-    const result = await workspace.fetchDemoGuide();
-    if (result) {
-      guide.value = result;
-    }
+    guide.value = await projectsStore.fetchDemoGuide();
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    errorMessage.value = err instanceof Error ? err.message : '获取演示引导说明失败';
+    errorMessage.value = describeApiError(err, '获取演示引导说明失败');
   } finally {
     loading.value = false;
   }
