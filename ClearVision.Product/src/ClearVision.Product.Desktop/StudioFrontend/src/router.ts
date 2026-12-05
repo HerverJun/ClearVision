@@ -4,7 +4,10 @@ import { useCameraStore } from '@/stores/camera';
 import { useInspectionStore } from '@/stores/inspection';
 import { usePlcStore } from '@/stores/plc';
 import { useResultsStore } from '@/stores/results';
+import { useRuntimeSettingsStore } from '@/stores/runtimeSettings';
+import { useStationCommunicationStore } from '@/stores/stationCommunication';
 import { useStationsStore } from '@/stores/stations';
+import { useStorageSettingsStore } from '@/stores/storageSettings';
 import { useTcpStore } from '@/stores/tcp';
 import { useWorkspaceStore } from '@/stores/workspace';
 import InspectionView from '@/views/InspectionView.vue';
@@ -39,6 +42,9 @@ export function installAuthSessionHooks(targetRouter = router): void {
   const inspection = useInspectionStore();
   const results = useResultsStore();
   const stations = useStationsStore();
+  const runtimeSettings = useRuntimeSettingsStore();
+  const storageSettings = useStorageSettingsStore();
+  const stationCommunication = useStationCommunicationStore();
 
   auth.registerSessionHooks({
     onResetWorkspace: () => {
@@ -49,6 +55,9 @@ export function installAuthSessionHooks(targetRouter = router): void {
       inspection.reset();
       results.reset();
       stations.reset();
+      runtimeSettings.reset();
+      storageSettings.reset();
+      stationCommunication.reset();
       return result;
     },
     onNavigateToLogin: async ({ preserveRedirect }) => {

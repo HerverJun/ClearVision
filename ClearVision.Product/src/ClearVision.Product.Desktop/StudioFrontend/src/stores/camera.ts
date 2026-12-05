@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref, type Ref } from 'vue';
-import { apiClient, ApiError } from '@/lib/apiClient';
-import { fetchCameraBlob } from '@/lib/cameraBlob';
+import { apiClient, ApiError, isStaleSessionError } from '@/lib/apiClient';
 import {
   buildCameraFrameFromHeaders, normalizeCameraBinding, normalizeCameraDiscoveryResult,
   normalizeContinuousPreviewSession, normalizeSerialPhotoelectricPortList, parseCameraRevision,
@@ -93,6 +92,7 @@ export const useCameraStore = defineStore('camera', () => {
     headers: Headers,
     defaults: { cameraBindingId: string; triggerMode?: string; includeSequence?: boolean }
   ): CameraFrameResult {
+    if (!blob || blob.size === 0) throw new ApiError('相机预览接口未返回图像数据');
     const imageUrl = URL.createObjectURL(blob);
     revokeCurrentFrameUrl();
     const frame = buildCameraFrameFromHeaders(imageUrl, headers, defaults);
@@ -183,8 +183,9 @@ export const useCameraStore = defineStore('camera', () => {
     signal?.addEventListener('abort', onExternalAbort, { once: true });
     try {
       const cacheKey = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const { blob, headers } = await fetchCameraBlob(
-        'GET', `/cameras/continuous-preview/frame/${encodeURIComponent(targetId)}?_=${cacheKey}`, undefined, controller.signal
+      const { blob, headers } = await apiClient.getBlob(
+        `/cameras/continuous-preview/frame/${encodeURIComponent(targetId)}?_=${cacheKey}`,
+        { signal: controller.signal }
       );
       if (tokenAtStart !== previewRunToken) return null;
       const frame = applyFrameBlob(blob, headers, {
@@ -215,7 +216,7 @@ export const useCameraStore = defineStore('camera', () => {
       try {
         await task();
       } catch (err) {
-        if (runToken !== previewRunToken || (err instanceof DOMException && err.name === 'AbortError')) return;
+        if (runToken !== previewRunToken || isStaleSessionError(err) || (err instanceof DOMException && err.name === 'AbortError')) return;
         previewError.value = err instanceof Error ? err.message : options.fallbackMsg;
         if (options.stopOnError) { await stopContinuousPreview(); return; }
       }
@@ -258,7 +259,9 @@ export const useCameraStore = defineStore('camera', () => {
         cameraBindingId,
         ...(options?.acceptPendingEnterSignalAfterUtc ? { acceptPendingEnterSignalAfterUtc: options.acceptPendingEnterSignalAfterUtc } : {}),
       };
-      const { blob, headers } = await fetchCameraBlob('POST', '/cameras/soft-trigger-capture', body, options?.signal);
+      const { blob, headers } = await apiClient.postBlob('/cameras/soft-trigger-capture', body, {
+        signal: options?.signal,
+      });
       return applyFrameBlob(blob, headers, { cameraBindingId, triggerMode: 'Software' });
     });
   }

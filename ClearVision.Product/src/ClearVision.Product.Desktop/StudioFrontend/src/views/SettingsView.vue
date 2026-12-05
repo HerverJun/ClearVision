@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Camera, Cpu, Network } from 'lucide-vue-next';
+import { Camera, Cpu, HardDrive, Network, Radio, ShieldCheck } from 'lucide-vue-next';
 import CameraSettingsTab from '@/components/settings/CameraSettingsTab.vue';
 import PlcSettingsTab from '@/components/settings/PlcSettingsTab.vue';
+import RuntimeSettingsTab from '@/components/settings/RuntimeSettingsTab.vue';
+import StationCommunicationTab from '@/components/settings/StationCommunicationTab.vue';
+import StorageSettingsTab from '@/components/settings/StorageSettingsTab.vue';
 import TcpSettingsTab from '@/components/settings/TcpSettingsTab.vue';
 
-type SettingsTabId = 'camera' | 'plc' | 'tcp';
+type SettingsTabId = 'camera' | 'plc' | 'tcp' | 'runtime' | 'storage' | 'station';
 
 interface SettingsNavItem {
   id: SettingsTabId;
@@ -34,15 +37,35 @@ const SETTINGS_TABS: readonly SettingsNavItem[] = [
     description: '服务端 / 客户端配置与在线收发调试',
     icon: Network,
   },
+  {
+    id: 'runtime',
+    label: '生产运行保护',
+    description: '自动运行、连续 NG 停机与缺料超时保护',
+    icon: ShieldCheck,
+  },
+  {
+    id: 'storage',
+    label: '文件存储',
+    description: '图像保存目录、留图策略与磁盘空间检测',
+    icon: HardDrive,
+  },
+  {
+    id: 'station',
+    label: '工站通讯',
+    description: '监听入口、本机工站同步与共享 Token',
+    icon: Radio,
+  },
 ];
+
+const VALID_TABS = new Set<SettingsTabId>(SETTINGS_TABS.map((item) => item.id));
 
 const route = useRoute();
 const router = useRouter();
 
 function resolveTab(raw: unknown): SettingsTabId {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  if (value === 'plc' || value === 'tcp' || value === 'camera') {
-    return value;
+  if (typeof value === 'string' && VALID_TABS.has(value as SettingsTabId)) {
+    return value as SettingsTabId;
   }
   return 'camera';
 }
@@ -113,7 +136,12 @@ function selectTab(tab: SettingsTabId): void {
       <div v-else-if="activeTab === 'plc'" class="h-full overflow-y-auto p-4">
         <PlcSettingsTab />
       </div>
-      <TcpSettingsTab v-else />
+      <TcpSettingsTab v-else-if="activeTab === 'tcp'" />
+      <div v-else-if="activeTab === 'runtime'" class="h-full overflow-y-auto p-4">
+        <RuntimeSettingsTab />
+      </div>
+      <StorageSettingsTab v-else-if="activeTab === 'storage'" />
+      <StationCommunicationTab v-else-if="activeTab === 'station'" />
     </section>
   </div>
 </template>

@@ -349,10 +349,12 @@ async function request<T>(
 }
 
 async function requestBlob(
+  method: string,
   path: string,
+  body?: unknown,
   options: RequestOptions = {}
 ): Promise<{ blob: Blob; headers: Headers }> {
-  const { response, isProtected, boundEpoch } = await executeRequest('GET', path, undefined, options);
+  const { response, isProtected, boundEpoch } = await executeRequest(method, path, body, options);
   const blob = await response.blob();
   if (isProtected && boundEpoch !== activeSession.epoch) {
     throw new StaleSessionError();
@@ -362,8 +364,9 @@ async function requestBlob(
 
 export const apiClient = {
   get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, undefined, options),
-  getBlob: (path: string, options?: RequestOptions) => requestBlob(path, options),
+  getBlob: (path: string, options?: RequestOptions) => requestBlob('GET', path, undefined, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('POST', path, body, options),
+  postBlob: (path: string, body?: unknown, options?: RequestOptions) => requestBlob('POST', path, body, options),
   put: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('PUT', path, body, options),
   delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, undefined, options),
 };

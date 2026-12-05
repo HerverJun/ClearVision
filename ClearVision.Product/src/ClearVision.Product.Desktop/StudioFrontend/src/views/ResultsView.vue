@@ -35,6 +35,9 @@ const yieldRateDisplay = computed(() => {
 async function initializeData(): Promise<void> {
   if (!canReadResults.value) return;
   try {
+    if (resultsStore.filters.timePreset !== 'custom') {
+      resultsStore.applyTimePreset(resultsStore.filters.timePreset);
+    }
     if (projectsStore.projects.length === 0) {
       await projectsStore.fetchProjects();
     }

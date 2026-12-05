@@ -16,7 +16,7 @@ import {
   getTypeLabel,
 } from '@legacy/features/global-variables/globalVariableStore.js';
 import UiButton from '@/components/ui/UiButton.vue';
-import { ApiError, describeApiError } from '@/lib/apiClient';
+import { ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import type { RuntimeGlobalVariableValueDto } from '@/types/inspection';
 
@@ -92,6 +92,7 @@ async function handleRefresh(): Promise<void> {
     await props.onRefresh();
     syncDraftsFromVariables();
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     bannerError.value = formatVariableError(error, '加载运行态全局变量失败');
   }
 }
@@ -112,6 +113,7 @@ async function handleSaveVariable(item: RuntimeGlobalVariableValueDto): Promise<
     await props.onUpdateValue(item.variableId, coerced.value, item.version);
     pushToast(`已更新变量「${item.displayName || item.name}」`, 'success');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     const msg = formatVariableError(error, '更新变量失败');
     rowErrors.value = { ...rowErrors.value, [item.variableId]: msg };
     bannerError.value = msg;
@@ -126,6 +128,7 @@ async function handleResetOne(item: RuntimeGlobalVariableValueDto): Promise<void
     await props.onResetVariable(item.variableId, item.version);
     pushToast(`已重置变量「${item.displayName || item.name}」`, 'success');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     const msg = formatVariableError(error, '重置变量失败');
     rowErrors.value = { ...rowErrors.value, [item.variableId]: msg };
     bannerError.value = msg;
@@ -139,6 +142,7 @@ async function handleResetAll(): Promise<void> {
     await props.onResetAll();
     pushToast('已重置全部运行态全局变量', 'success');
   } catch (error) {
+    if (isStaleSessionError(error)) return;
     bannerError.value = formatVariableError(error, '重置全部变量失败');
   }
 }
