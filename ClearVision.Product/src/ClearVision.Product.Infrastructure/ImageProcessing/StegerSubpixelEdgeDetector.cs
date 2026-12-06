@@ -63,10 +63,118 @@ public class StegerSubpixelEdgeDetector : IDisposable
 
     public double Sigma { get; set; } = 1.0;
 
+    public string ProfileMode { get; set; } = "Auto";
+
     public StegerDetectionDiagnostics LastDiagnostics { get; private set; } = StegerDetectionDiagnostics.Empty;
+
+    public List<SubpixelEdgePoint> DetectRidges(Mat image, double curvatureThreshold = 0.0, bool brightLine = true)
+    {
+        var edgePoints = new List<SubpixelEdgePoint>();
+        LastDiagnostics = StegerDetectionDiagnostics.Empty;
+
+        using var gray = new Mat();
+        if (image.Channels() > 1)
+        {
+            Cv2.CvtColor(image, gray, ColorConversionCodes.BGR2GRAY);
+        }
+        else
+        {
+            image.CopyTo(gray);
+        }
+
+        var width = gray.Cols;
+        var height = gray.Rows;
+        var margin = GetKernelRadius();
+        if (width <= margin * 2 || height <= margin * 2)
+        {
+            return edgePoints;
+        }
+
+        Cv2.MinMaxLoc(gray, out double minVal, out double maxVal);
+        if (Math.Abs(maxVal - minVal) < NumericalEpsilon)
+        {
+            LastDiagnostics = CreateDiagnostics(width, height, margin, 0, 0, usedFullImageDerivatives: false);
+            return edgePoints;
+        }
+
+        using var dx = new Mat();
+        using var dy = new Mat();
+        using var dxx = new Mat();
+        using var dyy = new Mat();
+        using var dxy = new Mat();
+        ComputeDerivatives(gray, dx, dy, dxx, dyy, dxy);
+
+        var minCurvature = curvatureThreshold > 0.0 ? curvatureThreshold : Math.Max(0.5, EdgeThreshold * 0.25);
+        var candidatePixels = 0;
+
+        unsafe
+        {
+            var dxPtr = (double*)dx.DataPointer;
+            var dyPtr = (double*)dy.DataPointer;
+            var dxxPtr = (double*)dxx.DataPointer;
+            var dyyPtr = (double*)dyy.DataPointer;
+            var dxyPtr = (double*)dxy.DataPointer;
+            var derivStep = (int)dx.Step() / sizeof(double);
+
+            for (var y = margin; y < height - margin; y++)
+            {
+                for (var x = margin; x < width - margin; x++)
+                {
+                    var idx = (y * derivStep) + x;
+                    var gxx = dxxPtr[idx];
+                    var gyy = dyyPtr[idx];
+                    var gxy = dxyPtr[idx];
+
+                    var trace = gxx + gyy;
+                    var det = (gxx * gyy) - (gxy * gxy);
+                    var disc = Math.Max(0.0, (trace * trace) - (4.0 * det));
+                    var sqrtDisc = Math.Sqrt(disc);
+                    var l1 = 0.5 * (trace + sqrtDisc);
+                    var l2 = 0.5 * (trace - sqrtDisc);
+                    var lambda = Math.Abs(l1) >= Math.Abs(l2) ? l1 : l2;
+
+                    if (brightLine ? lambda > -minCurvature : lambda < minCurvature)
+                    {
+                        continue;
+                    }
+
+                    candidatePixels++;
+                    if (!TryComputeNormal(gxx, gyy, gxy, lambda, out var nx, out var ny))
+                    {
+                        continue;
+                    }
+
+                    var t = -((dxPtr[idx] * nx) + (dyPtr[idx] * ny)) / lambda;
+                    if (!double.IsFinite(t) || Math.Abs(t) > MaxOffset)
+                    {
+                        continue;
+                    }
+
+                    edgePoints.Add(new SubpixelEdgePoint
+                    {
+                        X = x + (t * nx),
+                        Y = y + (t * ny),
+                        NormalX = nx,
+                        NormalY = ny,
+                        Strength = Math.Abs(lambda)
+                    });
+                }
+            }
+        }
+
+        LastDiagnostics = CreateDiagnostics(width, height, margin, candidatePixels, edgePoints.Count, usedFullImageDerivatives: true);
+        return edgePoints;
+    }
 
     public List<SubpixelEdgePoint> DetectEdges(Mat image, double cannyLow = 50, double cannyHigh = 150)
     {
+        if (string.Equals(ProfileMode, "Ridge", StringComparison.OrdinalIgnoreCase))
+        {
+            return DetectRidges(image);
+        }
+
+        var allowStepFallback = string.Equals(ProfileMode, "Auto", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(ProfileMode, "StepEdge", StringComparison.OrdinalIgnoreCase);
         var edgePoints = new List<SubpixelEdgePoint>();
         LastDiagnostics = StegerDetectionDiagnostics.Empty;
 
@@ -131,7 +239,13 @@ public class StegerSubpixelEdgeDetector : IDisposable
                     }
 
                     var idx = (y * derivStep) + x;
-                    var point = ComputeSubpixelPoint(
+                    SubpixelEdgePoint? point = null;
+                    if (allowStepFallback && x > 0 && x < width - 1 && y > 0 && y < height - 1)
+                    {
+                        point = TryComputeDirectionalStepSubpixel(x, y, dxPtr, dyPtr, derivStep);
+                    }
+
+                    point ??= ComputeSubpixelPoint(
                         x,
                         y,
                         dxPtr[idx],
@@ -157,6 +271,83 @@ public class StegerSubpixelEdgeDetector : IDisposable
             usedFullImageDerivatives: true);
 
         return edgePoints;
+    }
+
+    private unsafe SubpixelEdgePoint? TryComputeDirectionalStepSubpixel(
+        int x,
+        int y,
+        double* dxPtr,
+        double* dyPtr,
+        int derivStep)
+    {
+        var idx = (y * derivStep) + x;
+        var gx = dxPtr[idx];
+        var gy = dyPtr[idx];
+        var mag0 = Math.Sqrt((gx * gx) + (gy * gy));
+        if (!double.IsFinite(mag0) || mag0 < EdgeThreshold || mag0 < NumericalEpsilon)
+        {
+            return null;
+        }
+
+        var nx = gx / mag0;
+        var ny = gy / mag0;
+        var magMinus = SampleGradientMagnitudeBilinear(dxPtr, dyPtr, derivStep, x - nx, y - ny);
+        var magPlus = SampleGradientMagnitudeBilinear(dxPtr, dyPtr, derivStep, x + nx, y + ny);
+
+        if (mag0 < magMinus || mag0 < magPlus)
+        {
+            return null;
+        }
+
+        var denom = magMinus - (2.0 * mag0) + magPlus;
+        var t = Math.Abs(denom) > NumericalEpsilon ? 0.5 * (magMinus - magPlus) / denom : 0.0;
+        if (!double.IsFinite(t) || Math.Abs(t) > MaxOffset)
+        {
+            return null;
+        }
+
+        return new SubpixelEdgePoint
+        {
+            X = x + (t * nx),
+            Y = y + (t * ny),
+            NormalX = nx,
+            NormalY = ny,
+            Strength = mag0
+        };
+    }
+
+    private static unsafe double SampleGradientMagnitudeBilinear(
+        double* dxPtr,
+        double* dyPtr,
+        int derivStep,
+        double sx,
+        double sy)
+    {
+        var x0 = (int)Math.Floor(sx);
+        var y0 = (int)Math.Floor(sy);
+        var fx = sx - x0;
+        var fy = sy - y0;
+
+        static double MagAt(double* dxP, double* dyP, int i)
+        {
+            var vx = dxP[i];
+            var vy = dyP[i];
+            return Math.Sqrt((vx * vx) + (vy * vy));
+        }
+
+        var i00 = (y0 * derivStep) + x0;
+        var i10 = i00 + 1;
+        var i01 = i00 + derivStep;
+        var i11 = i01 + 1;
+
+        var m00 = MagAt(dxPtr, dyPtr, i00);
+        var m10 = MagAt(dxPtr, dyPtr, i10);
+        var m01 = MagAt(dxPtr, dyPtr, i01);
+        var m11 = MagAt(dxPtr, dyPtr, i11);
+
+        var top = m00 + (fx * (m10 - m00));
+        var bottom = m01 + (fx * (m11 - m01));
+        return top + (fy * (bottom - top));
     }
 
     private void PrepareCannySource(Mat gray, Mat cannySource)
@@ -314,7 +505,8 @@ public class StegerSubpixelEdgeDetector : IDisposable
 
         for (var i = -radius; i <= radius; i++)
         {
-            kernel[i + radius] = -(i / sigma2) * gaussian[i + radius];
+            // Cv2.SepFilter2D 执行互相关 sum_i K[i+r]*I(x+i)，故一阶高斯导数相关核符号为 +(i / sigma^2) * G(i)
+            kernel[i + radius] = (i / sigma2) * gaussian[i + radius];
         }
 
         return kernel;

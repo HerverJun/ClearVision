@@ -2,6 +2,7 @@
 // 串口通信算子 - RS-232// 功能实现485 PLC 通信
 // 作者：蘅芜君
 
+using System.Collections.Concurrent;
 using System.IO.Ports;
 using System.Text;
 using ClearVision.Product.Core.Attributes;
@@ -44,9 +45,13 @@ public class SerialCommunicationOperator : OperatorBase
 
     private const int DefaultResponseWaitMs = 100;
     private const int ResponsePollIntervalMs = 10;
+    private const int DefaultInterCharacterQuietMs = 15;
+
+    private static readonly ConcurrentDictionary<string, PooledSerialPortEntry> SharedPortPool = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly IExecutionResourceProfileResolver _resourceProfileResolver;
     private readonly Func<SerialPortConnectionSettings, ISerialPortConnection> _connectionFactory;
+    private readonly bool _usesPooledHardwareConnections;
 
     public override OperatorType OperatorType => OperatorType.SerialCommunication;
 
@@ -54,26 +59,40 @@ public class SerialCommunicationOperator : OperatorBase
         : this(
             logger,
             DenyAllExecutionResourceProfileResolver.Instance,
-            settings => new SerialPortConnection(settings))
+            AcquirePooledConnection,
+            usesPooledHardwareConnections: true)
     {
     }
 
     public SerialCommunicationOperator(
         ILogger<SerialCommunicationOperator> logger,
         IExecutionResourceProfileResolver resourceProfileResolver)
-        : this(logger, resourceProfileResolver, settings => new SerialPortConnection(settings))
+        : this(logger, resourceProfileResolver, AcquirePooledConnection, usesPooledHardwareConnections: true)
     {
     }
 
     internal SerialCommunicationOperator(
         ILogger<SerialCommunicationOperator> logger,
         IExecutionResourceProfileResolver resourceProfileResolver,
-        Func<SerialPortConnectionSettings, ISerialPortConnection> connectionFactory)
+        Func<SerialPortConnectionSettings, ISerialPortConnection> connectionFactory,
+        bool usesPooledHardwareConnections = false)
         : base(logger)
     {
         _resourceProfileResolver = resourceProfileResolver ??
             throw new ArgumentNullException(nameof(resourceProfileResolver));
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
+        _usesPooledHardwareConnections = usesPooledHardwareConnections;
+    }
+
+    public static void ClearSharedPortPool()
+    {
+        foreach (var key in SharedPortPool.Keys.ToArray())
+        {
+            if (SharedPortPool.TryRemove(key, out var entry))
+            {
+                entry.Dispose();
+            }
+        }
     }
 
     protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
@@ -159,25 +178,32 @@ public class SerialCommunicationOperator : OperatorBase
                 Logger.LogInformation("[SerialCommunication] 已发送 {Bytes} 字节到 {Port}", bytesToSend.Length, portName);
             }
 
-            // 接收响应
+            // 接收完整响应帧（支持分片到达拼包、帧尾定界符与字节间静默超时，杜绝首字节半包截断）
+            var frameDelimiter = GetStringParam(@operator, "FrameDelimiter", string.Empty);
+            var interCharacterQuietMs = Math.Clamp(
+                GetIntParam(@operator, "InterCharacterTimeoutMs", _usesPooledHardwareConnections ? DefaultInterCharacterQuietMs : 5),
+                0,
+                1000);
+            byte[]? delimiterBytes = !string.IsNullOrEmpty(frameDelimiter) && textEncoding != null
+                ? textEncoding.GetBytes(UnescapeControlSequences(frameDelimiter))
+                : null;
+
+            var receivedPayload = await ReadCompleteResponseAsync(
+                port,
+                responseWaitMs,
+                timeoutMs,
+                interCharacterQuietMs,
+                delimiterBytes,
+                cancellationToken);
+            var bytesReceived = receivedPayload.Length;
             string response = "";
-            var bytesAvailable = await WaitForAvailableBytesAsync(port, responseWaitMs, cancellationToken);
-            var bytesReceived = 0;
-            if (bytesAvailable > 0)
+            if (bytesReceived > 0)
             {
-                byte[] buffer = new byte[bytesAvailable];
-                bytesReceived = await port.ReadAsync(buffer, cancellationToken);
+                response = encoding == "HEX"
+                    ? BitConverter.ToString(receivedPayload).Replace("-", " ")
+                    : textEncoding!.GetString(receivedPayload);
 
-                if (encoding == "HEX")
-                {
-                    response = BitConverter.ToString(buffer, 0, bytesReceived).Replace("-", " ");
-                }
-                else
-                {
-                    response = textEncoding!.GetString(buffer, 0, bytesReceived);
-                }
-
-                Logger.LogInformation("[SerialCommunication] 从 {Port} 接收 {Bytes} 字节", portName, bytesReceived);
+                Logger.LogDebug("[SerialCommunication] 从 {Port} 接收 {Bytes} 字节", portName, bytesReceived);
             }
 
             var output = new Dictionary<string, object>
@@ -245,6 +271,92 @@ public class SerialCommunicationOperator : OperatorBase
         }
 
         return staticValue;
+    }
+
+    private static async Task<byte[]> ReadCompleteResponseAsync(
+        ISerialPortConnection port,
+        int responseWaitMs,
+        int totalTimeoutMs,
+        int interCharacterQuietMs,
+        byte[]? delimiterBytes,
+        CancellationToken cancellationToken)
+    {
+        var available = await WaitForAvailableBytesAsync(port, responseWaitMs, cancellationToken);
+        if (available <= 0)
+        {
+            return [];
+        }
+
+        using var accumulator = new MemoryStream(Math.Max(available, 64));
+        var totalDeadline = DateTimeOffset.UtcNow.AddMilliseconds(Math.Max(responseWaitMs, totalTimeoutMs));
+
+        while (true)
+        {
+            while (available > 0)
+            {
+                var chunk = new byte[available];
+                var read = await port.ReadAsync(chunk, cancellationToken);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                accumulator.Write(chunk, 0, read);
+                if (delimiterBytes is { Length: > 0 } && EndsWithSequence(accumulator, delimiterBytes))
+                {
+                    return accumulator.ToArray();
+                }
+
+                available = port.BytesToRead;
+            }
+
+            if (interCharacterQuietMs <= 0 || DateTimeOffset.UtcNow >= totalDeadline)
+            {
+                break;
+            }
+
+            var remainingTotalMs = (int)Math.Max(0, (totalDeadline - DateTimeOffset.UtcNow).TotalMilliseconds);
+            var quietWaitMs = Math.Min(interCharacterQuietMs, remainingTotalMs);
+            if (quietWaitMs <= 0)
+            {
+                break;
+            }
+
+            available = await WaitForAvailableBytesAsync(port, quietWaitMs, cancellationToken);
+            if (available <= 0)
+            {
+                break;
+            }
+        }
+
+        return accumulator.ToArray();
+    }
+
+    private static bool EndsWithSequence(MemoryStream stream, byte[] suffix)
+    {
+        if (stream.Length < suffix.Length)
+        {
+            return false;
+        }
+
+        var buffer = stream.GetBuffer();
+        var start = (int)stream.Length - suffix.Length;
+        for (var i = 0; i < suffix.Length; i++)
+        {
+            if (buffer[start + i] != suffix[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string UnescapeControlSequences(string raw)
+    {
+        return raw.Replace("\\r", "\r", StringComparison.Ordinal)
+                  .Replace("\\n", "\n", StringComparison.Ordinal)
+                  .Replace("\\t", "\t", StringComparison.Ordinal);
     }
 
     private static async Task<int> WaitForAvailableBytesAsync(
@@ -428,44 +540,166 @@ public class SerialCommunicationOperator : OperatorBase
         Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken);
     }
 
-    private sealed class SerialPortConnection : ISerialPortConnection
+    private static ISerialPortConnection AcquirePooledConnection(SerialPortConnectionSettings settings)
     {
-        private readonly SerialPort _port;
+        var entry = SharedPortPool.GetOrAdd(settings.PortName, portName => new PooledSerialPortEntry(portName));
+        return new PooledSerialPortLease(entry, settings);
+    }
 
-        public SerialPortConnection(SerialPortConnectionSettings settings)
+    private sealed class PooledSerialPortEntry : IDisposable
+    {
+        private readonly SemaphoreSlim _exclusiveLock = new(1, 1);
+        private SerialPort? _port;
+        private SerialPortConnectionSettings _activeSettings;
+        private bool _disposed;
+
+        public PooledSerialPortEntry(string portName)
         {
-            _port = new SerialPort(
-                settings.PortName,
-                settings.BaudRate,
-                settings.Parity,
-                settings.DataBits,
-                settings.StopBits)
+            PortName = portName;
+        }
+
+        public string PortName { get; }
+
+        public async Task<SerialPort> AcquireOpenPortAsync(SerialPortConnectionSettings settings, CancellationToken cancellationToken)
+        {
+            await _exclusiveLock.WaitAsync(cancellationToken);
+            try
             {
-                ReadTimeout = settings.TimeoutMs,
-                WriteTimeout = settings.TimeoutMs
-            };
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var needsRecreate = _port == null ||
+                                    _activeSettings.BaudRate != settings.BaudRate ||
+                                    _activeSettings.Parity != settings.Parity ||
+                                    _activeSettings.DataBits != settings.DataBits ||
+                                    _activeSettings.StopBits != settings.StopBits;
+
+                if (needsRecreate)
+                {
+                    CloseCurrentPortSafe();
+                    _port = new SerialPort(
+                        settings.PortName,
+                        settings.BaudRate,
+                        settings.Parity,
+                        settings.DataBits,
+                        settings.StopBits);
+                    _activeSettings = settings;
+                }
+
+                _port!.ReadTimeout = settings.TimeoutMs;
+                _port.WriteTimeout = settings.TimeoutMs;
+
+                if (!_port.IsOpen)
+                {
+                    await Task.Run(_port.Open, cancellationToken);
+                }
+
+                return _port;
+            }
+            catch
+            {
+                CloseCurrentPortSafe();
+                _exclusiveLock.Release();
+                throw;
+            }
         }
 
-        public int BytesToRead => _port.BytesToRead;
-
-        public Task OpenAsync(CancellationToken cancellationToken)
+        public void ReleaseLease(bool faulted)
         {
-            return Task.Run(_port.Open, cancellationToken);
+            if (faulted)
+            {
+                CloseCurrentPortSafe();
+            }
+
+            _exclusiveLock.Release();
         }
 
-        public Task WriteAsync(byte[] bytes, CancellationToken cancellationToken)
+        private void CloseCurrentPortSafe()
         {
-            return _port.BaseStream.WriteAsync(bytes.AsMemory(0, bytes.Length), cancellationToken).AsTask();
-        }
-
-        public async Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken)
-        {
-            return await _port.BaseStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+            try
+            {
+                _port?.Dispose();
+            }
+            catch
+            {
+                // Ignore hardware teardown errors during fault recovery.
+            }
+            finally
+            {
+                _port = null;
+            }
         }
 
         public void Dispose()
         {
-            _port.Dispose();
+            _disposed = true;
+            CloseCurrentPortSafe();
+            _exclusiveLock.Dispose();
+        }
+    }
+
+    private sealed class PooledSerialPortLease : ISerialPortConnection
+    {
+        private readonly PooledSerialPortEntry _entry;
+        private readonly SerialPortConnectionSettings _settings;
+        private SerialPort? _acquiredPort;
+        private bool _faulted;
+
+        public PooledSerialPortLease(PooledSerialPortEntry entry, SerialPortConnectionSettings settings)
+        {
+            _entry = entry;
+            _settings = settings;
+        }
+
+        public int BytesToRead => _acquiredPort?.IsOpen == true ? _acquiredPort.BytesToRead : 0;
+
+        public async Task OpenAsync(CancellationToken cancellationToken)
+        {
+            _acquiredPort = await _entry.AcquireOpenPortAsync(_settings, cancellationToken);
+        }
+
+        public async Task WriteAsync(byte[] bytes, CancellationToken cancellationToken)
+        {
+            if (_acquiredPort == null)
+            {
+                throw new InvalidOperationException("Serial port lease is not open.");
+            }
+
+            try
+            {
+                _acquiredPort.DiscardInBuffer();
+                await _acquiredPort.BaseStream.WriteAsync(bytes.AsMemory(0, bytes.Length), cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                _faulted = true;
+                throw;
+            }
+        }
+
+        public async Task<int> ReadAsync(byte[] buffer, CancellationToken cancellationToken)
+        {
+            if (_acquiredPort == null)
+            {
+                throw new InvalidOperationException("Serial port lease is not open.");
+            }
+
+            try
+            {
+                return await _acquiredPort.BaseStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                _faulted = true;
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_acquiredPort != null)
+            {
+                _acquiredPort = null;
+                _entry.ReleaseLease(_faulted);
+            }
         }
     }
 }
