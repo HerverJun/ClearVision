@@ -1344,7 +1344,21 @@ public class DeepLearningOperator : OperatorBase
         try
         {
             var observedIdentity = OnnxModelFileIdentity.Capture(modelPath);
-            InitialModelIdentityObservedForTests?.Invoke(observedIdentity);
+            var observationHook = InitialModelIdentityObservedForTests;
+            if (observationHook == null)
+            {
+                // Lock-free hot path: avoid global semaphore serialization and duplicate hashing on cache hit.
+                var fastPrefix = BuildModelVariantPrefix(observedIdentity.CanonicalPath, useGpu, gpuDeviceId);
+                var fastKey = BuildModelCacheKey(fastPrefix, observedIdentity.ContentSha256);
+                if (TryAcquireCachedModel(fastKey, out var fastLease))
+                {
+                    return fastLease;
+                }
+            }
+            else
+            {
+                observationHook.Invoke(observedIdentity);
+            }
 
             await _modelCacheLoadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -1560,6 +1574,7 @@ public class DeepLearningOperator : OperatorBase
             return;
 
         var canonicalPath = new FileInfo(Path.GetFullPath(modelPath)).FullName;
+        OnnxModelFileIdentity.ClearMetadataCache(canonicalPath);
         var keyPrefix = $"{canonicalPath}|gpu:";
         var keysToRemove = _modelCache.Keys
             .Where(k => k.StartsWith(keyPrefix, StringComparison.OrdinalIgnoreCase))

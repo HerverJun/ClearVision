@@ -409,7 +409,20 @@ public sealed class SemanticSegmentationOperator : OperatorBase
     {
         var effectiveProvider = executionProvider == "cuda" && !GpuAvailabilityChecker.IsCudaAvailable ? "cpu" : executionProvider;
         var observedIdentity = OnnxModelFileIdentity.Capture(modelPath);
-        InitialModelIdentityObservedForTests?.Invoke(observedIdentity);
+        var observationHook = InitialModelIdentityObservedForTests;
+        if (observationHook == null)
+        {
+            var fastPrefix = BuildSessionVariantPrefix(observedIdentity.CanonicalPath, effectiveProvider);
+            var fastKey = BuildSessionCacheKey(fastPrefix, observedIdentity.ContentSha256);
+            if (TryAcquireCachedSession(fastKey, out var fastLease))
+            {
+                return fastLease;
+            }
+        }
+        else
+        {
+            observationHook.Invoke(observedIdentity);
+        }
 
         await SessionCacheLock.WaitAsync(cancellationToken);
         try
@@ -500,6 +513,8 @@ public sealed class SemanticSegmentationOperator : OperatorBase
                 candidate.Value.Retire();
             }
         }
+
+        OnnxModelFileIdentity.ClearMetadataCache();
     }
 
     private static void EnforceSessionCacheLimit(string protectedKey)

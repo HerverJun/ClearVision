@@ -7,6 +7,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.AI.Runtime;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -58,6 +59,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
 public class CannyEdgeOperator : OperatorBase
 {
     private static readonly string[] SupportedEdgeCatalogTypes = ["edge_detection", "edge", "onnx_edge"];
+    private static readonly RefCountedResourceCache<string, InferenceSession> OnnxEdgeSessionCache = new(
+        defaultCapacity: 4,
+        disposeResource: static session => session.Dispose(),
+        comparer: StringComparer.OrdinalIgnoreCase);
+
+    internal static int CachedOnnxEdgeSessionCount => OnnxEdgeSessionCache.Count;
+    internal static void ClearOnnxEdgeSessionCacheForTests() => OnnxEdgeSessionCache.Clear();
 
     public override OperatorType OperatorType => OperatorType.EdgeDetection;
 
@@ -295,7 +303,11 @@ public class CannyEdgeOperator : OperatorBase
             return OperatorExecutionOutput.Failure($"Edge model not found: {modelTarget.ResolvedPath}");
         }
 
-        using var session = new InferenceSession(modelTarget.ResolvedPath);
+        var sessionCacheKey = ResourceFingerprint.BuildFileMetadataKey(modelTarget.ResolvedPath);
+        using var sessionLease = OnnxEdgeSessionCache.GetOrAdd(
+            sessionCacheKey,
+            _ => new InferenceSession(modelTarget.ResolvedPath));
+        var session = sessionLease.Resource;
         var input = session.InputMetadata.First();
         var (inputHeight, inputWidth) = ResolveOnnxInputSize(input.Value.Dimensions, src.Size());
         var tensor = BuildOnnxEdgeInput(src, inputWidth, inputHeight);
