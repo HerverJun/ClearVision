@@ -172,7 +172,7 @@ function handleFileChange(event: Event): void {
             :value="selectedProjectId ?? ''"
             :disabled="loadingProjects || isRealtimeActive"
             data-testid="inspection-project-select"
-            class="h-8 max-w-52 rounded-md border border-border bg-toolbar px-2 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
+            class="h-8 min-w-[160px] max-w-52 rounded-md border border-border bg-toolbar px-2 py-0 text-xs leading-normal text-fg focus:border-action focus:outline-none disabled:opacity-50"
             @change="emit('select-project', ($event.target as HTMLSelectElement).value)"
           >
             <option value="" disabled>请选择工程...</option>

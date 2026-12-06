@@ -324,10 +324,13 @@ public class AuthService : IAuthService, IAuthSessionRevocationService
                 InstallationAlreadyCompletedCode);
         }
 
+        var displayName = string.IsNullOrWhiteSpace(request.DisplayName)
+            ? normalizedUsername
+            : request.DisplayName.Trim();
         var adminUser = User.Create(
             normalizedUsername,
             _passwordHasher.HashPassword(request.Password),
-            normalizedUsername,
+            displayName,
             UserRole.Admin);
         var creation = await _userRepository.TryCreateInitialAdminAsync(adminUser);
         if (creation.Status != UserAuthorityMutationStatus.Success)

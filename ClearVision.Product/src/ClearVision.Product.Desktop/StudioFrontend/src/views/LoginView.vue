@@ -53,6 +53,7 @@ const showLoginPassword = ref(false);
 
 // 首次初始化表单状态
 const setupUsername = ref('');
+const setupDisplayName = ref('');
 const setupPassword = ref('');
 const setupConfirmPassword = ref('');
 const showSetupPassword = ref(false);
@@ -165,7 +166,7 @@ async function handleSetupSubmit(): Promise<void> {
 
   submitting.value = true;
   try {
-    await auth.setupAdmin(username, password, confirmPassword);
+    await auth.setupAdmin(username, password, confirmPassword, setupDisplayName.value);
     writeRememberedUsername(username);
     await router.replace({ name: 'projects' });
   } catch (err) {
@@ -350,6 +351,24 @@ async function handleSetupSubmit(): Promise<void> {
             autocomplete="username"
             placeholder="请输入管理员登录名"
             data-testid="setup-username-input"
+            class="h-[42px] w-full rounded-md border border-border bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/15 transition-colors"
+          />
+        </div>
+
+        <div class="group grid gap-1.5">
+          <label
+            for="studio-setup-display-name"
+            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+          >
+            显示名称（选填）
+          </label>
+          <input
+            id="studio-setup-display-name"
+            v-model="setupDisplayName"
+            type="text"
+            autocomplete="name"
+            placeholder="留空默认使用登录名，如 系统管理员"
+            data-testid="setup-display-name-input"
             class="h-[42px] w-full rounded-md border border-border bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle hover:border-border-strong focus:border-action focus:outline-none focus:ring-[3px] focus:ring-action/15 transition-colors"
           />
         </div>

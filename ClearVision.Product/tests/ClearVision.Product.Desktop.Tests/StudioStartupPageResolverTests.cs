@@ -125,6 +125,19 @@ public sealed class StudioStartupPageResolverTests : IDisposable
         typeof(StudioOptions).GetProperty("WorkspaceV2Enabled").Should().BeNull();
     }
 
+    [Fact]
+    public void TryParseStableError_ShouldPreserveWorkflowArtifactQuarantinedCode()
+    {
+        var parsed = ClearVision.Product.Desktop.Endpoints.ApiEndpoints.TryParseStableError(
+            "WORKFLOW_ARTIFACT_QUARANTINED: Workflow artifact was quarantined.",
+            out var code,
+            out var message);
+
+        parsed.Should().BeTrue();
+        code.Should().Be("WORKFLOW_ARTIFACT_QUARANTINED");
+        message.Should().Be("Workflow artifact was quarantined.");
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempRoot))

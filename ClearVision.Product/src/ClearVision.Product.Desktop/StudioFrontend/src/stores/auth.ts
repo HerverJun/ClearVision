@@ -423,11 +423,16 @@ export const useAuthStore = defineStore('auth', () => {
   async function setupAdmin(
     username: string,
     password: string,
-    confirmPassword: string
+    confirmPassword: string,
+    displayName?: string
   ): Promise<void> {
+    const trimmedDisplay = displayName?.trim() || '';
+    const payload = trimmedDisplay
+      ? { username, password, confirmPassword, displayName: trimmedDisplay }
+      : { username, password, confirmPassword };
     const res = await apiClient.post<Record<string, unknown>>(
       '/auth/setup-admin',
-      { username, password, confirmPassword },
+      payload,
       { skipAuth: true }
     );
     const nextToken = String(res?.token ?? res?.Token ?? '').trim();

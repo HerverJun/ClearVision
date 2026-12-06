@@ -211,7 +211,11 @@ async function handleRefreshState(): Promise<void> {
 
 function handleGoConfigureDecision(): void {
   if (!selectedProjectId.value) return;
-  void router.push({ name: 'workspace', params: { id: selectedProjectId.value } });
+  void router.push({
+    name: 'workspace',
+    params: { id: selectedProjectId.value },
+    query: { dialog: 'finalDecision' },
+  });
 }
 
 async function refreshRuntimeVariables(): Promise<void> {

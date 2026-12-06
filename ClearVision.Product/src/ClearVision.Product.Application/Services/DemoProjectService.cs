@@ -3,9 +3,11 @@
 // 作者：蘅芜君
 
 using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 using System.Text.Json;
 
@@ -24,13 +26,16 @@ public class DemoProjectService
 
     private readonly ProjectSaveCoordinator _saveCoordinator;
     private readonly IProjectAssetStorage? _projectAssetStorage;
+    private readonly IOperatorFactory? _operatorFactory;
 
     public DemoProjectService(
         ProjectSaveCoordinator saveCoordinator,
-        IProjectAssetStorage? projectAssetStorage = null)
+        IProjectAssetStorage? projectAssetStorage = null,
+        IOperatorFactory? operatorFactory = null)
     {
         _saveCoordinator = saveCoordinator ?? throw new ArgumentNullException(nameof(saveCoordinator));
         _projectAssetStorage = projectAssetStorage;
+        _operatorFactory = operatorFactory;
     }
 
     /// <summary>
@@ -50,131 +55,153 @@ public class DemoProjectService
         var flow = project.Flow;
 
         // 1. 图像采集算子
-        var acquisitionOp = new Core.Entities.Operator(
+        var acquisitionOp = CreateCanonicalOperator(
+            OperatorType.ImageAcquisition,
             "图像采集",
-            Core.Enums.OperatorType.ImageAcquisition,
-            100, 100);
-        acquisitionOp.AddInputPort("input", PortDataType.Image, false);
-        acquisitionOp.AddOutputPort("output", PortDataType.Image);
-        acquisitionOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Source", "图像来源", "选择图像来源类型", "enum", "File", null, null, true));
-        acquisitionOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "FilePath", "文件路径", "图像文件路径", "string", "", null, null, false));
-        acquisitionOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "CameraId", "相机ID", "相机设备ID", "string", "camera-001", null, null, false));
+            100,
+            100,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, false);
+                op.AddInputPort("FilePath", PortDataType.String, false);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "SourceType", "采集源", "选择图像来源类型", "enum", "File", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "FilePath", "文件路径", "图像文件路径", "file", "", null, null, false));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "CameraId", "相机", "相机设备ID", "cameraBinding", "", null, null, false));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "ExposureTime", "曝光时间(us)", "曝光时间", "double", 5000.0, 1.0, null, false));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Gain", "增益(dB)", "增益", "double", 1.0, 0.0, null, false));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "TriggerMode", "触发模式", "触发模式", "enum", "Software", null, null, false));
+            });
+        SetOperatorParameter(acquisitionOp, "SourceType", "File");
+        SetOperatorParameter(acquisitionOp, "FilePath", "");
+        SetOperatorParameter(acquisitionOp, "CameraId", "");
         flow.AddOperator(acquisitionOp);
 
-        // 2. 高斯滤波算子
-        var blurOp = new Core.Entities.Operator(
+        // 2. 高斯滤波算子（规范类型：Filtering）
+        var blurOp = CreateCanonicalOperator(
+            OperatorType.Filtering,
             "高斯滤波",
-            Core.Enums.OperatorType.Preprocessing,
-            300, 100);
-        blurOp.AddInputPort("input", PortDataType.Image, true);
-        blurOp.AddOutputPort("output", PortDataType.Image);
-        blurOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "KernelSize", "核大小", "高斯核大小（奇数）", "int", 5, 1, 51, true));
-        blurOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "SigmaX", "X方向标准差", "X方向高斯标准差", "double", 1.5, 0.1, 10.0, true));
-        blurOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "SigmaY", "Y方向标准差", "Y方向高斯标准差", "double", 1.5, 0.1, 10.0, true));
+            300,
+            100,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, true);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddOutputPort("FilterMode", PortDataType.String);
+                op.AddOutputPort("FilterDiagnostics", PortDataType.Any);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "FilterMode", "滤波模式", "滤波模式", "enum", "Gaussian", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "KernelSize", "Kernel Size", "核大小", "int", 5, 1, 63, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "SigmaX", "Sigma X", "X方向标准差", "double", 1.5, 0.1, 10.0, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "SigmaY", "Sigma Y", "Y方向标准差", "double", 1.5, 0.0, 10.0, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "BorderType", "Border Type", "边界类型", "enum", "4", null, null, true));
+            });
+        SetOperatorParameter(blurOp, "FilterMode", "Gaussian");
+        SetOperatorParameter(blurOp, "KernelSize", 5);
+        SetOperatorParameter(blurOp, "SigmaX", 1.5);
+        SetOperatorParameter(blurOp, "SigmaY", 1.5);
         flow.AddOperator(blurOp);
-
-        // 创建端口并连接：图像采集 -> 高斯滤波
-        var acqOutputPort = acquisitionOp.OutputPorts.First();
-        var blurInputPort = blurOp.InputPorts.First();
-        flow.AddConnection(new OperatorConnection(
-            acquisitionOp.Id, acqOutputPort.Id,
-            blurOp.Id, blurInputPort.Id));
+        ConnectPorts(flow, acquisitionOp, "Image", blurOp, "Image");
 
         // 3. Canny边缘检测算子
-        var cannyOp = new Core.Entities.Operator(
+        var cannyOp = CreateCanonicalOperator(
+            OperatorType.EdgeDetection,
             "边缘检测",
-            Core.Enums.OperatorType.EdgeDetection,
-            500, 100);
-        cannyOp.AddInputPort("input", PortDataType.Image, true);
-        cannyOp.AddOutputPort("output", PortDataType.Image);
-        cannyOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Threshold1", "低阈值", "Canny低阈值", "int", 50, 0, 255, true));
-        cannyOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Threshold2", "高阈值", "Canny高阈值", "int", 150, 0, 255, true));
-        cannyOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "ApertureSize", " Sobel核大小", "Sobel算子核大小", "int", 3, 3, 7, true));
+            500,
+            100,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, true);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddOutputPort("Edges", PortDataType.Image);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Method", "Method", "边缘检测方法", "enum", "Canny", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Threshold1", "Low Threshold", "低阈值", "double", 50.0, 0.0, 255.0, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Threshold2", "High Threshold", "高阈值", "double", 150.0, 0.0, 255.0, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "ApertureSize", "Sobel Aperture Size", "Sobel核大小", "enum", "3", null, null, true));
+            });
+        SetOperatorParameter(cannyOp, "Method", "Canny");
+        SetOperatorParameter(cannyOp, "Threshold1", 50.0);
+        SetOperatorParameter(cannyOp, "Threshold2", 150.0);
+        SetOperatorParameter(cannyOp, "ApertureSize", "3");
         flow.AddOperator(cannyOp);
-
-        // 连接：高斯滤波 -> Canny边缘检测
-        var blurOutputPort = blurOp.OutputPorts.First();
-        var cannyInputPort = cannyOp.InputPorts.First();
-        flow.AddConnection(new OperatorConnection(
-            blurOp.Id, blurOutputPort.Id,
-            cannyOp.Id, cannyInputPort.Id));
+        ConnectPorts(flow, blurOp, "Image", cannyOp, "Image");
 
         // 4. 全局阈值处理算子
-        var thresholdOp = new Core.Entities.Operator(
+        var thresholdOp = CreateCanonicalOperator(
+            OperatorType.Thresholding,
             "全局阈值处理",
-            Core.Enums.OperatorType.Thresholding,
-            700, 100);
-        thresholdOp.AddInputPort("input", PortDataType.Image, true);
-        thresholdOp.AddOutputPort("output", PortDataType.Image);
-        thresholdOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Threshold", "阈值", "二值化阈值", "int", 127, 0, 255, true));
-        thresholdOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "MaxValue", "最大值", "最大值（白色）", "int", 255, 0, 255, true));
-        thresholdOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "ThresholdType", "阈值类型", "阈值处理方式", "enum", "Binary", null, null, true));
+            700,
+            100,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, true);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Threshold", "Threshold", "二值化阈值", "double", 127.0, null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "MaxValue", "Max Value", "最大值", "double", 255.0, null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Type", "Type", "阈值类型", "enum", "0", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "UseOtsu", "Use Otsu", "Otsu标志", "bool", false, null, null, false));
+            });
+        SetOperatorParameter(thresholdOp, "Threshold", 127.0);
+        SetOperatorParameter(thresholdOp, "MaxValue", 255.0);
+        SetOperatorParameter(thresholdOp, "Type", "0");
         flow.AddOperator(thresholdOp);
-
-        // 连接：Canny边缘检测 -> 全局阈值处理
-        var cannyOutputPort = cannyOp.OutputPorts.First();
-        var thresholdInputPort = thresholdOp.InputPorts.First();
-        flow.AddConnection(new OperatorConnection(
-            cannyOp.Id, cannyOutputPort.Id,
-            thresholdOp.Id, thresholdInputPort.Id));
+        ConnectPorts(flow, cannyOp, "Image", thresholdOp, "Image");
 
         // 5. 轮廓查找算子
-        var contourOp = new Core.Entities.Operator(
+        var contourOp = CreateCanonicalOperator(
+            OperatorType.ContourDetection,
             "轮廓查找",
-            Core.Enums.OperatorType.ContourDetection,
-            900, 100);
-        contourOp.AddInputPort("input", PortDataType.Image, true);
-        contourOp.AddOutputPort("contours", PortDataType.Contour);
-        contourOp.AddOutputPort("output", PortDataType.Image);
-        contourOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Mode", "检索模式", "轮廓检索模式", "enum", "External", null, null, true));
-        contourOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Method", "近似方法", "轮廓近似方法", "enum", "Simple", null, null, true));
-        contourOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "MinArea", "最小面积", "最小轮廓面积", "int", 100, 1, 100000, true));
-        contourOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "MaxArea", "最大面积", "最大轮廓面积", "int", 10000, 1, 1000000, true));
+            900,
+            100,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, true);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddOutputPort("Contours", PortDataType.Contour);
+                op.AddOutputPort("ContourCount", PortDataType.Integer);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Mode", "检索模式", "轮廓检索模式", "enum", "External", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Method", "近似方法", "轮廓近似方法", "enum", "Simple", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "MinArea", "最小面积", "最小轮廓面积", "int", 100, null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "MaxArea", "最大面积", "最大轮廓面积", "int", 10000, null, null, true));
+            });
+        SetOperatorParameter(contourOp, "Mode", "External");
+        SetOperatorParameter(contourOp, "Method", "Simple");
+        SetOperatorParameter(contourOp, "MinArea", 100);
+        SetOperatorParameter(contourOp, "MaxArea", 10000);
         flow.AddOperator(contourOp);
-
-        // 连接：全局阈值处理 -> 轮廓查找
-        var thresholdOutputPort = thresholdOp.OutputPorts.First();
-        var contourInputPort = contourOp.InputPorts.First();
-        flow.AddConnection(new OperatorConnection(
-            thresholdOp.Id, thresholdOutputPort.Id,
-            contourOp.Id, contourInputPort.Id));
+        ConnectPorts(flow, thresholdOp, "Image", contourOp, "Image");
 
         // 6. 结果输出算子
-        var outputOp = new Core.Entities.Operator(
+        var outputOp = CreateCanonicalOperator(
+            OperatorType.ResultOutput,
             "结果输出",
-            Core.Enums.OperatorType.ResultOutput,
-            1100, 100);
-        outputOp.AddInputPort("image", PortDataType.Image, false);
-        outputOp.AddInputPort("contours", PortDataType.Contour, false);
-        outputOp.AddOutputPort("result", PortDataType.String);
-        outputOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "SaveImage", "保存图像", "是否保存结果图像", "bool", true, null, null, true));
-        outputOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "OutputPath", "输出路径", "结果保存路径", "string", "./results", null, null, true));
+            1100,
+            100,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, false);
+                op.AddInputPort("Result", PortDataType.Any, false);
+                op.AddInputPort("Text", PortDataType.String, false);
+                op.AddInputPort("Data", PortDataType.Any, false);
+                op.AddOutputPort("Output", PortDataType.Any);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddOutputPort("Result", PortDataType.Any);
+                op.AddOutputPort("Text", PortDataType.String);
+                op.AddOutputPort("Data", PortDataType.Any);
+                op.AddOutputPort("FilePath", PortDataType.String);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Format", "输出格式", "输出格式", "enum", "JSON", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "SaveToFile", "保存到文件", "是否保存到文件", "bool", false, null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "MaxFormattedCollectionItems", "最大格式化集合项数", "最大格式化集合项数", "int", 256, 1, 10000, true));
+            });
+        SetOperatorParameter(outputOp, "Format", "JSON");
+        SetOperatorParameter(outputOp, "SaveToFile", false);
         flow.AddOperator(outputOp);
+        ConnectPorts(flow, contourOp, "Contours", outputOp, "Data");
 
-        // 连接：轮廓查找 -> 结果输出
-        var contourOutputPort = contourOp.OutputPorts.First(p => p.Name == "contours");
-        var outputInputPort = outputOp.InputPorts.First(p => p.Name == "contours");
-        flow.AddConnection(new OperatorConnection(
-            contourOp.Id, contourOutputPort.Id,
-            outputOp.Id, outputInputPort.Id));
+        // 7. 结果判定算子（官方最终判定事实源）
+        var judgmentOp = CreateCanonicalResultJudgment(1320, 100, "GreaterOrEqual", "0");
+        flow.AddOperator(judgmentOp);
+        ConnectPorts(flow, contourOp, "ContourCount", judgmentOp, "Value");
+        BindFinalDecision(flow, judgmentOp);
 
         return await PersistDemoProjectAsync(project);
     }
@@ -189,35 +216,142 @@ public class DemoProjectService
         var flow = project.Flow;
 
         // 图像采集
-        var acquisitionOp = new Core.Entities.Operator(
+        var acquisitionOp = CreateCanonicalOperator(
+            OperatorType.ImageAcquisition,
             "图像采集",
-            Core.Enums.OperatorType.ImageAcquisition,
-            150, 150);
-        acquisitionOp.AddInputPort("input", PortDataType.Image, false);
-        acquisitionOp.AddOutputPort("output", PortDataType.Image);
-        acquisitionOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "Source", "图像来源", "选择图像来源类型", "enum", "File", null, null, true));
+            150,
+            150,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, false);
+                op.AddInputPort("FilePath", PortDataType.String, false);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "SourceType", "采集源", "选择图像来源类型", "enum", "File", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "FilePath", "文件路径", "图像文件路径", "file", "", null, null, false));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "CameraId", "相机", "相机设备ID", "cameraBinding", "", null, null, false));
+            });
+        SetOperatorParameter(acquisitionOp, "SourceType", "File");
         flow.AddOperator(acquisitionOp);
 
         // 结果输出
-        var outputOp = new Core.Entities.Operator(
+        var outputOp = CreateCanonicalOperator(
+            OperatorType.ResultOutput,
             "结果输出",
-            Core.Enums.OperatorType.ResultOutput,
-            450, 150);
-        outputOp.AddInputPort("input", PortDataType.Image, true);
-        outputOp.AddOutputPort("result", PortDataType.String);
-        outputOp.AddParameter(new Parameter(
-            Guid.NewGuid(), "SaveImage", "保存图像", "是否保存结果图像", "bool", false, null, null, true));
+            450,
+            150,
+            op =>
+            {
+                op.AddInputPort("Image", PortDataType.Image, false);
+                op.AddInputPort("Result", PortDataType.Any, false);
+                op.AddInputPort("Text", PortDataType.String, false);
+                op.AddInputPort("Data", PortDataType.Any, false);
+                op.AddOutputPort("Output", PortDataType.Any);
+                op.AddOutputPort("Image", PortDataType.Image);
+                op.AddOutputPort("Result", PortDataType.Any);
+                op.AddOutputPort("Text", PortDataType.String);
+                op.AddOutputPort("Data", PortDataType.Any);
+                op.AddOutputPort("FilePath", PortDataType.String);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Format", "输出格式", "输出格式", "enum", "JSON", null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "SaveToFile", "保存到文件", "是否保存到文件", "bool", false, null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "MaxFormattedCollectionItems", "最大格式化集合项数", "最大格式化集合项数", "int", 256, 1, 10000, true));
+            });
+        SetOperatorParameter(outputOp, "Format", "JSON");
+        SetOperatorParameter(outputOp, "SaveToFile", false);
         flow.AddOperator(outputOp);
 
-        // 连接
-        var acqPort = acquisitionOp.OutputPorts.First();
-        var outputPort = outputOp.InputPorts.First();
-        flow.AddConnection(new OperatorConnection(
-            acquisitionOp.Id, acqPort.Id,
-            outputOp.Id, outputPort.Id));
+        ConnectPorts(flow, acquisitionOp, "Image", outputOp, "Image");
+
+        // 3. 结果判定算子（官方最终判定事实源）
+        var judgmentOp = CreateCanonicalResultJudgment(750, 150, "NotEqual", "");
+        flow.AddOperator(judgmentOp);
+        ConnectPorts(flow, outputOp, "Output", judgmentOp, "Value");
+        BindFinalDecision(flow, judgmentOp);
 
         return await PersistDemoProjectAsync(project);
+    }
+
+    private Core.Entities.Operator CreateCanonicalResultJudgment(
+        double x,
+        double y,
+        string condition,
+        string expectValue)
+    {
+        var judgmentOp = CreateCanonicalOperator(
+            OperatorType.ResultJudgment,
+            "结果判定",
+            x,
+            y,
+            op =>
+            {
+                op.AddInputPort("Value", PortDataType.Any, false);
+                op.AddInputPort("Confidence", PortDataType.Float, false);
+                op.AddOutputPort("JudgmentResult", PortDataType.String);
+                op.AddOutputPort("IsOk", PortDataType.Boolean);
+                op.AddOutputPort("ConditionResult", PortDataType.Boolean);
+                op.AddOutputPort("JudgmentValue", PortDataType.String);
+                op.AddOutputPort("Details", PortDataType.String);
+                op.AddParameter(new Parameter(Guid.NewGuid(), "FieldName", "Field Name", "判定字段名", "string", "Value", null, null, false));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "Condition", "Condition", "判定条件", "enum", condition, null, null, true));
+                op.AddParameter(new Parameter(Guid.NewGuid(), "ExpectValue", "Expected Value", "期望值", "string", expectValue, null, null, false));
+            });
+        SetOperatorParameter(judgmentOp, "FieldName", "Value");
+        SetOperatorParameter(judgmentOp, "Condition", condition);
+        SetOperatorParameter(judgmentOp, "ExpectValue", expectValue);
+        return judgmentOp;
+    }
+
+    private static void BindFinalDecision(OperatorFlow flow, Core.Entities.Operator judgmentOp)
+    {
+        var judgmentPort = judgmentOp.OutputPorts.First(p =>
+            string.Equals(p.Name, "JudgmentResult", StringComparison.OrdinalIgnoreCase));
+        flow.DecisionConfiguration = new DecisionConfiguration
+        {
+            FinalDecisionBinding = new FinalDecisionBinding
+            {
+                SourceOperatorId = judgmentOp.Id,
+                SourceOutputPortId = judgmentPort.Id,
+                SourceOutputName = judgmentPort.Name,
+                DataType = DecisionValueType.String,
+                Rule = DecisionInterpretationRule.StringMap,
+                OkValue = "OK",
+                NgValue = "NG"
+            }
+        };
+    }
+
+    private Core.Entities.Operator CreateCanonicalOperator(
+        OperatorType type,
+        string name,
+        double x,
+        double y,
+        Action<Core.Entities.Operator> configureFallback)
+    {
+        if (_operatorFactory != null)
+        {
+            return _operatorFactory.CreateOperator(type, name, x, y);
+        }
+
+        var op = new Core.Entities.Operator(name, type, x, y);
+        configureFallback(op);
+        return op;
+    }
+
+    private static void SetOperatorParameter(Core.Entities.Operator op, string name, object value)
+    {
+        var param = op.Parameters.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        param?.SetValue(value);
+    }
+
+    private static void ConnectPorts(
+        OperatorFlow flow,
+        Core.Entities.Operator sourceOp,
+        string sourcePortName,
+        Core.Entities.Operator targetOp,
+        string targetPortName)
+    {
+        var sourcePort = sourceOp.OutputPorts.First(p => string.Equals(p.Name, sourcePortName, StringComparison.OrdinalIgnoreCase));
+        var targetPort = targetOp.InputPorts.First(p => string.Equals(p.Name, targetPortName, StringComparison.OrdinalIgnoreCase));
+        flow.AddConnection(new OperatorConnection(sourceOp.Id, sourcePort.Id, targetOp.Id, targetPort.Id));
     }
 
     /// <summary>
@@ -301,6 +435,7 @@ public class DemoProjectService
             {
                 Id = project.Flow.Id,
                 Name = project.Flow.Name,
+                DecisionConfiguration = project.Flow.DecisionConfiguration,
                 Operators = project.Flow.Operators.Select(op => new OperatorDto
                 {
                     Id = op.Id,

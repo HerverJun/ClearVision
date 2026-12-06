@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
 import {
   AlertTriangle, Bot, CheckCircle2, KeyRound, Link2, Loader2, Lock, Plus, RefreshCw,
@@ -31,6 +31,7 @@ const deleteCandidate = ref<AiModelItem | null>(null);
 const reloadConfirmOpen = ref(false);
 const formHydrateVersion = ref(0);
 const detailFormRef = ref<InstanceType<typeof AiModelDetailForm> | null>(null);
+const discoverAnchorRef = ref<HTMLElement | null>(null);
 let endpointAbort: AbortController | null = null;
 let reasoningAbort: AbortController | null = null;
 
@@ -235,6 +236,9 @@ function openDiscoverForProvider(providerId: string | null, formDraft?: AiModelF
     : null;
   store.clearDiscoverResult();
   discoverOpen.value = true;
+  void nextTick(() => {
+    discoverAnchorRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  });
 }
 
 const handleDiscoverModels = (req: AiDiscoverModelsRequest) => runAction(() => store.discoverProviderModels(req), null, '上游模型发现失败');
@@ -394,25 +398,27 @@ onBeforeUnmount(() => { endpointAbort?.abort(); reasoningAbort?.abort(); });
 
       <!-- 右侧：上游发现面板 + 所选模型详情 -->
       <div class="flex min-w-0 flex-col gap-4">
-        <AiDiscoverPanel
-          v-if="discoverOpen"
-          :saved-provider="discoverProvider"
-          :batch-target-provider-id="discoverBatchTargetProviderId"
-          :batch-target-provider-name="discoverProvider?.name ?? ''"
-          :draft="discoverDraftContext"
-          :existing-model-ids="discoverExistingModelIds"
-          :discovering="store.discovering"
-          :batch-adding="store.batchAdding"
-          :result="store.discoverResult"
-          :result-source="store.discoverResultSource"
-          :can-discover="canTest"
-          :can-batch-add="canCreate"
-          :batch-add-block-reason="discoverBatchAddBlockReason"
-          @discover="handleDiscoverModels"
-          @batch-add="handleBatchAddModels"
-          @use-model="handleUseDiscoveredModel"
-          @close="discoverOpen = false"
-        />
+        <div ref="discoverAnchorRef">
+          <AiDiscoverPanel
+            v-if="discoverOpen"
+            :saved-provider="discoverProvider"
+            :batch-target-provider-id="discoverBatchTargetProviderId"
+            :batch-target-provider-name="discoverProvider?.name ?? ''"
+            :draft="discoverDraftContext"
+            :existing-model-ids="discoverExistingModelIds"
+            :discovering="store.discovering"
+            :batch-adding="store.batchAdding"
+            :result="store.discoverResult"
+            :result-source="store.discoverResultSource"
+            :can-discover="canTest"
+            :can-batch-add="canCreate"
+            :batch-add-block-reason="discoverBatchAddBlockReason"
+            @discover="handleDiscoverModels"
+            @batch-add="handleBatchAddModels"
+            @use-model="handleUseDiscoveredModel"
+            @close="discoverOpen = false"
+          />
+        </div>
 
         <AiModelDetailForm
           v-if="store.selectedModel"

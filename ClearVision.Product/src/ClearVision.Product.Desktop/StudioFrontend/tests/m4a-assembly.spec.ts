@@ -81,7 +81,8 @@ function stubSettingsAndAiApi() {
         return json({ saved: { enabled: false, listenMode: 'Loopback', port: 5000 }, currentRunning: { enabled: false, port: 5000 }, requiresRestart: false });
       }
       if (url.endsWith('/users')) return json([{ id: 'u1', username: 'admin', displayName: 'Admin', role: 'Admin', isActive: true }]);
-      if (url.endsWith('/ai/models')) return json([]);
+      if (url.endsWith('/settings/theme')) return json({ theme: 'dark', revision: 6, noOp: false });
+      if (url.endsWith('/ai/models')) return json([{ id: 'm-def', name: 'DeepSeek', displayName: 'DeepSeek', provider: 'OpenAI', providerId: 'p1', hasApiKey: false, model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com', timeoutMs: 60000, isActive: true, isEnabled: true, protocol: 'openai_compatible', wireApi: 'chat_completions', authMode: 'bearer', roleBindings: ['generation'], modelRole: 'generation', priority: 100, remark: '', lastTestStatus: 'untested' }]);
       if (url.endsWith('/ai/providers')) return json([]);
       if (url.endsWith('/ai/persistence-health')) return json({ degraded: false, activeFailures: [], recentRetryableEvents: [], lastRecoveredAtUtc: null });
       if (url.endsWith('/ai-v2/models')) return json({ models: [] });
@@ -122,17 +123,20 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
 
     expect(wrapper.findAll('[data-testid^="settings-tab-"]').length).toBe(10);
     expect(wrapper.find('[data-testid="general-settings-tab"]').exists()).toBe(true);
+    expect([wrapper.get('[data-testid="shell-brand-title"]').text(), document.title]).toEqual(['ClearVision Studio', 'ClearVision Studio']);
 
     for (const [tabId, panelTestId] of ALL_TABS) {
       await wrapper.get(`[data-testid="settings-tab-${tabId}"]`).trigger('click');
       await flushPromises();
       expect(wrapper.find(`[data-testid="${panelTestId}"]`).exists()).toBe(true);
+      if (tabId === 'ai') expect((wrapper.get('[data-testid="ai-input-provider"]').element as HTMLSelectElement).value).toBe('OpenAI');
     }
 
     await wrapper.get('[data-testid="nav-ai"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.name).toBe('ai');
     expect(wrapper.find('[data-testid="ai-assistant-view"]').exists()).toBe(true);
+    expect(wrapper.findAll('main').length).toBe(1);
 
     await wrapper.get('[data-testid="btn-goto-ai-settings"]').trigger('click');
     await flushPromises();
@@ -141,9 +145,9 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     expect(wrapper.find('[data-testid="ai-settings-tab"]').exists()).toBe(true);
 
     expect(wrapper.get('[data-testid="btn-toggle-theme"]').attributes('title')).toBe('切换深色主题');
-    applyStudioTheme('dark', { persist: false });
+    await wrapper.get('[data-testid="btn-toggle-theme"]').trigger('click');
     await flushPromises();
-    expect(wrapper.get('[data-testid="btn-toggle-theme"]').attributes('title')).toBe('切换浅色主题');
+    expect([wrapper.get('[data-testid="btn-toggle-theme"]').attributes('title'), useGeneralSettingsStore().draft.theme]).toEqual(['切换浅色主题', 'dark']);
 
     wrapper.unmount();
   });

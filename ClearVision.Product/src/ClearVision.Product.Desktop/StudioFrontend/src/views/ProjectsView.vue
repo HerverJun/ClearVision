@@ -177,7 +177,7 @@ onMounted(() => {
               v-model="sortBy"
               aria-label="工程排序方式"
               data-testid="projects-sort-select"
-              class="h-8 rounded-md border border-border bg-toolbar pl-6.5 pr-6 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
+              class="h-8 rounded-md border border-border bg-toolbar pl-8 pr-6 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
             >
               <option value="modifiedAt">最近修改</option>
               <option value="createdAt">创建时间</option>

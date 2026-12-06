@@ -3,10 +3,12 @@
 // 作者：蘅芜君
 
 using ClearVision.Product.Application.Services;
+using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Infrastructure.Services;
+using ClearVision.Product.Tests.Services;
 using FluentAssertions;
 using NSubstitute;
 
@@ -57,14 +59,14 @@ public class DemoProjectServiceIntegrationTests : IDisposable
         result.Name.Should().Be("PCB缺陷检测演示");
         result.Description.Should().Be("用于演示工业视觉检测的示例工程");
         result.Flow.Should().NotBeNull();
-        result.Flow!.Operators.Should().HaveCount(6);
+        result.Flow!.Operators.Should().HaveCount(7);
 
         // 验证算子链
         var operators = result.Flow.Operators.ToList();
         operators[0].Name.Should().Be("图像采集");
         operators[0].Type.Should().Be(OperatorType.ImageAcquisition);
         operators[1].Name.Should().Be("高斯滤波");
-        operators[1].Type.Should().Be(OperatorType.Preprocessing);
+        operators[1].Type.Should().Be(OperatorType.Filtering);
         operators[2].Name.Should().Be("边缘检测");
         operators[2].Type.Should().Be(OperatorType.EdgeDetection);
         operators[3].Name.Should().Be("全局阈值处理");
@@ -73,17 +75,21 @@ public class DemoProjectServiceIntegrationTests : IDisposable
         operators[4].Type.Should().Be(OperatorType.ContourDetection);
         operators[5].Name.Should().Be("结果输出");
         operators[5].Type.Should().Be(OperatorType.ResultOutput);
+        operators[6].Name.Should().Be("结果判定");
+        operators[6].Type.Should().Be(OperatorType.ResultJudgment);
 
-        // 验证连接
-        result.Flow.Connections.Should().HaveCount(5);
+        // 验证连接与最终判定绑定
+        result.Flow.Connections.Should().HaveCount(6);
+        result.Flow.DecisionConfiguration?.FinalDecisionBinding.Should().NotBeNull();
 
         // 验证保存到仓库
         await _projectRepository.Received(1).AddAsync(Arg.Any<Project>());
         capturedProject.Should().NotBeNull();
         capturedProject!.Name.Should().Be("PCB缺陷检测演示");
-        capturedProject.Flow.Operators.Should().HaveCount(6,
+        capturedProject.Flow.Operators.Should().HaveCount(7,
             "the staged DB project must retain the authoritative aggregate flow");
-        capturedProject.Flow.Connections.Should().HaveCount(5);
+        capturedProject.Flow.Connections.Should().HaveCount(6);
+        FinalDecisionResolver.Validate(capturedProject.Flow).Should().BeEmpty();
     }
 
     [Fact]
@@ -117,22 +123,25 @@ public class DemoProjectServiceIntegrationTests : IDisposable
         result.Should().NotBeNull();
         result.Name.Should().Be("简单检测演示");
         result.Flow.Should().NotBeNull();
-        result.Flow!.Operators.Should().HaveCount(2);
+        result.Flow!.Operators.Should().HaveCount(3);
 
         var operators = result.Flow.Operators.ToList();
         operators[0].Name.Should().Be("图像采集");
         operators[1].Name.Should().Be("结果输出");
+        operators[2].Name.Should().Be("结果判定");
 
-        // 简单流程只有1个连接
-        result.Flow.Connections.Should().HaveCount(1);
+        // 简单流程有2个连接与官方最终判定绑定
+        result.Flow.Connections.Should().HaveCount(2);
+        result.Flow.DecisionConfiguration?.FinalDecisionBinding.Should().NotBeNull();
 
         await _projectRepository.Received(1).AddAsync(Arg.Any<Project>());
         var persisted = _projectRepository.ReceivedCalls()
             .Select(call => call.GetArguments().FirstOrDefault())
             .OfType<Project>()
             .Single();
-        persisted.Flow.Operators.Should().HaveCount(2);
-        persisted.Flow.Connections.Should().ContainSingle();
+        persisted.Flow.Operators.Should().HaveCount(3);
+        persisted.Flow.Connections.Should().HaveCount(2);
+        FinalDecisionResolver.Validate(persisted.Flow).Should().BeEmpty();
     }
 
     [Fact]
@@ -158,6 +167,34 @@ public class DemoProjectServiceIntegrationTests : IDisposable
         guide.Tips.Should().NotBeEmpty();
         guide.Tips.Should().Contain(t => t.Contains("拖拽算子"));
         guide.Tips.Should().Contain(t => t.Contains("检测结果"));
+    }
+
+    [Fact]
+    public async Task DemoProjects_BuiltWithOperatorFactory_ShouldPassWorkflowArtifactAdmissionGate()
+    {
+        _projectRepository.AddAsync(Arg.Any<Project>()).Returns(p => Task.FromResult(p.Arg<Project>()));
+        var operatorFactory = new OperatorFactory();
+        var flowStorage = new JsonFileProjectFlowStorage(Path.Combine(_tempRoot, "flows-admit"));
+        var saveCoordinator = new ProjectSaveCoordinator(
+            _projectRepository,
+            flowStorage,
+            transactionRoot: Path.Combine(_tempRoot, "transactions-admit"));
+        var demoService = new DemoProjectService(saveCoordinator, operatorFactory: operatorFactory);
+        var gate = WorkflowArtifactAdmissionTestSupport.CreateGate();
+
+        var simple = await demoService.CreateSimpleDemoProjectAsync();
+        var simpleAdmit = gate.Inspect(simple.Flow!, "demo-simple");
+        simpleAdmit.Disposition.Should().Be(WorkflowArtifactAdmissionDisposition.Canonical);
+        simpleAdmit.AllowedToRun.Should().BeTrue();
+        simpleAdmit.Report.Diagnostics.Should().BeEmpty();
+        FinalDecisionResolver.Validate(simple.Flow!.ToEntity()).Should().BeEmpty();
+
+        var full = await demoService.CreateDemoProjectAsync();
+        var fullAdmit = gate.Inspect(full.Flow!, "demo-full");
+        fullAdmit.Disposition.Should().Be(WorkflowArtifactAdmissionDisposition.Canonical);
+        fullAdmit.AllowedToRun.Should().BeTrue();
+        fullAdmit.Report.Diagnostics.Should().BeEmpty();
+        FinalDecisionResolver.Validate(full.Flow!.ToEntity()).Should().BeEmpty();
     }
 
     [Fact]

@@ -24,7 +24,9 @@ import {
   Eye,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { useWorkspaceStore } from '@/stores/workspace';
+import { Capabilities } from '@/lib/permissions';
 import { STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import { getCurrentTheme, toggleStudioTheme } from '@/lib/theme';
 import AccountMenu from '@/components/shell/AccountMenu.vue';
@@ -33,6 +35,7 @@ import UiButton from '@/components/ui/UiButton.vue';
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const generalStore = useGeneralSettingsStore();
 const workspace = useWorkspaceStore();
 
 const topbarActionsReady = ref(false);
@@ -40,6 +43,9 @@ provide(STUDIO_TOPBAR_READY_KEY, topbarActionsReady);
 
 const theme = ref<'dark' | 'light'>(getCurrentTheme());
 const legacySwitchConfirmOpen = ref(false);
+const brandTitle = computed(() =>
+  generalStore.loaded && generalStore.config.softwareTitle ? generalStore.config.softwareTitle : 'ClearVision'
+);
 
 const isWorkspaceActive = computed(() => route.name === 'workspace');
 const isProjectsActive = computed(() => route.name === 'projects');
@@ -73,7 +79,9 @@ onBeforeUnmount(() => {
 });
 
 function handleToggleTheme(): void {
-  theme.value = toggleStudioTheme();
+  const next = toggleStudioTheme();
+  theme.value = next;
+  void generalStore.syncThemeFromShell(next, auth.hasCapability(Capabilities.SETTINGS_UPDATE));
 }
 
 function proceedSwitchLegacy(): void {
@@ -99,7 +107,7 @@ function requestSwitchToLegacyFrontend(): void {
       <div class="flex items-center gap-2.5 min-w-0 shrink-0">
         <!-- Brand -->
         <div class="flex items-center gap-2 select-none shrink-0">
-          <span class="text-[15px] font-bold tracking-tight text-fg">ClearVision</span>
+          <span class="max-w-44 truncate text-[15px] font-bold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
           <span
             class="hidden lg:inline-flex items-center rounded border border-action/25 bg-action-soft px-1.5 py-0.5 text-[10px] font-semibold text-action-soft-fg"
           >
@@ -147,12 +155,12 @@ function requestSwitchToLegacyFrontend(): void {
       </div>
 
       <!-- Right: Workspace Teleport Action Slot + Global Utility Controls -->
-      <div class="flex items-center gap-2 min-w-0">
+      <div class="flex items-center gap-2 min-w-0 shrink-0">
         <!-- Stable Teleport Anchor for Active Route Actions (e.g. Workspace Save / Preview / Reload / Fit) -->
         <div
           id="studio-topbar-actions"
           data-testid="studio-topbar-actions"
-          class="flex items-center gap-1.5 min-w-0"
+          class="flex items-center gap-1 min-w-0 shrink-0"
         />
 
         <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />

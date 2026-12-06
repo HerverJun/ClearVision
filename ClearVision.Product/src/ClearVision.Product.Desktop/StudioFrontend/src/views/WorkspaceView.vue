@@ -154,6 +154,10 @@ async function loadProject(id: string): Promise<void> {
     const detail = await workspace.openProject(id);
     if (seq !== loadSequence || !detail) return;
     canvasFlow.value = detail.flow ? structuredClone(detail.flow) : { operators: [], connections: [] };
+    if (route.query.dialog === 'finalDecision') {
+      openSnapshotDialog('finalDecision');
+      void router.replace({ name: 'workspace', params: { id } });
+    }
   } catch (err) {
     if (seq !== loadSequence || isStaleSessionError(err)) return;
     loadError.value = describeApiError(err, '加载工程失败');

@@ -649,10 +649,15 @@ public static class ApiEndpoints
             {
                 if (TryParseStableError(ex.Message, out var code, out var message))
                 {
+                    if (code.StartsWith("WORKFLOW_ARTIFACT_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Results.Conflict(new { Code = code, Error = message });
+                    }
+
                     return Results.BadRequest(new { Code = code, Error = message });
                 }
 
-                return Results.Conflict(new { Code = "GV031", Error = ex.Message });
+                return Results.Conflict(new { Error = ex.Message });
             }
             catch (Exception ex)
             {
@@ -864,6 +869,11 @@ public static class ApiEndpoints
             {
                 if (TryParseStableError(ex.Message, out var code, out var message))
                 {
+                    if (code.StartsWith("WORKFLOW_ARTIFACT_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Results.Conflict(new { Code = code, Error = message });
+                    }
+
                     return Results.BadRequest(new { Code = code, Error = message });
                 }
 
@@ -1030,7 +1040,8 @@ public static class ApiEndpoints
         if (!candidateCode.StartsWith("GV", StringComparison.OrdinalIgnoreCase) &&
             !candidateCode.StartsWith("PSV", StringComparison.OrdinalIgnoreCase) &&
             !candidateCode.StartsWith("PMU", StringComparison.OrdinalIgnoreCase) &&
-            !candidateCode.StartsWith("ADMISSION", StringComparison.OrdinalIgnoreCase))
+            !candidateCode.StartsWith("ADMISSION", StringComparison.OrdinalIgnoreCase) &&
+            !candidateCode.StartsWith("WORKFLOW_ARTIFACT_", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

@@ -251,7 +251,7 @@ async function main() {
     assert(importResp.status() === 201, `Import expected 201, got ${importResp.status()}`);
     const importedProj = await importResp.json();
     assert(importedProj.flow.id === importedProj.id, 'Imported flow.id must equal new project.id');
-    assert((importedProj.flow.operators || []).length === 2, `Imported flow expected 2 operators`);
+    assert((importedProj.flow.operators || []).length === 3, `Imported flow expected 3 operators`);
 
     // 3. Clean-environment real 204 deletion (current open project)
     const delWait = page.waitForResponse((r) => r.url().endsWith(`/api/projects/${sourceProj.id}`) && r.request().method() === 'DELETE');
@@ -346,7 +346,7 @@ async function main() {
     const legacyOpenBtn = page.locator(`[data-project-id="${importedProj.id}"] .btn-open`);
     await legacyOpenBtn.waitFor({ state: 'visible', timeout: 15000 });
     await legacyOpenBtn.click();
-    await page.waitForFunction(() => (window.flowCanvas?.serialize?.()?.operators || []).length === 2, { timeout: 15000 });
+    await page.waitForFunction(() => (window.flowCanvas?.serialize?.()?.operators || []).length === 3, { timeout: 15000 });
 
     for (const pid of [importedProj.id, inspProj.id]) {
       const cleanRes = await api('DELETE', `/projects/${pid}`, adminToken);
@@ -361,7 +361,7 @@ async function main() {
       inspectionResultId: resultId,
       settingsTabsVerified: ['general', 'runtime', 'storage', 'station', 'ai', 'users', 'database'],
       aiOfflineToSettingsNavVerified: true,
-      legacyReopenOperators: 2,
+      legacyReopenOperators: 3,
       pageErrors: pageErrors.length,
     }));
   } finally {

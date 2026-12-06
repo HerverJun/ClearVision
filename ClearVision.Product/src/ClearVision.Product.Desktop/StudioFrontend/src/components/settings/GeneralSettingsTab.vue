@@ -77,8 +77,17 @@ async function handleLoadSettings(): Promise<void> {
     if (isPartialReset) {
       applyStudioTheme(refreshed.theme);
       partialResetBanner.value = '';
-    } else if (generalStore.dirty) {
-      pushToast('已同步最新服务端配置并仅保留您编辑过的字段，请复核后再保存。', 'info', 4500);
+    } else {
+      try {
+        if (window.localStorage.getItem('cv_theme') === null) {
+          applyStudioTheme(refreshed.theme, { persist: false });
+        }
+      } catch {
+        // ignore storage access failure
+      }
+      if (generalStore.dirty) {
+        pushToast('已同步最新服务端配置并仅保留您编辑过的字段，请复核后再保存。', 'info', 4500);
+      }
     }
   } catch (err) {
     if (isStaleSessionError(err)) return;

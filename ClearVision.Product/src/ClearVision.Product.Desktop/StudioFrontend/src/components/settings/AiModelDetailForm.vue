@@ -70,6 +70,13 @@ const reasoningModeDisabled = computed(() => !props.canUpdate || props.saving ||
 const reasoningEffortDisabled = computed(
   () => !props.canUpdate || props.saving || draft.value.reasoning.mode === 'off' || effectiveReasoningSupport.value.allowedEfforts.length <= 1
 );
+const providerTypeOptions = computed(() => {
+  const current = draft.value.provider.trim();
+  if (!current || AI_PROVIDER_TYPE_OPTIONS.some((opt) => opt.value === current)) {
+    return AI_PROVIDER_TYPE_OPTIONS;
+  }
+  return [{ value: current, label: current }, ...AI_PROVIDER_TYPE_OPTIONS];
+});
 const maskedKeyText = computed(() => (props.model.hasApiKey ? props.model.apiKeyMasked || '••••••••' : '未配置'));
 
 function clearTimers(): void {
@@ -269,7 +276,7 @@ defineExpose({
       <label class="grid gap-1">
         <span class="text-[11px] font-medium text-fg-muted">服务商类型</span>
         <select v-model="draft.provider" :disabled="!canUpdate || saving" data-testid="ai-input-provider" :class="INPUT_CLS">
-          <option v-for="opt in AI_PROVIDER_TYPE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          <option v-for="opt in providerTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
       </label>
       <label class="grid gap-1">

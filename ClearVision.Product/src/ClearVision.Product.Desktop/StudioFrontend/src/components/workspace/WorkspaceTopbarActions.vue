@@ -53,7 +53,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('open-template-library')"
     >
       <LayoutTemplate class="size-3.5 shrink-0" />
-      <span class="hidden xl:inline">模板库</span>
+      <span class="hidden 2xl:inline">模板库</span>
     </UiButton>
     <UiButton
       variant="ghost"
@@ -64,7 +64,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('open-global-variables')"
     >
       <Variable class="size-3.5 shrink-0" />
-      <span class="hidden xl:inline">全局变量</span>
+      <span class="hidden 2xl:inline">全局变量</span>
     </UiButton>
     <UiButton
       variant="ghost"
@@ -75,7 +75,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('open-final-decision')"
     >
       <ShieldCheck class="size-3.5 shrink-0" />
-      <span class="hidden xl:inline">最终判定</span>
+      <span class="hidden 2xl:inline">最终判定</span>
     </UiButton>
     <UiButton
       variant="ghost"
@@ -85,7 +85,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('fit-canvas')"
     >
       <Maximize2 class="size-3.5 shrink-0" />
-      <span class="hidden xl:inline">适应视口</span>
+      <span class="hidden 2xl:inline">适应视口</span>
     </UiButton>
     <UiButton
       variant="ghost"
@@ -96,7 +96,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('export-json')"
     >
       <Download class="size-3.5 shrink-0" />
-      <span class="hidden xl:inline">{{ dirty ? '导出草稿' : '导出' }}</span>
+      <span class="hidden 2xl:inline">{{ dirty ? '导出草稿' : '导出' }}</span>
     </UiButton>
     <UiButton
       v-if="isAdmin"
@@ -108,7 +108,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('open-runtime-package-export')"
     >
       <Package class="size-3.5 shrink-0" />
-      <span class="hidden xl:inline">导出运行包</span>
+      <span class="hidden 2xl:inline">导出运行包</span>
     </UiButton>
     <UiButton
       variant="secondary"
@@ -119,7 +119,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('reload')"
     >
       <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
-      <span class="hidden lg:inline">重载</span>
+      <span class="hidden xl:inline">重载</span>
     </UiButton>
     <UiButton
       variant="secondary"
@@ -130,7 +130,7 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       @click="emit('preview')"
     >
       <Play class="size-3.5 shrink-0 text-action" />
-      <span class="hidden md:inline">预览</span>
+      <span class="hidden lg:inline">预览</span>
     </UiButton>
     <UiButton
       variant="primary"

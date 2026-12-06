@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { apiClient, ApiError } from '@/lib/apiClient';
-import { applyStudioTheme } from '@/lib/theme';
+import { applyStudioTheme, type StudioTheme } from '@/lib/theme';
 import { useAuthStore } from '@/stores/auth';
 import {
   createDefaultGeneralSettings,
@@ -64,6 +64,13 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
     return revision.value;
   }
 
+  function applySoftwareTitle(title: string): void {
+    const trimmed = title.trim();
+    if (typeof document !== 'undefined') {
+      document.title = trimmed || 'ClearVision Studio';
+    }
+  }
+
   function syncAuthPasswordPolicy(rawMinLen: unknown, fallback?: number): void {
     const auth = useAuthStore();
     if (!auth.user) return;
@@ -95,6 +102,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       safeSubset.value = Boolean(response?.safeSubset);
       loaded.value = true;
       conflictRevision.value = null;
+      applySoftwareTitle(normalized.softwareTitle);
       syncAuthPasswordPolicy(response?.security?.passwordMinLength);
       return normalized;
     } finally {
@@ -129,6 +137,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       safeSubset.value = false;
       loaded.value = true;
       conflictRevision.value = null;
+      applySoftwareTitle(savedGeneral.softwareTitle);
       applyStudioTheme(savedGeneral.theme);
 
       const noOp = Boolean(response?.noOp);
@@ -165,6 +174,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       safeSubset.value = false;
       loaded.value = true;
       conflictRevision.value = null;
+      applySoftwareTitle(nextGeneral.softwareTitle);
       applyStudioTheme(nextGeneral.theme);
       syncAuthPasswordPolicy(response?.config?.security?.passwordMinLength, 6);
 
@@ -178,6 +188,24 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       throw error;
     } finally {
       resetting.value = false;
+    }
+  }
+
+  async function syncThemeFromShell(nextTheme: StudioTheme, canPersist: boolean): Promise<void> {
+    if (!loaded.value || dirty.value) return;
+    const normalized = normalizeGeneralTheme(nextTheme);
+    config.value = { ...config.value, theme: normalized };
+    draft.value = { ...draft.value, theme: normalized };
+    if (!canPersist || revision.value === null) return;
+    try {
+      const res = await apiClient.put<{ theme?: string; revision?: number }>('/settings/theme', {
+        theme: normalized,
+        expectedRevision: revision.value,
+      });
+      const nextRev = readSettingsRevision(res);
+      if (nextRev !== null) revision.value = nextRev;
+    } catch {
+      // 顶栏主题切换已即时生效，持久化冲突时静默跳过，交由常规设置保存处理
     }
   }
 
@@ -220,6 +248,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
     load,
     save,
     resetAll,
+    syncThemeFromShell,
     updateDraft,
     discardChanges,
     reset,

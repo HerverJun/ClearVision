@@ -38,7 +38,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("FilePath", "文件路径", PortDataType.String)]
 [OperatorParam("Format", "输出格式", "enum", DefaultValue = "JSON", Options = new[] { "JSON|JSON", "CSV|CSV", "Text|Text" })]
 [OperatorParam("SaveToFile", "保存到文件", "bool", DefaultValue = false)]
-[OperatorParam("MaxFormattedCollectionItems", "Max formatted collection items", "int", DefaultValue = 256, Min = 1, Max = 10000)]
+[OperatorParam("MaxFormattedCollectionItems", "最大格式化集合项数", "int", DefaultValue = 256, Min = 1, Max = 10000)]
 public class ResultOutputOperator : OperatorBase
 {
     private const int DefaultMaxFormattedCollectionItems = 256;

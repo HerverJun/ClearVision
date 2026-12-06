@@ -331,7 +331,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     </div>
 
     <!-- Messages Timeline -->
-    <main ref="messagesContainerRef" class="flex-1 overflow-y-auto px-4 py-4">
+    <section ref="messagesContainerRef" aria-label="视觉助手对话记录" class="flex-1 overflow-y-auto px-4 py-4">
       <div v-if="aiStore.turns.length === 0" class="mx-auto mt-10 max-w-2xl rounded-xl border border-border bg-surface p-6 text-center cv-shadow-card">
         <div class="mx-auto grid size-11 place-items-center rounded-lg border border-action/30 bg-action-soft text-action">
           <ImagePlus class="size-5" />
@@ -373,7 +373,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           @open-lightbox="openLightbox"
         />
       </div>
-    </main>
+    </section>
 
     <!-- Composer Footer -->
     <footer class="shrink-0 border-t border-border bg-surface px-4 py-3">
@@ -404,16 +404,18 @@ async function handleUndoFlow(turnId: string): Promise<void> {
               <span>选择样本图</span>
             </UiButton>
             <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/bmp,image/webp,image/*" class="hidden" data-testid="ai-sample-file-input" @change="handleFileInputChange" />
-            <button
-              v-for="prompt in QUICK_PROMPTS"
-              :key="prompt.label"
-              type="button"
-              :disabled="aiStore.streaming"
-              class="cursor-pointer rounded border border-border bg-toolbar px-2 py-1 text-[11px] text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
-              @click="inputText = prompt.text"
-            >
-              {{ prompt.label }}
-            </button>
+            <template v-if="aiStore.turns.length > 0">
+              <button
+                v-for="prompt in QUICK_PROMPTS"
+                :key="prompt.label"
+                type="button"
+                :disabled="aiStore.streaming"
+                class="cursor-pointer rounded border border-border bg-toolbar px-2 py-1 text-[11px] text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
+                @click="inputText = prompt.text"
+              >
+                {{ prompt.label }}
+              </button>
+            </template>
           </div>
           <span class="text-[11px] text-fg-subtle">Enter 发送 · Shift+Enter 换行 · 支持拖拽或 Ctrl+V 贴图</span>
         </div>
