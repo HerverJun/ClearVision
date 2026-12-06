@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-03 20:18:34 +08:00`
+> 生成时间 / Generated At: `2026-12-06 19:17:10 +08:00`
 > 算子总数 / Total Operators: **158**
 
 ## 分类统计 / Category Summary
