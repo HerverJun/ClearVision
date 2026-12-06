@@ -218,10 +218,9 @@ public sealed class Stage1LocalReviewRegressionTests
             (res.OutputData["Image"] as ImageWrapper)?.Dispose();
         });
 
-        var retiredField = typeof(FisheyeUndistortOperator).GetField("_retiredMaps", BindingFlags.Instance | BindingFlags.NonPublic);
-        retiredField.Should().NotBeNull();
-        var retiredList = retiredField!.GetValue(sut) as System.Collections.ICollection;
-        retiredList!.Count.Should().Be(0, "all retired LUT entries should be reclaimed once their per-entry leases finish");
+        sut.RetiredCacheEntryCount.Should().Be(
+            0,
+            "all retired LUT entries should be reclaimed once their per-entry leases finish");
     }
 
     [Fact]

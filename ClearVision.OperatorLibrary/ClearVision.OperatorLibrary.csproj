@@ -87,6 +87,8 @@
              Link="AI\Runtime\ModelCatalog.cs" />
     <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\Memory\MatPool.cs"
              Link="Memory\MatPool.cs" />
+    <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\Memory\RefCountedResourceCache.cs"
+             Link="Memory\RefCountedResourceCache.cs" />
     <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\Services\DetectionOutputInspector.cs"
              Link="Services\DetectionOutputInspector.cs" />
     <Compile Include="..\ClearVision.Product\src\ClearVision.Product.Infrastructure\Services\DeepLearningLabelResolver.cs"

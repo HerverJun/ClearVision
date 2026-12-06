@@ -3,6 +3,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.Calibration;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -25,11 +26,16 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("NewImageSizeFactor", "New Image Size Factor", "double", DefaultValue = 1.0, Min = 0.1, Max = 2.0)]
 public class FisheyeUndistortOperator : OperatorBase, IDisposable
 {
-    private readonly Dictionary<string, RemapCacheEntry> _mapCache = new(StringComparer.Ordinal);
-    private readonly LinkedList<string> _cacheLru = new();
-    private readonly List<RemapCacheEntry> _retiredMaps = new();
-    private readonly object _cacheLock = new();
-    private bool _disposed;
+    private readonly RefCountedResourceCache<string, (Mat Map1, Mat Map2)> _mapCache = new(
+        defaultCapacity: 10,
+        disposeResource: static maps =>
+        {
+            maps.Map1.Dispose();
+            maps.Map2.Dispose();
+        },
+        comparer: StringComparer.Ordinal);
+
+    internal int RetiredCacheEntryCount => _mapCache.RetiredCount;
 
     public override OperatorType OperatorType => OperatorType.FisheyeUndistort;
 
@@ -95,8 +101,11 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
             {
                 if (useLut)
                 {
-                    using var lease = AcquireOrCreateRemapLease(cacheKey, runtime, outputSize, balance, lutCacheSize);
-                    Cv2.Remap(src, dst, lease.Map1, lease.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+                    using var lease = _mapCache.GetOrAdd(
+                        cacheKey,
+                        _ => CreateFisheyeMaps(runtime, outputSize, balance),
+                        capacityOverride: lutCacheSize);
+                    Cv2.Remap(src, dst, lease.Resource.Map1, lease.Resource.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
                 }
                 else
                 {
@@ -241,200 +250,9 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
         return (map1, map2);
     }
 
-    private RemapLease AcquireOrCreateRemapLease(
-        string cacheKey,
-        IntrinsicsCalibrationRuntime runtime,
-        Size outputSize,
-        double balance,
-        int cacheCapacity)
-    {
-        lock (_cacheLock)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_mapCache.TryGetValue(cacheKey, out var cached))
-            {
-                TouchCacheKeyLocked(cacheKey);
-                cached.ActiveLeases++;
-                Logger.LogDebug("Fisheye undistort LUT cache hit for key: {CacheKey}", cacheKey);
-                return new RemapLease(this, cached);
-            }
-        }
-
-        var (createdMap1, createdMap2) = CreateFisheyeMaps(runtime, outputSize, balance);
-        var createdEntry = new RemapCacheEntry(createdMap1, createdMap2);
-        List<RemapCacheEntry>? entriesToDispose = null;
-        RemapCacheEntry chosen;
-
-        lock (_cacheLock)
-        {
-            if (_disposed)
-            {
-                createdEntry.DisposeMaps();
-                throw new ObjectDisposedException(nameof(FisheyeUndistortOperator));
-            }
-
-            if (_mapCache.TryGetValue(cacheKey, out var existing))
-            {
-                // Another thread populated the same key concurrently; reuse it and dispose our duplicate outside lock.
-                entriesToDispose = new List<RemapCacheEntry> { createdEntry };
-                TouchCacheKeyLocked(cacheKey);
-                existing.ActiveLeases++;
-                chosen = existing;
-            }
-            else
-            {
-                createdEntry.ActiveLeases = 1;
-                _mapCache[cacheKey] = createdEntry;
-                _cacheLru.AddFirst(cacheKey);
-                entriesToDispose = TrimCacheIfNeededLocked(cacheCapacity);
-                chosen = createdEntry;
-            }
-        }
-
-        DisposeEntries(entriesToDispose);
-        return new RemapLease(this, chosen);
-    }
-
-    private void TouchCacheKeyLocked(string cacheKey)
-    {
-        var node = _cacheLru.Find(cacheKey);
-        if (node == null)
-        {
-            _cacheLru.AddFirst(cacheKey);
-        }
-        else if (node != _cacheLru.First)
-        {
-            _cacheLru.Remove(node);
-            _cacheLru.AddFirst(node);
-        }
-    }
-
-    private List<RemapCacheEntry>? TrimCacheIfNeededLocked(int cacheCapacity)
-    {
-        List<RemapCacheEntry>? entriesToDispose = null;
-        while (_mapCache.Count > cacheCapacity && _cacheLru.Last != null)
-        {
-            var oldestKey = _cacheLru.Last.Value;
-            _cacheLru.RemoveLast();
-            if (!_mapCache.Remove(oldestKey, out var evicted))
-            {
-                continue;
-            }
-
-            evicted.IsRetired = true;
-            if (evicted.ActiveLeases > 0)
-            {
-                _retiredMaps.Add(evicted);
-            }
-            else
-            {
-                entriesToDispose ??= new List<RemapCacheEntry>();
-                entriesToDispose.Add(evicted);
-            }
-        }
-
-        return entriesToDispose;
-    }
-
-    private void ReleaseRemapLease(RemapCacheEntry entry)
-    {
-        RemapCacheEntry? retiredToDispose = null;
-        lock (_cacheLock)
-        {
-            entry.ActiveLeases--;
-            if (entry.ActiveLeases == 0 && entry.IsRetired)
-            {
-                _retiredMaps.Remove(entry);
-                retiredToDispose = entry;
-            }
-        }
-
-        retiredToDispose?.DisposeMaps();
-    }
-
     public void Dispose()
     {
-        List<RemapCacheEntry>? entriesToDispose = null;
-        lock (_cacheLock)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            foreach (var entry in _mapCache.Values)
-            {
-                entry.IsRetired = true;
-                if (entry.ActiveLeases > 0)
-                {
-                    _retiredMaps.Add(entry);
-                }
-                else
-                {
-                    entriesToDispose ??= new List<RemapCacheEntry>();
-                    entriesToDispose.Add(entry);
-                }
-            }
-
-            _mapCache.Clear();
-            _cacheLru.Clear();
-        }
-
-        DisposeEntries(entriesToDispose);
+        _mapCache.Dispose();
         GC.SuppressFinalize(this);
-    }
-
-    private static void DisposeEntries(List<RemapCacheEntry>? entries)
-    {
-        if (entries == null)
-        {
-            return;
-        }
-
-        foreach (var entry in entries)
-        {
-            entry.DisposeMaps();
-        }
-    }
-
-    private sealed class RemapCacheEntry
-    {
-        public RemapCacheEntry(Mat map1, Mat map2)
-        {
-            Map1 = map1;
-            Map2 = map2;
-        }
-
-        public Mat Map1 { get; }
-        public Mat Map2 { get; }
-        public int ActiveLeases { get; set; }
-        public bool IsRetired { get; set; }
-
-        public void DisposeMaps()
-        {
-            Map1.Dispose();
-            Map2.Dispose();
-        }
-    }
-
-    private sealed class RemapLease : IDisposable
-    {
-        private FisheyeUndistortOperator? _owner;
-        private readonly RemapCacheEntry _entry;
-
-        public RemapLease(FisheyeUndistortOperator owner, RemapCacheEntry entry)
-        {
-            _owner = owner;
-            _entry = entry;
-        }
-
-        public Mat Map1 => _entry.Map1;
-        public Mat Map2 => _entry.Map2;
-
-        public void Dispose()
-        {
-            Interlocked.Exchange(ref _owner, null)?.ReleaseRemapLease(_entry);
-        }
     }
 }
