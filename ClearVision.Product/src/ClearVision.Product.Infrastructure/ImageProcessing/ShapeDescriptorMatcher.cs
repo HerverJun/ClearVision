@@ -128,13 +128,10 @@ public class ShapeDescriptorMatcher : IShapeMatcher
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-        // 提取搜索图像中的所有轮廓
-        var searchContours = ExtractContours(searchImage);
-        if (searchContours.Count == 0)
+        // 先按面积和周长预筛，再对合格轮廓执行 Hu/Fourier 计算，避免对噪点轮廓做 O(K*N) DFT
+        var candidates = ExtractContours(searchImage, _templateDescriptor);
+        if (candidates.Count == 0)
             return results;
-
-        // 预筛选：面积和周长相似的轮廓
-        var candidates = PreFilterContours(searchContours, _templateDescriptor);
 
         // 计算描述符距离并排序
         var scoredMatches = new List<(ContourDescriptor contour, double score)>();
@@ -206,7 +203,7 @@ public class ShapeDescriptorMatcher : IShapeMatcher
     /// <summary>
     /// 提取图像中的轮廓并计算描述符
     /// </summary>
-    private List<ContourDescriptor> ExtractContours(Mat image)
+    private List<ContourDescriptor> ExtractContours(Mat image, ContourDescriptor? preFilterReference = null)
     {
         var descriptors = new List<ContourDescriptor>();
 
@@ -227,12 +224,25 @@ public class ShapeDescriptorMatcher : IShapeMatcher
             ContourApproximationModes.ApproxNone
         );
 
+        var minArea = preFilterReference != null ? preFilterReference.Area * (1.0 - _config.AreaTolerance) : 0.0;
+        var maxArea = preFilterReference != null ? preFilterReference.Area * (1.0 + _config.AreaTolerance) : double.MaxValue;
+        var minPerimeter = preFilterReference != null ? preFilterReference.Perimeter * (1.0 - _config.PerimeterTolerance) : 0.0;
+        var maxPerimeter = preFilterReference != null ? preFilterReference.Perimeter * (1.0 + _config.PerimeterTolerance) : double.MaxValue;
+
         foreach (var contour in contours)
         {
             if (contour.Length < _config.MinContourPoints)
                 continue;
 
-            var descriptor = ComputeContourDescriptor(contour);
+            var area = Cv2.ContourArea(contour);
+            if (preFilterReference != null && (area < minArea || area > maxArea))
+                continue;
+
+            var perimeter = Cv2.ArcLength(contour, true);
+            if (preFilterReference != null && (perimeter < minPerimeter || perimeter > maxPerimeter))
+                continue;
+
+            var descriptor = ComputeContourDescriptor(contour, area, perimeter);
             if (descriptor != null)
                 descriptors.Add(descriptor);
         }
@@ -243,15 +253,15 @@ public class ShapeDescriptorMatcher : IShapeMatcher
     /// <summary>
     /// 计算单个轮廓的描述符
     /// </summary>
-    private ContourDescriptor? ComputeContourDescriptor(Point[] contour)
+    private ContourDescriptor? ComputeContourDescriptor(Point[] contour, double? precomputedArea = null, double? precomputedPerimeter = null)
     {
         try
         {
             var descriptor = new ContourDescriptor
             {
                 Contour = contour,
-                Area = Cv2.ContourArea(contour),
-                Perimeter = Cv2.ArcLength(contour, true),
+                Area = precomputedArea ?? Cv2.ContourArea(contour),
+                Perimeter = precomputedPerimeter ?? Cv2.ArcLength(contour, true),
                 BoundingBox = Cv2.BoundingRect(contour)
             };
 

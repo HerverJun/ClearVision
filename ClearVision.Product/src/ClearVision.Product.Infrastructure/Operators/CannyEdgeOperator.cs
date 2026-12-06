@@ -360,7 +360,7 @@ public class CannyEdgeOperator : OperatorBase
         return (Math.Max(1, fallback.Height), Math.Max(1, fallback.Width));
     }
 
-    private static DenseTensor<float> BuildOnnxEdgeInput(Mat src, int width, int height)
+    internal static DenseTensor<float> BuildOnnxEdgeInput(Mat src, int width, int height)
     {
         using var resized = new Mat();
         Cv2.Resize(src, resized, new Size(width, height), 0, 0, InterpolationFlags.Linear);
@@ -375,53 +375,94 @@ public class CannyEdgeOperator : OperatorBase
         }
 
         var tensor = new DenseTensor<float>([1, 3, height, width]);
-        var indexer = rgb.GetGenericIndexer<Vec3b>();
-        for (var y = 0; y < height; y++)
+        var planeSize = width * height;
+        var bufferSpan = tensor.Buffer.Span;
+        const float inv255 = 1f / 255f;
+        var step = (long)rgb.Step();
+
+        unsafe
         {
-            for (var x = 0; x < width; x++)
+            var basePtr = (byte*)rgb.DataPointer;
+            for (var y = 0; y < height; y++)
             {
-                var pixel = indexer[y, x];
-                tensor[0, 0, y, x] = pixel.Item0 / 255f;
-                tensor[0, 1, y, x] = pixel.Item1 / 255f;
-                tensor[0, 2, y, x] = pixel.Item2 / 255f;
+                var rowPtr = basePtr + (y * step);
+                var rowOffset = y * width;
+                for (var x = 0; x < width; x++)
+                {
+                    var pixelOffset = x * 3;
+                    var dstIndex = rowOffset + x;
+                    bufferSpan[dstIndex] = rowPtr[pixelOffset] * inv255;
+                    bufferSpan[planeSize + dstIndex] = rowPtr[pixelOffset + 1] * inv255;
+                    bufferSpan[(planeSize * 2) + dstIndex] = rowPtr[pixelOffset + 2] * inv255;
+                }
             }
         }
 
         return tensor;
     }
 
-    private static Mat EdgeOutputToProbabilityMap(Tensor<float> output, int fallbackWidth, int fallbackHeight)
+    internal static Mat EdgeOutputToProbabilityMap(Tensor<float> output, int fallbackWidth, int fallbackHeight)
     {
         var dimensions = output.Dimensions.ToArray();
         var (height, width) = ResolveOutputMapSize(dimensions, fallbackWidth, fallbackHeight);
         var map = new Mat(height, width, MatType.CV_32FC1);
         var minValue = float.PositiveInfinity;
         var maxValue = float.NegativeInfinity;
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                var value = ReadEdgeOutputValue(output, dimensions, y, x);
-                minValue = Math.Min(minValue, value);
-                maxValue = Math.Max(maxValue, value);
-                map.Set(y, x, value);
-            }
-        }
+        var mapStep = (long)map.Step();
+        var denseSpan = output is DenseTensor<float> dense &&
+                        (dimensions.Length == 2 || dimensions.Length == 3 || dimensions.Length == 4) &&
+                        dense.Buffer.Length >= height * width
+            ? dense.Buffer.Span
+            : ReadOnlySpan<float>.Empty;
 
-        if (!float.IsFinite(minValue) || !float.IsFinite(maxValue))
+        unsafe
         {
-            map.SetTo(Scalar.Black);
-            return map;
-        }
-
-        if (minValue < -0.001f || maxValue > 1.001f)
-        {
-            for (var y = 0; y < height; y++)
+            var basePtr = (byte*)map.DataPointer;
+            if (!denseSpan.IsEmpty)
             {
-                for (var x = 0; x < width; x++)
+                for (var y = 0; y < height; y++)
                 {
-                    var value = map.At<float>(y, x);
-                    map.Set(y, x, 1.0f / (1.0f + MathF.Exp(-value)));
+                    var dstRow = (float*)(basePtr + (y * mapStep));
+                    var srcRowOffset = y * width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var value = denseSpan[srcRowOffset + x];
+                        if (value < minValue) minValue = value;
+                        if (value > maxValue) maxValue = value;
+                        dstRow[x] = value;
+                    }
+                }
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var dstRow = (float*)(basePtr + (y * mapStep));
+                    for (var x = 0; x < width; x++)
+                    {
+                        var value = ReadEdgeOutputValue(output, dimensions, y, x);
+                        if (value < minValue) minValue = value;
+                        if (value > maxValue) maxValue = value;
+                        dstRow[x] = value;
+                    }
+                }
+            }
+
+            if (!float.IsFinite(minValue) || !float.IsFinite(maxValue))
+            {
+                map.SetTo(Scalar.Black);
+                return map;
+            }
+
+            if (minValue < -0.001f || maxValue > 1.001f)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var dstRow = (float*)(basePtr + (y * mapStep));
+                    for (var x = 0; x < width; x++)
+                    {
+                        dstRow[x] = 1.0f / (1.0f + MathF.Exp(-dstRow[x]));
+                    }
                 }
             }
         }
