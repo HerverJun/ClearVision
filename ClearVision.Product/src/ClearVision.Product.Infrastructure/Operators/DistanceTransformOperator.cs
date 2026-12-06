@@ -99,84 +99,90 @@ public class DistanceTransformOperator : OperatorBase
             }
 
             // 执行距离变换
-            Mat distanceMap;
-            if (signed)
+            Mat? distanceMap = null;
+            Mat? colorResult = null;
+            try
             {
-                distanceMap = ComputeSignedDistanceTransform(binary, distanceType, maskSize);
-            }
-            else
-            {
-                distanceMap = ComputeDistanceTransform(binary, distanceType, maskSize);
-            }
+                distanceMap = signed
+                    ? ComputeSignedDistanceTransform(binary, distanceType, maskSize)
+                    : ComputeDistanceTransform(binary, distanceType, maskSize);
 
-            // 限制最大距离
-            if (maxDistanceLimit > 0)
-            {
-                using var mask = new Mat();
-                Cv2.Threshold(distanceMap, mask, maxDistanceLimit, maxDistanceLimit, ThresholdTypes.Trunc);
-                mask.CopyTo(distanceMap);
-            }
-
-            // 找到最大距离位置
-            Cv2.MinMaxLoc(distanceMap, out var minVal, out var maxVal, out var minLoc, out var maxLoc);
-
-            // 归一化可视化
-            Mat displayImage;
-            if (normalize)
-            {
-                displayImage = new Mat();
-                Cv2.Normalize(distanceMap, displayImage, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
-            }
-            else
-            {
-                // 按最大距离缩放显示
-                var scale = maxVal > 0 ? 255.0 / maxVal : 1.0;
-                displayImage = new Mat();
-                distanceMap.ConvertTo(displayImage, MatType.CV_8UC1, scale, 0);
-            }
-
-            // 应用颜色映射（直接写入新建目标 Mat，避免无意义的全图 Clone）
-            var colorResult = new Mat();
-            Cv2.ApplyColorMap(displayImage, colorResult, ColormapTypes.Jet);
-            displayImage.Dispose();
-
-            // 绘制最大距离点
-            Cv2.Circle(colorResult, maxLoc, 5, new Scalar(255, 255, 255), -1);
-            Cv2.Circle(colorResult, maxLoc, 5, new Scalar(0, 0, 0), 2);
-            Cv2.PutText(colorResult, $"Max: {maxVal:F1}", new Point(maxLoc.X + 10, maxLoc.Y),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 255), 2);
-
-            stopwatch.Stop();
-
-            var enableAnalyticValidation = GetBoolParam(@operator, "ValidateAnalyticAccuracy", false);
-            var accuracyReport = enableAnalyticValidation
-                ? ValidateDistanceAccuracy(distanceMap, binary, distanceType)
-                : new Dictionary<string, object>
+                // 限制最大距离
+                if (maxDistanceLimit > 0)
                 {
-                    { "ValidationType", "DistanceTransform" },
+                    using var mask = new Mat();
+                    Cv2.Threshold(distanceMap, mask, maxDistanceLimit, maxDistanceLimit, ThresholdTypes.Trunc);
+                    mask.CopyTo(distanceMap);
+                }
+
+                // 找到最大距离位置
+                Cv2.MinMaxLoc(distanceMap, out var minVal, out var maxVal, out var minLoc, out var maxLoc);
+
+                // 归一化可视化
+                using var displayImage = new Mat();
+                if (normalize)
+                {
+                    Cv2.Normalize(distanceMap, displayImage, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
+                }
+                else
+                {
+                    // 按最大距离缩放显示
+                    var scale = maxVal > 0 ? 255.0 / maxVal : 1.0;
+                    distanceMap.ConvertTo(displayImage, MatType.CV_8UC1, scale, 0);
+                }
+
+                // 应用颜色映射（直接写入新建目标 Mat，避免无意义的全图 Clone）
+                colorResult = new Mat();
+                Cv2.ApplyColorMap(displayImage, colorResult, ColormapTypes.Jet);
+
+                // 绘制最大距离点
+                Cv2.Circle(colorResult, maxLoc, 5, new Scalar(255, 255, 255), -1);
+                Cv2.Circle(colorResult, maxLoc, 5, new Scalar(0, 0, 0), 2);
+                Cv2.PutText(colorResult, $"Max: {maxVal:F1}", new Point(maxLoc.X + 10, maxLoc.Y),
+                    HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 255), 2);
+
+                stopwatch.Stop();
+
+                var enableAnalyticValidation = GetBoolParam(@operator, "ValidateAnalyticAccuracy", false);
+                var accuracyReport = enableAnalyticValidation
+                    ? ValidateDistanceAccuracy(distanceMap, binary, distanceType)
+                    : new Dictionary<string, object>
+                    {
+                        { "ValidationType", "DistanceTransform" },
+                        { "DistanceType", distanceType },
+                        { "SkippedInHotPath", true }
+                    };
+
+                var meanDist = Cv2.Mean(distanceMap).Val0;
+                var distanceMapOwned = distanceMap;
+                distanceMap = null;
+                var colorResultOwned = colorResult;
+                colorResult = null;
+                var resultData = new Dictionary<string, object>
+                {
+                    { "DistanceMap", new ImageWrapper(distanceMapOwned) },
+                    { "MaxDistance", maxVal },
+                    { "MaxLocation", new { X = maxLoc.X, Y = maxLoc.Y } },
+                    { "MinDistance", minVal },
                     { "DistanceType", distanceType },
-                    { "SkippedInHotPath", true }
+                    { "IsSigned", signed },
+                    { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds },
+                    { "ImageWidth", src.Width },
+                    { "ImageHeight", src.Height },
+                    { "MeanDistance", meanDist },
+                    { "AccuracyReport", accuracyReport },
+                    { "ThresholdUsed", nativeThreshold },
+                    { "InputBitDepth", gray.Depth().ToString() }
                 };
 
-            var meanDist = Cv2.Mean(distanceMap).Val0;
-            var resultData = new Dictionary<string, object>
+                return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(colorResultOwned, resultData)));
+            }
+            catch
             {
-                { "DistanceMap", new ImageWrapper(distanceMap) },
-                { "MaxDistance", maxVal },
-                { "MaxLocation", new { X = maxLoc.X, Y = maxLoc.Y } },
-                { "MinDistance", minVal },
-                { "DistanceType", distanceType },
-                { "IsSigned", signed },
-                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds },
-                { "ImageWidth", src.Width },
-                { "ImageHeight", src.Height },
-                { "MeanDistance", meanDist },
-                { "AccuracyReport", accuracyReport },
-                { "ThresholdUsed", nativeThreshold },
-                { "InputBitDepth", gray.Depth().ToString() }
-            };
-
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(colorResult, resultData)));
+                distanceMap?.Dispose();
+                colorResult?.Dispose();
+                throw;
+            }
         }
         catch (Exception ex)
         {

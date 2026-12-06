@@ -242,7 +242,7 @@ public class StegerSubpixelEdgeDetector : IDisposable
                     SubpixelEdgePoint? point = null;
                     if (allowStepFallback && x > 0 && x < width - 1 && y > 0 && y < height - 1)
                     {
-                        point = TryComputeDirectionalStepSubpixel(x, y, dxPtr, dyPtr, derivStep);
+                        point = TryComputeDirectionalStepSubpixel(x, y, width, height, dxPtr, dyPtr, derivStep);
                     }
 
                     point ??= ComputeSubpixelPoint(
@@ -276,6 +276,8 @@ public class StegerSubpixelEdgeDetector : IDisposable
     private unsafe SubpixelEdgePoint? TryComputeDirectionalStepSubpixel(
         int x,
         int y,
+        int width,
+        int height,
         double* dxPtr,
         double* dyPtr,
         int derivStep)
@@ -291,8 +293,8 @@ public class StegerSubpixelEdgeDetector : IDisposable
 
         var nx = gx / mag0;
         var ny = gy / mag0;
-        var magMinus = SampleGradientMagnitudeBilinear(dxPtr, dyPtr, derivStep, x - nx, y - ny);
-        var magPlus = SampleGradientMagnitudeBilinear(dxPtr, dyPtr, derivStep, x + nx, y + ny);
+        var magMinus = SampleGradientMagnitudeBilinear(dxPtr, dyPtr, derivStep, width, height, x - nx, y - ny);
+        var magPlus = SampleGradientMagnitudeBilinear(dxPtr, dyPtr, derivStep, width, height, x + nx, y + ny);
 
         if (mag0 < magMinus || mag0 < magPlus)
         {
@@ -320,13 +322,19 @@ public class StegerSubpixelEdgeDetector : IDisposable
         double* dxPtr,
         double* dyPtr,
         int derivStep,
+        int width,
+        int height,
         double sx,
         double sy)
     {
-        var x0 = (int)Math.Floor(sx);
-        var y0 = (int)Math.Floor(sy);
-        var fx = sx - x0;
-        var fy = sy - y0;
+        var clampedX = Math.Clamp(sx, 0.0, width - 1.0);
+        var clampedY = Math.Clamp(sy, 0.0, height - 1.0);
+        var x0 = (int)Math.Floor(clampedX);
+        var y0 = (int)Math.Floor(clampedY);
+        var x1 = Math.Min(x0 + 1, width - 1);
+        var y1 = Math.Min(y0 + 1, height - 1);
+        var fx = clampedX - x0;
+        var fy = clampedY - y0;
 
         static double MagAt(double* dxP, double* dyP, int i)
         {
@@ -335,15 +343,12 @@ public class StegerSubpixelEdgeDetector : IDisposable
             return Math.Sqrt((vx * vx) + (vy * vy));
         }
 
-        var i00 = (y0 * derivStep) + x0;
-        var i10 = i00 + 1;
-        var i01 = i00 + derivStep;
-        var i11 = i01 + 1;
-
-        var m00 = MagAt(dxPtr, dyPtr, i00);
-        var m10 = MagAt(dxPtr, dyPtr, i10);
-        var m01 = MagAt(dxPtr, dyPtr, i01);
-        var m11 = MagAt(dxPtr, dyPtr, i11);
+        var row0 = y0 * derivStep;
+        var row1 = y1 * derivStep;
+        var m00 = MagAt(dxPtr, dyPtr, row0 + x0);
+        var m10 = MagAt(dxPtr, dyPtr, row0 + x1);
+        var m01 = MagAt(dxPtr, dyPtr, row1 + x0);
+        var m11 = MagAt(dxPtr, dyPtr, row1 + x1);
 
         var top = m00 + (fx * (m10 - m00));
         var bottom = m01 + (fx * (m11 - m01));

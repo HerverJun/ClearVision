@@ -646,6 +646,11 @@ public class StereoCalibrationOperator : OperatorBase
 
         try
         {
+            result.LeftRotation.Dispose();
+            result.RightRotation.Dispose();
+            result.LeftProjection.Dispose();
+            result.RightProjection.Dispose();
+            result.DisparityToDepth.Dispose();
             result.LeftRotation = new Mat(3, 3, MatType.CV_64FC1);
             result.RightRotation = new Mat(3, 3, MatType.CV_64FC1);
             result.LeftProjection = new Mat(3, 4, MatType.CV_64FC1);
@@ -677,6 +682,10 @@ public class StereoCalibrationOperator : OperatorBase
             result.RightValidRoi = rightValidRoi;
 
             // 生成校正映射
+            result.LeftMap1?.Dispose();
+            result.LeftMap2?.Dispose();
+            result.RightMap1?.Dispose();
+            result.RightMap2?.Dispose();
             result.LeftMap1 = new Mat();
             result.LeftMap2 = new Mat();
             result.RightMap1 = new Mat();

@@ -36,6 +36,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("Encoding", "编码", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8", "ASCII|ASCII", "HEX|HEX" })]
 [OperatorParam("TimeoutMs", "超时(毫秒)", "int", DefaultValue = 3000, Min = 100, Max = 30000)]
 [OperatorParam("ResponseWaitMs", "响应等待(毫秒)", "int", DefaultValue = 100, Min = 0, Max = 30000)]
+[OperatorParam("FrameDelimiter", "帧尾定界符", "string", DefaultValue = "")]
+[OperatorParam("InterCharacterTimeoutMs", "字节间超时(毫秒)", "int", DefaultValue = 15, Min = 0, Max = 1000)]
 public class SerialCommunicationOperator : OperatorBase
 {
     internal const string InvalidStopBitsCode = "SERIAL_STOP_BITS_INVALID";
@@ -90,7 +92,7 @@ public class SerialCommunicationOperator : OperatorBase
         {
             if (SharedPortPool.TryRemove(key, out var entry))
             {
-                entry.Dispose();
+                entry.MarkDisposedAndReleasePoolReference();
             }
         }
     }
@@ -310,19 +312,22 @@ public class SerialCommunicationOperator : OperatorBase
                 available = port.BytesToRead;
             }
 
-            if (interCharacterQuietMs <= 0 || DateTimeOffset.UtcNow >= totalDeadline)
+            var hasDelimiter = delimiterBytes is { Length: > 0 };
+            if ((!hasDelimiter && interCharacterQuietMs <= 0) || DateTimeOffset.UtcNow >= totalDeadline)
             {
                 break;
             }
 
             var remainingTotalMs = (int)Math.Max(0, (totalDeadline - DateTimeOffset.UtcNow).TotalMilliseconds);
-            var quietWaitMs = Math.Min(interCharacterQuietMs, remainingTotalMs);
-            if (quietWaitMs <= 0)
+            var waitBudgetMs = hasDelimiter
+                ? remainingTotalMs
+                : Math.Min(interCharacterQuietMs, remainingTotalMs);
+            if (waitBudgetMs <= 0)
             {
                 break;
             }
 
-            available = await WaitForAvailableBytesAsync(port, quietWaitMs, cancellationToken);
+            available = await WaitForAvailableBytesAsync(port, waitBudgetMs, cancellationToken);
             if (available <= 0)
             {
                 break;
@@ -542,16 +547,26 @@ public class SerialCommunicationOperator : OperatorBase
 
     private static ISerialPortConnection AcquirePooledConnection(SerialPortConnectionSettings settings)
     {
-        var entry = SharedPortPool.GetOrAdd(settings.PortName, portName => new PooledSerialPortEntry(portName));
-        return new PooledSerialPortLease(entry, settings);
+        while (true)
+        {
+            var entry = SharedPortPool.GetOrAdd(settings.PortName, portName => new PooledSerialPortEntry(portName));
+            if (entry.TryRetain())
+            {
+                return new PooledSerialPortLease(entry, settings);
+            }
+
+            // Entry was concurrently removed & retired by ClearSharedPortPool; drop stale mapping if still present and retry.
+            SharedPortPool.TryRemove(new KeyValuePair<string, PooledSerialPortEntry>(settings.PortName, entry));
+        }
     }
 
-    private sealed class PooledSerialPortEntry : IDisposable
+    private sealed class PooledSerialPortEntry
     {
         private readonly SemaphoreSlim _exclusiveLock = new(1, 1);
         private SerialPort? _port;
         private SerialPortConnectionSettings _activeSettings;
-        private bool _disposed;
+        private int _refCount = 1; // 1 owned by SharedPortPool until removed
+        private volatile bool _disposed;
 
         public PooledSerialPortEntry(string portName)
         {
@@ -559,6 +574,38 @@ public class SerialCommunicationOperator : OperatorBase
         }
 
         public string PortName { get; }
+
+        public bool TryRetain()
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _refCount);
+                if (current <= 0 || _disposed)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                {
+                    return true;
+                }
+            }
+        }
+
+        public void ReleaseReference()
+        {
+            if (Interlocked.Decrement(ref _refCount) == 0)
+            {
+                CloseCurrentPortSafe();
+                _exclusiveLock.Dispose();
+            }
+        }
+
+        public void MarkDisposedAndReleasePoolReference()
+        {
+            _disposed = true;
+            ReleaseReference();
+        }
 
         public async Task<SerialPort> AcquireOpenPortAsync(SerialPortConnectionSettings settings, CancellationToken cancellationToken)
         {
@@ -604,7 +651,7 @@ public class SerialCommunicationOperator : OperatorBase
 
         public void ReleaseLease(bool faulted)
         {
-            if (faulted)
+            if (faulted || _disposed)
             {
                 CloseCurrentPortSafe();
             }
@@ -627,13 +674,6 @@ public class SerialCommunicationOperator : OperatorBase
                 _port = null;
             }
         }
-
-        public void Dispose()
-        {
-            _disposed = true;
-            CloseCurrentPortSafe();
-            _exclusiveLock.Dispose();
-        }
     }
 
     private sealed class PooledSerialPortLease : ISerialPortConnection
@@ -641,6 +681,7 @@ public class SerialCommunicationOperator : OperatorBase
         private readonly PooledSerialPortEntry _entry;
         private readonly SerialPortConnectionSettings _settings;
         private SerialPort? _acquiredPort;
+        private int _referenceReleased;
         private bool _faulted;
 
         public PooledSerialPortLease(PooledSerialPortEntry entry, SerialPortConnectionSettings settings)
@@ -668,7 +709,7 @@ public class SerialCommunicationOperator : OperatorBase
                 _acquiredPort.DiscardInBuffer();
                 await _acquiredPort.BaseStream.WriteAsync(bytes.AsMemory(0, bytes.Length), cancellationToken);
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
             {
                 _faulted = true;
                 throw;
@@ -686,7 +727,7 @@ public class SerialCommunicationOperator : OperatorBase
             {
                 return await _acquiredPort.BaseStream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
             {
                 _faulted = true;
                 throw;
@@ -695,10 +736,14 @@ public class SerialCommunicationOperator : OperatorBase
 
         public void Dispose()
         {
-            if (_acquiredPort != null)
+            if (Interlocked.Exchange(ref _acquiredPort, null) != null)
             {
-                _acquiredPort = null;
                 _entry.ReleaseLease(_faulted);
+            }
+
+            if (Interlocked.Exchange(ref _referenceReleased, 1) == 0)
+            {
+                _entry.ReleaseReference();
             }
         }
     }

@@ -335,9 +335,12 @@ public sealed class Stage1P0RemediationRegressionTests
         op.AddParameter(TestHelpers.CreateParameter("Threshold", 80.0, "double"));
         op.AddParameter(TestHelpers.CreateParameter("MinArea", 500, "int"));
 
-        // Mid-gray (intensity = 130, not 255!) circle of radius R = 45 -> area = pi * 45^2 ≈ 6361.7
+        // Mid-gray (intensity = 130, not 255!) circle of radius R = 45 with isolated 255 specular noise pixels -> area ≈ pi * 45^2 ≈ 6361.7
         var mat = new Mat(200, 200, MatType.CV_8UC1, Scalar.Black);
         Cv2.Circle(mat, new Point(100, 100), 45, new Scalar(130), -1);
+        mat.Set(100, 100, (byte)255);
+        mat.Set(95, 105, (byte)255);
+        mat.Set(105, 95, (byte)255);
         using var img = new ImageWrapper(mat);
 
         var res = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = img.AddRef() });
@@ -374,6 +377,14 @@ public sealed class Stage1P0RemediationRegressionTests
         ((float)matches[0].Position.X).Should().BeApproximately(390f, 3f);
         ((float)matches[0].Position.Y).Should().BeApproximately(358f, 3f);
 
+        // Mildly scaled (1.1x -> +21% area, within AreaTolerance=0.35) & translated shape must also match via normalized Fourier descriptors
+        using var sceneScaled = new Mat(500, 500, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(sceneScaled, new Rect(220, 180, 66, 40), Scalar.White, -1);
+        var scaledMatches = matcher.Match(sceneScaled, minScore: 60f, maxMatches: 5);
+        scaledMatches.Should().NotBeEmpty();
+        ((float)scaledMatches[0].Position.X).Should().BeApproximately(253f, 3f);
+        ((float)scaledMatches[0].Position.Y).Should().BeApproximately(200f, 3f);
+
         // Scene containing only tiny noise contour far outside AreaTolerance must return empty, NOT fallback!
         using var sceneNoiseOnly = new Mat(300, 300, MatType.CV_8UC1, Scalar.Black);
         Cv2.Rectangle(sceneNoiseOnly, new Rect(120, 120, 12, 12), Scalar.White, -1);
@@ -405,7 +416,12 @@ public sealed class Stage1P0RemediationRegressionTests
 
             var edges = res.OutputData!["Edges"].Should().BeAssignableTo<IReadOnlyCollection<Dictionary<string, object>>>().Subject;
             edges.Should().NotBeEmpty($"Method={method} should detect clean step edges at Sigma=1.0");
-            edges.Average(p => Convert.ToDouble(p["X"])).Should().BeApproximately(79.5, 1.0);
+            edges.Average(p => Convert.ToDouble(p["X"])).Should().BeApproximately(79.5, 0.35);
+            if (method != "Steger")
+            {
+                // Open Canny line must be deduplicated (approx ~98 unique rows, not doubled by FindContours round-trip)
+                edges.Count.Should().BeLessOrEqualTo(110);
+            }
             (res.OutputData["Image"] as ImageWrapper)?.Dispose();
         }
 
@@ -435,7 +451,7 @@ public sealed class Stage1P0RemediationRegressionTests
             CoreServices.ExecutionResourceProfileResolution<CoreServices.ResolvedSerialExecutionResource>.Allow(
                 new CoreServices.ResolvedSerialExecutionResource("serial-chunked", "COM9", 9600, 8, "One", "None")));
 
-        // Simulates slow UART delivering "OK:123.45\r\n" in 4 staggered fragments
+        // Simulates slow UART delivering "OK:123.45\r\n" in 4 staggered fragments separated by real silent gaps
         var fragments = new byte[][]
         {
             Encoding.ASCII.GetBytes("O"),
@@ -443,7 +459,7 @@ public sealed class Stage1P0RemediationRegressionTests
             Encoding.ASCII.GetBytes("3.45"),
             Encoding.ASCII.GetBytes("\r\n")
         };
-        var chunkedPort = new StaggeredSerialPortConnection(fragments);
+        var chunkedPort = new StaggeredSerialPortConnection(fragments, silentPollsPerChunk: 2);
         var sut = new SerialCommunicationOperator(
             NullLogger<SerialCommunicationOperator>.Instance,
             resolver,
@@ -454,12 +470,13 @@ public sealed class Stage1P0RemediationRegressionTests
         op.AddParameter(TestHelpers.CreateParameter("Encoding", "ASCII", "string"));
         op.AddParameter(TestHelpers.CreateParameter("SendData", "TRIG", "string"));
         op.AddParameter(TestHelpers.CreateParameter("ResponseWaitMs", 200, "int"));
-        op.AddParameter(TestHelpers.CreateParameter("InterCharacterTimeoutMs", 30, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("InterCharacterTimeoutMs", 60, "int"));
 
         var res = await sut.ExecuteAsync(op);
         res.IsSuccess.Should().BeTrue(res.ErrorMessage);
         res.OutputData!["Response"].Should().Be("OK:123.45\r\n");
         res.OutputData["BytesReceived"].Should().Be(11);
+        chunkedPort.SilentZeroPollsObserved.Should().BeGreaterOrEqualTo(3);
     }
 
     [Fact]
@@ -521,25 +538,41 @@ public sealed class Stage1P0RemediationRegressionTests
     private sealed class StaggeredSerialPortConnection : SerialCommunicationOperator.ISerialPortConnection
     {
         private readonly Queue<byte[]> _pendingChunks;
+        private readonly int _silentPollsPerChunk;
         private readonly List<byte> _availableBuffer = new();
-        private int _pollCounter;
+        private int _silentPollsRemaining;
 
-        public StaggeredSerialPortConnection(IEnumerable<byte[]> chunks)
+        public int SilentZeroPollsObserved { get; private set; }
+
+        public StaggeredSerialPortConnection(IEnumerable<byte[]> chunks, int silentPollsPerChunk = 0)
         {
             _pendingChunks = new Queue<byte[]>(chunks);
+            _silentPollsPerChunk = silentPollsPerChunk;
         }
 
         public int BytesToRead
         {
             get
             {
-                _pollCounter++;
-                // Feed one fragment every other poll to mimic real UART inter-character arrival
-                if (_pendingChunks.Count > 0 && (_availableBuffer.Count == 0 || _pollCounter % 2 == 0))
+                if (_availableBuffer.Count > 0)
                 {
-                    _availableBuffer.AddRange(_pendingChunks.Dequeue());
+                    return _availableBuffer.Count;
                 }
 
+                if (_pendingChunks.Count == 0)
+                {
+                    return 0;
+                }
+
+                if (_silentPollsRemaining > 0)
+                {
+                    _silentPollsRemaining--;
+                    SilentZeroPollsObserved++;
+                    return 0;
+                }
+
+                _availableBuffer.AddRange(_pendingChunks.Dequeue());
+                _silentPollsRemaining = _silentPollsPerChunk;
                 return _availableBuffer.Count;
             }
         }

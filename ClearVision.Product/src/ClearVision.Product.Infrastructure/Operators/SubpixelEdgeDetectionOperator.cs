@@ -180,9 +180,11 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
             return (edgePoints, contours.Length);
         }
 
-        // 沿法向采样浮点梯度幅值 M(-1), M(0), M(+1)（而非单调变化的原始灰度值）
-        var m1Values = SampleAlongGradient(gradMag, candidates, -1.0);
-        var m3Values = SampleAlongGradient(gradMag, candidates, 1.0);
+        // 沿法向采样浮点梯度幅值 M(-1), M(0), M(+1)（而非单调变化的原始灰度值）；仅转换一次 CV_32FC1 供双向复用
+        using var gradMag32F = new Mat();
+        gradMag.ConvertTo(gradMag32F, MatType.CV_32FC1);
+        var m1Values = SampleAlongGradient(gradMag32F, candidates, -1.0);
+        var m3Values = SampleAlongGradient(gradMag32F, candidates, 1.0);
         var isGaussianFit = method.Equals("GaussianFit", StringComparison.OrdinalIgnoreCase);
 
         for (var i = 0; i < candidates.Count; i++)
@@ -248,6 +250,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         Mat sobelY)
     {
         var candidates = new List<TraditionalCandidate>();
+        var visited = new HashSet<(int X, int Y)>();
         foreach (var contour in contours)
         {
             foreach (var point in contour)
@@ -255,7 +258,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
                 var x = point.X;
                 var y = point.Y;
 
-                if (x <= 0 || x >= gray.Width - 1 || y <= 0 || y >= gray.Height - 1)
+                if (x <= 0 || x >= gray.Width - 1 || y <= 0 || y >= gray.Height - 1 || !visited.Add((x, y)))
                 {
                     continue;
                 }
@@ -282,11 +285,8 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         return candidates;
     }
 
-    private static double[] SampleAlongGradient(Mat gradMag64F, IReadOnlyList<TraditionalCandidate> candidates, double direction)
+    private static double[] SampleAlongGradient(Mat gradMag32F, IReadOnlyList<TraditionalCandidate> candidates, double direction)
     {
-        using var gradMag32F = new Mat();
-        gradMag64F.ConvertTo(gradMag32F, MatType.CV_32FC1);
-
         using var mapX = new Mat(candidates.Count, 1, MatType.CV_32FC1);
         using var mapY = new Mat(candidates.Count, 1, MatType.CV_32FC1);
         for (var i = 0; i < candidates.Count; i++)

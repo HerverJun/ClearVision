@@ -2080,7 +2080,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             }
         }
 
-        foreach (var wrapper in wrappers)
+        foreach (var wrapper in wrappers.OrderByDescending(w => w.SharedViewDepth))
         {
             while (wrapper.RefCount > 0)
             {
@@ -3250,7 +3250,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
             if (operatorOutputs != null)
             {
-                ReleaseRemainingImageWrappers(operatorOutputs);
+                ReleaseRemainingImageWrappers(operatorOutputs, inputData);
             }
         }
     }

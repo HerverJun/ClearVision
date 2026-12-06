@@ -40,6 +40,24 @@ public sealed class ImageWrapper : IDisposable
         _parentOwner = parentOwner ?? throw new ArgumentNullException(nameof(parentOwner));
     }
 
+    internal bool IsSharedView => _parentOwner != null;
+
+    internal int SharedViewDepth
+    {
+        get
+        {
+            var depth = 0;
+            var current = _parentOwner;
+            while (current != null)
+            {
+                depth++;
+                current = current._parentOwner;
+            }
+
+            return depth;
+        }
+    }
+
     /// <summary>
     /// Creates a zero-copy read-only view wrapper that pins this parent ImageWrapper via AddRef()
     /// until the view itself is released or disposed, preventing premature MatPool return while
@@ -47,10 +65,10 @@ public sealed class ImageWrapper : IDisposable
     /// </summary>
     public ImageWrapper CreateSharedView()
     {
-        var mat = GetMat();
         AddRef();
         try
         {
+            var mat = GetMat();
             var viewHeader = new Mat(mat, new Rect(0, 0, mat.Width, mat.Height));
             return new ImageWrapper(viewHeader, this);
         }
@@ -187,6 +205,7 @@ public sealed class ImageWrapper : IDisposable
 
     public void Release()
     {
+        ImageWrapper? parentToRelease = null;
         lock (_lock)
         {
             if (_refCount <= 0)
@@ -195,9 +214,11 @@ public sealed class ImageWrapper : IDisposable
             _refCount--;
             if (_refCount == 0)
             {
-                DisposeCoreLocked();
+                parentToRelease = DisposeCoreLocked();
             }
         }
+
+        parentToRelease?.Release();
     }
 
     public int RefCount
@@ -247,19 +268,21 @@ public sealed class ImageWrapper : IDisposable
 
     public void Dispose()
     {
+        ImageWrapper? parentToRelease;
         lock (_lock)
         {
             _refCount = 0;
-            DisposeCoreLocked();
+            parentToRelease = DisposeCoreLocked();
         }
 
+        parentToRelease?.Release();
         GC.SuppressFinalize(this);
     }
 
-    private void DisposeCoreLocked()
+    private ImageWrapper? DisposeCoreLocked()
     {
         if (_disposed)
-            return;
+            return null;
 
         _disposed = true;
 
@@ -270,8 +293,7 @@ public sealed class ImageWrapper : IDisposable
             _bytes = null;
             var parent = _parentOwner;
             _parentOwner = null;
-            parent.Release();
-            return;
+            return parent;
         }
 
         if (_mat != null && !_mat.IsDisposed)
@@ -279,6 +301,7 @@ public sealed class ImageWrapper : IDisposable
 
         _mat = null;
         _bytes = null;
+        return null;
     }
 
     public static ImageWrapper FromBytes(byte[] bytes, MatPool? pool = null)
