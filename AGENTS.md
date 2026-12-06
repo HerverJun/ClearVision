@@ -39,3 +39,9 @@
 - 每个切片 Vitest 控制在约 200 行内，只测状态契约与纯逻辑；仓库只维护一份主线 E2E 冒烟测试，不写一次性 scratch E2E；E2E 禁止修改应用数据目录或环境，只能通过 API 或 UI 操作。
 - 单文件超过 600 行必须拆分；测试行数超过业务行数时先停下复查。
 - 完成报告不超过 30 行：改动、真实测试结果、已知限制。
+
+## Remote Linux Lightweight Environment (ARM64 / 2GB)
+- 当运行环境为 Linux 且无 `.NET SDK` / `Node.js`（或内存受限 ≤ 2GB）时生效；本机 Windows 仍严格遵守上文全部构建与测试门禁。
+- **职责边界**：仅执行代码阅读、方案设计、定向源码/文档编辑与静态检查（如 `git diff --check`、文本检索）；禁止在容器内安装 `.NET` / `Node.js` / `NuGet` / `npm` 依赖，禁止强跑 `.ps1`、`dotnet build/test`、`npm`、`playwright` 或 `OperatorDocGenerator`。
+- **Git 与钩子**：始终基于 `main` 新建独立分支提交并推送，不直接推送 `main`；远程不要安装会调用 `dotnet` 的 `.githooks/pre-commit`（若修改了算子源码/属性/枚举，在交接说明中注明需由本机 Windows 运行 `OperatorDocGenerator` 同步算子目录）。
+- **交付与验收**：未在远程执行的构建、单测及写磁盘实测必须明确标注 `NOT RUN (remote Linux)`，并在完成说明中列出供本机 Windows 执行的精确验收命令（如 `./scripts/run-dotnet-test-serial.ps1 ...`、`npm run typecheck/test:unit`、`test:studio-smoke`）。
