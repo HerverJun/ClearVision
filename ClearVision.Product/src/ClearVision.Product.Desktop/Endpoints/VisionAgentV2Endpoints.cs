@@ -126,6 +126,31 @@ public static class VisionAgentV2Endpoints
             }
         });
 
+        group.MapDelete("/sessions/{sessionId}/attachments/{imageId}", (
+            string sessionId,
+            string imageId,
+            AgentV2SessionManager manager) =>
+        {
+            var managed = manager.GetSession(sessionId);
+            if (managed == null)
+            {
+                return Results.NotFound(new { error = "会话不存在或已过期。" });
+            }
+
+            var removed = manager.RemoveSampleImage(managed, imageId);
+            var availableSampleImageIds = managed.State
+                .ListSampleImages()
+                .Select(img => img.ImageId)
+                .ToList();
+
+            return Results.Ok(new
+            {
+                removed,
+                defaultSampleImageId = managed.State.DefaultSampleImageId,
+                availableSampleImageIds
+            });
+        });
+
         group.MapPost("/sessions/{sessionId}/chat/stream", async (
             string sessionId,
             ChatTurnRequest req,

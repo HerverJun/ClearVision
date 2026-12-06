@@ -95,7 +95,7 @@ public static class AiProviderEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        // 获取上游模型：使用表单草稿（未保存也可）；未提供 Key 时回退到已保存服务商的 Key。
+        // 获取上游模型：默认按草稿临时凭据请求；仅在显式 useSavedCredentials=true 且目标连接与已保存服务商一致时继承已保存凭据。
         app.MapPost("/api/ai/providers/discover", async (
             AiProviderDiscoverRequest request,
             AiConfigStore store,
@@ -106,14 +106,36 @@ public static class AiProviderEndpoints
                 return Results.Forbid();
 
             var draft = ToProviderConfig(request);
-            if (!string.IsNullOrWhiteSpace(request.ProviderId))
+            if (request.UseSavedCredentials)
             {
-                var stored = store.GetProviderById(request.ProviderId);
-                if (stored == null)
-                    return Results.NotFound(new { Error = $"服务商 {request.ProviderId} 不存在" });
+                if (string.IsNullOrWhiteSpace(request.ProviderId))
+                {
+                    return Results.BadRequest(new
+                    {
+                        errorCode = "AI_DISCOVER_PROVIDER_REQUIRED",
+                        error = "复用已保存凭据时必须指定已保存的服务商 ID。"
+                    });
+                }
 
+                var providerId = request.ProviderId.Trim();
+                var stored = store.GetProviderById(providerId);
+                if (stored == null)
+                    return Results.NotFound(new { Error = $"服务商 {providerId} 不存在" });
+
+                if (!MatchesStoredProviderBinding(draft, stored))
+                {
+                    return Results.BadRequest(new
+                    {
+                        errorCode = "AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH",
+                        error = "目标连接与已保存服务商配置不一致，禁止复用已保存凭据；请改用临时 API Key 或先保存连接后再发现。"
+                    });
+                }
+
+                draft.BaseUrl = stored.BaseUrl;
                 if (string.IsNullOrWhiteSpace(draft.ApiKey))
                     draft.ApiKey = stored.ApiKey;
+                if (string.IsNullOrWhiteSpace(draft.AuthHeaderName))
+                    draft.AuthHeaderName = stored.AuthHeaderName;
                 draft.ExtraHeaders ??= stored.ExtraHeaders;
                 draft.ExtraQuery ??= stored.ExtraQuery;
             }
@@ -251,6 +273,90 @@ public static class AiProviderEndpoints
         p.UpdatedAt
     };
 
+    private static bool MatchesStoredProviderBinding(AiProviderConfig draft, AiProviderConfig stored)
+    {
+        var draftProtocol = AiModelConfig.NormalizeProtocol(draft.Protocol, draft.Provider);
+        var storedProtocol = AiModelConfig.NormalizeProtocol(stored.Protocol, stored.Provider);
+        if (!string.Equals(draftProtocol, storedProtocol, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!MatchesBoundBaseUrl(draftProtocol, draft.BaseUrl, storedProtocol, stored.BaseUrl))
+            return false;
+
+        var draftAuthMode = AiModelConfig.NormalizeAuthMode(draft.AuthMode, draftProtocol);
+        var storedAuthMode = AiModelConfig.NormalizeAuthMode(stored.AuthMode, storedProtocol);
+        if (!string.Equals(draftAuthMode, storedAuthMode, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (string.Equals(draftAuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(draft.AuthHeaderName))
+        {
+            var storedHeaderName = AiModelConfig.NormalizeAuthHeaderName(
+                stored.AuthHeaderName,
+                storedAuthMode,
+                storedProtocol);
+            if (!string.Equals(draft.AuthHeaderName.Trim(), storedHeaderName, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool MatchesBoundBaseUrl(
+        string draftProtocol,
+        string? draftBaseUrl,
+        string storedProtocol,
+        string? storedBaseUrl)
+    {
+        var draftModelsUrl = AiEndpointResolver.ResolveModelsUrl(draftProtocol, draftBaseUrl);
+        var storedModelsUrl = AiEndpointResolver.ResolveModelsUrl(storedProtocol, storedBaseUrl);
+        if (AreBoundEndpointsEqual(draftModelsUrl, storedModelsUrl, draftBaseUrl, storedBaseUrl))
+            return true;
+
+        if (string.IsNullOrWhiteSpace(storedBaseUrl))
+            return false;
+
+        var redactedStoredBaseUrl = AiSecretSanitizer.Redact(storedBaseUrl);
+        if (string.Equals(redactedStoredBaseUrl, storedBaseUrl, StringComparison.Ordinal))
+            return false;
+
+        var redactedModelsUrl = AiEndpointResolver.ResolveModelsUrl(storedProtocol, redactedStoredBaseUrl);
+        return AreBoundEndpointsEqual(draftModelsUrl, redactedModelsUrl, draftBaseUrl, redactedStoredBaseUrl);
+    }
+
+    private static bool AreBoundEndpointsEqual(
+        string? draftModelsUrl,
+        string? storedModelsUrl,
+        string? draftBaseUrl,
+        string? storedBaseUrl)
+    {
+        if ((draftModelsUrl == null) != (storedModelsUrl == null))
+            return false;
+
+        var (draftRawPath, draftRawQuery) = SplitNormalizedUrl(draftBaseUrl);
+        var (storedRawPath, storedRawQuery) = SplitNormalizedUrl(storedBaseUrl);
+        if (!string.Equals(draftRawQuery, storedRawQuery, StringComparison.Ordinal))
+            return false;
+
+        if (draftModelsUrl == null)
+            return string.Equals(draftRawPath, storedRawPath, StringComparison.OrdinalIgnoreCase);
+
+        return string.Equals(draftModelsUrl, storedModelsUrl, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static (string Path, string Query) SplitNormalizedUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return (string.Empty, string.Empty);
+
+        var trimmed = url.Trim();
+        var queryIndex = trimmed.IndexOf('?', StringComparison.Ordinal);
+        if (queryIndex < 0)
+            return (trimmed.TrimEnd('/'), string.Empty);
+
+        return (trimmed[..queryIndex].TrimEnd('/'), trimmed[queryIndex..]);
+    }
+
     private static IResult BuildPersistenceError(AiConfigPersistenceException ex) =>
         Results.Json(new
         {
@@ -280,6 +386,7 @@ public class AiProviderRequest
 public class AiProviderDiscoverRequest : AiProviderRequest
 {
     public string? ProviderId { get; set; }
+    public bool UseSavedCredentials { get; set; }
 }
 
 public class AiModelBatchRequest

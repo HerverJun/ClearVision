@@ -1,14 +1,27 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Desktop.Endpoints;
 using ClearVision.Product.Infrastructure.AI;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.DependencyInjection;
 using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Desktop.Tests;
@@ -400,6 +413,374 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
         finally
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ChatStream_WithInvalidExplicitModelId_ShouldReturnErrorImmediatelyWithoutCallingAnyUpstream()
+    {
+        await using var upstreamA = await LocalFakeAgentUpstream.StartAsync();
+        await using var upstreamB = await LocalFakeAgentUpstream.StartAsync();
+        await using var host = await VisionAgentV2EndpointTestHost.CreateAsync();
+
+        var modelB = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "model-active-b",
+            Name = "Active Upstream B",
+            DisplayName = "Active Upstream B",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            WireApi = AiModelConfig.WireApiChatCompletions,
+            Model = "gpt-b",
+            BaseUrl = $"{upstreamB.BaseUrl}/v1",
+            ApiKey = "key-b",
+            IsEnabled = true,
+            IsActive = true
+        });
+        host.AiConfigStore.SetActive(modelB.Id).Should().BeTrue();
+        host.AiConfigStore.Delete("model_default").Should().BeTrue();
+
+        var modelA = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "model-disabled-a",
+            Name = "Disabled Upstream A",
+            DisplayName = "停用模型A",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            WireApi = AiModelConfig.WireApiChatCompletions,
+            Model = "gpt-a",
+            BaseUrl = $"{upstreamA.BaseUrl}/v1",
+            ApiKey = "key-a",
+            IsEnabled = false
+        });
+
+        var modelC = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "model-deleted-c",
+            Name = "Deleted Model C",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            Model = "gpt-c",
+            BaseUrl = $"{upstreamA.BaseUrl}/v1",
+            ApiKey = "key-c",
+            IsEnabled = true
+        });
+        host.AiConfigStore.Delete(modelC.Id).Should().BeTrue();
+
+        var modelD = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "model-anthropic-d",
+            Name = "Anthropic Model D",
+            DisplayName = "Claude模型D",
+            Provider = "Anthropic Claude",
+            Protocol = AiModelConfig.ProtocolAnthropic,
+            Model = "claude-3-7-sonnet",
+            BaseUrl = $"{upstreamA.BaseUrl}/v1",
+            ApiKey = "key-d",
+            IsEnabled = true
+        });
+
+        // 创建会话并上传样本图
+        using var createSessionResp = await host.Client.PostAsync("/api/ai-v2/sessions", JsonContent(new { projectId = "proj-sec" }));
+        createSessionResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var sessionDoc = JsonDocument.Parse(await createSessionResp.Content.ReadAsStringAsync());
+        var sessionId = sessionDoc.RootElement.GetProperty("sessionId").GetString()!;
+
+        var pngPath = CreateSyntheticPng(host.TempDir, "sensitive_sample.png");
+        var pngBase64 = Convert.ToBase64String(await File.ReadAllBytesAsync(pngPath));
+        using var attachResp = await host.Client.PostAsync(
+            $"/api/ai-v2/sessions/{sessionId}/attachments",
+            JsonContent(new { fileName = "sensitive_sample.png", dataBase64 = pngBase64 }));
+        attachResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var attachDoc = JsonDocument.Parse(await attachResp.Content.ReadAsStringAsync());
+        var imageId = attachDoc.RootElement.GetProperty("imageId").GetString()!;
+
+        var invalidCases = new[]
+        {
+            (ModelId: modelA.Id, ExpectedText: "已停用"),
+            (ModelId: modelC.Id, ExpectedText: "不存在或已被删除"),
+            (ModelId: modelD.Id, ExpectedText: "不兼容 Agent V2")
+        };
+
+        foreach (var (invalidModelId, expectedText) in invalidCases)
+        {
+            // 首次发送 + 模拟旧轮次重试均必须硬拦截且绝不触碰任何上游
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                using var streamResp = await host.Client.PostAsync(
+                    $"/api/ai-v2/sessions/{sessionId}/chat/stream",
+                    JsonContent(new
+                    {
+                        message = attempt == 0 ? "分析这张产线样本图" : "重试上一轮分析",
+                        imageId,
+                        modelId = invalidModelId
+                    }));
+
+                streamResp.StatusCode.Should().Be(HttpStatusCode.OK);
+                var sseBody = await streamResp.Content.ReadAsStringAsync();
+                sseBody.Should().Contain("event: error");
+                sseBody.Should().NotContain("event: done");
+                sseBody.Should().NotContain("event: user_image_attached");
+                var errorMessage = ExtractFirstSseEventMessage(sseBody);
+                errorMessage.Should().Contain(expectedText);
+            }
+        }
+
+        // 无显式 modelId 且所有启用模型都不兼容 Agent V2 时，同样直接产出 error 且不触碰任何上游
+        var disabledB = host.AiConfigStore.GetById(modelB.Id)!;
+        disabledB.IsEnabled = false;
+        host.AiConfigStore.Update(modelB.Id, disabledB);
+
+        using (var noCompatibleResp = await host.Client.PostAsync(
+            $"/api/ai-v2/sessions/{sessionId}/chat/stream",
+            JsonContent(new
+            {
+                message = "自动选择模型",
+                imageId
+            })))
+        {
+            noCompatibleResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var sseBody = await noCompatibleResp.Content.ReadAsStringAsync();
+            sseBody.Should().Contain("event: error");
+            sseBody.Should().NotContain("event: done");
+            ExtractFirstSseEventMessage(sseBody).Should().Contain("OpenAI");
+        }
+
+        upstreamA.RequestCount.Should().Be(0);
+        upstreamB.RequestCount.Should().Be(0);
+    }
+
+    private static string ExtractFirstSseEventMessage(string sseBody)
+    {
+        var dataLine = sseBody
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .FirstOrDefault(line => line.StartsWith("data:", StringComparison.Ordinal));
+        dataLine.Should().NotBeNull($"SSE 响应应包含 data 行，实际内容:\n{sseBody}");
+        var json = dataLine!["data:".Length..].Trim();
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.GetProperty("message").GetString() ?? string.Empty;
+    }
+
+    [Fact]
+    public async Task DeleteSessionAttachment_ShouldSyncAvailableAndDefaultSamples_WhilePreservingHistoryPreview()
+    {
+        await using var host = await VisionAgentV2EndpointTestHost.CreateAsync();
+
+        var existingFlow = BuildExistingProjectFlowJson(out _, out _, out _, out _, out _, out _, out _, out _, out _, out _);
+        using var createResp = await host.Client.PostAsync(
+            "/api/ai-v2/sessions",
+            JsonContent(new { projectId = "proj-attach", currentFlow = existingFlow }));
+        createResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var createDoc = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync());
+        var sessionId = createDoc.RootElement.GetProperty("sessionId").GetString()!;
+
+        var png1Bytes = await File.ReadAllBytesAsync(CreateSyntheticPng(host.TempDir, "sample_1.png"));
+        var png2Bytes = await File.ReadAllBytesAsync(CreateSyntheticPng(host.TempDir, "sample_2.png"));
+
+        using var upload1 = await host.Client.PostAsync(
+            $"/api/ai-v2/sessions/{sessionId}/attachments",
+            JsonContent(new { fileName = "sample_1.png", dataBase64 = Convert.ToBase64String(png1Bytes) }));
+        upload1.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc1 = JsonDocument.Parse(await upload1.Content.ReadAsStringAsync());
+        var id1 = doc1.RootElement.GetProperty("imageId").GetString()!;
+
+        using var upload2 = await host.Client.PostAsync(
+            $"/api/ai-v2/sessions/{sessionId}/attachments",
+            JsonContent(new { fileName = "sample_2.png", dataBase64 = Convert.ToBase64String(png2Bytes) }));
+        upload2.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc2 = JsonDocument.Parse(await upload2.Content.ReadAsStringAsync());
+        var id2 = doc2.RootElement.GetProperty("imageId").GetString()!;
+
+        var managed = host.SessionManager.GetSession(sessionId)!;
+        managed.State.DefaultSampleImageId.Should().Be(id2);
+
+        // 移除第 2 张样本：默认样本回退到 id1，但历史预览 id2 仍可 200 访问
+        using (var del2 = await host.Client.DeleteAsync($"/api/ai-v2/sessions/{sessionId}/attachments/{id2}"))
+        {
+            var body = await del2.Content.ReadAsStringAsync();
+            del2.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            using var doc = JsonDocument.Parse(body);
+            doc.RootElement.GetProperty("removed").GetBoolean().Should().BeTrue();
+            doc.RootElement.GetProperty("defaultSampleImageId").GetString().Should().Be(id1);
+            doc.RootElement.GetProperty("availableSampleImageIds").EnumerateArray().Select(x => x.GetString())
+                .Should().Equal(id1);
+        }
+
+        using (var preview2 = await host.Client.GetAsync($"/api/ai-v2/sessions/{sessionId}/images/{id2}"))
+        {
+            preview2.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await preview2.Content.ReadAsByteArrayAsync()).Should().NotBeEmpty();
+        }
+
+        // 移除最后一张样本 id1：默认样本与路径均置 null，RunFlowOnImage(null) 提示重新选图，历史预览 id1 仍 200
+        using (var del1 = await host.Client.DeleteAsync($"/api/ai-v2/sessions/{sessionId}/attachments/{id1}"))
+        {
+            var body = await del1.Content.ReadAsStringAsync();
+            del1.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            using var doc = JsonDocument.Parse(body);
+            doc.RootElement.GetProperty("removed").GetBoolean().Should().BeTrue();
+            doc.RootElement.GetProperty("defaultSampleImageId").ValueKind.Should().Be(JsonValueKind.Null);
+            doc.RootElement.GetProperty("availableSampleImageIds").GetArrayLength().Should().Be(0);
+        }
+
+        managed.State.DefaultSampleImageId.Should().BeNull();
+        managed.State.DefaultSampleImagePath.Should().BeNull();
+
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var operatorFactory = scope.ServiceProvider.GetRequiredService<IOperatorFactory>();
+            var executionEngine = scope.ServiceProvider.GetRequiredService<IFlowExecutionEngine>();
+            var tools = new AgentV2VisionTools(
+                operatorFactory,
+                new AgentV2FlowDraftBuilder(operatorFactory),
+                new AgentV2SandboxRunner(executionEngine),
+                managed.State);
+
+            var noSampleJson = await tools.RunFlowOnImage(sampleImageId: null);
+            using var noSampleDoc = JsonDocument.Parse(noSampleJson);
+            noSampleDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+            noSampleDoc.RootElement.GetProperty("error").GetString().Should().Contain("尚未选择样本图");
+
+            var removedSampleJson = await tools.RunFlowOnImage(sampleImageId: id1);
+            using var removedSampleDoc = JsonDocument.Parse(removedSampleJson);
+            removedSampleDoc.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+        }
+
+        using (var preview1 = await host.Client.GetAsync($"/api/ai-v2/sessions/{sessionId}/images/{id1}"))
+        {
+            preview1.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await preview1.Content.ReadAsByteArrayAsync()).Should().NotBeEmpty();
+        }
+
+        // 不存在的会话删除附件应返回 404
+        using var notFound = await host.Client.DeleteAsync($"/api/ai-v2/sessions/missing-session-id/attachments/{id1}");
+        notFound.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private static StringContent JsonContent(object payload) =>
+        new(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+    private sealed class LocalFakeAgentUpstream : IAsyncDisposable
+    {
+        private readonly WebApplication _app;
+        private readonly ConcurrentQueue<string> _paths;
+
+        private LocalFakeAgentUpstream(WebApplication app, string baseUrl, ConcurrentQueue<string> paths)
+        {
+            _app = app;
+            BaseUrl = baseUrl;
+            _paths = paths;
+        }
+
+        public string BaseUrl { get; }
+
+        public int RequestCount => _paths.Count;
+
+        public static async Task<LocalFakeAgentUpstream> StartAsync()
+        {
+            var paths = new ConcurrentQueue<string>();
+            var builder = WebApplication.CreateBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseKestrel();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+
+            var app = builder.Build();
+            app.Map("/{**catchAll}", async (HttpContext ctx) =>
+            {
+                paths.Enqueue($"{ctx.Request.Method} {ctx.Request.Path}");
+                ctx.Response.StatusCode = StatusCodes.Status200OK;
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.WriteAsync("""{"id":"fake","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}""");
+            });
+
+            await app.StartAsync();
+            var address = app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!
+                .Addresses.First();
+            return new LocalFakeAgentUpstream(app, address.TrimEnd('/'), paths);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+        }
+    }
+
+    private sealed class VisionAgentV2EndpointTestHost : IAsyncDisposable
+    {
+        private readonly WebApplication _app;
+
+        private VisionAgentV2EndpointTestHost(
+            WebApplication app,
+            AiConfigStore aiConfigStore,
+            AgentV2SessionManager sessionManager,
+            string tempDir)
+        {
+            _app = app;
+            AiConfigStore = aiConfigStore;
+            SessionManager = sessionManager;
+            TempDir = tempDir;
+            Client = app.GetTestClient();
+        }
+
+        public HttpClient Client { get; }
+
+        public AiConfigStore AiConfigStore { get; }
+
+        public AgentV2SessionManager SessionManager { get; }
+
+        public IServiceProvider Services => _app.Services;
+
+        public string TempDir { get; }
+
+        public static async Task<VisionAgentV2EndpointTestHost> CreateAsync()
+        {
+            var tempDir = CreateTempDir();
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+            {
+                EnvironmentName = Environments.Development
+            });
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseTestServer();
+            builder.Services.AddVisionRuntimeCoreServices();
+            builder.Services.AddSingleton(Substitute.For<IProjectRepository>());
+
+            var aiConfigStore = new AiConfigStore(
+                Options.Create(new AiGenerationOptions
+                {
+                    Provider = "OpenAI Compatible",
+                    Model = "gpt-4o-mini",
+                    ApiKey = "default-key",
+                    BaseUrl = "https://api.openai.com/v1",
+                    TimeoutSeconds = 90
+                }),
+                NullLogger<AiConfigStore>.Instance,
+                Path.Combine(tempDir, "ai-config"));
+            builder.Services.AddSingleton(aiConfigStore);
+            builder.Services.AddSingleton<AgentV2SessionManager>();
+
+            var app = builder.Build();
+            app.MapVisionAgentV2Endpoints();
+            await app.StartAsync();
+
+            return new VisionAgentV2EndpointTestHost(
+                app,
+                aiConfigStore,
+                app.Services.GetRequiredService<AgentV2SessionManager>(),
+                tempDir);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+            if (Directory.Exists(TempDir))
+            {
+                Directory.Delete(TempDir, recursive: true);
+            }
         }
     }
 }

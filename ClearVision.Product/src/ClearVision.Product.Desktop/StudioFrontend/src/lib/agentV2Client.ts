@@ -1,0 +1,259 @@
+import {
+  ApiError,
+  StaleSessionError,
+  apiClient,
+  getApiAuthToken,
+  getApiSessionSignal,
+  resolveApiBaseUrl,
+} from '@/lib/apiClient';
+import { useAuthStore } from '@/stores/auth';
+import type {
+  AgentV2Attachment,
+  AgentV2ChatRequestPayload,
+  AgentV2ModelItem,
+  AgentV2SessionInfo,
+  AgentV2SseEvent,
+  AgentV2SseEventKind,
+  CreateAgentV2SessionPayload,
+  DeleteAgentV2AttachmentResponse,
+} from '@/types/agentV2';
+
+function linkSignals(signals: Array<AbortSignal | undefined>): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const cleanups: Array<() => void> = [];
+  for (const sig of signals) {
+    if (!sig) continue;
+    if (sig.aborted) {
+      controller.abort(sig.reason);
+      break;
+    }
+    const onAbort = () => controller.abort(sig.reason);
+    sig.addEventListener('abort', onAbort, { once: true });
+    cleanups.push(() => sig.removeEventListener('abort', onAbort));
+  }
+  return { signal: controller.signal, cleanup: () => cleanups.forEach((fn) => fn()) };
+}
+
+async function toApiError(response: Response): Promise<ApiError> {
+  const rawText = await response.text().catch(() => '');
+  let parsed: Record<string, unknown> | null = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
+  const code = String(parsed?.code ?? parsed?.Code ?? parsed?.errorCode ?? '');
+  const message = String(
+    parsed?.error ?? parsed?.Error ?? parsed?.detail ?? parsed?.Detail ?? parsed?.message ??
+      parsed?.Message ?? parsed?.title ?? (rawText ? rawText.slice(0, 300) : `请求失败 (HTTP ${response.status})`)
+  );
+  return new ApiError(message, { status: response.status, code, payload: parsed });
+}
+
+async function fetchWithSession(
+  path: string,
+  init: Omit<RequestInit, 'signal'>,
+  callerSignal?: AbortSignal,
+  networkFallback = '网络请求失败，请检查本地服务状态'
+): Promise<{ response: Response; sessionSignal: AbortSignal; cleanup: () => void }> {
+  const sessionSignal = getApiSessionSignal();
+  const linked = linkSignals([callerSignal, sessionSignal]);
+  const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
+  const token = getApiAuthToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response: Response;
+  try {
+    response = await fetch(`${resolveApiBaseUrl()}${path}`, { ...init, headers, signal: linked.signal });
+  } catch (err) {
+    linked.cleanup();
+    if (sessionSignal.aborted) throw new StaleSessionError();
+    if (callerSignal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      throw new DOMException('已取消当前请求', 'AbortError');
+    }
+    throw new ApiError(err instanceof Error ? err.message : networkFallback);
+  }
+
+  if (sessionSignal.aborted) {
+    linked.cleanup();
+    throw new StaleSessionError();
+  }
+  if (!response.ok) {
+    linked.cleanup();
+    if (response.status === 401) {
+      try {
+        useAuthStore().handleUnauthorized({ status: 401, path });
+      } catch {
+        // ignore if store is unavailable outside Pinia
+      }
+    }
+    throw await toApiError(response);
+  }
+  return { response, sessionSignal, cleanup: linked.cleanup };
+}
+
+export async function listAgentV2Models(): Promise<AgentV2ModelItem[]> {
+  const res = await apiClient.get<{ models?: AgentV2ModelItem[] }>('/ai-v2/models');
+  return Array.isArray(res?.models) ? res.models : [];
+}
+
+export async function createAgentV2Session(payload: CreateAgentV2SessionPayload = {}): Promise<AgentV2SessionInfo> {
+  return await apiClient.post<AgentV2SessionInfo>('/ai-v2/sessions', {
+    projectId: payload.projectId ?? null,
+    currentFlow: payload.currentFlow ?? null,
+    canvasFlowHash: payload.canvasFlowHash ?? null,
+    sampleImagePath: payload.sampleImagePath ?? null,
+  });
+}
+
+export async function uploadAgentV2AttachmentFile(
+  sessionId: string,
+  file: File,
+  options: { signal?: AbortSignal } = {}
+): Promise<AgentV2Attachment> {
+  const formData = new FormData();
+  formData.append('file', file, file.name || 'sample.png');
+  const { response, cleanup } = await fetchWithSession(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/attachments`,
+    { method: 'POST', body: formData },
+    options.signal,
+    '上传样本图失败，请检查本地服务状态'
+  );
+  try {
+    return (await response.json()) as AgentV2Attachment;
+  } finally {
+    cleanup();
+  }
+}
+
+export async function attachAgentV2FilePath(
+  sessionId: string,
+  filePath: string,
+  fileName?: string | null
+): Promise<AgentV2Attachment> {
+  return await apiClient.post<AgentV2Attachment>(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/attachments`,
+    { filePath, fileName: fileName ?? null }
+  );
+}
+
+export async function deleteAgentV2Attachment(
+  sessionId: string,
+  imageId: string
+): Promise<DeleteAgentV2AttachmentResponse> {
+  return await apiClient.delete<DeleteAgentV2AttachmentResponse>(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(imageId)}`
+  );
+}
+
+export async function cancelAgentV2Turn(sessionId: string): Promise<{ cancelled: boolean }> {
+  if (!sessionId) return { cancelled: false };
+  return await apiClient.post<{ cancelled: boolean }>(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/cancel`,
+    {}
+  );
+}
+
+/** 按后端 /api/ai-v2/... 路径契约拉取带认证图像并生成 ObjectURL。 */
+export async function fetchAgentV2ImageBlobUrl(imageUrl: string): Promise<string> {
+  const trimmed = String(imageUrl ?? '').trim();
+  if (!trimmed) return '';
+  const path = trimmed.startsWith('/api/') ? trimmed.slice(4) : trimmed;
+  if (!path.startsWith('/ai-v2/')) {
+    throw new ApiError('非法的 Agent V2 图像路径，预期以 /api/ai-v2/ 开头');
+  }
+  const { blob } = await apiClient.getBlob(path);
+  return URL.createObjectURL(blob);
+}
+
+function parseSseBlock(block: string): AgentV2SseEvent | null {
+  if (!block || !block.trim()) return null;
+  let eventName = 'message';
+  const dataLines: string[] = [];
+  for (const line of block.split(/\r?\n/)) {
+    if (!line || line.startsWith(':')) continue;
+    if (line.startsWith('event:')) eventName = line.slice(6).trim();
+    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+  }
+  if (dataLines.length === 0) return null;
+  const rawData = dataLines.join('\n');
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(rawData) as Record<string, unknown>;
+  } catch {
+    parsed = { kind: eventName, message: rawData };
+  }
+  const kind = String(parsed.kind ?? eventName) as AgentV2SseEventKind;
+  return { ...parsed, kind, message: typeof parsed.message === 'string' ? parsed.message : '' } as AgentV2SseEvent;
+}
+
+export interface StreamAgentV2ChatOptions {
+  signal?: AbortSignal;
+  onEvent?: (event: AgentV2SseEvent) => void;
+}
+
+/** 单次 POST Fetch SSE 流消费（禁止自动重连，避免重跑多轮工具调用）。 */
+export async function streamAgentV2Chat(
+  sessionId: string,
+  payload: AgentV2ChatRequestPayload,
+  options: StreamAgentV2ChatOptions = {}
+): Promise<void> {
+  const { response, sessionSignal, cleanup } = await fetchWithSession(
+    `/ai-v2/sessions/${encodeURIComponent(sessionId)}/chat/stream`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(payload),
+    },
+    options.signal,
+    '流式连接失败，请检查本地服务状态'
+  );
+
+  if (!response.body) {
+    cleanup();
+    throw new ApiError('后端未返回流式响应体。', { status: response.status });
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let receivedTerminal = false;
+
+  const emitBlock = (block: string) => {
+    const ev = parseSseBlock(block);
+    if (!ev) return;
+    if (ev.kind === 'done' || ev.kind === 'cancelled' || ev.kind === 'error') receivedTerminal = true;
+    options.onEvent?.(ev);
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (sessionSignal.aborted) throw new StaleSessionError();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? '';
+      blocks.forEach(emitBlock);
+    }
+    const tail = buffer + decoder.decode();
+    if (tail.trim()) emitBlock(tail);
+    if (!receivedTerminal) throw new ApiError('流式响应意外中断，未收到完成事件。');
+  } catch (err) {
+    if (err instanceof StaleSessionError || err instanceof ApiError) throw err;
+    if (sessionSignal.aborted) throw new StaleSessionError();
+    if (options.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      throw new DOMException('已取消当前流式请求', 'AbortError');
+    }
+    throw new ApiError(err instanceof Error ? err.message : '流式响应读取中断');
+  } finally {
+    cleanup();
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+}

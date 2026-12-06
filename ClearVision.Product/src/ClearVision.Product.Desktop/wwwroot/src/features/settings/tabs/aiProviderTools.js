@@ -262,17 +262,33 @@ export function installAiProviderTools(SettingsView) {
             this.aiDiscoverState = { modelId, loading: true, result: null, filter: '', selected: new Set() };
             this.refreshAiDiscoverPanel();
 
-            const protocol = this.normalizeAiProtocol(aiTab.querySelector('#cfg-ai-protocol')?.value, aiTab.querySelector('#cfg-ai-provider')?.value);
+            const provider = aiTab.querySelector('#cfg-ai-provider')?.value || '';
+            const protocol = this.normalizeAiProtocol(aiTab.querySelector('#cfg-ai-protocol')?.value, provider);
+            const baseUrl = aiTab.querySelector('#cfg-ai-baseurl')?.value || '';
+            const authMode = this.normalizeAiAuthMode(aiTab.querySelector('#cfg-ai-authmode')?.value, protocol);
+            const reuseEl = aiTab.querySelector('#cfg-ai-discover-use-saved-credentials');
+            const useSavedCredentials = Boolean(reuseEl?.checked && !reuseEl.disabled && model.providerId);
+            const request = useSavedCredentials
+                ? {
+                    useSavedCredentials: true,
+                    providerId: model.providerId,
+                    provider,
+                    protocol,
+                    baseUrl,
+                    authMode
+                }
+                : {
+                    useSavedCredentials: false,
+                    providerId: null,
+                    provider,
+                    protocol,
+                    baseUrl,
+                    authMode,
+                    apiKey: aiTab.querySelector('#cfg-ai-apikey')?.value || ''
+                };
             let result;
             try {
-                result = await settingsApi.discoverAiModels({
-                    providerId: model.providerId || null,
-                    provider: aiTab.querySelector('#cfg-ai-provider')?.value || '',
-                    protocol,
-                    baseUrl: aiTab.querySelector('#cfg-ai-baseurl')?.value || '',
-                    authMode: this.normalizeAiAuthMode(aiTab.querySelector('#cfg-ai-authmode')?.value, protocol),
-                    apiKey: aiTab.querySelector('#cfg-ai-apikey')?.value || ''
-                });
+                result = await settingsApi.discoverAiModels(request);
             } catch (err) {
                 result = { ok: false, errorCode: 'request_failed', message: err.message, models: [] };
             }
@@ -394,6 +410,12 @@ export function installAiProviderTools(SettingsView) {
                 if (el?.id === 'ai-provider-template') {
                     this.applyAiProviderTemplate(el.value);
                     el.value = '';
+                } else if (el?.id === 'cfg-ai-apikey-clear' && el.checked) {
+                    const reuseEl = aiTab.querySelector('#cfg-ai-discover-use-saved-credentials');
+                    if (reuseEl?.checked) reuseEl.checked = false;
+                } else if (el?.id === 'cfg-ai-apikey' && String(el.value || '').trim().length > 0) {
+                    const reuseEl = aiTab.querySelector('#cfg-ai-discover-use-saved-credentials');
+                    if (reuseEl?.checked) reuseEl.checked = false;
                 } else if (el?.dataset?.discoverModel && this.aiDiscoverState) {
                     const id = el.dataset.discoverModel;
                     if (el.checked) this.aiDiscoverState.selected.add(id);
@@ -403,6 +425,10 @@ export function installAiProviderTools(SettingsView) {
             });
 
             aiTab.addEventListener('input', (e) => {
+                if (e.target?.id === 'cfg-ai-apikey' && String(e.target.value || '').trim().length > 0) {
+                    const reuseEl = aiTab.querySelector('#cfg-ai-discover-use-saved-credentials');
+                    if (reuseEl?.checked) reuseEl.checked = false;
+                }
                 if (!this.aiDiscoverState) return;
                 if (e.target?.id === 'ai-discover-search') {
                     this.aiDiscoverState.filter = e.target.value;

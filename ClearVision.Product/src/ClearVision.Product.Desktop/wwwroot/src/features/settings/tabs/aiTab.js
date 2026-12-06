@@ -830,6 +830,18 @@ export function installAiTab(SettingsView) {
             const lastTestStatus = this.escapeHtml(m.lastTestStatus || 'untested');
             const lastTestAt = this.escapeHtml(m.lastTestAt || '-');
             const lastTestLatency = Number.isFinite(Number(m.lastTestLatencyMs)) ? `${m.lastTestLatencyMs} ms` : '-';
+            const provider = this.getAiProviderForModel?.(m) || null;
+            const hasSavedHeaders = Boolean(
+                (provider?.extraHeaders && Object.keys(provider.extraHeaders).length > 0)
+                || (m?.extraHeaders && Object.keys(m.extraHeaders).length > 0)
+            );
+            const hasSavedQuery = Boolean(
+                (provider?.extraQuery && Object.keys(provider.extraQuery).length > 0)
+                || (m?.extraQuery && Object.keys(m.extraQuery).length > 0)
+            );
+            const canReuseSavedCredentials = Boolean(
+                m?.providerId && (m?.hasApiKey || provider?.hasApiKey || hasSavedHeaders || hasSavedQuery)
+            );
 
             formContainer.innerHTML = `
                 ${this.renderAiProviderToolbarHtml(m)}
@@ -903,6 +915,9 @@ export function installAiTab(SettingsView) {
                             <input type="text" class="cv-input font-mono" id="cfg-ai-model" list="ai-discover-datalist" value="${modelValue}" placeholder="如 deepseek-chat，或点击右侧从上游获取">
                             <button type="button" class="cv-btn settings-btn-light" id="btn-ai-discover" ${this.hasCapability(Capabilities.AI_MODELS_TEST) ? '' : 'disabled aria-disabled="true"'}>🔍 获取模型</button>
                         </div>
+                        <label class="ai-checkbox-line">
+                            <input type="checkbox" id="cfg-ai-discover-use-saved-credentials" ${canReuseSavedCredentials ? 'checked' : 'disabled aria-disabled="true"'}> 获取模型时复用已保存凭据
+                        </label>
                         <datalist id="ai-discover-datalist">${this.renderAiDiscoverDatalistHtml()}</datalist>
                         <div id="ai-discover-panel">${this.renderAiDiscoverPanelHtml(m)}</div>
                     </div>

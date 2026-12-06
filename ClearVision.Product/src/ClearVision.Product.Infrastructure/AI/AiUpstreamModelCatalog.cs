@@ -43,6 +43,9 @@ public sealed class AiUpstreamModelCatalog
         _httpClient = httpClient;
     }
 
+    public static HttpMessageHandler CreateHttpMessageHandler() =>
+        new SocketsHttpHandler { AllowAutoRedirect = false };
+
     public async Task<AiUpstreamModelListResult> ListAsync(AiProviderConfig provider, CancellationToken cancellationToken)
     {
         var protocol = AiModelConfig.NormalizeProtocol(provider.Protocol, provider.Provider);
@@ -75,6 +78,18 @@ public sealed class AiUpstreamModelCatalog
                 using var request = BuildRequest(requestUrl, protocol, authMode, provider);
                 using var response = await _httpClient.SendAsync(
                     request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+
+                if ((int)response.StatusCode is >= 300 and <= 399)
+                {
+                    stopwatch.Stop();
+                    var status = (int)response.StatusCode;
+                    return Fail(
+                        "redirect_not_allowed",
+                        $"上游返回重定向（HTTP {status}），出于凭据安全已禁止自动跟随，请直接配置最终上游地址。",
+                        status,
+                        Elapsed(stopwatch),
+                        modelsUrl);
+                }
 
                 if (!response.IsSuccessStatusCode)
                 {

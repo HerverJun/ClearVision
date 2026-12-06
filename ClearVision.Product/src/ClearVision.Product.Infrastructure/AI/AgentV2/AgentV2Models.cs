@@ -86,6 +86,7 @@ public sealed record AgentV2ProgressEvent(
 public sealed class AgentV2SessionState
 {
     private readonly object _sync = new();
+    private readonly List<string> _sampleImageOrder = new();
     private int _runCounter;
     private int _paramStepCounter;
     private int _draftBuildRevision;
@@ -258,10 +259,56 @@ public sealed class AgentV2SessionState
 
     public void RegisterSampleImage(AgentV2ImageArtifact artifact)
     {
-        ImageIndex[artifact.ImageId] = artifact;
-        SessionSampleImages[artifact.ImageId] = artifact;
-        DefaultSampleImageId = artifact.ImageId;
-        DefaultSampleImagePath = artifact.FilePath;
+        lock (_sync)
+        {
+            ImageIndex[artifact.ImageId] = artifact;
+            SessionSampleImages[artifact.ImageId] = artifact;
+            _sampleImageOrder.RemoveAll(id => string.Equals(id, artifact.ImageId, StringComparison.OrdinalIgnoreCase));
+            _sampleImageOrder.Add(artifact.ImageId);
+            DefaultSampleImageId = artifact.ImageId;
+            DefaultSampleImagePath = artifact.FilePath;
+        }
+    }
+
+    public bool RemoveSampleImage(string imageId)
+    {
+        if (string.IsNullOrWhiteSpace(imageId))
+        {
+            return false;
+        }
+
+        var trimmed = imageId.Trim();
+        lock (_sync)
+        {
+            // 仅从会话可用样本移除；严禁从 ImageIndex 删除或删除磁盘文件，以保留历史消息预览。
+            var removed = SessionSampleImages.TryRemove(trimmed, out _);
+            _sampleImageOrder.RemoveAll(id => string.Equals(id, trimmed, StringComparison.OrdinalIgnoreCase));
+
+            if (string.Equals(DefaultSampleImageId, trimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                AgentV2ImageArtifact? nextDefault = null;
+                for (var i = _sampleImageOrder.Count - 1; i >= 0; i--)
+                {
+                    var candidateId = _sampleImageOrder[i];
+                    if (SessionSampleImages.TryGetValue(candidateId, out var candidate) &&
+                        File.Exists(candidate.FilePath))
+                    {
+                        nextDefault = candidate;
+                        break;
+                    }
+                }
+
+                nextDefault ??= SessionSampleImages.Values
+                    .Where(a => File.Exists(a.FilePath))
+                    .OrderBy(a => a.ImageId, StringComparer.OrdinalIgnoreCase)
+                    .LastOrDefault();
+
+                DefaultSampleImageId = nextDefault?.ImageId;
+                DefaultSampleImagePath = nextDefault?.FilePath;
+            }
+
+            return removed;
+        }
     }
 
     public AgentV2ImageArtifact RegisterSampleImageFromFile(string localFilePath, string? displayFileName = null)
@@ -347,10 +394,30 @@ public sealed class AgentV2SessionState
 
     public IReadOnlyList<AgentV2ImageArtifact> ListSampleImages()
     {
-        return SessionSampleImages.Values
-            .Where(a => File.Exists(a.FilePath))
-            .OrderBy(a => a.ImageId, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        lock (_sync)
+        {
+            var result = new List<AgentV2ImageArtifact>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var id in _sampleImageOrder)
+            {
+                if (SessionSampleImages.TryGetValue(id, out var artifact) &&
+                    File.Exists(artifact.FilePath) &&
+                    seen.Add(artifact.ImageId))
+                {
+                    result.Add(artifact);
+                }
+            }
+
+            foreach (var artifact in SessionSampleImages.Values
+                .Where(a => File.Exists(a.FilePath) && seen.Add(a.ImageId))
+                .OrderBy(a => a.ImageId, StringComparer.OrdinalIgnoreCase))
+            {
+                result.Add(artifact);
+            }
+
+            return result;
+        }
     }
 
     public void RecordDeliveredImage(AgentV2ImageArtifact artifact)

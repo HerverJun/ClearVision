@@ -130,6 +130,13 @@ public sealed class AgentV2SessionManager
         return artifact;
     }
 
+    public bool RemoveSampleImage(ManagedAgentSession managed, string imageId)
+    {
+        var removed = managed.State.RemoveSampleImage(imageId);
+        managed.Touch();
+        return removed;
+    }
+
     public bool TryGetImageArtifact(string sessionId, string imageId, out AgentV2ImageArtifact? artifact)
     {
         artifact = null;
@@ -191,10 +198,10 @@ public sealed class AgentV2SessionManager
     {
         managed.Touch();
 
-        var selectedModel = ResolveModel(modelId);
+        var (selectedModel, modelError) = ResolveModel(modelId);
         if (selectedModel == null)
         {
-            yield return new AgentV2ProgressEvent("error", "未找到已启用的 AI 模型配置，请先在设置 -> AI 模型中配置并启用。");
+            yield return new AgentV2ProgressEvent("error", modelError ?? "未找到已启用的 AI 模型配置，请先在设置 -> AI 模型中配置并启用。");
             yield break;
         }
 
@@ -427,18 +434,53 @@ public sealed class AgentV2SessionManager
         return null;
     }
 
-    private AiModelConfig? ResolveModel(string? modelId)
+    private (AiModelConfig? Model, string? ErrorMessage) ResolveModel(string? modelId)
     {
         var models = _aiConfigStore.GetAll();
         if (!string.IsNullOrWhiteSpace(modelId))
         {
+            var requestedId = modelId.Trim();
             var found = models.FirstOrDefault(m =>
-                string.Equals(m.Id, modelId.Trim(), StringComparison.OrdinalIgnoreCase) && m.IsEnabled);
-            if (found != null) return found;
+                string.Equals(m.Id, requestedId, StringComparison.OrdinalIgnoreCase));
+            if (found == null)
+            {
+                return (null, "指定的 AI 模型不存在或已被删除，请重新选择可用模型。");
+            }
+
+            var displayName = !string.IsNullOrWhiteSpace(found.DisplayName)
+                ? found.DisplayName
+                : !string.IsNullOrWhiteSpace(found.Name) ? found.Name : found.Id;
+
+            if (!found.IsEnabled)
+            {
+                return (null, $"指定的 AI 模型“{displayName}”已停用，请重新选择可用模型。");
+            }
+
+            var protocol = AiModelConfig.NormalizeProtocol(found.Protocol, found.Provider);
+            if (!string.Equals(protocol, AiModelConfig.ProtocolOpenAiCompatible, StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, $"指定的 AI 模型“{displayName}”当前协议（{protocol}）不兼容 Agent V2，请重新选择 OpenAI 兼容模型。");
+            }
+
+            return (found, null);
         }
 
-        return models.FirstOrDefault(m => m.IsActive && m.IsEnabled)
-               ?? models.FirstOrDefault(m => m.IsEnabled);
+        var compatibleEnabled = models
+            .Where(m => m.IsEnabled &&
+                string.Equals(
+                    AiModelConfig.NormalizeProtocol(m.Protocol, m.Provider),
+                    AiModelConfig.ProtocolOpenAiCompatible,
+                    StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var fallback = compatibleEnabled.FirstOrDefault(m => m.IsActive)
+                       ?? compatibleEnabled.FirstOrDefault();
+        if (fallback == null)
+        {
+            return (null, "未找到已启用且兼容 Agent V2 的 OpenAI 兼容 AI 模型配置，请先在设置 -> AI 模型中配置并启用。");
+        }
+
+        return (fallback, null);
     }
 
     private void CleanupExpiredSessions()

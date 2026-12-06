@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -11,9 +12,13 @@ using ClearVision.Product.Infrastructure.AI.Tools;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -1695,7 +1700,7 @@ public class AiModelEndpointsTests
     }
 
     [Fact]
-    public async Task DiscoverModels_ShouldUseDraftAndFallBackToStoredKeyWithoutEchoingIt()
+    public async Task DiscoverModels_ShouldReuseStoredKeyOnlyWhenExplicitlyRequestedAndTargetMatches()
     {
         HttpRequestMessage? captured = null;
         await using var host = await AiModelEndpointTestHost.CreateAsync((request, _) =>
@@ -1706,15 +1711,16 @@ public class AiModelEndpointsTests
         var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
         {
             Name = "Stored",
-            BaseUrl = "https://stored.example/v1",
+            BaseUrl = "https://stored.example/api/paas/v4",
             ApiKey = "stored-secret-key"
         });
 
         using var response = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
         {
             providerId = provider.Id,
+            useSavedCredentials = true,
             protocol = "openai_compatible",
-            baseUrl = "https://draft.example/api/paas/v4"
+            baseUrl = "https://stored.example/api/paas/v4/"
         }));
 
         var json = await response.Content.ReadAsStringAsync();
@@ -1724,8 +1730,345 @@ public class AiModelEndpointsTests
         document.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
         document.RootElement.GetProperty("models").EnumerateArray().Select(x => x.GetProperty("id").GetString())
             .Should().Equal("m-a", "m-b");
-        captured!.RequestUri!.ToString().Should().Be("https://draft.example/api/paas/v4/models");
+        captured!.RequestUri!.ToString().Should().Be("https://stored.example/api/paas/v4/models");
         captured.Headers.Authorization!.Parameter.Should().Be("stored-secret-key");
+    }
+
+    [Fact]
+    public async Task DiscoverModels_WithLocalFakeUpstreams_ShouldBlockTargetMismatchIsolateTempKeyAndAllowBoundReuse()
+    {
+        await using var upstreamA = await LocalFakeUpstreamServer.StartAsync("{\"data\":[{\"id\":\"model-from-a\"}]}");
+        await using var upstreamB = await LocalFakeUpstreamServer.StartAsync("{\"data\":[{\"id\":\"model-from-b\"}]}");
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        var providerA = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "Upstream A",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            BaseUrl = $"{upstreamA.BaseUrl}/v1",
+            AuthMode = AiModelConfig.AuthModeBearer,
+            ApiKey = "SECRET-KEY-A",
+            ExtraHeaders = new Dictionary<string, string> { ["X-Tenant"] = "secret-hdr" },
+            ExtraQuery = new Dictionary<string, string> { ["api_token"] = "secret-q" }
+        });
+
+        // 1. 改址复用：useSavedCredentials=true 但 baseUrl 指向 upstreamB → 400 且 upstreamB 收到 0 个请求
+        using (var mismatch = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = providerA.Id,
+            protocol = "openai_compatible",
+            authMode = "bearer",
+            baseUrl = $"{upstreamB.BaseUrl}/v1"
+        })))
+        {
+            var mismatchJson = await mismatch.Content.ReadAsStringAsync();
+            mismatch.StatusCode.Should().Be(HttpStatusCode.BadRequest, mismatchJson);
+            mismatchJson.Should().NotContain("SECRET-KEY-A");
+            mismatchJson.Should().NotContain("secret-hdr");
+            mismatchJson.Should().NotContain("secret-q");
+            using var doc = JsonDocument.Parse(mismatchJson);
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH");
+            upstreamB.Requests.Should().BeEmpty();
+            upstreamA.Requests.Should().BeEmpty();
+        }
+
+        // 1b. 篡改 BaseUrl query 或缺少 providerId 也必须在发出上游请求前被拦截
+        using (var queryTamper = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = providerA.Id,
+            protocol = "openai_compatible",
+            authMode = "bearer",
+            baseUrl = $"{upstreamA.BaseUrl}/v1?hijack=1"
+        })))
+        {
+            queryTamper.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            using var doc = JsonDocument.Parse(await queryTamper.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH");
+            upstreamA.Requests.Should().BeEmpty();
+        }
+
+        using (var missingProvider = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            protocol = "openai_compatible",
+            baseUrl = $"{upstreamA.BaseUrl}/v1"
+        })))
+        {
+            missingProvider.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            using var doc = JsonDocument.Parse(await missingProvider.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("AI_DISCOVER_PROVIDER_REQUIRED");
+            upstreamA.Requests.Should().BeEmpty();
+        }
+
+        // 2a. 临时 Key 留空（无鉴权直达 upstreamB）：绝不继承 providerA 的 ApiKey / ExtraHeaders / ExtraQuery
+        using (var tempNoAuth = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = false,
+            providerId = providerA.Id,
+            protocol = "openai_compatible",
+            authMode = "none",
+            baseUrl = $"{upstreamB.BaseUrl}/v1",
+            apiKey = ""
+        })))
+        {
+            var tempJson = await tempNoAuth.Content.ReadAsStringAsync();
+            tempNoAuth.StatusCode.Should().Be(HttpStatusCode.OK, tempJson);
+            using var doc = JsonDocument.Parse(tempJson);
+            doc.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
+            upstreamB.Requests.Should().ContainSingle();
+            var received = upstreamB.Requests[0];
+            received.Headers.Should().NotContainKey("Authorization");
+            received.Headers.Should().NotContainKey("X-Tenant");
+            string.Join(";", received.Headers.Select(kv => $"{kv.Key}={kv.Value}"))
+                .Should().NotContain("SECRET-KEY-A").And.NotContain("secret-hdr");
+            received.QueryString.Should().NotContain("api_token").And.NotContain("secret-q");
+        }
+
+        // 2b. 临时 Key 留空（默认 bearer 模式）：绝不回退读取 stored.ApiKey，直接返回 missing_api_key
+        using (var tempEmptyBearer = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = false,
+            providerId = providerA.Id,
+            protocol = "openai_compatible",
+            baseUrl = $"{upstreamB.BaseUrl}/v1",
+            apiKey = ""
+        })))
+        {
+            tempEmptyBearer.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var doc = JsonDocument.Parse(await tempEmptyBearer.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("missing_api_key");
+            upstreamB.Requests.Should().HaveCount(1);
+        }
+
+        // 3. 明确复用 + 连接一致：200 且 upstreamA 收到正确凭据与扩展头/查询参数
+        using (var boundReuse = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = providerA.Id,
+            protocol = "openai_compatible",
+            authMode = "bearer",
+            baseUrl = $"{upstreamA.BaseUrl}/v1"
+        })))
+        {
+            var reuseJson = await boundReuse.Content.ReadAsStringAsync();
+            boundReuse.StatusCode.Should().Be(HttpStatusCode.OK, reuseJson);
+            reuseJson.Should().NotContain("SECRET-KEY-A");
+            reuseJson.Should().NotContain("secret-hdr");
+            reuseJson.Should().NotContain("secret-q");
+            using var doc = JsonDocument.Parse(reuseJson);
+            doc.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
+            doc.RootElement.GetProperty("models").EnumerateArray().Select(x => x.GetProperty("id").GetString())
+                .Should().Equal("model-from-a");
+            upstreamA.Requests.Should().ContainSingle();
+            var received = upstreamA.Requests[0];
+            received.Headers.Should().ContainKey("Authorization")
+                .WhoseValue.Should().Be("Bearer SECRET-KEY-A");
+            received.Headers.Should().ContainKey("X-Tenant")
+                .WhoseValue.Should().Be("secret-hdr");
+            received.QueryString.Should().Contain("api_token=secret-q");
+        }
+    }
+
+    [Fact]
+    public async Task DiscoverModels_HeaderKeyProvider_ShouldEnforceAuthHeaderBindingBeforeReusingCredentials()
+    {
+        await using var upstreamA = await LocalFakeUpstreamServer.StartAsync("{\"data\":[{\"id\":\"header-model\"}]}");
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "Header Key Provider",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            BaseUrl = $"{upstreamA.BaseUrl}/v1",
+            AuthMode = AiModelConfig.AuthModeHeaderKey,
+            AuthHeaderName = "X-Custom-Key",
+            ApiKey = "SECRET-HDR-KEY"
+        });
+
+        using (var wrongHeader = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = provider.Id,
+            protocol = "openai_compatible",
+            authMode = "header_key",
+            authHeaderName = "X-Other-Key",
+            baseUrl = $"{upstreamA.BaseUrl}/v1"
+        })))
+        {
+            wrongHeader.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            using var doc = JsonDocument.Parse(await wrongHeader.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH");
+            upstreamA.Requests.Should().BeEmpty();
+        }
+
+        using (var matched = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = provider.Id,
+            protocol = "openai_compatible",
+            authMode = "header_key",
+            baseUrl = $"{upstreamA.BaseUrl}/v1"
+        })))
+        {
+            matched.StatusCode.Should().Be(HttpStatusCode.OK);
+            upstreamA.Requests.Should().ContainSingle();
+            upstreamA.Requests[0].Headers.Should().ContainKey("X-Custom-Key")
+                .WhoseValue.Should().Be("SECRET-HDR-KEY");
+        }
+    }
+
+    [Fact]
+    public async Task DiscoverModels_WithRedactedStoredBaseUrl_ShouldAllowUnchangedReuseAndRestoreRealUrlForUpstream()
+    {
+        await using var upstreamA = await LocalFakeUpstreamServer.StartAsync("{\"data\":[{\"id\":\"model-redacted-a\"}]}");
+        await using var upstreamB = await LocalFakeUpstreamServer.StartAsync("{\"data\":[{\"id\":\"model-b\"}]}");
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "Redacted URL Provider",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            BaseUrl = $"{upstreamA.BaseUrl}/company-internal-openai-proxy/v1?api_key=real-secret",
+            AuthMode = AiModelConfig.AuthModeBearer,
+            ApiKey = "SECRET-KEY-A"
+        });
+
+        // 模拟前端从 GET /api/ai/providers 读出脱敏后的 baseUrl
+        using var listResp = await host.Client.GetAsync("/api/ai/providers");
+        var listJson = await listResp.Content.ReadAsStringAsync();
+        listResp.StatusCode.Should().Be(HttpStatusCode.OK, listJson);
+        listJson.Should().NotContain("real-secret");
+        using var listDoc = JsonDocument.Parse(listJson);
+        var redactedBaseUrl = listDoc.RootElement.EnumerateArray()
+            .First(x => x.GetProperty("id").GetString() == provider.Id)
+            .GetProperty("baseUrl").GetString()!;
+        redactedBaseUrl.Should().Contain("<redacted>");
+        redactedBaseUrl.Should().Contain("<redacted-token>");
+
+        // 未改址、原样回传脱敏 baseUrl + useSavedCredentials=true → 200 且上游收到真实路径与真实 api_key=real-secret
+        using (var discover = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = provider.Id,
+            protocol = "openai_compatible",
+            authMode = "bearer",
+            baseUrl = redactedBaseUrl
+        })))
+        {
+            var discoverJson = await discover.Content.ReadAsStringAsync();
+            discover.StatusCode.Should().Be(HttpStatusCode.OK, discoverJson);
+            discoverJson.Should().NotContain("real-secret");
+            discoverJson.Should().NotContain("SECRET-KEY-A");
+            using var doc = JsonDocument.Parse(discoverJson);
+            doc.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
+            doc.RootElement.GetProperty("models").EnumerateArray().Select(x => x.GetProperty("id").GetString())
+                .Should().Equal("model-redacted-a");
+            upstreamA.Requests.Should().ContainSingle();
+            var received = upstreamA.Requests[0];
+            received.Path.Should().Be("/company-internal-openai-proxy/v1/models");
+            received.Path.Should().NotContain("<redacted-token>");
+            received.QueryString.Should().Contain("api_key=real-secret");
+            received.QueryString.Should().NotContain("<redacted>");
+            received.Headers.Should().ContainKey("Authorization")
+                .WhoseValue.Should().Be("Bearer SECRET-KEY-A");
+        }
+
+        // 改址到 upstreamB 或篡改脱敏 URL 的 query 仍必须 400 拦截且不发出上游请求
+        using (var hijackedHost = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = provider.Id,
+            protocol = "openai_compatible",
+            authMode = "bearer",
+            baseUrl = $"{upstreamB.BaseUrl}/<redacted-token>/v1?api_key=<redacted>"
+        })))
+        {
+            hijackedHost.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            using var doc = JsonDocument.Parse(await hijackedHost.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH");
+            upstreamB.Requests.Should().BeEmpty();
+        }
+
+        using (var hijackedQuery = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = provider.Id,
+            protocol = "openai_compatible",
+            authMode = "bearer",
+            baseUrl = $"{redactedBaseUrl}&extra=1"
+        })))
+        {
+            hijackedQuery.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            using var doc = JsonDocument.Parse(await hijackedQuery.Content.ReadAsStringAsync());
+            doc.RootElement.GetProperty("errorCode").GetString().Should().Be("AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH");
+            upstreamA.Requests.Should().HaveCount(1);
+        }
+    }
+
+    [Fact]
+    public async Task DiscoverModels_WithLocalFakeUpstreams_ShouldBlockRedirectAndPreventCredentialLeak()
+    {
+        await using var upstreamB = await LocalFakeUpstreamServer.StartAsync("{\"data\":[{\"id\":\"model-from-b\"}]}");
+        await using var upstreamA = await LocalFakeUpstreamServer.StartAsync(ctx =>
+        {
+            if (string.Equals(ctx.Request.Path.Value, "/v1/models", StringComparison.OrdinalIgnoreCase))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status302Found;
+                ctx.Response.Headers.Location = $"{upstreamB.BaseUrl}/v1/models";
+                return Task.CompletedTask;
+            }
+
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        });
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        var savedModel = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "redirect-header-key-model",
+            Name = "Redirect Header Key Model",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            Model = "gpt-4o-mini",
+            BaseUrl = $"{upstreamA.BaseUrl}/v1",
+            AuthMode = AiModelConfig.AuthModeHeaderKey,
+            AuthHeaderName = "X-Custom-Auth",
+            ApiKey = "SECRET-REDIRECT-KEY",
+            ExtraHeaders = new Dictionary<string, string> { ["X-Tenant-Token"] = "SECRET-EXTRA-HEADER" }
+        });
+        savedModel.ProviderId.Should().NotBeNullOrWhiteSpace();
+
+        using var response = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = savedModel.ProviderId,
+            protocol = "openai_compatible",
+            authMode = "header_key",
+            authHeaderName = "X-Custom-Auth",
+            baseUrl = $"{upstreamA.BaseUrl}/v1"
+        }));
+
+        var json = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, json);
+        json.Should().NotContain("SECRET-REDIRECT-KEY");
+        json.Should().NotContain("SECRET-EXTRA-HEADER");
+        using var doc = JsonDocument.Parse(json);
+        doc.RootElement.GetProperty("ok").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("errorCode").GetString().Should().Be("redirect_not_allowed");
+        doc.RootElement.GetProperty("statusCode").GetInt32().Should().Be(StatusCodes.Status302Found);
+        doc.RootElement.GetProperty("message").GetString().Should().Contain("请直接配置最终上游地址");
+        doc.RootElement.GetProperty("models").GetArrayLength().Should().Be(0);
+
+        upstreamA.Requests.Should().ContainSingle();
+        upstreamA.Requests[0].Path.Should().Be("/v1/models");
+        upstreamA.Requests[0].Headers.Should().ContainKey("X-Custom-Auth")
+            .WhoseValue.Should().Be("SECRET-REDIRECT-KEY");
+        upstreamA.Requests[0].Headers.Should().ContainKey("X-Tenant-Token")
+            .WhoseValue.Should().Be("SECRET-EXTRA-HEADER");
+        upstreamB.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -1788,11 +2131,22 @@ public class AiModelEndpointsTests
 
         private readonly string _storageDirectory;
 
-        private AiModelEndpointTestHost(WebApplication app, AiConfigStore aiConfigStore, string storageDirectory)
+        private readonly HttpClient _apiHttpClient;
+
+        private readonly HttpClient _catalogHttpClient;
+
+        private AiModelEndpointTestHost(
+            WebApplication app,
+            AiConfigStore aiConfigStore,
+            string storageDirectory,
+            HttpClient apiHttpClient,
+            HttpClient catalogHttpClient)
         {
             _app = app;
             AiConfigStore = aiConfigStore;
             _storageDirectory = storageDirectory;
+            _apiHttpClient = apiHttpClient;
+            _catalogHttpClient = catalogHttpClient;
             Client = app.GetTestClient();
         }
 
@@ -1873,11 +2227,14 @@ public class AiModelEndpointsTests
                 storageDirectory,
                 persistenceFaultInjector);
             builder.Services.AddSingleton(aiConfigStore);
-            var httpClient = aiSendAsync == null
+            var apiHttpClient = aiSendAsync == null
                 ? new HttpClient()
                 : new HttpClient(new CaptureHandler(aiSendAsync));
-            builder.Services.AddSingleton(new AiApiClient(httpClient, aiConfigStore));
-            builder.Services.AddSingleton(new AiUpstreamModelCatalog(httpClient));
+            var catalogHttpClient = aiSendAsync == null
+                ? new HttpClient(AiUpstreamModelCatalog.CreateHttpMessageHandler())
+                : new HttpClient(new CaptureHandler(aiSendAsync));
+            builder.Services.AddSingleton(new AiApiClient(apiHttpClient, aiConfigStore));
+            builder.Services.AddSingleton(new AiUpstreamModelCatalog(catalogHttpClient));
 
             var app = builder.Build();
             app.Use(async (context, next) =>
@@ -1892,7 +2249,7 @@ public class AiModelEndpointsTests
             });
             app.MapSettingsEndpoints();
             await app.StartAsync();
-            return new AiModelEndpointTestHost(app, aiConfigStore, storageDirectory)
+            return new AiModelEndpointTestHost(app, aiConfigStore, storageDirectory, apiHttpClient, catalogHttpClient)
             {
                 ConfigurationService = configService
             };
@@ -1901,6 +2258,8 @@ public class AiModelEndpointsTests
         public async ValueTask DisposeAsync()
         {
             Client.Dispose();
+            _apiHttpClient.Dispose();
+            _catalogHttpClient.Dispose();
             await _app.StopAsync();
             await _app.DisposeAsync();
             if (Directory.Exists(_storageDirectory))
@@ -1924,6 +2283,76 @@ public class AiModelEndpointsTests
             {
                 return _sendAsync(request, cancellationToken);
             }
+        }
+    }
+
+    private sealed record CapturedUpstreamRequest(
+        string Method,
+        string Path,
+        string QueryString,
+        Dictionary<string, string> Headers);
+
+    private sealed class LocalFakeUpstreamServer : IAsyncDisposable
+    {
+        private readonly WebApplication _app;
+        private readonly ConcurrentQueue<CapturedUpstreamRequest> _requests;
+
+        private LocalFakeUpstreamServer(
+            WebApplication app,
+            string baseUrl,
+            ConcurrentQueue<CapturedUpstreamRequest> requests)
+        {
+            _app = app;
+            BaseUrl = baseUrl;
+            _requests = requests;
+        }
+
+        public string BaseUrl { get; }
+
+        public IReadOnlyList<CapturedUpstreamRequest> Requests => _requests.ToArray();
+
+        public static Task<LocalFakeUpstreamServer> StartAsync(string responseJson) =>
+            StartAsync(async ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status200OK;
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.WriteAsync(responseJson);
+            });
+
+        public static async Task<LocalFakeUpstreamServer> StartAsync(Func<HttpContext, Task> respondAsync)
+        {
+            var requests = new ConcurrentQueue<CapturedUpstreamRequest>();
+            var builder = WebApplication.CreateBuilder();
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseKestrel();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+
+            var app = builder.Build();
+            app.Map("/{**catchAll}", async (HttpContext ctx) =>
+            {
+                var headers = ctx.Request.Headers.ToDictionary(
+                    kv => kv.Key,
+                    kv => kv.Value.ToString(),
+                    StringComparer.OrdinalIgnoreCase);
+                requests.Enqueue(new CapturedUpstreamRequest(
+                    ctx.Request.Method,
+                    ctx.Request.Path.ToString(),
+                    ctx.Request.QueryString.ToString(),
+                    headers));
+                await respondAsync(ctx);
+            });
+
+            await app.StartAsync();
+            var address = app.Services.GetRequiredService<IServer>()
+                .Features.Get<IServerAddressesFeature>()!
+                .Addresses.First();
+            return new LocalFakeUpstreamServer(app, address.TrimEnd('/'), requests);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
         }
     }
 

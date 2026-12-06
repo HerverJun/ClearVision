@@ -155,4 +155,33 @@ public class AiUpstreamModelCatalogTests
         Assert.False(result.Ok);
         Assert.Equal("bad_response", result.ErrorCode);
     }
+
+    [Fact]
+    public async Task RedirectResponse_ShouldFailWithRedirectNotAllowedAndDisableAutoRedirect()
+    {
+        using var primaryHandler = AiUpstreamModelCatalog.CreateHttpMessageHandler();
+        var socketsHandler = Assert.IsType<SocketsHttpHandler>(primaryHandler);
+        Assert.False(socketsHandler.AllowAutoRedirect);
+
+        var handler = new FakeHandler((HttpStatusCode.Found, string.Empty));
+
+        var result = await Create(handler).ListAsync(
+            new AiProviderConfig
+            {
+                Protocol = "openai_compatible",
+                BaseUrl = "https://host/v1",
+                AuthMode = AiModelConfig.AuthModeHeaderKey,
+                AuthHeaderName = "X-Custom-Auth",
+                ApiKey = "sk-secret"
+            },
+            CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Equal("redirect_not_allowed", result.ErrorCode);
+        Assert.Equal(302, result.StatusCode);
+        Assert.Contains("请直接配置最终上游地址", result.Message);
+        Assert.DoesNotContain("sk-secret", result.Message);
+        Assert.Empty(result.Models);
+        Assert.Single(handler.Requests);
+    }
 }
