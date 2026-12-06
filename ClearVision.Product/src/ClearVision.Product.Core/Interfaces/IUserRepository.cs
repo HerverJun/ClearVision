@@ -45,12 +45,13 @@ public interface IUserRepository : IRepository<User>
 
     /// <summary>
     /// Atomically updates a user while preserving at least one active, non-deleted Admin.
+    /// Null fields preserve the persisted values in the database.
     /// </summary>
     Task<UserAuthorityMutationResult> TryUpdatePreservingActiveAdminAsync(
         Guid userId,
         string? displayName,
-        UserRole role,
-        bool isActive,
+        UserRole? role,
+        bool? isActive,
         CancellationToken cancellationToken = default);
 
     /// <summary>

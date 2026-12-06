@@ -2,8 +2,10 @@ using System.Linq.Expressions;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Entities;
@@ -79,7 +81,7 @@ public sealed class UserEndpointsTests
         updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var updated = await ReadJsonAsync(updateResponse);
         GetProperty(updated, "displayName").GetString().Should().Be("Line Engineer");
-        GetProperty(updated, "role").GetInt32().Should().Be((int)UserRole.Engineer);
+        GetProperty(updated, "role").GetString().Should().Be(nameof(UserRole.Engineer));
         GetProperty(updated, "isActive").GetBoolean().Should().BeFalse();
 
         using var resetResponse = await host.Client.PostAsJsonAsync($"/api/users/{userId}/reset-password", new ResetPasswordRequest
@@ -183,6 +185,82 @@ public sealed class UserEndpointsTests
             user.Role == UserRole.Admin && user.IsActive);
     }
 
+    [Fact]
+    public async Task PutUser_ShouldSupportPartialJsonUpdatesAndRejectEmptyPayload()
+    {
+        await using var host = await UserEndpointsTestHost.CreateAsync();
+
+        // 保留一名活跃管理员，避免目标用户操作受最后一名管理员约束干扰
+        using var adminCreateResponse = await host.Client.PostAsJsonAsync("/api/users", new CreateUserRequest
+        {
+            Username = "anchor-admin",
+            Password = "Password123",
+            DisplayName = "Anchor Admin",
+            Role = UserRole.Admin
+        });
+        adminCreateResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var createResponse = await host.Client.PostAsJsonAsync("/api/users", new CreateUserRequest
+        {
+            Username = "partial-operator",
+            Password = "Password123",
+            DisplayName = "Operator One",
+            Role = UserRole.Operator
+        });
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await ReadJsonAsync(createResponse);
+        var userId = GetProperty(created, "id").GetString()!;
+        var targetGuid = Guid.Parse(userId);
+
+        // 1. 仅发 {"displayName":"..."} 不改变 role 与 isActive
+        using var renameResponse = await PutRawJsonAsync(host.Client, $"/api/users/{userId}", """{"displayName":"Renamed Operator"}""");
+        renameResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var renamed = await ReadJsonAsync(renameResponse);
+        GetProperty(renamed, "displayName").GetString().Should().Be("Renamed Operator");
+        GetProperty(renamed, "role").GetString().Should().Be(nameof(UserRole.Operator));
+        GetProperty(renamed, "isActive").GetBoolean().Should().BeTrue();
+        var persistedAfterRename = host.Repository.Users.Single(user => user.Id == targetGuid);
+        persistedAfterRename.Role.Should().Be(UserRole.Operator);
+        persistedAfterRename.IsActive.Should().BeTrue();
+
+        // 2. 仅发 {"role":"Admin"} 提权为 Admin(0)，且保留 displayName 与 isActive
+        using var promoteResponse = await PutRawJsonAsync(host.Client, $"/api/users/{userId}", """{"role":"Admin"}""");
+        promoteResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var promoted = await ReadJsonAsync(promoteResponse);
+        GetProperty(promoted, "displayName").GetString().Should().Be("Renamed Operator");
+        GetProperty(promoted, "role").GetString().Should().Be(nameof(UserRole.Admin));
+        GetProperty(promoted, "isActive").GetBoolean().Should().BeTrue();
+        var persistedAfterPromote = host.Repository.Users.Single(user => user.Id == targetGuid);
+        ((int)persistedAfterPromote.Role).Should().Be(0);
+        persistedAfterPromote.IsActive.Should().BeTrue();
+
+        // 3. 仅发 {"isActive":false} 停用，且保留 displayName 与 role
+        using var disableResponse = await PutRawJsonAsync(host.Client, $"/api/users/{userId}", """{"isActive":false}""");
+        disableResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var disabled = await ReadJsonAsync(disableResponse);
+        GetProperty(disabled, "displayName").GetString().Should().Be("Renamed Operator");
+        GetProperty(disabled, "role").GetString().Should().Be(nameof(UserRole.Admin));
+        GetProperty(disabled, "isActive").GetBoolean().Should().BeFalse();
+        var persistedAfterDisable = host.Repository.Users.Single(user => user.Id == targetGuid);
+        persistedAfterDisable.Role.Should().Be(UserRole.Admin);
+        persistedAfterDisable.IsActive.Should().BeFalse();
+
+        // 4. 全空 {} 返回 422 VALIDATION_ERROR，且不改动原有数据
+        using var emptyResponse = await PutRawJsonAsync(host.Client, $"/api/users/{userId}", "{}");
+        emptyResponse.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var emptyPayload = await ReadJsonAsync(emptyResponse);
+        GetProperty(emptyPayload, "code").GetString().Should().Be(UserManagementErrorCodes.ValidationError);
+        var persistedAfterEmpty = host.Repository.Users.Single(user => user.Id == targetGuid);
+        persistedAfterEmpty.DisplayName.Should().Be("Renamed Operator");
+        persistedAfterEmpty.Role.Should().Be(UserRole.Admin);
+        persistedAfterEmpty.IsActive.Should().BeFalse();
+    }
+
+    private static Task<HttpResponseMessage> PutRawJsonAsync(HttpClient client, string url, string json)
+    {
+        return client.PutAsync(url, new StringContent(json, Encoding.UTF8, "application/json"));
+    }
+
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
     {
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -225,6 +303,11 @@ public sealed class UserEndpointsTests
             });
 
             builder.WebHost.UseTestServer();
+            builder.Services.ConfigureHttpJsonOptions(options =>
+            {
+                options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+                options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: true));
+            });
 
             var repository = new InMemoryUserRepository();
             var configService = Substitute.For<IConfigurationService>();
@@ -409,8 +492,8 @@ public sealed class UserEndpointsTests
         public Task<UserAuthorityMutationResult> TryUpdatePreservingActiveAdminAsync(
             Guid userId,
             string? displayName,
-            UserRole role,
-            bool isActive,
+            UserRole? role,
+            bool? isActive,
             CancellationToken cancellationToken = default)
         {
             if (!_users.TryGetValue(userId, out var user) || user.IsDeleted)
@@ -419,9 +502,11 @@ public sealed class UserEndpointsTests
                     UserAuthorityMutationStatus.NotFound));
             }
 
+            var effectiveRole = role ?? user.Role;
+            var effectiveIsActive = isActive ?? user.IsActive;
             var removesActiveAdmin = user.Role == UserRole.Admin &&
                                      user.IsActive &&
-                                     (role != UserRole.Admin || !isActive);
+                                     (effectiveRole != UserRole.Admin || !effectiveIsActive);
             if (removesActiveAdmin && !_users.Values.Any(candidate =>
                     candidate.Id != userId &&
                     candidate.Role == UserRole.Admin &&
@@ -437,14 +522,21 @@ public sealed class UserEndpointsTests
                 user.UpdateDisplayName(displayName);
             }
 
-            user.ChangeRole(role);
-            if (isActive)
+            if (role.HasValue)
             {
-                user.Activate();
+                user.ChangeRole(role.Value);
             }
-            else
+
+            if (isActive.HasValue)
             {
-                user.Deactivate();
+                if (isActive.Value)
+                {
+                    user.Activate();
+                }
+                else
+                {
+                    user.Deactivate();
+                }
             }
 
             return Task.FromResult(UserAuthorityMutationResult.Succeeded(user));

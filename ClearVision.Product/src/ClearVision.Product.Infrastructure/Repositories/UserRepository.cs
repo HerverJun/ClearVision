@@ -96,13 +96,15 @@ public class UserRepository : RepositoryBase<User>, IUserRepository
     public async Task<UserAuthorityMutationResult> TryUpdatePreservingActiveAdminAsync(
         Guid userId,
         string? displayName,
-        UserRole role,
-        bool isActive,
+        UserRole? role,
+        bool? isActive,
         CancellationToken cancellationToken = default)
     {
         var normalizedDisplayName = string.IsNullOrWhiteSpace(displayName)
             ? null
             : displayName.Trim();
+        int? roleInt = role.HasValue ? (int)role.Value : null;
+        int? isActiveInt = isActive.HasValue ? (isActive.Value ? 1 : 0) : null;
         var modifiedAtUtc = DateTime.UtcNow;
 
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
@@ -110,15 +112,18 @@ public class UserRepository : RepositoryBase<User>, IUserRepository
             $"""
             UPDATE "Users"
             SET "DisplayName" = COALESCE({normalizedDisplayName}, "DisplayName"),
-                "Role" = {(int)role},
-                "IsActive" = {isActive},
+                "Role" = COALESCE({roleInt}, "Role"),
+                "IsActive" = COALESCE({isActiveInt}, "IsActive"),
                 "ModifiedAt" = {modifiedAtUtc}
             WHERE "Id" = {userId}
               AND "IsDeleted" = 0
               AND (
                   "Role" <> {(int)UserRole.Admin}
                   OR "IsActive" = 0
-                  OR ({(role == UserRole.Admin && isActive)} = 1)
+                  OR (
+                      COALESCE({roleInt}, "Role") = {(int)UserRole.Admin}
+                      AND COALESCE({isActiveInt}, "IsActive") = 1
+                  )
                   OR EXISTS (
                       SELECT 1
                       FROM "Users" AS "other"

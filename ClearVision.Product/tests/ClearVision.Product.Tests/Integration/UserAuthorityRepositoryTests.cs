@@ -92,6 +92,133 @@ public sealed class UserAuthorityRepositoryTests
     }
 
     [Fact]
+    public async Task PartialUpdate_DisplayNameOnly_ShouldPreserveConcurrentRoleDowngrade()
+    {
+        await using var database = await AuthorityDatabase.CreateAsync();
+        Guid targetId;
+        await using (var seedContext = database.CreateContext())
+        {
+            var seedRepository = new UserRepository(seedContext);
+            await CreateInitialAdminAsync(seedRepository, "anchor-admin");
+            var target = User.Create("target-admin", "hash", "Original Name", UserRole.Admin);
+            await seedRepository.AddAsync(target);
+            targetId = target.Id;
+        }
+
+        // B 先将目标用户从 Admin 降级为 Operator
+        await using (var contextB = database.CreateContext())
+        {
+            var serviceB = new UserManagementService(new UserRepository(contextB), new PasswordHasher(), CreateConfigurationService());
+            var downgrade = await serviceB.UpdateUserAsync(targetId.ToString(), new UpdateUserRequest
+            {
+                Role = UserRole.Operator
+            });
+            downgrade.Success.Should().BeTrue();
+        }
+
+        // A 持有旧快照（Admin），仅提交 DisplayName 局部更新
+        await using (var contextA = database.CreateContext())
+        {
+            var serviceA = new UserManagementService(new UserRepository(contextA), new PasswordHasher(), CreateConfigurationService());
+            var rename = await serviceA.UpdateUserAsync(targetId.ToString(), new UpdateUserRequest
+            {
+                DisplayName = "Renamed"
+            });
+            rename.Success.Should().BeTrue();
+            rename.User!.DisplayName.Should().Be("Renamed");
+            rename.User.Role.Should().Be(UserRole.Operator);
+            rename.User.IsActive.Should().BeTrue();
+        }
+
+        await using var verifyContext = database.CreateContext();
+        var persisted = await verifyContext.Users.AsNoTracking().SingleAsync(user => user.Id == targetId);
+        persisted.DisplayName.Should().Be("Renamed");
+        persisted.Role.Should().Be(UserRole.Operator);
+        persisted.IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PartialUpdate_SoleActiveAdmin_ShouldAllowRenameAndRejectPartialAuthorityLoss()
+    {
+        await using var database = await AuthorityDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var repository = new UserRepository(context);
+        var admin = await CreateInitialAdminAsync(repository, "sole-admin");
+        var service = new UserManagementService(repository, new PasswordHasher(), CreateConfigurationService());
+
+        var renameResult = await service.UpdateUserAsync(admin.Id.ToString(), new UpdateUserRequest
+        {
+            DisplayName = "Sole Admin Renamed"
+        });
+        renameResult.Success.Should().BeTrue();
+        renameResult.User!.DisplayName.Should().Be("Sole Admin Renamed");
+        renameResult.User.Role.Should().Be(UserRole.Admin);
+        renameResult.User.IsActive.Should().BeTrue();
+
+        var roleOnlyDowngrade = await service.UpdateUserAsync(admin.Id.ToString(), new UpdateUserRequest
+        {
+            Role = UserRole.Operator
+        });
+        roleOnlyDowngrade.Success.Should().BeFalse();
+        roleOnlyDowngrade.ErrorCode.Should().Be(UserManagementErrorCodes.LastActiveAdmin);
+
+        var activeOnlyDisable = await service.UpdateUserAsync(admin.Id.ToString(), new UpdateUserRequest
+        {
+            IsActive = false
+        });
+        activeOnlyDisable.Success.Should().BeFalse();
+        activeOnlyDisable.ErrorCode.Should().Be(UserManagementErrorCodes.LastActiveAdmin);
+
+        var persisted = await context.Users.AsNoTracking().SingleAsync(user => user.Id == admin.Id);
+        persisted.DisplayName.Should().Be("Sole Admin Renamed");
+        persisted.Role.Should().Be(UserRole.Admin);
+        persisted.IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PartialUpdate_RoleToAdminZero_ShouldPersistAdminAndPreserveIsActive()
+    {
+        await using var database = await AuthorityDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var repository = new UserRepository(context);
+        await CreateInitialAdminAsync(repository, "anchor-admin");
+
+        var activeOperator = User.Create("active-op", "hash", "Active Op", UserRole.Operator);
+        var inactiveOperator = User.Create("inactive-op", "hash", "Inactive Op", UserRole.Operator);
+        inactiveOperator.Deactivate();
+        await repository.AddAsync(activeOperator);
+        await repository.AddAsync(inactiveOperator);
+
+        var service = new UserManagementService(repository, new PasswordHasher(), CreateConfigurationService());
+
+        var promoteActive = await service.UpdateUserAsync(activeOperator.Id.ToString(), new UpdateUserRequest
+        {
+            Role = UserRole.Admin
+        });
+        promoteActive.Success.Should().BeTrue();
+        promoteActive.User!.Role.Should().Be(UserRole.Admin);
+        promoteActive.User.IsActive.Should().BeTrue();
+
+        var promoteInactive = await service.UpdateUserAsync(inactiveOperator.Id.ToString(), new UpdateUserRequest
+        {
+            Role = UserRole.Admin
+        });
+        promoteInactive.Success.Should().BeTrue();
+        promoteInactive.User!.Role.Should().Be(UserRole.Admin);
+        promoteInactive.User.IsActive.Should().BeFalse();
+
+        var persistedActive = await context.Users.AsNoTracking().SingleAsync(user => user.Id == activeOperator.Id);
+        persistedActive.Role.Should().Be(UserRole.Admin);
+        persistedActive.IsActive.Should().BeTrue();
+        persistedActive.DisplayName.Should().Be("Active Op");
+
+        var persistedInactive = await context.Users.AsNoTracking().SingleAsync(user => user.Id == inactiveOperator.Id);
+        persistedInactive.Role.Should().Be(UserRole.Admin);
+        persistedInactive.IsActive.Should().BeFalse();
+        persistedInactive.DisplayName.Should().Be("Inactive Op");
+    }
+
+    [Fact]
     public async Task Delete_ShouldRejectOnlyActiveAdmin_RegardlessOfUsername()
     {
         await using var database = await AuthorityDatabase.CreateAsync();

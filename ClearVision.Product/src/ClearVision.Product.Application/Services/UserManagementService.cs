@@ -131,8 +131,12 @@ public class UserManagementService
         if (!Guid.TryParse(id, out var userId))
             return UserResult.Fail("无效的用户ID", UserManagementErrorCodes.ValidationError);
 
-        if (!Enum.IsDefined(request.Role))
+        if (request.Role.HasValue && !Enum.IsDefined(request.Role.Value))
             return UserResult.Fail("用户角色无效", UserManagementErrorCodes.ValidationError);
+
+        var hasDisplayName = !string.IsNullOrWhiteSpace(request.DisplayName);
+        if (!hasDisplayName && !request.Role.HasValue && !request.IsActive.HasValue)
+            return UserResult.Fail("请至少提供一项要更新的用户信息", UserManagementErrorCodes.ValidationError);
 
         var mutation = await _userRepository.TryUpdatePreservingActiveAdminAsync(
             userId,
@@ -282,6 +286,6 @@ public class CreateUserRequest
 public class UpdateUserRequest
 {
     public string? DisplayName { get; set; }
-    public UserRole Role { get; set; }
-    public bool IsActive { get; set; } = true;
+    public UserRole? Role { get; set; }
+    public bool? IsActive { get; set; }
 }

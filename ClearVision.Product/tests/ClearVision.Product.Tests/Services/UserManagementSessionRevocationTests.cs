@@ -56,6 +56,20 @@ public sealed class UserManagementSessionRevocationTests
     }
 
     [Fact]
+    public async Task EmptyUpdateRequest_ShouldReturnValidationErrorWithoutWriteOrSessionRevocation()
+    {
+        var (service, repository, revocation, user) = CreateService();
+
+        var result = await service.UpdateUserAsync(user.Id.ToString(), new UpdateUserRequest());
+
+        result.Success.Should().BeFalse();
+        result.ErrorCode.Should().Be(UserManagementErrorCodes.ValidationError);
+        await repository.DidNotReceiveWithAnyArgs().TryUpdatePreservingActiveAdminAsync(
+            default, default, default, default, default);
+        revocation.DidNotReceiveWithAnyArgs().RevokeSessionsForUser(default!, default!);
+    }
+
+    [Fact]
     public async Task SuccessfulDeleteAndPasswordReset_ShouldRevokeSessions()
     {
         var (service, repository, revocation, user) = CreateService();
