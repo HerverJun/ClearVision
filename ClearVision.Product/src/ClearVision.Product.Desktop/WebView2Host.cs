@@ -332,7 +332,7 @@ public sealed class WebView2Host : IAsyncDisposable
             return;
         }
 
-        var legacyDecision = StudioStartupPageResolver.Resolve(new StudioOptions());
+        var legacyDecision = StudioStartupPageResolver.ResolveLegacy();
         if (legacyDecision.IsNavigable)
         {
             _webView.Source = StudioStartupPageResolver.CreateInitialPageUri(

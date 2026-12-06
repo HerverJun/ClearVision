@@ -1,0 +1,179 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { flushPromises, mount } from '@vue/test-utils';
+import AppShell from '@/components/shell/AppShell.vue';
+import { syncApiSessionBinding } from '@/lib/apiClient';
+import { Capabilities } from '@/lib/permissions';
+import { applyStudioTheme } from '@/lib/theme';
+import { installAuthSessionHooks } from '@/router';
+import { useAiAgentStore } from '@/stores/aiAgent';
+import { useAiModelsStore } from '@/stores/aiModels';
+import { useAuthStore } from '@/stores/auth';
+import { useDatabaseMaintenanceStore } from '@/stores/databaseMaintenance';
+import { useGeneralSettingsStore } from '@/stores/generalSettings';
+import { useUsersStore } from '@/stores/users';
+import AiAssistantView from '@/views/AiAssistantView.vue';
+import SettingsView from '@/views/SettingsView.vue';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const ALL_TABS: ReadonlyArray<readonly [string, string]> = [
+  ['general', 'general-settings-tab'],
+  ['camera', 'camera-settings-tab'],
+  ['plc', 'plc-settings-tab'],
+  ['tcp', 'tcp-settings-tab'],
+  ['station', 'station-communication-tab'],
+  ['runtime', 'runtime-settings-tab'],
+  ['storage', 'storage-settings-tab'],
+  ['ai', 'ai-settings-tab'],
+  ['users', 'user-management-tab'],
+  ['database', 'database-maintenance-tab'],
+];
+
+const DB_STATUS_OK = {
+  databasePath: 'C:\\vision.db', exists: true, state: 'Healthy', schemaVersion: 12, currentSchemaVersion: 12,
+  appliedMigrations: [], pendingMigrations: [], missingSchemaItems: [], integrityCheck: 'ok',
+  foreignKeyViolationCount: 0, rowCounts: {}, issues: [], databaseSizeBytes: 1024, walSizeBytes: 0,
+  backupRootDirectory: 'C:\\backups', packageRootDirectory: 'C:\\packages', packageFileCount: 0,
+};
+
+const ADMIN_CAPS = Object.values(Capabilities);
+
+function buildTestRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/login', name: 'login', component: { template: '<div data-testid="login-stub" />' } },
+      { path: '/projects', name: 'projects', component: { template: '<div data-testid="projects-stub" />' } },
+      { path: '/projects/:id/workspace', name: 'workspace', component: { template: '<div />' } },
+      { path: '/inspection', name: 'inspection', component: { template: '<div />' } },
+      { path: '/results', name: 'results', component: { template: '<div />' } },
+      { path: '/stations', name: 'stations', component: { template: '<div />' } },
+      { path: '/ai', name: 'ai', component: AiAssistantView },
+      { path: '/settings', name: 'settings', component: SettingsView },
+    ],
+  });
+}
+
+function stubSettingsAndAiApi() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/settings')) {
+        return json({
+          revision: 5,
+          general: { softwareTitle: 'ClearVision Studio', theme: 'light', autoStart: false },
+          runtime: { autoRunEnabled: false, stopOnConsecutiveNg: 5, missingMaterialTimeoutSeconds: 30 },
+          storage: { imageSavePath: 'D:\\Images', savePolicy: 'NgOnly', retentionDays: 30, minFreeSpaceGb: 10 },
+          security: { passwordMinLength: 8, loginFailureLockoutCount: 5, sessionTimeoutMinutes: 30 },
+        });
+      }
+      if (url.includes('/settings/disk-usage')) return json({ path: 'D:\\Images', availableFreeSpaceBytes: 10e9, totalSizeBytes: 100e9 });
+      if (url.endsWith('/settings/database/status')) return json(DB_STATUS_OK);
+      if (url.endsWith('/cameras/bindings')) return json({ bindings: [], activeCameraId: '' });
+      if (url.endsWith('/trigger-input/serial-photoelectric-ports')) return json({ ports: [] });
+      if (url.endsWith('/plc/settings')) return json({ revision: 1, communication: { activeProtocol: 'S7', mappings: [] } });
+      if (url.endsWith('/tcp/profiles')) return json({ revision: 1, profiles: [] });
+      if (url.endsWith('/station-communication/settings')) {
+        return json({ saved: { enabled: false, listenMode: 'Loopback', port: 5000 }, currentRunning: { enabled: false, port: 5000 }, requiresRestart: false });
+      }
+      if (url.endsWith('/users')) return json([{ id: 'u1', username: 'admin', displayName: 'Admin', role: 'Admin', isActive: true }]);
+      if (url.endsWith('/ai/models')) return json([]);
+      if (url.endsWith('/ai/providers')) return json([]);
+      if (url.endsWith('/ai/persistence-health')) return json({ degraded: false, activeFailures: [], recentRetryableEvents: [], lastRecoveredAtUtc: null });
+      if (url.endsWith('/ai-v2/models')) return json({ models: [] });
+      if (url.endsWith('/auth/logout')) return json({ ok: true });
+      return json({});
+    })
+  );
+}
+
+describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout reset', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    window.sessionStorage.setItem('cv_auth_token', 'tok-m4a3');
+    syncApiSessionBinding('tok-m4a3');
+    (window as unknown as { __API_BASE_URL__?: string }).__API_BASE_URL__ = 'http://localhost:5000/api';
+    applyStudioTheme('light', { persist: false });
+    const auth = useAuthStore();
+    auth.token = 'tok-m4a3';
+    auth.initialized = true;
+    auth.user = { id: 'u1', username: 'admin', displayName: 'Admin', role: 'Admin', capabilities: ADMIN_CAPS };
+    stubSettingsAndAiApi();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('mounts all 10 settings tabs defaulting to general and routes /ai <-> /settings?tab=ai via AppShell', async () => {
+    const router = buildTestRouter();
+    await router.push('/settings');
+    await router.isReady();
+    const wrapper = mount(
+      { components: { AppShell }, template: '<AppShell><router-view /></AppShell>' },
+      { attachTo: document.body, global: { plugins: [router], stubs: { DialogPortal: { template: '<div><slot /></div>' } } } }
+    );
+    await flushPromises();
+
+    expect(wrapper.findAll('[data-testid^="settings-tab-"]').length).toBe(10);
+    expect(wrapper.find('[data-testid="general-settings-tab"]').exists()).toBe(true);
+
+    for (const [tabId, panelTestId] of ALL_TABS) {
+      await wrapper.get(`[data-testid="settings-tab-${tabId}"]`).trigger('click');
+      await flushPromises();
+      expect(wrapper.find(`[data-testid="${panelTestId}"]`).exists()).toBe(true);
+    }
+
+    await wrapper.get('[data-testid="nav-ai"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('ai');
+    expect(wrapper.find('[data-testid="ai-assistant-view"]').exists()).toBe(true);
+
+    await wrapper.get('[data-testid="btn-goto-ai-settings"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('settings');
+    expect(router.currentRoute.value.query.tab).toBe('ai');
+    expect(wrapper.find('[data-testid="ai-settings-tab"]').exists()).toBe(true);
+
+    expect(wrapper.get('[data-testid="btn-toggle-theme"]').attributes('title')).toBe('切换深色主题');
+    applyStudioTheme('dark', { persist: false });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="btn-toggle-theme"]').attributes('title')).toBe('切换浅色主题');
+
+    wrapper.unmount();
+  });
+
+  it('resets all five M4A stores when auth session hooks clear on logout', async () => {
+    const router = buildTestRouter();
+    await router.push('/ai');
+    await router.isReady();
+    installAuthSessionHooks(router);
+
+    const general = useGeneralSettingsStore();
+    const users = useUsersStore();
+    const db = useDatabaseMaintenanceStore();
+    const aiModels = useAiModelsStore();
+    const aiAgent = useAiAgentStore();
+
+    general.revision = 9;
+    users.users = [{ id: 'u2', username: 'op', displayName: 'Op', role: 'Operator', isActive: true, lastLoginAt: null }];
+    db.status = { ...DB_STATUS_OK };
+    aiModels.selectedModelId = 'm-1';
+    aiAgent.sessionId = 'sess-old';
+    aiAgent.selectedModelId = 'm-1';
+
+    await useAuthStore().logout();
+    await flushPromises();
+
+    expect(general.revision).toBeNull();
+    expect(users.users).toEqual([]);
+    expect(db.status).toBeNull();
+    expect(aiModels.selectedModelId).toBeNull();
+    expect([aiAgent.sessionId, aiAgent.selectedModelId]).toEqual([null, '']);
+  });
+});

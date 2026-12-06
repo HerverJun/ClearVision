@@ -1,6 +1,10 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
+import { useAiAgentStore } from '@/stores/aiAgent';
+import { useAiModelsStore } from '@/stores/aiModels';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
+import { useDatabaseMaintenanceStore } from '@/stores/databaseMaintenance';
+import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { useInspectionStore } from '@/stores/inspection';
 import { usePlcStore } from '@/stores/plc';
 import { useResultsStore } from '@/stores/results';
@@ -9,7 +13,9 @@ import { useStationCommunicationStore } from '@/stores/stationCommunication';
 import { useStationsStore } from '@/stores/stations';
 import { useStorageSettingsStore } from '@/stores/storageSettings';
 import { useTcpStore } from '@/stores/tcp';
+import { useUsersStore } from '@/stores/users';
 import { useWorkspaceStore } from '@/stores/workspace';
+import AiAssistantView from '@/views/AiAssistantView.vue';
 import InspectionView from '@/views/InspectionView.vue';
 import LoginView from '@/views/LoginView.vue';
 import ProjectsView from '@/views/ProjectsView.vue';
@@ -28,6 +34,7 @@ export const router = createRouter({
     { path: '/inspection', name: 'inspection', component: InspectionView },
     { path: '/results', name: 'results', component: ResultsView },
     { path: '/stations', name: 'stations', component: StationsView },
+    { path: '/ai', name: 'ai', component: AiAssistantView },
     { path: '/settings', name: 'settings', component: SettingsView },
     { path: '/:pathMatch(.*)*', redirect: '/projects' },
   ],
@@ -45,6 +52,11 @@ export function installAuthSessionHooks(targetRouter = router): void {
   const runtimeSettings = useRuntimeSettingsStore();
   const storageSettings = useStorageSettingsStore();
   const stationCommunication = useStationCommunicationStore();
+  const generalSettings = useGeneralSettingsStore();
+  const users = useUsersStore();
+  const databaseMaintenance = useDatabaseMaintenanceStore();
+  const aiModels = useAiModelsStore();
+  const aiAgent = useAiAgentStore();
 
   auth.registerSessionHooks({
     onResetWorkspace: () => {
@@ -58,6 +70,11 @@ export function installAuthSessionHooks(targetRouter = router): void {
       runtimeSettings.reset();
       storageSettings.reset();
       stationCommunication.reset();
+      generalSettings.reset();
+      users.reset();
+      databaseMaintenance.reset();
+      aiModels.reset();
+      aiAgent.reset();
       return result;
     },
     onNavigateToLogin: async ({ preserveRedirect }) => {

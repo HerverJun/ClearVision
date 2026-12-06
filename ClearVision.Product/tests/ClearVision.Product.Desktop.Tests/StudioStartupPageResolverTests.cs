@@ -12,7 +12,26 @@ public sealed class StudioStartupPageResolverTests : IDisposable
         Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void Resolve_WhenProductionIndexExists_ShouldAlwaysUseProductionRoot()
+    public void Resolve_WhenDefaultOptionsAndStudioBuilt_ShouldUseStudioFrontendEntry()
+    {
+        var legacyRoot = CreateProductionRoot();
+        CreateStudioAppIndex(legacyRoot);
+
+        var decision = StudioStartupPageResolver.Resolve(
+            new StudioOptions(),
+            legacyWebRoot: legacyRoot);
+
+        decision.Kind.Should().Be(StudioStartupPageKind.StudioFrontendPreview);
+        decision.IsNavigable.Should().BeTrue();
+        decision.PagePath.Should().Be(StudioStartupPageResolver.StudioFrontendPreviewPagePath);
+        StudioStartupPageResolver.CreateInitialPageUri(5000, decision)
+            .ToString()
+            .Should()
+            .Be("https://app.local/app/index.html");
+    }
+
+    [Fact]
+    public void Resolve_WhenStudioEntryIsMissing_ShouldFallbackToLegacyIndex()
     {
         var legacyRoot = CreateProductionRoot();
 
@@ -46,34 +65,55 @@ public sealed class StudioStartupPageResolverTests : IDisposable
     }
 
     [Fact]
-    public void Resolve_WhenStudioFrontendPreviewEnabledAndBuilt_ShouldUseAppPreviewEntry()
+    public void Resolve_WhenStudioFrontendDisabledByOption_ShouldUseLegacyIndex()
     {
         var legacyRoot = CreateProductionRoot();
-        var appDir = Path.Combine(legacyRoot, "app");
-        Directory.CreateDirectory(appDir);
-        File.WriteAllText(Path.Combine(appDir, "index.html"), "<!doctype html>studio-preview");
+        CreateStudioAppIndex(legacyRoot);
 
         var decision = StudioStartupPageResolver.Resolve(
-            new StudioOptions { StudioFrontendPreviewEnabled = true },
+            new StudioOptions { StudioFrontendPreviewEnabled = false },
             legacyWebRoot: legacyRoot);
 
-        decision.Kind.Should().Be(StudioStartupPageKind.StudioFrontendPreview);
-        decision.IsNavigable.Should().BeTrue();
-        decision.PagePath.Should().Be(StudioStartupPageResolver.StudioFrontendPreviewPagePath);
-        StudioStartupPageResolver.CreateInitialPageUri(5000, decision)
-            .ToString()
-            .Should()
-            .Be("https://app.local/app/index.html");
+        decision.Kind.Should().Be(StudioStartupPageKind.Legacy);
+        decision.PagePath.Should().Be(StudioStartupPageResolver.LegacyPagePath);
+    }
+
+    [Theory]
+    [InlineData("0", false, StudioStartupPageResolver.LegacyPagePath)]
+    [InlineData("false", false, StudioStartupPageResolver.LegacyPagePath)]
+    [InlineData("1", true, StudioStartupPageResolver.StudioFrontendPreviewPagePath)]
+    [InlineData("true", true, StudioStartupPageResolver.StudioFrontendPreviewPagePath)]
+    public void Resolve_WhenEnvVarOverridesOption_ShouldHonorEnvVar(
+        string envValue,
+        bool expectStudio,
+        string expectedPath)
+    {
+        var legacyRoot = CreateProductionRoot();
+        CreateStudioAppIndex(legacyRoot);
+        var original = Environment.GetEnvironmentVariable(StudioStartupPageResolver.StudioFrontendPreviewEnvVar);
+        try
+        {
+            Environment.SetEnvironmentVariable(StudioStartupPageResolver.StudioFrontendPreviewEnvVar, envValue);
+            var options = new StudioOptions { StudioFrontendPreviewEnabled = !expectStudio };
+
+            var decision = StudioStartupPageResolver.Resolve(options, legacyWebRoot: legacyRoot);
+
+            decision.Kind.Should().Be(expectStudio ? StudioStartupPageKind.StudioFrontendPreview : StudioStartupPageKind.Legacy);
+            decision.PagePath.Should().Be(expectedPath);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(StudioStartupPageResolver.StudioFrontendPreviewEnvVar, original);
+        }
     }
 
     [Fact]
-    public void Resolve_WhenStudioFrontendPreviewEnabledButMissing_ShouldFallbackToLegacyIndex()
+    public void ResolveLegacy_ShouldAlwaysReturnLegacyEntryEvenWhenStudioEntryExists()
     {
         var legacyRoot = CreateProductionRoot();
+        CreateStudioAppIndex(legacyRoot);
 
-        var decision = StudioStartupPageResolver.Resolve(
-            new StudioOptions { StudioFrontendPreviewEnabled = true },
-            legacyWebRoot: legacyRoot);
+        var decision = StudioStartupPageResolver.ResolveLegacy(legacyWebRoot: legacyRoot);
 
         decision.Kind.Should().Be(StudioStartupPageKind.Legacy);
         decision.PagePath.Should().Be(StudioStartupPageResolver.LegacyPagePath);
@@ -99,5 +139,12 @@ public sealed class StudioStartupPageResolverTests : IDisposable
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "index.html"), "<!doctype html>production");
         return root;
+    }
+
+    private static void CreateStudioAppIndex(string webRoot)
+    {
+        var appDir = Path.Combine(webRoot, "app");
+        Directory.CreateDirectory(appDir);
+        File.WriteAllText(Path.Combine(appDir, "index.html"), "<!doctype html>studio");
     }
 }

@@ -115,7 +115,7 @@ public partial class MainForm : Form
         viewMenu.DropDownItems.Add(refreshMenuItem);
         viewMenu.DropDownItems.Add(new ToolStripSeparator());
 
-        var studioPreviewMenuItem = new ToolStripMenuItem("试用新版前端 (Studio)", null, (s, e) =>
+        var studioPreviewMenuItem = new ToolStripMenuItem("切换新版前端 (Studio)", null, (s, e) =>
         {
             if (!_webView2Host.TryNavigateToStudioFrontendPreview())
             {

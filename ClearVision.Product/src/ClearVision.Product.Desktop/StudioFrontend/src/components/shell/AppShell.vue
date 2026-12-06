@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, provide } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, provide } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   DialogRoot,
@@ -18,6 +18,7 @@ import {
   Play,
   History,
   Server,
+  Bot,
   Settings,
   User,
   Eye,
@@ -47,6 +48,7 @@ const trailingNavItems = [
   { name: 'inspection', label: '检测', icon: Play, testId: 'nav-inspection' },
   { name: 'results', label: '追溯', icon: History, testId: 'nav-results' },
   { name: 'stations', label: '监控', icon: Server, testId: 'nav-stations' },
+  { name: 'ai', label: 'AI', icon: Bot, testId: 'nav-ai' },
   { name: 'settings', label: '设置', icon: Settings, testId: 'nav-settings' },
 ] as const;
 
@@ -56,8 +58,18 @@ function navButtonClass(active: boolean): string {
     : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg';
 }
 
+function handleThemeChanged(): void {
+  theme.value = getCurrentTheme();
+}
+
 onMounted(() => {
   topbarActionsReady.value = true;
+  theme.value = getCurrentTheme();
+  window.addEventListener('cv:theme-changed', handleThemeChanged);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:theme-changed', handleThemeChanged);
 });
 
 function handleToggleTheme(): void {

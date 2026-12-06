@@ -44,14 +44,23 @@ internal static class StudioStartupPageResolver
 
     public static bool ShouldUseStudioFrontendPreview(StudioOptions options)
     {
-        if (options.StudioFrontendPreviewEnabled)
+        var envValue = Environment.GetEnvironmentVariable(StudioFrontendPreviewEnvVar);
+        if (!string.IsNullOrWhiteSpace(envValue))
         {
-            return true;
+            if (string.Equals(envValue, "1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(envValue, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(envValue, "0", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(envValue, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
         }
 
-        var envValue = Environment.GetEnvironmentVariable(StudioFrontendPreviewEnvVar);
-        return string.Equals(envValue, "1", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(envValue, "true", StringComparison.OrdinalIgnoreCase);
+        return options.StudioFrontendPreviewEnabled;
     }
 
     public static StudioStartupPageDecision? TryResolveStudioFrontendPreview(
@@ -88,9 +97,9 @@ internal static class StudioStartupPageResolver
         return new Uri($"https://app.local{decision.PagePath}");
     }
 
-    private static StudioStartupPageDecision ResolveLegacy(
-        string? baseDirectory,
-        string? legacyWebRoot)
+    public static StudioStartupPageDecision ResolveLegacy(
+        string? baseDirectory = null,
+        string? legacyWebRoot = null)
     {
         var root = legacyWebRoot ?? DesktopWebRootResolver.Resolve(baseDirectory);
         var indexPath = Path.Combine(root, "index.html");

@@ -298,9 +298,13 @@ async function main() {
     await page.locator('[data-testid="drawer-close-btn"]').click();
 
     for (const [tab, testId] of [
+      ['general', 'general-settings-tab'],
       ['runtime', 'runtime-settings-tab'],
       ['storage', 'storage-settings-tab'],
       ['station', 'station-communication-tab'],
+      ['ai', 'ai-settings-tab'],
+      ['users', 'user-management-tab'],
+      ['database', 'database-maintenance-tab'],
     ]) {
       await page.goto(`https://app.local/app/index.html#/settings?tab=${tab}`, { waitUntil: 'domcontentloaded' });
       await page.locator(`[data-testid="${testId}"]`).waitFor({ state: 'visible', timeout: 15000 });
@@ -313,8 +317,21 @@ async function main() {
       } else if (tab === 'station') {
         await page.locator('[data-testid="station-saved-summary"]').waitFor({ state: 'visible', timeout: 10000 });
         await page.locator('[data-testid="station-running-summary"]').waitFor({ state: 'visible', timeout: 10000 });
+      } else if (tab === 'users') {
+        await page.locator('[data-testid="user-row-admin"]').waitFor({ state: 'visible', timeout: 10000 });
+      } else if (tab === 'database') {
+        await page.locator('[data-testid="db-overview-card"]').waitFor({ state: 'visible', timeout: 10000 });
       }
     }
+    assert((await page.locator('[data-testid^="settings-tab-"]').count()) === 10, 'Expected 10 settings tabs mounted');
+
+    await page.locator('[data-testid="nav-ai"]').click();
+    await page.waitForURL(/#\/ai/, { timeout: 10000 });
+    await page.locator('[data-testid="ai-assistant-view"]').waitFor({ state: 'visible', timeout: 15000 });
+    await page.locator('[data-testid="ai-models-unavailable-banner"]').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('[data-testid="btn-goto-ai-settings"]').click();
+    await page.waitForURL(/#\/settings\?tab=ai/, { timeout: 10000 });
+    await page.locator('[data-testid="ai-settings-tab"]').waitFor({ state: 'visible', timeout: 10000 });
 
     // 5. Switch to Legacy Entry -> Reopen Imported Project & Verify Parity
     await page.evaluate(() => window.localStorage.setItem('cv_welcome_shown', 'true'));
@@ -342,7 +359,8 @@ async function main() {
       importedFlowIdMatched: importedProj.flow.id === importedProj.id,
       deleteCurrentStatus: delResp.status(),
       inspectionResultId: resultId,
-      settingsTabsVerified: ['runtime', 'storage', 'station'],
+      settingsTabsVerified: ['general', 'runtime', 'storage', 'station', 'ai', 'users', 'database'],
+      aiOfflineToSettingsNavVerified: true,
       legacyReopenOperators: 2,
       pageErrors: pageErrors.length,
     }));
