@@ -155,7 +155,7 @@ public class ImageAcquisitionOperator : OperatorBase
                 if (normalizedTriggerMode.IsFrameDriven())
                 {
                     var sharedFrame = await _streamCoordinator.AcquireFrameAsync(bindingConfig.Id, cancellationToken);
-                    var sharedMat = Cv2.ImDecode(sharedFrame.ImageData, ImreadModes.Color);
+                    var sharedMat = Cv2.ImDecode(sharedFrame.ImageData, ImreadModes.Unchanged);
                     if (sharedMat.Empty())
                     {
                         return OperatorExecutionOutput.Failure("Camera returned invalid image data.");
@@ -202,8 +202,8 @@ public class ImageAcquisitionOperator : OperatorBase
                 // 采集图像
                 var imageData = await camera.AcquireSingleFrameAsync();
 
-                // 解码图像以获取尺寸信息
-                var mat = Cv2.ImDecode(imageData, ImreadModes.Color);
+                // 解码图像以保留原始通道与位深信息
+                var mat = Cv2.ImDecode(imageData, ImreadModes.Unchanged);
                 if (mat.Empty())
                 {
                     return OperatorExecutionOutput.Failure("相机返回的图像数据无效");
@@ -300,7 +300,7 @@ public class ImageAcquisitionOperator : OperatorBase
         Mat? mat = null;
         try
         {
-            mat = Cv2.ImDecode(encodedImage, ImreadModes.Color);
+            mat = Cv2.ImDecode(encodedImage, ImreadModes.Unchanged);
             if (mat == null || mat.Empty())
             {
                 return OperatorExecutionOutput.Failure("无法加载图像文件，格式可能不受支持");
@@ -465,23 +465,46 @@ public class ImageAcquisitionOperator : OperatorBase
                 ? "serial-photoelectric"
                 : "camera";
 
-    private static Mat DecodeEnvelope(FrameEnvelope envelope)
+    private static unsafe Mat DecodeEnvelope(FrameEnvelope envelope)
     {
         if (envelope.PayloadKind == FramePayloadKind.EncodedImage)
         {
-            return Cv2.ImDecode(envelope.Payload.ToArray(), ImreadModes.Color);
+            return Cv2.ImDecode(envelope.Payload.ToArray(), ImreadModes.Unchanged);
         }
 
         var matType = envelope.PixelFormat.Equals("Mono8", StringComparison.OrdinalIgnoreCase)
             ? MatType.CV_8UC1
             : MatType.CV_8UC3;
-        using var raw = new Mat(envelope.Height, envelope.Width, matType, envelope.Payload.ToArray());
-        var decoded = raw.Clone();
-        if (envelope.PixelFormat.Equals("RGB8", StringComparison.OrdinalIgnoreCase))
+        var decoded = Memory.MatPool.Shared.Rent(envelope.Width, envelope.Height, matType);
+        try
         {
-            Cv2.CvtColor(decoded, decoded, ColorConversionCodes.RGB2BGR);
-        }
+            var span = envelope.Payload.Span;
+            var expectedRowBytes = envelope.Width * (int)decoded.ElemSize();
+            var dstStep = (int)decoded.Step();
+            var dstBase = (byte*)decoded.DataPointer;
+            if (dstStep == expectedRowBytes && span.Length >= expectedRowBytes * envelope.Height)
+            {
+                span[..(expectedRowBytes * envelope.Height)].CopyTo(new Span<byte>(dstBase, expectedRowBytes * envelope.Height));
+            }
+            else
+            {
+                for (var r = 0; r < envelope.Height; r++)
+                {
+                    span.Slice(r * expectedRowBytes, expectedRowBytes).CopyTo(new Span<byte>(dstBase + (r * dstStep), expectedRowBytes));
+                }
+            }
 
-        return decoded;
+            if (envelope.PixelFormat.Equals("RGB8", StringComparison.OrdinalIgnoreCase))
+            {
+                Cv2.CvtColor(decoded, decoded, ColorConversionCodes.RGB2BGR);
+            }
+
+            return decoded;
+        }
+        catch
+        {
+            Memory.MatPool.Shared.Return(decoded);
+            throw;
+        }
     }
 }

@@ -42,7 +42,7 @@ public class ColorMeasurementOperator : OperatorBase
     private const double MinHueSaturation = 12.0;
     private const double MinHueValue = 12.0;
     private const int MaxDeltaEStatisticsSamples = 4096;
-    private static readonly MatPool PassthroughImagePool = new(maxPerBucket: 0, maxTotalGb: 0.0);
+    // Passthrough shares the upstream ImageWrapper via AddRef() to prevent Use-After-Return pool corruption.
     private static readonly double[] HueSinLookup = CreateHueLookup(Math.Sin);
     private static readonly double[] HueCosLookup = CreateHueLookup(Math.Cos);
 
@@ -100,7 +100,7 @@ public class ColorMeasurementOperator : OperatorBase
         output["Confidence"] = MeasurementStatisticsHelper.ComputeConfidenceFromUncertainty(measurementUncertainty);
         output["UncertaintyPx"] = measurementUncertainty;
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateSharedImageOutput(src, output)));
+        return Task.FromResult(OperatorExecutionOutput.Success(CreateSharedImageOutput(imageWrapper, src, output)));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
@@ -177,11 +177,11 @@ public class ColorMeasurementOperator : OperatorBase
         return new Mat(src, new Rect(0, 0, src.Width, src.Height));
     }
 
-    private static Dictionary<string, object> CreateSharedImageOutput(Mat src, Dictionary<string, object> additionalData)
+    private static Dictionary<string, object> CreateSharedImageOutput(ImageWrapper imageWrapper, Mat src, Dictionary<string, object> additionalData)
     {
         var output = new Dictionary<string, object>
         {
-            { "Image", new ImageWrapper(CreateSharedImageHeader(src), PassthroughImagePool) },
+            { "Image", imageWrapper.CreateSharedView() },
             { "Width", src.Width },
             { "Height", src.Height }
         };

@@ -143,7 +143,7 @@ public class ArrayIndexerOperator : OperatorBase
 
         return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
         {
-            { "Item", result! },
+            { "Item", result != null ? PreserveFlowValue(result) : null! },
             { "Found", result != null },
             { "Index", resultIndex },
             { "TotalCount", candidates.Count },
