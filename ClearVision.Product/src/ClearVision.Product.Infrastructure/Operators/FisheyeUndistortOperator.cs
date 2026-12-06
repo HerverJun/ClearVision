@@ -23,11 +23,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("LutCacheSize", "LUT Cache Size", "int", DefaultValue = 10, Min = 1, Max = 100)]
 [OperatorParam("Balance", "Balance", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
 [OperatorParam("NewImageSizeFactor", "New Image Size Factor", "double", DefaultValue = 1.0, Min = 0.1, Max = 2.0)]
-public class FisheyeUndistortOperator : OperatorBase
+public class FisheyeUndistortOperator : OperatorBase, IDisposable
 {
     private readonly Dictionary<string, (Mat map1, Mat map2)> _mapCache = new(StringComparer.Ordinal);
-    private readonly Queue<string> _cacheOrder = new();
+    private readonly LinkedList<string> _cacheLru = new();
+    private readonly List<(Mat map1, Mat map2)> _retiredMaps = new();
     private readonly object _cacheLock = new();
+    private int _activeMapLeases;
+    private bool _disposed;
 
     public override OperatorType OperatorType => OperatorType.FisheyeUndistort;
 
@@ -88,28 +91,24 @@ public class FisheyeUndistortOperator : OperatorBase
                 balance: balance,
                 sizeFactor: newImageSizeFactor);
 
-            Mat map1;
-            Mat map2;
-            if (useLut && TryGetCachedMap(cacheKey, out map1, out map2))
+            var dst = new Mat();
+            if (useLut)
             {
-                Logger.LogDebug("Fisheye undistort LUT cache hit for key: {CacheKey}", cacheKey);
+                using var lease = AcquireOrCreateRemapLease(cacheKey, runtime, outputSize, balance, lutCacheSize);
+                Cv2.Remap(src, dst, lease.Map1, lease.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
             }
             else
             {
-                (map1, map2) = CreateFisheyeMaps(runtime, outputSize, balance);
-                if (useLut)
+                var (map1, map2) = CreateFisheyeMaps(runtime, outputSize, balance);
+                try
                 {
-                    CacheMaps(cacheKey, map1, map2, lutCacheSize);
+                    Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
                 }
-            }
-
-            var dst = new Mat();
-            Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
-
-            if (!useLut)
-            {
-                map1.Dispose();
-                map2.Dispose();
+                finally
+                {
+                    map1.Dispose();
+                    map2.Dispose();
+                }
             }
 
             var diagnostics = runtime.Bundle.Quality.Diagnostics?.Count > 0
@@ -140,7 +139,13 @@ public class FisheyeUndistortOperator : OperatorBase
             output["Diagnostics"] = diagnostics;
             output["Message"] = "Fisheye undistortion applied using CalibrationBundleV2.";
 
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, output)));
+            var resultData = CreateImageOutput(dst, output);
+            if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper primaryWrapper)
+            {
+                resultData["UndistortedImage"] = primaryWrapper.CreateSharedView();
+            }
+
+            return Task.FromResult(OperatorExecutionOutput.Success(resultData));
         }
     }
 
@@ -229,48 +234,181 @@ public class FisheyeUndistortOperator : OperatorBase
         return (map1, map2);
     }
 
-    private bool TryGetCachedMap(string cacheKey, out Mat map1, out Mat map2)
+    private RemapLease AcquireOrCreateRemapLease(
+        string cacheKey,
+        IntrinsicsCalibrationRuntime runtime,
+        Size outputSize,
+        double balance,
+        int cacheCapacity)
     {
         lock (_cacheLock)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_mapCache.TryGetValue(cacheKey, out var cached))
             {
-                map1 = cached.map1;
-                map2 = cached.map2;
-                return true;
+                TouchCacheKeyLocked(cacheKey);
+                _activeMapLeases++;
+                Logger.LogDebug("Fisheye undistort LUT cache hit for key: {CacheKey}", cacheKey);
+                return new RemapLease(this, cached.map1, cached.map2);
             }
         }
 
-        map1 = null!;
-        map2 = null!;
-        return false;
-    }
+        var created = CreateFisheyeMaps(runtime, outputSize, balance);
+        List<(Mat map1, Mat map2)>? mapsToDispose = null;
+        Mat leaseMap1;
+        Mat leaseMap2;
 
-    private void CacheMaps(string cacheKey, Mat map1, Mat map2, int cacheCapacity)
-    {
         lock (_cacheLock)
         {
+            if (_disposed)
+            {
+                created.map1.Dispose();
+                created.map2.Dispose();
+                throw new ObjectDisposedException(nameof(FisheyeUndistortOperator));
+            }
+
             if (_mapCache.TryGetValue(cacheKey, out var existing))
             {
-                existing.map1.Dispose();
-                existing.map2.Dispose();
-                _mapCache.Remove(cacheKey);
+                // Another thread populated the same key concurrently; reuse it and dispose our duplicate outside lock.
+                mapsToDispose = new List<(Mat map1, Mat map2)> { created };
+                TouchCacheKeyLocked(cacheKey);
+                leaseMap1 = existing.map1;
+                leaseMap2 = existing.map2;
             }
-
-            _mapCache[cacheKey] = (map1, map2);
-            _cacheOrder.Enqueue(cacheKey);
-
-            while (_cacheOrder.Count > cacheCapacity)
+            else
             {
-                var oldestKey = _cacheOrder.Dequeue();
-                if (!_mapCache.Remove(oldestKey, out var oldestMaps))
-                {
-                    continue;
-                }
-
-                oldestMaps.map1.Dispose();
-                oldestMaps.map2.Dispose();
+                _mapCache[cacheKey] = created;
+                _cacheLru.AddFirst(cacheKey);
+                mapsToDispose = TrimCacheIfNeededLocked(cacheCapacity);
+                leaseMap1 = created.map1;
+                leaseMap2 = created.map2;
             }
+
+            _activeMapLeases++;
+        }
+
+        DisposeMaps(mapsToDispose);
+        return new RemapLease(this, leaseMap1, leaseMap2);
+    }
+
+    private void TouchCacheKeyLocked(string cacheKey)
+    {
+        var node = _cacheLru.Find(cacheKey);
+        if (node == null)
+        {
+            _cacheLru.AddFirst(cacheKey);
+        }
+        else if (node != _cacheLru.First)
+        {
+            _cacheLru.Remove(node);
+            _cacheLru.AddFirst(node);
+        }
+    }
+
+    private List<(Mat map1, Mat map2)>? TrimCacheIfNeededLocked(int cacheCapacity)
+    {
+        List<(Mat map1, Mat map2)>? mapsToDispose = null;
+        while (_mapCache.Count > cacheCapacity && _cacheLru.Last != null)
+        {
+            var oldestKey = _cacheLru.Last.Value;
+            _cacheLru.RemoveLast();
+            if (!_mapCache.Remove(oldestKey, out var maps))
+            {
+                continue;
+            }
+
+            if (_activeMapLeases > 0)
+            {
+                _retiredMaps.Add(maps);
+            }
+            else
+            {
+                mapsToDispose ??= new List<(Mat map1, Mat map2)>();
+                mapsToDispose.Add(maps);
+            }
+        }
+
+        return mapsToDispose;
+    }
+
+    private void ReleaseRemapLease()
+    {
+        List<(Mat map1, Mat map2)>? mapsToDispose = null;
+        lock (_cacheLock)
+        {
+            _activeMapLeases--;
+            if (_activeMapLeases == 0 && _retiredMaps.Count > 0)
+            {
+                mapsToDispose = new List<(Mat map1, Mat map2)>(_retiredMaps);
+                _retiredMaps.Clear();
+            }
+        }
+
+        DisposeMaps(mapsToDispose);
+    }
+
+    public void Dispose()
+    {
+        List<(Mat map1, Mat map2)>? mapsToDispose = null;
+        lock (_cacheLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (_activeMapLeases > 0)
+            {
+                _retiredMaps.AddRange(_mapCache.Values);
+            }
+            else
+            {
+                mapsToDispose = new List<(Mat map1, Mat map2)>(_mapCache.Count + _retiredMaps.Count);
+                mapsToDispose.AddRange(_mapCache.Values);
+                mapsToDispose.AddRange(_retiredMaps);
+                _retiredMaps.Clear();
+            }
+
+            _mapCache.Clear();
+            _cacheLru.Clear();
+        }
+
+        DisposeMaps(mapsToDispose);
+        GC.SuppressFinalize(this);
+    }
+
+    private static void DisposeMaps(List<(Mat map1, Mat map2)>? maps)
+    {
+        if (maps == null)
+        {
+            return;
+        }
+
+        foreach (var (map1, map2) in maps)
+        {
+            map1.Dispose();
+            map2.Dispose();
+        }
+    }
+
+    private sealed class RemapLease : IDisposable
+    {
+        private FisheyeUndistortOperator? _owner;
+
+        public RemapLease(FisheyeUndistortOperator owner, Mat map1, Mat map2)
+        {
+            _owner = owner;
+            Map1 = map1;
+            Map2 = map2;
+        }
+
+        public Mat Map1 { get; }
+        public Mat Map2 { get; }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _owner, null)?.ReleaseRemapLease();
         }
     }
 }

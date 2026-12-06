@@ -714,15 +714,15 @@ public sealed class LineModShapeMatcher : IDisposable
     /// </summary>
     private unsafe DisposableResponseMaps ComputeResponseMaps(Mat sceneImage)
     {
-        // Step 1: 计算量化梯度
-        var (magnitude, quantizedAngle, _) = ComputeQuantizedGradients(sceneImage);
+        // Step 1: 计算量化梯度（显式释放未使用的 originalAngle，杜绝金字塔每层泄漏整幅浮点图）
+        var (magnitude, quantizedAngle, originalAngle) = ComputeQuantizedGradients(sceneImage);
 
         using (magnitude)
+        using (quantizedAngle)
+        using (originalAngle)
         {
             // Step 2: Spreading
             using var spreaded = SpreadQuantized(quantizedAngle, SpreadT);
-
-            quantizedAngle.Dispose();
 
             // Step 3: 计算 8 方向响应图
             return ComputeResponseMapsFromSpreaded(spreaded);

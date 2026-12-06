@@ -63,12 +63,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-public class GradientShapeMatchOperator : OperatorBase
+public class GradientShapeMatchOperator : OperatorBase, IDisposable
 {
     private const int MaxMatcherCacheEntries = 8;
-    private readonly Dictionary<string, MatcherCacheEntry> _matcherCache = new();
+    private readonly Dictionary<string, MatcherCacheEntry> _matcherCache = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _matcherCacheLru = new();
+    private readonly List<MatcherCacheEntry> _retiredEntries = new();
     private readonly object _cacheLock = new();
+    private bool _disposed;
 
     public override OperatorType OperatorType => OperatorType.GradientShapeMatch;
 
@@ -196,10 +198,7 @@ public class GradientShapeMatchOperator : OperatorBase
             }
             finally
             {
-                if (!lease.FromCache)
-                {
-                    lease.Entry.Matcher.Dispose();
-                }
+                lease.Dispose();
             }
         }
         catch (GradientShapeMatchException ex) when (ex.FailureReason == "InvalidTemplate")
@@ -254,9 +253,9 @@ public class GradientShapeMatchOperator : OperatorBase
         int angleStep,
         int magnitudeThreshold)
     {
-        if (enableCache && TryGetCachedMatcher(cacheKey, out var cached))
+        if (enableCache && TryAcquireCachedMatcher(cacheKey, out var cachedLease))
         {
-            return new MatcherLease(cached!, true);
+            return cachedLease;
         }
 
         Mat? templateImage = null;
@@ -285,11 +284,12 @@ public class GradientShapeMatchOperator : OperatorBase
             var entry = new MatcherCacheEntry(matcher, templateImage.Width, templateImage.Height);
             if (enableCache)
             {
-                AddOrUpdateCache(cacheKey, entry);
-                return new MatcherLease(entry, true);
+                return CacheAndAcquireMatcher(cacheKey, entry);
             }
 
-            return new MatcherLease(entry, false);
+            entry.ActiveLeases = 1;
+            entry.IsRetired = true;
+            return new MatcherLease(this, entry, fromCache: false);
         }
         catch
         {
@@ -319,13 +319,30 @@ public class GradientShapeMatchOperator : OperatorBase
         return new Rect(x, y, width, height);
     }
 
-    private static string BuildCacheKey(string templatePath, Mat? templateFromInput, int angleRange, int angleStep, int magnitudeThreshold)
+    private static unsafe string BuildCacheKey(string templatePath, Mat? templateFromInput, int angleRange, int angleStep, int magnitudeThreshold)
     {
         if (templateFromInput != null && !templateFromInput.Empty())
         {
-            var encoded = templateFromInput.ToBytes(".png");
-            var hash = Convert.ToHexString(SHA256.HashData(encoded));
-            return $"input:{hash}:{angleRange}:{angleStep}:{magnitudeThreshold}";
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var rowBytes = templateFromInput.Cols * (int)templateFromInput.ElemSize();
+            var step = (long)templateFromInput.Step();
+            var basePtr = (byte*)templateFromInput.DataPointer;
+            if (templateFromInput.IsContinuous() && step == rowBytes)
+            {
+                hasher.AppendData(new ReadOnlySpan<byte>(basePtr, rowBytes * templateFromInput.Rows));
+            }
+            else
+            {
+                for (var r = 0; r < templateFromInput.Rows; r++)
+                {
+                    hasher.AppendData(new ReadOnlySpan<byte>(basePtr + (r * step), rowBytes));
+                }
+            }
+
+            Span<byte> digest = stackalloc byte[32];
+            hasher.GetHashAndReset(digest);
+            var hash = Convert.ToHexString(digest);
+            return $"input:{templateFromInput.Width}x{templateFromInput.Height}x{(int)templateFromInput.Type()}:{hash}:{angleRange}:{angleStep}:{magnitudeThreshold}";
         }
 
         if (string.IsNullOrWhiteSpace(templatePath) || !File.Exists(templatePath))
@@ -335,51 +352,145 @@ public class GradientShapeMatchOperator : OperatorBase
 
         var fullPath = Path.GetFullPath(templatePath);
         var info = new FileInfo(fullPath);
-        using var stream = File.OpenRead(fullPath);
-        var fileHash = Convert.ToHexString(SHA256.HashData(stream));
-        return $"path:{fullPath}:{info.Length}:{info.LastWriteTimeUtc.Ticks}:{fileHash}:{angleRange}:{angleStep}:{magnitudeThreshold}";
+        return $"path:{fullPath}:{info.Length}:{info.LastWriteTimeUtc.Ticks}:{angleRange}:{angleStep}:{magnitudeThreshold}";
     }
 
-    private bool TryGetCachedMatcher(string cacheKey, out MatcherCacheEntry? entry)
+    private bool TryAcquireCachedMatcher(string cacheKey, out MatcherLease? lease)
     {
         lock (_cacheLock)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_matcherCache.TryGetValue(cacheKey, out var cached))
             {
                 TouchCacheKey(cacheKey);
-                entry = cached;
+                cached.ActiveLeases++;
+                lease = new MatcherLease(this, cached, fromCache: true);
                 return true;
             }
         }
 
-        entry = null;
+        lease = null;
         return false;
     }
 
-    private void AddOrUpdateCache(string cacheKey, MatcherCacheEntry entry)
+    private MatcherLease CacheAndAcquireMatcher(string cacheKey, MatcherCacheEntry entry)
     {
+        List<MatcherCacheEntry>? toDispose = null;
+        MatcherCacheEntry chosen;
+
         lock (_cacheLock)
         {
+            if (_disposed)
+            {
+                entry.Matcher.Dispose();
+                throw new ObjectDisposedException(nameof(GradientShapeMatchOperator));
+            }
+
             if (_matcherCache.TryGetValue(cacheKey, out var existing))
             {
-                existing.Matcher.Dispose();
-                _matcherCache[cacheKey] = entry;
+                // Concurrent thread already cached the same immutable key; reuse existing and dispose duplicate outside lock.
                 TouchCacheKey(cacheKey);
+                existing.ActiveLeases++;
+                chosen = existing;
+                toDispose = new List<MatcherCacheEntry> { entry };
+            }
+            else
+            {
+                entry.ActiveLeases = 1;
+                _matcherCache[cacheKey] = entry;
+                _matcherCacheLru.AddFirst(cacheKey);
+                chosen = entry;
+
+                while (_matcherCache.Count > MaxMatcherCacheEntries && _matcherCacheLru.Last != null)
+                {
+                    var evictKey = _matcherCacheLru.Last.Value;
+                    _matcherCacheLru.RemoveLast();
+                    if (_matcherCache.Remove(evictKey, out var evicted))
+                    {
+                        evicted.IsRetired = true;
+                        if (evicted.ActiveLeases > 0)
+                        {
+                            _retiredEntries.Add(evicted);
+                        }
+                        else
+                        {
+                            toDispose ??= new List<MatcherCacheEntry>();
+                            toDispose.Add(evicted);
+                        }
+                    }
+                }
+            }
+        }
+
+        DisposeEntries(toDispose);
+        return new MatcherLease(this, chosen, fromCache: true);
+    }
+
+    private void ReleaseMatcherLease(MatcherCacheEntry entry, bool fromCache)
+    {
+        if (!fromCache)
+        {
+            entry.Matcher.Dispose();
+            return;
+        }
+
+        MatcherCacheEntry? retiredToDispose = null;
+        lock (_cacheLock)
+        {
+            entry.ActiveLeases--;
+            if (entry.ActiveLeases == 0 && entry.IsRetired)
+            {
+                _retiredEntries.Remove(entry);
+                retiredToDispose = entry;
+            }
+        }
+
+        retiredToDispose?.Matcher.Dispose();
+    }
+
+    public void Dispose()
+    {
+        List<MatcherCacheEntry>? toDispose = null;
+        lock (_cacheLock)
+        {
+            if (_disposed)
+            {
                 return;
             }
 
-            _matcherCache[cacheKey] = entry;
-            _matcherCacheLru.AddFirst(cacheKey);
-
-            while (_matcherCache.Count > MaxMatcherCacheEntries && _matcherCacheLru.Last != null)
+            _disposed = true;
+            foreach (var entry in _matcherCache.Values)
             {
-                var evictKey = _matcherCacheLru.Last.Value;
-                _matcherCacheLru.RemoveLast();
-                if (_matcherCache.Remove(evictKey, out var evicted))
+                entry.IsRetired = true;
+                if (entry.ActiveLeases > 0)
                 {
-                    evicted.Matcher.Dispose();
+                    _retiredEntries.Add(entry);
+                }
+                else
+                {
+                    toDispose ??= new List<MatcherCacheEntry>();
+                    toDispose.Add(entry);
                 }
             }
+
+            _matcherCache.Clear();
+            _matcherCacheLru.Clear();
+        }
+
+        DisposeEntries(toDispose);
+        GC.SuppressFinalize(this);
+    }
+
+    private static void DisposeEntries(List<MatcherCacheEntry>? entries)
+    {
+        if (entries == null)
+        {
+            return;
+        }
+
+        foreach (var e in entries)
+        {
+            e.Matcher.Dispose();
         }
     }
 
@@ -399,7 +510,38 @@ public class GradientShapeMatchOperator : OperatorBase
         }
     }
 
-    private sealed record MatcherCacheEntry(GradientShapeMatcher Matcher, int TemplateWidth, int TemplateHeight);
+    private sealed class MatcherCacheEntry
+    {
+        public MatcherCacheEntry(GradientShapeMatcher matcher, int templateWidth, int templateHeight)
+        {
+            Matcher = matcher;
+            TemplateWidth = templateWidth;
+            TemplateHeight = templateHeight;
+        }
 
-    private sealed record MatcherLease(MatcherCacheEntry Entry, bool FromCache);
+        public GradientShapeMatcher Matcher { get; }
+        public int TemplateWidth { get; }
+        public int TemplateHeight { get; }
+        public int ActiveLeases { get; set; }
+        public bool IsRetired { get; set; }
+    }
+
+    private sealed class MatcherLease : IDisposable
+    {
+        private GradientShapeMatchOperator? _owner;
+        public MatcherLease(GradientShapeMatchOperator owner, MatcherCacheEntry entry, bool fromCache)
+        {
+            _owner = owner;
+            Entry = entry;
+            FromCache = fromCache;
+        }
+
+        public MatcherCacheEntry Entry { get; }
+        public bool FromCache { get; }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _owner, null)?.ReleaseMatcherLease(Entry, FromCache);
+        }
+    }
 }

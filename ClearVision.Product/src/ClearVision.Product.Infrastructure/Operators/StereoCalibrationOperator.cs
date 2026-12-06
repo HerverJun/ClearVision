@@ -328,8 +328,8 @@ public class StereoCalibrationOperator : OperatorBase
                 $"Need at least {minValidPairs} valid image pairs, got {objectPointsList.Count}. Failed pairs: {failedPairKeys.Count}. Keys: {JoinKeys(failedPairKeys)}"));
         }
 
-        // 执行双目标定
-        var calibrationResult = PerformStereoCalibration(
+        // 执行双目标定（全程 using 确保早退或异常均释放非托管 Mat）
+        using var calibrationResult = PerformStereoCalibration(
             objectPointsList, leftImagePointsList, rightImagePointsList, imageSize);
 
         if (!calibrationResult.Success)
@@ -338,7 +338,7 @@ public class StereoCalibrationOperator : OperatorBase
         }
 
         // 执行立体校正
-        var rectificationResult = PerformStereoRectification(
+        using var rectificationResult = PerformStereoRectification(
             calibrationResult, imageSize, zeroDisparity, alpha);
         if (!rectificationResult.Success)
         {
@@ -374,23 +374,28 @@ public class StereoCalibrationOperator : OperatorBase
         var resultImage = CreateCalibrationResultVisualization(
             successfulPairs[0].LeftFile, successfulPairs[0].RightFile, calibrationResult, rectificationResult);
 
-        // 输出校正映射
+        // 将标定矩阵转换为纯托管数组，重映射表包装为引用计数托管的 ImageWrapper，彻底清零裸 Mat 泄漏
+        var leftMap1Wrapper = new ImageWrapper(rectificationResult.DetachLeftMap1());
+        var leftMap2Wrapper = new ImageWrapper(rectificationResult.DetachLeftMap2());
+        var rightMap1Wrapper = new ImageWrapper(rectificationResult.DetachRightMap1());
+        var rightMap2Wrapper = new ImageWrapper(rectificationResult.DetachRightMap2());
+
         var outputData = new Dictionary<string, object>
         {
             { "CalibrationData", json },
             { "Accepted", quality.Accepted },
-            { "CameraMatrixLeft", calibrationResult.CameraMatrixLeft },
-            { "DistCoeffsLeft", calibrationResult.DistCoeffsLeft },
-            { "CameraMatrixRight", calibrationResult.CameraMatrixRight },
-            { "DistCoeffsRight", calibrationResult.DistCoeffsRight },
-            { "RotationMatrix", calibrationResult.RotationMatrix },
-            { "TranslationVector", calibrationResult.TranslationVector },
-            { "EssentialMatrix", calibrationResult.EssentialMatrix },
-            { "FundamentalMatrix", calibrationResult.FundamentalMatrix },
-            { "LeftMap1", rectificationResult.LeftMap1 },
-            { "LeftMap2", rectificationResult.LeftMap2 },
-            { "RightMap1", rectificationResult.RightMap1 },
-            { "RightMap2", rectificationResult.RightMap2 },
+            { "CameraMatrixLeft", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.CameraMatrixLeft) },
+            { "DistCoeffsLeft", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.DistCoeffsLeft) },
+            { "CameraMatrixRight", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.CameraMatrixRight) },
+            { "DistCoeffsRight", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.DistCoeffsRight) },
+            { "RotationMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.RotationMatrix) },
+            { "TranslationVector", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.TranslationVector) },
+            { "EssentialMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.EssentialMatrix) },
+            { "FundamentalMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.FundamentalMatrix) },
+            { "LeftMap1", leftMap1Wrapper },
+            { "LeftMap2", leftMap2Wrapper },
+            { "RightMap1", rightMap1Wrapper },
+            { "RightMap2", rightMap2Wrapper },
             { "LeftRectifiedRoi", rectificationResult.LeftValidRoi },
             { "RightRectifiedRoi", rectificationResult.RightValidRoi },
             { "ReprojectionErrorLeft", calibrationResult.ReprojectionErrorLeft },
@@ -409,12 +414,6 @@ public class StereoCalibrationOperator : OperatorBase
         };
         CalibrationAssetCandidateOutput.AddTo(outputData, calibrationAssetId, json);
 
-        // 清理资源（输出字典中保留的Mat除外）
-        calibrationResult.CameraMatrixLeft = new Mat();
-        calibrationResult.DistCoeffsLeft = new Mat();
-        calibrationResult.CameraMatrixRight = new Mat();
-        calibrationResult.DistCoeffsRight = new Mat();
-
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData)));
     }
 
@@ -428,22 +427,22 @@ public class StereoCalibrationOperator : OperatorBase
 
         try
         {
-            var leftCalibration = CalibrateSingleCamera(objectPoints, leftImagePoints, imageSize);
+            using var leftCalibration = CalibrateSingleCamera(objectPoints, leftImagePoints, imageSize);
             if (!leftCalibration.Success)
             {
                 throw new InvalidOperationException($"Left camera calibration failed: {leftCalibration.ErrorMessage}");
             }
 
-            var rightCalibration = CalibrateSingleCamera(objectPoints, rightImagePoints, imageSize);
+            using var rightCalibration = CalibrateSingleCamera(objectPoints, rightImagePoints, imageSize);
             if (!rightCalibration.Success)
             {
                 throw new InvalidOperationException($"Right camera calibration failed: {rightCalibration.ErrorMessage}");
             }
 
-            result.CameraMatrixLeft = leftCalibration.CameraMatrix;
-            result.DistCoeffsLeft = leftCalibration.DistCoeffs;
-            result.CameraMatrixRight = rightCalibration.CameraMatrix;
-            result.DistCoeffsRight = rightCalibration.DistCoeffs;
+            result.RotationMatrix.Dispose();
+            result.TranslationVector.Dispose();
+            result.EssentialMatrix.Dispose();
+            result.FundamentalMatrix.Dispose();
             result.RotationMatrix = new Mat(3, 3, MatType.CV_64FC1);
             result.TranslationVector = new Mat(3, 1, MatType.CV_64FC1);
             result.EssentialMatrix = new Mat(3, 3, MatType.CV_64FC1);
@@ -455,10 +454,10 @@ public class StereoCalibrationOperator : OperatorBase
             result.LeftPerViewErrors = leftCalibration.PerViewErrors;
             result.RightPerViewErrors = rightCalibration.PerViewErrors;
 
-            var cameraMatrixLeft = ToDoubleMatrix(result.CameraMatrixLeft);
-            var distCoeffsLeft = ToDoubleVector(result.DistCoeffsLeft);
-            var cameraMatrixRight = ToDoubleMatrix(result.CameraMatrixRight);
-            var distCoeffsRight = ToDoubleVector(result.DistCoeffsRight);
+            var cameraMatrixLeft = ToDoubleMatrix(leftCalibration.CameraMatrix);
+            var distCoeffsLeft = ToDoubleVector(leftCalibration.DistCoeffs);
+            var cameraMatrixRight = ToDoubleMatrix(rightCalibration.CameraMatrix);
+            var distCoeffsRight = ToDoubleVector(rightCalibration.DistCoeffs);
 
             // 执行双目标定
             var stereoRms = Cv2.StereoCalibrate(
@@ -479,6 +478,10 @@ public class StereoCalibrationOperator : OperatorBase
 
             result.ReprojectionErrorStereo = stereoRms;
             result.Success = true;
+            result.CameraMatrixLeft.Dispose();
+            result.DistCoeffsLeft.Dispose();
+            result.CameraMatrixRight.Dispose();
+            result.DistCoeffsRight.Dispose();
             result.CameraMatrixLeft = CreateDoubleMatrix(cameraMatrixLeft);
             result.DistCoeffsLeft = CreateDoubleVector(distCoeffsLeft);
             result.CameraMatrixRight = CreateDoubleMatrix(cameraMatrixRight);
@@ -537,9 +540,6 @@ public class StereoCalibrationOperator : OperatorBase
             {
                 imagePointMats.Add(Mat.FromArray(points));
             }
-
-            result.CameraMatrix = new Mat();
-            result.DistCoeffs = new Mat();
 
             Cv2.CalibrateCamera(
                 objectPointMats,
@@ -943,8 +943,8 @@ public class StereoCalibrationOperator : OperatorBase
             using var leftRectified = new Mat();
             using var rightRectified = new Mat();
 
-            Cv2.Remap(leftImg, leftRectified, rect.LeftMap1, rect.LeftMap2, InterpolationFlags.Linear);
-            Cv2.Remap(rightImg, rightRectified, rect.RightMap1, rect.RightMap2, InterpolationFlags.Linear);
+            Cv2.Remap(leftImg, leftRectified, rect.LeftMap1!, rect.LeftMap2!, InterpolationFlags.Linear);
+            Cv2.Remap(rightImg, rightRectified, rect.RightMap1!, rect.RightMap2!, InterpolationFlags.Linear);
 
             // 创建并排显示
             var result = new Mat(leftRectified.Height, leftRectified.Width * 2, MatType.CV_8UC3);
@@ -1359,7 +1359,7 @@ public class StereoCalibrationOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private class StereoCalibrationResult
+    private sealed class StereoCalibrationResult : IDisposable
     {
         public bool Success { get; set; }
         public string? ErrorMessage { get; set; }
@@ -1379,9 +1379,21 @@ public class StereoCalibrationOperator : OperatorBase
         public IReadOnlyList<double> LeftPerViewErrors { get; set; } = Array.Empty<double>();
         public IReadOnlyList<double> RightPerViewErrors { get; set; } = Array.Empty<double>();
         public double EpipolarError { get; set; }
+
+        public void Dispose()
+        {
+            CameraMatrixLeft?.Dispose();
+            DistCoeffsLeft?.Dispose();
+            CameraMatrixRight?.Dispose();
+            DistCoeffsRight?.Dispose();
+            RotationMatrix?.Dispose();
+            TranslationVector?.Dispose();
+            EssentialMatrix?.Dispose();
+            FundamentalMatrix?.Dispose();
+        }
     }
 
-    private class StereoRectificationResult
+    private sealed class StereoRectificationResult : IDisposable
     {
         public bool Success { get; set; }
         public Mat LeftRotation { get; set; } = new();
@@ -1389,12 +1401,30 @@ public class StereoCalibrationOperator : OperatorBase
         public Mat LeftProjection { get; set; } = new();
         public Mat RightProjection { get; set; } = new();
         public Mat DisparityToDepth { get; set; } = new();
-        public Mat LeftMap1 { get; set; } = new();
-        public Mat LeftMap2 { get; set; } = new();
-        public Mat RightMap1 { get; set; } = new();
-        public Mat RightMap2 { get; set; } = new();
+        public Mat? LeftMap1 { get; set; } = new();
+        public Mat? LeftMap2 { get; set; } = new();
+        public Mat? RightMap1 { get; set; } = new();
+        public Mat? RightMap2 { get; set; } = new();
         public Rect LeftValidRoi { get; set; }
         public Rect RightValidRoi { get; set; }
+
+        public Mat DetachLeftMap1() { var m = LeftMap1!; LeftMap1 = null; return m; }
+        public Mat DetachLeftMap2() { var m = LeftMap2!; LeftMap2 = null; return m; }
+        public Mat DetachRightMap1() { var m = RightMap1!; RightMap1 = null; return m; }
+        public Mat DetachRightMap2() { var m = RightMap2!; RightMap2 = null; return m; }
+
+        public void Dispose()
+        {
+            LeftRotation?.Dispose();
+            RightRotation?.Dispose();
+            LeftProjection?.Dispose();
+            RightProjection?.Dispose();
+            DisparityToDepth?.Dispose();
+            LeftMap1?.Dispose();
+            LeftMap2?.Dispose();
+            RightMap1?.Dispose();
+            RightMap2?.Dispose();
+        }
     }
 
     private sealed class StereoCalibrationPayload
@@ -1429,7 +1459,7 @@ public class StereoCalibrationOperator : OperatorBase
         public string Message { get; set; } = string.Empty;
     }
 
-    private class SingleCameraCalibrationResult
+    private sealed class SingleCameraCalibrationResult : IDisposable
     {
         public required Mat CameraMatrix { get; set; }
         public required Mat DistCoeffs { get; set; }
@@ -1438,6 +1468,12 @@ public class StereoCalibrationOperator : OperatorBase
         public double MeanError { get; set; }
         public double MaxError { get; set; }
         public IReadOnlyList<double> PerViewErrors { get; set; } = Array.Empty<double>();
+
+        public void Dispose()
+        {
+            CameraMatrix?.Dispose();
+            DistCoeffs?.Dispose();
+        }
     }
 
     private readonly record struct Point2Payload(double X, double Y);

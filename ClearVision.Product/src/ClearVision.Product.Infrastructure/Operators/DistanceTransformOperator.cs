@@ -135,9 +135,10 @@ public class DistanceTransformOperator : OperatorBase
                 distanceMap.ConvertTo(displayImage, MatType.CV_8UC1, scale, 0);
             }
 
-            // 应用颜色映射
-            Mat colorResult = displayImage.Clone();
+            // 应用颜色映射（直接写入新建目标 Mat，避免无意义的全图 Clone）
+            var colorResult = new Mat();
             Cv2.ApplyColorMap(displayImage, colorResult, ColormapTypes.Jet);
+            displayImage.Dispose();
 
             // 绘制最大距离点
             Cv2.Circle(colorResult, maxLoc, 5, new Scalar(255, 255, 255), -1);
@@ -147,12 +148,20 @@ public class DistanceTransformOperator : OperatorBase
 
             stopwatch.Stop();
 
-            // 精度验证报告（针对解析形状）
-            var accuracyReport = ValidateDistanceAccuracy(distanceMap, binary, distanceType);
+            var enableAnalyticValidation = GetBoolParam(@operator, "ValidateAnalyticAccuracy", false);
+            var accuracyReport = enableAnalyticValidation
+                ? ValidateDistanceAccuracy(distanceMap, binary, distanceType)
+                : new Dictionary<string, object>
+                {
+                    { "ValidationType", "DistanceTransform" },
+                    { "DistanceType", distanceType },
+                    { "SkippedInHotPath", true }
+                };
 
+            var meanDist = Cv2.Mean(distanceMap).Val0;
             var resultData = new Dictionary<string, object>
             {
-                { "DistanceMap", distanceMap },
+                { "DistanceMap", new ImageWrapper(distanceMap) },
                 { "MaxDistance", maxVal },
                 { "MaxLocation", new { X = maxLoc.X, Y = maxLoc.Y } },
                 { "MinDistance", minVal },
@@ -161,13 +170,11 @@ public class DistanceTransformOperator : OperatorBase
                 { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds },
                 { "ImageWidth", src.Width },
                 { "ImageHeight", src.Height },
-                { "MeanDistance", Cv2.Mean(distanceMap).Val0 },
+                { "MeanDistance", meanDist },
                 { "AccuracyReport", accuracyReport },
                 { "ThresholdUsed", nativeThreshold },
                 { "InputBitDepth", gray.Depth().ToString() }
             };
-
-            displayImage.Dispose();
 
             return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(colorResult, resultData)));
         }
@@ -212,21 +219,9 @@ public class DistanceTransformOperator : OperatorBase
         Cv2.BitwiseNot(binary, inverted);
         using var distBackground = ComputeDistanceTransform(inverted, distanceType, maskSize);
 
-        // 合并：前景区域为正，背景区域为负
-        var signedDist = new Mat(binary.Size(), MatType.CV_32FC1);
-
-        for (int y = 0; y < binary.Rows; y++)
-        {
-            for (int x = 0; x < binary.Cols; x++)
-            {
-                var isForeground = binary.At<byte>(y, x) > 0;
-                var value = isForeground
-                    ? distForeground.At<float>(y, x)
-                    : -distBackground.At<float>(y, x);
-                signedDist.Set(y, x, value);
-            }
-        }
-
+        // 合并：前景处 distBackground==0，背景处 distForeground==0，矩阵相减严格等价且 SIMD 加速
+        var signedDist = new Mat();
+        Cv2.Subtract(distForeground, distBackground, signedDist);
         return signedDist;
     }
 

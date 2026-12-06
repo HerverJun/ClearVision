@@ -1091,14 +1091,33 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         }
 
         using var transform = Cv2.GetPerspectiveTransform(srcPoints.Take(4).ToArray(), dstPoints.Take(4).ToArray());
-        return new PerspectiveContext(CloneMatrix(transform), "PerspectiveTransform");
+        var coeffs = ExtractHomographyCoefficients(transform);
+        return new PerspectiveContext(coeffs, "PerspectiveTransform");
+    }
+
+    private static double[]? ExtractHomographyCoefficients(Mat transform)
+    {
+        if (transform == null || transform.Empty() || transform.Rows < 3 || transform.Cols < 3)
+        {
+            return null;
+        }
+
+        return new[]
+        {
+            transform.At<double>(0, 0), transform.At<double>(0, 1), transform.At<double>(0, 2),
+            transform.At<double>(1, 0), transform.At<double>(1, 1), transform.At<double>(1, 2),
+            transform.At<double>(2, 0), transform.At<double>(2, 1), transform.At<double>(2, 2)
+        };
     }
 
     private static void ApplyPerspective(IEnumerable<SequenceDetection> detections, PerspectiveContext perspective)
     {
+        if (perspective.Coefficients == null)
+            return;
+
         foreach (var detection in detections)
         {
-            var corrected = TransformPoint(new Point2d(detection.EvalX, detection.EvalY), perspective.Matrix);
+            var corrected = TransformPoint(new Point2d(detection.EvalX, detection.EvalY), perspective.Coefficients);
             detection.EvalX = corrected.X;
             detection.EvalY = corrected.Y;
         }
@@ -1106,24 +1125,27 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
 
     private static void ApplyPerspective(IList<Point2f> points, PerspectiveContext perspective)
     {
+        if (perspective.Coefficients == null)
+            return;
+
         for (var i = 0; i < points.Count; i++)
         {
-            var corrected = TransformPoint(new Point2d(points[i].X, points[i].Y), perspective.Matrix);
+            var corrected = TransformPoint(new Point2d(points[i].X, points[i].Y), perspective.Coefficients);
             points[i] = new Point2f((float)corrected.X, (float)corrected.Y);
         }
     }
 
-    private static Point2d TransformPoint(Point2d point, Mat transform)
+    private static Point2d TransformPoint(Point2d point, double[] coeffs)
     {
-        var m00 = transform.At<double>(0, 0);
-        var m01 = transform.At<double>(0, 1);
-        var m02 = transform.At<double>(0, 2);
-        var m10 = transform.At<double>(1, 0);
-        var m11 = transform.At<double>(1, 1);
-        var m12 = transform.At<double>(1, 2);
-        var m20 = transform.At<double>(2, 0);
-        var m21 = transform.At<double>(2, 1);
-        var m22 = transform.At<double>(2, 2);
+        var m00 = coeffs[0];
+        var m01 = coeffs[1];
+        var m02 = coeffs[2];
+        var m10 = coeffs[3];
+        var m11 = coeffs[4];
+        var m12 = coeffs[5];
+        var m20 = coeffs[6];
+        var m21 = coeffs[7];
+        var m22 = coeffs[8];
 
         var denominator = (m20 * point.X) + (m21 * point.Y) + m22;
         if (Math.Abs(denominator) < 1e-9)
@@ -1421,9 +1443,9 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
 
     private sealed record AssignmentRecord(int SlotIndex, string ExpectedLabel, SequenceDetection? Detection, double SlotX, double SlotY, double Distance);
 
-    private sealed record PerspectiveContext(Mat Matrix, string Source)
+    private sealed record PerspectiveContext(double[]? Coefficients, string Source)
     {
-        public static PerspectiveContext Empty => new(new Mat(), "None");
-        public bool IsValid => Matrix != null && !Matrix.Empty();
+        public static readonly PerspectiveContext Empty = new(null, "None");
+        public bool IsValid => Coefficients is { Length: 9 };
     }
 }
