@@ -59,7 +59,7 @@ $excludedExtensions = [System.Collections.Generic.HashSet[string]]::new([System.
 ) | ForEach-Object { [void]$excludedExtensions.Add($_) }
 
 $rules = [ordered]@{
-    "OpenAI/compatible sk token" = '(?<![A-Za-z0-9_-])sk-[A-Za-z0-9][A-Za-z0-9_-]{20,}'
+    "OpenAI/compatible sk token" = '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9][A-Za-z0-9_-]{20,}'
     "GitHub classic token"      = 'ghp_[A-Za-z0-9_]{20,}'
     "GitHub fine-grained token" = 'github_pat_[A-Za-z0-9_]{20,}'
     "AWS access key id"         = 'AKIA[0-9A-Z]{16}'

@@ -17,7 +17,7 @@ using NSubstitute;
 
 namespace ClearVision.Product.Tests.Integration;
 
-[TestClassification(TestDomain.General, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.IntegrationEvidence, TestOracleType.Contract, TestResourceRequirement.Database, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "product", Suites = "ServicesRegression")]
+[TestClassification(TestDomain.General, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.IntegrationEvidence, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "product", Suites = "ServicesRegression")]
 [Collection(AuthServiceStateTestCollections.InMemorySessionState)]
 public sealed class UserAuthorityRepositoryTests
 {
