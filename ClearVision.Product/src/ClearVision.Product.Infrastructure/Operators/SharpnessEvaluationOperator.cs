@@ -32,7 +32,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("OutputImagePolicy", "Output Image Policy", "enum", DefaultValue = "FullOverlay", Options = new[] { "FullOverlay|Full Overlay", "Passthrough|Passthrough", "None|None" })]
 public class SharpnessEvaluationOperator : OperatorBase
 {
-    private static readonly MatPool PassthroughImagePool = new(maxPerBucket: 0, maxTotalGb: 0.0);
+    // Passthrough shares the upstream ImageWrapper via AddRef() to prevent Use-After-Return pool corruption.
 
     private static readonly IReadOnlyDictionary<string, double> DefaultThresholds =
         new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
@@ -163,7 +163,7 @@ public class SharpnessEvaluationOperator : OperatorBase
 
         var output = outputImagePolicy switch
         {
-            "Passthrough" => CreateSharedImageOutput(src, additionalData),
+            "Passthrough" => CreateSharedImageOutput(imageWrapper, src, additionalData),
             "None" => CreateDataOutput(src, additionalData),
             _ => CreateImageOutput(CreateOverlayImage(src, roi, method, score, isSharp), additionalData)
         };
@@ -223,11 +223,11 @@ public class SharpnessEvaluationOperator : OperatorBase
         };
     }
 
-    private static Dictionary<string, object> CreateSharedImageOutput(Mat src, Dictionary<string, object> additionalData)
+    private static Dictionary<string, object> CreateSharedImageOutput(ImageWrapper imageWrapper, Mat src, Dictionary<string, object> additionalData)
     {
         var output = new Dictionary<string, object>
         {
-            { "Image", new ImageWrapper(new Mat(src, new Rect(0, 0, src.Width, src.Height)), PassthroughImagePool) },
+            { "Image", imageWrapper.CreateSharedView() },
             { "Width", src.Width },
             { "Height", src.Height }
         };

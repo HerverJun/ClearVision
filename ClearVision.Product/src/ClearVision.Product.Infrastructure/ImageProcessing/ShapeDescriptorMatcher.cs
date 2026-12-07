@@ -128,13 +128,10 @@ public class ShapeDescriptorMatcher : IShapeMatcher
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-        // 提取搜索图像中的所有轮廓
-        var searchContours = ExtractContours(searchImage);
-        if (searchContours.Count == 0)
+        // 先按面积和周长预筛，再对合格轮廓执行 Hu/Fourier 计算，避免对噪点轮廓做 O(K*N) DFT
+        var candidates = ExtractContours(searchImage, _templateDescriptor);
+        if (candidates.Count == 0)
             return results;
-
-        // 预筛选：面积和周长相似的轮廓
-        var candidates = PreFilterContours(searchContours, _templateDescriptor);
 
         // 计算描述符距离并排序
         var scoredMatches = new List<(ContourDescriptor contour, double score)>();
@@ -206,7 +203,7 @@ public class ShapeDescriptorMatcher : IShapeMatcher
     /// <summary>
     /// 提取图像中的轮廓并计算描述符
     /// </summary>
-    private List<ContourDescriptor> ExtractContours(Mat image)
+    private List<ContourDescriptor> ExtractContours(Mat image, ContourDescriptor? preFilterReference = null)
     {
         var descriptors = new List<ContourDescriptor>();
 
@@ -224,15 +221,28 @@ public class ShapeDescriptorMatcher : IShapeMatcher
             out var contours,
             out _,
             RetrievalModes.External,
-            ContourApproximationModes.ApproxSimple
+            ContourApproximationModes.ApproxNone
         );
+
+        var minArea = preFilterReference != null ? preFilterReference.Area * (1.0 - _config.AreaTolerance) : 0.0;
+        var maxArea = preFilterReference != null ? preFilterReference.Area * (1.0 + _config.AreaTolerance) : double.MaxValue;
+        var minPerimeter = preFilterReference != null ? preFilterReference.Perimeter * (1.0 - _config.PerimeterTolerance) : 0.0;
+        var maxPerimeter = preFilterReference != null ? preFilterReference.Perimeter * (1.0 + _config.PerimeterTolerance) : double.MaxValue;
 
         foreach (var contour in contours)
         {
             if (contour.Length < _config.MinContourPoints)
                 continue;
 
-            var descriptor = ComputeContourDescriptor(contour);
+            var area = Cv2.ContourArea(contour);
+            if (preFilterReference != null && (area < minArea || area > maxArea))
+                continue;
+
+            var perimeter = Cv2.ArcLength(contour, true);
+            if (preFilterReference != null && (perimeter < minPerimeter || perimeter > maxPerimeter))
+                continue;
+
+            var descriptor = ComputeContourDescriptor(contour, area, perimeter);
             if (descriptor != null)
                 descriptors.Add(descriptor);
         }
@@ -243,15 +253,15 @@ public class ShapeDescriptorMatcher : IShapeMatcher
     /// <summary>
     /// 计算单个轮廓的描述符
     /// </summary>
-    private ContourDescriptor? ComputeContourDescriptor(Point[] contour)
+    private ContourDescriptor? ComputeContourDescriptor(Point[] contour, double? precomputedArea = null, double? precomputedPerimeter = null)
     {
         try
         {
             var descriptor = new ContourDescriptor
             {
                 Contour = contour,
-                Area = Cv2.ContourArea(contour),
-                Perimeter = Cv2.ArcLength(contour, true),
+                Area = precomputedArea ?? Cv2.ContourArea(contour),
+                Perimeter = precomputedPerimeter ?? Cv2.ArcLength(contour, true),
                 BoundingBox = Cv2.BoundingRect(contour)
             };
 
@@ -312,41 +322,62 @@ public class ShapeDescriptorMatcher : IShapeMatcher
     private double[] ComputeFourierDescriptors(Point[] contour)
     {
         int n = contour.Length;
-        int descriptorCount = Math.Min(_config.FourierDescriptorCount, n / 2);
+        if (n < 3)
+        {
+            return Array.Empty<double>();
+        }
 
-        // 将轮廓转换为复数形式 (x + iy)
+        int descriptorCount = Math.Min(_config.FourierDescriptorCount, Math.Max(1, (n - 1) / 2));
+
+        // 先减去轮廓质心消除平移分量 (k=0 DC 项归零)，保证平移不变性
+        double cx = 0.0;
+        double cy = 0.0;
+        for (int i = 0; i < n; i++)
+        {
+            cx += contour[i].X;
+            cy += contour[i].Y;
+        }
+        cx /= n;
+        cy /= n;
+
         var complexInput = new System.Numerics.Complex[n];
         for (int i = 0; i < n; i++)
         {
-            complexInput[i] = new System.Numerics.Complex(contour[i].X, contour[i].Y);
+            complexInput[i] = new System.Numerics.Complex(contour[i].X - cx, contour[i].Y - cy);
         }
 
-        // 执行 FFT
-        // 注：为简化依赖，使用手动实现的 DFT 或简单近似
-        // 实际项目中可使用 MathNet.Numerics
         var descriptors = new double[descriptorCount];
 
-        // 简化的傅里叶描述符计算（DFT）
-        for (int k = 0; k < descriptorCount; k++)
+        // 从基频 k = 1 开始提取非直流谐波幅值，保证旋转不变性
+        for (int idx = 0; idx < descriptorCount; idx++)
         {
+            int k = idx + 1;
             var sum = System.Numerics.Complex.Zero;
             for (int i = 0; i < n; i++)
             {
-                double angle = -2 * Math.PI * k * i / n;
+                double angle = -2.0 * Math.PI * k * i / n;
                 var exp = new System.Numerics.Complex(Math.Cos(angle), Math.Sin(angle));
                 sum += complexInput[i] * exp;
             }
-            descriptors[k] = sum.Magnitude / n;  // 归一化
+            descriptors[idx] = sum.Magnitude / n;
         }
 
-        // 归一化：使描述符对平移、旋转、尺度不变
-        // 除以第一个非零系数
-        if (descriptors.Length > 0 && descriptors[0] > 1e-10)
+        // 除以基频幅值 |Z(1)|（或首个显著非零谐波）消除尺度变化，保证尺度不变性
+        double scaleRef = 0.0;
+        for (int i = 0; i < descriptors.Length; i++)
         {
-            double first = descriptors[0];
+            if (descriptors[i] > 1e-10)
+            {
+                scaleRef = descriptors[i];
+                break;
+            }
+        }
+
+        if (scaleRef > 1e-10)
+        {
             for (int i = 0; i < descriptors.Length; i++)
             {
-                descriptors[i] /= first;
+                descriptors[i] /= scaleRef;
             }
         }
 
@@ -376,7 +407,8 @@ public class ShapeDescriptorMatcher : IShapeMatcher
             }
         }
 
-        return filtered.Count > 0 ? filtered : candidates;  // 如果筛选后为空，返回原始列表
+        // 预筛无合格轮廓时严禁将全部不合格噪点轮廓原样退回
+        return filtered;
     }
 
     /// <summary>

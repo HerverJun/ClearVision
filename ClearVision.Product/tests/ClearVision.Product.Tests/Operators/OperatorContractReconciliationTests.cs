@@ -378,10 +378,7 @@ public class OperatorContractReconciliationTests : IDisposable
             result.IsSuccess.Should().BeTrue();
         }
 
-        var cacheField = typeof(GradientShapeMatchOperator).GetField("_matcherCache", BindingFlags.Instance | BindingFlags.NonPublic);
-        cacheField.Should().NotBeNull();
-        var cache = cacheField!.GetValue(sut).Should().BeAssignableTo<System.Collections.IDictionary>().Subject;
-        cache.Count.Should().BeLessOrEqualTo(8);
+        sut.CachedMatcherCount.Should().BeLessOrEqualTo(8);
     }
 
     [Fact]
@@ -419,10 +416,7 @@ public class OperatorContractReconciliationTests : IDisposable
             });
             second.IsSuccess.Should().BeTrue(second.ErrorMessage);
 
-            var cacheField = typeof(GradientShapeMatchOperator).GetField("_matcherCache", BindingFlags.Instance | BindingFlags.NonPublic);
-            cacheField.Should().NotBeNull();
-            var cache = cacheField!.GetValue(sut).Should().BeAssignableTo<System.Collections.IDictionary>().Subject;
-            cache.Count.Should().Be(2, "the cache key should include the template file fingerprint");
+            sut.CachedMatcherCount.Should().Be(2, "the cache key should include the template file fingerprint");
         }
         finally
         {

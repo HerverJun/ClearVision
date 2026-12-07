@@ -52,7 +52,7 @@ public class DelayOperator : OperatorBase
 
         return OperatorExecutionOutput.Success(new Dictionary<string, object>
         {
-            ["Output"] = input ?? string.Empty,
+            ["Output"] = input != null ? PreserveFlowValue(input) : string.Empty,
             ["ElapsedMs"] = elapsed
         });
     }

@@ -728,33 +728,39 @@ public class MinEnclosingGeometryOperator : OperatorBase
 
     private (Point2f[] triangle, double area) FindMinEnclosingTriangle(Point2f[] hull)
     {
-        // 简化的最小包围三角形算法（使用凸包顶点枚举）
-        var minArea = double.MaxValue;
-        var bestTriangle = new Point2f[3];
-
-        // 限制检查顶点数以提高性能
-        var step = hull.Length > 50 ? hull.Length / 50 : 1;
-
-        for (int i = 0; i < hull.Length; i += step)
+        if (hull == null || hull.Length == 0)
         {
-            for (int j = i + 1; j < hull.Length; j += step)
-            {
-                for (int k = j + 1; k < hull.Length; k += step)
-                {
-                    var triangle = new[] { hull[i], hull[j], hull[k] };
-                    var area = CalculateTriangleArea(triangle);
-
-                    // 检查是否包含所有点
-                    if (area < minArea && hull.All(p => IsPointInTriangle(p, triangle)))
-                    {
-                        minArea = area;
-                        bestTriangle = triangle;
-                    }
-                }
-            }
+            return (new Point2f[3], 0.0);
         }
 
-        return (bestTriangle, minArea);
+        if (hull.Length == 1)
+        {
+            return (new[] { hull[0], hull[0], hull[0] }, 0.0);
+        }
+
+        if (hull.Length == 2)
+        {
+            return (new[] { hull[0], hull[1], hull[1] }, 0.0);
+        }
+
+        // 调用 OpenCV O'Rourke O(N) 旋转卡壳精确最小外切三角形求解器
+        using var input = InputArray.Create(hull);
+        using var triangleMat = new Mat();
+        var area = Cv2.MinEnclosingTriangle(input, triangleMat);
+        var count = Math.Max(triangleMat.Rows, triangleMat.Cols);
+        if (triangleMat.Empty() || count < 3 || !double.IsFinite(area))
+        {
+            var fallback = new[] { hull[0], hull[1], hull[2] };
+            return (fallback, CalculateTriangleArea(fallback));
+        }
+
+        var triangle = new[]
+        {
+            triangleMat.At<Point2f>(0),
+            triangleMat.At<Point2f>(1),
+            triangleMat.At<Point2f>(2)
+        };
+        return (triangle, area);
     }
 
     private double CalculateTriangleArea(Point2f[] triangle)

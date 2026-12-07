@@ -442,17 +442,27 @@ public class ImageStitchingOperator : OperatorBase
                 blendedLevels.Add(blended);
             }
 
-            var current = blendedLevels[^1].Clone();
-            for (var i = levels - 2; i >= 0; i--)
+            Mat? current = null;
+            try
             {
-                using var up = new Mat();
-                Cv2.PyrUp(current, up, blendedLevels[i].Size());
-                current.Dispose();
-                current = new Mat();
-                Cv2.Add(up, blendedLevels[i], current);
-            }
+                current = blendedLevels[^1].Clone();
+                for (var i = levels - 2; i >= 0; i--)
+                {
+                    using var up = new Mat();
+                    Cv2.PyrUp(current, up, blendedLevels[i].Size());
+                    var next = new Mat();
+                    Cv2.Add(up, blendedLevels[i], next);
+                    current.Dispose();
+                    current = next;
+                }
 
-            return current;
+                return current;
+            }
+            catch
+            {
+                current?.Dispose();
+                throw;
+            }
         }
         finally
         {

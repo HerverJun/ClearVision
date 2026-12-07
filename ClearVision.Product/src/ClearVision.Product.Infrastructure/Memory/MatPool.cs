@@ -86,7 +86,7 @@ public sealed class MatPool : IDisposable
     /// </summary>
     public void Return(Mat mat)
     {
-        if (_disposed || mat.IsDisposed)
+        if (_disposed || mat.IsDisposed || mat.Empty() || mat.IsSubmatrix() || !mat.IsContinuous())
         {
             mat.Dispose();
             return;
@@ -124,13 +124,15 @@ public sealed class MatPool : IDisposable
     /// </summary>
     public void Trim()
     {
-        foreach (var (_, bag) in _buckets)
+        foreach (var (spec, bag) in _buckets)
         {
             while (bag.TryTake(out var mat))
+            {
+                Interlocked.Add(ref _currentTotalBytes, -spec.ByteSize);
+                _bucketSizes.AddOrUpdate(spec, 0, static (_, current) => Math.Max(0, current - 1));
                 mat.Dispose();
+            }
         }
-        _bucketSizes.Clear();
-        Interlocked.Exchange(ref _currentTotalBytes, 0);
     }
 
     /// <summary>

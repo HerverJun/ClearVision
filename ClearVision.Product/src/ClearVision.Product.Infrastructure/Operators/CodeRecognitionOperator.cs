@@ -1,8 +1,7 @@
 // CodeRecognitionOperator.cs
-// Mat 转 Bitmap - 使用 PNG 编解码
+// 跨平台条码/二维码识别（基于 ZXing.Net + ArrayPool 灰度缓冲）
 // 作者：蘅芜君
 
-using System.Runtime.Versioning;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -36,7 +35,6 @@ public class CodeRecognitionOperator : OperatorBase
 
     public CodeRecognitionOperator(ILogger<CodeRecognitionOperator> logger) : base(logger) { }
 
-    [SupportedOSPlatform("windows6.1")]
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
@@ -48,11 +46,6 @@ public class CodeRecognitionOperator : OperatorBase
         }
 
         // 获取参数
-        if (!OperatingSystem.IsWindowsVersionAtLeast(6, 1))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("CodeRecognitionOperator 仅支持 Windows 6.1+ 平台"));
-        }
-
         var codeType = GetStringParam(@operator, "CodeType", "All");
         var maxResults = GetIntParam(@operator, "MaxResults", 10, 1, 100);
 
@@ -154,18 +147,6 @@ public class CodeRecognitionOperator : OperatorBase
             { "CodeCount", codeResults.Count }
         };
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
-    }
-
-    /// <summary>
-    /// Mat 转 Bitmap - 使用 PNG 编解码 (保留用于兼容早期接口)
-    /// </summary>
-    [SupportedOSPlatform("windows6.1")]
-    public System.Drawing.Bitmap MatToBitmap(Mat mat)
-    {
-        // 将Mat转换为字节数组
-        var imageData = mat.ToBytes(".png");
-        using var ms = new System.IO.MemoryStream(imageData);
-        return new System.Drawing.Bitmap(ms);
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)

@@ -157,26 +157,36 @@ public class ImageComposeOperator : OperatorBase
 
     private static Mat ComposeChannels(IReadOnlyList<Mat> images)
     {
-        var channels = images.Select(EnsureGray).ToList();
-        while (channels.Count < 3)
+        var targetSize = images[0].Size();
+        if (images.Take(3).Any(img => img.Size() != targetSize))
         {
-            channels.Add(new Mat(channels[0].Rows, channels[0].Cols, MatType.CV_8UC1, Scalar.Black));
+            throw new InvalidOperationException("Channel compose requires all input images to have identical dimensions.");
         }
 
-        if (channels.Count > 4)
+        var channels = new List<Mat>(3);
+        try
         {
-            channels = channels.Take(4).ToList();
+            foreach (var img in images.Take(3))
+            {
+                channels.Add(EnsureGray(img));
+            }
+
+            while (channels.Count < 3)
+            {
+                channels.Add(new Mat(targetSize.Height, targetSize.Width, MatType.CV_8UC1, Scalar.Black));
+            }
+
+            var merged = new Mat();
+            Cv2.Merge(channels.ToArray(), merged);
+            return merged;
         }
-
-        var merged = new Mat();
-        Cv2.Merge(channels.Take(3).ToArray(), merged);
-
-        foreach (var c in channels)
+        finally
         {
-            c.Dispose();
+            foreach (var c in channels)
+            {
+                c.Dispose();
+            }
         }
-
-        return merged;
     }
 
     private static Mat EnsureBgr(Mat src)

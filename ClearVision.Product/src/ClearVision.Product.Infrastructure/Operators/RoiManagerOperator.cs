@@ -123,13 +123,15 @@ public class RoiManagerOperator : OperatorBase
                     break;
             }
 
+            var maskOutput = mask;
+            mask = null!;
             var additionalData = new Dictionary<string, object>
             {
                 { "Shape", shape },
                 { "Operation", operation },
                 { "ParentWidth", src.Width },
                 { "ParentHeight", src.Height },
-                { "Mask", new ImageWrapper(mask.Clone()) },
+                { "Mask", new ImageWrapper(maskOutput) },
                 { SpatialContextOutputKey, BuildImageSpatialContext(inputSpatialContext, @operator, operation, outputBounds) },
                 { MaskSpatialContextOutputKey, BuildPassThroughSpatialContext(inputSpatialContext, @operator, "Mask") }
             };
@@ -138,7 +140,7 @@ public class RoiManagerOperator : OperatorBase
         }
         finally
         {
-            mask.Dispose();
+            mask?.Dispose();
         }
     }
 
@@ -152,8 +154,9 @@ public class RoiManagerOperator : OperatorBase
     {
         if (operation == "Crop")
         {
-            // 裁剪模式
-            resultImage = new Mat(src, rect);
+            // 裁剪模式：克隆独立缓冲区，禁止将未克隆子矩阵交给 ImageWrapper / MatPool
+            using var subView = new Mat(src, rect);
+            resultImage = subView.Clone();
             outputBounds = rect;
             // 创建完整尺寸的掩膜
             Cv2.Rectangle(mask, rect, Scalar.All(255), -1);

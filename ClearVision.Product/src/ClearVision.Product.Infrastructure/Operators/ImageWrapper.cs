@@ -15,6 +15,7 @@ public sealed class ImageWrapper : IDisposable
     private bool _disposed;
     private byte[]? _bytes;
     private readonly MatPool _pool;
+    private ImageWrapper? _parentOwner;
 
     public int Width => GetMat().Width;
     public int Height => GetMat().Height;
@@ -30,6 +31,52 @@ public sealed class ImageWrapper : IDisposable
     {
         _bytes = bytes ?? throw new ArgumentNullException(nameof(bytes));
         _pool = pool ?? MatPool.Shared;
+    }
+
+    private ImageWrapper(Mat sharedHeader, ImageWrapper parentOwner)
+    {
+        _mat = sharedHeader ?? throw new ArgumentNullException(nameof(sharedHeader));
+        _pool = MatPool.Shared;
+        _parentOwner = parentOwner ?? throw new ArgumentNullException(nameof(parentOwner));
+    }
+
+    internal bool IsSharedView => _parentOwner != null;
+
+    internal int SharedViewDepth
+    {
+        get
+        {
+            var depth = 0;
+            var current = _parentOwner;
+            while (current != null)
+            {
+                depth++;
+                current = current._parentOwner;
+            }
+
+            return depth;
+        }
+    }
+
+    /// <summary>
+    /// Creates a zero-copy read-only view wrapper that pins this parent ImageWrapper via AddRef()
+    /// until the view itself is released or disposed, preventing premature MatPool return while
+    /// isolating independent Dispose() calls on the view.
+    /// </summary>
+    public ImageWrapper CreateSharedView()
+    {
+        AddRef();
+        try
+        {
+            var mat = GetMat();
+            var viewHeader = new Mat(mat, new Rect(0, 0, mat.Width, mat.Height));
+            return new ImageWrapper(viewHeader, this);
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
     }
 
     public Mat MatReadOnly
@@ -56,7 +103,7 @@ public sealed class ImageWrapper : IDisposable
             if (_bytes == null)
                 throw new InvalidOperationException("Image data is empty and cannot be decoded.");
 
-            var decoded = Cv2.ImDecode(_bytes, ImreadModes.Color);
+            var decoded = Cv2.ImDecode(_bytes, ImreadModes.Unchanged);
             if (decoded == null || decoded.Empty())
                 throw new InvalidOperationException("Failed to decode image bytes.");
 
@@ -74,11 +121,14 @@ public sealed class ImageWrapper : IDisposable
     /// </summary>
     public Mat GetWritableMat()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var mat = GetMat();
-
-        if (RefCount == 1)
-            return mat;
+        Mat mat;
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            mat = GetMat();
+            if (_refCount == 1 && _parentOwner == null)
+                return mat;
+        }
 
         var pooledMat = _pool.Rent(mat.Width, mat.Height, mat.Type());
         try
@@ -90,6 +140,49 @@ public sealed class ImageWrapper : IDisposable
         {
             _pool.Return(pooledMat);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Prevents Use-After-Return pool aliasing when an operator obtains an in-place Mat via
+    /// GetWritableMat() (with RefCount == 1) and wraps that same Mat into a new output ImageWrapper.
+    /// </summary>
+    internal void DetachOrIsolateSharedMat(ImageWrapper outputWrapper)
+    {
+        if (ReferenceEquals(this, outputWrapper))
+            return;
+
+        lock (_lock)
+        {
+            if (_disposed || _mat == null || _mat.IsDisposed)
+                return;
+
+            lock (outputWrapper._lock)
+            {
+                if (outputWrapper._disposed || outputWrapper._mat == null || !ReferenceEquals(_mat, outputWrapper._mat))
+                    return;
+
+                if (_refCount == 1)
+                {
+                    // Ownership of _mat transfers to outputWrapper; this wrapper is about to be released.
+                    _mat = null;
+                }
+                else
+                {
+                    // Multiple holders still reference this._mat; isolate outputWrapper onto its own pooled copy.
+                    var isolated = outputWrapper._pool.Rent(_mat.Width, _mat.Height, _mat.Type());
+                    try
+                    {
+                        _mat.CopyTo(isolated);
+                        outputWrapper._mat = isolated;
+                    }
+                    catch
+                    {
+                        outputWrapper._pool.Return(isolated);
+                        throw;
+                    }
+                }
+            }
         }
     }
 
@@ -112,6 +205,7 @@ public sealed class ImageWrapper : IDisposable
 
     public void Release()
     {
+        ImageWrapper? parentToRelease = null;
         lock (_lock)
         {
             if (_refCount <= 0)
@@ -120,9 +214,11 @@ public sealed class ImageWrapper : IDisposable
             _refCount--;
             if (_refCount == 0)
             {
-                DisposeCoreLocked();
+                parentToRelease = DisposeCoreLocked();
             }
         }
+
+        parentToRelease?.Release();
     }
 
     public int RefCount
@@ -172,27 +268,40 @@ public sealed class ImageWrapper : IDisposable
 
     public void Dispose()
     {
+        ImageWrapper? parentToRelease;
         lock (_lock)
         {
             _refCount = 0;
-            DisposeCoreLocked();
+            parentToRelease = DisposeCoreLocked();
         }
 
+        parentToRelease?.Release();
         GC.SuppressFinalize(this);
     }
 
-    private void DisposeCoreLocked()
+    private ImageWrapper? DisposeCoreLocked()
     {
         if (_disposed)
-            return;
+            return null;
 
         _disposed = true;
+
+        if (_parentOwner != null)
+        {
+            _mat?.Dispose();
+            _mat = null;
+            _bytes = null;
+            var parent = _parentOwner;
+            _parentOwner = null;
+            return parent;
+        }
 
         if (_mat != null && !_mat.IsDisposed)
             _pool.Return(_mat);
 
         _mat = null;
         _bytes = null;
+        return null;
     }
 
     public static ImageWrapper FromBytes(byte[] bytes, MatPool? pool = null)

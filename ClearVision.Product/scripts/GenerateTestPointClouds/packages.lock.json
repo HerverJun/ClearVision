@@ -639,7 +639,7 @@
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.13, )",
           "Microsoft.ML.OnnxRuntime": "[1.17.0, )",
           "Microsoft.ML.OnnxRuntime.Managed": "[1.17.0, )",
-          "MySqlConnector": "[2.3.7, )",
+          "MySqlConnector": "[2.6.2, )",
           "NModbus": "[3.0.81, )",
           "OpenCvSharp4": "[4.9.0.20240103, )",
           "OpenCvSharp4.runtime.win": "[4.9.0.20240103, )",
@@ -1011,11 +1011,12 @@
       },
       "MySqlConnector": {
         "type": "CentralTransitive",
-        "requested": "[2.3.7, )",
-        "resolved": "2.3.7",
-        "contentHash": "YiVOxvJ+vAYW8NT9gHv8RxKCDFCSXAObF3z0Ou/8WRv8Lsn2QsxaPW5xEwPE+xCcAq6BGkrI8GTOC09Xg09blQ==",
+        "requested": "[2.6.2, )",
+        "resolved": "2.6.2",
+        "contentHash": "dlTc/tsBa42szdvpj4nrHvQVUb0gsMwR9HT6J0Zz2OSqfP0CdYlGw+qQPqCpbnO97idfvclSjKYtM6y5QaBQaQ==",
         "dependencies": {
-          "Microsoft.Extensions.Logging.Abstractions": "7.0.1"
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "8.0.2",
+          "Microsoft.Extensions.Logging.Abstractions": "8.0.2"
         }
       },
       "Newtonsoft.Json": {

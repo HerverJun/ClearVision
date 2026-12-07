@@ -186,9 +186,9 @@ public class GeometricToleranceOperator : OperatorBase
                 }
 
                 var angleDeviation = MeasurementGeometryHelper.AngleBetweenLineDirections(featureLine, datumLine);
-                var distanceStart = MeasurementGeometryHelper.DistancePointToInfiniteLine(featureLine.StartX, featureLine.StartY, datumLine);
-                var distanceEnd = MeasurementGeometryHelper.DistancePointToInfiniteLine(featureLine.EndX, featureLine.EndY, datumLine);
-                var linearBand = Math.Abs(distanceStart - distanceEnd);
+                var signedStart = SignedDistancePointToInfiniteLine(featureLine.StartX, featureLine.StartY, datumLine);
+                var signedEnd = SignedDistancePointToInfiniteLine(featureLine.EndX, featureLine.EndY, datumLine);
+                var linearBand = Math.Abs(signedStart - signedEnd);
                 evaluation = new ToleranceEvaluation(
                     ZoneDeviation: linearBand,
                     AngularDeviationDeg: angleDeviation,
@@ -448,9 +448,9 @@ public class GeometricToleranceOperator : OperatorBase
                     {
                         var candidateFeature = new LineData((float)values[0], (float)values[1], (float)values[2], (float)values[3]);
                         var candidateDatum = new LineData((float)values[4], (float)values[5], (float)values[6], (float)values[7]);
-                        var distanceStart = MeasurementGeometryHelper.DistancePointToInfiniteLine(candidateFeature.StartX, candidateFeature.StartY, candidateDatum);
-                        var distanceEnd = MeasurementGeometryHelper.DistancePointToInfiniteLine(candidateFeature.EndX, candidateFeature.EndY, candidateDatum);
-                        return Math.Abs(distanceStart - distanceEnd);
+                        var signedStart = SignedDistancePointToInfiniteLine(candidateFeature.StartX, candidateFeature.StartY, candidateDatum);
+                        var signedEnd = SignedDistancePointToInfiniteLine(candidateFeature.EndX, candidateFeature.EndY, candidateDatum);
+                        return Math.Abs(signedStart - signedEnd);
                     });
 
             case "Perpendicularity":
@@ -824,6 +824,19 @@ public class GeometricToleranceOperator : OperatorBase
     }
 
     private sealed record CircleSpec(double CenterX, double CenterY, double Radius);
+
+    private static double SignedDistancePointToInfiniteLine(double px, double py, LineData line)
+    {
+        var dx = (double)line.EndX - line.StartX;
+        var dy = (double)line.EndY - line.StartY;
+        var length = Math.Sqrt((dx * dx) + (dy * dy));
+        if (length < 1e-12)
+        {
+            return 0.0;
+        }
+
+        return ((dx * (py - line.StartY)) - (dy * (px - line.StartX))) / length;
+    }
 
     private readonly record struct ToleranceEvaluation(
         double ZoneDeviation,

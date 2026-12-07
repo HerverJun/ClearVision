@@ -7,6 +7,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -36,22 +37,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|Center", "TopLeft|TopLeft", "Custom|Custom" })]
 [OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0)]
 [OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0)]
-public class ShapeMatchingOperator : OperatorBase
+public class ShapeMatchingOperator : OperatorBase, IDisposable
 {
+    private const int MaxTemplateCacheEntries = 8;
+    private readonly RefCountedResourceCache<string, Mat> _templateCache = new(
+        defaultCapacity: MaxTemplateCacheEntries,
+        disposeResource: static mat => mat.Dispose(),
+        comparer: StringComparer.Ordinal);
+
+    internal int CachedTemplateCount => _templateCache.Count;
     public override OperatorType OperatorType => OperatorType.ShapeMatching;
 
     public ShapeMatchingOperator(ILogger<ShapeMatchingOperator> logger) : base(logger)
     {
     }
 
-    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+    protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Search image is required."));
+            return OperatorExecutionOutput.Failure("Search image is required.");
         }
 
         var templatePath = GetStringParam(@operator, "TemplatePath", "");
@@ -68,11 +76,11 @@ public class ShapeMatchingOperator : OperatorBase
         var src = imageWrapper.GetMat();
         if (src.Empty())
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Search image is invalid."));
+            return OperatorExecutionOutput.Failure("Search image is invalid.");
         }
 
         Mat? templateMat = null;
-        var shouldDisposeTemplate = false;
+        RefCountedResourceCache<string, Mat>.Lease? templateLease = null;
 
         if (TryGetInputImage(inputs, "Template", out var templateWrapper) && templateWrapper != null)
         {
@@ -80,18 +88,37 @@ public class ShapeMatchingOperator : OperatorBase
         }
         else if (!string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath))
         {
-            templateMat = Cv2.ImRead(templatePath, ImreadModes.Color);
-            shouldDisposeTemplate = true;
+            var templateKey = ResourceFingerprint.BuildFileMetadataKey(templatePath);
+            try
+            {
+                templateLease = _templateCache.GetOrAdd(templateKey, _ =>
+                {
+                    var loaded = Cv2.ImRead(templatePath, ImreadModes.Color);
+                    if (loaded.Empty())
+                    {
+                        loaded.Dispose();
+                        throw new InvalidOperationException("__EMPTY_TEMPLATE__");
+                    }
+
+                    return loaded;
+                });
+                templateMat = templateLease.Resource;
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "__EMPTY_TEMPLATE__")
+            {
+                templateMat = null;
+            }
         }
 
         if (templateMat == null || templateMat.Empty())
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Template image is required (Template input or TemplatePath)."));
+            templateLease?.Dispose();
+            return OperatorExecutionOutput.Failure("Template image is required (Template input or TemplatePath).");
         }
 
         try
         {
-            return RunCpuBoundWork(() =>
+            return await RunCpuBoundWork(() =>
             {
                 using var srcGray = ToGray(src);
                 using var tmplGray = ToGray(templateMat);
@@ -220,10 +247,7 @@ public class ShapeMatchingOperator : OperatorBase
         }
         finally
         {
-            if (shouldDisposeTemplate)
-            {
-                templateMat.Dispose();
-            }
+            templateLease?.Dispose();
         }
     }
 
@@ -1223,4 +1247,10 @@ public class ShapeMatchingOperator : OperatorBase
     }
 
     private readonly record struct TransformGeometry(Point2d CenterOffset, Point2d ReferenceOffset);
+
+    public void Dispose()
+    {
+        _templateCache.Dispose();
+        GC.SuppressFinalize(this);
+    }
 }

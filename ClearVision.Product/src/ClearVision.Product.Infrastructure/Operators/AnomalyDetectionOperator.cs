@@ -4,6 +4,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.AI.Anomaly;
 using ClearVision.Product.Infrastructure.AI.Runtime;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Operators;
@@ -86,6 +87,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("CandidateFallbackMode", "Candidate Fallback Mode", "enum", DefaultValue = "UseDefault", Options = new[] { "UseDefault|Use Default", "Fail|Fail" })]
 public sealed class AnomalyDetectionOperator : OperatorBase
 {
+    private static readonly RefCountedResourceCache<string, SimplePatchCoreFeatureBank> FeatureBankCache = new(
+        defaultCapacity: 8,
+        disposeResource: static _ => { },
+        comparer: StringComparer.OrdinalIgnoreCase);
+
+    internal static int CachedFeatureBankCount => FeatureBankCache.Count;
+    internal static void ClearFeatureBankCacheForTests() => FeatureBankCache.Clear();
     private static readonly string[] SupportedCatalogTypes = ["anomaly_detection", "anomaly_feature_bank", "feature_bank"];
     private static readonly string[] SupportedEmbeddingCatalogTypes = ["anomaly_embedding", "embedding"];
     private const string CandidateProfileDefault = "default";
@@ -197,6 +205,8 @@ public sealed class AnomalyDetectionOperator : OperatorBase
                 try
                 {
                     SimplePatchCoreDetector.Save(saveTarget.Path, bank);
+                    var savedPrefix = $"file:{Path.GetFullPath(saveTarget.Path)}|";
+                    FeatureBankCache.RetireWhere(k => k.StartsWith(savedPrefix, StringComparison.OrdinalIgnoreCase));
                 }
                 catch (Exception ex)
                 {
@@ -240,7 +250,11 @@ public sealed class AnomalyDetectionOperator : OperatorBase
         SimplePatchCoreFeatureBank loadedBank;
         try
         {
-            loadedBank = SimplePatchCoreDetector.Load(featureBankTarget.Path);
+            var bankCacheKey = ResourceFingerprint.BuildFileMetadataKey(featureBankTarget.Path);
+            using var bankLease = FeatureBankCache.GetOrAdd(
+                bankCacheKey,
+                _ => SimplePatchCoreDetector.Load(featureBankTarget.Path));
+            loadedBank = bankLease.Resource;
         }
         catch (Exception ex)
         {

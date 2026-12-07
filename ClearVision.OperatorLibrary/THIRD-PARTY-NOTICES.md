@@ -8,13 +8,14 @@ Release owners must verify third-party notices against the exact `.nupkg` conten
 
 | Package | Version | Declared license in local nuspec | Release note |
 | --- | ---: | --- | --- |
+| HslCommunication | 12.7.0 | Commercial / Proprietary | **License gate**: commercial PLC protocol library; obtain commercial license or split PLC operators into an optional extension package before MIT external publication. |
 | Microsoft.Data.SqlClient | 5.2.2 | MIT | Includes SQL Server client runtime assets and SNI native assets transitively. |
 | Microsoft.Data.Sqlite | 8.0.0 | MIT | Pulls SQLitePCLRaw/e_sqlite3 native runtime assets transitively. |
 | Microsoft.Extensions.DependencyInjection.Abstractions | 8.0.2 | MIT | Managed dependency. |
 | Microsoft.Extensions.Logging.Abstractions | 8.0.3 | MIT | Managed dependency. |
 | Microsoft.ML.OnnxRuntime | 1.17.0 | package license file | Carries ONNX Runtime native assets for multiple RIDs; review package `LICENSE` and native notices. |
 | Microsoft.ML.OnnxRuntime.Managed | 1.17.0 | package license file | Managed ONNX Runtime API companion; review package `LICENSE.txt`. |
-| MySqlConnector | 2.3.7 | MIT | Managed MySQL client. |
+| MySqlConnector | 2.6.2 | MIT | Managed MySQL client. |
 | NModbus | 3.0.81 | package license file | Modbus TCP dependency; review package `LICENSE.txt`. |
 | OpenCvSharp4 | 4.9.0.20240103 | Apache-2.0 | Managed OpenCvSharp bindings. |
 | OpenCvSharp4.runtime.win | 4.9.0.20240103 | Apache-2.0 | Windows OpenCV native runtime payload. |

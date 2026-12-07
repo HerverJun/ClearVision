@@ -342,7 +342,7 @@ public class VariableReadOperator : OperatorBase
             double doubleValue when double.IsFinite(doubleValue) => Set(out value, Convert.ToInt64(doubleValue)),
             float floatValue when float.IsFinite(floatValue) => Set(out value, Convert.ToInt64(floatValue)),
             decimal decimalValue => Set(out value, Convert.ToInt64(decimalValue, CultureInfo.InvariantCulture)),
-            JsonElement jsonElement => TryConvertToInt64(ConvertJsonElement(jsonElement), out value),
+            JsonElement jsonElement => TryConvertToInt64(OperatorValueConverter.ConvertJsonElement(jsonElement), out value),
             _ => long.TryParse(FormatScalar(raw), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
         };
     }
@@ -360,7 +360,7 @@ public class VariableReadOperator : OperatorBase
                     number = decimalValue;
                     return true;
                 case JsonElement jsonElement:
-                    return TryReadDecimal(ConvertJsonElement(jsonElement), out number);
+                    return TryReadDecimal(OperatorValueConverter.ConvertJsonElement(jsonElement), out number);
                 case byte byteValue:
                     number = byteValue;
                     return true;
@@ -406,7 +406,7 @@ public class VariableReadOperator : OperatorBase
             int intValue => Set(out value, intValue),
             short shortValue => Set(out value, shortValue),
             byte byteValue => Set(out value, byteValue),
-            JsonElement jsonElement => TryConvertToDouble(ConvertJsonElement(jsonElement), out value),
+            JsonElement jsonElement => TryConvertToDouble(OperatorValueConverter.ConvertJsonElement(jsonElement), out value),
             _ => double.TryParse(FormatScalar(raw), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) &&
                  double.IsFinite(value)
         };
@@ -421,7 +421,7 @@ public class VariableReadOperator : OperatorBase
                 value = boolean;
                 return true;
             case JsonElement jsonElement:
-                return TryConvertToBool(ConvertJsonElement(jsonElement), out value);
+                return TryConvertToBool(OperatorValueConverter.ConvertJsonElement(jsonElement), out value);
         }
 
         var text = FormatScalar(raw).Trim();
@@ -463,7 +463,7 @@ public class VariableReadOperator : OperatorBase
 
         if (value is JsonElement jsonElement)
         {
-            return ConvertJsonElement(jsonElement) ?? string.Empty;
+            return OperatorValueConverter.ConvertJsonElement(jsonElement) ?? string.Empty;
         }
 
         if (value is string text && TryParseJsonValue(text, out var parsed))
@@ -548,7 +548,7 @@ public class VariableReadOperator : OperatorBase
 
         if (source is JsonElement jsonElement)
         {
-            return TryGetMemberValue(ConvertJsonElement(jsonElement), memberName, out value);
+            return TryGetMemberValue(OperatorValueConverter.ConvertJsonElement(jsonElement), memberName, out value);
         }
 
         if (int.TryParse(memberName, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
@@ -638,7 +638,7 @@ public class VariableReadOperator : OperatorBase
         try
         {
             using var document = JsonDocument.Parse(trimmed);
-            value = ConvertJsonElement(document.RootElement);
+            value = OperatorValueConverter.ConvertJsonElement(document.RootElement);
             return true;
         }
         catch (JsonException)
@@ -647,26 +647,6 @@ public class VariableReadOperator : OperatorBase
         }
     }
 
-    private static object? ConvertJsonElement(JsonElement element)
-    {
-        return element.ValueKind switch
-        {
-            JsonValueKind.Object => element
-                .EnumerateObject()
-                .ToDictionary(
-                    property => property.Name,
-                    property => ConvertJsonElement(property.Value) ?? string.Empty,
-                    StringComparer.OrdinalIgnoreCase),
-            JsonValueKind.Array => element.EnumerateArray().Select(ConvertJsonElement).ToArray(),
-            JsonValueKind.String => element.GetString(),
-            JsonValueKind.Number when element.TryGetInt64(out var longValue) => longValue,
-            JsonValueKind.Number when element.TryGetDouble(out var doubleValue) => doubleValue,
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Null => null,
-            _ => element.GetRawText()
-        };
-    }
 
     private static string FormatScalar(object? value)
     {

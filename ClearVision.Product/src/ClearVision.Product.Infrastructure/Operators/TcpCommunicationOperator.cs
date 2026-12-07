@@ -529,7 +529,7 @@ public class TcpCommunicationOperator : OperatorBase
         try
         {
             using var document = JsonDocument.Parse(response);
-            var rootValue = ConvertJsonElement(document.RootElement);
+            var rootValue = OperatorValueConverter.ConvertJsonElement(document.RootElement);
             var fields = rootValue as Dictionary<string, object> ??
                          new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
                          {
@@ -543,7 +543,7 @@ public class TcpCommunicationOperator : OperatorBase
             }
 
             return TryExtractJsonPath(document.RootElement, path, out var selected)
-                ? ResponseParseResult.Ok(ConvertJsonElement(selected), fields)
+                ? ResponseParseResult.Ok(OperatorValueConverter.ConvertJsonElement(selected), fields)
                 : ResponseParseResult.Fail($"JSON response path '{fieldName}' was not found.", fields);
         }
         catch (JsonException ex)
@@ -971,26 +971,6 @@ public class TcpCommunicationOperator : OperatorBase
         return false;
     }
 
-    private static object? ConvertJsonElement(JsonElement element)
-    {
-        return element.ValueKind switch
-        {
-            JsonValueKind.Object => element
-                .EnumerateObject()
-                .ToDictionary(
-                    property => property.Name,
-                    property => ConvertJsonElement(property.Value) ?? string.Empty,
-                    StringComparer.OrdinalIgnoreCase),
-            JsonValueKind.Array => element.EnumerateArray().Select(ConvertJsonElement).ToArray(),
-            JsonValueKind.String => element.GetString(),
-            JsonValueKind.Number when element.TryGetInt64(out var longValue) => longValue,
-            JsonValueKind.Number when element.TryGetDouble(out var doubleValue) => doubleValue,
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Null => null,
-            _ => element.GetRawText()
-        };
-    }
 
     private static object InferScalar(string value)
     {
@@ -1504,7 +1484,7 @@ public class TcpCommunicationOperator : OperatorBase
 
         if (source is JsonElement jsonElement)
         {
-            return TryGetMemberValue(ConvertJsonElement(jsonElement), memberName, out value);
+            return TryGetMemberValue(OperatorValueConverter.ConvertJsonElement(jsonElement), memberName, out value);
         }
 
         if (int.TryParse(memberName, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
@@ -1608,7 +1588,7 @@ public class TcpCommunicationOperator : OperatorBase
         try
         {
             using var document = JsonDocument.Parse(trimmed);
-            value = ConvertJsonElement(document.RootElement);
+            value = OperatorValueConverter.ConvertJsonElement(document.RootElement);
             return true;
         }
         catch (JsonException)

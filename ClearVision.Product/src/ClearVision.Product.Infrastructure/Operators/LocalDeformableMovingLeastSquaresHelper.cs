@@ -1,3 +1,4 @@
+using System.Buffers;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.Operators;
@@ -5,6 +6,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 internal static class LocalDeformableMovingLeastSquaresHelper
 {
     private const double Epsilon = 1e-4;
+    private const int StackAllocPointThreshold = 64;
+    private const int ParallelPixelThreshold = 4096;
 
     internal sealed class DeformationModel
     {
@@ -27,22 +30,37 @@ internal static class LocalDeformableMovingLeastSquaresHelper
 
         internal bool TryMapForward(Point2f sourcePoint, out Point2f destinationPoint)
         {
-            return TryMapPoint(sourcePoint, _sourcePoints, _destinationPoints, _lambda, out destinationPoint);
+            return TryMapPointWithScratch(sourcePoint, _sourcePoints, _destinationPoints, _lambda, out destinationPoint);
         }
 
         internal bool TryMapInverse(Point2f destinationPoint, out Point2f sourcePoint)
         {
-            return TryMapPoint(destinationPoint, _destinationPoints, _sourcePoints, _lambda, out sourcePoint);
+            return TryMapPointWithScratch(destinationPoint, _destinationPoints, _sourcePoints, _lambda, out sourcePoint);
         }
 
         internal Point2f[] MapForward(Point2f[] sourcePoints)
         {
             var mapped = new Point2f[sourcePoints.Length];
-            for (var index = 0; index < sourcePoints.Length; index++)
+            var count = _sourcePoints.Length;
+            double[]? rented = null;
+            Span<double> weights = count <= StackAllocPointThreshold
+                ? stackalloc double[count]
+                : (rented = ArrayPool<double>.Shared.Rent(count)).AsSpan(0, count);
+            try
             {
-                mapped[index] = TryMapForward(sourcePoints[index], out var destinationPoint)
-                    ? destinationPoint
-                    : sourcePoints[index];
+                for (var index = 0; index < sourcePoints.Length; index++)
+                {
+                    mapped[index] = TryMapPoint(sourcePoints[index], _sourcePoints, _destinationPoints, _lambda, weights, out var destinationPoint)
+                        ? destinationPoint
+                        : sourcePoints[index];
+                }
+            }
+            finally
+            {
+                if (rented != null)
+                {
+                    ArrayPool<double>.Shared.Return(rented);
+                }
             }
 
             return mapped;
@@ -50,36 +68,141 @@ internal static class LocalDeformableMovingLeastSquaresHelper
 
         internal (Mat WarpedImage, Mat Mask) Warp(Mat templateImage, Size outputSize)
         {
-            var mapX = new Mat(outputSize, MatType.CV_32FC1, Scalar.All(-1));
-            var mapY = new Mat(outputSize, MatType.CV_32FC1, Scalar.All(-1));
+            using var mapX = new Mat(outputSize, MatType.CV_32FC1, Scalar.All(-1));
+            using var mapY = new Mat(outputSize, MatType.CV_32FC1, Scalar.All(-1));
             var mask = new Mat(outputSize, MatType.CV_8UC1, Scalar.All(0));
+            Mat? warpedImage = null;
 
-            for (var y = 0; y < outputSize.Height; y++)
+            try
             {
-                for (var x = 0; x < outputSize.Width; x++)
+                var width = outputSize.Width;
+                var height = outputSize.Height;
+                var templateWidth = templateImage.Width;
+                var templateHeight = templateImage.Height;
+
+                if (width > 0 && height > 0)
                 {
-                    if (!TryMapInverse(new Point2f(x, y), out var sourcePoint))
-                    {
-                        continue;
-                    }
+                    var mapXPtr = mapX.Data;
+                    var mapYPtr = mapY.Data;
+                    var maskPtr = mask.Data;
+                    var mapXStep = (long)mapX.Step();
+                    var mapYStep = (long)mapY.Step();
+                    var maskStep = (long)mask.Step();
+                    var pointCount = _destinationPoints.Length;
 
-                    if (sourcePoint.X < 0 || sourcePoint.X >= templateImage.Width || sourcePoint.Y < 0 || sourcePoint.Y >= templateImage.Height)
+                    if (height >= 32 && (long)width * height >= ParallelPixelThreshold)
                     {
-                        continue;
+                        Parallel.For(
+                            0,
+                            height,
+                            () => pointCount <= StackAllocPointThreshold ? null : ArrayPool<double>.Shared.Rent(pointCount),
+                            (y, _, rentedBuffer) =>
+                            {
+                                ComputeWarpRow(
+                                    y,
+                                    width,
+                                    templateWidth,
+                                    templateHeight,
+                                    mapXPtr,
+                                    mapYPtr,
+                                    maskPtr,
+                                    mapXStep,
+                                    mapYStep,
+                                    maskStep,
+                                    rentedBuffer);
+                                return rentedBuffer;
+                            },
+                            rentedBuffer =>
+                            {
+                                if (rentedBuffer != null)
+                                {
+                                    ArrayPool<double>.Shared.Return(rentedBuffer);
+                                }
+                            });
                     }
-
-                    mapX.Set(y, x, sourcePoint.X);
-                    mapY.Set(y, x, sourcePoint.Y);
-                    mask.Set(y, x, (byte)255);
+                    else
+                    {
+                        double[]? rented = pointCount <= StackAllocPointThreshold
+                            ? null
+                            : ArrayPool<double>.Shared.Rent(pointCount);
+                        try
+                        {
+                            for (var y = 0; y < height; y++)
+                            {
+                                ComputeWarpRow(
+                                    y,
+                                    width,
+                                    templateWidth,
+                                    templateHeight,
+                                    mapXPtr,
+                                    mapYPtr,
+                                    maskPtr,
+                                    mapXStep,
+                                    mapYStep,
+                                    maskStep,
+                                    rented);
+                            }
+                        }
+                        finally
+                        {
+                            if (rented != null)
+                            {
+                                ArrayPool<double>.Shared.Return(rented);
+                            }
+                        }
+                    }
                 }
+
+                warpedImage = new Mat();
+                Cv2.Remap(templateImage, warpedImage, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+                return (warpedImage, mask);
             }
+            catch
+            {
+                warpedImage?.Dispose();
+                mask.Dispose();
+                throw;
+            }
+        }
 
-            var warpedImage = new Mat();
-            Cv2.Remap(templateImage, warpedImage, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+        private unsafe void ComputeWarpRow(
+            int y,
+            int width,
+            int templateWidth,
+            int templateHeight,
+            IntPtr mapXBase,
+            IntPtr mapYBase,
+            IntPtr maskBase,
+            long mapXStep,
+            long mapYStep,
+            long maskStep,
+            double[]? rentedBuffer)
+        {
+            var count = _destinationPoints.Length;
+            Span<double> weights = rentedBuffer != null
+                ? rentedBuffer.AsSpan(0, count)
+                : stackalloc double[count];
 
-            mapX.Dispose();
-            mapY.Dispose();
-            return (warpedImage, mask);
+            var mapXRow = (float*)((byte*)mapXBase + (y * mapXStep));
+            var mapYRow = (float*)((byte*)mapYBase + (y * mapYStep));
+            var maskRow = (byte*)maskBase + (y * maskStep);
+
+            for (var x = 0; x < width; x++)
+            {
+                if (!TryMapPoint(new Point2f(x, y), _destinationPoints, _sourcePoints, _lambda, weights, out var sourcePoint))
+                {
+                    continue;
+                }
+
+                if (sourcePoint.X < 0 || sourcePoint.X >= templateWidth || sourcePoint.Y < 0 || sourcePoint.Y >= templateHeight)
+                {
+                    continue;
+                }
+
+                mapXRow[x] = sourcePoint.X;
+                mapYRow[x] = sourcePoint.Y;
+                maskRow[x] = 255;
+            }
         }
     }
 
@@ -109,14 +232,41 @@ internal static class LocalDeformableMovingLeastSquaresHelper
         return true;
     }
 
-    private static bool TryMapPoint(
+    private static bool TryMapPointWithScratch(
         Point2f queryPoint,
-        IReadOnlyList<Point2f> sourcePoints,
-        IReadOnlyList<Point2f> destinationPoints,
+        ReadOnlySpan<Point2f> sourcePoints,
+        ReadOnlySpan<Point2f> destinationPoints,
         double lambda,
         out Point2f mappedPoint)
     {
-        for (var index = 0; index < sourcePoints.Count; index++)
+        var count = sourcePoints.Length;
+        double[]? rented = null;
+        Span<double> weights = count <= StackAllocPointThreshold
+            ? stackalloc double[count]
+            : (rented = ArrayPool<double>.Shared.Rent(count)).AsSpan(0, count);
+        try
+        {
+            return TryMapPoint(queryPoint, sourcePoints, destinationPoints, lambda, weights, out mappedPoint);
+        }
+        finally
+        {
+            if (rented != null)
+            {
+                ArrayPool<double>.Shared.Return(rented);
+            }
+        }
+    }
+
+    private static bool TryMapPoint(
+        Point2f queryPoint,
+        ReadOnlySpan<Point2f> sourcePoints,
+        ReadOnlySpan<Point2f> destinationPoints,
+        double lambda,
+        Span<double> weights,
+        out Point2f mappedPoint)
+    {
+        var count = sourcePoints.Length;
+        for (var index = 0; index < count; index++)
         {
             if (DistanceSquared(queryPoint, sourcePoints[index]) <= Epsilon)
             {
@@ -131,8 +281,7 @@ internal static class LocalDeformableMovingLeastSquaresHelper
         var destinationCenterX = 0.0;
         var destinationCenterY = 0.0;
 
-        var weights = new double[sourcePoints.Count];
-        for (var index = 0; index < sourcePoints.Count; index++)
+        for (var index = 0; index < count; index++)
         {
             var weight = 1.0 / (DistanceSquared(queryPoint, sourcePoints[index]) + lambda);
             weights[index] = weight;
@@ -162,7 +311,7 @@ internal static class LocalDeformableMovingLeastSquaresHelper
         var b10 = 0.0;
         var b11 = 0.0;
 
-        for (var index = 0; index < sourcePoints.Count; index++)
+        for (var index = 0; index < count; index++)
         {
             var weight = weights[index];
             var sourceDx = sourcePoints[index].X - sourceCenterX;

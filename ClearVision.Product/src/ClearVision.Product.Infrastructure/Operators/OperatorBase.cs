@@ -86,6 +86,7 @@ public abstract class OperatorBase : IOperatorExecutor
         CancellationToken cancellationToken = default)
     {
         var stopwatch = Stopwatch.StartNew();
+        OperatorExecutionOutput? executionOutput = null;
         Logger.LogDebug("[{OperatorType}] 开始执行, 算子ID={OperatorId}, 名称={OperatorName}",
             OperatorType, @operator.Id, @operator.Name);
 
@@ -109,6 +110,7 @@ public abstract class OperatorBase : IOperatorExecutor
 
             // 执行核心逻辑
             var result = await ExecuteCoreAsync(@operator, inputs, cancellationToken);
+            executionOutput = result;
             stopwatch.Stop();
 
             // 设置执行时间
@@ -162,12 +164,33 @@ public abstract class OperatorBase : IOperatorExecutor
             // Sprint 1 Task 1.1: 释放输入中的 ImageWrapper 引用
             if (inputs != null)
             {
+                HashSet<ImageWrapper>? outputWrappers = null;
+                if (executionOutput?.OutputData != null)
+                {
+                    foreach (var outVal in executionOutput.OutputData.Values)
+                    {
+                        if (outVal is ImageWrapper outImg)
+                        {
+                            outputWrappers ??= new HashSet<ImageWrapper>(ReferenceEqualityComparer.Instance);
+                            outputWrappers.Add(outImg);
+                        }
+                    }
+                }
+
                 // 同一个 ImageWrapper 可能被多个输入键引用，只释放一次。
                 var releasedImages = new HashSet<ImageWrapper>(ReferenceEqualityComparer.Instance);
                 foreach (var value in inputs.Values)
                 {
                     if (value is ImageWrapper img && releasedImages.Add(img))
                     {
+                        if (outputWrappers != null)
+                        {
+                            foreach (var outImg in outputWrappers)
+                            {
+                                img.DetachOrIsolateSharedMat(outImg);
+                            }
+                        }
+
                         img.Release();
                     }
                 }
@@ -545,6 +568,16 @@ public abstract class OperatorBase : IOperatorExecutor
     #endregion
 
     #region 辅助方法
+
+    protected static object PreserveFlowValue(object? value)
+    {
+        if (value is ImageWrapper wrapper)
+        {
+            return wrapper.AddRef();
+        }
+
+        return value!;
+    }
 
     protected static Position CreatePosition(double x, double y)
     {

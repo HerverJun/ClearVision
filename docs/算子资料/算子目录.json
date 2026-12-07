@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T21:50:36.5082898+08:00",
-  "generationFingerprint": "252D980208352546265A7CDF5DEF3AE614009FC3BFD72415BE731163B54934BA",
+  "generatedAt": "2026-12-07T22:02:09.7986765+08:00",
+  "generationFingerprint": "ED983C86236A79A9FDC336403088E3539B90CC353C449BB6F34D41817798AEF9",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -18,15 +18,46 @@
     "removed": [],
     "reclassified": [],
     "evidenceDelta": [
+      "AnomalyDetection",
+      "ArrayIndexer",
       "BlobAnalysis",
       "BlobLabeling",
+      "CodeRecognition",
       "ColorDetection",
+      "ColorMeasurement",
+      "ConditionalBranch",
+      "ContourMeasurement",
+      "DeepLearning",
+      "Delay",
+      "DetectionSequenceJudge",
+      "DistanceTransform",
+      "EdgeDetection",
+      "FisheyeUndistort",
+      "GeometricTolerance",
+      "GradientShapeMatch",
       "HttpRequest",
+      "ImageAcquisition",
+      "ImageCompose",
+      "ImageStitching",
+      "MinEnclosingGeometry",
+      "PyramidShapeMatch",
       "ResultJudgment",
       "ResultOutput",
+      "RoiManager",
+      "ScriptOperator",
+      "SemanticSegmentation",
+      "SerialCommunication",
+      "ShapeMatching",
       "SharpnessEvaluation",
+      "StereoCalibration",
+      "SubpixelEdgeDetection",
+      "TcpCommunication",
       "TemplateMatching",
-      "TextSave"
+      "TextSave",
+      "TriggerModule",
+      "TypeConvert",
+      "VariableRead",
+      "VariableWrite"
     ]
   },
   "categories": {
@@ -890,7 +921,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "6F92E2DFC35875A87558C06B2DD9D498460B5EA9FF8442560B233D566B8D9E98",
+      "generationFingerprint": "D6B5E68FAD773FD545368BB9A319EB152FC9A841D7BEF3C678426CA542B8EBE5",
       "docPath": "算子资料/算子名片/ImageAcquisition.md"
     },
     {
@@ -4402,7 +4433,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "1FDE0B669EC38092A0B5BCA4161456EBA280AEA94CE86A3A52DBE401ECA7757A",
+      "generationFingerprint": "61C680CF164ACC41BF0072147E6C9DE4611BC8754D5EF6D96504AD29DCCD3260",
       "docPath": "算子资料/算子名片/ImageCompose.md"
     },
     {
@@ -5946,7 +5977,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "A51B1D1AD26FA79086E4F714B938AEC82CACA68A9B5D7323757D56EE36F92D8F",
+      "generationFingerprint": "4F2596D64EEB4BC3BA8CD8B5BFE3F92BC20E76D4296B13327E68CE2F275EC0B8",
       "docPath": "算子资料/算子名片/ImageStitching.md"
     },
     {
@@ -8123,7 +8154,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "1E5FEA43F5BB1B3AA48320BCA821ED90DD47399EA3D551A49043F450AD128693",
+      "generationFingerprint": "390491283BC78FEEB496583E64F786E45D7264D060089F91B98A37A8795671D0",
       "docPath": "算子资料/算子名片/RoiManager.md"
     },
     {
@@ -10208,7 +10239,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "3F1534F8BA3D43425CAC37B4D5CEC54FF0E7EDF2028BDF1FDEEEA6D19A90CBE3",
+      "generationFingerprint": "BB8ACF23C248BDA93F51CFBA3459E116FBEF9D1A7D496B0CFC9598B1847C24FD",
       "docPath": "算子资料/算子名片/DistanceTransform.md"
     },
     {
@@ -13076,7 +13107,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "7D711DD769875E54453FCE741A0F0A5BE153412FDBAE72613E0BFA9CE705B85C",
+      "generationFingerprint": "D34111766623F2F3F71DF57077280444B2B6029318724D1CF4584B7EB2F6C904",
       "docPath": "算子资料/算子名片/CodeRecognition.md"
     },
     {
@@ -14606,7 +14637,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.EdgeDetectionImageContractProvider"
       ],
-      "generationFingerprint": "7E0C2BA77CA2CB51AFB92141AE3CDDA821418CB5C70039572357B41D5E5218C7",
+      "generationFingerprint": "14257C47125CC7095E64E36A7DE071DC520275A9A093DA7C334B3CA432D7131B",
       "docPath": "算子资料/算子名片/EdgeDetection.md"
     },
     {
@@ -17859,7 +17890,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "974EB6AD0CAD4841D75136F748625E9C414426349949F40C0F870FDB3F130DDC",
+      "generationFingerprint": "573C671086DB2CBAC2DE296574AAA25EFFC8BA03797DC2BBE0EBF7260A6E0E1C",
       "docPath": "算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -18072,7 +18103,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "D5995266624DDCEBC584210D2437264B20F5364053B83411A0D0286E0237225E",
+      "generationFingerprint": "64BD99771802D582261922E0E55F384E45D7347BFBB5EE1D640EB0486C48A6FB",
       "docPath": "算子资料/算子名片/SubpixelEdgeDetection.md"
     },
     {
@@ -19131,7 +19162,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "1733B12CC72F5E7C7F3A0B3E64410D147542DF1D85A5776483CACCC1EE36B08B",
+      "generationFingerprint": "41401B99B2B4B1BCA0B935A2623D6B2A94348B63CF2396F20897694B0103EE14",
       "docPath": "算子资料/算子名片/GradientShapeMatch.md"
     },
     {
@@ -21702,7 +21733,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "E45766A3B443EEF67F850EF888D9DAB04D242E15BC03B668EC0C20B7DCB082B1",
+      "generationFingerprint": "16E326105CE13A8BE1069F6B3C9CB8B2DF6E9031C45ECD33D004784F4561D27C",
       "docPath": "算子资料/算子名片/PyramidShapeMatch.md"
     },
     {
@@ -22621,7 +22652,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "2CA30374003AAB69D27E9A9A84B400767B38A88086321899701BA56D68618EB1",
+      "generationFingerprint": "587DBF479C09965EC0259E601B41A058D557D3B7311411E063D23FC89F0A9B5E",
       "docPath": "算子资料/算子名片/ShapeMatching.md"
     },
     {
@@ -24345,7 +24376,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "93D6CC25A3CD00BC6C56B7FBAB982BCBD08416750DD8B4AEFF91B8D15E1791B1",
+      "generationFingerprint": "CA2DA034DA4FFD98D6250906432146697880BF5010A76ABE6E341DFA941F5F75",
       "docPath": "算子资料/算子名片/DetectionSequenceJudge.md"
     },
     {
@@ -27094,7 +27125,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "C2E255FDE8642355411954D20AA3024D103FA13175B2885C9747E971C828C162",
+      "generationFingerprint": "2B3928F57D32C9AACC4B2B2FA3AA9713B32B9DFE56BF38806966A798F080B17B",
       "docPath": "算子资料/算子名片/ColorMeasurement.md"
     },
     {
@@ -27307,7 +27338,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "4936B3B59F92D316F6DBE9CB44367A35E2D0BDAEDED1B3A240F53F8B301AF03C",
+      "generationFingerprint": "6C6CAD8C28EC97C69B0EC41C5390C7D8A0221F51671361E0E11D356082B345C5",
       "docPath": "算子资料/算子名片/ContourMeasurement.md"
     },
     {
@@ -28337,7 +28368,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "818495EA9C4B17CB17AD464C165AE16C68C8AC232AD87FDD59DED58FED591FA1",
+      "generationFingerprint": "5A5AE1A4FD0C58D0DF7EC1E412AE944254915DC549C253AFB5554663955BC2D5",
       "docPath": "算子资料/算子名片/GeometricTolerance.md"
     },
     {
@@ -30148,7 +30179,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "5B1D43A4379040CE39667F5AD29137B4432AF2B34E6A0E8C2F9CBBEDB59C92A4",
+      "generationFingerprint": "E5F5D6E590036EB7A82C117CEAFEA8F02086D21D4B8F2111D31B83D1E3A8699E",
       "docPath": "算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -31872,7 +31903,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "C1CD23B2ABC0ADC9E4583CAE66243585CA12AC92053A1414325ABFCC2BDAF9CF",
+      "generationFingerprint": "740B6484518A5C2035979C6F2134CB2E865DDBC5E01F079C6EDA8633D0527FBE",
       "docPath": "算子资料/算子名片/FisheyeUndistort.md"
     },
     {
@@ -33300,7 +33331,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "946D7D637D7C3EE331ABE945E026288B1DE07224EB8F650CF2667A1DC59CFB2C",
+      "generationFingerprint": "E65D7AEAA19FA690A258314E27385C2CB17CB8DEB6C4C2C67691CFA9CCA80AB7",
       "docPath": "算子资料/算子名片/StereoCalibration.md"
     },
     {
@@ -34628,7 +34659,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider"
       ],
-      "generationFingerprint": "4FE4975A26FAF14BF71530409CA4EDC4B80E234DD682E7BDD36139A19A32B00E",
+      "generationFingerprint": "E91B3BA87B4C7225D9F63920B544CD0039B3325FB9DA3E9BC3CB4268A3F193FE",
       "docPath": "算子资料/算子名片/AnomalyDetection.md"
     },
     {
@@ -36939,7 +36970,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "67F1BFF6738317B1185CA6E184CBB94797B66ED517065BB005F151917EB58145",
+      "generationFingerprint": "875F54822D5B72E6B2B43424159EEA3FE3064B6B92BC399C8F720E9DD74195E1",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -37529,7 +37560,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "EB8F533E2CFED3436FEAC5AB89A058C905396968EB3363521DDF2901FAB007F1",
+      "generationFingerprint": "82A7A3C4C3D3CFB7B0B8638B4A899BA8E4EB7107D0922653E2FC6684571EC2D7",
       "docPath": "算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -38675,7 +38706,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "B3BB274D288EDAB76422A67205BB5423BF82E65840BFC4B982A1DF65FA696DA1",
+      "generationFingerprint": "D437A8A123D6C09E8F877AD7E95AAE3BEE7F9820A35C42D37C3A508B23D2CE1D",
       "docPath": "算子资料/算子名片/ArrayIndexer.md"
     },
     {
@@ -40122,7 +40153,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "3429501138E27DF79E2497B5B3056F929E72B7D9D9D5349A1C62F37484DF6F4E",
+      "generationFingerprint": "E4706C351B90B404E14D601EBC9FA00E1A99027F9766B2ED54C9AB84CA8B4B07",
       "docPath": "算子资料/算子名片/ScriptOperator.md"
     },
     {
@@ -40823,7 +40854,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "DD7EB17C6F3198EE12DE6FAC84FECC6F0867A351E61E61A2E6D626F0B50E2AE7",
+      "generationFingerprint": "2092A0F02D004E5A592D1EDBCE86169258577E1FA0C1B871E1AA48E6EFE6777B",
       "docPath": "算子资料/算子名片/TypeConvert.md"
     },
     {
@@ -41451,7 +41482,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "32855968C1EF71D2B1ADCE8D2C365358C9FEAB3280F308B1E227FADC4780C7E1",
+      "generationFingerprint": "4B8F42B4879D530CB3B2E28BE27B1A281631D127A7FA96913DA02CE465A72231",
       "docPath": "算子资料/算子名片/VariableRead.md"
     },
     {
@@ -41758,7 +41789,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "803372859ACF95235385DDA48BF85759FE419E6150FC3E0CC2BEF862134AFE2F",
+      "generationFingerprint": "E4648E48678437003E3A84F55032F800AE56D908ECDA2DEBDF5E81EFBF60B0FA",
       "docPath": "算子资料/算子名片/VariableWrite.md"
     },
     {
@@ -42071,7 +42102,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "ACE45EF2B7687552341D4549780571B23D1032D1076FDF856369668F8C9ADFBE",
+      "generationFingerprint": "9902DD203551AFE0987E245CABD0C630901785158B22CABC796687629449D76C",
       "docPath": "算子资料/算子名片/ConditionalBranch.md"
     },
     {
@@ -42278,7 +42309,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "58DF057665DDF148A95AA26CC489D24DC94204AD2CE6DC95ADD46B3CB2494CF2",
+      "generationFingerprint": "9B032E25ABC8AC78E14EE495BB444A4DC185E98FC9F7C5D4A7A9FC4D621B275C",
       "docPath": "算子资料/算子名片/Delay.md"
     },
     {
@@ -43205,7 +43236,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "44C0E9BD54DE0AD7AB6BD0023CE4932346A89A76C42043D7BEB74E674192A667",
+      "generationFingerprint": "71284CF71DBC4BD69151AD39814B53AC0515CC8A360CDEA08D41F898D23E1E2A",
       "docPath": "算子资料/算子名片/TriggerModule.md"
     },
     {
@@ -45557,6 +45588,28 @@
           "max": "30000",
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "FrameDelimiter",
+          "displayName": "帧尾定界符",
+          "dataType": "string",
+          "description": "",
+          "defaultValue": "",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "InterCharacterTimeoutMs",
+          "displayName": "字节间超时(毫秒)",
+          "dataType": "int",
+          "description": "",
+          "defaultValue": "15",
+          "min": "0",
+          "max": "1000",
+          "isRequired": true,
+          "options": null
         }
       ],
       "parameterConditions": [],
@@ -45564,7 +45617,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "ADCC4C619D1E31EDEE1B5069B2E5D09F6E4249C34FB10AC0EE94DFCE2737B896",
+      "generationFingerprint": "AB61EB96ADF5B9C6D0CE456CB25018D0FD20B6CCCDB7268F71B7EF650FB2F075",
       "docPath": "算子资料/算子名片/SerialCommunication.md"
     },
     {
@@ -47646,7 +47699,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "CE7463C76C444B6CE795423B70363D7F28892193998630221049D89F8217C698",
+      "generationFingerprint": "B242B1DA29CD3BAB7EC67D06E66E5F28D2FBF66D41C6D7A951E7EBF3D8D11370",
       "docPath": "算子资料/算子名片/TcpCommunication.md"
     },
     {
@@ -48625,7 +48678,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "B030486F53653F4ECF944E62FE940B33EA0507DC9CF451C5AD18C4C770B1B6F0",
+      "generationFingerprint": "82A41B47A5C00EEA0550ADA736194FA5B1F542205F71391EC1D364262A43A8BD",
       "docPath": "算子资料/算子名片/TextSave.md"
     }
   ]

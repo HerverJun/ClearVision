@@ -729,7 +729,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
             if (operatorOutputs != null)
             {
-                ReleaseRemainingImageWrappers(operatorOutputs);
+                ReleaseRemainingImageWrappers(operatorOutputs, inputData);
             }
         }
     }
@@ -1960,6 +1960,17 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     ["Z"] = point3d.Z
                 };
                 return true;
+            case PointCloud.PointCloud pointCloud:
+                normalized = new Dictionary<string, object>
+                {
+                    ["Count"] = pointCloud.Count,
+                    ["Width"] = pointCloud.Width,
+                    ["Height"] = pointCloud.Height,
+                    ["IsOrganized"] = pointCloud.IsOrganized,
+                    ["HasColors"] = pointCloud.Colors != null,
+                    ["HasNormals"] = pointCloud.Normals != null
+                };
+                return true;
             case string or bool or char or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal or DateTime or DateTimeOffset or TimeSpan or Guid:
                 normalized = value;
                 return true;
@@ -2046,19 +2057,30 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     }
 
     private static void ReleaseRemainingImageWrappers(
-        IEnumerable<KeyValuePair<Guid, Dictionary<string, object>>> operatorOutputs)
+        IEnumerable<KeyValuePair<Guid, Dictionary<string, object>>> operatorOutputs,
+        Dictionary<string, object>? externalInputData = null)
     {
         var wrappers = new HashSet<ImageWrapper>(ReferenceEqualityComparer.Instance);
+        var pointClouds = new HashSet<PointCloud.PointCloud>(ReferenceEqualityComparer.Instance);
+        var externalPointClouds = new HashSet<PointCloud.PointCloud>(ReferenceEqualityComparer.Instance);
 
-        foreach (var (operatorId, outputData) in operatorOutputs)
+        if (externalInputData != null)
         {
-            foreach (var value in outputData.Values)
+            foreach (var extVal in externalInputData.Values)
             {
-                CollectImageWrappers(value, wrappers);
+                CollectFlowResources(extVal, null, externalPointClouds);
             }
         }
 
-        foreach (var wrapper in wrappers)
+        foreach (var (_, outputData) in operatorOutputs)
+        {
+            foreach (var value in outputData.Values)
+            {
+                CollectFlowResources(value, wrappers, pointClouds);
+            }
+        }
+
+        foreach (var wrapper in wrappers.OrderByDescending(w => w.SharedViewDepth))
         {
             while (wrapper.RefCount > 0)
             {
@@ -2076,9 +2098,21 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 }
             }
         }
+
+        foreach (var cloud in pointClouds)
+        {
+            if (!externalPointClouds.Contains(cloud))
+            {
+                cloud.Dispose();
+            }
+        }
     }
 
-    private static void CollectImageWrappers(object? value, HashSet<ImageWrapper> wrappers, int depth = 0)
+    private static void CollectFlowResources(
+        object? value,
+        HashSet<ImageWrapper>? wrappers,
+        HashSet<PointCloud.PointCloud>? pointClouds,
+        int depth = 0)
     {
         const int maxDepth = 8;
         if (value == null || depth > maxDepth)
@@ -2088,7 +2122,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         if (value is ImageWrapper wrapper)
         {
-            wrappers.Add(wrapper);
+            wrappers?.Add(wrapper);
+            return;
+        }
+
+        if (value is PointCloud.PointCloud cloud)
+        {
+            pointClouds?.Add(cloud);
             return;
         }
 
@@ -2101,7 +2141,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         {
             foreach (var child in typedDict.Values)
             {
-                CollectImageWrappers(child, wrappers, depth + 1);
+                CollectFlowResources(child, wrappers, pointClouds, depth + 1);
             }
             return;
         }
@@ -2110,7 +2150,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         {
             foreach (DictionaryEntry entry in dictionary)
             {
-                CollectImageWrappers(entry.Value, wrappers, depth + 1);
+                CollectFlowResources(entry.Value, wrappers, pointClouds, depth + 1);
             }
             return;
         }
@@ -2119,7 +2159,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         {
             foreach (var item in enumerable)
             {
-                CollectImageWrappers(item, wrappers, depth + 1);
+                CollectFlowResources(item, wrappers, pointClouds, depth + 1);
             }
         }
     }
@@ -3210,7 +3250,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
             if (operatorOutputs != null)
             {
-                ReleaseRemainingImageWrappers(operatorOutputs);
+                ReleaseRemainingImageWrappers(operatorOutputs, inputData);
             }
         }
     }

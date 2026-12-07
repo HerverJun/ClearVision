@@ -165,12 +165,14 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
 
         using var edges = new Mat();
         Cv2.Canny(blurred, edges, lowThreshold, highThreshold);
-        Cv2.FindContours(edges, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        Cv2.FindContours(edges, out var contours, out _, RetrievalModes.List, ContourApproximationModes.ApproxNone);
 
         using var sobelX = new Mat();
         using var sobelY = new Mat();
+        using var gradMag = new Mat();
         Cv2.Sobel(blurred, sobelX, MatType.CV_64F, 1, 0, 3);
         Cv2.Sobel(blurred, sobelY, MatType.CV_64F, 0, 1, 3);
+        Cv2.Magnitude(sobelX, sobelY, gradMag);
 
         var candidates = BuildCandidates(contours, gray, sobelX, sobelY);
         if (candidates.Count == 0)
@@ -178,27 +180,55 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
             return (edgePoints, contours.Length);
         }
 
-        var g1Values = SampleAlongGradient(gray, candidates, -1.0);
-        var g3Values = SampleAlongGradient(gray, candidates, 1.0);
+        // 沿法向采样浮点梯度幅值 M(-1), M(0), M(+1)（而非单调变化的原始灰度值）；仅转换一次 CV_32FC1 供双向复用
+        using var gradMag32F = new Mat();
+        gradMag.ConvertTo(gradMag32F, MatType.CV_32FC1);
+        var m1Values = SampleAlongGradient(gradMag32F, candidates, -1.0);
+        var m3Values = SampleAlongGradient(gradMag32F, candidates, 1.0);
+        var isGaussianFit = method.Equals("GaussianFit", StringComparison.OrdinalIgnoreCase);
 
         for (var i = 0; i < candidates.Count; i++)
         {
             var candidate = candidates[i];
-            var g1 = g1Values[i];
-            var g2 = gray.At<byte>(candidate.Y, candidate.X);
-            var g3 = g3Values[i];
+            var m1 = m1Values[i];
+            var m2 = candidate.Strength;
+            var m3 = m3Values[i];
 
-            var denom = g1 - (2 * g2) + g3;
-            if (Math.Abs(denom) < 1e-10)
+            if (m2 <= 1e-6)
             {
                 continue;
             }
 
-            var offset = 0.5 * (g1 - g3) / denom;
-            if (method.Equals("GaussianFit", StringComparison.OrdinalIgnoreCase))
+            double offset = 0.0;
+            if (m2 >= m1 && m2 >= m3)
             {
-                offset *= Math.Exp(-(offset * offset) / 2.0);
+                if (isGaussianFit)
+                {
+                    var ln1 = Math.Log(Math.Max(m1, 1e-9));
+                    var ln2 = Math.Log(Math.Max(m2, 1e-9));
+                    var ln3 = Math.Log(Math.Max(m3, 1e-9));
+                    var lnDenom = ln1 - (2.0 * ln2) + ln3;
+                    if (Math.Abs(lnDenom) > 1e-10)
+                    {
+                        offset = 0.5 * (ln1 - ln3) / lnDenom;
+                    }
+                }
+                else
+                {
+                    var denom = m1 - (2.0 * m2) + m3;
+                    if (Math.Abs(denom) > 1e-10)
+                    {
+                        offset = 0.5 * (m1 - m3) / denom;
+                    }
+                }
             }
+
+            if (!double.IsFinite(offset) || Math.Abs(offset) > 1.0)
+            {
+                continue;
+            }
+
+            offset = Math.Clamp(offset, -0.5, 0.5);
 
             edgePoints.Add(new SubpixelEdgePoint
             {
@@ -220,6 +250,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         Mat sobelY)
     {
         var candidates = new List<TraditionalCandidate>();
+        var visited = new HashSet<(int X, int Y)>();
         foreach (var contour in contours)
         {
             foreach (var point in contour)
@@ -227,7 +258,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
                 var x = point.X;
                 var y = point.Y;
 
-                if (x <= 0 || x >= gray.Width - 1 || y <= 0 || y >= gray.Height - 1)
+                if (x <= 0 || x >= gray.Width - 1 || y <= 0 || y >= gray.Height - 1 || !visited.Add((x, y)))
                 {
                     continue;
                 }
@@ -254,7 +285,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         return candidates;
     }
 
-    private static double[] SampleAlongGradient(Mat gray, IReadOnlyList<TraditionalCandidate> candidates, double direction)
+    private static double[] SampleAlongGradient(Mat gradMag32F, IReadOnlyList<TraditionalCandidate> candidates, double direction)
     {
         using var mapX = new Mat(candidates.Count, 1, MatType.CV_32FC1);
         using var mapY = new Mat(candidates.Count, 1, MatType.CV_32FC1);
@@ -265,12 +296,12 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         }
 
         using var sampled = new Mat();
-        Cv2.Remap(gray, sampled, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Replicate);
+        Cv2.Remap(gradMag32F, sampled, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Replicate);
 
         var values = new double[candidates.Count];
         for (var i = 0; i < candidates.Count; i++)
         {
-            values[i] = sampled.At<byte>(i, 0);
+            values[i] = sampled.At<float>(i, 0);
         }
 
         return values;

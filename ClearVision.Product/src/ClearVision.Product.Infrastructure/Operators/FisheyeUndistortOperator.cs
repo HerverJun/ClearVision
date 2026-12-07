@@ -3,6 +3,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.Calibration;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -23,11 +24,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("LutCacheSize", "LUT Cache Size", "int", DefaultValue = 10, Min = 1, Max = 100)]
 [OperatorParam("Balance", "Balance", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
 [OperatorParam("NewImageSizeFactor", "New Image Size Factor", "double", DefaultValue = 1.0, Min = 0.1, Max = 2.0)]
-public class FisheyeUndistortOperator : OperatorBase
+public class FisheyeUndistortOperator : OperatorBase, IDisposable
 {
-    private readonly Dictionary<string, (Mat map1, Mat map2)> _mapCache = new(StringComparer.Ordinal);
-    private readonly Queue<string> _cacheOrder = new();
-    private readonly object _cacheLock = new();
+    private readonly RefCountedResourceCache<string, (Mat Map1, Mat Map2)> _mapCache = new(
+        defaultCapacity: 10,
+        disposeResource: static maps =>
+        {
+            maps.Map1.Dispose();
+            maps.Map2.Dispose();
+        },
+        comparer: StringComparer.Ordinal);
+
+    internal int RetiredCacheEntryCount => _mapCache.RetiredCount;
 
     public override OperatorType OperatorType => OperatorType.FisheyeUndistort;
 
@@ -88,28 +96,35 @@ public class FisheyeUndistortOperator : OperatorBase
                 balance: balance,
                 sizeFactor: newImageSizeFactor);
 
-            Mat map1;
-            Mat map2;
-            if (useLut && TryGetCachedMap(cacheKey, out map1, out map2))
+            var dst = new Mat();
+            try
             {
-                Logger.LogDebug("Fisheye undistort LUT cache hit for key: {CacheKey}", cacheKey);
-            }
-            else
-            {
-                (map1, map2) = CreateFisheyeMaps(runtime, outputSize, balance);
                 if (useLut)
                 {
-                    CacheMaps(cacheKey, map1, map2, lutCacheSize);
+                    using var lease = _mapCache.GetOrAdd(
+                        cacheKey,
+                        _ => CreateFisheyeMaps(runtime, outputSize, balance),
+                        capacityOverride: lutCacheSize);
+                    Cv2.Remap(src, dst, lease.Resource.Map1, lease.Resource.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+                }
+                else
+                {
+                    var (map1, map2) = CreateFisheyeMaps(runtime, outputSize, balance);
+                    try
+                    {
+                        Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+                    }
+                    finally
+                    {
+                        map1.Dispose();
+                        map2.Dispose();
+                    }
                 }
             }
-
-            var dst = new Mat();
-            Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
-
-            if (!useLut)
+            catch
             {
-                map1.Dispose();
-                map2.Dispose();
+                dst.Dispose();
+                throw;
             }
 
             var diagnostics = runtime.Bundle.Quality.Diagnostics?.Count > 0
@@ -140,7 +155,13 @@ public class FisheyeUndistortOperator : OperatorBase
             output["Diagnostics"] = diagnostics;
             output["Message"] = "Fisheye undistortion applied using CalibrationBundleV2.";
 
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, output)));
+            var resultData = CreateImageOutput(dst, output);
+            if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper primaryWrapper)
+            {
+                resultData["UndistortedImage"] = primaryWrapper.CreateSharedView();
+            }
+
+            return Task.FromResult(OperatorExecutionOutput.Success(resultData));
         }
     }
 
@@ -229,48 +250,9 @@ public class FisheyeUndistortOperator : OperatorBase
         return (map1, map2);
     }
 
-    private bool TryGetCachedMap(string cacheKey, out Mat map1, out Mat map2)
+    public void Dispose()
     {
-        lock (_cacheLock)
-        {
-            if (_mapCache.TryGetValue(cacheKey, out var cached))
-            {
-                map1 = cached.map1;
-                map2 = cached.map2;
-                return true;
-            }
-        }
-
-        map1 = null!;
-        map2 = null!;
-        return false;
-    }
-
-    private void CacheMaps(string cacheKey, Mat map1, Mat map2, int cacheCapacity)
-    {
-        lock (_cacheLock)
-        {
-            if (_mapCache.TryGetValue(cacheKey, out var existing))
-            {
-                existing.map1.Dispose();
-                existing.map2.Dispose();
-                _mapCache.Remove(cacheKey);
-            }
-
-            _mapCache[cacheKey] = (map1, map2);
-            _cacheOrder.Enqueue(cacheKey);
-
-            while (_cacheOrder.Count > cacheCapacity)
-            {
-                var oldestKey = _cacheOrder.Dequeue();
-                if (!_mapCache.Remove(oldestKey, out var oldestMaps))
-                {
-                    continue;
-                }
-
-                oldestMaps.map1.Dispose();
-                oldestMaps.map2.Dispose();
-            }
-        }
+        _mapCache.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

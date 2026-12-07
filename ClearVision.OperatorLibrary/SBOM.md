@@ -14,13 +14,14 @@ This is a human-readable SBOM baseline for release review. `SBOM.spdx.json` is t
 
 | Component | Version |
 | --- | ---: |
+| HslCommunication | 12.7.0 |
 | Microsoft.Data.SqlClient | 5.2.2 |
 | Microsoft.Data.Sqlite | 8.0.0 |
 | Microsoft.Extensions.DependencyInjection.Abstractions | 8.0.2 |
 | Microsoft.Extensions.Logging.Abstractions | 8.0.3 |
 | Microsoft.ML.OnnxRuntime | 1.17.0 |
 | Microsoft.ML.OnnxRuntime.Managed | 1.17.0 |
-| MySqlConnector | 2.3.7 |
+| MySqlConnector | 2.6.2 |
 | NModbus | 3.0.81 |
 | OpenCvSharp4 | 4.9.0.20240103 |
 | OpenCvSharp4.runtime.win | 4.9.0.20240103 |

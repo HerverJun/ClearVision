@@ -7,6 +7,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.AI.Runtime;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -58,6 +59,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
 public class CannyEdgeOperator : OperatorBase
 {
     private static readonly string[] SupportedEdgeCatalogTypes = ["edge_detection", "edge", "onnx_edge"];
+    private static readonly RefCountedResourceCache<string, InferenceSession> OnnxEdgeSessionCache = new(
+        defaultCapacity: 4,
+        disposeResource: static session => session.Dispose(),
+        comparer: StringComparer.OrdinalIgnoreCase);
+
+    internal static int CachedOnnxEdgeSessionCount => OnnxEdgeSessionCache.Count;
+    internal static void ClearOnnxEdgeSessionCacheForTests() => OnnxEdgeSessionCache.Clear();
 
     public override OperatorType OperatorType => OperatorType.EdgeDetection;
 
@@ -295,7 +303,11 @@ public class CannyEdgeOperator : OperatorBase
             return OperatorExecutionOutput.Failure($"Edge model not found: {modelTarget.ResolvedPath}");
         }
 
-        using var session = new InferenceSession(modelTarget.ResolvedPath);
+        var sessionCacheKey = ResourceFingerprint.BuildFileMetadataKey(modelTarget.ResolvedPath);
+        using var sessionLease = OnnxEdgeSessionCache.GetOrAdd(
+            sessionCacheKey,
+            _ => new InferenceSession(modelTarget.ResolvedPath));
+        var session = sessionLease.Resource;
         var input = session.InputMetadata.First();
         var (inputHeight, inputWidth) = ResolveOnnxInputSize(input.Value.Dimensions, src.Size());
         var tensor = BuildOnnxEdgeInput(src, inputWidth, inputHeight);
@@ -348,7 +360,7 @@ public class CannyEdgeOperator : OperatorBase
         return (Math.Max(1, fallback.Height), Math.Max(1, fallback.Width));
     }
 
-    private static DenseTensor<float> BuildOnnxEdgeInput(Mat src, int width, int height)
+    internal static DenseTensor<float> BuildOnnxEdgeInput(Mat src, int width, int height)
     {
         using var resized = new Mat();
         Cv2.Resize(src, resized, new Size(width, height), 0, 0, InterpolationFlags.Linear);
@@ -363,58 +375,161 @@ public class CannyEdgeOperator : OperatorBase
         }
 
         var tensor = new DenseTensor<float>([1, 3, height, width]);
-        var indexer = rgb.GetGenericIndexer<Vec3b>();
-        for (var y = 0; y < height; y++)
+        var planeSize = width * height;
+        var bufferSpan = tensor.Buffer.Span;
+        const float inv255 = 1f / 255f;
+        var step = (long)rgb.Step();
+
+        unsafe
         {
-            for (var x = 0; x < width; x++)
+            var basePtr = (byte*)rgb.DataPointer;
+            for (var y = 0; y < height; y++)
             {
-                var pixel = indexer[y, x];
-                tensor[0, 0, y, x] = pixel.Item0 / 255f;
-                tensor[0, 1, y, x] = pixel.Item1 / 255f;
-                tensor[0, 2, y, x] = pixel.Item2 / 255f;
+                var rowPtr = basePtr + (y * step);
+                var rowOffset = y * width;
+                for (var x = 0; x < width; x++)
+                {
+                    var pixelOffset = x * 3;
+                    var dstIndex = rowOffset + x;
+                    bufferSpan[dstIndex] = rowPtr[pixelOffset] * inv255;
+                    bufferSpan[planeSize + dstIndex] = rowPtr[pixelOffset + 1] * inv255;
+                    bufferSpan[(planeSize * 2) + dstIndex] = rowPtr[pixelOffset + 2] * inv255;
+                }
             }
         }
 
         return tensor;
     }
 
-    private static Mat EdgeOutputToProbabilityMap(Tensor<float> output, int fallbackWidth, int fallbackHeight)
+    internal static Mat EdgeOutputToProbabilityMap(Tensor<float> output, int fallbackWidth, int fallbackHeight)
     {
         var dimensions = output.Dimensions.ToArray();
         var (height, width) = ResolveOutputMapSize(dimensions, fallbackWidth, fallbackHeight);
         var map = new Mat(height, width, MatType.CV_32FC1);
         var minValue = float.PositiveInfinity;
         var maxValue = float.NegativeInfinity;
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                var value = ReadEdgeOutputValue(output, dimensions, y, x);
-                minValue = Math.Min(minValue, value);
-                maxValue = Math.Max(maxValue, value);
-                map.Set(y, x, value);
-            }
-        }
+        var mapStep = (long)map.Step();
+        var useDenseFastPath = TryResolveDenseFastPath(output, dimensions, height, width, out var denseSpan, out var pixelStride);
 
-        if (!float.IsFinite(minValue) || !float.IsFinite(maxValue))
+        unsafe
         {
-            map.SetTo(Scalar.Black);
-            return map;
-        }
-
-        if (minValue < -0.001f || maxValue > 1.001f)
-        {
-            for (var y = 0; y < height; y++)
+            var basePtr = (byte*)map.DataPointer;
+            if (useDenseFastPath)
             {
-                for (var x = 0; x < width; x++)
+                if (pixelStride == 1)
                 {
-                    var value = map.At<float>(y, x);
-                    map.Set(y, x, 1.0f / (1.0f + MathF.Exp(-value)));
+                    for (var y = 0; y < height; y++)
+                    {
+                        var dstRow = (float*)(basePtr + (y * mapStep));
+                        var srcRowOffset = y * width;
+                        for (var x = 0; x < width; x++)
+                        {
+                            var value = denseSpan[srcRowOffset + x];
+                            if (value < minValue) minValue = value;
+                            if (value > maxValue) maxValue = value;
+                            dstRow[x] = value;
+                        }
+                    }
+                }
+                else
+                {
+                    for (var y = 0; y < height; y++)
+                    {
+                        var dstRow = (float*)(basePtr + (y * mapStep));
+                        var srcRowOffset = y * width;
+                        for (var x = 0; x < width; x++)
+                        {
+                            var value = denseSpan[(srcRowOffset + x) * pixelStride];
+                            if (value < minValue) minValue = value;
+                            if (value > maxValue) maxValue = value;
+                            dstRow[x] = value;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var dstRow = (float*)(basePtr + (y * mapStep));
+                    for (var x = 0; x < width; x++)
+                    {
+                        var value = ReadEdgeOutputValue(output, dimensions, y, x);
+                        if (value < minValue) minValue = value;
+                        if (value > maxValue) maxValue = value;
+                        dstRow[x] = value;
+                    }
+                }
+            }
+
+            if (!float.IsFinite(minValue) || !float.IsFinite(maxValue))
+            {
+                map.SetTo(Scalar.Black);
+                return map;
+            }
+
+            if (minValue < -0.001f || maxValue > 1.001f)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var dstRow = (float*)(basePtr + (y * mapStep));
+                    for (var x = 0; x < width; x++)
+                    {
+                        dstRow[x] = 1.0f / (1.0f + MathF.Exp(-dstRow[x]));
+                    }
                 }
             }
         }
 
         return map;
+    }
+
+    private static bool TryResolveDenseFastPath(
+        Tensor<float> output,
+        int[] dimensions,
+        int height,
+        int width,
+        out ReadOnlySpan<float> denseSpan,
+        out int pixelStride)
+    {
+        denseSpan = ReadOnlySpan<float>.Empty;
+        pixelStride = 0;
+
+        if (output is not DenseTensor<float> dense || dense.IsReversedStride)
+        {
+            return false;
+        }
+
+        switch (dimensions.Length)
+        {
+            case 2 when dimensions[0] == height && dimensions[1] == width:
+                pixelStride = 1;
+                break;
+            case 3 when dimensions[0] <= 4 && dimensions[0] >= 1 && dimensions[1] == height && dimensions[2] == width:
+                pixelStride = 1;
+                break;
+            case 3 when dimensions[0] > 4 && dimensions[0] == height && dimensions[1] == width && dimensions[2] >= 1:
+                pixelStride = dimensions[2];
+                break;
+            case 4 when dimensions[0] >= 1 && dimensions[1] <= 4 && dimensions[1] >= 1 && dimensions[2] == height && dimensions[3] == width:
+                pixelStride = 1;
+                break;
+            case 4 when dimensions[0] >= 1 && dimensions[1] > 4 && dimensions[1] == height && dimensions[2] == width && dimensions[3] >= 1:
+                pixelStride = dimensions[3];
+                break;
+            default:
+                return false;
+        }
+
+        var requiredLength = (long)height * width * pixelStride;
+        if (requiredLength <= 0 || dense.Buffer.Length < requiredLength)
+        {
+            pixelStride = 0;
+            return false;
+        }
+
+        denseSpan = dense.Buffer.Span;
+        return true;
     }
 
     private static (int Height, int Width) ResolveOutputMapSize(IReadOnlyList<int> dimensions, int fallbackWidth, int fallbackHeight)

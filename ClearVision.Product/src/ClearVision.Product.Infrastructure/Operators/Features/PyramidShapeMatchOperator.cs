@@ -3,6 +3,7 @@ using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.ImageProcessing;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -63,8 +64,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-public class PyramidShapeMatchOperator : OperatorBase
+public class PyramidShapeMatchOperator : OperatorBase, IDisposable
 {
+    private const int MaxMatcherCacheEntries = 8;
+    private readonly RefCountedResourceCache<string, IShapeMatcher> _matcherCache = new(
+        defaultCapacity: MaxMatcherCacheEntries,
+        disposeResource: static matcher => matcher.Dispose(),
+        comparer: StringComparer.Ordinal);
+
+    internal int CachedMatcherCount => _matcherCache.Count;
     public override OperatorType OperatorType => OperatorType.PyramidShapeMatch;
 
     public PyramidShapeMatchOperator(ILogger<PyramidShapeMatchOperator> logger) : base(logger)
@@ -109,58 +117,86 @@ public class PyramidShapeMatchOperator : OperatorBase
         {
             return RunCpuBoundWork(() =>
             {
-                IShapeMatcher? matcher = null;
+                RefCountedResourceCache<string, IShapeMatcher>.Lease? matcherLease = null;
                 try
                 {
-                    if (matchMode.Equals("ShapeDescriptor", StringComparison.OrdinalIgnoreCase))
-                    {
-                        matcher = new ShapeDescriptorMatcher(new ShapeDescriptorConfig
-                        {
-                            UseHuMoments = descriptorTypes.Contains("Hu", StringComparison.OrdinalIgnoreCase),
-                            UseFourierDescriptors = descriptorTypes.Contains("Fourier", StringComparison.OrdinalIgnoreCase),
-                            AreaTolerance = areaTolerance
-                        });
-                    }
-                    else
-                    {
-                        matcher = new TemplateMatcher(new TemplateMatcherConfig
-                        {
-                            PyramidLevels = pyramidLevels,
-                            AngleRange = angleRange,
-                            AngleStep = angleStep,
-                            WeakThreshold = weakThreshold,
-                            StrongThreshold = strongThreshold,
-                            NumFeatures = numFeatures,
-                            SpreadT = spreadT,
-                            MagnitudeThreshold = magnitudeThreshold
-                        });
-                    }
-
-                    bool trained;
-                    if (templateFromInput != null)
-                    {
-                        trained = matcher.Train(templateFromInput);
-                    }
-                    else if (!string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath))
-                    {
-                        using var templateImg = Cv2.ImRead(templatePath, ImreadModes.Color);
-                        if (templateImg.Empty())
-                        {
-                            return OperatorExecutionOutput.Failure($"无法加载模板图像: {templatePath}");
-                        }
-
-                        trained = matcher.Train(templateImg);
-                    }
-                    else
+                    var hasFileTemplate = templateFromInput == null && !string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath);
+                    if (templateFromInput == null && !hasFileTemplate)
                     {
                         return OperatorExecutionOutput.Failure("未提供模板图像或路径");
                     }
 
-                    if (!trained)
+                    var templateKey = templateFromInput != null
+                        ? $"input:{ResourceFingerprint.ComputeMatPixelHash(templateFromInput)}"
+                        : ResourceFingerprint.BuildFileMetadataKey(templatePath);
+                    var cacheKey = matchMode.Equals("ShapeDescriptor", StringComparison.OrdinalIgnoreCase)
+                        ? $"desc|{templateKey}|{descriptorTypes}|{areaTolerance:G17}"
+                        : $"tmpl|{templateKey}|{pyramidLevels}|{angleRange}|{angleStep}|{weakThreshold:G9}|{strongThreshold:G9}|{numFeatures}|{spreadT}|{magnitudeThreshold}";
+
+                    string? failureMessage = null;
+                    try
                     {
-                        return OperatorExecutionOutput.Failure("模板训练失败");
+                        matcherLease = _matcherCache.GetOrAdd(cacheKey, _ =>
+                        {
+                            IShapeMatcher created = matchMode.Equals("ShapeDescriptor", StringComparison.OrdinalIgnoreCase)
+                                ? new ShapeDescriptorMatcher(new ShapeDescriptorConfig
+                                {
+                                    UseHuMoments = descriptorTypes.Contains("Hu", StringComparison.OrdinalIgnoreCase),
+                                    UseFourierDescriptors = descriptorTypes.Contains("Fourier", StringComparison.OrdinalIgnoreCase),
+                                    AreaTolerance = areaTolerance
+                                })
+                                : new TemplateMatcher(new TemplateMatcherConfig
+                                {
+                                    PyramidLevels = pyramidLevels,
+                                    AngleRange = angleRange,
+                                    AngleStep = angleStep,
+                                    WeakThreshold = weakThreshold,
+                                    StrongThreshold = strongThreshold,
+                                    NumFeatures = numFeatures,
+                                    SpreadT = spreadT,
+                                    MagnitudeThreshold = magnitudeThreshold
+                                });
+
+                            try
+                            {
+                                bool trained;
+                                if (templateFromInput != null)
+                                {
+                                    trained = created.Train(templateFromInput);
+                                }
+                                else
+                                {
+                                    using var templateImg = Cv2.ImRead(templatePath, ImreadModes.Color);
+                                    if (templateImg.Empty())
+                                    {
+                                        failureMessage = $"无法加载模板图像: {templatePath}";
+                                        throw new InvalidOperationException("__PYR_FAIL__");
+                                    }
+
+                                    trained = created.Train(templateImg);
+                                }
+
+                                if (!trained)
+                                {
+                                    failureMessage = "模板训练失败";
+                                    throw new InvalidOperationException("__PYR_FAIL__");
+                                }
+
+                                return created;
+                            }
+                            catch
+                            {
+                                created.Dispose();
+                                throw;
+                            }
+                        });
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message == "__PYR_FAIL__" && failureMessage != null)
+                    {
+                        return OperatorExecutionOutput.Failure(failureMessage);
                     }
 
+                    var matcher = matcherLease.Resource;
                     var matches = matcher.Match(srcImage, minScore, maxMatches);
                     var resultImage = srcImage.Clone();
                     var (primaryMatch, allMatches) = DrawShapeMatchResults(resultImage, matches, minScore);
@@ -218,7 +254,7 @@ public class PyramidShapeMatchOperator : OperatorBase
                 }
                 finally
                 {
-                    matcher?.Dispose();
+                    matcherLease?.Dispose();
                     templateFromInput?.Dispose();
                 }
             }, cancellationToken);
@@ -364,5 +400,11 @@ public class PyramidShapeMatchOperator : OperatorBase
         }
 
         return ValidationResult.Valid();
+    }
+
+    public void Dispose()
+    {
+        _matcherCache.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

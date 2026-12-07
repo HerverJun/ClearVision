@@ -167,15 +167,9 @@ public class TypeConvertOperator : OperatorBase
             return false;
         }
 
-        var normalized = value.Trim();
-        if (bool.TryParse(normalized, out var parsedBool))
+        if (OperatorValueConverter.TryParseIndustrialBooleanString(value, out var parsedBool))
         {
             return parsedBool;
-        }
-
-        if (double.TryParse(normalized, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedDouble))
-        {
-            return Math.Abs(parsedDouble) > double.Epsilon;
         }
 
         return true;

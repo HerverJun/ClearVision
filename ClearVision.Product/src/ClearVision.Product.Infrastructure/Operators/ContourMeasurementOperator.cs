@@ -82,13 +82,37 @@ public class ContourMeasurementOperator : OperatorBase
                 continue;
             }
 
-            using var contourMask = new Mat(gray.Rows, gray.Cols, MatType.CV_8UC1, Scalar.Black);
-            Cv2.DrawContours(contourMask, contours, i, Scalar.White, -1);
+            var rectArea = (double)boundingRect.Width * boundingRect.Height;
+            if (rectArea < minArea * 0.25)
+            {
+                continue;
+            }
+
+            var geometricArea = Cv2.ContourArea(contour);
+
+            // 仅在紧凑局部包围盒 ROI 内分配掩膜与计算加权矩，消除 O(N * W * H) 全图分配风暴
+            using var roiGray = new Mat(gray, boundingRect);
+            using var contourMask = new Mat(boundingRect.Height, boundingRect.Width, MatType.CV_8UC1, Scalar.Black);
+            Cv2.DrawContours(
+                contourMask,
+                contours,
+                i,
+                Scalar.White,
+                -1,
+                LineTypes.Link8,
+                hierarchy: null,
+                maxLevel: int.MaxValue,
+                offset: new Point(-boundingRect.X, -boundingRect.Y));
 
             using var maskedGray = new Mat();
-            gray.CopyTo(maskedGray, contourMask);
+            roiGray.CopyTo(maskedGray, contourMask);
+            var roiRefIntensity = ComputeRobustMaskedReferenceIntensity(roiGray, contourMask);
             var weightedMoments = Cv2.Moments(maskedGray, false);
-            var area = weightedMoments.M00 / 255.0;
+            var weightedArea255 = weightedMoments.M00 / 255.0;
+
+            // 用前景 P95 稳健参考灰度（饱和白图时为 255.0，中灰零件时为其平台灰度且免疫孤立 255 高光/噪点）
+            // 归一化亚像素覆盖面积，避免单像素极值导致面积与圆度坍缩。
+            var area = roiRefIntensity > 1e-6 ? weightedMoments.M00 / roiRefIntensity : geometricArea;
             if (area < minArea || area > maxArea)
             {
                 continue;
@@ -96,14 +120,13 @@ public class ContourMeasurementOperator : OperatorBase
 
             var perimeter = Cv2.ArcLength(contour, true);
             var centerX = Math.Abs(weightedMoments.M00) > 1e-9
-                ? weightedMoments.M10 / weightedMoments.M00
+                ? boundingRect.X + (weightedMoments.M10 / weightedMoments.M00)
                 : boundingRect.X + (boundingRect.Width / 2.0);
             var centerY = Math.Abs(weightedMoments.M00) > 1e-9
-                ? weightedMoments.M01 / weightedMoments.M00
+                ? boundingRect.Y + (weightedMoments.M01 / weightedMoments.M00)
                 : boundingRect.Y + (boundingRect.Height / 2.0);
             var contourPointCount = contour.Length;
             var localizationSigmaPx = EstimateContourUncertaintyPx(contourPointCount, perimeter);
-            var rectArea = boundingRect.Width * boundingRect.Height;
             var extent = rectArea > 0 ? area / rectArea : 0.0;
             var circularity = perimeter > 0 ? 4.0 * Math.PI * area / (perimeter * perimeter) : 0.0;
             var equivalentDiameter = area > 0 ? Math.Sqrt((4.0 * area) / Math.PI) : 0.0;
@@ -121,6 +144,8 @@ public class ContourMeasurementOperator : OperatorBase
             {
                 ["Index"] = i,
                 ["Area"] = area,
+                ["GeometricArea"] = geometricArea,
+                ["WeightedArea"] = weightedArea255,
                 ["Perimeter"] = perimeter,
                 ["CenterX"] = centerX,
                 ["CenterY"] = centerY,
@@ -164,6 +189,57 @@ public class ContourMeasurementOperator : OperatorBase
         additionalData["UncertaintyPx"] = hasFeature ? reportedUncertaintyPx : double.NaN;
 
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
+    }
+
+    private static unsafe double ComputeRobustMaskedReferenceIntensity(Mat roiGray, Mat contourMask)
+    {
+        if (roiGray.Type() != MatType.CV_8UC1)
+        {
+            Cv2.MinMaxLoc(roiGray, out _, out var peak, out _, out _, contourMask);
+            return peak;
+        }
+
+        Span<int> histogram = stackalloc int[256];
+        var total = 0;
+        var rows = roiGray.Rows;
+        var cols = roiGray.Cols;
+        var grayBase = (byte*)roiGray.DataPointer;
+        var maskBase = (byte*)contourMask.DataPointer;
+        var grayStep = (long)roiGray.Step();
+        var maskStep = (long)contourMask.Step();
+
+        for (var r = 0; r < rows; r++)
+        {
+            var grayRow = grayBase + (r * grayStep);
+            var maskRow = maskBase + (r * maskStep);
+            for (var c = 0; c < cols; c++)
+            {
+                if (maskRow[c] != 0)
+                {
+                    histogram[grayRow[c]]++;
+                    total++;
+                }
+            }
+        }
+
+        if (total == 0)
+        {
+            return 0.0;
+        }
+
+        // 取第 95 百分位灰度，既准确对齐均匀目标平台亮度，又对少量孤立反光/椒盐噪点免疫
+        var targetCount = (int)Math.Ceiling(total * 0.95);
+        var cumulative = 0;
+        for (var v = 0; v < 256; v++)
+        {
+            cumulative += histogram[v];
+            if (cumulative >= targetCount)
+            {
+                return v;
+            }
+        }
+
+        return 255.0;
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
