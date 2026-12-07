@@ -154,4 +154,73 @@ public sealed class Stage3P1DeoverengineeringRegressionTests
                 .Should().BeNull($"{type.Name} must delegate to OperatorValueConverter.ConvertJsonElement");
         }
     }
+
+    [Fact]
+    public void OperatorValueConverter_NonFiniteFloatingPoint_ShouldBeRejectedConsistentlyAcrossNumericAndStringInputs()
+    {
+        object[] nonFiniteInputs =
+        [
+            double.NaN,
+            double.PositiveInfinity,
+            double.NegativeInfinity,
+            float.NaN,
+            float.PositiveInfinity,
+            float.NegativeInfinity,
+            "NaN",
+            "Infinity",
+            "-Infinity"
+        ];
+
+        foreach (var raw in nonFiniteInputs)
+        {
+            OperatorValueConverter.TryParseIndustrialBoolean(raw, out _).Should().BeFalse(
+                $"non-finite input '{raw}' must not be silently accepted as a valid industrial boolean");
+        }
+    }
+
+    [Fact]
+    public void ResultOutputStorage_CleanupDeleteFailure_ShouldKeepIncrementalIndexConsistentWithDisk()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cv-stage3-ros-lock-{Guid.NewGuid():N}");
+        var now = new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+        try
+        {
+            var storage = new ResultOutputStorage(root, maxFiles: 2, maxBytes: 1024 * 1024, utcNow: () => now);
+            now = now.AddSeconds(1);
+            var oldestPath = storage.Save("{\"seq\":1}", "JSON");
+            now = now.AddSeconds(1);
+            storage.Save("{\"seq\":2}", "JSON");
+
+            if (OperatingSystem.IsWindows())
+            {
+                // Lock the oldest file on Windows to force File.Delete failure during quota trim.
+                using (new FileStream(oldestPath, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    now = now.AddSeconds(1);
+                    Action blockedSave = () => storage.Save("{\"seq\":3}", "JSON");
+                    blockedSave.Should().Throw<IOException>();
+                }
+
+                // Oldest file is still on disk and must still be tracked in index (so next Save trims it properly).
+                File.Exists(oldestPath).Should().BeTrue();
+            }
+
+            now = now.AddSeconds(1);
+            var newestPath = storage.Save("{\"seq\":4}", "JSON");
+            File.Exists(newestPath).Should().BeTrue();
+            File.Exists(oldestPath).Should().BeFalse("oldest file must remain indexed after failed delete and be reclaimed on next save");
+
+            // Only initial hydration ran before GetHealth(); failed delete did not require a full rescan.
+            storage.DiskScanCountForTests.Should().Be(1);
+
+            var health = storage.GetHealth();
+            health.FileCount.Should().Be(2);
+            health.TrimmedFileCount.Should().Be(1);
+            health.Degraded.Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }

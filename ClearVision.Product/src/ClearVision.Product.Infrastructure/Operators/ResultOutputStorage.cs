@@ -198,9 +198,9 @@ public sealed class ResultOutputStorage : IResultOutputStorage
         while (_indexedFiles.Count > 0 && _indexedFiles[0].LastWriteTimeUtc < cutoffUtc)
         {
             var expired = _indexedFiles[0];
+            DeleteOwnedFileLocked(expired.FullName);
             _indexedFiles.RemoveAt(0);
             _indexedTotalBytes = Math.Max(0, _indexedTotalBytes - expired.Length);
-            DeleteOwnedFileLocked(expired.FullName);
         }
 
         while (_indexedFiles.Count + incomingFileCount > _maxFiles || _indexedTotalBytes + incomingBytes > _maxBytes)
@@ -212,9 +212,9 @@ public sealed class ResultOutputStorage : IResultOutputStorage
             }
 
             var oldest = _indexedFiles[0];
+            DeleteOwnedFileLocked(oldest.FullName);
             _indexedFiles.RemoveAt(0);
             _indexedTotalBytes = Math.Max(0, _indexedTotalBytes - oldest.Length);
-            DeleteOwnedFileLocked(oldest.FullName);
         }
 
         _degraded = false;
@@ -248,9 +248,9 @@ public sealed class ResultOutputStorage : IResultOutputStorage
         if (File.Exists(fullPath))
         {
             File.Delete(fullPath);
+            _trimmedFileCount++;
         }
 
-        _trimmedFileCount++;
         _gapDetected = true;
     }
 

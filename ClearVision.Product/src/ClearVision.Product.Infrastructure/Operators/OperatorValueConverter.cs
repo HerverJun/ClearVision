@@ -75,12 +75,16 @@ internal static class OperatorValueConverter
             case ulong ul:
                 value = ul != 0;
                 return true;
-            case float f:
+            case float f when float.IsFinite(f):
                 value = MathF.Abs(f) > float.Epsilon;
                 return true;
-            case double d:
+            case float:
+                return false;
+            case double d when double.IsFinite(d):
                 value = Math.Abs(d) > double.Epsilon;
                 return true;
+            case double:
+                return false;
             case decimal m:
                 value = m != 0m;
                 return true;
