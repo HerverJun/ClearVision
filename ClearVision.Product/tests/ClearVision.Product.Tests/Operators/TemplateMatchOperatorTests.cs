@@ -523,6 +523,305 @@ public class TemplateMatchOperatorTests
         Convert.ToDouble(result.OutputData["RawResponse"]).Should().Be(0.0);
     }
 
+
+    [Fact]
+    public async Task ExecuteAsync_WithGradientVectorDomain_ShouldResistGlareLowContrastAndOcclusion()
+    {
+        using var template = CreateIndustrialWorkpieceTemplate(140);
+        const int gtX = 360;
+        const int gtY = 255;
+
+        // 1. Specular glare + non-uniform illumination ramp
+        using var glareScene = CreateIndustrialScene(template, 640, 480, gtX, gtY, 0.0);
+        ApplySpecularGlareAndRamp(glareScene, gtX, gtY);
+        var glareResult = await RunGradientVectorMatchAsync(glareScene, template, threshold: 0.80);
+        using (glareResult.OutputData?["Image"] as IDisposable)
+        {
+            glareResult.IsSuccess.Should().BeTrue(glareResult.ErrorMessage);
+            glareResult.OutputData!["IsMatch"].Should().Be(true);
+            glareResult.OutputData["Method"].Should().Be("CCorr:GradientVector");
+            glareResult.OutputData["Domain"].Should().Be("GradientVector");
+            Convert.ToDouble(glareResult.OutputData["Score"]).Should().BeGreaterThan(0.85);
+            var glarePos = glareResult.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            glarePos.X.Should().BeApproximately(gtX, 2.0);
+            glarePos.Y.Should().BeApproximately(gtY, 2.0);
+        }
+
+        // 2. Low contrast + defocus blur
+        using var lowContrastScene = CreateIndustrialScene(template, 640, 480, gtX, gtY, 0.0);
+        lowContrastScene.ConvertTo(lowContrastScene, MatType.CV_8UC1, 0.22, 70.0);
+        Cv2.GaussianBlur(lowContrastScene, lowContrastScene, new Size(5, 5), 1.4);
+        var lowContrastResult = await RunGradientVectorMatchAsync(lowContrastScene, template, threshold: 0.80);
+        using (lowContrastResult.OutputData?["Image"] as IDisposable)
+        {
+            lowContrastResult.IsSuccess.Should().BeTrue(lowContrastResult.ErrorMessage);
+            lowContrastResult.OutputData!["IsMatch"].Should().Be(true);
+            Convert.ToDouble(lowContrastResult.OutputData["Score"]).Should().BeGreaterThan(0.80);
+            var lcPos = lowContrastResult.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            lcPos.X.Should().BeApproximately(gtX, 2.0);
+            lcPos.Y.Should().BeApproximately(gtY, 2.0);
+        }
+
+        // 3. ~25% partial occlusion + scratches
+        using var occludedScene = CreateIndustrialScene(template, 640, 480, gtX, gtY, 0.0);
+        Cv2.Rectangle(occludedScene, new Rect(gtX - 70, gtY + 8, 82, 62), new Scalar(30), -1);
+        Cv2.Line(occludedScene, new Point(gtX - 48, gtY - 36), new Point(gtX + 50, gtY + 14), new Scalar(230), 2, LineTypes.AntiAlias);
+        var occResult = await RunGradientVectorMatchAsync(occludedScene, template, threshold: 0.55);
+        using (occResult.OutputData?["Image"] as IDisposable)
+        {
+            occResult.IsSuccess.Should().BeTrue(occResult.ErrorMessage);
+            occResult.OutputData!["IsMatch"].Should().Be(true);
+            var occPos = occResult.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            occPos.X.Should().BeApproximately(gtX, 2.5);
+            occPos.Y.Should().BeApproximately(gtY, 2.5);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSpatialPyramidPoseSearch_ShouldLocateRotatedPartAccuratelyAndFast()
+    {
+        using var template = CreateIndustrialWorkpieceTemplate(140);
+        const int gtX = 360;
+        const int gtY = 255;
+        const double gtAngle = 14.0;
+
+        using var scene = CreateIndustrialScene(template, 640, 480, gtX, gtY, gtAngle);
+        ApplySpecularGlareAndRamp(scene, gtX, gtY);
+
+        var op = new Operator("template_pose_pyramid_perf", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "GradientVector", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.70, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EnablePoseSearch", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", -20.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 40.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleStep", 0.05, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("PyramidLevels", 3, "int"));
+
+        // Warmup JIT & OpenCV thread pool
+        using (var warmImg = new ImageWrapper(scene.Clone()))
+        using (var warmTpl = new ImageWrapper(template.Clone()))
+        {
+            var warmup = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = warmImg,
+                ["Template"] = warmTpl
+            });
+            using var _ = warmup.OutputData?["Image"] as IDisposable;
+            warmup.IsSuccess.Should().BeTrue(warmup.ErrorMessage);
+        }
+
+        using var imgInput = new ImageWrapper(scene.Clone());
+        using var tplInput = new ImageWrapper(template.Clone());
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = imgInput,
+            ["Template"] = tplInput
+        });
+        sw.Stop();
+
+        using var outputImage = result.OutputData?["Image"] as IDisposable;
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeGreaterThan(0.75);
+        Convert.ToDouble(result.OutputData["Angle"]).Should().BeApproximately(gtAngle, 1.5);
+        var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+        pos.X.Should().BeApproximately(gtX, 2.5);
+        pos.Y.Should().BeApproximately(gtY, 2.5);
+        sw.ElapsedMilliseconds.Should().BeLessThan(500, $"Actual spatial pyramid runtime was {sw.ElapsedMilliseconds}ms");
+        Console.WriteLine($"[PERF] Spatial Pyramid NGVC (41 angles, 640x480, 140x140): {sw.ElapsedMilliseconds} ms, Score={Convert.ToDouble(result.OutputData["Score"]):F3}, Angle={Convert.ToDouble(result.OutputData["Angle"]):F1}");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithEdgeDomainPoseSearchPyramid_ShouldFallbackAndFindMatch()
+    {
+        using var template = CreateIndustrialWorkpieceTemplate(120);
+        const int gtX = 320;
+        const int gtY = 220;
+        const double gtAngle = 10.0;
+
+        using var scene = CreateIndustrialScene(template, 520, 400, gtX, gtY, gtAngle);
+
+        var op = new Operator("template_edge_pose_pyramid", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Edge", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.50, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EnablePoseSearch", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 20.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 2.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleStep", 0.05, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("PyramidLevels", 3, "int"));
+
+        using var imgInput = new ImageWrapper(scene.Clone());
+        using var tplInput = new ImageWrapper(template.Clone());
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = imgInput,
+            ["Template"] = tplInput
+        });
+        using var outputImage = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Angle"]).Should().BeApproximately(gtAngle, 2.0);
+        var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+        pos.X.Should().BeApproximately(gtX, 3.0);
+        pos.Y.Should().BeApproximately(gtY, 3.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSpatialPyramidAndMultipleDecoys_ShouldNotPruneTrueTarget()
+    {
+        using var template = CreateIndustrialWorkpieceTemplate(120);
+        const int gtX = 480;
+        const int gtY = 240;
+        const double gtAngle = 12.0;
+
+        using var scene = CreateIndustrialScene(template, 640, 480, gtX, gtY, gtAngle);
+
+        // Place two decoy parts sharing the outer silhouette/pocket but missing inner fine details.
+        using var decoy = CreateDecoyWorkpiece(120);
+        CopyTemplate(scene, decoy, 60, 80);
+        CopyTemplate(scene, decoy, 220, 260);
+
+        var op = new Operator("template_pose_pyramid_decoys", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "GradientVector", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.70, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxMatches", 1, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("EnablePoseSearch", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", -16.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 32.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 2.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", 1.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleStep", 0.05, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("PyramidLevels", 3, "int"));
+
+        using var imgInput = new ImageWrapper(scene.Clone());
+        using var tplInput = new ImageWrapper(template.Clone());
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = imgInput,
+            ["Template"] = tplInput
+        });
+        using var outputImage = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Angle"]).Should().BeApproximately(gtAngle, 2.0);
+        var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+        pos.X.Should().BeApproximately(gtX, 3.0);
+        pos.Y.Should().BeApproximately(gtY, 3.0);
+    }
+
+    private async Task<ClearVision.Product.Core.Operators.OperatorExecutionOutput> RunGradientVectorMatchAsync(Mat scene, Mat template, double threshold)
+    {
+        var op = new Operator("template_ngvc", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "GradientVector", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", threshold, "double"));
+        using var imgInput = new ImageWrapper(scene.Clone());
+        using var tplInput = new ImageWrapper(template.Clone());
+        return await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = imgInput,
+            ["Template"] = tplInput
+        });
+    }
+
+    private static Mat CreateDecoyWorkpiece(int size)
+    {
+        var decoy = new Mat(size, size, MatType.CV_8UC1, new Scalar(115));
+        const int m = 16;
+        const int c = 22;
+        var pts = new[]
+        {
+            new Point(m + c, m), new Point(size - m - c, m),
+            new Point(size - m, m + c), new Point(size - m, size - m - c),
+            new Point(size - m - c, size - m), new Point(m + c, size - m),
+            new Point(m, size - m - c), new Point(m, m + c)
+        };
+        Cv2.FillPoly(decoy, new[] { pts }, new Scalar(185));
+        Cv2.Polylines(decoy, new[] { pts }, true, new Scalar(65), 2, LineTypes.AntiAlias);
+        Cv2.Rectangle(decoy, new Rect(34, 34, size - 68, size - 68), new Scalar(145), -1);
+        Cv2.Rectangle(decoy, new Rect(34, 34, size - 68, size - 68), new Scalar(75), 2, LineTypes.AntiAlias);
+        Cv2.GaussianBlur(decoy, decoy, new Size(3, 3), 0.7);
+        return decoy;
+    }
+
+    private static Mat CreateIndustrialWorkpieceTemplate(int size)
+    {
+        var tpl = new Mat(size, size, MatType.CV_8UC1, new Scalar(115));
+        var cx = size / 2;
+        var cy = size / 2;
+        const int m = 16;
+        const int c = 22;
+        var pts = new[]
+        {
+            new Point(m + c, m), new Point(size - m - c, m),
+            new Point(size - m, m + c), new Point(size - m, size - m - c),
+            new Point(size - m - c, size - m), new Point(m + c, size - m),
+            new Point(m, size - m - c), new Point(m, m + c)
+        };
+        Cv2.FillPoly(tpl, new[] { pts }, new Scalar(185));
+        Cv2.Polylines(tpl, new[] { pts }, true, new Scalar(65), 2, LineTypes.AntiAlias);
+        Cv2.Rectangle(tpl, new Rect(34, 34, size - 68, size - 68), new Scalar(145), -1);
+        Cv2.Rectangle(tpl, new Rect(34, 34, size - 68, size - 68), new Scalar(75), 2, LineTypes.AntiAlias);
+        Cv2.Circle(tpl, new Point(cx, cy), 22, new Scalar(200), -1, LineTypes.AntiAlias);
+        Cv2.Circle(tpl, new Point(cx, cy), 22, new Scalar(70), 2, LineTypes.AntiAlias);
+        Cv2.Circle(tpl, new Point(cx, cy), 11, new Scalar(55), -1, LineTypes.AntiAlias);
+        Cv2.Rectangle(tpl, new Rect(cx - 6, 16, 12, 20), new Scalar(60), -1);
+        foreach (var (hx, hy) in new[] { (32, 32), (size - 32, 32), (32, size - 32) })
+        {
+            Cv2.Circle(tpl, new Point(hx, hy), 7, new Scalar(50), -1, LineTypes.AntiAlias);
+            Cv2.Circle(tpl, new Point(hx, hy), 7, new Scalar(215), 1, LineTypes.AntiAlias);
+        }
+        Cv2.Line(tpl, new Point(size - 48, size - 28), new Point(size - 26, size - 28), new Scalar(235), 3, LineTypes.AntiAlias);
+        Cv2.Line(tpl, new Point(size - 28, size - 48), new Point(size - 28, size - 26), new Scalar(235), 3, LineTypes.AntiAlias);
+        Cv2.GaussianBlur(tpl, tpl, new Size(3, 3), 0.7);
+        return tpl;
+    }
+
+    private static Mat CreateIndustrialScene(Mat template, int width, int height, int centerX, int centerY, double angleDeg)
+    {
+        var scene = new Mat(height, width, MatType.CV_8UC1, new Scalar(112));
+        Cv2.Rectangle(scene, new Rect(0, 25, width, 17), new Scalar(82), -1);
+        Cv2.Rectangle(scene, new Rect(0, height - 40, width, 18), new Scalar(82), -1);
+        if (Math.Abs(angleDeg) < 1e-6)
+        {
+            CopyTemplate(scene, template, centerX - template.Width / 2, centerY - template.Height / 2);
+        }
+        else
+        {
+            using var rot = TransformTemplate(template, angleDeg, 1.0);
+            using var mask = TransformTemplateMask(template.Size(), angleDeg, 1.0);
+            CopyTemplate(scene, rot, mask, centerX - rot.Width / 2, centerY - rot.Height / 2);
+        }
+        return scene;
+    }
+
+    private static void ApplySpecularGlareAndRamp(Mat img, int centerX, int centerY)
+    {
+        for (var y = 0; y < img.Rows; y++)
+        {
+            for (var x = 0; x < img.Cols; x++)
+            {
+                var ramp = 0.65 + 0.65 * ((double)x / img.Cols);
+                var dx = x - (centerX + 22);
+                var dy = y - (centerY - 18);
+                var glare = 220.0 * Math.Exp(-((dx * dx) / (2.0 * 28.0 * 28.0) + (dy * dy) / (2.0 * 22.0 * 22.0)));
+                var v = Math.Clamp(img.At<byte>(y, x) * ramp + glare, 0.0, 255.0);
+                img.Set(y, x, (byte)Math.Round(v));
+            }
+        }
+        Cv2.Line(img, new Point(480, 90), new Point(575, 130), new Scalar(255), 4);
+        Cv2.Circle(img, new Point(540, 380), 18, new Scalar(255), -1);
+    }
+
     private static Mat CreatePatternTemplate()
     {
         var mat = new Mat(32, 32, MatType.CV_8UC3, Scalar.Black);

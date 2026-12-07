@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-06 19:17:10 +08:00`
+> 生成时间 / Generated At: `2026-12-07 21:50:36 +08:00`
 > 算子总数 / Total Operators: **158**
 
 ## 分类统计 / Category Summary
@@ -124,7 +124,7 @@
 | `OperatorType.RectangleDetection` | 矩形检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 4 | `1.0.0` | 该算子用于根据轮廓检测矩形/四边形目标。运行时从声明输入端口读取数据，按参数表解析配… | [RectangleDetection](./operators/RectangleDetection.md) |
 | `OperatorType.RoiTransform` | ROI位姿变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.0.2` | Pose-driven ROI rectangle transform | [RoiTransform](./operators/RoiTransform.md) |
 | `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 13 | `1.2.0` | 该算子用于基于金字塔粗到细搜索的旋转/尺度模板匹配；不是通用轮廓描述子匹配。运行时从… | [ShapeMatching](./operators/ShapeMatching.md) |
-| `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.2.0` | 该算子用于执行经典模板匹配，可限制旋转和尺度搜索范围；多目标结果通过基于 IoU 的… | [TemplateMatching](./operators/TemplateMatching.md) |
+| `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.3.0` | 该算子用于执行经典模板匹配与归一化梯度向量匹配（NGVC），支持空间-姿态金字塔粗精… | [TemplateMatching](./operators/TemplateMatching.md) |
 
 ### 缺陷检测 / `DefectDetection` (4)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
