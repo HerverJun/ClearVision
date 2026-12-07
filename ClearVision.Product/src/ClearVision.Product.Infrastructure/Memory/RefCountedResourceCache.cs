@@ -131,13 +131,23 @@ internal sealed class RefCountedResourceCache<TKey, TResource> : IDisposable
             }
         }
 
-        DisposeEntries(toDispose);
-        if (chosen == null)
+        var resultLease = chosen != null ? new Lease(this, chosen) : null;
+        try
+        {
+            DisposeEntries(toDispose);
+        }
+        catch
+        {
+            resultLease?.Dispose();
+            throw;
+        }
+
+        if (resultLease == null)
         {
             throw new ObjectDisposedException(nameof(RefCountedResourceCache<TKey, TResource>));
         }
 
-        return new Lease(this, chosen);
+        return resultLease;
     }
 
     public void RetireWhere(Func<TKey, bool> predicate)
@@ -281,9 +291,27 @@ internal sealed class RefCountedResourceCache<TKey, TResource> : IDisposable
             return;
         }
 
+        List<Exception>? exceptions = null;
         foreach (var entry in entries)
         {
-            _disposeResource(entry.Resource);
+            try
+            {
+                _disposeResource(entry.Resource);
+            }
+            catch (Exception ex)
+            {
+                exceptions ??= new List<Exception>();
+                exceptions.Add(ex);
+            }
+        }
+
+        if (exceptions is { Count: 1 })
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exceptions[0]).Throw();
+        }
+        else if (exceptions is { Count: > 1 })
+        {
+            throw new AggregateException(exceptions);
         }
     }
 
@@ -366,14 +394,14 @@ internal static class ResourceFingerprint
 
         if (mat.IsContinuous())
         {
-            var totalBytes = checked(rowBytes * mat.Rows);
+            var totalBytes = (long)rowBytes * mat.Rows;
             unsafe
             {
                 var ptr = (byte*)mat.DataPointer;
-                var offset = 0;
+                long offset = 0;
                 while (offset < totalBytes)
                 {
-                    var chunk = Math.Min(65536, totalBytes - offset);
+                    var chunk = (int)Math.Min(65536L, totalBytes - offset);
                     hasher.AppendData(new ReadOnlySpan<byte>(ptr + offset, chunk));
                     offset += chunk;
                 }

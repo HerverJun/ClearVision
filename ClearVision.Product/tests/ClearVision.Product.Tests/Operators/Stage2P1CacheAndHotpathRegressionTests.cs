@@ -348,7 +348,9 @@ public sealed class Stage2P1CacheAndHotpathRegressionTests
         Cv2.Rectangle(template, new Rect(20, 20, 40, 40), Scalar.All(200), -1);
 
         // Warmup JIT
-        using (var warm = model!.Warp(template, new Size(96, 96)).WarpedImage) { }
+        var (warmWarped, warmMask) = model!.Warp(template, new Size(96, 96));
+        warmWarped.Dispose();
+        warmMask.Dispose();
 
         var (warped, mask) = model.Warp(template, new Size(96, 96));
         using (warped)
@@ -438,6 +440,132 @@ public sealed class Stage2P1CacheAndHotpathRegressionTests
         HasRefCountedCacheField(typeof(ShapeMatchingOperator), BindingFlags.Instance | BindingFlags.NonPublic).Should().BeTrue();
         HasRefCountedCacheField(typeof(CannyEdgeOperator), BindingFlags.Static | BindingFlags.NonPublic).Should().BeTrue();
         HasRefCountedCacheField(typeof(AnomalyDetectionOperator), BindingFlags.Static | BindingFlags.NonPublic).Should().BeTrue();
+    }
+
+    [Fact]
+    public void CannyEdgeOperator_EdgeOutputToProbabilityMap_ShouldMatchReadSemanticsForNhwcAndHwcMultiChannelTensors()
+    {
+        // 4D NHWC [1, 6, 6, 3] where dimensions[1] > 4 selects NHWC layout and channel 0 is strided by 3.
+        var nhwc = new DenseTensor<float>([1, 6, 6, 3]);
+        for (var y = 0; y < 6; y++)
+        {
+            for (var x = 0; x < 6; x++)
+            {
+                nhwc[0, y, x, 0] = (y * 6 + x) / 36f;
+                nhwc[0, y, x, 1] = 0.99f;
+                nhwc[0, y, x, 2] = 0.88f;
+            }
+        }
+
+        using var nhwcMap = CannyEdgeOperator.EdgeOutputToProbabilityMap(nhwc, 6, 6);
+        nhwcMap.Rows.Should().Be(6);
+        nhwcMap.Cols.Should().Be(6);
+        for (var y = 0; y < 6; y++)
+        {
+            for (var x = 0; x < 6; x++)
+            {
+                nhwcMap.At<float>(y, x).Should().BeApproximately((y * 6 + x) / 36f, 1e-6f);
+            }
+        }
+
+        // 3D HWC [6, 6, 3] where dimensions[0] > 4 selects HWC layout and channel 0 is strided by 3.
+        var hwc = new DenseTensor<float>([6, 6, 3]);
+        for (var y = 0; y < 6; y++)
+        {
+            for (var x = 0; x < 6; x++)
+            {
+                hwc[y, x, 0] = ((5 - y) * 6 + x) / 36f;
+                hwc[y, x, 1] = 0.77f;
+                hwc[y, x, 2] = 0.66f;
+            }
+        }
+
+        using var hwcMap = CannyEdgeOperator.EdgeOutputToProbabilityMap(hwc, 6, 6);
+        hwcMap.Rows.Should().Be(6);
+        hwcMap.Cols.Should().Be(6);
+        for (var y = 0; y < 6; y++)
+        {
+            for (var x = 0; x < 6; x++)
+            {
+                hwcMap.At<float>(y, x).Should().BeApproximately(((5 - y) * 6 + x) / 36f, 1e-6f);
+            }
+        }
+
+        // 3D CHW [3, 6, 6] where dimensions[0] <= 4 selects channel 0 contiguously.
+        var chw = new DenseTensor<float>([3, 6, 6]);
+        for (var y = 0; y < 6; y++)
+        {
+            for (var x = 0; x < 6; x++)
+            {
+                chw[0, y, x] = (x + 1) / 10f;
+                chw[1, y, x] = 0.99f;
+                chw[2, y, x] = 0.88f;
+            }
+        }
+
+        using var chwMap = CannyEdgeOperator.EdgeOutputToProbabilityMap(chw, 6, 6);
+        for (var y = 0; y < 6; y++)
+        {
+            for (var x = 0; x < 6; x++)
+            {
+                chwMap.At<float>(y, x).Should().BeApproximately((x + 1) / 10f, 1e-6f);
+            }
+        }
+    }
+
+    [Fact]
+    public void RefCountedResourceCache_GetOrAdd_WhenEvictedDisposeThrows_ShouldNotLeakActiveLeaseAndStillDisposeAllTargets()
+    {
+        var disposed = new List<string>();
+        var cache = new RefCountedResourceCache<string, TrackedResource>(
+            defaultCapacity: 3,
+            disposeResource: r =>
+            {
+                disposed.Add(r.Key);
+                r.Dispose();
+                if (r.Key == "k1")
+                {
+                    throw new InvalidOperationException("simulated dispose failure");
+                }
+            });
+
+        using (cache)
+        {
+            using (cache.GetOrAdd("k1", k => new TrackedResource(k))) { }
+            using (cache.GetOrAdd("k2", k => new TrackedResource(k))) { }
+
+            // Trim capacity down to 1 while adding k3 -> evicts k1 (throws) and k2 (must still be disposed).
+            Action act = () => cache.GetOrAdd("k3", k => new TrackedResource(k), capacityOverride: 1);
+            act.Should().Throw<InvalidOperationException>().WithMessage("simulated dispose failure");
+
+            disposed.Should().Contain(["k1", "k2"]);
+        }
+
+        // After cache.Dispose(), k3 must not be pinned by a leaked ActiveLease.
+        cache.RetiredCount.Should().Be(0);
+        disposed.Should().Contain("k3");
+    }
+
+    [Fact]
+    public async Task ShapeMatchingOperator_InvalidTemplateFile_ShouldNotPolluteTemplateCache()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"cv-invalid-tmpl-{Guid.NewGuid():N}.png");
+        try
+        {
+            File.WriteAllText(tempPath, "not a valid image");
+            using var sut = new ShapeMatchingOperator(Substitute.For<ILogger<ShapeMatchingOperator>>());
+            using var scene = new Mat(64, 64, MatType.CV_8UC3, Scalar.Black);
+            var op = new Operator("sm_invalid", OperatorType.ShapeMatching, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("TemplatePath", tempPath, "file"));
+
+            var res = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = new ImageWrapper(scene.Clone()) });
+            res.IsSuccess.Should().BeFalse();
+            sut.CachedTemplateCount.Should().Be(0, "unreadable/empty templates must not occupy LRU cache slots");
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
     }
 
     private static bool HasRefCountedCacheField(Type type, BindingFlags flags) =>

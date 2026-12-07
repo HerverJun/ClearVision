@@ -89,8 +89,25 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         else if (!string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath))
         {
             var templateKey = ResourceFingerprint.BuildFileMetadataKey(templatePath);
-            templateLease = _templateCache.GetOrAdd(templateKey, _ => Cv2.ImRead(templatePath, ImreadModes.Color));
-            templateMat = templateLease.Resource;
+            try
+            {
+                templateLease = _templateCache.GetOrAdd(templateKey, _ =>
+                {
+                    var loaded = Cv2.ImRead(templatePath, ImreadModes.Color);
+                    if (loaded.Empty())
+                    {
+                        loaded.Dispose();
+                        throw new InvalidOperationException("__EMPTY_TEMPLATE__");
+                    }
+
+                    return loaded;
+                });
+                templateMat = templateLease.Resource;
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "__EMPTY_TEMPLATE__")
+            {
+                templateMat = null;
+            }
         }
 
         if (templateMat == null || templateMat.Empty())

@@ -409,27 +409,41 @@ public class CannyEdgeOperator : OperatorBase
         var minValue = float.PositiveInfinity;
         var maxValue = float.NegativeInfinity;
         var mapStep = (long)map.Step();
-        var denseSpan = output is DenseTensor<float> dense &&
-                        (dimensions.Length == 2 || dimensions.Length == 3 || dimensions.Length == 4) &&
-                        dense.Buffer.Length >= height * width
-            ? dense.Buffer.Span
-            : ReadOnlySpan<float>.Empty;
+        var useDenseFastPath = TryResolveDenseFastPath(output, dimensions, height, width, out var denseSpan, out var pixelStride);
 
         unsafe
         {
             var basePtr = (byte*)map.DataPointer;
-            if (!denseSpan.IsEmpty)
+            if (useDenseFastPath)
             {
-                for (var y = 0; y < height; y++)
+                if (pixelStride == 1)
                 {
-                    var dstRow = (float*)(basePtr + (y * mapStep));
-                    var srcRowOffset = y * width;
-                    for (var x = 0; x < width; x++)
+                    for (var y = 0; y < height; y++)
                     {
-                        var value = denseSpan[srcRowOffset + x];
-                        if (value < minValue) minValue = value;
-                        if (value > maxValue) maxValue = value;
-                        dstRow[x] = value;
+                        var dstRow = (float*)(basePtr + (y * mapStep));
+                        var srcRowOffset = y * width;
+                        for (var x = 0; x < width; x++)
+                        {
+                            var value = denseSpan[srcRowOffset + x];
+                            if (value < minValue) minValue = value;
+                            if (value > maxValue) maxValue = value;
+                            dstRow[x] = value;
+                        }
+                    }
+                }
+                else
+                {
+                    for (var y = 0; y < height; y++)
+                    {
+                        var dstRow = (float*)(basePtr + (y * mapStep));
+                        var srcRowOffset = y * width;
+                        for (var x = 0; x < width; x++)
+                        {
+                            var value = denseSpan[(srcRowOffset + x) * pixelStride];
+                            if (value < minValue) minValue = value;
+                            if (value > maxValue) maxValue = value;
+                            dstRow[x] = value;
+                        }
                     }
                 }
             }
@@ -468,6 +482,54 @@ public class CannyEdgeOperator : OperatorBase
         }
 
         return map;
+    }
+
+    private static bool TryResolveDenseFastPath(
+        Tensor<float> output,
+        int[] dimensions,
+        int height,
+        int width,
+        out ReadOnlySpan<float> denseSpan,
+        out int pixelStride)
+    {
+        denseSpan = ReadOnlySpan<float>.Empty;
+        pixelStride = 0;
+
+        if (output is not DenseTensor<float> dense || dense.IsReversedStride)
+        {
+            return false;
+        }
+
+        switch (dimensions.Length)
+        {
+            case 2 when dimensions[0] == height && dimensions[1] == width:
+                pixelStride = 1;
+                break;
+            case 3 when dimensions[0] <= 4 && dimensions[0] >= 1 && dimensions[1] == height && dimensions[2] == width:
+                pixelStride = 1;
+                break;
+            case 3 when dimensions[0] > 4 && dimensions[0] == height && dimensions[1] == width && dimensions[2] >= 1:
+                pixelStride = dimensions[2];
+                break;
+            case 4 when dimensions[0] >= 1 && dimensions[1] <= 4 && dimensions[1] >= 1 && dimensions[2] == height && dimensions[3] == width:
+                pixelStride = 1;
+                break;
+            case 4 when dimensions[0] >= 1 && dimensions[1] > 4 && dimensions[1] == height && dimensions[2] == width && dimensions[3] >= 1:
+                pixelStride = dimensions[3];
+                break;
+            default:
+                return false;
+        }
+
+        var requiredLength = (long)height * width * pixelStride;
+        if (requiredLength <= 0 || dense.Buffer.Length < requiredLength)
+        {
+            pixelStride = 0;
+            return false;
+        }
+
+        denseSpan = dense.Buffer.Span;
+        return true;
     }
 
     private static (int Height, int Width) ResolveOutputMapSize(IReadOnlyList<int> dimensions, int fallbackWidth, int fallbackHeight)
