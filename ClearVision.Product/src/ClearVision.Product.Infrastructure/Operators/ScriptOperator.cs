@@ -165,7 +165,7 @@ public class ScriptOperator : OperatorBase
             return ValidationResult.Invalid($"{InvalidExpressionCode}: Code does not contain an expression.");
         }
 
-        var context = BuildContext(null);
+        var context = BuildContext(null, defaultNumericValue: 1d);
         foreach (var raw in statements)
         {
             var statement = NormalizeStatement(raw);
@@ -209,7 +209,7 @@ public class ScriptOperator : OperatorBase
         return false;
     }
 
-    private static Dictionary<string, object> BuildContext(Dictionary<string, object>? inputs)
+    private static Dictionary<string, object> BuildContext(Dictionary<string, object>? inputs, double defaultNumericValue = 0d)
     {
         var context = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
@@ -226,7 +226,7 @@ public class ScriptOperator : OperatorBase
             var key = $"Input{i}";
             if (!context.ContainsKey(key))
             {
-                context[key] = 0d;
+                context[key] = defaultNumericValue;
             }
         }
 

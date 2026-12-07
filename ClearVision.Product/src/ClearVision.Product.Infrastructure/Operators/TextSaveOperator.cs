@@ -69,8 +69,8 @@ public class TextSaveOperator : OperatorBase
         try
         {
             var filePath = ResolvePath(filePathTemplate);
-            var content = BuildContent(format, inputs);
-            if (addTimestamp)
+            var content = BuildContent(format, inputs, addTimestamp);
+            if (addTimestamp && !format.Equals("JSON", StringComparison.OrdinalIgnoreCase))
             {
                 content = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {content}";
             }
@@ -134,7 +134,7 @@ public class TextSaveOperator : OperatorBase
         return Path.GetFullPath(resolved);
     }
 
-    private static string BuildContent(string format, Dictionary<string, object>? inputs)
+    private static string BuildContent(string format, Dictionary<string, object>? inputs, bool addTimestamp)
     {
         inputs ??= new Dictionary<string, object>();
         inputs.TryGetValue("Text", out var textObj);
@@ -146,7 +146,14 @@ public class TextSaveOperator : OperatorBase
         switch (format.ToLowerInvariant())
         {
             case "json":
-                return JsonSerializer.Serialize(data ?? new { Text = text }, new JsonSerializerOptions { WriteIndented = true });
+                object payload = addTimestamp
+                    ? new Dictionary<string, object?>
+                    {
+                        ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                        ["Data"] = data ?? new { Text = text }
+                    }
+                    : (data ?? new { Text = text });
+                return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
 
             case "csv":
                 if (data is IEnumerable<object> enumerable && data is not string)

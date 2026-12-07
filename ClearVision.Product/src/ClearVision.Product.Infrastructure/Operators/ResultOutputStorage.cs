@@ -33,10 +33,25 @@ public sealed class ResultOutputStorage : IResultOutputStorage
     private readonly long _maxBytes;
     private readonly TimeSpan _retention;
     private readonly Func<DateTimeOffset> _utcNow;
+    private readonly List<TrackedOutputFile> _indexedFiles = new();
+    private bool _indexInitialized;
+    private long _indexedTotalBytes;
+    private int _diskScanCount;
     private long _trimmedFileCount;
     private bool _gapDetected;
     private bool _degraded;
     private DateTimeOffset? _lastSuccessfulCleanupAtUtc;
+
+    internal int DiskScanCountForTests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _diskScanCount;
+            }
+        }
+    }
 
     public ResultOutputStorage(
         string? rootDirectory = null,
@@ -70,6 +85,7 @@ public sealed class ResultOutputStorage : IResultOutputStorage
         lock (_gate)
         {
             EnsureOwnedRootLocked();
+            EnsureIndexInitializedLocked();
             CleanupLocked(encodedLength, incomingFileCount: 1);
             var now = _utcNow();
             var directory = Path.Combine(_rootDirectory, now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
@@ -77,6 +93,7 @@ public sealed class ResultOutputStorage : IResultOutputStorage
             var filePath = Path.Combine(directory, $"result_{now:HHmmssfff}_{Guid.NewGuid():N}{extension}");
             File.WriteAllText(filePath, formattedText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             File.SetLastWriteTimeUtc(filePath, now.UtcDateTime);
+            TrackSavedFileLocked(new TrackedOutputFile(filePath, encodedLength, now.UtcDateTime));
             return filePath;
         }
     }
@@ -88,13 +105,13 @@ public sealed class ResultOutputStorage : IResultOutputStorage
             try
             {
                 EnsureOwnedRootLocked();
+                RefreshIndexFromDiskLocked();
                 CleanupLocked(incomingBytes: 0);
-                var files = GetOwnedOutputFilesLocked();
                 return new ResultOutputStorageHealth(
                     _rootDirectory,
-                    files.Count,
-                    files.Sum(file => file.Length),
-                    files.Count == 0 ? null : files.Min(file => new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero)),
+                    _indexedFiles.Count,
+                    _indexedTotalBytes,
+                    _indexedFiles.Count == 0 ? null : new DateTimeOffset(_indexedFiles[0].LastWriteTimeUtc, TimeSpan.Zero),
                     _trimmedFileCount,
                     _gapDetected,
                     _degraded,
@@ -116,34 +133,88 @@ public sealed class ResultOutputStorage : IResultOutputStorage
         }
     }
 
+    private void EnsureIndexInitializedLocked()
+    {
+        if (!_indexInitialized)
+        {
+            RefreshIndexFromDiskLocked();
+        }
+    }
+
+    private void RefreshIndexFromDiskLocked()
+    {
+        _indexedFiles.Clear();
+        _indexedTotalBytes = 0;
+        _diskScanCount++;
+
+        if (Directory.Exists(_rootDirectory))
+        {
+            foreach (var path in Directory.EnumerateFiles(_rootDirectory, "*", SearchOption.AllDirectories))
+            {
+                if (string.Equals(Path.GetFileName(path), OwnershipManifestName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var info = new FileInfo(path);
+                if (!IsWithinOwnedRoot(info.FullName))
+                {
+                    continue;
+                }
+
+                _indexedFiles.Add(new TrackedOutputFile(info.FullName, info.Length, info.LastWriteTimeUtc));
+                _indexedTotalBytes += info.Length;
+            }
+
+            _indexedFiles.Sort(CompareTrackedFiles);
+        }
+
+        _indexInitialized = true;
+    }
+
+    private void TrackSavedFileLocked(TrackedOutputFile entry)
+    {
+        _indexedTotalBytes += entry.Length;
+        if (_indexedFiles.Count == 0 || CompareTrackedFiles(_indexedFiles[^1], entry) <= 0)
+        {
+            _indexedFiles.Add(entry);
+            return;
+        }
+
+        var insertIndex = _indexedFiles.BinarySearch(entry, Comparer<TrackedOutputFile>.Create(CompareTrackedFiles));
+        if (insertIndex < 0)
+        {
+            insertIndex = ~insertIndex;
+        }
+
+        _indexedFiles.Insert(insertIndex, entry);
+    }
+
     private void CleanupLocked(long incomingBytes, int incomingFileCount = 0)
     {
         var now = _utcNow();
-        var cutoff = now - (_retention <= TimeSpan.Zero ? TimeSpan.FromDays(7) : _retention);
-        var files = GetOwnedOutputFilesLocked()
-            .OrderBy(file => file.LastWriteTimeUtc)
-            .ThenBy(file => file.FullName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var cutoffUtc = (now - (_retention <= TimeSpan.Zero ? TimeSpan.FromDays(7) : _retention)).UtcDateTime;
 
-        foreach (var expired in files.Where(file => new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero) < cutoff).ToList())
+        while (_indexedFiles.Count > 0 && _indexedFiles[0].LastWriteTimeUtc < cutoffUtc)
         {
-            DeleteOwnedFileLocked(expired);
-            files.Remove(expired);
+            var expired = _indexedFiles[0];
+            _indexedFiles.RemoveAt(0);
+            _indexedTotalBytes = Math.Max(0, _indexedTotalBytes - expired.Length);
+            DeleteOwnedFileLocked(expired.FullName);
         }
 
-        var totalBytes = files.Sum(file => file.Length);
-        while (files.Count + incomingFileCount > _maxFiles || totalBytes + incomingBytes > _maxBytes)
+        while (_indexedFiles.Count + incomingFileCount > _maxFiles || _indexedTotalBytes + incomingBytes > _maxBytes)
         {
-            if (files.Count == 0)
+            if (_indexedFiles.Count == 0)
             {
                 _degraded = true;
                 throw new InvalidOperationException("RESULT_OUTPUT_QUOTA_EXCEEDED: governed output storage cannot satisfy its quota.");
             }
 
-            var oldest = files[0];
-            totalBytes -= oldest.Length;
-            DeleteOwnedFileLocked(oldest);
-            files.RemoveAt(0);
+            var oldest = _indexedFiles[0];
+            _indexedFiles.RemoveAt(0);
+            _indexedTotalBytes = Math.Max(0, _indexedTotalBytes - oldest.Length);
+            DeleteOwnedFileLocked(oldest.FullName);
         }
 
         _degraded = false;
@@ -167,28 +238,18 @@ public sealed class ResultOutputStorage : IResultOutputStorage
         }
     }
 
-    private List<FileInfo> GetOwnedOutputFilesLocked()
+    private void DeleteOwnedFileLocked(string fullPath)
     {
-        if (!Directory.Exists(_rootDirectory))
-        {
-            return [];
-        }
-
-        return Directory.EnumerateFiles(_rootDirectory, "*", SearchOption.AllDirectories)
-            .Where(path => !string.Equals(Path.GetFileName(path), OwnershipManifestName, StringComparison.OrdinalIgnoreCase))
-            .Select(path => new FileInfo(path))
-            .Where(file => IsWithinOwnedRoot(file.FullName))
-            .ToList();
-    }
-
-    private void DeleteOwnedFileLocked(FileInfo file)
-    {
-        if (!IsWithinOwnedRoot(file.FullName))
+        if (!IsWithinOwnedRoot(fullPath))
         {
             throw new InvalidOperationException("RESULT_OUTPUT_ROOT_ESCAPE: cleanup target is outside the governed output root.");
         }
 
-        File.Delete(file.FullName);
+        if (File.Exists(fullPath))
+        {
+            File.Delete(fullPath);
+        }
+
         _trimmedFileCount++;
         _gapDetected = true;
     }
@@ -202,10 +263,18 @@ public sealed class ResultOutputStorage : IResultOutputStorage
                !relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal);
     }
 
+    private static int CompareTrackedFiles(TrackedOutputFile left, TrackedOutputFile right)
+    {
+        var timeCmp = left.LastWriteTimeUtc.CompareTo(right.LastWriteTimeUtc);
+        return timeCmp != 0 ? timeCmp : StringComparer.OrdinalIgnoreCase.Compare(left.FullName, right.FullName);
+    }
+
     private static string ResolveExtension(string? format) => format?.Trim().ToUpperInvariant() switch
     {
         "CSV" => ".csv",
         "TEXT" => ".txt",
         _ => ".json"
     };
+
+    private readonly record struct TrackedOutputFile(string FullName, long Length, DateTime LastWriteTimeUtc);
 }
