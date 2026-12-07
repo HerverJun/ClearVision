@@ -3,7 +3,7 @@ using FluentAssertions;
 
 namespace ClearVision.Product.Tests.Services;
 
-[TestClassification(TestDomain.Core, TestPurpose.Unit, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "product")]
+[TestClassification(TestDomain.Core, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "product")]
 public sealed class CsvSanitizerTests
 {
     [Theory]
