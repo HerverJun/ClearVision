@@ -586,7 +586,7 @@ public class ConditionalBranchOperator : OperatorBase
                 return false;
             }
 
-            value = ConvertJsonElement(jsonArray.EnumerateArray().ElementAt(index));
+            value = OperatorValueConverter.ConvertJsonElement(jsonArray.EnumerateArray().ElementAt(index));
             return true;
         }
 
@@ -619,7 +619,7 @@ public class ConditionalBranchOperator : OperatorBase
                 return false;
             }
 
-            value = ConvertJsonElement(element.EnumerateArray().ElementAt(index));
+            value = OperatorValueConverter.ConvertJsonElement(element.EnumerateArray().ElementAt(index));
             return true;
         }
 
@@ -664,7 +664,7 @@ public class ConditionalBranchOperator : OperatorBase
         try
         {
             using var document = JsonDocument.Parse(trimmed);
-            value = ConvertJsonElement(document.RootElement);
+            value = OperatorValueConverter.ConvertJsonElement(document.RootElement);
             return true;
         }
         catch (JsonException)
@@ -673,26 +673,6 @@ public class ConditionalBranchOperator : OperatorBase
         }
     }
 
-    private static object? ConvertJsonElement(JsonElement element)
-    {
-        return element.ValueKind switch
-        {
-            JsonValueKind.Object => element
-                .EnumerateObject()
-                .ToDictionary(
-                    property => property.Name,
-                    property => ConvertJsonElement(property.Value) ?? string.Empty,
-                    StringComparer.OrdinalIgnoreCase),
-            JsonValueKind.Array => element.EnumerateArray().Select(ConvertJsonElement).ToArray(),
-            JsonValueKind.String => element.GetString(),
-            JsonValueKind.Number when element.TryGetInt64(out var longValue) => longValue,
-            JsonValueKind.Number when element.TryGetDouble(out var doubleValue) => doubleValue,
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Null => null,
-            _ => element.GetRawText()
-        };
-    }
 
     private static string NormalizeCondition(string condition)
     {

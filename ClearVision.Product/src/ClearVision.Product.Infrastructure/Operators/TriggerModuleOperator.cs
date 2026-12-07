@@ -196,21 +196,7 @@ public class TriggerModuleOperator : OperatorBase
 
     private static bool TryConvertToBool(object? raw, out bool value)
     {
-        value = false;
-
-        if (raw is null)
-        {
-            return false;
-        }
-
-        return raw switch
-        {
-            bool b => (value = b) == b,
-            int i => (value = i != 0) || i == 0,
-            long l => (value = l != 0) || l == 0,
-            double d => (value = Math.Abs(d) > double.Epsilon) || Math.Abs(d) <= double.Epsilon,
-            _ => bool.TryParse(raw.ToString(), out value)
-        };
+        return OperatorValueConverter.TryParseIndustrialBoolean(raw, out value);
     }
 
     private sealed class TriggerModuleState
