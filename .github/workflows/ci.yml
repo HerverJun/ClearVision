@@ -31,6 +31,7 @@ on:
 env:
   SOLUTION_PATH: ClearVision.Product/ClearVision.Product.sln
   DESKTOP_PROJECT: ClearVision.Product/src/ClearVision.Product.Desktop/ClearVision.Product.Desktop.csproj
+  STUDIO_FRONTEND_DIR: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend
   PRODUCT_TEST_PROJECT: ClearVision.Product/tests/ClearVision.Product.Tests/ClearVision.Product.Tests.csproj
   DESKTOP_TEST_PROJECT: ClearVision.Product/tests/ClearVision.Product.Desktop.Tests/ClearVision.Product.Desktop.Tests.csproj
   OPERATOR_PROJECT: ClearVision.OperatorLibrary/ClearVision.OperatorLibrary.csproj
@@ -75,7 +76,7 @@ jobs:
 
       - name: Build Measurement Test Dependencies
         shell: pwsh
-        run: dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore
+        run: dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
 
       - name: Run Measurement Performance Gate
         id: measurement_gate
@@ -185,6 +186,26 @@ jobs:
       - name: Generate Operator Catalog
         run: dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -- .
 
+      - name: Verify Operator Catalog Sync
+        shell: pwsh
+        run: |
+          $catalogPaths = @(
+            "docs/CATALOG.md",
+            "docs/CHANGELOG.md",
+            "docs/OPERATOR_CATALOG.md",
+            "docs/operators",
+            "docs/算子资料",
+            "算子资料",
+            "quality/evals/reports/operator_quality_four_axis.json",
+            "quality/evals/reports/operator_quality_four_axis.md"
+          )
+          $dirtyCatalog = git status --porcelain -- @catalogPaths
+          if ($dirtyCatalog) {
+            Write-Host "Operator catalog is out of sync after OperatorDocGenerator:"
+            $dirtyCatalog | ForEach-Object { Write-Host "  $_" }
+            throw "Operator catalog drift detected. Run 'dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -- .' and commit the updated catalog files."
+          }
+
       - name: Audit Operator Library Read-Only (Report Only)
         shell: pwsh
         run: |
@@ -247,7 +268,13 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
+          cache-dependency-path: |
+            ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+            ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
 
       - name: Build (Debug)
         run: dotnet build ${{ env.SOLUTION_PATH }} --configuration Debug --no-restore
@@ -766,7 +793,13 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
+          cache-dependency-path: |
+            ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+            ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
 
       - name: Restore and Build Nightly Projects
         shell: pwsh
@@ -912,6 +945,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
+
       - name: Restore Dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode
 
@@ -1011,6 +1055,17 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
 
       - name: Restore Dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode
@@ -1193,6 +1248,17 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
 
       - name: Restore Dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode

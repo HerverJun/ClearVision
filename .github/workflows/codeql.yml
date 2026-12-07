@@ -42,7 +42,7 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: dotnet build ClearVision.Product/ClearVision.Product.sln --configuration Debug --no-restore
+        run: dotnet build ClearVision.Product/ClearVision.Product.sln --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
