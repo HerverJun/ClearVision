@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-06 19:17:10 +08:00`
+> 生成时间 / Generated At: `2026-12-07 21:50:36 +08:00`
 > 算子总数 / Total Operators: **158**
 
 ## 当前版本快照 / Current Snapshot
@@ -81,7 +81,7 @@
 | `OperatorType.RectangleDetection` | 矩形检测 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.0` |
 | `OperatorType.RoiTransform` | ROI位姿变换 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.2` |
 | `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.2.0` |
-| `OperatorType.TemplateMatching` | 模板匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.2.0` |
+| `OperatorType.TemplateMatching` | 模板匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.3.0` |
 | `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `DefectDetection` | 缺陷检测 | `Experimental` | `1.0.1` |
 | `OperatorType.DualModalVoting` | 双模态投票 | `DefectDetection` | 缺陷检测 | `Stable` | `1.0.1` |
 | `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `DefectDetection` | 缺陷检测 | `Stable` | `1.0.1` |
@@ -2410,6 +2410,7 @@
 ### OperatorType.ResultOutput / 结果输出
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-07T21:50:36.5082898+08:00` | `06EB66421EFF` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.2` | `2026-12-06T19:17:10.9225094+08:00` | `59884D9044A2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.2` | `2026-12-03T20:18:34.8665094+08:00` | `BD2245F406C2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.2` | `2026-08-31T21:08:42.6383451+08:00` | `D090637C95E0` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2741,6 +2742,7 @@
 ### OperatorType.TemplateMatching / 模板匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-07T21:50:36.5082898+08:00` | `4615FF4AC427` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-07-15T11:26:25.6098568+08:00` | `0D64DE486999` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-07-14T15:07:23.3198726+08:00` | `0FB6EFF97C28` | `operator-runtime-metadata-v2` |
 | `1.2.0` | `2026-07-06T21:35:46.7699945+08:00` | `04ADD85AE874` | `legacy-source-only` |
