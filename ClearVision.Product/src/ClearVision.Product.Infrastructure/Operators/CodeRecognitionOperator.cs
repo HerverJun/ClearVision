@@ -35,7 +35,7 @@ public class CodeRecognitionOperator : OperatorBase
 
     public CodeRecognitionOperator(ILogger<CodeRecognitionOperator> logger) : base(logger) { }
 
-        protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)

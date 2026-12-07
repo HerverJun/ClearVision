@@ -14,6 +14,13 @@ public sealed class Stage4ComplianceRegressionTests
         var type = typeof(CodeRecognitionOperator);
         type.GetCustomAttributes<SupportedOSPlatformAttribute>().Should().BeEmpty(
             "CodeRecognitionOperator uses cross-platform ZXing.Net + ArrayPool and must not be locked to Windows");
+        var platformGuardedMethods = type
+            .GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Where(m => m.GetCustomAttributes<SupportedOSPlatformAttribute>().Any())
+            .Select(m => m.Name)
+            .ToArray();
+        platformGuardedMethods.Should().BeEmpty(
+            "no CodeRecognitionOperator method (including ExecuteCoreAsync) may retain Windows-only SupportedOSPlatform guards");
         type.GetMethod("MatToBitmap", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Should().BeNull("unused Windows-only System.Drawing.Bitmap helper must stay removed");
     }
@@ -33,6 +40,18 @@ public sealed class Stage4ComplianceRegressionTests
         sbom.Should().Contain("| MySqlConnector | 2.6.2 |");
         notices.Should().Contain("| HslCommunication | 12.7.0 | Commercial / Proprietary |");
         notices.Should().Contain("| MySqlConnector | 2.6.2 | MIT |");
+
+        var staleLockFiles = Directory.EnumerateFiles(repoRoot, "packages.lock.json", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}.tmp{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+            .Where(path =>
+            {
+                var content = File.ReadAllText(path);
+                return content.Contains("\"MySqlConnector\": \"2.3.7\"", StringComparison.Ordinal) ||
+                       content.Contains("\"MySqlConnector\": \"[2.3.7, )\"", StringComparison.Ordinal);
+            })
+            .Select(path => Path.GetRelativePath(repoRoot, path))
+            .ToArray();
+        staleLockFiles.Should().BeEmpty("all repository packages.lock.json files must stay synchronized with MySqlConnector 2.6.2");
     }
 
     private static string ResolveRepoRoot()

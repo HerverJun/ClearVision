@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T21:13:54.7096385+08:00",
-  "generationFingerprint": "A716F1AEBB27851D6ED48FA65FAF78D987B407AE98C5A6E7DE5C9E5E24E5B341",
+  "generatedAt": "2026-12-07T21:18:37.1964505+08:00",
+  "generationFingerprint": "92EC99E2D13CB81A58B1C439E947717033229EF6D810CF4992D02912D9145627",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -13083,7 +13083,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "78046D1D6E8E2088611B52988CB606E8E4032B15FEA2145CD70AC56AFFDAD690",
+      "generationFingerprint": "D34111766623F2F3F71DF57077280444B2B6029318724D1CF4584B7EB2F6C904",
       "docPath": "算子资料/算子名片/CodeRecognition.md"
     },
     {
