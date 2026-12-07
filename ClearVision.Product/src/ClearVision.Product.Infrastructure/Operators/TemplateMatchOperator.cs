@@ -17,11 +17,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
 /// </summary>
 [OperatorMeta(
     DisplayName = "模板匹配",
-    Description = "执行经典模板匹配，可限制旋转和尺度搜索范围；多目标结果通过基于 IoU 的 NMS 去重。",
+    Description = "执行经典模板匹配与归一化梯度向量匹配（NGVC），支持空间-姿态金字塔粗精搜索；多目标结果通过基于 IoU 的 NMS 去重。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "template",
-    Keywords = new[] { "模板匹配", "定位", "找图", "Template", "Match", "Locate" },
-    Version = "1.2.0"
+    Keywords = new[] { "模板匹配", "定位", "找图", "Template", "Match", "Locate", "NGVC", "GradientVector" },
+    Version = "1.3.0"
 )]
 [OperatorParameterRule("RoiX", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
 [OperatorParameterRule("RoiY", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
@@ -65,7 +65,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 {
     "Gray|Gray",
     "Edge|Edge",
-    "Gradient|Gradient"
+    "Gradient|Gradient",
+    "GradientVector|GradientVector"
 })]
 [OperatorParam("Threshold", "匹配分数阈值", "double", DefaultValue = 0.8, Min = 0.0, Max = 1.0)]
 [OperatorParam("MaxMatches", "最大匹配数", "int", DefaultValue = 1, Min = 1, Max = 100)]
@@ -110,7 +111,8 @@ public class TemplateMatchOperator : OperatorBase
 
         var threshold = GetDoubleParam(@operator, "Threshold", 0.8, min: 0, max: 1);
         var method = GetStringParam(@operator, "Method", "CCoeffNormed");
-        var domain = GetStringParam(@operator, "Domain", "Gray");
+        var rawDomain = GetStringParam(@operator, "Domain", "Gray");
+        var normalizedDomain = NormalizeDomain(rawDomain);
         var maxMatches = GetIntParam(@operator, "MaxMatches", 1, min: 1, max: 100);
         var useRoi = GetBoolParam(@operator, "UseRoi", false);
         var roiX = GetIntParam(@operator, "RoiX", 0);
@@ -148,13 +150,14 @@ public class TemplateMatchOperator : OperatorBase
 
         try
         {
-            using var preparedSearch = PrepareMatchImage(searchRegion, domain);
-            using var preparedTemplate = PrepareMatchImage(template, domain);
+            var isGradientVector = normalizedDomain == "GradientVector";
+            using var preparedSearch = PrepareMatchImage(searchRegion, normalizedDomain);
+            using var preparedTemplate = PrepareMatchImage(template, normalizedDomain);
             using var searchMask = PrepareSearchMask(inputs, roi, preparedSearch.Size());
 
             if (!HasSufficientSignal(preparedTemplate))
             {
-                return Task.FromResult(CreateNoMatchOutput(src, GetMethodDescriptor(ResolveMatchMethod(method), domain), preparedTemplate.Size(), "Template contains insufficient texture for stable matching.", poseSearch));
+                return Task.FromResult(CreateNoMatchOutput(src, GetMethodDescriptor(ResolveMatchMethod(method), normalizedDomain), preparedTemplate.Size(), "Template contains insufficient texture for stable matching.", poseSearch));
             }
 
             if (preparedTemplate.Width > preparedSearch.Width || preparedTemplate.Height > preparedSearch.Height)
@@ -165,9 +168,20 @@ public class TemplateMatchOperator : OperatorBase
             var origin = ResolveReferenceOrigin(@operator, preparedTemplate.Size());
             var matchMethod = ResolveMatchMethod(method);
 
-            var matches = poseSearch.Enabled
-                ? FindPoseMatches(preparedSearch, preparedTemplate, maxMatches, threshold, matchMethod, searchMask, origin, poseSearch)
-                : FindFixedPoseMatches(preparedSearch, preparedTemplate, maxMatches, threshold, matchMethod, searchMask, origin);
+            List<TemplateMatchCandidate> matches;
+            if (isGradientVector)
+            {
+                matches = poseSearch.Enabled
+                    ? FindPoseMatchesGradientVector(preparedSearch, preparedTemplate, maxMatches, threshold, searchMask, origin, poseSearch)
+                    : FindFixedPoseMatchesGradientVector(preparedSearch, preparedTemplate, maxMatches, threshold, searchMask, origin);
+            }
+            else
+            {
+                matches = poseSearch.Enabled
+                    ? FindPoseMatches(preparedSearch, preparedTemplate, maxMatches, threshold, matchMethod, searchMask, origin, poseSearch)
+                    : FindFixedPoseMatches(preparedSearch, preparedTemplate, maxMatches, threshold, matchMethod, searchMask, origin);
+            }
+
             if (roi.X != 0 || roi.Y != 0)
             {
                 matches = matches.Select(match => match.Offset(roi.X, roi.Y)).ToList();
@@ -192,7 +206,7 @@ public class TemplateMatchOperator : OperatorBase
 
             var bestMatch = matches.FirstOrDefault();
             var position = bestMatch?.GetReferencePosition() ?? new Position(0, 0);
-            var methodDescriptor = GetMethodDescriptor(matchMethod, domain);
+            var methodDescriptor = GetMethodDescriptor(matchMethod, normalizedDomain);
             if (!isMatch)
             {
                 return Task.FromResult(CreateNoMatchOutput(src, methodDescriptor, preparedTemplate.Size(), "No match above threshold.", poseSearch));
@@ -239,7 +253,7 @@ public class TemplateMatchOperator : OperatorBase
                 ["TemplateHeight"] = preparedTemplate.Height,
                 ["MatchedTemplateWidth"] = bestMatch.TemplateWidth,
                 ["MatchedTemplateHeight"] = bestMatch.TemplateHeight,
-                ["Domain"] = NormalizeDomain(domain),
+                ["Domain"] = normalizedDomain,
                 ["OriginMode"] = GetStringParam(@operator, "OriginMode", "Center")
             };
 
@@ -276,9 +290,9 @@ public class TemplateMatchOperator : OperatorBase
         }
 
         var domain = NormalizeDomain(GetStringParam(@operator, "Domain", "Gray"));
-        if (domain is not ("Gray" or "Edge" or "Gradient"))
+        if (domain is not ("Gray" or "Edge" or "Gradient" or "GradientVector"))
         {
-            return ValidationResult.Invalid("Domain must be Gray, Edge, or Gradient.");
+            return ValidationResult.Invalid("Domain must be Gray, Edge, Gradient, or GradientVector.");
         }
 
         var roiWidth = GetIntParam(@operator, "RoiWidth", 0);
@@ -322,6 +336,7 @@ public class TemplateMatchOperator : OperatorBase
         {
             "Edge" => BuildEdgeMap(gray),
             "Gradient" => BuildGradientMap(gray),
+            "GradientVector" => gray.Clone(),
             _ => gray.Clone()
         };
     }
@@ -364,6 +379,462 @@ public class TemplateMatchOperator : OperatorBase
         var normalized = new Mat();
         Cv2.Normalize(magnitude, normalized, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
         return normalized;
+    }
+
+    /// <summary>
+    /// Builds unit-normalized gradient vector fields (gx_hat, gy_hat) for NGVC matching.
+    /// Local per-pixel normalization provides invariance to localized specular glare,
+    /// non-uniform illumination, and low contrast without global MinMax crushing.
+    /// </summary>
+    private static UnitGradientField BuildUnitGradientField(
+        Mat gray,
+        bool isTemplate,
+        Mat? validMask = null,
+        double minMagFloor = 12.0)
+    {
+        using var smooth = new Mat();
+        Cv2.GaussianBlur(gray, smooth, new Size(3, 3), 0.8);
+
+        using var gradX = new Mat();
+        using var gradY = new Mat();
+        using var magnitude = new Mat();
+        Cv2.Sobel(smooth, gradX, MatType.CV_32F, 1, 0, 3);
+        Cv2.Sobel(smooth, gradY, MatType.CV_32F, 0, 1, 3);
+        Cv2.Magnitude(gradX, gradY, magnitude);
+
+        if (validMask != null && !validMask.Empty())
+        {
+            // Erode validMask to suppress artificial Sobel border edges created by WarpAffine padding.
+            using var erodeKernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+            using var erodedMask = new Mat();
+            Cv2.Erode(validMask, erodedMask, erodeKernel);
+            using var invMask = new Mat();
+            Cv2.BitwiseNot(erodedMask, invMask);
+            magnitude.SetTo(Scalar.All(0.0), invMask);
+        }
+
+        using var activeMask = new Mat();
+        double activeEdgeCount;
+
+        if (isTemplate)
+        {
+            var threshold = ComputeAdaptiveGradientThreshold(magnitude, minMagFloor, 0.75, allowLowContrastFallback: true);
+            Cv2.Compare(magnitude, new Scalar(threshold), activeMask, CmpType.GE);
+            activeEdgeCount = Cv2.CountNonZero(activeMask);
+            if (activeEdgeCount < 1.0)
+            {
+                return new UnitGradientField(new Mat(), new Mat(), 0.0);
+            }
+        }
+        else
+        {
+            var p55 = ComputePercentile(magnitude, 0.55, minFilter: 0.0);
+            var noiseFloor = Math.Clamp(p55 * 0.6, 4.0, 25.0);
+            Cv2.Compare(magnitude, new Scalar(noiseFloor), activeMask, CmpType.GE);
+            activeEdgeCount = 0.0;
+        }
+
+        using var safeMag = new Mat();
+        Cv2.Add(magnitude, new Scalar(1e-6), safeMag);
+
+        var gxNorm = new Mat();
+        var gyNorm = new Mat();
+        Cv2.Divide(gradX, safeMag, gxNorm);
+        Cv2.Divide(gradY, safeMag, gyNorm);
+
+        using var inactiveMask = new Mat();
+        Cv2.BitwiseNot(activeMask, inactiveMask);
+        gxNorm.SetTo(Scalar.All(0.0), inactiveMask);
+        gyNorm.SetTo(Scalar.All(0.0), inactiveMask);
+
+        return new UnitGradientField(gxNorm, gyNorm, activeEdgeCount);
+    }
+
+    private static double ComputeAdaptiveGradientThreshold(
+        Mat magnitude,
+        double minMagFloor,
+        double percentile,
+        bool allowLowContrastFallback)
+    {
+        var pVal = ComputePercentile(magnitude, percentile, minMagFloor);
+        if (pVal >= minMagFloor)
+        {
+            return pVal;
+        }
+
+        if (allowLowContrastFallback)
+        {
+            var fallback = ComputePercentile(magnitude, percentile, 2.0);
+            if (fallback >= 2.0)
+            {
+                return fallback;
+            }
+        }
+
+        return minMagFloor;
+    }
+
+    private static double ComputePercentile(Mat floatMat, double percentile, double minFilter)
+    {
+        if (floatMat.Empty())
+        {
+            return 0.0;
+        }
+
+        Cv2.MinMaxLoc(floatMat, out double _, out double maxVal);
+        if (!double.IsFinite(maxVal) || maxVal <= minFilter + 1e-6)
+        {
+            return 0.0;
+        }
+
+        const int bins = 256;
+        using var hist = new Mat();
+        var ranges = new[] { new Rangef((float)minFilter, (float)(maxVal + 1e-3)) };
+        using var filterMask = new Mat();
+        Cv2.Compare(floatMat, new Scalar(minFilter), filterMask, CmpType.GT);
+        var validCount = Cv2.CountNonZero(filterMask);
+        if (validCount <= 0)
+        {
+            return 0.0;
+        }
+
+        Cv2.CalcHist(new[] { floatMat }, new[] { 0 }, filterMask, hist, 1, new[] { bins }, ranges);
+        var target = Math.Clamp(percentile, 0.0, 1.0) * validCount;
+        var cumulative = 0.0;
+        var binWidth = (maxVal - minFilter) / bins;
+        for (var b = 0; b < bins; b++)
+        {
+            cumulative += hist.At<float>(b);
+            if (cumulative >= target)
+            {
+                return minFilter + ((b + 0.5) * binWidth);
+            }
+        }
+
+        return maxVal;
+    }
+
+    private static Mat ComputeGradientVectorScoreMap(
+        Mat searchGx,
+        Mat searchGy,
+        UnitGradientField templateField)
+    {
+        using var resX = new Mat();
+        using var resY = new Mat();
+        Cv2.MatchTemplate(searchGx, templateField.Gx, resX, TemplateMatchModes.CCorr);
+        Cv2.MatchTemplate(searchGy, templateField.Gy, resY, TemplateMatchModes.CCorr);
+
+        var scoreMap = new Mat();
+        Cv2.Add(resX, resY, scoreMap);
+        scoreMap.ConvertTo(scoreMap, MatType.CV_32FC1, 1.0 / Math.Max(1.0, templateField.ActiveEdgeCount));
+        return scoreMap;
+    }
+
+    private static List<TemplateMatchCandidate> FindFixedPoseMatchesGradientVector(
+        Mat preparedSearch,
+        Mat preparedTemplate,
+        int maxMatches,
+        double threshold,
+        Mat? searchMask,
+        Position origin)
+    {
+        using var searchField = BuildUnitGradientField(preparedSearch, isTemplate: false);
+        using var templateField = BuildUnitGradientField(preparedTemplate, isTemplate: true);
+        if (!templateField.IsValid)
+        {
+            return new List<TemplateMatchCandidate>();
+        }
+
+        using var scoreMap = ComputeGradientVectorScoreMap(searchField.Gx, searchField.Gy, templateField);
+        return FindGradientVectorMatchesFromScoreMap(
+            scoreMap,
+            preparedTemplate.Size(),
+            maxMatches,
+            threshold,
+            searchMask,
+            null,
+            origin,
+            0.0,
+            1.0,
+            1);
+    }
+
+    private static List<TemplateMatchCandidate> FindPoseMatchesGradientVector(
+        Mat preparedSearch,
+        Mat preparedTemplate,
+        int maxMatches,
+        double threshold,
+        Mat? searchMask,
+        Position origin,
+        PoseSearchOptions options)
+    {
+        using var fullSearchField = BuildUnitGradientField(preparedSearch, isTemplate: false);
+        var allPoseCandidates = BuildPoseCandidates(options);
+
+        var effectiveCoarseLevel = ResolveEffectiveCoarseLevel(options.PyramidLevels, preparedTemplate.Size());
+        if (effectiveCoarseLevel <= 0)
+        {
+            var directCandidates = new List<TemplateMatchCandidate>();
+            foreach (var pose in allPoseCandidates)
+            {
+                using var transformed = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
+                if (transformed.Image.Empty() ||
+                    transformed.Image.Width > preparedSearch.Width ||
+                    transformed.Image.Height > preparedSearch.Height)
+                {
+                    continue;
+                }
+
+                using var tplField = BuildUnitGradientField(transformed.Image, isTemplate: true, transformed.Mask);
+                if (!tplField.IsValid)
+                {
+                    continue;
+                }
+
+                using var scoreMap = ComputeGradientVectorScoreMap(fullSearchField.Gx, fullSearchField.Gy, tplField);
+                directCandidates.AddRange(FindGradientVectorMatchesFromScoreMap(
+                    scoreMap,
+                    transformed.Image.Size(),
+                    Math.Max(maxMatches, 1),
+                    threshold,
+                    searchMask,
+                    transformed.Mask,
+                    transformedOrigin,
+                    pose.AngleDeg,
+                    pose.Scale,
+                    options.PyramidLevels));
+            }
+
+            return ApplyNms(directCandidates
+                    .OrderByDescending(c => c.Score)
+                    .ThenByDescending(c => c.NormalizedScore)
+                    .ThenBy(c => Math.Abs(c.AngleDeg))
+                    .ThenBy(c => Math.Abs(c.Scale - 1.0)),
+                    0.35)
+                .Take(maxMatches)
+                .ToList();
+        }
+
+        // Spatial + Pose Coarse-to-Fine Pyramid Search
+        var factor = 1 << effectiveCoarseLevel;
+        var coarseAngleStep = ComputeCoarseAngleStep(options, factor);
+        var coarseScaleStep = ComputeCoarseScaleStep(options, factor);
+        var seeds = SelectCoarseSpatialSeedsGradientVector(
+            preparedSearch,
+            preparedTemplate,
+            maxMatches,
+            threshold,
+            searchMask,
+            origin,
+            options,
+            effectiveCoarseLevel,
+            coarseAngleStep,
+            coarseScaleStep);
+
+        if (seeds.Count == 0)
+        {
+            return new List<TemplateMatchCandidate>();
+        }
+
+        var fineCandidates = new List<TemplateMatchCandidate>();
+        var evaluatedKeys = new HashSet<(int RoiX, int RoiY, double Angle, double Scale)>();
+        var margin = Math.Max(12, factor * 5);
+
+        foreach (var seed in seeds)
+        {
+            var localPoses = FilterLocalPoses(allPoseCandidates, seed.AngleDeg, seed.Scale, coarseAngleStep, coarseScaleStep);
+            foreach (var pose in localPoses)
+            {
+                using var transformed = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
+                if (transformed.Image.Empty() ||
+                    transformed.Image.Width > preparedSearch.Width ||
+                    transformed.Image.Height > preparedSearch.Height)
+                {
+                    continue;
+                }
+
+                var localRoi = ComputeLocalSearchRoi(
+                    seed.CenterXFull,
+                    seed.CenterYFull,
+                    transformed.Image.Size(),
+                    preparedSearch.Size(),
+                    margin);
+                if (localRoi.Width < transformed.Image.Width || localRoi.Height < transformed.Image.Height)
+                {
+                    continue;
+                }
+
+                var dedupKey = (localRoi.X / 8, localRoi.Y / 8, pose.AngleDeg, pose.Scale);
+                if (!evaluatedKeys.Add(dedupKey))
+                {
+                    continue;
+                }
+
+                using var tplField = BuildUnitGradientField(transformed.Image, isTemplate: true, transformed.Mask);
+                if (!tplField.IsValid)
+                {
+                    continue;
+                }
+
+                using var localGx = new Mat(fullSearchField.Gx, localRoi);
+                using var localGy = new Mat(fullSearchField.Gy, localRoi);
+                using var localSearchMask = searchMask != null && !searchMask.Empty()
+                    ? new Mat(searchMask, localRoi)
+                    : null;
+
+                using var scoreMap = ComputeGradientVectorScoreMap(localGx, localGy, tplField);
+                var localMatches = FindGradientVectorMatchesFromScoreMap(
+                    scoreMap,
+                    transformed.Image.Size(),
+                    1,
+                    threshold,
+                    localSearchMask,
+                    transformed.Mask,
+                    transformedOrigin,
+                    pose.AngleDeg,
+                    pose.Scale,
+                    options.PyramidLevels);
+
+                foreach (var m in localMatches)
+                {
+                    fineCandidates.Add(m.Offset(localRoi.X, localRoi.Y));
+                }
+            }
+        }
+
+        return ApplyNms(fineCandidates
+                .OrderByDescending(c => c.Score)
+                .ThenByDescending(c => c.NormalizedScore)
+                .ThenBy(c => Math.Abs(c.AngleDeg))
+                .ThenBy(c => Math.Abs(c.Scale - 1.0)),
+                0.35)
+            .Take(maxMatches)
+            .ToList();
+    }
+
+    private static List<CoarseSpatialSeed> SelectCoarseSpatialSeedsGradientVector(
+        Mat preparedSearch,
+        Mat preparedTemplate,
+        int maxMatches,
+        double threshold,
+        Mat? searchMask,
+        Position origin,
+        PoseSearchOptions options,
+        int coarseLevel,
+        double coarseAngleStep,
+        double coarseScaleStep)
+    {
+        var factor = 1 << coarseLevel;
+        using var coarseSearch = ResizeForPyramidLevel(preparedSearch, coarseLevel, InterpolationFlags.Area);
+        using var coarseTemplate = ResizeForPyramidLevel(preparedTemplate, coarseLevel, InterpolationFlags.Area);
+        using var coarseMask = searchMask != null && !searchMask.Empty()
+            ? ResizeForPyramidLevel(searchMask, coarseLevel, InterpolationFlags.Nearest)
+            : null;
+
+        using var coarseSearchField = BuildUnitGradientField(coarseSearch, isTemplate: false);
+        var originScale = 1.0 / factor;
+        var coarseOrigin = new Position(origin.X * originScale, origin.Y * originScale);
+        var coarseThreshold = Math.Max(0.20, threshold - 0.30);
+        var coarsePoses = BuildCoarsePoseCandidates(options, coarseAngleStep, coarseScaleStep);
+        var perPoseLimit = Math.Max(maxMatches, 2);
+
+        var rawSeeds = new List<CoarseSpatialSeed>();
+        foreach (var pose in coarsePoses)
+        {
+            using var transformed = TransformTemplate(coarseTemplate, pose.AngleDeg, pose.Scale, coarseOrigin, out var transformedOrigin);
+            if (transformed.Image.Empty() ||
+                transformed.Image.Width > coarseSearch.Width ||
+                transformed.Image.Height > coarseSearch.Height)
+            {
+                continue;
+            }
+
+            using var tplField = BuildUnitGradientField(transformed.Image, isTemplate: true, transformed.Mask, minMagFloor: 6.0);
+            if (!tplField.IsValid)
+            {
+                continue;
+            }
+
+            using var scoreMap = ComputeGradientVectorScoreMap(coarseSearchField.Gx, coarseSearchField.Gy, tplField);
+            var matches = FindGradientVectorMatchesFromScoreMap(
+                scoreMap,
+                transformed.Image.Size(),
+                perPoseLimit,
+                coarseThreshold,
+                coarseMask,
+                transformed.Mask,
+                transformedOrigin,
+                pose.AngleDeg,
+                pose.Scale,
+                options.PyramidLevels);
+
+            foreach (var match in matches)
+            {
+                rawSeeds.Add(new CoarseSpatialSeed(
+                    match.Center.X * factor,
+                    match.Center.Y * factor,
+                    pose.AngleDeg,
+                    pose.Scale,
+                    match.Score,
+                    match.NormalizedScore));
+            }
+        }
+
+        return PruneCoarseSpatialSeeds(rawSeeds, preparedTemplate.Size(), maxMatches);
+    }
+
+    private static List<TemplateMatchCandidate> FindGradientVectorMatchesFromScoreMap(
+        Mat rawScoreMap,
+        Size templateSize,
+        int maxMatches,
+        double threshold,
+        Mat? searchMask,
+        Mat? templateMask,
+        Position referenceOrigin,
+        double angleDeg,
+        double scale,
+        int pyramidLevels)
+    {
+        using var scoreMap = rawScoreMap.Clone();
+        using var normalizedScoreMap = ClampToUnitRange(rawScoreMap);
+        if (searchMask != null && !searchMask.Empty())
+        {
+            ApplySearchMask(scoreMap, searchMask, templateSize, templateMask);
+            ApplySearchMask(normalizedScoreMap, searchMask, templateSize, templateMask);
+        }
+
+        SuppressNonFinite(scoreMap);
+        SuppressNonFinite(normalizedScoreMap);
+
+        using var working = scoreMap.Clone();
+        var candidates = new List<TemplateMatchCandidate>();
+        var candidateBudget = Math.Max(maxMatches * 16, maxMatches);
+
+        for (var index = 0; index < candidateBudget; index++)
+        {
+            Cv2.MinMaxLoc(working, out _, out var maxVal, out _, out var maxLoc);
+            if (maxVal < threshold)
+            {
+                break;
+            }
+
+            candidates.Add(CreateCandidate(
+                maxLoc,
+                templateSize,
+                maxVal,
+                normalizedScoreMap.At<float>(maxLoc.Y, maxLoc.X),
+                rawScoreMap.At<float>(maxLoc.Y, maxLoc.X),
+                normalizedScoreMap,
+                referenceOrigin,
+                angleDeg,
+                scale,
+                pyramidLevels));
+            SuppressCandidateRegion(working, maxLoc, maxVal, threshold, templateSize);
+        }
+
+        return ApplyNms(candidates, 0.35)
+            .Take(maxMatches)
+            .ToList();
     }
 
     private Mat? PrepareSearchMask(Dictionary<string, object>? inputs, Rect roi, Size searchSize)
@@ -469,46 +940,133 @@ public class TemplateMatchOperator : OperatorBase
         Position origin,
         PoseSearchOptions options)
     {
-        var candidates = new List<TemplateMatchCandidate>();
-        var poseCandidates = BuildPoseCandidates(options);
-        if (options.PyramidLevels > 1)
-        {
-            poseCandidates = SelectCoarsePoseCandidates(
-                preparedSearch,
-                preparedTemplate,
-                threshold,
-                matchMethod,
-                searchMask,
-                origin,
-                options,
-                Math.Max(maxMatches * 64, 64));
-        }
+        var allPoseCandidates = BuildPoseCandidates(options);
+        var effectiveCoarseLevel = ResolveEffectiveCoarseLevel(options.PyramidLevels, preparedTemplate.Size());
 
-        foreach (var pose in poseCandidates)
+        if (effectiveCoarseLevel <= 0)
         {
-            using var transformedTemplate = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
-            if (transformedTemplate.Image.Empty() ||
-                transformedTemplate.Image.Width > preparedSearch.Width ||
-                transformedTemplate.Image.Height > preparedSearch.Height ||
-                !HasSufficientSignal(transformedTemplate.Image))
+            var directCandidates = new List<TemplateMatchCandidate>();
+            foreach (var pose in allPoseCandidates)
             {
-                continue;
+                using var transformedTemplate = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
+                if (transformedTemplate.Image.Empty() ||
+                    transformedTemplate.Image.Width > preparedSearch.Width ||
+                    transformedTemplate.Image.Height > preparedSearch.Height ||
+                    !HasSufficientSignal(transformedTemplate.Image))
+                {
+                    continue;
+                }
+
+                using var result = new Mat();
+                MatchTemplate(preparedSearch, transformedTemplate.Image, result, matchMethod, transformedTemplate.Mask);
+                directCandidates.AddRange(FindMatches(
+                    result,
+                    transformedTemplate.Image.Size(),
+                    Math.Max(maxMatches, 1),
+                    threshold,
+                    matchMethod,
+                    searchMask,
+                    transformedTemplate.Mask,
+                    transformedOrigin,
+                    pose.AngleDeg,
+                    pose.Scale,
+                    options.PyramidLevels));
             }
 
-            using var result = new Mat();
-            MatchTemplate(preparedSearch, transformedTemplate.Image, result, matchMethod, transformedTemplate.Mask);
-            candidates.AddRange(FindMatches(
-                result,
-                transformedTemplate.Image.Size(),
-                Math.Max(maxMatches, 1),
-                threshold,
-                matchMethod,
-                searchMask,
-                transformedTemplate.Mask,
-                transformedOrigin,
-                pose.AngleDeg,
-                pose.Scale,
-                options.PyramidLevels));
+            return ApplyNms(directCandidates
+                    .OrderByDescending(candidate => candidate.Score)
+                    .ThenByDescending(candidate => candidate.NormalizedScore)
+                    .ThenBy(candidate => Math.Abs(candidate.AngleDeg))
+                    .ThenBy(candidate => Math.Abs(candidate.Scale - 1.0)),
+                    0.35)
+                .Take(maxMatches)
+                .ToList();
+        }
+
+        // Spatial + Pose Coarse-to-Fine Pyramid Search:
+        // 1) Coarse pass extracts top spatial (x, y, angle, scale) seeds.
+        // 2) Fine pass crops a tight local ROI around each seed on the original image and refines nearby poses only.
+        var factor = 1 << effectiveCoarseLevel;
+        var coarseAngleStep = ComputeCoarseAngleStep(options, factor);
+        var coarseScaleStep = ComputeCoarseScaleStep(options, factor);
+        var seeds = SelectCoarseSpatialSeeds(
+            preparedSearch,
+            preparedTemplate,
+            maxMatches,
+            threshold,
+            matchMethod,
+            searchMask,
+            origin,
+            options,
+            effectiveCoarseLevel,
+            coarseAngleStep,
+            coarseScaleStep);
+
+        if (seeds.Count == 0)
+        {
+            return new List<TemplateMatchCandidate>();
+        }
+
+        var candidates = new List<TemplateMatchCandidate>();
+        var evaluatedKeys = new HashSet<(int RoiX, int RoiY, double Angle, double Scale)>();
+        var margin = Math.Max(12, factor * 5);
+
+        foreach (var seed in seeds)
+        {
+            var localPoses = FilterLocalPoses(allPoseCandidates, seed.AngleDeg, seed.Scale, coarseAngleStep, coarseScaleStep);
+            foreach (var pose in localPoses)
+            {
+                using var transformedTemplate = TransformTemplate(preparedTemplate, pose.AngleDeg, pose.Scale, origin, out var transformedOrigin);
+                if (transformedTemplate.Image.Empty() ||
+                    transformedTemplate.Image.Width > preparedSearch.Width ||
+                    transformedTemplate.Image.Height > preparedSearch.Height ||
+                    !HasSufficientSignal(transformedTemplate.Image))
+                {
+                    continue;
+                }
+
+                var localRoi = ComputeLocalSearchRoi(
+                    seed.CenterXFull,
+                    seed.CenterYFull,
+                    transformedTemplate.Image.Size(),
+                    preparedSearch.Size(),
+                    margin);
+                if (localRoi.Width < transformedTemplate.Image.Width || localRoi.Height < transformedTemplate.Image.Height)
+                {
+                    continue;
+                }
+
+                var dedupKey = (localRoi.X / 8, localRoi.Y / 8, pose.AngleDeg, pose.Scale);
+                if (!evaluatedKeys.Add(dedupKey))
+                {
+                    continue;
+                }
+
+                using var localSearch = new Mat(preparedSearch, localRoi);
+                using var localSearchMask = searchMask != null && !searchMask.Empty()
+                    ? new Mat(searchMask, localRoi)
+                    : null;
+
+                using var result = new Mat();
+                MatchTemplate(localSearch, transformedTemplate.Image, result, matchMethod, transformedTemplate.Mask);
+                var localMatches = FindMatches(
+                    result,
+                    transformedTemplate.Image.Size(),
+                    1,
+                    threshold,
+                    matchMethod,
+                    localSearchMask,
+                    transformedTemplate.Mask,
+                    transformedOrigin,
+                    pose.AngleDeg,
+                    pose.Scale,
+                    options.PyramidLevels);
+
+                foreach (var match in localMatches)
+                {
+                    candidates.Add(match.Offset(localRoi.X, localRoi.Y));
+                }
+            }
         }
 
         return ApplyNms(candidates
@@ -521,29 +1079,34 @@ public class TemplateMatchOperator : OperatorBase
             .ToList();
     }
 
-    private static IReadOnlyList<PoseCandidate> SelectCoarsePoseCandidates(
+    private static List<CoarseSpatialSeed> SelectCoarseSpatialSeeds(
         Mat preparedSearch,
         Mat preparedTemplate,
+        int maxMatches,
         double threshold,
         TemplateMatchModes matchMethod,
         Mat? searchMask,
         Position origin,
         PoseSearchOptions options,
-        int maxPoseCandidates)
+        int coarseLevel,
+        double coarseAngleStep,
+        double coarseScaleStep)
     {
-        var coarseLevel = options.PyramidLevels - 1;
+        var factor = 1 << coarseLevel;
         using var coarseSearch = ResizeForPyramidLevel(preparedSearch, coarseLevel, InterpolationFlags.Area);
         using var coarseTemplateSource = ResizeForPyramidLevel(preparedTemplate, coarseLevel, InterpolationFlags.Area);
         using var coarseMask = searchMask != null && !searchMask.Empty()
             ? ResizeForPyramidLevel(searchMask, coarseLevel, InterpolationFlags.Nearest)
             : null;
 
-        var originScale = 1.0 / (1 << coarseLevel);
+        var originScale = 1.0 / factor;
         var coarseOrigin = new Position(origin.X * originScale, origin.Y * originScale);
-        var coarseThreshold = Math.Max(0.35, threshold - 0.2);
-        var allPoseCandidates = BuildPoseCandidates(options);
-        var scored = new List<ScoredPoseCandidate>();
-        foreach (var pose in allPoseCandidates)
+        var coarseThreshold = Math.Max(0.25, threshold - 0.25);
+        var coarsePoses = BuildCoarsePoseCandidates(options, coarseAngleStep, coarseScaleStep);
+        var perPoseLimit = Math.Max(maxMatches, 2);
+        var rawSeeds = new List<CoarseSpatialSeed>();
+
+        foreach (var pose in coarsePoses)
         {
             using var transformedTemplate = TransformTemplate(coarseTemplateSource, pose.AngleDeg, pose.Scale, coarseOrigin, out var transformedOrigin);
             if (transformedTemplate.Image.Empty() ||
@@ -559,7 +1122,7 @@ public class TemplateMatchOperator : OperatorBase
             var matches = FindMatches(
                 result,
                 transformedTemplate.Image.Size(),
-                1,
+                perPoseLimit,
                 coarseThreshold,
                 matchMethod,
                 coarseMask,
@@ -568,46 +1131,137 @@ public class TemplateMatchOperator : OperatorBase
                 pose.AngleDeg,
                 pose.Scale,
                 options.PyramidLevels);
-            var best = matches.FirstOrDefault();
-            if (best is not null)
+
+            foreach (var match in matches)
             {
-                scored.Add(new ScoredPoseCandidate(pose.AngleDeg, pose.Scale, best.Score, best.NormalizedScore));
+                rawSeeds.Add(new CoarseSpatialSeed(
+                    match.Center.X * factor,
+                    match.Center.Y * factor,
+                    pose.AngleDeg,
+                    pose.Scale,
+                    match.Score,
+                    match.NormalizedScore));
             }
         }
 
-        var selected = scored
-            .OrderByDescending(candidate => candidate.Score)
-            .ThenByDescending(candidate => candidate.NormalizedScore)
-            .ThenBy(candidate => Math.Abs(candidate.AngleDeg))
-            .ThenBy(candidate => Math.Abs(candidate.Scale - 1.0))
-            .Take(maxPoseCandidates)
-            .Select(candidate => new PoseCandidate(candidate.AngleDeg, candidate.Scale))
-            .Distinct()
-            .ToArray();
-
-        if (selected.Length == 0)
-        {
-            return allPoseCandidates;
-        }
-
-        var expanded = ExpandCoarsePoseCandidates(allPoseCandidates, selected, options, coarseLevel);
-        return expanded.Count == 0 ? allPoseCandidates : expanded;
+        return PruneCoarseSpatialSeeds(rawSeeds, preparedTemplate.Size(), maxMatches);
     }
 
-    private static IReadOnlyList<PoseCandidate> ExpandCoarsePoseCandidates(
-        IReadOnlyList<PoseCandidate> allPoseCandidates,
-        IReadOnlyList<PoseCandidate> selected,
-        PoseSearchOptions options,
-        int coarseLevel)
+    private static int ResolveEffectiveCoarseLevel(int pyramidLevels, Size templateSize)
     {
-        var angleRadius = Math.Max(options.AngleStep, options.AngleStep * (1 << (coarseLevel + 1)));
-        var scaleRadius = Math.Max(options.ScaleStep, options.ScaleStep * (1 << coarseLevel));
-        return allPoseCandidates
-            .Where(candidate => selected.Any(seed =>
-                Math.Abs(candidate.AngleDeg - seed.AngleDeg) <= angleRadius + 1e-9 &&
-                Math.Abs(candidate.Scale - seed.Scale) <= scaleRadius + 1e-9))
-            .Distinct()
+        var level = Math.Max(0, pyramidLevels - 1);
+        var minDim = Math.Min(templateSize.Width, templateSize.Height);
+        while (level > 0 && (minDim >> level) < 12)
+        {
+            level--;
+        }
+
+        return level;
+    }
+
+    private static double ComputeCoarseAngleStep(PoseSearchOptions options, int factor)
+    {
+        if (options.AngleExtent <= 1e-9)
+        {
+            return options.AngleStep;
+        }
+
+        var scaled = options.AngleStep * factor;
+        return Math.Max(options.AngleStep, Math.Min(Math.Max(options.AngleStep, 5.0), scaled));
+    }
+
+    private static double ComputeCoarseScaleStep(PoseSearchOptions options, int factor)
+    {
+        if (Math.Abs(options.ScaleMax - options.ScaleMin) <= 1e-9)
+        {
+            return options.ScaleStep;
+        }
+
+        var scaled = options.ScaleStep * Math.Min(factor, 2);
+        return Math.Max(options.ScaleStep, Math.Min(Math.Max(options.ScaleStep, 0.10), scaled));
+    }
+
+    private static IReadOnlyList<PoseCandidate> BuildCoarsePoseCandidates(
+        PoseSearchOptions options,
+        double coarseAngleStep,
+        double coarseScaleStep)
+    {
+        return BuildScaleRange(options.ScaleMin, options.ScaleMax, coarseScaleStep)
+            .SelectMany(scale => BuildAngleRange(options.AngleStart, options.AngleExtent, coarseAngleStep)
+                .Select(angle => new PoseCandidate(angle, scale)))
             .ToArray();
+    }
+
+    private static IReadOnlyList<PoseCandidate> FilterLocalPoses(
+        IReadOnlyList<PoseCandidate> allPoseCandidates,
+        double seedAngle,
+        double seedScale,
+        double angleRadius,
+        double scaleRadius)
+    {
+        return allPoseCandidates
+            .Where(pose =>
+                Math.Abs(pose.AngleDeg - seedAngle) <= angleRadius + 1e-9 &&
+                Math.Abs(pose.Scale - seedScale) <= scaleRadius + 1e-9)
+            .ToArray();
+    }
+
+    private static Rect ComputeLocalSearchRoi(
+        double centerXFull,
+        double centerYFull,
+        Size transformedTemplateSize,
+        Size searchSize,
+        int margin)
+    {
+        var halfW = transformedTemplateSize.Width / 2.0;
+        var halfH = transformedTemplateSize.Height / 2.0;
+        var left = Math.Max(0, (int)Math.Floor(centerXFull - halfW) - margin);
+        var top = Math.Max(0, (int)Math.Floor(centerYFull - halfH) - margin);
+        var right = Math.Min(searchSize.Width, (int)Math.Ceiling(centerXFull + halfW) + margin);
+        var bottom = Math.Min(searchSize.Height, (int)Math.Ceiling(centerYFull + halfH) + margin);
+        return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+    }
+
+    private static List<CoarseSpatialSeed> PruneCoarseSpatialSeeds(
+        List<CoarseSpatialSeed> rawSeeds,
+        Size templateSize,
+        int maxMatches)
+    {
+        if (rawSeeds.Count == 0)
+        {
+            return rawSeeds;
+        }
+
+        var maxSeeds = Math.Max(maxMatches * 2, 2);
+        var minSpatialDistSq = Math.Pow(Math.Max(8.0, Math.Min(templateSize.Width, templateSize.Height) * 0.25), 2);
+        var selected = new List<CoarseSpatialSeed>(maxSeeds);
+
+        foreach (var seed in rawSeeds
+            .OrderByDescending(s => s.Score)
+            .ThenByDescending(s => s.NormalizedScore)
+            .ThenBy(s => Math.Abs(s.AngleDeg))
+            .ThenBy(s => Math.Abs(s.Scale - 1.0)))
+        {
+            var isDuplicate = selected.Any(existing =>
+            {
+                var dx = existing.CenterXFull - seed.CenterXFull;
+                var dy = existing.CenterYFull - seed.CenterYFull;
+                return (dx * dx + dy * dy) < minSpatialDistSq &&
+                       Math.Abs(existing.AngleDeg - seed.AngleDeg) <= 6.0 &&
+                       Math.Abs(existing.Scale - seed.Scale) <= 0.10;
+            });
+
+            if (!isDuplicate)
+            {
+                selected.Add(seed);
+                if (selected.Count >= maxSeeds)
+                {
+                    break;
+                }
+            }
+        }
+
+        return selected;
     }
 
     private static List<TemplateMatchCandidate> FindMatches(
@@ -754,17 +1408,9 @@ public class TemplateMatchOperator : OperatorBase
             using var coverage = new Mat();
             Cv2.MatchTemplate(searchMaskFloat, templateMaskFloat, coverage, TemplateMatchModes.CCorr);
             var requiredCoverage = Cv2.CountNonZero(templateMask);
-            for (var y = 0; y < scoreMap.Rows; y++)
-            {
-                for (var x = 0; x < scoreMap.Cols; x++)
-                {
-                    if (coverage.At<float>(y, x) < requiredCoverage - 0.5)
-                    {
-                        scoreMap.Set(y, x, 0f);
-                    }
-                }
-            }
-
+            using var invalidMask = new Mat();
+            Cv2.Compare(coverage, new Scalar(requiredCoverage - 0.5), invalidMask, CmpType.LT);
+            scoreMap.SetTo(Scalar.All(0.0), invalidMask);
             return;
         }
 
@@ -801,17 +1447,20 @@ public class TemplateMatchOperator : OperatorBase
 
     private static void SuppressNonFinite(Mat scoreMap)
     {
-        for (var y = 0; y < scoreMap.Rows; y++)
+        if (scoreMap.Empty())
         {
-            for (var x = 0; x < scoreMap.Cols; x++)
-            {
-                var value = scoreMap.At<float>(y, x);
-                if (!float.IsFinite(value))
-                {
-                    scoreMap.Set(y, x, 0f);
-                }
-            }
+            return;
         }
+
+        Cv2.PatchNaNs(scoreMap, 0.0);
+
+        using var posInfMask = new Mat();
+        using var negInfMask = new Mat();
+        using var infMask = new Mat();
+        Cv2.Compare(scoreMap, new Scalar(float.MaxValue), posInfMask, CmpType.GT);
+        Cv2.Compare(scoreMap, new Scalar(-float.MaxValue), negInfMask, CmpType.LT);
+        Cv2.BitwiseOr(posInfMask, negInfMask, infMask);
+        scoreMap.SetTo(Scalar.All(0.0), infMask);
     }
 
     private static TemplateMatchCandidate CreateCandidate(
@@ -1086,8 +1735,13 @@ public class TemplateMatchOperator : OperatorBase
 
     private static string GetMethodDescriptor(TemplateMatchModes method, string domain)
     {
-        var canonical = GetCanonicalMethodName(method);
         var normalizedDomain = NormalizeDomain(domain);
+        if (normalizedDomain == "GradientVector")
+        {
+            return "CCorr:GradientVector";
+        }
+
+        var canonical = GetCanonicalMethodName(method);
         return normalizedDomain == "Gray" ? canonical : $"{canonical}:{normalizedDomain}";
     }
 
@@ -1097,6 +1751,7 @@ public class TemplateMatchOperator : OperatorBase
         {
             "edge" => "Edge",
             "gradient" => "Gradient",
+            "gradientvector" or "ngvc" => "GradientVector",
             _ => "Gray"
         };
     }
@@ -1209,7 +1864,19 @@ public class TemplateMatchOperator : OperatorBase
 
     private sealed record SubpixelPeak(double OffsetX, double OffsetY, double Curvature);
     private sealed record PoseCandidate(double AngleDeg, double Scale);
-    private sealed record ScoredPoseCandidate(double AngleDeg, double Scale, double Score, double NormalizedScore);
+    private sealed record CoarseSpatialSeed(double CenterXFull, double CenterYFull, double AngleDeg, double Scale, double Score, double NormalizedScore);
+
+    private sealed record UnitGradientField(Mat Gx, Mat Gy, double ActiveEdgeCount) : IDisposable
+    {
+        public bool IsValid => !Gx.Empty() && !Gy.Empty() && ActiveEdgeCount >= 1.0;
+
+        public void Dispose()
+        {
+            Gx.Dispose();
+            Gy.Dispose();
+        }
+    }
+
     private sealed record TransformedTemplate(Mat Image, Mat? Mask) : IDisposable
     {
         public void Dispose()
@@ -1229,4 +1896,3 @@ public class TemplateMatchOperator : OperatorBase
         double ScaleStep,
         int PyramidLevels);
 }
-
