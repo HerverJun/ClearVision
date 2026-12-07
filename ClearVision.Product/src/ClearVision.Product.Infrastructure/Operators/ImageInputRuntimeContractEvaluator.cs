@@ -458,36 +458,58 @@ internal static class ImageInputRuntimeContractEvaluator
         return true;
     }
 
-    private static bool IsFloat32Representable(Mat mat)
+    internal static bool IsFloat32Representable(Mat mat)
     {
-        if (mat.Depth() != MatType.CV_64F)
+        if (mat.Depth() != MatType.CV_64F || mat.Empty())
         {
             return true;
         }
 
-        Cv2.Split(mat, out var channels);
-        try
+        var rows = mat.Rows;
+        var elementsPerRow = mat.Cols * mat.Channels();
+        if (rows <= 0 || elementsPerRow <= 0)
         {
-            foreach (var channel in channels)
+            return true;
+        }
+
+        var step = (long)mat.Step();
+        const double maxFloat = float.MaxValue;
+        const double minFloat = -float.MaxValue;
+
+        unsafe
+        {
+            var basePtr = (byte*)mat.DataPointer;
+            if (mat.IsContinuous() && step == (long)elementsPerRow * sizeof(double))
             {
-                double min;
-                double max;
-                Cv2.MinMaxLoc(channel, out min, out max);
-                if (min < -float.MaxValue || max > float.MaxValue)
+                var ptr = (double*)basePtr;
+                var total = (long)rows * elementsPerRow;
+                for (long i = 0; i < total; i++)
                 {
-                    return false;
+                    var v = ptr[i];
+                    if (v < minFloat || v > maxFloat)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            for (var y = 0; y < rows; y++)
+            {
+                var rowPtr = (double*)(basePtr + (y * step));
+                for (var i = 0; i < elementsPerRow; i++)
+                {
+                    var v = rowPtr[i];
+                    if (v < minFloat || v > maxFloat)
+                    {
+                        return false;
+                    }
                 }
             }
+        }
 
-            return true;
-        }
-        finally
-        {
-            foreach (var channel in channels)
-            {
-                channel.Dispose();
-            }
-        }
+        return true;
     }
 
     private static string FormatModeResolutionFailure(
