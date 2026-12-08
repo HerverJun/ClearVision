@@ -2012,7 +2012,11 @@ public sealed class AgentRunEndpointsTests
     {
         await using var host = await AgentRunEndpointTestHost.CreateAsync();
         var sessionId = "session-build-concurrent-missing-revision";
-        host.GetOrCreateSession(sessionId);
+        host.ConversationService.PrepareContext(
+            host.OwnerHash,
+            new AiFlowGenerationRequest("Seed session before concurrent workspace initialization", SessionId: sessionId));
+        host.GetSession(sessionId).Should().NotBeNull();
+        host.GetSession(sessionId)!.WorkspaceSnapshot.Should().BeNull();
         var updateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseUpdate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstWrite = 1;
