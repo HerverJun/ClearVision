@@ -607,6 +607,122 @@ public class AiModelEndpointsTests
     }
 
     [Fact]
+    public async Task TestAiModel_WhenBaseUrlIsEmpty_ShouldReturnBaseUrlErrorWithoutOutboundRequest()
+    {
+        var outboundCallCount = 0;
+        await using var host = await AiModelEndpointTestHost.CreateAsync((_, _) =>
+        {
+            Interlocked.Increment(ref outboundCallCount);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+
+        host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "empty-base-url",
+            Name = "Empty BaseUrl",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            AuthMode = AiModelConfig.AuthModeBearer,
+            Model = "qwen2.5-7b",
+            BaseUrl = null,
+            ApiKey = "intranet-secret-key"
+        });
+
+        using var response = await host.Client.PostAsync("/api/ai/models/empty-base-url/test", JsonContent(new { }));
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        document.RootElement.GetProperty("connectionOk").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("errorCode").GetString().Should().Be("base_url_error");
+        document.RootElement.GetProperty("latencyMs").GetInt64().Should().Be(0);
+        outboundCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PutAiModel_WithoutBaseUrl_ShouldPreserveSavedProviderBaseUrl()
+    {
+        const string lanBaseUrl = "http://10.73.133.147:8000/v1";
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        var created = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "lan-model",
+            Name = "LAN Model",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            AuthMode = AiModelConfig.AuthModeNone,
+            Model = "qwen2.5-7b",
+            BaseUrl = lanBaseUrl,
+            ApiKey = string.Empty,
+            TimeoutMs = 60000
+        });
+
+        using var updateResponse = await host.Client.PutAsync(
+            $"/api/ai/models/{created.Id}",
+            JsonContent(new
+            {
+                name = "LAN Model",
+                provider = "OpenAI Compatible",
+                model = "qwen2.5-7b",
+                timeoutMs = 90000
+            }));
+        updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reloaded = host.AiConfigStore.GetById(created.Id);
+        reloaded.Should().NotBeNull();
+        reloaded!.BaseUrl.Should().Be(lanBaseUrl);
+        reloaded.TimeoutMs.Should().Be(90000);
+        host.AiConfigStore.GetProviderById(reloaded.ProviderId!)!.BaseUrl.Should().Be(lanBaseUrl);
+    }
+
+    [Fact]
+    public async Task PostOrPutAiModel_WithProviderIdAndConflictingBaseUrl_ShouldReturnBadRequest()
+    {
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+        var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "LAN Provider",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            AuthMode = AiModelConfig.AuthModeNone,
+            BaseUrl = "http://10.73.133.147:8000/v1",
+            ApiKey = string.Empty
+        });
+
+        using var postConflict = await host.Client.PostAsync(
+            "/api/ai/models",
+            JsonContent(new
+            {
+                name = "Conflict Create",
+                provider = "OpenAI Compatible",
+                providerId = provider.Id,
+                model = "qwen2.5-7b",
+                baseUrl = "http://10.0.0.2:8000/v1"
+            }));
+        postConflict.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var bound = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "bound-endpoint-model",
+            Name = "Bound",
+            Provider = "OpenAI Compatible",
+            ProviderId = provider.Id,
+            Model = "qwen2.5-7b"
+        });
+
+        using var putConflict = await host.Client.PutAsync(
+            $"/api/ai/models/{bound.Id}",
+            JsonContent(new
+            {
+                name = "Bound",
+                provider = "OpenAI Compatible",
+                providerId = provider.Id,
+                model = "qwen2.5-7b",
+                baseUrl = "http://10.0.0.2:8000/v1"
+            }));
+        putConflict.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task PreviewReasoningSupport_ShouldReturnServerResolvedAllowedModesAndEfforts()
     {
         await using var host = await AiModelEndpointTestHost.CreateAsync();

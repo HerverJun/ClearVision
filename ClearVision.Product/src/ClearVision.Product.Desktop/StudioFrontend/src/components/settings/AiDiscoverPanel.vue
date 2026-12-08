@@ -51,7 +51,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   discover: [request: AiDiscoverModelsRequest];
   'batch-add': [payload: { providerId: string; wireApi: string; models: AiBatchAddModelItem[] }];
-  'use-model': [modelId: string];
+  'use-model': [modelId: string, connection?: { provider: string; protocol: AiProtocol; baseUrl: string; authMode: AiAuthMode; authHeaderName: string; apiKey?: string }];
   close: [];
 }>();
 
@@ -224,6 +224,23 @@ function handleBatchAdd(): void {
     models,
   });
 }
+
+function handleUseModel(modelId: string): void {
+  const source = props.resultSource;
+  const baseUrl = (source?.baseUrl ?? conn.value.baseUrl).trim();
+  const protocol = normalizeAiProtocol(source?.protocol ?? conn.value.protocol, source?.provider ?? conn.value.provider);
+  const authMode = normalizeAiAuthMode(source?.authMode ?? conn.value.authMode, protocol);
+  const authHeaderName = (source?.authHeaderName ?? conn.value.authHeaderName).trim();
+  const apiKey = !useSavedCredentials.value && tempApiKey.value.trim() ? tempApiKey.value.trim() : undefined;
+  emit('use-model', modelId, {
+    provider: source?.provider ?? conn.value.provider,
+    protocol,
+    baseUrl,
+    authMode,
+    authHeaderName,
+    apiKey,
+  });
+}
 </script>
 
 <template>
@@ -354,7 +371,7 @@ function handleBatchAdd(): void {
               <Check class="size-2.5" />已添加
             </span>
           </label>
-          <UiButton variant="ghost" size="xs" :data-testid="`btn-discover-use-${item.id}`" @click="emit('use-model', item.id)">填入当前模型</UiButton>
+          <UiButton variant="ghost" size="xs" :data-testid="`btn-discover-use-${item.id}`" @click="handleUseModel(item.id)">填入当前模型</UiButton>
         </div>
         <div v-if="filteredModels.length > RENDER_LIMIT" class="px-3 py-2 text-center text-[11px] text-fg-subtle">
           仅展示前 {{ RENDER_LIMIT }} 条，请通过搜索缩小范围。

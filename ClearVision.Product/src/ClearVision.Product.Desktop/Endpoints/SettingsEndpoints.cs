@@ -461,7 +461,7 @@ public static class SettingsEndpoints
                     ProviderId = request.ProviderId,
                     ApiKey = request.ApiKey ?? "", // 空字符串 → 保留原值（由 AiConfigStore.Update 处理）
                     Model = request.Model ?? string.Empty,
-                    BaseUrl = request.BaseUrl,
+                    BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl.Trim(),
                     TimeoutMs = request.TimeoutMs,
                     Protocol = request.Protocol,
                     WireApi = request.WireApi,
@@ -2559,8 +2559,27 @@ public static class SettingsEndpoints
                 wireApi);
         }
 
-        if (!string.IsNullOrWhiteSpace(model.BaseUrl) &&
-            !Uri.TryCreate(model.BaseUrl, UriKind.Absolute, out _))
+        if (string.IsNullOrWhiteSpace(model.BaseUrl))
+        {
+            var requiresExplicitBaseUrl =
+                protocol != AiModelConfig.ProtocolOllamaNative
+                && (!string.IsNullOrWhiteSpace(model.ProviderId)
+                    || !string.Equals((model.Provider ?? string.Empty).Trim(), "OpenAI", StringComparison.OrdinalIgnoreCase));
+            if (requiresExplicitBaseUrl)
+            {
+                return BuildAiModelConnectionResult(
+                    false,
+                    null,
+                    "base_url_error",
+                    0,
+                    "未配置上游连接地址 (BaseUrl)，请先填写并保存有效的绝对 URL。",
+                    model.Provider,
+                    model.Model,
+                    protocol,
+                    wireApi);
+            }
+        }
+        else if (!Uri.TryCreate(model.BaseUrl, UriKind.Absolute, out _))
         {
             return BuildAiModelConnectionResult(
                 false,

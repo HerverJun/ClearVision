@@ -82,6 +82,27 @@ describe('M4A-2 frontend regressions (Bugs 3/4/5)', () => {
     tab.unmount();
   });
 
+  it('P3: using a discovered model syncs discovered baseUrl and connection fields into model form draft', async () => {
+    seedAuth('Admin', ADMIN_CAPS);
+    const models = [makeModel({ baseUrl: '' })];
+    mockFetch((m, p) => {
+      const base = adminBase(m, p, models); if (base) return base;
+      if (m === 'POST' && p === '/api/ai/providers/discover') {
+        return json({ ok: true, latencyMs: 12, resolvedUrl: 'http://10.73.133.147:8000/v1/models', models: [{ id: 'qwen2.5-7b', displayName: 'Qwen 2.5 7B' }] });
+      }
+      return json({}, 404);
+    });
+
+    const tab = mount(AiSettingsTab, MOUNT_OPTS); await flushPromises();
+    await tab.get('[data-testid="btn-open-discover-from-form"]').trigger('click');
+    await tab.get('[data-testid="discover-baseurl-input"]').setValue('http://10.73.133.147:8000/v1');
+    await clickFlush(tab, 'btn-discover-fetch');
+    await clickFlush(tab, 'btn-discover-use-qwen2.5-7b');
+    expect(el<HTMLInputElement>(tab, 'ai-input-model').value).toBe('qwen2.5-7b');
+    expect(el<HTMLInputElement>(tab, 'ai-input-baseurl').value).toBe('http://10.73.133.147:8000/v1');
+    tab.unmount();
+  });
+
   it('Bug 4: late reasoning-support preview for model A cannot overwrite draft mode/effort for model B during debounce', async () => {
     vi.useFakeTimers(); seedAuth('Admin', ADMIN_CAPS);
     const lateA = deferred<Response>(); let reasoningCalls = 0; let signalA: AbortSignal | null | undefined;
