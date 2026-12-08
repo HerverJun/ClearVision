@@ -200,12 +200,30 @@ declare module '@legacy/core/canvas/flowCanvas.js' {
 
 declare module '@legacy/core/messaging/webMessageBridge.js' {
   export interface WebMessageBridgeLike {
-    readonly mockMode: boolean;
+    mockMode: boolean;
+    bindingId?: string;
     sendMessage(type: string, data?: Record<string, unknown> | null, expectResponse?: boolean): Promise<unknown>;
+    clearPendingRequests?(error?: Error): void;
     on(type: string, handler: (payload: Record<string, unknown>) => void): () => void;
     off(type: string, handler?: ((payload: Record<string, unknown>) => void) | null): void;
   }
 
   const webMessageBridge: WebMessageBridgeLike;
   export default webMessageBridge;
+}
+
+declare module '@legacy/features/auth/authStorage.js' {
+  export function storeAuthSession(token: string, user?: Record<string, unknown> | null): void;
+  export function clearAuthSession(): void;
+  export function getStoredToken(): string | null;
+}
+
+declare module '@legacy/core/canvas/portTypeCompatibility.mjs' {
+  export function arePortTypesCompatible(sourceType: string, targetType: string): boolean;
+  export function getPortTypeColor(dataType: string): string;
+  export function getPortTypeMismatchMessage(sourceType: string, targetType: string): string;
+  export function buildPortTooltipModel(
+    port: Record<string, unknown>,
+    options?: { direction?: 'input' | 'output' }
+  ): { text: string };
 }

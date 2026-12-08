@@ -33,24 +33,3 @@ declare module '@legacy/features/settings/settingsValidators.js' {
 
   export function assertValidation<T>(result: AiValidationResult<T>): T;
 }
-
-declare module '@legacy/features/settings/settingsApi.js' {
-  const settingsApi: {
-    discoverAiModels(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
-    previewAiEndpoint(payload: Record<string, unknown>): Promise<Record<string, unknown>>;
-    [key: string]: (...args: unknown[]) => Promise<unknown>;
-  };
-  export default settingsApi;
-}
-
-declare module '@legacy/features/settings/settingsNormalizers.js' {
-  export function installSettingsNormalizers(SettingsView: { prototype: Record<string, unknown> }): void;
-}
-
-declare module '@legacy/features/settings/tabs/aiTab.js' {
-  export function installAiTab(SettingsView: { prototype: Record<string, unknown> }): void;
-}
-
-declare module '@legacy/features/settings/tabs/aiProviderTools.js' {
-  export function installAiProviderTools(SettingsView: { prototype: Record<string, unknown> }): void;
-}

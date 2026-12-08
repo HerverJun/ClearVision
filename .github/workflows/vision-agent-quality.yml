@@ -35,17 +35,6 @@ jobs:
             ${{ runner.os }}-nuget-agent-
             ${{ runner.os }}-nuget-
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
-
-      - name: Install UI Test Dependencies
-        working-directory: ClearVision.Product/tests/ClearVision.Product.UI.Tests
-        run: npm ci
-
       - name: Run Vision Agent Quality Suite
         shell: pwsh
         run: python quality/tools/run_quality_suite.py --suite agent_engineering_harness_suite --run
@@ -124,4 +113,3 @@ jobs:
             quality/evals/reports/vision_agent_quality_artifact_manifest.json
             quality/evals/reports/vision_agent_quality_artifact_manifest.md
             test_results/agent_engineering_harness/**/*.trx
-            test_results/agent_engineering_harness/agent_ui_contract_output.txt
