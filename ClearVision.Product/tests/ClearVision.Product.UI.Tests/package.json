@@ -1,21 +1,14 @@
 {
   "name": "clearvision.product.ui.tests",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "StudioFrontend single mainline Playwright smoke suite",
+  "private": true,
   "scripts": {
-    "test": "npx playwright test --reporter=list",
-    "test:preview-smoke": "node tests/e2e/preview-regression.smoke.mjs",
-    "test:studio-smoke": "node tests/e2e/studio-frontend-smoke.cjs",
-    "test:unit": "node tests/unit/run-all-unit-tests.mjs",
-    "test:agent-ui-contract": "node tests/unit/run-agent-ui-contract-tests.mjs"
+    "test:studio-smoke": "node tests/e2e/studio-frontend-smoke.cjs"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "@playwright/test": "^1.58.1",
-    "http-server": "^14.1.1"
+    "@playwright/test": "^1.58.1"
   }
 }

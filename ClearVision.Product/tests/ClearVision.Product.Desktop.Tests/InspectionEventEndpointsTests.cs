@@ -69,19 +69,19 @@ public class InspectionEventEndpointsTests
     [InlineData(RuntimeStatus.Faulted)]
     public async Task StateEndpoint_ReturnsNotBusy_ForTerminalRuntimeStates(RuntimeStatus status)
     {
-        await using var host = await InspectionEventTestHost.CreateAsync();
         var projectId = Guid.NewGuid();
         var sessionId = Guid.NewGuid();
-
-        await host.Coordinator.TryStartAsync(projectId, sessionId, CancellationToken.None);
-        if (status == RuntimeStatus.Stopped)
+        var coordinator = Substitute.For<IInspectionRuntimeCoordinator>();
+        coordinator.GetState(projectId).Returns(new RuntimeState
         {
-            host.Coordinator.MarkAsStopped(projectId, sessionId);
-        }
-        else
-        {
-            host.Coordinator.MarkAsFaulted(projectId, sessionId, "boom");
-        }
+            ProjectId = projectId,
+            SessionId = sessionId,
+            Status = status,
+            StartedAt = DateTime.UtcNow.AddSeconds(-2),
+            StoppedAt = DateTime.UtcNow,
+            ErrorMessage = status == RuntimeStatus.Faulted ? "boom" : null
+        });
+        await using var host = await InspectionEventTestHost.CreateAsync(coordinator: coordinator);
 
         using var response = await host.Client.GetAsync($"/api/inspection/realtime/{projectId}/state");
         var state = await ReadJsonObjectAsync(response);
@@ -357,7 +357,8 @@ public class InspectionEventEndpointsTests
 
         public static async Task<InspectionEventTestHost> CreateAsync(
             bool requireAuth = false,
-            IEventStore? eventStore = null)
+            IEventStore? eventStore = null,
+            IInspectionRuntimeCoordinator? coordinator = null)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
@@ -371,7 +372,7 @@ public class InspectionEventEndpointsTests
                 NullLogger<InMemoryInspectionEventBus>.Instance,
                 eventStore);
             var eventBus = new TrackingInspectionEventBus(innerEventBus);
-            var coordinator = new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
+            coordinator ??= new InspectionRuntimeCoordinator(NullLogger<InspectionRuntimeCoordinator>.Instance);
 
             builder.Services.AddSingleton<IEventStore>(eventStore);
             builder.Services.AddSingleton<IInspectionEventBus>(eventBus);

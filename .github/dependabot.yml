@@ -12,6 +12,11 @@ updates:
           - "Microsoft.EntityFrameworkCore*"
           - "Microsoft.Data.*"
   - package-ecosystem: "npm"
+    directory: "/ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
     directory: "/ClearVision.Product/tests/ClearVision.Product.UI.Tests"
     schedule:
       interval: "weekly"

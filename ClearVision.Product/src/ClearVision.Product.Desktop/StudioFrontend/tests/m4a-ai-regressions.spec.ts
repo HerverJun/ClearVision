@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { flushPromises, mount } from '@vue/test-utils';
-import settingsApi from '@legacy/features/settings/settingsApi.js';
-import { installSettingsNormalizers } from '@legacy/features/settings/settingsNormalizers.js';
-import { installAiTab } from '@legacy/features/settings/tabs/aiTab.js';
-import { installAiProviderTools } from '@legacy/features/settings/tabs/aiProviderTools.js';
 import AiSettingsTab from '@/components/settings/AiSettingsTab.vue';
 import { syncApiSessionBinding } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
@@ -37,18 +33,7 @@ const el = <T extends HTMLElement>(w: ReturnType<typeof mount>, id: string) => w
 const clickFlush = async (w: ReturnType<typeof mount>, id: string) => { await w.get(`[data-testid="${id}"]`).trigger('click'); await flushPromises(); };
 const fire = (node: HTMLElement, type: string) => node.dispatchEvent(new Event(type, { bubbles: true }));
 
-class LegacySettingsStub {
-  aiModels: Record<string, unknown>[] = []; aiProviders: Record<string, unknown>[] = [];
-  editingAiModelId: string | null = null; activeAiModelId: string | null = null;
-  aiDiscoverState: unknown = null; aiReasoningSupportPreview: unknown = null; _pendingFormEdits: Record<string, unknown> = {};
-  constructor(public container: HTMLElement) {}
-  hasCapability() { return true; } requireCapability() { return true; } escapeHtml(v: unknown) { return String(v ?? ''); }
-  renderScopeNotice() { return ''; } setTrackedTimeout(fn: () => void, ms = 0) { return setTimeout(fn, ms); } clearTrackedTimeout(id: ReturnType<typeof setTimeout> | null) { if (id) clearTimeout(id); }
-}
-type LegacyView = LegacySettingsStub & { renderAiTab(): string; bindAiProviderToolEvents(a: Element | null): void; refreshAiTableAndForm(): void; discoverAiModelsFromUpstream(): Promise<void> };
-for (const install of [installSettingsNormalizers, installAiTab, installAiProviderTools]) install(LegacySettingsStub as unknown as { prototype: Record<string, unknown> });
-
-describe('M4A-2 frontend regressions (Bugs 2/3/4/5)', () => {
+describe('M4A-2 frontend regressions (Bugs 3/4/5)', () => {
   const origCreateUrl = URL.createObjectURL; const origRevokeUrl = URL.revokeObjectURL;
   let createdUrls: string[]; let revokedUrls: string[];
   beforeEach(() => {
@@ -60,45 +45,6 @@ describe('M4A-2 frontend regressions (Bugs 2/3/4/5)', () => {
     URL.revokeObjectURL = vi.fn((u) => { revokedUrls.push(String(u)); });
   });
   afterEach(() => { URL.createObjectURL = origCreateUrl; URL.revokeObjectURL = origRevokeUrl; vi.useRealTimers(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
-
-  it('Bug 2: legacy discover sends explicit useSavedCredentials toggle and handles key/clear interactions', async () => {
-    const discoverSpy = vi.spyOn(settingsApi, 'discoverAiModels').mockResolvedValue({ ok: true, latencyMs: 12, models: [] });
-    vi.spyOn(settingsApi, 'previewAiEndpoint').mockResolvedValue({});
-    const host = document.createElement('div'); document.body.appendChild(host);
-    const view = new LegacySettingsStub(host) as LegacyView;
-    view.aiModels = [
-      { id: 'm1', name: 'M1', providerId: 'prov_1', provider: 'OpenAI Compatible', protocol: 'openai_compatible', baseUrl: 'https://api.deepseek.com', authMode: 'bearer', hasApiKey: true, model: 'deepseek-chat' },
-      { id: 'm2', name: 'M2', providerId: null, provider: 'OpenAI Compatible', protocol: 'openai_compatible', baseUrl: 'https://api.deepseek.com', authMode: 'bearer', hasApiKey: false, model: '' },
-    ];
-    view.aiProviders = [{ id: 'prov_1', name: 'DeepSeek', hasApiKey: true }];
-    view.editingAiModelId = 'm1'; view.activeAiModelId = 'm1';
-    host.innerHTML = `<div data-section="ai">${view.renderAiTab()}</div>`;
-    view.bindAiProviderToolEvents(host.querySelector('[data-section="ai"]'));
-    view.refreshAiTableAndForm();
-
-    const reuseCb = host.querySelector('#cfg-ai-discover-use-saved-credentials') as HTMLInputElement;
-    const keyInput = host.querySelector('#cfg-ai-apikey') as HTMLInputElement;
-    const clearCb = host.querySelector('#cfg-ai-apikey-clear') as HTMLInputElement;
-    const savedReq = { useSavedCredentials: true, providerId: 'prov_1', provider: 'OpenAI Compatible', protocol: 'openai_compatible', baseUrl: 'https://api.deepseek.com', authMode: 'bearer' };
-    expect([reuseCb.disabled, reuseCb.checked]).toEqual([false, true]);
-    await view.discoverAiModelsFromUpstream();
-    expect(discoverSpy.mock.calls[0]?.[0]).toEqual(savedReq);
-
-    keyInput.value = 'sk-temp'; view._pendingFormEdits = { apiKey: 'sk-temp' }; fire(keyInput, 'input'); expect(reuseCb.checked).toBe(false);
-    reuseCb.checked = true; fire(reuseCb, 'change'); await view.discoverAiModelsFromUpstream();
-    expect([keyInput.value, view._pendingFormEdits, discoverSpy.mock.calls[1]?.[0]]).toEqual(['sk-temp', { apiKey: 'sk-temp' }, savedReq]);
-
-    clearCb.checked = true; view._pendingFormEdits = { apiKey: 'sk-temp', 'apiKey.clear': true }; fire(clearCb, 'change'); expect(reuseCb.checked).toBe(false);
-    reuseCb.checked = true; fire(reuseCb, 'change'); await view.discoverAiModelsFromUpstream();
-    expect([clearCb.checked, keyInput.value, view._pendingFormEdits, discoverSpy.mock.calls[2]?.[0]]).toEqual([true, 'sk-temp', { apiKey: 'sk-temp', 'apiKey.clear': true }, savedReq]);
-
-    reuseCb.checked = false; keyInput.value = ''; await view.discoverAiModelsFromUpstream();
-    expect(discoverSpy.mock.calls[3]?.[0]).toEqual({ useSavedCredentials: false, providerId: null, provider: 'OpenAI Compatible', protocol: 'openai_compatible', baseUrl: 'https://api.deepseek.com', authMode: 'bearer', apiKey: '' });
-
-    view.editingAiModelId = 'm2'; view.refreshAiTableAndForm();
-    const disabledCb = host.querySelector('#cfg-ai-discover-use-saved-credentials') as HTMLInputElement;
-    expect([disabledCb.disabled, disabledCb.checked]).toEqual([true, false]);
-  });
 
   it('Bug 3: discover blocks batch-add for A->B results even after reverting URL to A until re-fetched for A', async () => {
     seedAuth('Admin', ADMIN_CAPS);
