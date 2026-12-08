@@ -356,11 +356,29 @@ public class AiApiClient
         };
     }
 
-    private static string BuildOpenAiApiUrl(AiGenerationOptions options) =>
-        AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOpenAiChatUrl(options.BaseUrl), options.ExtraQuery);
+    private static void EnsureNonOpenAiProviderHasExplicitBaseUrl(AiGenerationOptions options)
+    {
+        if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+            return;
 
-    private static string BuildOpenAiResponsesApiUrl(AiGenerationOptions options) =>
-        AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOpenAiResponsesUrl(options.BaseUrl), options.ExtraQuery);
+        if (string.Equals(options.Provider?.Trim(), "OpenAI", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        throw new InvalidOperationException(
+            "未配置上游连接地址 (BaseUrl)，已阻止向默认公网 OpenAI 地址发送请求。");
+    }
+
+    private static string BuildOpenAiApiUrl(AiGenerationOptions options)
+    {
+        EnsureNonOpenAiProviderHasExplicitBaseUrl(options);
+        return AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOpenAiChatUrl(options.BaseUrl), options.ExtraQuery);
+    }
+
+    private static string BuildOpenAiResponsesApiUrl(AiGenerationOptions options)
+    {
+        EnsureNonOpenAiProviderHasExplicitBaseUrl(options);
+        return AiEndpointResolver.AppendQuery(AiEndpointResolver.ResolveOpenAiResponsesUrl(options.BaseUrl), options.ExtraQuery);
+    }
 
     private static string BuildAzureOpenAiApiUrl(AiGenerationOptions options)
     {

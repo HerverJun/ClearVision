@@ -150,6 +150,16 @@ public class AiConfigStore
                 throw new InvalidOperationException($"AI model id already exists: {candidateModel.Id}");
             }
 
+            var candidateProviders = _providers.Select(x => x.Clone()).ToList();
+            if (!string.IsNullOrWhiteSpace(candidateModel.ProviderId))
+            {
+                var target = candidateProviders.FirstOrDefault(p =>
+                        string.Equals(p.Id, candidateModel.ProviderId, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"服务商 {candidateModel.ProviderId} 不存在。");
+                EnsureProviderConnectionNotConflicting(candidateModel.BaseUrl, target.BaseUrl);
+                target.ApplyTo(candidateModel);
+            }
+
             StampNewModel(candidateModel);
             candidateModel.ValidateReasoningConfiguration();
             candidateModel.Capabilities = (candidateModel.Capabilities?.Clone() ?? AiModelCapabilities.Infer(candidateModel.Provider, candidateModel.Model)).Normalize();
@@ -158,7 +168,7 @@ public class AiConfigStore
                 candidateModel.IsActive = true;
 
             candidateModels.Add(candidateModel);
-            CommitAndActivateCandidateLocked(candidateModels, "add");
+            CommitAndActivateCandidateLocked(candidateModels, "add", candidateProviders);
             committed = CloneModel(candidateModel);
         }
 
@@ -191,9 +201,11 @@ public class AiConfigStore
             var candidateProviders = _providers.Select(x => x.Clone()).ToList();
             if (!string.IsNullOrWhiteSpace(updated.ProviderId))
             {
-                // 显式指定服务商：连接字段以服务商为准，忽略请求里的连接字段。
-                var target = candidateProviders.FirstOrDefault(p => p.Id == updated.ProviderId)
+                // 显式指定服务商：不允许同时携带与该服务商冲突的连接地址，避免静默丢弃。
+                var target = candidateProviders.FirstOrDefault(p =>
+                        string.Equals(p.Id, updated.ProviderId, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"服务商 {updated.ProviderId} 不存在。");
+                EnsureProviderConnectionNotConflicting(updated.BaseUrl, target.BaseUrl);
                 target.ApplyTo(candidate);
             }
             else
@@ -1289,6 +1301,20 @@ public class AiConfigStore
         IsEnabled = model.IsEnabled
     };
 
+    private static void EnsureProviderConnectionNotConflicting(string? requestedBaseUrl, string? providerBaseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(requestedBaseUrl))
+            return;
+
+        var normalizedRequest = requestedBaseUrl.Trim();
+        var normalizedProvider = string.IsNullOrWhiteSpace(providerBaseUrl) ? null : providerBaseUrl.Trim();
+        if (!string.Equals(normalizedRequest, normalizedProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "指定 providerId 时不能同时修改连接地址 BaseUrl；请通过服务商接口更新，或省略 providerId 以按模型写穿。");
+        }
+    }
+
     private static void ApplyUpdatedValues(
         AiModelConfig candidate,
         AiModelConfig updated,
@@ -1301,7 +1327,9 @@ public class AiConfigStore
         candidate.DisplayName = updated.DisplayName ?? candidate.DisplayName;
         candidate.Provider = updated.Provider ?? candidate.Provider;
         candidate.Model = updated.Model ?? candidate.Model;
-        candidate.BaseUrl = updated.BaseUrl;
+        candidate.BaseUrl = string.IsNullOrWhiteSpace(updated.BaseUrl)
+            ? candidate.BaseUrl
+            : updated.BaseUrl.Trim();
         candidate.TimeoutMs = updated.TimeoutMs > 0 ? updated.TimeoutMs : candidate.TimeoutMs;
         candidate.Protocol = updated.Protocol ?? (providerChanged ? null : candidate.Protocol);
         candidate.WireApi = updated.WireApi ?? candidate.WireApi;

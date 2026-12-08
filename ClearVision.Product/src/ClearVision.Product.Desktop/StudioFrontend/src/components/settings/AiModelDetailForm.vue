@@ -209,9 +209,29 @@ function buildValidatedPayload(): AiModelUpdateRequest | null {
 
 function handleSave(): void { const payload = buildValidatedPayload(); if (payload) emit('save', payload); }
 function handleSaveAndTest(): void { const payload = buildValidatedPayload(); if (payload) emit('test', payload); }
-function applyModelId(modelId: string): void {
+interface DiscoveredConnectionPayload {
+  provider?: string;
+  protocol?: string;
+  baseUrl?: string;
+  authMode?: string;
+  authHeaderName?: string;
+  apiKey?: string;
+}
+
+function applyModelId(modelId: string, connection?: DiscoveredConnectionPayload): void {
   draft.value.model = modelId;
   if (!draft.value.name.trim() || draft.value.name.trim() === '新建模型') draft.value.name = modelId;
+  if (connection) {
+    if (connection.provider?.trim()) draft.value.provider = connection.provider.trim();
+    if (connection.protocol) draft.value.protocol = connection.protocol as AiModelFormDraft['protocol'];
+    if (connection.baseUrl?.trim()) draft.value.baseUrl = connection.baseUrl.trim();
+    if (connection.authMode) draft.value.authMode = connection.authMode as AiModelFormDraft['authMode'];
+    if (connection.authHeaderName !== undefined) draft.value.authHeaderName = connection.authHeaderName.trim();
+    if (connection.apiKey?.trim()) {
+      draft.value.apiKeyMode = 'replace';
+      draft.value.apiKeyInput = connection.apiKey.trim();
+    }
+  }
   validationError.value = '';
 }
 
@@ -313,7 +333,7 @@ defineExpose({
 
     <div class="grid gap-1.5">
       <label for="ai-input-baseurl" class="text-[11px] font-medium text-fg-muted">API 地址 (Base URL)</label>
-      <input id="ai-input-baseurl" v-model="draft.baseUrl" type="text" :disabled="!canUpdate || saving" placeholder="例如 https://api.deepseek.com/v1（留空使用默认地址）" data-testid="ai-input-baseurl" :class="[INPUT_CLS, 'font-mono']" />
+      <input id="ai-input-baseurl" v-model="draft.baseUrl" type="text" :disabled="!canUpdate || saving" :placeholder="draft.protocol === 'ollama_native' ? '例如 http://localhost:11434（留空默认本机 Ollama）' : '例如 https://api.deepseek.com/v1 或 http://10.x.x.x:8000/v1（必填）'" data-testid="ai-input-baseurl" :class="[INPUT_CLS, 'font-mono']" />
       <div v-if="endpointPreview" class="rounded-md border border-border bg-toolbar/70 px-3 py-2 text-[11px] text-fg-muted space-y-1" data-testid="ai-endpoint-preview">
         <div class="flex flex-wrap items-center gap-1.5"><span class="text-fg-subtle">请求地址：</span><code class="font-mono text-fg">{{ endpointPreview.chatUrl || '由 Deployment 决定' }}</code></div>
         <div class="flex flex-wrap items-center gap-1.5">

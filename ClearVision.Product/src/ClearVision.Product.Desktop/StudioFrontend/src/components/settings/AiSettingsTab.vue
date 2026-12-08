@@ -250,9 +250,16 @@ async function handleBatchAddModels(payload: { providerId: string; wireApi: stri
   }, null, '批量添加模型失败');
 }
 
-function handleUseDiscoveredModel(modelId: string): void {
-  detailFormRef.value?.applyModelId(modelId);
-  pushToast(`已填入模型标识：${modelId}，保存后生效`, 'info');
+function handleUseDiscoveredModel(
+  modelId: string,
+  connection?: { provider: string; protocol: string; baseUrl: string; authMode: string; authHeaderName: string; apiKey?: string },
+): void {
+  detailFormRef.value?.applyModelId(modelId, connection);
+  const syncedUrl = connection?.baseUrl?.trim();
+  pushToast(
+    syncedUrl ? `已填入模型标识与连接地址 (${syncedUrl})，保存后生效` : `已填入模型标识：${modelId}，保存后生效`,
+    'info',
+  );
 }
 
 function handleInvalidateEndpoint(): void {
