@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using System.Xml.Linq;
 using Microsoft.Extensions.Hosting;
 
 namespace ClearVision.Product.Desktop.Tests;
@@ -86,6 +87,68 @@ public sealed class ProgramStaticAssetsTests : IDisposable
             await app.StopAsync();
             await app.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public void DesktopProjectTargets_ShouldNotGateStudioFrontendCopyTargetsOnDynamicItems()
+    {
+        var repoRoot = FindRepoRoot();
+        var csprojPath = Path.Combine(
+            repoRoot,
+            "ClearVision.Product",
+            "src",
+            "ClearVision.Product.Desktop",
+            "ClearVision.Product.Desktop.csproj");
+        File.Exists(csprojPath).Should().BeTrue("Desktop project file must exist");
+
+        var doc = XDocument.Load(csprojPath);
+        var targets = doc.Descendants()
+            .Where(e => e.Name.LocalName == "Target")
+            .ToDictionary(e => (string?)e.Attribute("Name") ?? string.Empty, e => e);
+
+        targets.Should().ContainKeys(
+            "CollectStudioFrontendAssets",
+            "CopyStudioFrontendAssetsToOutput",
+            "CopyStudioFrontendAssetsToPublish");
+
+        var collectTarget = targets["CollectStudioFrontendAssets"];
+        ((string?)collectTarget.Attribute("Condition") ?? string.Empty)
+            .Should().NotContain("Exists(", "Target Condition runs before DependsOnTargets='BuildStudioFrontend'");
+
+        var assetInclude = collectTarget.Descendants()
+            .FirstOrDefault(e => e.Name.LocalName == "StudioFrontendDistAsset");
+        assetInclude.Should().NotBeNull();
+        ((string?)assetInclude!.Attribute("Exclude") ?? string.Empty)
+            .Should().Contain(".vite", "Vite build manifest must be excluded from copied runtime/publish assets");
+
+        foreach (var targetName in new[] { "CopyStudioFrontendAssetsToOutput", "CopyStudioFrontendAssetsToPublish" })
+        {
+            var target = targets[targetName];
+            ((string?)target.Attribute("Condition") ?? string.Empty)
+                .Should().NotContain(
+                    "StudioFrontendDistAsset",
+                    $"{targetName} Condition is evaluated before DependsOnTargets='CollectStudioFrontendAssets'");
+            target.Descendants().Any(e => e.Name.LocalName == "Copy")
+                .Should().BeTrue($"{targetName} must copy collected StudioFrontend assets");
+            target.Descendants().Any(e => e.Name.LocalName == "Error")
+                .Should().BeTrue($"{targetName} must fail fast when StudioFrontend assets are missing");
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, ".git")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate repository root (.git) from test base directory.");
     }
 
     private static string GetHeader(HttpResponseMessage response, string headerName)

@@ -383,6 +383,13 @@ $checksumLines = @($checksumFiles | ForEach-Object {
 })
 Write-Utf8NoBom -Path $packageChecksumsPath -Content (($checksumLines -join "`n") + "`n")
 
+if ($Application -eq "Studio") {
+    $studioEntry = Join-Path $stagingDir "wwwroot\app\index.html"
+    if (-not (Test-Path -LiteralPath $studioEntry -PathType Leaf)) {
+        throw "StudioFrontend entry asset missing from portable staging directory: $studioEntry"
+    }
+}
+
 & (Join-Path $repoRoot "scripts\Test-ReleasePublishHygiene.ps1") `
     -PublishDirectory $stagingDir `
     -AllowedManifestRelativePath "release/package-content-manifest.json"
