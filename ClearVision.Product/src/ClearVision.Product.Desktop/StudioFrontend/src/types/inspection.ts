@@ -2,8 +2,8 @@ import {
   normalizeCanonicalOutcome,
   type CanonicalOutcomeCategory,
   type CanonicalOutcomeTone,
-} from '@legacy/features/inspection/canonicalOutcome.mjs';
-import { normalizeAnalysisCard, type ResultCard } from '@legacy/features/results/portDataTypeRenderer.mjs';
+} from '@/engine/features/inspection/canonicalOutcome.mjs';
+import { normalizeAnalysisCard, type ResultCard } from '@/engine/features/results/portDataTypeRenderer.mjs';
 import { ApiError } from '@/lib/apiClient';
 import type { GlobalVariableValueType } from '@/types/globalVariables';
 import type { ProjectFlowData } from '@/types/studio';

@@ -1,21 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import {
-  DialogContent,
-  DialogDescription,
-  DialogOverlay,
-  DialogPortal,
-  DialogRoot,
-  DialogTitle,
-} from 'reka-ui';
-import { AlertCircle, Check, Eye, Loader2, RefreshCw, RotateCcw, Variable, X } from 'lucide-vue-next';
+import { DialogDescription, DialogTitle } from 'reka-ui';
+import { AlertCircle, Check, Eye, Loader2, RefreshCw, RotateCcw, Variable } from 'lucide-vue-next';
 import {
   coerceGlobalVariableValue,
   formatGlobalVariableValue,
   formatValueForInput,
   getTypeLabel,
-} from '@legacy/features/global-variables/globalVariableStore.js';
+} from '@/engine/features/global-variables/globalVariableStore.js';
+import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiDrawer from '@/components/ui/UiDrawer.vue';
 import { ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import type { RuntimeGlobalVariableValueDto } from '@/types/inspection';
@@ -155,99 +150,88 @@ function formatUtcTime(iso: string | null): string {
 </script>
 
 <template>
-  <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
-    <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-      <DialogContent
-        class="fixed inset-y-0 right-0 z-[160] flex w-[min(480px,100vw)] flex-col border-l border-border bg-surface cv-shadow-float focus:outline-none"
-        data-testid="runtime-variables-drawer"
-      >
-        <!-- Header -->
-        <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div class="flex items-center gap-2 min-w-0">
-            <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
-              <Variable class="size-4" />
-            </div>
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <DialogTitle class="text-sm font-semibold text-fg">运行态全局变量</DialogTitle>
-                <span
-                  v-if="!canEdit"
-                  class="inline-flex items-center gap-1 rounded border border-info/30 bg-info-soft px-1.5 py-0.25 text-[10px] font-medium text-info-soft-fg"
-                  data-testid="runtime-vars-readonly-badge"
-                >
-                  <Eye class="size-2.5" />只读
-                </span>
-              </div>
-              <DialogDescription class="text-[11px] text-fg-subtle">
-                查看与维护当前工程运行会话中的实时变量值
-              </DialogDescription>
-            </div>
+  <UiDrawer
+    :open="open"
+    title="运行态全局变量"
+    size="sm"
+    test-id="runtime-variables-drawer"
+    close-test-id="btn-close-runtime-vars"
+    header-class="px-4 py-3"
+    body-class="p-4 space-y-2.5"
+    @update:open="(v) => emit('update:open', v)"
+  >
+    <template #header>
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
+          <Variable class="size-4" />
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <DialogTitle class="text-sm font-semibold text-fg">运行态全局变量</DialogTitle>
+            <UiBadge v-if="!canEdit" tone="info" data-testid="runtime-vars-readonly-badge">
+              <Eye class="size-3" />只读
+            </UiBadge>
           </div>
+          <DialogDescription class="text-xs text-fg-subtle">
+            查看与维护当前工程运行会话中的实时变量值
+          </DialogDescription>
+        </div>
+      </div>
+    </template>
 
-          <button
-            type="button"
-            aria-label="关闭抽屉"
-            data-testid="btn-close-runtime-vars"
-            class="grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer"
-            @click="emit('update:open', false)"
+    <template #subheader>
+      <!-- Toolbar -->
+      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-4 py-2">
+        <span class="text-xs text-fg-muted">共 {{ variables.length }} 个变量</span>
+        <div class="flex items-center gap-1.5">
+          <UiButton
+            variant="secondary"
+            size="xs"
+            :disabled="loading"
+            data-testid="btn-refresh-runtime-vars"
+            @click="handleRefresh"
           >
-            <X class="size-4" />
-          </button>
+            <Loader2 v-if="loading" class="size-3 animate-spin" />
+            <RefreshCw v-else class="size-3" />
+            <span>刷新</span>
+          </UiButton>
+          <UiButton
+            variant="danger"
+            size="xs"
+            :disabled="!canEdit || mutating || variables.length === 0"
+            :title="
+              !canEdit
+                ? '需要工程编辑权限（project.edit）'
+                : hasAnyBlockedForResetAll
+                  ? '存在禁止手动写入的变量，全部重置将返回 GV030'
+                  : '重置全部运行态变量到初始值'
+            "
+            data-testid="btn-reset-all-runtime-vars"
+            @click="handleResetAll"
+          >
+            <RotateCcw class="size-3" />
+            <span>重置全部</span>
+          </UiButton>
         </div>
+      </div>
 
-        <!-- Toolbar -->
-        <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-4 py-2">
-          <span class="text-[11px] text-fg-muted">共 {{ variables.length }} 个变量</span>
-          <div class="flex items-center gap-1.5">
-            <UiButton
-              variant="secondary"
-              size="xs"
-              :disabled="loading"
-              data-testid="btn-refresh-runtime-vars"
-              @click="handleRefresh"
-            >
-              <Loader2 v-if="loading" class="size-3 animate-spin" />
-              <RefreshCw v-else class="size-3" />
-              <span>刷新</span>
-            </UiButton>
-            <UiButton
-              variant="danger"
-              size="xs"
-              :disabled="!canEdit || mutating || variables.length === 0"
-              :title="
-                !canEdit
-                  ? '需要工程编辑权限（project.edit）'
-                  : hasAnyBlockedForResetAll
-                    ? '存在禁止手动写入的变量，全部重置将返回 GV030'
-                    : '重置全部运行态变量到初始值'
-              "
-              data-testid="btn-reset-all-runtime-vars"
-              @click="handleResetAll"
-            >
-              <RotateCcw class="size-3" />
-              <span>重置全部</span>
-            </UiButton>
-          </div>
-        </div>
+      <!-- Notices -->
+      <div v-if="isProjectRunning" class="mx-4 mt-3 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg">
+        当前工程正在连续运行，手动修改或重置将返回冲突（GV031）；请先停止检测后再操作。
+      </div>
 
-        <!-- Notices -->
-        <div v-if="isProjectRunning" class="mx-4 mt-3 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[11px] text-warn-soft-fg">
-          当前工程正在连续运行，手动修改或重置将返回冲突（GV031）；请先停止检测后再操作。
-        </div>
+      <div
+        v-if="bannerError"
+        role="alert"
+        data-testid="runtime-vars-error-banner"
+        class="mx-4 mt-3 flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
+      >
+        <AlertCircle class="mt-0.5 size-3.5 shrink-0 text-ng" />
+        <span>{{ bannerError }}</span>
+      </div>
+    </template>
 
-        <div
-          v-if="bannerError"
-          role="alert"
-          data-testid="runtime-vars-error-banner"
-          class="mx-4 mt-3 flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
-        >
-          <AlertCircle class="mt-0.5 size-3.5 shrink-0 text-ng" />
-          <span>{{ bannerError }}</span>
-        </div>
-
-        <!-- Variable List -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
+    <!-- Variable List -->
           <div v-if="loading && variables.length === 0" class="flex items-center justify-center gap-2 py-12 text-xs text-fg-muted">
             <Loader2 class="size-4 animate-spin text-action" />
             <span>正在加载运行态变量...</span>
@@ -267,11 +251,11 @@ function formatUtcTime(iso: string | null): string {
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 min-w-0">
                   <span class="truncate text-xs font-semibold text-fg">{{ item.displayName || item.name }}</span>
-                  <span class="shrink-0 rounded border border-border bg-toolbar px-1.5 py-0.25 text-[10px] text-fg-muted">
+                  <span class="shrink-0 rounded border border-border bg-toolbar px-1.5 py-0.25 text-xs text-fg-muted">
                     {{ getTypeLabel(item.valueType) }}
                   </span>
                 </div>
-                <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-fg-subtle">
+                <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-fg-subtle">
                   <span>{{ item.name }}</span>
                   <span>v{{ item.version }}</span>
                   <span v-if="item.updatedBy">{{ item.updatedBy }}</span>
@@ -280,14 +264,14 @@ function formatUtcTime(iso: string | null): string {
               </div>
               <span
                 v-if="!item.manualWriteAllowed"
-                class="shrink-0 rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[10px] text-warn-soft-fg"
+                class="shrink-0 rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-xs text-warn-soft-fg"
                 title="后端禁止手动写入或重置此变量（GV030）"
               >
                 禁手写
               </span>
             </div>
 
-            <div class="text-[11px] text-fg-muted">
+            <div class="text-xs text-fg-muted">
               当前值：<strong class="font-mono text-fg">{{ formatGlobalVariableValue(item.value) }}</strong>
             </div>
 
@@ -333,12 +317,9 @@ function formatUtcTime(iso: string | null): string {
               </UiButton>
             </div>
 
-            <div v-if="rowErrors[item.variableId]" class="text-[11px] text-ng-soft-fg">
+            <div v-if="rowErrors[item.variableId]" class="text-xs text-ng-soft-fg">
               {{ rowErrors[item.variableId] }}
             </div>
           </article>
-        </div>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+  </UiDrawer>
 </template>

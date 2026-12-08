@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
         <Activity class="size-4 shrink-0 text-info" />
         <h3 class="text-[13px] font-semibold text-fg">即时运行与收发调试</h3>
         <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+          class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
           :class="statusBadge.badgeClass"
           :title="status?.lastError || ''"
           data-testid="tcp-runtime-status-badge"
@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Endpoint & Last Error Strip -->
-      <div class="grid grid-cols-1 gap-2 rounded-md border border-border bg-toolbar px-3 py-2 text-[11px] sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-2 rounded-md border border-border bg-toolbar px-3 py-2 text-xs sm:grid-cols-3">
         <div class="truncate">
           <span class="text-fg-subtle">本地端点：</span>
           <span class="font-mono text-fg">{{ status?.localEndpoint || '--' }}</span>
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
       <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div class="space-y-2 rounded-md border border-border bg-toolbar/50 p-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="inline-flex items-center rounded-md border border-border bg-toolbar p-0.5 text-[11px]">
+            <div class="inline-flex items-center rounded-md border border-border bg-toolbar p-0.5 text-xs">
               <button
                 type="button"
                 class="rounded px-2 py-0.5 font-medium transition-colors cursor-pointer"
@@ -361,7 +361,7 @@ onBeforeUnmount(() => {
           />
 
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-fg-subtle">
+            <span class="text-xs text-fg-subtle">
               响应超时：{{ profile.timeoutMs }} ms
             </span>
             <UiButton
@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-col space-y-2 rounded-md border border-border bg-toolbar/50 p-3">
           <div class="flex items-center justify-between">
             <span class="text-xs font-medium text-fg">最近响应</span>
-            <span class="font-mono text-[11px] text-fg-subtle">
+            <span class="font-mono text-xs text-fg-subtle">
               {{ status?.lastReceivedAtUtc ? `接收于 ${formatTimestamp(status.lastReceivedAtUtc)}` : '暂无响应' }}
             </span>
           </div>
@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center justify-between border-b border-border bg-toolbar px-3 py-2">
           <div class="flex items-center gap-2">
             <span class="text-xs font-medium text-fg">收发报文帧日志</span>
-            <span class="rounded border border-border bg-surface px-1.5 py-0.25 font-mono text-[10px] tabular-nums text-fg-muted">
+            <span class="rounded border border-border bg-surface px-1.5 py-0.25 font-mono text-xs tabular-nums text-fg-muted">
               {{ frames.length }} 条
             </span>
           </div>
@@ -415,8 +415,8 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="max-h-60 overflow-auto">
-          <table class="w-full min-w-[600px] border-collapse text-left text-xs">
-            <thead class="sticky top-0 bg-toolbar text-[11px] text-fg-muted">
+          <table class="w-full min-w-[600px] border-collapse text-left text-[13px]">
+            <thead class="sticky top-0 bg-toolbar text-xs text-fg-muted">
               <tr class="border-b border-border">
                 <th class="w-20 px-3 py-1.5 font-medium">时间</th>
                 <th class="w-16 px-3 py-1.5 font-medium">方向</th>
@@ -437,27 +437,27 @@ onBeforeUnmount(() => {
                 :key="frame.id"
                 class="hover:bg-toolbar/60"
               >
-                <td class="px-3 py-1.5 font-mono text-[11px] tabular-nums text-fg-subtle">
+                <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-subtle">
                   {{ formatTimestamp(frame.timestampUtc) }}
                 </td>
                 <td class="px-3 py-1.5">
                   <span
-                    class="inline-block rounded border px-1.5 py-0.25 font-mono text-[10px] font-medium"
+                    class="inline-block rounded border px-1.5 py-0.25 font-mono text-xs font-medium"
                     :class="directionBadgeClass(frame.direction)"
                   >
                     {{ frame.direction }}
                   </span>
                 </td>
-                <td class="px-3 py-1.5 font-mono text-[11px] tabular-nums text-fg-muted">
+                <td class="px-3 py-1.5 font-mono text-xs tabular-nums text-fg-muted">
                   {{ frame.byteCount }}
                 </td>
-                <td class="max-w-[140px] truncate px-3 py-1.5 font-mono text-[11px] text-fg-subtle" :title="frame.remoteEndpoint || ''">
+                <td class="max-w-[140px] truncate px-3 py-1.5 font-mono text-xs text-fg-subtle" :title="frame.remoteEndpoint || ''">
                   {{ frame.remoteEndpoint || '—' }}
                 </td>
-                <td class="max-w-[200px] truncate px-3 py-1.5 font-mono text-[11px] text-fg" :title="frame.text">
+                <td class="max-w-[200px] truncate px-3 py-1.5 font-mono text-xs text-fg" :title="frame.text">
                   {{ frame.text || '—' }}
                 </td>
-                <td class="max-w-[200px] truncate px-3 py-1.5 font-mono text-[11px] text-fg-muted" :title="frame.hex">
+                <td class="max-w-[200px] truncate px-3 py-1.5 font-mono text-xs text-fg-muted" :title="frame.hex">
                   {{ frame.hex || '—' }}
                 </td>
               </tr>

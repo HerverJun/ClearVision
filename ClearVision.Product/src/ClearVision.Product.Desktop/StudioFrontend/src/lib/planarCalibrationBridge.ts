@@ -1,4 +1,4 @@
-import webMessageBridge from '@legacy/core/messaging/webMessageBridge.js';
+import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
 import { WEB_MESSAGE_REJECTED, isWebView2HostAvailable, unwrapBridgePayload } from '@/lib/filePicker';
 import {
   PLANAR_ACCEPTANCE_THRESHOLDS,

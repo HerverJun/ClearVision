@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { ChevronLeft, ChevronRight, Eye, GitCompareArrows, Image as ImageIcon } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import { RESULTS_PAGE_SIZE_OPTIONS, type ResultListRow, type ResultsDataSource } from '@/types/results';
 
 const props = defineProps<{
@@ -20,6 +21,11 @@ const emit = defineEmits<{
   changePage: [pageIndex: number];
   changePageSize: [pageSize: number];
 }>();
+
+const pageSizeOptions: readonly UiSelectOption[] = RESULTS_PAGE_SIZE_OPTIONS.map((size) => ({
+  value: String(size),
+  label: `${size} 条`,
+}));
 
 const totalPages = computed(() => Math.max(1, Math.ceil(props.totalCount / Math.max(1, props.pageSize))));
 const rangeStart = computed(() => (props.totalCount === 0 ? 0 : props.pageIndex * props.pageSize + 1));
@@ -65,29 +71,32 @@ function shortHash(value?: string | null): string {
 
 <template>
   <section class="rounded-lg border border-border bg-surface cv-shadow-card overflow-hidden" data-testid="results-table">
-    <div class="flex items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-3.5 py-2">
-      <div class="text-xs font-semibold text-fg">
+    <div class="flex items-center justify-between gap-2 border-b border-border bg-toolbar/60 px-4 py-2.5">
+      <div class="text-sm font-semibold text-fg">
         追溯记录列表
-        <span class="ml-1.5 font-normal text-fg-subtle tabular-nums">
+        <span class="ml-1.5 text-xs font-normal text-fg-subtle tabular-nums">
           （共 {{ totalCount.toLocaleString() }} 条，当前显示第 {{ rangeStart }}–{{ rangeEnd }} 条）
         </span>
       </div>
-      <div class="flex items-center gap-2 text-xs text-fg-muted">
+      <div class="flex items-center gap-2 text-[13px] text-fg-muted">
         <span>每页</span>
-        <select
-          :value="pageSize"
-          class="h-7 rounded border border-border bg-surface px-2 text-xs text-fg focus:border-action focus:outline-none"
-          data-testid="results-page-size-select"
-          @change="emit('changePageSize', Number(($event.target as HTMLSelectElement).value))"
-        >
-          <option v-for="size in RESULTS_PAGE_SIZE_OPTIONS" :key="size" :value="size">{{ size }} 条</option>
-        </select>
+        <div class="w-24">
+          <UiSelect
+            :model-value="String(pageSize)"
+            :options="pageSizeOptions"
+            size="sm"
+            aria-label="每页显示条数"
+            test-id="results-page-size-select"
+            trigger-class="bg-surface"
+            @update:model-value="(v) => emit('changePageSize', Number(v))"
+          />
+        </div>
       </div>
     </div>
 
     <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-left text-xs">
-        <thead class="border-b border-border bg-toolbar/40 text-[11px] font-medium text-fg-muted">
+      <table class="w-full border-collapse text-left text-[13px]">
+        <thead class="border-b border-border bg-toolbar/40 text-xs font-semibold text-fg-muted">
           <tr>
             <th class="px-3.5 py-2.5 whitespace-nowrap">来源 / 标识</th>
             <th class="px-3 py-2.5 whitespace-nowrap">判定结果</th>
@@ -124,7 +133,7 @@ function shortHash(value?: string | null): string {
             <td class="px-3.5 py-2.5 align-middle">
               <div class="flex items-center gap-1.5">
                 <span
-                  class="rounded border px-1.5 py-0.5 text-[10px] font-medium shrink-0"
+                  class="rounded border px-1.5 py-0.5 text-xs font-medium shrink-0"
                   :class="
                     row.source === 'project'
                       ? 'border-info/30 bg-info-soft text-info-soft-fg'
@@ -133,28 +142,28 @@ function shortHash(value?: string | null): string {
                 >
                   {{ row.source === 'project' ? '工程' : '工站' }}
                 </span>
-                <span class="font-mono text-[11px] text-fg truncate max-w-[170px]" :title="row.id">
+                <span class="font-mono text-xs text-fg truncate max-w-[170px]" :title="row.id">
                   {{ row.source === 'project' ? row.id.slice(0, 12) : row.stationId }}
                 </span>
               </div>
-              <div v-if="row.source === 'station' && row.lineName" class="mt-0.5 text-[11px] text-fg-subtle">
+              <div v-if="row.source === 'station' && row.lineName" class="mt-0.5 text-xs text-fg-subtle">
                 产线：{{ row.lineName }}
               </div>
             </td>
 
             <td class="px-3 py-2.5 align-middle whitespace-nowrap">
               <span
-                class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold"
                 :class="outcomeBadgeClass(row.outcomeTone)"
               >
                 {{ row.outcomeLabel }}
               </span>
-              <span v-if="row.diagnosticCode" class="ml-1.5 font-mono text-[10px] text-fg-subtle">
+              <span v-if="row.diagnosticCode" class="ml-1.5 font-mono text-xs text-fg-subtle">
                 {{ row.diagnosticCode }}
               </span>
             </td>
 
-            <td class="px-3 py-2.5 align-middle whitespace-nowrap font-mono text-[11px] text-fg-muted tabular-nums">
+            <td class="px-3 py-2.5 align-middle whitespace-nowrap font-mono text-xs text-fg-muted tabular-nums">
               {{ formatTime(row.timestamp) }}
             </td>
 
@@ -165,21 +174,21 @@ function shortHash(value?: string | null): string {
             <td class="px-3 py-2.5 align-middle">
               <div v-if="row.source === 'project'" class="flex items-center gap-1.5">
                 <span
-                  class="rounded px-1.5 py-0.5 text-[11px] tabular-nums"
+                  class="rounded px-1.5 py-0.5 text-xs tabular-nums"
                   :class="row.defectCount > 0 ? 'bg-ng-soft text-ng-soft-fg font-semibold' : 'bg-toolbar text-fg-subtle'"
                 >
                   {{ row.defectCount }} 缺陷
                 </span>
                 <span
                   v-if="row.hasImage"
-                  class="inline-flex items-center gap-0.5 text-[11px] text-info-soft-fg"
+                  class="inline-flex items-center gap-0.5 text-xs text-info-soft-fg"
                   title="含受鉴权检测图像"
                 >
                   <ImageIcon class="size-3" />
                   图
                 </span>
               </div>
-              <div v-else class="text-[11px] text-fg-muted tabular-nums">
+              <div v-else class="text-xs text-fg-muted tabular-nums">
                 <span class="font-mono">#{{ row.sequenceId }}</span>
                 <span v-if="row.diagnosticMessage" class="ml-1.5 text-fg-subtle truncate max-w-[180px] inline-block align-bottom">
                   {{ row.diagnosticMessage }}
@@ -187,7 +196,7 @@ function shortHash(value?: string | null): string {
               </div>
             </td>
 
-            <td class="px-3 py-2.5 align-middle font-mono text-[11px] text-fg-subtle" :title="row.flowVersionHash ?? ''">
+            <td class="px-3 py-2.5 align-middle font-mono text-xs text-fg-subtle" :title="row.flowVersionHash ?? ''">
               {{ shortHash(row.flowVersionHash) }}
             </td>
 
@@ -221,14 +230,14 @@ function shortHash(value?: string | null): string {
 
     <!-- 服务端分页栏 -->
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-3.5 py-2 text-xs"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-4 py-2.5 text-[13px]"
       data-testid="results-pagination"
     >
       <span class="text-fg-subtle tabular-nums">
         第 {{ pageIndex + 1 }} / {{ totalPages }} 页（服务端分页）
       </span>
 
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1.5">
         <UiButton
           variant="secondary"
           size="xs"
@@ -245,7 +254,7 @@ function shortHash(value?: string | null): string {
           :key="p"
           type="button"
           :disabled="loading"
-          class="h-7 min-w-7 rounded-md border px-2 text-xs tabular-nums transition-colors cursor-pointer"
+          class="h-7.5 min-w-8 rounded-md border px-2 text-xs tabular-nums transition-colors cursor-pointer"
           :class="
             p === pageIndex
               ? 'border-action/65 bg-action-soft font-semibold text-action-soft-fg'

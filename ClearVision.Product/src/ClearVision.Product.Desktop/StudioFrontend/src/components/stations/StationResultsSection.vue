@@ -67,26 +67,26 @@ function outcomeToneClass(category: string): string {
           <Activity class="size-3.5 text-info" />
           <span>运行健康指标</span>
         </div>
-        <span class="font-mono text-[11px] text-fg-subtle">
+        <span class="font-mono text-xs text-fg-subtle">
           {{ latestHealth ? formatRelativeTime(latestHealth.createdAtUtc, nowMs) : '暂无采样' }}
         </span>
       </div>
 
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <div class="rounded-md border border-border bg-toolbar px-2.5 py-2">
-          <div class="text-[10px] text-fg-subtle">运行态</div>
+          <div class="text-xs text-fg-subtle">运行态</div>
           <div class="mt-0.5 text-xs font-semibold text-fg">
             {{ latestHealth?.runtimeState || station?.runtimeState || 'Unknown' }}
           </div>
         </div>
         <div class="rounded-md border border-border bg-toolbar px-2.5 py-2">
-          <div class="text-[10px] text-fg-subtle">健康态</div>
+          <div class="text-xs text-fg-subtle">健康态</div>
           <div class="mt-0.5 text-xs font-semibold text-fg">
             {{ latestHealth?.healthState || station?.onlineState || 'Unknown' }}
           </div>
         </div>
         <div class="rounded-md border border-border bg-toolbar px-2.5 py-2">
-          <div class="text-[10px] text-fg-subtle">平均节拍</div>
+          <div class="text-xs text-fg-subtle">平均节拍</div>
           <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg">
             {{ formatDurationMs(station?.averageExecutionTimeMs) }}
           </div>
@@ -94,7 +94,7 @@ function outcomeToneClass(category: string): string {
 
         <template v-if="canReadSensitive">
           <div class="rounded-md border border-border bg-toolbar px-2.5 py-2">
-            <div class="flex items-center gap-1 text-[10px] text-fg-subtle">
+            <div class="flex items-center gap-1 text-xs text-fg-subtle">
               <Cpu class="size-3" /> CPU / 内存
             </div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg">
@@ -103,7 +103,7 @@ function outcomeToneClass(category: string): string {
             </div>
           </div>
           <div class="rounded-md border border-border bg-toolbar px-2.5 py-2">
-            <div class="flex items-center gap-1 text-[10px] text-fg-subtle">
+            <div class="flex items-center gap-1 text-xs text-fg-subtle">
               <HardDrive class="size-3" /> 磁盘剩余
             </div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg">
@@ -111,7 +111,7 @@ function outcomeToneClass(category: string): string {
             </div>
           </div>
           <div class="rounded-md border border-border bg-toolbar px-2.5 py-2">
-            <div class="flex items-center gap-1 text-[10px] text-fg-subtle">
+            <div class="flex items-center gap-1 text-xs text-fg-subtle">
               <Layers class="size-3" /> 积压队列 (Spool)
             </div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg">
@@ -124,7 +124,7 @@ function outcomeToneClass(category: string): string {
 
       <div
         v-if="canReadSensitive && (latestHealth?.cameraStatusSummary || latestHealth?.plcStatusSummary || latestHealth?.lastErrorCode)"
-        class="mt-2.5 grid gap-1 rounded-md border border-border bg-toolbar/70 px-2.5 py-2 text-[11px] text-fg-muted"
+        class="mt-2.5 grid gap-1 rounded-md border border-border bg-toolbar/70 px-2.5 py-2 text-xs text-fg-muted"
       >
         <div v-if="latestHealth?.cameraStatusSummary" class="flex items-center gap-1.5">
           <Server class="size-3 shrink-0 text-fg-subtle" />
@@ -142,12 +142,12 @@ function outcomeToneClass(category: string): string {
       </div>
 
       <div v-if="health.length > 0" class="mt-3">
-        <div class="mb-1.5 text-[11px] font-medium text-fg-muted">近期健康采样（{{ health.length }}）</div>
+        <div class="mb-1.5 text-xs font-medium text-fg-muted">近期健康采样（{{ health.length }}）</div>
         <div class="max-h-32 overflow-y-auto rounded-md border border-border divide-y divide-border/70">
           <div
             v-for="item in health.slice(0, 8)"
             :key="`${item.sequenceId}-${item.createdAtUtc}`"
-            class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]"
+            class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs"
           >
             <div class="flex items-center gap-2 min-w-0">
               <span class="font-mono text-fg-subtle">#{{ item.sequenceId }}</span>
@@ -156,7 +156,7 @@ function outcomeToneClass(category: string): string {
                 {{ canReadSensitive ? (item.currentPackageHealth || item.healthState || '--') : (item.healthState || '--') }}
               </span>
             </div>
-            <span class="shrink-0 font-mono text-[10px] text-fg-subtle" :title="formatTime(item.createdAtUtc)">
+            <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(item.createdAtUtc)">
               {{ formatRelativeTime(item.createdAtUtc, nowMs) }}
             </span>
           </div>
@@ -168,7 +168,7 @@ function outcomeToneClass(category: string): string {
     <section class="rounded-lg border border-border bg-surface p-3.5">
       <div class="mb-2.5 flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-fg">近期检测结果</span>
-        <span class="font-mono text-[11px] tabular-nums text-fg-subtle">{{ results.length }} 条</span>
+        <span class="font-mono text-xs tabular-nums text-fg-subtle">{{ results.length }} 条</span>
       </div>
 
       <div v-if="loading && results.length === 0" class="py-8 text-center text-xs text-fg-subtle">
@@ -181,7 +181,7 @@ function outcomeToneClass(category: string): string {
         该工位暂无近期检测结果记录。
       </div>
       <div v-else class="overflow-x-auto rounded-md border border-border">
-        <table class="w-full min-w-[460px] border-collapse text-left text-[11px]">
+        <table class="w-full min-w-[460px] border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-border bg-toolbar text-fg-muted">
               <th class="px-2.5 py-2 font-medium">序号</th>
@@ -201,7 +201,7 @@ function outcomeToneClass(category: string): string {
               <td class="px-2.5 py-1.5 font-mono tabular-nums text-fg-subtle">#{{ row.sequenceId }}</td>
               <td class="px-2.5 py-1.5">
                 <span
-                  class="inline-flex rounded border px-1.5 py-0.25 text-[10px] font-semibold"
+                  class="inline-flex rounded border px-1.5 py-0.25 text-xs font-semibold"
                   :class="outcomeToneClass(row.outcomeCategory)"
                 >
                   {{ row.statusLabel }}

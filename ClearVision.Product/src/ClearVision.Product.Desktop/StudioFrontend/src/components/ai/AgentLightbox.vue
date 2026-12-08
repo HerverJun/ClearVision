@@ -45,9 +45,9 @@ function handleWheel(event: WheelEvent): void {
 <template>
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[170] bg-black/70 backdrop-blur-[2px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[170] bg-black/70 backdrop-blur-[2px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[180] flex h-[min(90vh,920px)] w-[min(94vw,1220px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[180] flex h-[min(90vh,920px)] w-[min(94vw,1220px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
         data-testid="agent-lightbox"
       >
         <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-toolbar px-4 py-2.5">
@@ -55,7 +55,7 @@ function handleWheel(event: WheelEvent): void {
             <DialogTitle class="truncate text-sm font-semibold text-fg" data-testid="agent-lightbox-title">
               {{ image?.title || '试跑标注图像预览' }}
             </DialogTitle>
-            <DialogDescription class="truncate text-[11px] text-fg-subtle" data-testid="agent-lightbox-meta">
+            <DialogDescription class="truncate text-xs text-fg-subtle" data-testid="agent-lightbox-meta">
               {{ image?.meta || '支持鼠标滚轮或按钮缩放查看图像细节' }}
             </DialogDescription>
           </div>

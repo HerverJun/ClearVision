@@ -6,6 +6,25 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+export const safePanelStorage = {
+  getItem(name: string): string | null {
+    try {
+      return typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem(name) : null;
+    } catch {
+      return null;
+    }
+  },
+  setItem(name: string, value: string): void {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(name, value);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  },
+};
+
 export function readPersistenceRevision(source: Record<string, unknown> | null | undefined): number | null {
   if (!source) return null;
   const raw = source.persistenceRevision ?? source.PersistenceRevision;

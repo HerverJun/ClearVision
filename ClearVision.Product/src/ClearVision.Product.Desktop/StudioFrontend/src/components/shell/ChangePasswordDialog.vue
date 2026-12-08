@@ -107,9 +107,9 @@ async function handleSubmit(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-6 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-6 cv-shadow-float focus:outline-none"
         data-testid="change-password-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -187,7 +187,7 @@ async function handleSubmit(): Promise<void> {
               <label for="cp-new-password" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                 新密码
               </label>
-              <span class="text-[11px] text-fg-subtle" data-testid="cp-policy-hint">
+              <span class="text-xs text-fg-subtle" data-testid="cp-policy-hint">
                 {{ policyReady ? `至少 ${minimumLength} 位` : '策略未就绪' }}
               </span>
             </div>

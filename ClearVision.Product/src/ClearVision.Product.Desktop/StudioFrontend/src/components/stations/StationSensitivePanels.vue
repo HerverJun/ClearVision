@@ -54,15 +54,15 @@ function formatTime(iso: string | null | undefined): string {
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="font-semibold text-fg">{{ cmd.commandType }}</span>
-            <span class="rounded border px-1.5 py-0.25 text-[10px] font-semibold" :class="commandStatusClass(cmd.status)">
+            <span class="rounded border px-1.5 py-0.25 text-xs font-semibold" :class="commandStatusClass(cmd.status)">
               {{ cmd.status }} · {{ cmd.progressPercent }}%
             </span>
           </div>
-          <div class="mt-0.5 truncate font-mono text-[10px] text-fg-subtle">
+          <div class="mt-0.5 truncate font-mono text-xs text-fg-subtle">
             {{ cmd.commandId }} <span v-if="cmd.issuedBy">· 操作人 {{ cmd.issuedBy }}</span>
           </div>
         </div>
-        <span class="shrink-0 font-mono text-[10px] text-fg-subtle" :title="formatTime(cmd.completedAtUtc || cmd.createdAtUtc)">
+        <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(cmd.completedAtUtc || cmd.createdAtUtc)">
           {{ formatRelativeTime(cmd.completedAtUtc || cmd.startedAtUtc || cmd.createdAtUtc, nowMs) }}
         </span>
       </div>
@@ -73,7 +73,7 @@ function formatTime(iso: string | null | undefined): string {
           :style="{ width: `${Math.max(0, Math.min(100, cmd.progressPercent))}%` }"
         />
       </div>
-      <p v-if="cmd.resultMessage || cmd.errorCode" class="mt-2 text-[11px] text-fg-muted break-words">
+      <p v-if="cmd.resultMessage || cmd.errorCode" class="mt-2 text-xs text-fg-muted break-words">
         <span v-if="cmd.errorCode" class="mr-1.5 font-mono text-ng-soft-fg">[{{ cmd.errorCode }}]</span>
         {{ cmd.resultMessage || '' }}
       </p>
@@ -85,7 +85,7 @@ function formatTime(iso: string | null | undefined): string {
     <section class="rounded-lg border border-border bg-surface p-3.5">
       <div class="mb-2.5 flex items-center justify-between">
         <h4 class="text-xs font-semibold text-fg">告警 / 错误日志</h4>
-        <span class="font-mono text-[11px] text-fg-subtle">{{ logs.length }} 条</span>
+        <span class="font-mono text-xs text-fg-subtle">{{ logs.length }} 条</span>
       </div>
       <div v-if="logs.length === 0" class="rounded border border-dashed border-border py-6 text-center text-xs text-fg-subtle">
         暂无 WARN / ERROR 级别日志。
@@ -94,16 +94,16 @@ function formatTime(iso: string | null | undefined): string {
         <article
           v-for="log in logs.slice(0, 30)"
           :key="`${log.stationId}:${log.sequenceId}:${log.messageId}`"
-          class="rounded border border-border bg-toolbar p-2.5 text-[11px]"
+          class="rounded border border-border bg-toolbar p-2.5 text-xs"
         >
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
-              <span class="rounded border px-1.5 py-0.25 text-[10px] font-semibold" :class="logLevelClass(log.level)">
+              <span class="rounded border px-1.5 py-0.25 text-xs font-semibold" :class="logLevelClass(log.level)">
                 {{ log.level || 'LOG' }}
               </span>
               <span class="truncate font-mono text-fg-muted">{{ log.source || '--' }}</span>
             </div>
-            <span class="shrink-0 font-mono text-[10px] text-fg-subtle" :title="formatTime(log.timestampUtc)">
+            <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(log.timestampUtc)">
               {{ formatRelativeTime(log.timestampUtc, nowMs) }}
             </span>
           </div>
@@ -118,7 +118,7 @@ function formatTime(iso: string | null | undefined): string {
           <ShieldCheck class="size-3.5 text-info" />
           <span>操作审计记录</span>
         </div>
-        <span class="font-mono text-[11px] text-fg-subtle">{{ audits.length }} 条</span>
+        <span class="font-mono text-xs text-fg-subtle">{{ audits.length }} 条</span>
       </div>
       <div v-if="audits.length === 0" class="rounded border border-dashed border-border py-6 text-center text-xs text-fg-subtle">
         暂无该工位的操作审计记录。
@@ -127,25 +127,25 @@ function formatTime(iso: string | null | undefined): string {
         <article
           v-for="audit in audits.slice(0, 30)"
           :key="audit.auditId"
-          class="rounded border border-border bg-toolbar p-2.5 text-[11px]"
+          class="rounded border border-border bg-toolbar p-2.5 text-xs"
         >
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="font-semibold text-fg">{{ audit.action }}</span>
-              <span v-if="audit.result" class="rounded border border-border bg-surface px-1.5 py-0.25 text-[10px] text-fg-muted">
+              <span v-if="audit.result" class="rounded border border-border bg-surface px-1.5 py-0.25 text-xs text-fg-muted">
                 {{ audit.result }}
               </span>
             </div>
-            <span class="shrink-0 font-mono text-[10px] text-fg-subtle" :title="formatTime(audit.createdAtUtc)">
+            <span class="shrink-0 font-mono text-xs text-fg-subtle" :title="formatTime(audit.createdAtUtc)">
               {{ formatRelativeTime(audit.createdAtUtc, nowMs) }}
             </span>
           </div>
-          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-fg-subtle">
+          <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-fg-subtle">
             <span>操作人: {{ audit.userName || '--' }}</span>
             <span v-if="audit.commandId">命令: {{ audit.commandId }}</span>
             <span v-if="audit.clientIp">IP: {{ audit.clientIp }}</span>
           </div>
-          <p v-if="audit.payloadSummary" class="mt-1 truncate font-mono text-[10px] text-fg-muted" :title="audit.payloadSummary">
+          <p v-if="audit.payloadSummary" class="mt-1 truncate font-mono text-xs text-fg-muted" :title="audit.payloadSummary">
             {{ audit.payloadSummary }}
           </p>
         </article>

@@ -132,7 +132,7 @@ function openUserAttachment(): void {
       <button
         v-if="turn.attachment"
         type="button"
-        class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/90 px-2 py-1 text-left text-[11px] text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
+        class="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-md border border-border bg-surface/90 px-2 py-1 text-left text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
         @click="openUserAttachment"
       >
         <img
@@ -160,7 +160,7 @@ function openUserAttachment(): void {
         <span class="size-2 shrink-0 rounded-full" :class="statusDotClass" />
         <span class="truncate font-medium text-fg">{{ statusLabel }}</span>
       </div>
-      <span class="shrink-0 font-mono text-[11px] text-fg-subtle tabular-nums">{{ progressSummary }}</span>
+      <span class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">{{ progressSummary }}</span>
     </div>
 
     <!-- Collapsible Execution Steps -->
@@ -176,16 +176,16 @@ function openUserAttachment(): void {
           <Wrench class="size-3.5 text-info" />
           <span>工具调用与执行轨迹（{{ turn.steps.length }}）</span>
         </span>
-        <span class="font-mono text-[11px] text-fg-subtle">{{ progressSummary }}</span>
+        <span class="font-mono text-xs text-fg-subtle">{{ progressSummary }}</span>
       </summary>
-      <ul class="divide-y divide-border/60 border-t border-border px-3 py-1.5 text-[11px]">
+      <ul class="divide-y divide-border/60 border-t border-border px-3 py-1.5 text-xs">
         <li
           v-for="(step, idx) in turn.steps"
           :key="`${step.kind}-${idx}`"
           class="flex items-start justify-between gap-2 py-1"
         >
           <span class="min-w-0 break-all font-mono text-fg-muted">{{ step.message }}</span>
-          <span class="shrink-0 font-mono text-[10px] text-fg-subtle tabular-nums">{{ step.ts }}</span>
+          <span class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">{{ step.ts }}</span>
         </li>
       </ul>
     </details>
@@ -193,7 +193,7 @@ function openUserAttachment(): void {
     <!-- Skipped Side-Effect Nodes Notice -->
     <div
       v-if="skippedSideEffectSummary.length > 0"
-      class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-[11px] text-warn-soft-fg"
+      class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
       data-testid="skipped-side-effect-notice"
     >
       <ShieldAlert class="mt-0.5 size-3.5 shrink-0" />
@@ -205,16 +205,16 @@ function openUserAttachment(): void {
 
     <!-- Sandbox Run Cards -->
     <div v-if="turn.runs.length > 0" class="space-y-1.5">
-      <div class="text-[11px] font-semibold text-fg-muted">沙盒试跑摘要</div>
+      <div class="text-xs font-semibold text-fg-muted">沙盒试跑摘要</div>
       <div class="grid gap-1.5">
         <div
           v-for="run in turn.runs"
           :key="run.runIndex"
-          class="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-[11px]"
+          class="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"
           :class="run.isSuccess ? 'border-ok/30 bg-ok-soft/50' : 'border-ng/30 bg-ng-soft/50'"
         >
           <span
-            class="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+            class="rounded px-1.5 py-0.5 font-mono text-xs font-semibold"
             :class="run.isSuccess ? 'bg-ok-soft text-ok-soft-fg' : 'bg-ng-soft text-ng-soft-fg'"
           >
             #{{ run.runIndex }} {{ run.isSuccess ? '成功' : '失败' }}
@@ -227,9 +227,9 @@ function openUserAttachment(): void {
 
     <!-- Parameter Change Table -->
     <div v-if="turn.parameterChanges.length > 0" class="space-y-1.5" data-testid="agent-param-changes">
-      <div class="text-[11px] font-semibold text-fg-muted">参数调整明细</div>
+      <div class="text-xs font-semibold text-fg-muted">参数调整明细</div>
       <div class="overflow-x-auto rounded-md border border-border">
-        <table class="w-full border-collapse text-left text-[11px]">
+        <table class="w-full border-collapse text-left text-xs">
           <thead class="border-b border-border bg-toolbar/60 text-fg-subtle">
             <tr>
               <th class="px-2.5 py-1.5">节点</th>
@@ -254,7 +254,7 @@ function openUserAttachment(): void {
 
     <!-- Annotated Sandbox Images Gallery -->
     <div v-if="turn.images.length > 0" class="space-y-1.5">
-      <div class="text-[11px] font-semibold text-fg-muted">试跑标注结果图（点击放大）</div>
+      <div class="text-xs font-semibold text-fg-muted">试跑标注结果图（点击放大）</div>
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         <button
           v-for="img in turn.images"
@@ -271,27 +271,27 @@ function openUserAttachment(): void {
               :alt="img.nodeName || img.nodeAlias"
               class="h-full w-full object-contain transition-transform duration-150 group-hover:scale-[1.03]"
             />
-            <span v-else class="text-[11px] text-fg-subtle">
+            <span v-else class="text-xs text-fg-subtle">
               {{ img.loadError ? '加载失败' : '加载中...' }}
             </span>
           </div>
           <div class="space-y-1 p-2">
             <div class="flex flex-wrap items-center gap-1">
-              <span class="rounded border px-1.5 py-0.5 text-[10px]" :class="roleBadgeClass(img.role)">
+              <span class="rounded border px-1.5 py-0.5 text-xs" :class="roleBadgeClass(img.role)">
                 {{ roleLabel(img.role).text }}
               </span>
               <span
                 v-if="img.sentToModel"
-                class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-[10px] text-ok-soft-fg"
+                class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-xs text-ok-soft-fg"
               >
                 <Eye class="size-2.5" />
                 模型已看
               </span>
             </div>
-            <div class="truncate text-[11px] font-medium text-fg">
+            <div class="truncate text-xs font-medium text-fg">
               #{{ img.runIndex }} {{ img.nodeName || img.nodeAlias }}
             </div>
-            <div class="font-mono text-[10px] text-fg-subtle tabular-nums">{{ img.width }}×{{ img.height }}</div>
+            <div class="font-mono text-xs text-fg-subtle tabular-nums">{{ img.width }}×{{ img.height }}</div>
           </div>
         </button>
       </div>
@@ -343,7 +343,7 @@ function openUserAttachment(): void {
         <Sparkles class="size-4 shrink-0 text-action" />
         <div class="min-w-0">
           <div class="text-xs font-semibold text-fg">可应用视觉流程草稿</div>
-          <div class="text-[11px] text-fg-muted tabular-nums">
+          <div class="text-xs text-fg-muted tabular-nums">
             {{ flowOperatorCount }} 个算子 · {{ flowConnectionCount }} 条连线
             <span v-if="!canEditProject" class="ml-1.5 text-warn-soft-fg">（当前为只读账号，仅支持查看）</span>
           </div>
@@ -421,15 +421,15 @@ function openUserAttachment(): void {
   border-radius: 6px;
   border: 1px solid var(--cv-border);
   background: var(--cv-toolbar);
-  padding: 0.65rem 0.8rem;
+  padding: 0.7rem 0.9rem;
   font-family: var(--cv-font-mono);
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
 }
 .cv-aiv2-markdown :deep(.cv-aiv2-code-lang) {
   display: block;
   margin-bottom: 0.3rem;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--cv-fg-subtle);
   text-transform: uppercase;
 }

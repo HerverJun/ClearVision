@@ -61,14 +61,14 @@ function requestLogout(): void {
     <DropdownMenuTrigger as-child>
       <button
         type="button"
-        class="inline-flex h-7.5 max-w-[190px] items-center gap-1.5 rounded-md border border-border bg-toolbar px-2 text-xs text-fg hover:border-border-strong hover:bg-surface-2 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
+        class="inline-flex h-8.5 max-w-[230px] items-center gap-1.5 rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg hover:border-border-strong hover:bg-surface-2 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
         :title="`${displayLabel}（${auth.roleLabel}）`"
         data-testid="account-menu-trigger"
       >
-        <User class="size-3.5 shrink-0 text-fg-muted" />
-        <span class="hidden sm:inline max-w-20 truncate font-medium">{{ displayLabel }}</span>
+        <User class="size-4 shrink-0 text-fg-muted" />
+        <span class="hidden 2xl:inline max-w-28 truncate font-medium">{{ displayLabel }}</span>
         <span
-          class="hidden lg:inline-flex shrink-0 items-center rounded border px-1 py-0.25 text-[10px] font-medium leading-tight"
+          class="hidden 2xl:inline-flex shrink-0 items-center rounded border px-1.5 py-0.25 text-xs font-medium leading-tight"
           :class="
             auth.isReadOnlyRole
               ? 'border-info/30 bg-info-soft text-info-soft-fg'
@@ -78,7 +78,7 @@ function requestLogout(): void {
         >
           {{ auth.roleLabel }}
         </span>
-        <ChevronDown class="size-3 shrink-0 text-fg-subtle" />
+        <ChevronDown class="size-3.5 shrink-0 text-fg-subtle" />
       </button>
     </DropdownMenuTrigger>
 
@@ -86,17 +86,17 @@ function requestLogout(): void {
       <DropdownMenuContent
         align="end"
         :side-offset="6"
-        class="z-[140] w-64 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
+        class="cv-popover-anim z-[140] w-72 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
         data-testid="account-menu-content"
       >
         <!-- Account & Role Summary -->
-        <div class="rounded-md bg-toolbar px-2.5 py-2">
+        <div class="rounded-md bg-toolbar px-3 py-2.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="truncate text-xs font-semibold text-fg" data-testid="account-menu-username">
+            <span class="truncate text-sm font-semibold text-fg" data-testid="account-menu-username">
               {{ displayLabel }}
             </span>
             <span
-              class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+              class="inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-semibold"
               :class="
                 auth.isAdmin
                   ? 'border-action/30 bg-action-soft text-action-soft-fg'
@@ -106,16 +106,16 @@ function requestLogout(): void {
               "
               data-testid="account-menu-role"
             >
-              <ShieldCheck v-if="auth.isAdmin" class="size-3" />
-              <Shield v-else-if="auth.canEditProject" class="size-3" />
-              <Eye v-else class="size-3" />
+              <ShieldCheck v-if="auth.isAdmin" class="size-3.5" />
+              <Shield v-else-if="auth.canEditProject" class="size-3.5" />
+              <Eye v-else class="size-3.5" />
               <span>{{ auth.roleLabel }}</span>
             </span>
           </div>
-          <div class="mt-0.5 font-mono text-[10px] text-fg-subtle truncate">
+          <div class="mt-0.5 font-mono text-xs text-fg-subtle truncate">
             @{{ auth.user?.username || '--' }}
           </div>
-          <p class="mt-1.5 text-[11px] leading-snug text-fg-muted" data-testid="account-menu-permission-summary">
+          <p class="mt-1.5 text-xs leading-snug text-fg-muted" data-testid="account-menu-permission-summary">
             {{ permissionSummary }}
           </p>
         </div>
@@ -123,22 +123,22 @@ function requestLogout(): void {
         <DropdownMenuSeparator class="my-1.5 h-px bg-border" />
 
         <DropdownMenuItem
-          class="flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-xs text-fg outline-none data-[highlighted]:bg-surface-2"
+          class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"
           data-testid="account-menu-change-password"
           @select="changePasswordOpen = true"
         >
-          <KeyRound class="size-3.5 text-fg-muted" />
+          <KeyRound class="size-4 text-fg-muted" />
           <span>修改密码</span>
         </DropdownMenuItem>
 
         <DropdownMenuSeparator class="my-1.5 h-px bg-border" />
 
         <DropdownMenuItem
-          class="flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-xs text-ng-soft-fg outline-none data-[highlighted]:bg-ng-soft"
+          class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-ng-soft-fg outline-none data-[highlighted]:bg-ng-soft"
           data-testid="account-menu-logout"
           @select="requestLogout"
         >
-          <LogOut class="size-3.5 text-ng" />
+          <LogOut class="size-4 text-ng" />
           <span>退出登录</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -151,13 +151,13 @@ function requestLogout(): void {
   <!-- Unsaved Work Confirmation Before Logout -->
   <DialogRoot v-model:open="logoutConfirmOpen">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(400px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-6 cv-shadow-float focus:outline-none"
         data-testid="logout-dirty-confirm-dialog"
       >
-        <DialogTitle class="text-sm font-semibold text-fg">当前工程有未保存修改</DialogTitle>
-        <DialogDescription class="mt-2 text-xs leading-relaxed text-fg-muted">
+        <DialogTitle class="text-base font-semibold text-fg">当前工程有未保存修改</DialogTitle>
+        <DialogDescription class="mt-2 text-[13px] leading-relaxed text-fg-muted">
           退出登录会立即清理本地工作台状态，尚未保存的流程与参数修改将会丢失。确定要退出登录吗？
         </DialogDescription>
         <div class="mt-5 flex items-center justify-end gap-2">

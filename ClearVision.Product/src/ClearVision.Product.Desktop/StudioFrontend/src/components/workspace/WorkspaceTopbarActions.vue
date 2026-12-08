@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { inject, ref } from 'vue';
 import {
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuPortal,
+  DropdownMenuRoot,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from 'reka-ui';
+import {
   Save,
   Maximize2,
   RefreshCw,
@@ -10,22 +18,34 @@ import {
   ShieldCheck,
   LayoutTemplate,
   Package,
+  MoreHorizontal,
+  PanelLeft,
+  PanelRight,
 } from 'lucide-vue-next';
 import { STUDIO_TOPBAR_ACTIONS_SELECTOR, STUDIO_TOPBAR_READY_KEY } from '@/lib/topbarSlot';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
 
-defineProps<{
-  hasProject: boolean;
-  hasSelectedNode: boolean;
-  dirty: boolean;
-  saving: boolean;
-  loadingProject: boolean;
-  exportingDraft: boolean;
-  previewLoading: boolean;
-  canPreview: boolean;
-  isReadOnly: boolean;
-  isAdmin: boolean;
-}>();
+withDefaults(
+  defineProps<{
+    hasProject: boolean;
+    hasSelectedNode: boolean;
+    dirty: boolean;
+    saving: boolean;
+    loadingProject: boolean;
+    exportingDraft: boolean;
+    previewLoading: boolean;
+    canPreview: boolean;
+    isReadOnly: boolean;
+    isAdmin: boolean;
+    inspectorCollapsed?: boolean;
+    previewCollapsed?: boolean;
+  }>(),
+  {
+    inspectorCollapsed: false,
+    previewCollapsed: false,
+  }
+);
 
 const emit = defineEmits<{
   'open-template-library': [];
@@ -34,6 +54,8 @@ const emit = defineEmits<{
   'fit-canvas': [];
   'export-json': [];
   'open-runtime-package-export': [];
+  'toggle-inspector': [];
+  'toggle-preview': [];
   reload: [];
   preview: [];
   save: [];
@@ -44,104 +66,178 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
 
 <template>
   <Teleport v-if="topbarActionsReady" :to="STUDIO_TOPBAR_ACTIONS_SELECTOR">
-    <UiButton
-      variant="ghost"
-      size="xs"
-      :disabled="!hasProject"
-      title="打开流程模板库（套用模板或保存当前流程为模板）"
-      data-testid="btn-open-template-library"
-      @click="emit('open-template-library')"
-    >
-      <LayoutTemplate class="size-3.5 shrink-0" />
-      <span class="hidden 2xl:inline">模板库</span>
-    </UiButton>
-    <UiButton
-      variant="ghost"
-      size="xs"
-      :disabled="!hasProject"
-      title="管理工程全局变量与算子绑定"
-      data-testid="btn-open-global-variables"
-      @click="emit('open-global-variables')"
-    >
-      <Variable class="size-3.5 shrink-0" />
-      <span class="hidden 2xl:inline">全局变量</span>
-    </UiButton>
-    <UiButton
-      variant="ghost"
-      size="xs"
-      :disabled="!hasProject"
-      title="配置工程最终 OK/NG 判定来源"
-      data-testid="btn-open-final-decision"
-      @click="emit('open-final-decision')"
-    >
-      <ShieldCheck class="size-3.5 shrink-0" />
-      <span class="hidden 2xl:inline">最终判定</span>
-    </UiButton>
-    <UiButton
-      variant="ghost"
-      size="xs"
-      title="适应画布视口"
-      data-testid="btn-fit-canvas"
-      @click="emit('fit-canvas')"
-    >
-      <Maximize2 class="size-3.5 shrink-0" />
-      <span class="hidden 2xl:inline">适应视口</span>
-    </UiButton>
-    <UiButton
-      variant="ghost"
-      size="xs"
-      :disabled="!hasProject || exportingDraft"
-      :title="dirty ? '导出当前工作台草稿 JSON（包含未保存修改）' : '导出当前工程 JSON'"
-      data-testid="btn-export-draft-json"
-      @click="emit('export-json')"
-    >
-      <Download class="size-3.5 shrink-0" />
-      <span class="hidden 2xl:inline">{{ dirty ? '导出草稿' : '导出' }}</span>
-    </UiButton>
-    <UiButton
-      v-if="isAdmin"
-      variant="ghost"
-      size="xs"
-      :disabled="!hasProject"
-      title="导出工站运行包"
-      data-testid="btn-open-runtime-package-export"
-      @click="emit('open-runtime-package-export')"
-    >
-      <Package class="size-3.5 shrink-0" />
-      <span class="hidden 2xl:inline">导出运行包</span>
-    </UiButton>
-    <UiButton
-      variant="secondary"
-      size="xs"
-      :disabled="loadingProject"
-      title="从服务端重新加载最新权威工程"
-      data-testid="btn-reload-project"
-      @click="emit('reload')"
-    >
-      <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
-      <span class="hidden xl:inline">重载</span>
-    </UiButton>
-    <UiButton
-      variant="secondary"
-      size="xs"
-      :disabled="!canPreview || !hasSelectedNode || previewLoading"
-      :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'"
-      data-testid="btn-topbar-preview"
-      @click="emit('preview')"
-    >
-      <Play class="size-3.5 shrink-0 text-action" />
-      <span class="hidden lg:inline">预览</span>
-    </UiButton>
-    <UiButton
-      variant="primary"
-      size="xs"
-      :disabled="isReadOnly || saving || !hasProject"
-      :title="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : '保存工程 (Ctrl+S)'"
-      data-testid="btn-save-project"
-      @click="emit('save')"
-    >
-      <Save class="size-3.5 shrink-0" />
-      <span>{{ saving ? '保存中...' : '保存' }}</span>
-    </UiButton>
+    <!-- Panel Collapse Controls -->
+    <div class="hidden md:inline-flex items-center gap-0.5 rounded-md border border-border bg-toolbar p-0.5">
+      <UiTooltip :content="inspectorCollapsed ? '展开属性检查器' : '折叠属性检查器'">
+        <button
+          type="button"
+          :aria-pressed="!inspectorCollapsed"
+          data-testid="btn-toggle-inspector-panel"
+          class="inline-flex size-7 items-center justify-center rounded transition-colors cursor-pointer"
+          :class="!inspectorCollapsed ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+          @click="emit('toggle-inspector')"
+        >
+          <PanelLeft class="size-4" />
+        </button>
+      </UiTooltip>
+      <UiTooltip :content="previewCollapsed ? '展开预览工作台' : '折叠预览工作台'">
+        <button
+          type="button"
+          :aria-pressed="!previewCollapsed"
+          data-testid="btn-toggle-preview-panel"
+          class="inline-flex size-7 items-center justify-center rounded transition-colors cursor-pointer"
+          :class="!previewCollapsed ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
+          @click="emit('toggle-preview')"
+        >
+          <PanelRight class="size-4" />
+        </button>
+      </UiTooltip>
+    </div>
+
+    <span class="hidden md:inline-block h-4 w-px bg-border shrink-0" aria-hidden="true" />
+
+    <!-- Primary Flow Configuration Entrypoints (Icons + Tooltip on 1280px, Full Labels on >=1536px / 1080P) -->
+    <UiTooltip content="打开流程模板库（套用模板或保存为模板）">
+      <UiButton
+        variant="ghost"
+        size="sm"
+        class="px-2 2xl:px-3"
+        :disabled="!hasProject"
+        data-testid="btn-open-template-library"
+        @click="emit('open-template-library')"
+      >
+        <LayoutTemplate class="size-4 shrink-0" />
+        <span class="hidden 2xl:inline">模板库</span>
+      </UiButton>
+    </UiTooltip>
+
+    <UiTooltip content="管理工程全局变量与算子绑定">
+      <UiButton
+        variant="ghost"
+        size="sm"
+        class="px-2 2xl:px-3"
+        :disabled="!hasProject"
+        data-testid="btn-open-global-variables"
+        @click="emit('open-global-variables')"
+      >
+        <Variable class="size-4 shrink-0" />
+        <span class="hidden 2xl:inline">全局变量</span>
+      </UiButton>
+    </UiTooltip>
+
+    <UiTooltip content="配置工程最终 OK/NG 判定来源">
+      <UiButton
+        variant="ghost"
+        size="sm"
+        class="px-2 2xl:px-3"
+        :disabled="!hasProject"
+        data-testid="btn-open-final-decision"
+        @click="emit('open-final-decision')"
+      >
+        <ShieldCheck class="size-4 shrink-0" />
+        <span class="hidden 2xl:inline">最终判定</span>
+      </UiButton>
+    </UiTooltip>
+
+    <!-- Overflow Menu for Low-Frequency Canvas & Export Actions -->
+    <DropdownMenuRoot>
+      <UiTooltip content="更多工程与画布操作">
+        <DropdownMenuTrigger as-child>
+          <UiButton
+            variant="ghost"
+            size="sm"
+            class="px-2"
+            aria-label="更多工程操作"
+            data-testid="btn-workspace-more-actions"
+          >
+            <MoreHorizontal class="size-4 shrink-0" />
+          </UiButton>
+        </DropdownMenuTrigger>
+      </UiTooltip>
+      <DropdownMenuPortal>
+        <DropdownMenuContent
+          align="end"
+          :side-offset="6"
+          class="cv-popover-anim z-[160] w-52 overflow-hidden rounded-lg border border-border bg-surface p-1.5 cv-shadow-float"
+          data-testid="workspace-more-actions-menu"
+        >
+          <DropdownMenuItem
+            class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2"
+            data-testid="btn-fit-canvas"
+            @select="emit('fit-canvas')"
+          >
+            <Maximize2 class="size-4 text-fg-muted" />
+            <span>适应画布视口</span>
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator class="my-1 h-px bg-border" />
+
+          <DropdownMenuItem
+            :disabled="!hasProject || exportingDraft"
+            class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
+            data-testid="btn-export-draft-json"
+            @select="emit('export-json')"
+          >
+            <Download class="size-4 text-fg-muted" />
+            <span>{{ dirty ? '导出当前草稿 JSON' : '导出工程 JSON' }}</span>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            v-if="isAdmin"
+            :disabled="!hasProject"
+            class="flex h-9 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[13px] text-fg outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-45 data-[disabled]:pointer-events-none"
+            data-testid="btn-open-runtime-package-export"
+            @select="emit('open-runtime-package-export')"
+          >
+            <Package class="size-4 text-fg-muted" />
+            <span>导出工站运行包</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenuPortal>
+    </DropdownMenuRoot>
+
+    <span class="h-4 w-px bg-border shrink-0" aria-hidden="true" />
+
+    <!-- Core Execution & Persistence Actions (Always visible) -->
+    <UiTooltip content="从服务端重新加载最新权威工程">
+      <UiButton
+        variant="secondary"
+        size="sm"
+        class="px-2 2xl:px-3"
+        :disabled="loadingProject"
+        data-testid="btn-reload-project"
+        @click="emit('reload')"
+      >
+        <RefreshCw class="size-3.5 shrink-0" :class="loadingProject && 'animate-spin'" />
+        <span class="hidden 2xl:inline">重载</span>
+      </UiButton>
+    </UiTooltip>
+
+    <UiTooltip :content="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '预览当前选中节点'">
+      <UiButton
+        variant="secondary"
+        size="sm"
+        class="px-2 2xl:px-3"
+        :disabled="!canPreview || !hasSelectedNode || previewLoading"
+        data-testid="btn-topbar-preview"
+        @click="emit('preview')"
+      >
+        <Play class="size-3.5 shrink-0 text-action" />
+        <span class="hidden 2xl:inline">预览</span>
+      </UiButton>
+    </UiTooltip>
+
+    <UiTooltip :content="isReadOnly ? '只读模式：保存工程需要工程师或管理员权限' : '保存当前工程'" shortcut="Ctrl+S">
+      <UiButton
+        variant="primary"
+        size="sm"
+        :disabled="isReadOnly || saving || !hasProject"
+        data-testid="btn-save-project"
+        @click="emit('save')"
+      >
+        <Save class="size-3.5 shrink-0" />
+        <span>{{ saving ? '保存中...' : '保存' }}</span>
+      </UiButton>
+    </UiTooltip>
   </Teleport>
 </template>

@@ -11,6 +11,8 @@ import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
 import CreateProjectDialog from '@/components/projects/CreateProjectDialog.vue';
 import RenameProjectDialog from '@/components/projects/RenameProjectDialog.vue';
 import DeleteProjectDialog from '@/components/projects/DeleteProjectDialog.vue';
@@ -32,6 +34,12 @@ const keyword = ref('');
 const loadError = ref('');
 const viewMode = ref<'grid' | 'list'>('grid');
 const sortBy = ref<SortKey>('modifiedAt');
+
+const SORT_OPTIONS: readonly UiSelectOption[] = [
+  { value: 'modifiedAt', label: '最近修改' },
+  { value: 'createdAt', label: '创建时间' },
+  { value: 'name', label: '名称排序' },
+];
 
 const createDialogOpen = ref(false);
 const templateDialogOpen = ref(false);
@@ -158,35 +166,35 @@ onMounted(() => {
     <!-- Floating Island Project Surface -->
     <div class="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface">
       <!-- Toolbar Row -->
-      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2 min-w-0">
-          <div class="relative w-56 sm:w-64">
-            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div class="relative w-64 sm:w-72">
+            <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-subtle" />
             <input
               v-model="keyword"
               type="text"
               placeholder="搜索工程名称、描述或 ID..."
               data-testid="projects-search-input"
-              class="h-8 w-full rounded-md border border-border bg-toolbar pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+              class="h-9 w-full rounded-md border border-border bg-toolbar pl-9 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
             />
           </div>
 
-          <div class="relative inline-flex items-center">
-            <ArrowUpDown class="pointer-events-none absolute left-2 size-3 text-fg-subtle" />
-            <select
-              v-model="sortBy"
+          <div class="w-40">
+            <UiSelect
+              :model-value="sortBy"
+              :options="SORT_OPTIONS"
               aria-label="工程排序方式"
-              data-testid="projects-sort-select"
-              class="h-8 rounded-md border border-border bg-toolbar pl-8 pr-6 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer"
+              test-id="projects-sort-select"
+              @update:model-value="(v) => (sortBy = v as SortKey)"
             >
-              <option value="modifiedAt">最近修改</option>
-              <option value="createdAt">创建时间</option>
-              <option value="name">名称排序</option>
-            </select>
+              <template #prefix>
+                <ArrowUpDown class="size-3.5 shrink-0 text-fg-subtle" />
+              </template>
+            </UiSelect>
           </div>
 
           <span
-            class="rounded border border-border bg-toolbar px-2 py-1 font-mono text-[11px] tabular-nums text-fg-muted"
+            class="rounded-md border border-border bg-toolbar px-2.5 py-1.5 font-mono text-xs tabular-nums text-fg-muted"
             data-testid="projects-count-badge"
           >
             {{ filteredProjects.length }} / {{ projectsStore.projects.length }} 个工程
@@ -243,27 +251,31 @@ onMounted(() => {
 
           <span class="h-4 w-px bg-border" aria-hidden="true" />
 
-          <div class="inline-flex h-8 items-center rounded-md border border-border bg-toolbar p-0.5">
-            <button
-              type="button"
-              title="卡片视图"
-              data-testid="btn-view-grid"
-              class="inline-flex h-6.5 w-7 items-center justify-center rounded transition-colors cursor-pointer"
-              :class="viewMode === 'grid' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-subtle hover:text-fg'"
-              @click="viewMode = 'grid'"
-            >
-              <LayoutGrid class="size-3.5" />
-            </button>
-            <button
-              type="button"
-              title="列表视图"
-              data-testid="btn-view-list"
-              class="inline-flex h-6.5 w-7 items-center justify-center rounded transition-colors cursor-pointer"
-              :class="viewMode === 'list' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-subtle hover:text-fg'"
-              @click="viewMode = 'list'"
-            >
-              <List class="size-3.5" />
-            </button>
+          <div class="inline-flex h-8.5 items-center rounded-md border border-border bg-toolbar p-0.5">
+            <UiTooltip content="卡片视图">
+              <button
+                type="button"
+                aria-label="卡片视图"
+                data-testid="btn-view-grid"
+                class="inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
+                :class="viewMode === 'grid' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-subtle hover:text-fg'"
+                @click="viewMode = 'grid'"
+              >
+                <LayoutGrid class="size-4" />
+              </button>
+            </UiTooltip>
+            <UiTooltip content="列表视图">
+              <button
+                type="button"
+                aria-label="列表视图"
+                data-testid="btn-view-list"
+                class="inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
+                :class="viewMode === 'list' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-subtle hover:text-fg'"
+                @click="viewMode = 'list'"
+              >
+                <List class="size-4" />
+              </button>
+            </UiTooltip>
           </div>
 
           <UiButton
@@ -291,10 +303,20 @@ onMounted(() => {
 
         <div
           v-if="projectsStore.loadingProjects && projectsStore.projects.length === 0"
-          class="flex flex-col items-center justify-center py-24 text-xs text-fg-subtle"
+          class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
         >
-          <RefreshCw class="mb-2 size-5 animate-spin text-action" />
-          正在读取本地工程列表...
+          <div
+            v-for="idx in 8"
+            :key="idx"
+            class="rounded-lg border border-border bg-surface p-4 space-y-3"
+          >
+            <div class="h-5 w-2/3 rounded cv-skeleton" />
+            <div class="h-9 w-full rounded cv-skeleton" />
+            <div class="flex justify-between pt-2 border-t border-border/60">
+              <div class="h-4 w-28 rounded cv-skeleton" />
+              <div class="h-6 w-16 rounded cv-skeleton" />
+            </div>
+          </div>
         </div>
 
         <div
@@ -302,11 +324,11 @@ onMounted(() => {
           class="flex flex-col items-center justify-center py-24 text-center"
           data-testid="projects-empty-state"
         >
-          <FolderOpen class="mb-2.5 size-8 text-fg-subtle/60" />
-          <p class="text-sm font-semibold text-fg">
+          <FolderOpen class="mb-3 size-10 text-fg-subtle/60" />
+          <p class="text-base font-semibold text-fg">
             {{ keyword.trim() ? '未找到匹配工程' : '还没有工程' }}
           </p>
-          <p class="mt-1 max-w-sm text-xs text-fg-subtle">
+          <p class="mt-1.5 max-w-md text-[13px] text-fg-subtle">
             {{
               keyword.trim()
                 ? '尝试修改关键词或清空搜索框。'
@@ -315,23 +337,23 @@ onMounted(() => {
                   : '当前为只读账号，待工程师或管理员创建工程后刷新即可打开查看。'
             }}
           </p>
-          <div v-if="!keyword.trim() && canEdit" class="mt-4 flex items-center gap-2">
+          <div v-if="!keyword.trim() && canEdit" class="mt-5 flex items-center gap-2.5">
             <UiButton variant="primary" size="sm" @click="createDialogOpen = true">
-              <FolderPlus class="size-3.5" /><span>新建工程</span>
+              <FolderPlus class="size-4" /><span>新建工程</span>
             </UiButton>
             <UiButton variant="secondary" size="sm" @click="templateDialogOpen = true">
-              <LayoutTemplate class="size-3.5" /><span>从模板新建</span>
+              <LayoutTemplate class="size-4" /><span>从模板新建</span>
             </UiButton>
             <UiButton variant="secondary" size="sm" @click="importDialogOpen = true">
-              <Upload class="size-3.5" /><span>导入 JSON</span>
+              <Upload class="size-4" /><span>导入 JSON</span>
             </UiButton>
           </div>
         </div>
 
-        <!-- Card Grid View -->
+        <!-- Card Grid View (4 columns on 1080P full-screen) -->
         <div
           v-else-if="viewMode === 'grid'"
-          class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+          class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
         >
           <article
             v-for="project in filteredProjects"
@@ -347,9 +369,9 @@ onMounted(() => {
             <div>
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex items-center gap-2">
                     <h2
-                      class="truncate text-[13.5px] font-semibold text-fg"
+                      class="truncate text-[15px] font-semibold text-fg"
                       :title="project.name"
                       :data-testid="`project-name-${project.id}`"
                     >
@@ -357,18 +379,18 @@ onMounted(() => {
                     </h2>
                     <span
                       v-if="workspace.currentProject?.id === project.id"
-                      class="shrink-0 rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-[10px] font-medium text-action-soft-fg"
+                      class="shrink-0 rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs font-medium text-action-soft-fg"
                       :data-testid="`project-current-badge-${project.id}`"
                     >
                       当前已打开
                     </span>
                   </div>
-                  <p class="mt-1 line-clamp-2 min-h-[32px] text-xs leading-relaxed text-fg-muted">
+                  <p class="mt-1.5 line-clamp-2 min-h-[38px] text-[13px] leading-relaxed text-fg-muted">
                     {{ project.description || '暂无工程描述' }}
                   </p>
                 </div>
                 <span
-                  class="shrink-0 rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-fg-muted"
+                  class="shrink-0 rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-fg-muted"
                   :data-testid="`project-rev-${project.id}`"
                 >
                   {{ revisionLabel(project) }}
@@ -376,9 +398,9 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="mt-3.5 flex items-center justify-between gap-2 border-t border-border/70 pt-3">
-              <span class="inline-flex min-w-0 items-center gap-1 truncate font-mono text-[11px] tabular-nums text-fg-subtle">
-                <Clock class="size-3 shrink-0" />
+            <div class="mt-4 flex items-center justify-between gap-2 border-t border-border/70 pt-3">
+              <span class="inline-flex min-w-0 items-center gap-1.5 truncate font-mono text-xs tabular-nums text-fg-subtle">
+                <Clock class="size-3.5 shrink-0" />
                 <span class="truncate">{{ formatDate(project.modifiedAt || project.createdAt) }}</span>
               </span>
 
@@ -400,14 +422,14 @@ onMounted(() => {
 
         <!-- Compact Table View -->
         <div v-else class="overflow-x-auto rounded-lg border border-border">
-          <table class="w-full min-w-[680px] border-collapse text-left text-xs">
+          <table class="w-full min-w-[760px] border-collapse text-left text-[13px]">
             <thead>
-              <tr class="border-b border-border bg-toolbar text-[11px] text-fg-muted">
-                <th class="px-3.5 py-2.5 font-medium">工程名称</th>
-                <th class="px-3.5 py-2.5 font-medium">描述</th>
-                <th class="w-24 px-3.5 py-2.5 font-medium">版本</th>
-                <th class="w-40 px-3.5 py-2.5 font-medium">最近修改</th>
-                <th class="w-48 px-3.5 py-2.5 text-right font-medium">操作</th>
+              <tr class="border-b border-border bg-toolbar text-xs text-fg-muted">
+                <th class="px-4 py-3 font-semibold">工程名称</th>
+                <th class="px-4 py-3 font-semibold">描述</th>
+                <th class="w-28 px-4 py-3 font-semibold">版本</th>
+                <th class="w-48 px-4 py-3 font-semibold">最近修改</th>
+                <th class="w-52 px-4 py-3 text-right font-semibold">操作</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-border/70">
@@ -417,36 +439,36 @@ onMounted(() => {
                 class="hover:bg-toolbar/80 transition-colors"
                 :data-project-id="project.id"
               >
-                <td class="px-3.5 py-2.5 font-medium text-fg">
+                <td class="px-4 py-3 font-medium text-fg">
                   <div class="flex items-center gap-2">
                     <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
                     <span
                       v-if="workspace.currentProject?.id === project.id"
-                      class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-[10px] font-medium text-action-soft-fg"
+                      class="rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs font-medium text-action-soft-fg"
                       :data-testid="`project-current-badge-${project.id}`"
                     >
                       当前
                     </span>
                   </div>
                 </td>
-                <td class="max-w-md truncate px-3.5 py-2.5 text-fg-muted">
+                <td class="max-w-lg truncate px-4 py-3 text-fg-muted">
                   {{ project.description || '—' }}
                 </td>
-                <td class="px-3.5 py-2.5 font-mono tabular-nums text-fg-subtle">
+                <td class="px-4 py-3 font-mono tabular-nums text-fg-subtle">
                   <span
-                    class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-[10px]"
+                    class="rounded border border-border bg-toolbar px-2 py-0.5 text-xs"
                     :data-testid="`project-rev-${project.id}`"
                   >
                     {{ revisionLabel(project) }}
                   </span>
                 </td>
-                <td class="px-3.5 py-2.5 font-mono tabular-nums text-fg-subtle">
-                  <span class="inline-flex items-center gap-1">
-                    <Clock class="size-3" />
+                <td class="px-4 py-3 font-mono text-xs tabular-nums text-fg-subtle">
+                  <span class="inline-flex items-center gap-1.5">
+                    <Clock class="size-3.5" />
                     {{ formatDate(project.modifiedAt || project.createdAt) }}
                   </span>
                 </td>
-                <td class="px-3.5 py-2.5 text-right">
+                <td class="px-4 py-3 text-right">
                   <ProjectRowActions
                     :project="project"
                     :can-edit="canEdit"

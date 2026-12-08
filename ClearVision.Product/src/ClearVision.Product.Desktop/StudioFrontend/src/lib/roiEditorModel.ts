@@ -3,14 +3,14 @@ import {
   geometryToParams,
   getOperatorRoiConfig,
   type OperatorRoiConfig,
-} from '@legacy/features/flow-editor/roiEditorSupport.mjs';
+} from '@/engine/features/flow-editor/roiEditorSupport.mjs';
 import {
   roundRect,
   validatePolygonGeometry,
   type RoiGeometry,
   type RoiImageBounds,
-} from '@legacy/features/flow-editor/roiGeometry.mjs';
-import type { RoiOverlayChangePhase } from '@legacy/core/canvas/imageCanvas.js';
+} from '@/engine/features/flow-editor/roiGeometry.mjs';
+import type { RoiOverlayChangePhase } from '@/engine/core/canvas/imageCanvas.js';
 import type { FlowOperatorNode, OperatorMetadata } from '@/types/studio';
 
 export const CALIPER_READONLY_MESSAGE =

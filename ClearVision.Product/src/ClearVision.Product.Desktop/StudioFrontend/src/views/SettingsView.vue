@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, type Component } from 'vue';
+import { computed, defineAsyncComponent, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   Bot,
@@ -13,16 +13,18 @@ import {
   SlidersHorizontal,
   Users,
 } from 'lucide-vue-next';
-import AiSettingsTab from '@/components/settings/AiSettingsTab.vue';
-import CameraSettingsTab from '@/components/settings/CameraSettingsTab.vue';
-import DatabaseMaintenanceTab from '@/components/settings/DatabaseMaintenanceTab.vue';
+
 import GeneralSettingsTab from '@/components/settings/GeneralSettingsTab.vue';
-import PlcSettingsTab from '@/components/settings/PlcSettingsTab.vue';
-import RuntimeSettingsTab from '@/components/settings/RuntimeSettingsTab.vue';
-import StationCommunicationTab from '@/components/settings/StationCommunicationTab.vue';
-import StorageSettingsTab from '@/components/settings/StorageSettingsTab.vue';
-import TcpSettingsTab from '@/components/settings/TcpSettingsTab.vue';
-import UserManagementTab from '@/components/settings/UserManagementTab.vue';
+
+const AiSettingsTab = defineAsyncComponent(() => import('@/components/settings/AiSettingsTab.vue'));
+const CameraSettingsTab = defineAsyncComponent(() => import('@/components/settings/CameraSettingsTab.vue'));
+const DatabaseMaintenanceTab = defineAsyncComponent(() => import('@/components/settings/DatabaseMaintenanceTab.vue'));
+const PlcSettingsTab = defineAsyncComponent(() => import('@/components/settings/PlcSettingsTab.vue'));
+const RuntimeSettingsTab = defineAsyncComponent(() => import('@/components/settings/RuntimeSettingsTab.vue'));
+const StationCommunicationTab = defineAsyncComponent(() => import('@/components/settings/StationCommunicationTab.vue'));
+const StorageSettingsTab = defineAsyncComponent(() => import('@/components/settings/StorageSettingsTab.vue'));
+const TcpSettingsTab = defineAsyncComponent(() => import('@/components/settings/TcpSettingsTab.vue'));
+const UserManagementTab = defineAsyncComponent(() => import('@/components/settings/UserManagementTab.vue'));
 
 type SettingsTabId =
   | 'general'
@@ -135,10 +137,10 @@ function selectTab(tab: SettingsTabId): void {
 <template>
   <div class="flex h-full overflow-hidden bg-bg" data-testid="settings-view">
     <!-- Left Settings Navigation -->
-    <aside class="flex w-56 shrink-0 flex-col border-r border-border bg-surface">
-      <div class="shrink-0 border-b border-border px-4 py-3">
-        <h1 class="text-sm font-semibold text-fg">系统设置</h1>
-        <p class="mt-0.5 text-[11px] text-fg-muted">常规、设备通讯、AI 模型与系统维护</p>
+    <aside class="flex w-64 shrink-0 flex-col border-r border-border bg-surface">
+      <div class="shrink-0 border-b border-border px-4 py-3.5">
+        <h1 class="text-base font-semibold text-fg">系统设置</h1>
+        <p class="mt-0.5 text-xs text-fg-muted">常规、设备通讯、AI 模型与系统维护</p>
       </div>
 
       <nav class="flex flex-1 flex-col gap-1 overflow-y-auto p-2.5" aria-label="设置目录">
@@ -146,7 +148,7 @@ function selectTab(tab: SettingsTabId): void {
           v-for="item in SETTINGS_TABS"
           :key="item.id"
           type="button"
-          class="flex w-full items-start gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors duration-100 cursor-pointer"
+          class="flex w-full items-start gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-100 cursor-pointer"
           :class="
             activeTab === item.id
               ? 'border-action/65 bg-action-soft text-action-soft-fg'
@@ -156,15 +158,15 @@ function selectTab(tab: SettingsTabId): void {
           :data-testid="`settings-tab-${item.id}`"
           @click="selectTab(item.id)"
         >
-          <component :is="item.icon" class="mt-0.5 size-4 shrink-0" />
+          <component :is="item.icon" class="mt-0.5 size-4.5 shrink-0" />
           <span class="min-w-0">
             <span
-              class="block text-xs"
+              class="block text-[13.5px]"
               :class="activeTab === item.id ? 'font-semibold' : 'font-medium text-fg'"
             >
               {{ item.label }}
             </span>
-            <span class="mt-0.5 block text-[11px] leading-snug text-fg-subtle">
+            <span class="mt-0.5 block text-xs leading-snug text-fg-subtle">
               {{ item.description }}
             </span>
           </span>
@@ -172,10 +174,10 @@ function selectTab(tab: SettingsTabId): void {
       </nav>
 
       <div
-        class="shrink-0 border-t border-border px-3.5 py-2.5 text-[11px] leading-relaxed text-fg-subtle"
-        data-testid="settings-legacy-hint"
+        class="shrink-0 border-t border-border px-4 py-3 text-xs leading-relaxed text-fg-subtle"
+        data-testid="settings-footer-hint"
       >
-        全部设置项已迁入新版，仍可由顶栏「旧入口」临时回退。
+        所有常规、设备通讯、AI 与系统维护配置均已集成于此。
       </div>
     </aside>
 

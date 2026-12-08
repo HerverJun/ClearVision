@@ -7,7 +7,7 @@ import {
   getTypeLabel,
   isVariableCompatibleWithDataType,
   sameId,
-} from '@legacy/features/global-variables/globalVariableStore.js';
+} from '@/engine/features/global-variables/globalVariableStore.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import {
   isFloatPortType,
@@ -126,7 +126,7 @@ const inputCls =
             :value="draft.name" :disabled="readOnly" data-testid="gvar-input-name" :class="inputCls"
             @input="(e) => emit('update:draft', { name: (e.target as HTMLInputElement).value })"
           />
-          <span v-if="errors.name" class="text-[11px] text-ng" data-testid="gvar-error-name">{{ errors.name }}</span>
+          <span v-if="errors.name" class="text-xs text-ng" data-testid="gvar-error-name">{{ errors.name }}</span>
         </label>
 
         <label class="grid gap-1">
@@ -148,7 +148,7 @@ const inputCls =
           >
             <option v-for="t in GLOBAL_VARIABLE_TYPES" :key="t" :value="t">{{ getTypeLabel(t) }} ({{ t }})</option>
           </select>
-          <span v-if="errors.valueType" class="text-[11px] text-ng">{{ errors.valueType }}</span>
+          <span v-if="errors.valueType" class="text-xs text-ng">{{ errors.valueType }}</span>
         </label>
 
         <label class="grid gap-1">
@@ -170,7 +170,7 @@ const inputCls =
             data-testid="gvar-input-initial" :class="[inputCls, isNumeric && 'font-mono']"
             @input="(e) => emit('update:draft', { initialValueText: (e.target as HTMLInputElement).value })"
           />
-          <span v-if="errors.initialValue" class="text-[11px] text-ng" data-testid="gvar-error-initialValue">{{ errors.initialValue }}</span>
+          <span v-if="errors.initialValue" class="text-xs text-ng" data-testid="gvar-error-initialValue">{{ errors.initialValue }}</span>
         </label>
       </div>
 
@@ -182,7 +182,7 @@ const inputCls =
             :value="draft.minText" :disabled="readOnly" data-testid="gvar-input-min" :class="[inputCls, 'font-mono']"
             @input="(e) => emit('update:draft', { minText: (e.target as HTMLInputElement).value })"
           />
-          <span v-if="errors.min" class="text-[11px] text-ng" data-testid="gvar-error-min">{{ errors.min }}</span>
+          <span v-if="errors.min" class="text-xs text-ng" data-testid="gvar-error-min">{{ errors.min }}</span>
         </label>
 
         <label class="grid gap-1">
@@ -192,7 +192,7 @@ const inputCls =
             :value="draft.maxText" :disabled="readOnly" data-testid="gvar-input-max" :class="[inputCls, 'font-mono']"
             @input="(e) => emit('update:draft', { maxText: (e.target as HTMLInputElement).value })"
           />
-          <span v-if="errors.max" class="text-[11px] text-ng" data-testid="gvar-error-max">{{ errors.max }}</span>
+          <span v-if="errors.max" class="text-xs text-ng" data-testid="gvar-error-max">{{ errors.max }}</span>
         </label>
       </div>
 
@@ -251,7 +251,7 @@ const inputCls =
 
       <div class="grid gap-2.5 sm:grid-cols-2">
         <label class="grid gap-1" :class="!(sourceBinding && isNumeric) && 'sm:col-span-2'">
-          <span class="text-[11px] text-fg-subtle">兼容的输出端口候选</span>
+          <span class="text-xs text-fg-subtle">兼容的输出端口候选</span>
           <select
             :value="selectedSourceKey" :disabled="readOnly" data-testid="gvar-select-source" :class="inputCls"
             @change="handleSourceChange"
@@ -264,7 +264,7 @@ const inputCls =
         </label>
 
         <label v-if="sourceBinding && isNumeric" class="grid gap-1">
-          <span class="text-[11px] text-fg-subtle">数值转换模式</span>
+          <span class="text-xs text-fg-subtle">数值转换模式</span>
           <select
             :value="sourceBinding.conversionMode" :disabled="readOnly" data-testid="gvar-select-conversion" :class="inputCls"
             @change="(e) => emit('change-source-conversion', (e.target as HTMLSelectElement).value as GlobalVariableConversionMode)"
@@ -274,25 +274,25 @@ const inputCls =
         </label>
       </div>
 
-      <div v-if="sourceBinding && hasNestedResultPath" class="text-[11px] text-fg-subtle">
+      <div v-if="sourceBinding && hasNestedResultPath" class="text-xs text-fg-subtle">
         已保留嵌套字段路径：<span class="font-mono text-fg">{{ sourceBinding.resultPath }}</span>
       </div>
       <div
         v-if="sourceBinding && sourceBindingIssue"
-        class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-2.5 py-1.5 text-[11px] text-warn-soft-fg"
+        class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-2.5 py-1.5 text-xs text-warn-soft-fg"
         data-testid="gvar-source-issue"
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
         <span>当前绑定：{{ sourceBinding.operatorName || sourceBinding.operatorId }}.{{ sourceBinding.outputPortName || sourceBinding.outputPortId }} — {{ sourceBindingIssue }}</span>
       </div>
-      <span v-if="errors.sourceBinding" class="text-[11px] text-ng" data-testid="gvar-error-sourceBinding">{{ errors.sourceBinding }}</span>
+      <span v-if="errors.sourceBinding" class="text-xs text-ng" data-testid="gvar-error-sourceBinding">{{ errors.sourceBinding }}</span>
     </section>
 
     <!-- Target Parameter Bindings -->
     <section class="grid gap-2 rounded-lg border border-border bg-surface p-3.5">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-fg">已绑定目标参数</span>
-        <span class="font-mono text-[10px] text-fg-subtle">{{ targetBindings.length }} 项</span>
+        <span class="font-mono text-xs text-fg-subtle">{{ targetBindings.length }} 项</span>
       </div>
 
       <div v-if="targetItems.length === 0" class="rounded-md border border-dashed border-border bg-toolbar/50 px-3 py-2.5 text-xs text-fg-subtle">
@@ -308,8 +308,8 @@ const inputCls =
           <div class="min-w-0 truncate">
             <span class="font-medium text-fg">{{ binding.operatorName || binding.operatorId }}</span>
             <span class="mx-1 text-fg-subtle">·</span>
-            <span class="font-mono text-[11px] text-fg-muted">{{ binding.parameterName || binding.parameterId }}</span>
-            <span v-if="issue" class="ml-1.5 rounded bg-warn/15 px-1.5 py-0.5 text-[10px] font-medium text-warn-soft-fg">{{ issue }}</span>
+            <span class="font-mono text-xs text-fg-muted">{{ binding.parameterName || binding.parameterId }}</span>
+            <span v-if="issue" class="ml-1.5 rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg">{{ issue }}</span>
           </div>
           <UiButton
             variant="ghost" size="xs" :disabled="readOnly"
@@ -319,7 +319,7 @@ const inputCls =
           </UiButton>
         </li>
       </ul>
-      <span v-if="errors.targetBindings" class="text-[11px] text-ng" data-testid="gvar-error-targetBindings">{{ errors.targetBindings }}</span>
+      <span v-if="errors.targetBindings" class="text-xs text-ng" data-testid="gvar-error-targetBindings">{{ errors.targetBindings }}</span>
     </section>
   </div>
 </template>

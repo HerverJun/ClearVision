@@ -93,9 +93,9 @@ onBeforeUnmount(() => {
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <Radio class="size-4 shrink-0 text-action" />
-            <h2 class="text-sm font-semibold text-fg">工站通讯配置</h2>
+            <h2 class="text-base font-semibold text-fg">工站通讯配置</h2>
             <span
-              class="rounded border px-2 py-0.5 text-[11px] font-medium"
+              class="rounded border px-2 py-0.5 text-xs font-medium"
               :class="store.settings.mode === 'Disabled' ? 'border-border bg-toolbar text-fg-muted' : 'border-ok/30 bg-ok-soft text-ok-soft-fg'"
               data-testid="station-saved-mode-badge"
             >
@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
             </span>
             <span
               v-if="store.dirty"
-              class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn-soft-fg"
+              class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg"
               data-testid="station-dirty-badge"
             >
               未保存修改
@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
           <div class="mb-2 flex items-center justify-between gap-2">
             <span class="text-xs font-semibold text-fg">已保存配置（磁盘配置）</span>
             <span
-              class="rounded px-1.5 py-0.5 text-[10px] font-medium"
+              class="rounded px-1.5 py-0.5 text-xs font-medium"
               :class="store.settings.requiresRestart.studio ? 'bg-warn-soft text-warn-soft-fg' : 'bg-ok-soft text-ok-soft-fg'"
             >
               {{ store.settings.requiresRestart.studio ? 'Studio 待重启' : 'Studio 已生效' }}
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
               <dt class="text-fg-subtle">本机 Station 同步</dt>
               <dd class="text-fg">
                 {{ store.settings.localStationSyncEnabled ? '已启用' : '已关闭' }}
-                <span v-if="store.settings.requiresRestart.localStation" class="ml-1 text-[11px] text-warn-soft-fg">(待重启)</span>
+                <span v-if="store.settings.requiresRestart.localStation" class="ml-1 text-xs text-warn-soft-fg">(待重启)</span>
               </dd>
             </div>
             <div class="flex items-center justify-between gap-2">
@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
           <div class="mb-2 flex items-center justify-between gap-2">
             <span class="text-xs font-semibold text-fg">当前进程监听配置（运行中）</span>
             <span
-              class="rounded px-1.5 py-0.5 text-[10px] font-medium"
+              class="rounded px-1.5 py-0.5 text-xs font-medium"
               :class="store.settings.currentRunning.studioEnabled ? 'bg-info-soft text-info-soft-fg' : 'bg-surface-2 text-fg-subtle'"
             >
               {{ store.settings.currentRunning.studioEnabled ? '入口已监听' : '入口未启用' }}
@@ -257,14 +257,14 @@ onBeforeUnmount(() => {
         >
           <span class="flex items-center justify-between gap-2">
             <strong class="text-xs font-semibold">{{ STATION_COMMUNICATION_MODE_META[modeId].label }}</strong>
-            <span class="rounded bg-surface/80 px-1.5 py-0.5 text-[10px] text-fg-muted">
+            <span class="rounded bg-surface/80 px-1.5 py-0.5 text-xs text-fg-muted">
               {{ STATION_COMMUNICATION_MODE_META[modeId].badge }}
             </span>
           </span>
-          <span class="text-[11px] leading-snug text-fg-muted">{{ STATION_COMMUNICATION_MODE_META[modeId].description }}</span>
+          <span class="text-xs leading-snug text-fg-muted">{{ STATION_COMMUNICATION_MODE_META[modeId].description }}</span>
         </button>
       </div>
-      <p v-for="(msg, idx) in store.getFieldErrors('mode')" :key="idx" class="mt-1.5 text-[11px] text-ng-soft-fg">{{ msg }}</p>
+      <p v-for="(msg, idx) in store.getFieldErrors('mode')" :key="idx" class="mt-1.5 text-xs text-ng-soft-fg">{{ msg }}</p>
 
       <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
         <div class="grid gap-1">
@@ -277,11 +277,11 @@ onBeforeUnmount(() => {
             :value="store.draft.port"
             :disabled="!canUpdateSettings || isDraftDisabled"
             data-testid="station-port-input"
-            class="h-8 rounded-md border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="store.getFieldErrors('port').length ? 'border-ng' : 'border-border'"
             @input="store.updateDraft({ port: parsePortInput($event) })"
           />
-          <p v-for="(msg, idx) in store.getFieldErrors('port')" :key="idx" class="text-[11px] text-ng-soft-fg">{{ msg }}</p>
+          <p v-for="(msg, idx) in store.getFieldErrors('port')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
 
         <div class="grid gap-1">
@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
             :disabled="!canUpdateSettings || isDraftDisabled"
             placeholder="例如 192.168.1.20"
             data-testid="station-lan-host-input"
-            class="h-8 rounded-md border bg-surface px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="store.getFieldErrors('lanHost').length ? 'border-ng' : 'border-border'"
             @input="store.updateDraft({ lanHost: ($event.target as HTMLInputElement).value })"
           />
@@ -302,19 +302,19 @@ onBeforeUnmount(() => {
             <option v-for="addr in store.settings.lanAddresses" :key="addr" :value="addr" />
           </datalist>
           <div v-if="store.settings.lanAddresses.length" class="flex flex-wrap items-center gap-1 pt-0.5">
-            <span class="text-[10px] text-fg-subtle">本机网卡：</span>
+            <span class="text-xs text-fg-subtle">本机网卡：</span>
             <button
               v-for="addr in store.settings.lanAddresses"
               :key="addr"
               type="button"
               :disabled="!canUpdateSettings || isDraftDisabled"
-              class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[10px] text-fg-muted hover:border-action hover:text-fg cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs text-fg-muted hover:border-action hover:text-fg cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               @click="store.updateDraft({ lanHost: addr })"
             >
               {{ addr }}
             </button>
           </div>
-          <p v-for="(msg, idx) in store.getFieldErrors('lanHost')" :key="idx" class="text-[11px] text-ng-soft-fg">{{ msg }}</p>
+          <p v-for="(msg, idx) in store.getFieldErrors('lanHost')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
 
         <div class="grid gap-1 content-start">
@@ -333,14 +333,14 @@ onBeforeUnmount(() => {
             />
             <span>同步写入本机 Station 配置</span>
           </label>
-          <span class="text-[11px] text-fg-subtle">
+          <span class="text-xs text-fg-subtle">
             {{ isDraftDisabled ? '关闭模式下自动禁用本机工站同步。' : '仅同步当前主机上的 Station 配置文件。' }}
           </span>
         </div>
       </div>
 
       <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/80 pt-3">
-        <span class="text-[11px] text-fg-subtle">保存仅写入通讯模式、端口、局域网主机与本机同步开关，不会发送明文 Token。</span>
+        <span class="text-xs text-fg-subtle">保存仅写入通讯模式、端口、局域网主机与本机同步开关，不会发送明文 Token。</span>
         <div class="flex items-center gap-2">
           <UiButton
             variant="secondary"
@@ -381,31 +381,31 @@ onBeforeUnmount(() => {
       <div class="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
         <div class="rounded-md border border-border bg-toolbar p-3">
           <div class="mb-1.5 font-semibold text-fg">本机 Station 连接地址</div>
-          <div class="space-y-1 font-mono text-[11px] text-fg-muted break-all">
+          <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
             <div>BaseUrl: {{ store.settings.localStationBaseUrl || '（已关闭）' }}</div>
             <div>HubUrl: {{ store.settings.localStationHubUrl || '--' }}</div>
           </div>
         </div>
         <div class="rounded-md border border-border bg-toolbar p-3">
           <div class="mb-1.5 font-semibold text-fg">远端 Station 连接地址</div>
-          <div class="space-y-1 font-mono text-[11px] text-fg-muted break-all">
+          <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
             <div>BaseUrl: {{ store.settings.remoteStationBaseUrl || '（需切换至局域网总控模式）' }}</div>
             <div>HubUrl: {{ store.settings.remoteStationHubUrl || '--' }}</div>
           </div>
         </div>
         <div class="rounded-md border border-border bg-toolbar p-3">
           <div class="mb-1.5 font-semibold text-fg">配置文件路径</div>
-          <div class="space-y-1 font-mono text-[11px] text-fg-muted break-all">
+          <div class="space-y-1 font-mono text-xs text-fg-muted break-all">
             <div>Studio: {{ store.settings.paths.studio || '--' }}</div>
             <div>Station: {{ store.settings.paths.localStation || '--' }}</div>
           </div>
         </div>
         <div class="rounded-md border border-border bg-toolbar p-3" data-testid="station-diagnostics-list">
           <div class="mb-1.5 font-semibold text-fg">诊断提示</div>
-          <ul v-if="store.settings.diagnostics.length" class="list-disc space-y-1 pl-4 text-[11px] text-fg-muted">
+          <ul v-if="store.settings.diagnostics.length" class="list-disc space-y-1 pl-4 text-xs text-fg-muted">
             <li v-for="(item, idx) in store.settings.diagnostics" :key="idx">{{ item }}</li>
           </ul>
-          <p v-else class="text-[11px] text-fg-subtle">暂无诊断提示。</p>
+          <p v-else class="text-xs text-fg-subtle">暂无诊断提示。</p>
         </div>
       </div>
     </section>

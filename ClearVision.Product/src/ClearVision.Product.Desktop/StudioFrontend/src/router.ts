@@ -15,27 +15,19 @@ import { useStorageSettingsStore } from '@/stores/storageSettings';
 import { useTcpStore } from '@/stores/tcp';
 import { useUsersStore } from '@/stores/users';
 import { useWorkspaceStore } from '@/stores/workspace';
-import AiAssistantView from '@/views/AiAssistantView.vue';
-import InspectionView from '@/views/InspectionView.vue';
-import LoginView from '@/views/LoginView.vue';
-import ProjectsView from '@/views/ProjectsView.vue';
-import ResultsView from '@/views/ResultsView.vue';
-import SettingsView from '@/views/SettingsView.vue';
-import StationsView from '@/views/StationsView.vue';
-import WorkspaceView from '@/views/WorkspaceView.vue';
 
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', redirect: '/projects' },
-    { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
-    { path: '/projects', name: 'projects', component: ProjectsView },
-    { path: '/projects/:id/workspace', name: 'workspace', component: WorkspaceView },
-    { path: '/inspection', name: 'inspection', component: InspectionView },
-    { path: '/results', name: 'results', component: ResultsView },
-    { path: '/stations', name: 'stations', component: StationsView },
-    { path: '/ai', name: 'ai', component: AiAssistantView },
-    { path: '/settings', name: 'settings', component: SettingsView },
+    { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
+    { path: '/projects', name: 'projects', component: () => import('@/views/ProjectsView.vue') },
+    { path: '/projects/:id/workspace', name: 'workspace', component: () => import('@/views/WorkspaceView.vue') },
+    { path: '/inspection', name: 'inspection', component: () => import('@/views/InspectionView.vue') },
+    { path: '/results', name: 'results', component: () => import('@/views/ResultsView.vue') },
+    { path: '/stations', name: 'stations', component: () => import('@/views/StationsView.vue') },
+    { path: '/ai', name: 'ai', component: () => import('@/views/AiAssistantView.vue') },
+    { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/projects' },
   ],
 });

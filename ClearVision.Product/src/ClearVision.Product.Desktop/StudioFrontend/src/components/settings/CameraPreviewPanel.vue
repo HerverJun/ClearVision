@@ -58,12 +58,12 @@ const frameMetaText = computed(() => {
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
       <div class="flex items-center gap-2 min-w-0">
         <Camera class="size-3.5 shrink-0 text-action" />
-        <h3 class="truncate text-xs font-semibold text-fg">
+        <h3 class="truncate text-sm font-semibold text-fg">
           画面预览与取图
         </h3>
         <span
           v-if="previewRunning"
-          class="inline-flex items-center gap-1 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-[10px] font-medium text-ok-soft-fg"
+          class="inline-flex items-center gap-1 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-xs font-medium text-ok-soft-fg"
           data-testid="camera-preview-running-badge"
         >
           <span class="size-1.5 rounded-full bg-ok animate-pulse" />
@@ -156,7 +156,7 @@ const frameMetaText = computed(() => {
         </div>
       </div>
 
-      <div class="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-fg-muted">
+      <div class="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-fg-muted">
         <span class="truncate">{{ frameMetaText || '暂无帧信息' }}</span>
         <span v-if="previewSession" class="shrink-0 text-fg-subtle">会话 {{ previewSession.sessionId.slice(0, 8) }}</span>
       </div>

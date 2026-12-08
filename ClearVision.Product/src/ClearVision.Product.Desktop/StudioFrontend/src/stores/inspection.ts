@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, type Ref } from 'vue';
-import { calculateCanonicalStatistics } from '@legacy/features/inspection/canonicalOutcome.mjs';
-import type { ParsedSseFrame } from '@legacy/features/inspection/inspectionSseClient.mjs';
+import { calculateCanonicalStatistics } from '@/engine/features/inspection/canonicalOutcome.mjs';
+import type { ParsedSseFrame } from '@/engine/features/inspection/inspectionSseClient.mjs';
 import { apiClient, ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { createSseClient, type SseClientHandle } from '@/lib/sseClient';
 import { createDraftExecutionAuthority, toUpdateFlowRequest } from '@/lib/utils';

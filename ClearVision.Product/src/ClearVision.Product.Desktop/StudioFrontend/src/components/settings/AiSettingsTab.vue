@@ -301,10 +301,10 @@ onBeforeUnmount(() => { endpointAbort?.abort(); reasoningAbort?.abort(); });
         <div class="min-w-0 space-y-1.5">
           <div class="flex flex-wrap items-center gap-2">
             <Bot class="size-4 shrink-0 text-action" />
-            <h2 class="text-sm font-semibold text-fg">AI 模型设置</h2>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted">{{ store.models.length }} 个模型</span>
+            <h2 class="text-base font-semibold text-fg">AI 模型设置</h2>
+            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted">{{ store.models.length }} 个模型</span>
           </div>
-          <div class="flex flex-wrap items-center gap-2 text-[11px]" data-testid="ai-effective-roles">
+          <div class="flex flex-wrap items-center gap-2 text-xs" data-testid="ai-effective-roles">
             <span class="inline-flex items-center gap-1 rounded-full border border-ok/30 bg-ok-soft px-2 py-0.5 font-medium text-ok-soft-fg">
               <CheckCircle2 class="size-3" />当前激活：{{ store.effectiveRoles.active ? getAiModelDisplayLabel(store.effectiveRoles.active) : '未设置' }}
             </span>
@@ -362,12 +362,12 @@ onBeforeUnmount(() => { endpointAbort?.abort(); reasoningAbort?.abort(); });
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
                 <span class="truncate">{{ group.title }}</span>
-                <span class="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">{{ group.models.length }}</span>
-                <span v-if="isAdmin" class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]" :class="group.hasApiKey ? 'bg-ok-soft text-ok-soft-fg' : 'bg-toolbar text-fg-subtle'">
+                <span class="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs text-fg-muted">{{ group.models.length }}</span>
+                <span v-if="isAdmin" class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs" :class="group.hasApiKey ? 'bg-ok-soft text-ok-soft-fg' : 'bg-toolbar text-fg-subtle'">
                   <KeyRound class="size-2.5" />{{ group.hasApiKey ? '已配 Key' : '无 Key' }}
                 </span>
               </div>
-              <div v-if="group.subtitle" class="mt-0.5 truncate font-mono text-[10px] text-fg-subtle">{{ group.subtitle }}</div>
+              <div v-if="group.subtitle" class="mt-0.5 truncate font-mono text-xs text-fg-subtle">{{ group.subtitle }}</div>
             </div>
             <UiButton v-if="group.providerId && canTest" variant="ghost" size="xs" :data-testid="`btn-group-discover-${group.providerId}`" @click="openDiscoverForProvider(group.providerId)">
               <Sparkles class="size-3" /><span>发现</span>
@@ -379,12 +379,12 @@ onBeforeUnmount(() => { endpointAbort?.abort(); reasoningAbort?.abort(); });
               <button type="button" class="w-full min-w-0 text-left cursor-pointer" :data-testid="`btn-select-model-${item.id}`" @click="handleSelectModel(item.id)">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="truncate text-xs font-semibold text-fg">{{ getAiModelDisplayLabel(item) }}</span>
-                  <span v-if="item.isActive" class="rounded-full border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-[10px] font-medium text-ok-soft-fg" :data-testid="`badge-active-${item.id}`">当前激活</span>
-                  <span v-if="hasAiModelRole(item, 'planner')" class="rounded-full border border-action/30 bg-action-soft px-1.5 py-0.5 text-[10px] font-medium text-action-soft-fg" :data-testid="`badge-planner-${item.id}`">Planner</span>
-                  <span v-if="hasAiModelRole(item, 'vision-agent-shadow-eval')" class="rounded-full border border-info/30 bg-info-soft px-1.5 py-0.5 text-[10px] font-medium text-info-soft-fg" :data-testid="`badge-shadow-${item.id}`">ShadowEval</span>
-                  <span v-if="!item.isEnabled" class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-[10px] text-fg-subtle">停用</span>
+                  <span v-if="item.isActive" class="rounded-full border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-xs font-medium text-ok-soft-fg" :data-testid="`badge-active-${item.id}`">当前激活</span>
+                  <span v-if="hasAiModelRole(item, 'planner')" class="rounded-full border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs font-medium text-action-soft-fg" :data-testid="`badge-planner-${item.id}`">Planner</span>
+                  <span v-if="hasAiModelRole(item, 'vision-agent-shadow-eval')" class="rounded-full border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg" :data-testid="`badge-shadow-${item.id}`">ShadowEval</span>
+                  <span v-if="!item.isEnabled" class="rounded border border-border bg-toolbar px-1.5 py-0.5 text-xs text-fg-subtle">停用</span>
                 </div>
-                <div class="mt-0.5 truncate font-mono text-[11px] text-fg-muted">{{ item.model || '未填写模型标识' }}</div>
+                <div class="mt-0.5 truncate font-mono text-xs text-fg-muted">{{ item.model || '未填写模型标识' }}</div>
               </button>
 
               <div class="mt-2 flex flex-wrap items-center gap-1">
@@ -459,8 +459,8 @@ onBeforeUnmount(() => { endpointAbort?.abort(); reasoningAbort?.abort(); });
 
     <DialogRoot :open="reloadConfirmOpen" @update:open="(open) => { if (!open) reloadConfirmOpen = false; }">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent class="fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none" data-testid="ai-reload-confirm-dialog">
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none" data-testid="ai-reload-confirm-dialog">
           <DialogTitle class="text-sm font-semibold text-fg">确认刷新并重置未保存修改</DialogTitle>
           <DialogDescription class="mt-1 text-xs text-fg-muted">当前模型详情表单存在尚未保存的修改。继续刷新将拉取服务端最新配置并重置当前表单草稿。</DialogDescription>
           <div class="mt-4 flex justify-end gap-2">
@@ -473,12 +473,12 @@ onBeforeUnmount(() => { endpointAbort?.abort(); reasoningAbort?.abort(); });
 
     <DialogRoot :open="deleteCandidate !== null" @update:open="(open) => { if (!open && !store.mutating) deleteCandidate = null; }">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent class="fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none" data-testid="ai-delete-dialog">
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none" data-testid="ai-delete-dialog">
           <div class="flex items-start justify-between gap-3">
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">确认删除 AI 模型</DialogTitle>
-              <DialogDescription class="mt-0.5 text-[11px] text-fg-subtle">删除后该模型的路由绑定将被移除；若为所属服务商的最后一个模型，对应密钥也会一并清理。</DialogDescription>
+              <DialogDescription class="mt-0.5 text-xs text-fg-subtle">删除后该模型的路由绑定将被移除；若为所属服务商的最后一个模型，对应密钥也会一并清理。</DialogDescription>
             </div>
             <button type="button" aria-label="关闭" class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer" @click="deleteCandidate = null"><X class="size-4" /></button>
           </div>

@@ -333,9 +333,9 @@ async function handleSaveTemplate(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] flex max-h-[86vh] w-[min(760px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[86vh] w-[min(760px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
         data-testid="template-library-dialog"
       >
         <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-3.5">
@@ -347,7 +347,7 @@ async function handleSaveTemplate(): Promise<void> {
               <DialogTitle class="text-sm font-semibold text-fg">
                 {{ isCreateMode ? '从流程模板新建工程' : '流程模板库' }}
               </DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 {{ isCreateMode ? '选择模板并填写工程名称，一步创建含算子连线的新工程' : '套用模板到画布，或将当前流程另存/更新为模板' }}
               </DialogDescription>
             </div>
@@ -419,7 +419,7 @@ async function handleSaveTemplate(): Promise<void> {
             <div v-if="allTags.length > 0" class="flex w-full flex-wrap items-center gap-1 pt-0.5">
               <button
                 type="button"
-                class="rounded border px-2 py-0.5 text-[11px] transition-colors cursor-pointer"
+                class="rounded border px-2 py-0.5 text-xs transition-colors cursor-pointer"
                 :class="!selectedTag ? 'border-action/50 bg-action-soft text-action-soft-fg' : 'border-border bg-surface text-fg-muted hover:text-fg'"
                 @click="selectedTag = ''"
               >全部标签</button>
@@ -427,7 +427,7 @@ async function handleSaveTemplate(): Promise<void> {
                 v-for="tag in allTags"
                 :key="tag"
                 type="button"
-                class="rounded border px-2 py-0.5 text-[11px] transition-colors cursor-pointer"
+                class="rounded border px-2 py-0.5 text-xs transition-colors cursor-pointer"
                 :class="selectedTag === tag ? 'border-action/50 bg-action-soft text-action-soft-fg' : 'border-border bg-surface text-fg-muted hover:text-fg'"
                 @click="selectedTag = selectedTag === tag ? '' : tag"
               >{{ tag }}</button>
@@ -457,13 +457,13 @@ async function handleSaveTemplate(): Promise<void> {
                   <div class="flex items-start justify-between gap-2">
                     <span class="text-xs font-semibold text-fg">{{ tpl.name }}</span>
                     <div class="flex shrink-0 items-center gap-1">
-                      <span v-if="isCustomTemplate(tpl)" class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-[10px] text-action-soft-fg">自定义</span>
-                      <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-[10px] text-fg-muted">{{ tpl.industry || '通用' }}</span>
+                      <span v-if="isCustomTemplate(tpl)" class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-xs text-action-soft-fg">自定义</span>
+                      <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-xs text-fg-muted">{{ tpl.industry || '通用' }}</span>
                     </div>
                   </div>
-                  <p class="mt-1 line-clamp-2 text-[11px] leading-relaxed text-fg-muted">{{ tpl.description || '暂无模板描述' }}</p>
+                  <p class="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-muted">{{ tpl.description || '暂无模板描述' }}</p>
                 </div>
-                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2 text-[10px] text-fg-subtle">
+                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2 text-xs text-fg-subtle">
                   <span class="font-mono">{{ estimateTemplateOperatorCount(tpl.flowJson) }} 个算子</span>
                   <div class="flex flex-wrap gap-1">
                     <span v-for="tag in (tpl.tags ?? []).slice(0, 3)" :key="tag" class="rounded bg-toolbar px-1.5 py-0.25 text-fg-muted">{{ tag }}</span>

@@ -198,9 +198,9 @@ async function handleSubmit(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="rename-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -210,7 +210,7 @@ async function handleSubmit(): Promise<void> {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">重命名工程</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 仅更新工程名称，不修改流程与参数 · 当前基线
                 <span class="font-mono" data-testid="rename-revision-label">
                   rev #{{ expectedRevision ?? '--' }}
@@ -230,7 +230,7 @@ async function handleSubmit(): Promise<void> {
         </div>
 
         <form class="mt-4 grid gap-3.5" novalidate data-testid="rename-project-form" @submit.prevent="handleSubmit">
-          <div class="rounded-md border border-border bg-toolbar px-3 py-2 text-[11px] text-fg-muted">
+          <div class="rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-muted">
             服务端当前名称：<span class="font-medium text-fg" data-testid="rename-server-name">{{ serverName || '--' }}</span>
           </div>
 
@@ -239,7 +239,7 @@ async function handleSubmit(): Promise<void> {
               <label for="rename-project-input" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                 新工程名称 <span class="text-ng">*</span>
               </label>
-              <span class="font-mono text-[10px] text-fg-subtle">{{ draftName.trim().length }}/200</span>
+              <span class="font-mono text-xs text-fg-subtle">{{ draftName.trim().length }}/200</span>
             </div>
             <input
               id="rename-project-input"

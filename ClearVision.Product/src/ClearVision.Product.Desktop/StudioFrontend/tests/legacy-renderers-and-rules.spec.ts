@@ -5,7 +5,7 @@ import {
   renderPortDataTypeValue,
   renderResultCardHtml,
   summarizeResultField,
-} from '@legacy/features/results/portDataTypeRenderer.mjs';
+} from '@/engine/features/results/portDataTypeRenderer.mjs';
 import {
   collectEffectiveRequiredParameterErrors,
   getOperatorOutputAvailabilityStates,
@@ -14,7 +14,7 @@ import {
   getParameterEffectiveState,
   isEmptyParameterValue,
   isPendingParameterSentinel,
-} from '@legacy/shared/parameterDependencyRules.js';
+} from '@/engine/shared/parameterDependencyRules.js';
 
 function makeImageAcquisition(parameters: Record<string, unknown>[]) {
   return {

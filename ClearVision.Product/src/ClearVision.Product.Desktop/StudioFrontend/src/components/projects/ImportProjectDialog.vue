@@ -155,9 +155,9 @@ async function handleSubmit(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(500px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(500px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="import-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -167,7 +167,7 @@ async function handleSubmit(): Promise<void> {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">导入工程 JSON</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 导入为全新独立工程副本（自动分配新工程 ID，不影响原工程）
               </DialogDescription>
             </div>
@@ -201,7 +201,7 @@ async function handleSubmit(): Promise<void> {
                 <div class="truncate text-xs font-medium text-fg" data-testid="import-selected-filename">
                   {{ selectedFileName || '请选择 .cvproj.json 或 .json 工程文件' }}
                 </div>
-                <div class="text-[11px] text-fg-subtle">
+                <div class="text-xs text-fg-subtle">
                   兼容新版与旧入口导出的工程快照文件
                 </div>
               </div>
@@ -225,25 +225,25 @@ async function handleSubmit(): Promise<void> {
               data-testid="import-summary-card"
             >
               <div>
-                <div class="text-[10px] text-fg-subtle">算子节点</div>
+                <div class="text-xs text-fg-subtle">算子节点</div>
                 <div class="mt-0.5 font-mono font-semibold text-fg" data-testid="import-summary-operators">
                   {{ parsedImport.operatorCount }}
                 </div>
               </div>
               <div>
-                <div class="text-[10px] text-fg-subtle">连线数</div>
+                <div class="text-xs text-fg-subtle">连线数</div>
                 <div class="mt-0.5 font-mono font-semibold text-fg" data-testid="import-summary-connections">
                   {{ parsedImport.connectionCount }}
                 </div>
               </div>
               <div>
-                <div class="text-[10px] text-fg-subtle">判定配置</div>
+                <div class="text-xs text-fg-subtle">判定配置</div>
                 <div class="mt-0.5 font-medium text-fg" data-testid="import-summary-decision">
                   {{ parsedImport.hasDecisionConfiguration ? '已包含' : '无' }}
                 </div>
               </div>
               <div>
-                <div class="text-[10px] text-fg-subtle">全局变量</div>
+                <div class="text-xs text-fg-subtle">全局变量</div>
                 <div class="mt-0.5 font-mono font-semibold text-fg" data-testid="import-summary-gvars">
                   {{ parsedImport.globalVariableCount }}
                 </div>
@@ -273,7 +273,7 @@ async function handleSubmit(): Promise<void> {
                 <label for="import-project-name" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                   导入后工程名称 <span class="text-ng">*</span>
                 </label>
-                <span class="font-mono text-[10px] text-fg-subtle">{{ importName.trim().length }}/200</span>
+                <span class="font-mono text-xs text-fg-subtle">{{ importName.trim().length }}/200</span>
               </div>
               <input
                 id="import-project-name"

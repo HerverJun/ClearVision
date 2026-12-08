@@ -1,4 +1,4 @@
-declare module '@legacy/features/flow-editor/roiGeometry.mjs' {
+declare module '@/engine/features/flow-editor/roiGeometry.mjs' {
   export interface RoiPoint {
     x: number;
     y: number;
@@ -213,7 +213,7 @@ declare module '@legacy/features/flow-editor/roiGeometry.mjs' {
   export function imageToScreenPoint(point: Partial<RoiPoint>, viewport?: RoiViewport): RoiPoint;
 }
 
-declare module '@legacy/features/flow-editor/roiEditorSupport.mjs' {
+declare module '@/engine/features/flow-editor/roiEditorSupport.mjs' {
   export interface RoiEditorSupportOptions {
     circleSearchV2ToolEnabled?: boolean;
     nPointCalibrationWorkbenchEnabled?: boolean;
@@ -223,28 +223,28 @@ declare module '@legacy/features/flow-editor/roiEditorSupport.mjs' {
   export type RoiGeometryAdapter =
     | {
         kind: 'rectangle';
-        paramKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').RectParamKeys;
+        paramKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').RectParamKeys;
         enabledParamName?: string;
       }
     | {
         kind: 'circle';
-        paramKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').CircleParamKeys;
+        paramKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').CircleParamKeys;
       }
     | {
         kind: 'annulusArc';
-        paramKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').AnnulusArcParamKeys;
+        paramKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').AnnulusArcParamKeys;
       }
     | {
         kind: 'circleSearchV2';
-        paramKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').CircleSearchV2ParamKeys;
+        paramKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').CircleSearchV2ParamKeys;
       }
     | {
         kind: 'polygon';
-        paramKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').PolygonParamKeys;
+        paramKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').PolygonParamKeys;
       }
     | {
         kind: 'pointSequence';
-        paramKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').PointPairsParamKeys;
+        paramKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').PointPairsParamKeys;
       };
 
   export interface OperatorRoiConfig {
@@ -252,7 +252,7 @@ declare module '@legacy/features/flow-editor/roiEditorSupport.mjs' {
     editable: boolean;
     shape: string;
     geometryAdapter: RoiGeometryAdapter;
-    rectParamKeys: import('@legacy/features/flow-editor/roiGeometry.mjs').RectParamKeys;
+    rectParamKeys: import('@/engine/features/flow-editor/roiGeometry.mjs').RectParamKeys;
     commitValues?: Record<string, unknown>;
     clearValues?: Record<string, unknown>;
     subtitle: string;
@@ -264,7 +264,7 @@ declare module '@legacy/features/flow-editor/roiEditorSupport.mjs' {
   export const CIRCLE_SEARCH_V2_TOOL_STARTUP_FLAG: string;
   export const NPOINT_CALIBRATION_WORKBENCH_FEATURE_ID: string;
   export const NPOINT_CALIBRATION_WORKBENCH_STARTUP_FLAG: string;
-  export const TEMPLATE_MATCHING_ROI_PARAM_KEYS: import('@legacy/features/flow-editor/roiGeometry.mjs').RectParamKeys;
+  export const TEMPLATE_MATCHING_ROI_PARAM_KEYS: import('@/engine/features/flow-editor/roiGeometry.mjs').RectParamKeys;
 
   export function isCircleSearchV2ToolEnabled(options?: RoiEditorSupportOptions): boolean;
   export function isNPointCalibrationWorkbenchEnabled(options?: RoiEditorSupportOptions): boolean;
@@ -275,22 +275,22 @@ declare module '@legacy/features/flow-editor/roiEditorSupport.mjs' {
   export function geometryFromParams(
     values: Record<string, unknown>,
     config: OperatorRoiConfig | null | undefined,
-    bounds?: import('@legacy/features/flow-editor/roiGeometry.mjs').RoiImageBounds | null
-  ): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
+    bounds?: import('@/engine/features/flow-editor/roiGeometry.mjs').RoiImageBounds | null
+  ): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
   export function geometryToParams(
-    geometry: import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null | undefined,
+    geometry: import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null | undefined,
     config: OperatorRoiConfig | null | undefined
   ): Record<string, unknown>;
 }
 
-declare module '@legacy/core/canvas/imageCanvas.js' {
+declare module '@/engine/core/canvas/imageCanvas.js' {
   export type RoiOverlayChangePhase = 'dragging' | 'commit' | 'cancel';
 
   export interface ImageCanvasOptions {
     interactionMode?: 'legacy' | 'roi-rect' | string;
     onOverlayChanged?:
       | ((
-          geometry: import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null,
+          geometry: import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null,
           phase: RoiOverlayChangePhase
         ) => void)
       | null;
@@ -344,37 +344,37 @@ declare module '@legacy/core/canvas/imageCanvas.js' {
     clearOverlayGroup(groupId: string): void;
     removeOverlay(overlayId: string): void;
     clearOverlays(): void;
-    getCanvasPoint(e: MouseEvent | PointerEvent | { clientX: number; clientY: number }): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiPoint;
-    getImagePointFromEvent(e: MouseEvent | PointerEvent | { clientX: number; clientY: number }): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiPoint;
+    getCanvasPoint(e: MouseEvent | PointerEvent | { clientX: number; clientY: number }): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiPoint;
+    getImagePointFromEvent(e: MouseEvent | PointerEvent | { clientX: number; clientY: number }): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiPoint;
     setInteractionMode(mode: string): void;
     setOverlayChangedCallback(
       callback:
         | ((
-            geometry: import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null,
+            geometry: import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null,
             phase: RoiOverlayChangePhase
           ) => void)
         | null
     ): void;
     setEditableGeometry(
-      geometry: import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry,
+      geometry: import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry,
       options?: Record<string, unknown>
     ): Record<string, unknown>;
     setEditableRectangle(
-      rect: Partial<import('@legacy/features/flow-editor/roiGeometry.mjs').RectGeometry>,
+      rect: Partial<import('@/engine/features/flow-editor/roiGeometry.mjs').RectGeometry>,
       options?: Record<string, unknown>
     ): Record<string, unknown>;
     clearEditableRectangle(): void;
     getPrimaryEditableOverlay(): Record<string, unknown> | null;
     readOverlayGeometry(
       overlay: Record<string, unknown> | null
-    ): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
-    getImageBounds(): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiImageBounds;
+    ): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
+    getImageBounds(): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiImageBounds;
     getViewState(): { scale: number; offset: { x: number; y: number } };
     setViewState(state: { scale: number; offset: { x: number; y: number } }): void;
-    undoGeometryDraft(): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
-    redoGeometryDraft(): import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
+    undoGeometryDraft(): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
+    redoGeometryDraft(): import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null;
     applyRoiDraftHistory(
-      nextGeometry: import('@legacy/features/flow-editor/roiGeometry.mjs').RoiGeometry | null
+      nextGeometry: import('@/engine/features/flow-editor/roiGeometry.mjs').RoiGeometry | null
     ): boolean;
     invalidate(): void;
   }

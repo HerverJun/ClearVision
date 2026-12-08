@@ -121,9 +121,9 @@ async function handleSubmit(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="create-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -133,7 +133,7 @@ async function handleSubmit(): Promise<void> {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">新建工程</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 创建空白标准工程，或一键生成内置示例工程
               </DialogDescription>
             </div>
@@ -172,7 +172,7 @@ async function handleSubmit(): Promise<void> {
                 />
                 <div class="min-w-0">
                   <div class="font-medium text-fg">标准空白工程</div>
-                  <div class="text-[11px] text-fg-subtle">自定义工程名称与描述，从空白流程画布开始搭建</div>
+                  <div class="text-xs text-fg-subtle">自定义工程名称与描述，从空白流程画布开始搭建</div>
                 </div>
               </label>
 
@@ -197,7 +197,7 @@ async function handleSubmit(): Promise<void> {
                     <Sparkles class="size-3.5 text-action" />
                     <span>完整示例工程（PCB 缺陷检测演示）</span>
                   </div>
-                  <div class="text-[11px] text-fg-subtle">
+                  <div class="text-xs text-fg-subtle">
                     含 6 个算子与 5 条连线（图像采集 → 高斯滤波 → 边缘检测 → 阈值 → 轮廓查找 → 结果输出）
                   </div>
                 </div>
@@ -224,7 +224,7 @@ async function handleSubmit(): Promise<void> {
                     <Layers class="size-3.5 text-fg-muted" />
                     <span>简化示例工程（简单检测演示）</span>
                   </div>
-                  <div class="text-[11px] text-fg-subtle">
+                  <div class="text-xs text-fg-subtle">
                     最简 2 算子 1 连线示例（图像采集 → 结果输出），便于快速验证
                   </div>
                 </div>
@@ -239,7 +239,7 @@ async function handleSubmit(): Promise<void> {
                 <label for="create-project-name" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                   工程名称 <span class="text-ng">*</span>
                 </label>
-                <span class="font-mono text-[10px] text-fg-subtle">{{ name.trim().length }}/200</span>
+                <span class="font-mono text-xs text-fg-subtle">{{ name.trim().length }}/200</span>
               </div>
               <input
                 id="create-project-name"
@@ -258,7 +258,7 @@ async function handleSubmit(): Promise<void> {
                 <label for="create-project-desc" class="text-xs font-medium text-fg-muted group-focus-within:text-action">
                   工程描述
                 </label>
-                <span class="font-mono text-[10px] text-fg-subtle">{{ description.trim().length }}/1000</span>
+                <span class="font-mono text-xs text-fg-subtle">{{ description.trim().length }}/1000</span>
               </div>
               <textarea
                 id="create-project-desc"

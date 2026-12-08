@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia';
 import { ref, type Ref } from 'vue';
 import { apiClient, isStaleSessionError } from '@/lib/apiClient';
-import { formatCsvRow } from '@legacy/shared/csvSanitizer.js';
-import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@legacy/features/inspection/canonicalOutcome.mjs';
+import { formatCsvRow } from '@/engine/shared/csvSanitizer.js';
+import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@/engine/features/inspection/canonicalOutcome.mjs';
 import {
   createDefaultResultsFilters, createDefaultTimeWindow, describeResultsError, isResultsBudgetError, resolveTrendInterval,
   type CurrentPageExportResult, type DefectDistributionItem, type EvidenceExportResult, type EvidenceManifestResponse,

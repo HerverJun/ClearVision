@@ -1,13 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import {
-  DialogContent,
-  DialogDescription,
-  DialogOverlay,
-  DialogPortal,
-  DialogRoot,
-  DialogTitle,
-} from 'reka-ui';
+import { DialogDescription, DialogTitle } from 'reka-ui';
 import {
   FileText,
   FlaskConical,
@@ -21,9 +14,10 @@ import {
   SlidersHorizontal,
   Square,
   Terminal,
-  X,
 } from 'lucide-vue-next';
+import UiBadge from '@/components/ui/UiBadge.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiDrawer from '@/components/ui/UiDrawer.vue';
 import StationResultsSection from '@/components/stations/StationResultsSection.vue';
 import StationSensitivePanels from '@/components/stations/StationSensitivePanels.vue';
 import {
@@ -140,139 +134,128 @@ function triggerHighRisk(
 </script>
 
 <template>
-  <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
-    <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[130] bg-black/35 backdrop-blur-[1px]" />
-      <DialogContent
-        class="fixed inset-y-0 right-0 z-[140] flex w-[min(700px,100vw)] flex-col border-l border-border bg-bg cv-shadow-float focus:outline-none"
-        data-testid="station-inspector-drawer"
-      >
-        <!-- Drawer Header -->
-        <header class="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3.5">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="size-2 shrink-0 rounded-full" :class="isOnline ? 'bg-ok' : 'bg-fg-subtle'" />
-              <DialogTitle class="truncate text-sm font-semibold text-fg">
-                {{ station?.stationName || station?.stationId || '工位详情' }}
-              </DialogTitle>
-              <span
-                class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
-                :class="isOnline ? 'border-ok/30 bg-ok-soft text-ok-soft-fg' : 'border-border bg-toolbar text-fg-subtle'"
-              >
-                {{ isOnline ? `在线 · ${station?.runtimeState || station?.state}` : '离线' }}
-              </span>
-            </div>
-            <DialogDescription class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-fg-subtle">
-              <span>{{ station?.stationId || '--' }}</span>
-              <span v-if="station?.lineName">· {{ station.lineName }}</span>
-              <span>· 心跳 {{ formatRelativeTime(station?.lastSeenAtUtc, nowMs) }}</span>
-            </DialogDescription>
-          </div>
+  <UiDrawer
+    :open="open"
+    :title="station?.stationName || station?.stationId || '工位详情'"
+    size="lg"
+    test-id="station-inspector-drawer"
+    header-class="bg-surface py-4"
+    content-class="bg-bg"
+    body-class="p-4"
+    @update:open="(v) => emit('update:open', v)"
+  >
+    <template #header>
+      <div class="flex items-center gap-2">
+        <DialogTitle class="truncate text-base font-semibold text-fg">
+          {{ station?.stationName || station?.stationId || '工位详情' }}
+        </DialogTitle>
+        <UiBadge :tone="isOnline ? 'ok' : 'neutral'" dot class="shrink-0 font-semibold">
+          {{ isOnline ? `在线 · ${station?.runtimeState || station?.state}` : '离线' }}
+        </UiBadge>
+      </div>
+      <DialogDescription class="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-fg-subtle">
+        <span>{{ station?.stationId || '--' }}</span>
+        <span v-if="station?.lineName">· {{ station.lineName }}</span>
+        <span>· 心跳 {{ formatRelativeTime(station?.lastSeenAtUtc, nowMs) }}</span>
+      </DialogDescription>
+    </template>
 
-          <div class="flex shrink-0 items-center gap-1.5">
-            <UiButton variant="secondary" size="xs" :disabled="loadingDetail" @click="emit('refresh')">
-              <RefreshCw class="size-3" :class="loadingDetail && 'animate-spin'" />
-              <span>刷新</span>
-            </UiButton>
-            <button
-              type="button"
-              aria-label="关闭抽屉"
-              class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer"
-              @click="emit('update:open', false)"
-            >
-              <X class="size-4" />
-            </button>
-          </div>
-        </header>
+    <template #header-actions>
+      <UiButton variant="secondary" size="xs" :disabled="loadingDetail" @click="emit('refresh')">
+        <RefreshCw class="size-3" :class="loadingDetail && 'animate-spin'" />
+        <span>刷新</span>
+      </UiButton>
+    </template>
 
-        <!-- Drawer Tabs -->
-        <nav class="flex shrink-0 items-center gap-1 border-b border-border bg-surface px-4 py-2" aria-label="工位详情标签">
-          <button
-            type="button"
-            data-testid="drawer-tab-overview"
-            class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="activeTab === 'overview' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
-            @click="activeTab = 'overview'"
-          >
-            <SlidersHorizontal class="size-3.5" />
-            <span>概览与控制</span>
-          </button>
-          <button
-            type="button"
-            data-testid="drawer-tab-results"
-            class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="activeTab === 'results' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
-            @click="activeTab = 'results'"
-          >
-            <Radio class="size-3.5" />
-            <span>健康与结果 ({{ results.length }})</span>
-          </button>
-          <button
-            v-if="canReadSensitive"
-            type="button"
-            data-testid="drawer-tab-commands"
-            class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="activeTab === 'commands' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
-            @click="activeTab = 'commands'"
-          >
-            <Terminal class="size-3.5" />
-            <span>指令回执 ({{ commands.length }})</span>
-          </button>
-          <button
-            v-if="canReadSensitive"
-            type="button"
-            data-testid="drawer-tab-logs"
-            class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="activeTab === 'logs' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
-            @click="activeTab = 'logs'"
-          >
-            <ScrollText class="size-3.5" />
-            <span>日志与审计</span>
-          </button>
-        </nav>
+    <template #subheader>
+      <!-- Drawer Tabs -->
+      <nav class="flex shrink-0 items-center gap-1 border-b border-border bg-surface px-4 py-2" aria-label="工位详情标签">
+        <button
+          type="button"
+          data-testid="drawer-tab-overview"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+          :class="activeTab === 'overview' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
+          @click="activeTab = 'overview'"
+        >
+          <SlidersHorizontal class="size-3.5" />
+          <span>概览与控制</span>
+        </button>
+        <button
+          type="button"
+          data-testid="drawer-tab-results"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+          :class="activeTab === 'results' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
+          @click="activeTab = 'results'"
+        >
+          <Radio class="size-3.5" />
+          <span>健康与结果 ({{ results.length }})</span>
+        </button>
+        <button
+          v-if="canReadSensitive"
+          type="button"
+          data-testid="drawer-tab-commands"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+          :class="activeTab === 'commands' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
+          @click="activeTab = 'commands'"
+        >
+          <Terminal class="size-3.5" />
+          <span>指令回执 ({{ commands.length }})</span>
+        </button>
+        <button
+          v-if="canReadSensitive"
+          type="button"
+          data-testid="drawer-tab-logs"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+          :class="activeTab === 'logs' ? 'border-action/65 bg-action-soft text-action-soft-fg' : 'border-transparent text-fg-muted hover:bg-toolbar hover:text-fg'"
+          @click="activeTab = 'logs'"
+        >
+          <ScrollText class="size-3.5" />
+          <span>日志与审计</span>
+        </button>
+      </nav>
+    </template>
 
-        <!-- Drawer Body -->
-        <div class="flex-1 overflow-y-auto p-4">
+    <!-- Drawer Body -->
           <!-- Tab 1: 概览与控制 -->
           <div v-if="activeTab === 'overview' && station" class="grid gap-4">
             <section class="rounded-lg border border-border bg-surface p-3.5">
               <h4 class="mb-2.5 text-xs font-semibold text-fg">工位概览</h4>
               <dl class="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
                 <div class="rounded border border-border bg-toolbar px-2.5 py-2">
-                  <dt class="text-[10px] text-fg-subtle">良品 / 不良</dt>
+                  <dt class="text-xs text-fg-subtle">良品 / 不良</dt>
                   <dd class="mt-0.5 font-mono font-semibold tabular-nums text-fg">
                     <span class="text-ok-soft-fg">{{ station.sessionOutcomeStatistics.ok }}</span> /
                     <span class="text-ng-soft-fg">{{ station.sessionOutcomeStatistics.ng }}</span>
                   </dd>
                 </div>
                 <div class="rounded border border-border bg-toolbar px-2.5 py-2">
-                  <dt class="text-[10px] text-fg-subtle">执行异常 / 无效</dt>
+                  <dt class="text-xs text-fg-subtle">执行异常 / 无效</dt>
                   <dd class="mt-0.5 font-mono font-semibold tabular-nums text-fg">
                     {{ station.sessionOutcomeStatistics.executionFailures }} / {{ station.sessionOutcomeStatistics.invalid }}
                   </dd>
                 </div>
                 <div class="rounded border border-border bg-toolbar px-2.5 py-2">
-                  <dt class="text-[10px] text-fg-subtle">会话良率</dt>
+                  <dt class="text-xs text-fg-subtle">会话良率</dt>
                   <dd class="mt-0.5 font-mono font-semibold tabular-nums text-fg">
                     {{ station.sessionOutcomeStatistics.validDecisions > 0 ? `${(station.sessionOutcomeStatistics.yieldRate * 100).toFixed(1)}%` : '--' }}
                   </dd>
                 </div>
                 <template v-if="canReadSensitive">
                   <div class="rounded border border-border bg-toolbar px-2.5 py-2">
-                    <dt class="text-[10px] text-fg-subtle">主机 / 版本</dt>
-                    <dd class="mt-0.5 truncate font-mono text-[11px] text-fg">
+                    <dt class="text-xs text-fg-subtle">主机 / 版本</dt>
+                    <dd class="mt-0.5 truncate font-mono text-xs text-fg">
                       {{ station.machineName || '--' }} {{ station.clientVersion ? `(${station.clientVersion})` : '' }}
                     </dd>
                   </div>
                   <div class="col-span-2 rounded border border-border bg-toolbar px-2.5 py-2">
-                    <dt class="text-[10px] text-fg-subtle">当前加载包</dt>
-                    <dd class="mt-0.5 truncate font-mono text-[11px] text-fg" :title="station.packageId || ''">
+                    <dt class="text-xs text-fg-subtle">当前加载包</dt>
+                    <dd class="mt-0.5 truncate font-mono text-xs text-fg" :title="station.packageId || ''">
                       {{ station.packageName || station.packageId || '未加载' }}
                     </dd>
                   </div>
                 </template>
               </dl>
-              <p v-if="!canReadSensitive" class="mt-2.5 text-[11px] text-fg-subtle">
+              <p v-if="!canReadSensitive" class="mt-2.5 text-xs text-fg-subtle">
                 当前为安全脱敏监控视图；查看日志、指令回执、审计与运行包下发需要工位管理权限。
               </p>
             </section>
@@ -281,7 +264,7 @@ function triggerHighRisk(
             <section class="rounded-lg border border-border bg-surface p-3.5">
               <div class="mb-2.5 flex items-center justify-between">
                 <h4 class="text-xs font-semibold text-fg">远程控制指令</h4>
-                <span class="text-[11px] text-fg-subtle">通道：POST /stations/{id}/commands</span>
+                <span class="text-xs text-fg-subtle">通道：POST /stations/{id}/commands</span>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <UiButton
@@ -342,15 +325,15 @@ function triggerHighRisk(
               </div>
 
               <div v-if="siteProfileOpen" class="mt-3 grid gap-2 rounded-md border border-border bg-toolbar p-2.5">
-                <label class="text-[11px] font-medium text-fg-muted">站点配置 JSON（ApplySiteProfile）</label>
+                <label class="text-xs font-medium text-fg-muted">站点配置 JSON（ApplySiteProfile）</label>
                 <textarea
                   v-model="siteProfileJson"
                   rows="3"
-                  class="w-full rounded border border-border bg-surface p-2 font-mono text-[11px] text-fg focus:border-action focus:outline-none"
+                  class="w-full rounded border border-border bg-surface p-2 font-mono text-xs text-fg focus:border-action focus:outline-none"
                 />
                 <div class="flex items-center justify-between gap-2">
-                  <span v-if="siteProfileError" class="text-[11px] text-ng-soft-fg">{{ siteProfileError }}</span>
-                  <span v-else class="text-[11px] text-fg-subtle">发送前会校验 JSON 合法性</span>
+                  <span v-if="siteProfileError" class="text-xs text-ng-soft-fg">{{ siteProfileError }}</span>
+                  <span v-else class="text-xs text-fg-subtle">发送前会校验 JSON 合法性</span>
                   <UiButton
                     size="xs"
                     variant="primary"
@@ -384,7 +367,7 @@ function triggerHighRisk(
                     <PackageCheck class="size-3.5 text-info" />
                     <span>正式运行包（Production）</span>
                   </div>
-                  <span class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-[10px] font-medium text-info-soft-fg">
+                  <span class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg">
                     走 /deploy-package
                   </span>
                 </div>
@@ -420,7 +403,7 @@ function triggerHighRisk(
                     <FlaskConical class="size-3.5 text-warn" />
                     <span>测试运行包（Test · 仅限调试/验收）</span>
                   </div>
-                  <span class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn-soft-fg">
+                  <span class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg">
                     走 /commands (DeployPackage)
                   </span>
                 </div>
@@ -481,8 +464,5 @@ function triggerHighRisk(
             :audits="audits"
             :now-ms="nowMs"
           />
-        </div>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+  </UiDrawer>
 </template>

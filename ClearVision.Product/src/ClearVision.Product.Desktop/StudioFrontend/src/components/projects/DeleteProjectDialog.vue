@@ -84,9 +84,9 @@ async function handleConfirmDelete(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="delete-project-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -96,7 +96,7 @@ async function handleConfirmDelete(): Promise<void> {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">确认删除工程</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 删除后将移除工程配置、流程与关联状态，此操作无法撤销
               </DialogDescription>
             </div>
@@ -122,7 +122,7 @@ async function handleConfirmDelete(): Promise<void> {
             </div>
             <div class="flex items-center justify-between gap-2">
               <dt class="text-fg-subtle">工程 ID</dt>
-              <dd class="truncate font-mono text-[11px] text-fg-muted" data-testid="delete-project-id">
+              <dd class="truncate font-mono text-xs text-fg-muted" data-testid="delete-project-id">
                 {{ project.id }}
               </dd>
             </div>

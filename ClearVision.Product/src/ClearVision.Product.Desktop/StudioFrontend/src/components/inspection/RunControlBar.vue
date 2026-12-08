@@ -11,8 +11,11 @@ import {
   Camera,
   Workflow,
   RefreshCw,
+  PanelRight,
 } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
 import { pushToast } from '@/lib/toast';
 import {
   MAX_SELECTED_INSPECTION_IMAGE_BYTES,
@@ -47,6 +50,7 @@ const props = withDefaults(
     finalDecisionPrompt?: FinalDecisionActionPrompt | null;
     latestStatusEvent?: InspectionEventLogItem | null;
     runtimeVariableCount?: number;
+    analysisCollapsed?: boolean;
   }>(),
   {
     loadingProjects: false,
@@ -56,6 +60,7 @@ const props = withDefaults(
     finalDecisionPrompt: null,
     latestStatusEvent: null,
     runtimeVariableCount: 0,
+    analysisCollapsed: false,
   }
 );
 
@@ -70,9 +75,18 @@ const emit = defineEmits<{
   'refresh-state': [];
   'open-runtime-variables': [];
   'go-configure-decision': [];
+  'toggle-analysis': [];
 }>();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const projectOptions = computed<UiSelectOption[]>(() =>
+  props.projects.map((p) => ({ value: p.id, label: p.name }))
+);
+const cameraSelectOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '默认相机' },
+  ...props.cameras.map((cam) => ({ value: cam.id, label: cam.label })),
+]);
 
 const isRealtimeActive = computed(() =>
   ['starting', 'running', 'stopping'].includes(props.runtimeState.status.toLowerCase())
@@ -162,64 +176,62 @@ function handleFileChange(event: Event): void {
 
 <template>
   <header class="shrink-0 border-b border-border bg-surface" data-testid="inspection-run-control-bar">
-    <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+    <div class="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
       <!-- Left: Project & Run Mode Controls -->
-      <div class="flex flex-wrap items-center gap-2 min-w-0">
-        <div class="flex items-center gap-1.5">
-          <label for="inspection-project-select" class="text-[11px] font-medium text-fg-muted shrink-0">工程</label>
-          <select
-            id="inspection-project-select"
-            :value="selectedProjectId ?? ''"
-            :disabled="loadingProjects || isRealtimeActive"
-            data-testid="inspection-project-select"
-            class="h-8 min-w-[160px] max-w-52 rounded-md border border-border bg-toolbar px-2 py-0 text-xs leading-normal text-fg focus:border-action focus:outline-none disabled:opacity-50"
-            @change="emit('select-project', ($event.target as HTMLSelectElement).value)"
-          >
-            <option value="" disabled>请选择工程...</option>
-            <option v-for="proj in projects" :key="proj.id" :value="proj.id">{{ proj.name }}</option>
-          </select>
+      <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="text-[13px] font-medium text-fg-muted shrink-0">工程</span>
+          <div class="w-56">
+            <UiSelect
+              :model-value="selectedProjectId ?? ''"
+              :options="projectOptions"
+              placeholder="请选择工程..."
+              aria-label="选择检测工程"
+              test-id="inspection-project-select"
+              :disabled="loadingProjects || isRealtimeActive"
+              @update:model-value="(v) => emit('select-project', v)"
+            />
+          </div>
         </div>
 
-        <span class="h-4 w-px bg-border" aria-hidden="true" />
+        <span class="h-5 w-px bg-border" aria-hidden="true" />
 
         <!-- Run Mode Switch -->
-        <div class="inline-flex h-8 items-center rounded-md border border-border bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
+        <div class="inline-flex h-9 items-center rounded-md border border-border bg-toolbar p-0.5" role="group" aria-label="连续运行模式">
           <button
             type="button"
             :disabled="isRealtimeActive"
             data-testid="btn-mode-camera"
-            class="inline-flex h-full items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+            class="inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
             :class="runMode === 'camera' ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'"
             @click="emit('update:runMode', 'camera')"
           >
-            <Camera class="size-3" /><span>相机驱动</span>
+            <Camera class="size-3.5" /><span>相机驱动</span>
           </button>
           <button
             type="button"
             :disabled="isRealtimeActive"
             data-testid="btn-mode-flow"
-            class="inline-flex h-full items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+            class="inline-flex h-full items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
             :class="runMode === 'flow' ? 'bg-surface text-fg shadow-xs' : 'text-fg-muted hover:text-fg'"
             @click="emit('update:runMode', 'flow')"
           >
-            <Workflow class="size-3" /><span>流程驱动</span>
+            <Workflow class="size-3.5" /><span>流程驱动</span>
           </button>
         </div>
 
-        <select
-          v-if="runMode === 'camera' && cameras.length > 0"
-          :value="selectedCameraId"
-          :disabled="isRealtimeActive"
-          aria-label="选择相机"
-          data-testid="inspection-camera-select"
-          class="h-8 max-w-44 rounded-md border border-border bg-toolbar px-2 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
-          @change="emit('update:selectedCameraId', ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">默认相机</option>
-          <option v-for="cam in cameras" :key="cam.id" :value="cam.id">{{ cam.label }}</option>
-        </select>
+        <div v-if="runMode === 'camera' && cameras.length > 0" class="w-48">
+          <UiSelect
+            :model-value="selectedCameraId"
+            :options="cameraSelectOptions"
+            aria-label="选择相机"
+            test-id="inspection-camera-select"
+            :disabled="isRealtimeActive"
+            @update:model-value="(v) => emit('update:selectedCameraId', v)"
+          />
+        </div>
 
-        <span class="h-4 w-px bg-border" aria-hidden="true" />
+        <span class="h-5 w-px bg-border" aria-hidden="true" />
 
         <!-- Execution Buttons -->
         <UiButton
@@ -283,7 +295,7 @@ function handleFileChange(event: Event): void {
       <!-- Right: Status & Runtime Variables -->
       <div class="flex items-center gap-2 shrink-0">
         <span
-          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
           :class="runtimeBadge.cls"
           data-testid="inspection-runtime-badge"
         >
@@ -292,7 +304,7 @@ function handleFileChange(event: Event): void {
         </span>
 
         <span
-          class="hidden md:inline-flex items-center gap-1 font-mono text-[11px]"
+          class="hidden md:inline-flex items-center gap-1 font-mono text-xs"
           :class="streamBadge.cls"
           :title="streamError || streamBadge.label"
           data-testid="inspection-stream-badge"
@@ -300,16 +312,18 @@ function handleFileChange(event: Event): void {
           {{ streamBadge.label }}
         </span>
 
-        <UiButton
-          variant="ghost"
-          size="xs"
-          :disabled="!canRunAction"
-          title="刷新运行状态"
-          data-testid="btn-refresh-runtime-state"
-          @click="emit('refresh-state')"
-        >
-          <RefreshCw class="size-3.5" />
-        </UiButton>
+        <UiTooltip content="刷新运行状态">
+          <UiButton
+            variant="ghost"
+            size="xs"
+            :disabled="!canRunAction"
+            aria-label="刷新运行状态"
+            data-testid="btn-refresh-runtime-state"
+            @click="emit('refresh-state')"
+          >
+            <RefreshCw class="size-3.5" />
+          </UiButton>
+        </UiTooltip>
 
         <UiButton
           variant="secondary"
@@ -322,11 +336,29 @@ function handleFileChange(event: Event): void {
           <span>运行态变量</span>
           <span
             v-if="runtimeVariableCount > 0"
-            class="rounded bg-surface-2 px-1 font-mono text-[10px] text-fg-muted"
+            class="rounded bg-surface-2 px-1 font-mono text-xs text-fg-muted"
           >
             {{ runtimeVariableCount }}
           </span>
         </UiButton>
+
+        <UiTooltip :content="analysisCollapsed ? '展开分析结果面板' : '折叠分析结果面板（全屏看图）'">
+          <button
+            type="button"
+            :aria-pressed="!analysisCollapsed"
+            aria-label="切换分析结果面板"
+            data-testid="btn-toggle-analysis-panel"
+            class="inline-flex size-8.5 items-center justify-center rounded-md border transition-colors cursor-pointer"
+            :class="
+              !analysisCollapsed
+                ? 'border-action/45 bg-action-soft text-action-soft-fg'
+                : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'
+            "
+            @click="emit('toggle-analysis')"
+          >
+            <PanelRight class="size-4" />
+          </button>
+        </UiTooltip>
       </div>
     </div>
 
@@ -355,7 +387,7 @@ function handleFileChange(event: Event): void {
     >
       <div class="flex items-center gap-2 min-w-0">
         <AlertTriangle v-if="rawEventBanner.isFault" class="size-3.5 shrink-0 text-ng" />
-        <span class="font-mono text-[11px] tabular-nums shrink-0">[{{ rawEventBanner.timestamp }}]</span>
+        <span class="font-mono text-xs tabular-nums shrink-0">[{{ rawEventBanner.timestamp }}]</span>
         <span class="font-semibold shrink-0">{{ rawEventBanner.stateText }}</span>
         <span v-if="rawEventBanner.errorMessage" class="truncate">{{ rawEventBanner.errorMessage }}</span>
       </div>

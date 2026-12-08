@@ -14,7 +14,7 @@ import type { FlowOperatorNode } from '@/types/studio';
 let lastCanvasOpts: { onOverlayChanged?: (g: unknown, phase: string) => void } = {};
 let lastPrimary = { selectedPointIndex: -1 };
 const canvasSpies = { setEditable: vi.fn(), setGroup: vi.fn(), clearGroup: vi.fn(), destroy: vi.fn() };
-vi.mock('@legacy/core/canvas/imageCanvas.js', () => ({
+vi.mock('@/engine/core/canvas/imageCanvas.js', () => ({
   default: class MockImageCanvas {
     canvas = document.createElement('canvas'); image: { width: number; height: number } | null = null;
     scale = 1; offset = { x: 0, y: 0 }; handleSize = 10;

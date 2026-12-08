@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { Search, Clock, Star, X, GripVertical, Plus } from 'lucide-vue-next';
-import { searchOperators } from '@legacy/shared/operatorSearch.js';
-import { getOperatorTypeDisplayName } from '@legacy/shared/operatorDisplayNames.js';
+import { searchOperators } from '@/engine/shared/operatorSearch.js';
+import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import OperatorIcon from '@/components/ui/OperatorIcon.vue';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
 import { OPERATOR_DRAG_MIME } from '@/lib/canvasCoords';
 import type { OperatorMetadata } from '@/types/studio';
 
@@ -223,17 +224,17 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootRef" class="relative flex h-full shrink-0">
-    <!-- 68px Operator Category Icon Rail (Floating Island) -->
+    <!-- 78px Operator Category Icon Rail (Floating Island, 1080P comfortable scale) -->
     <aside
-      class="flex h-full w-[68px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+      class="flex h-full w-[78px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface"
       aria-label="算子分类轨"
       data-testid="operator-rail"
     >
-      <div class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-0.5">
+      <div class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-1">
         <!-- Quick Utilities: Search / Recent / Favorites -->
         <button
           type="button"
-          class="flex w-full min-h-[52px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
+          class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
           :class="
             isRailSelected({ kind: 'search' })
               ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -243,13 +244,13 @@ onUnmounted(() => {
           data-testid="rail-btn-search"
           @click="toggleRail({ kind: 'search' })"
         >
-          <Search class="size-[18px]" />
-          <span class="max-w-[56px] truncate text-[10px] font-semibold leading-tight">搜索</span>
+          <Search class="size-5" />
+          <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">搜索</span>
         </button>
 
         <button
           type="button"
-          class="flex w-full min-h-[52px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
+          class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
           :class="
             isRailSelected({ kind: 'recent' })
               ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -259,13 +260,13 @@ onUnmounted(() => {
           data-testid="rail-btn-recent"
           @click="toggleRail({ kind: 'recent' })"
         >
-          <Clock class="size-[18px]" />
-          <span class="max-w-[56px] truncate text-[10px] font-semibold leading-tight">最近</span>
+          <Clock class="size-5" />
+          <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">最近</span>
         </button>
 
         <button
           type="button"
-          class="flex w-full min-h-[52px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
+          class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
           :class="
             isRailSelected({ kind: 'favorites' })
               ? 'border-action/45 bg-action-soft text-action-soft-fg'
@@ -275,155 +276,166 @@ onUnmounted(() => {
           data-testid="rail-btn-favorites"
           @click="toggleRail({ kind: 'favorites' })"
         >
-          <Star class="size-[18px]" />
-          <span class="max-w-[56px] truncate text-[10px] font-semibold leading-tight">收藏</span>
+          <Star class="size-5" />
+          <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">收藏</span>
         </button>
 
         <div class="my-1.5 h-px bg-border" aria-hidden="true" />
 
-        <div v-if="loading" class="py-4 text-center text-[10px] text-fg-subtle">加载中</div>
+        <div v-if="loading" class="py-4 text-center text-xs text-fg-subtle">加载中</div>
 
-        <!-- Built-in 49 Category SVG Icons -->
-        <button
+        <!-- Built-in Category SVG Icons -->
+        <UiTooltip
           v-for="cat in categories"
           :key="cat.category"
-          type="button"
-          :title="`${cat.category} (${cat.items.length})`"
-          class="flex w-full min-h-[52px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1 text-center transition-colors duration-100 cursor-pointer"
-          :class="
-            isRailSelected({ kind: 'category', category: cat.category })
-              ? 'border-action/45 bg-action-soft text-action-soft-fg'
-              : 'border-transparent text-fg-muted hover:border-border hover:bg-surface-2 hover:text-fg'
-          "
-          :aria-pressed="isRailSelected({ kind: 'category', category: cat.category })"
-          :data-testid="`rail-category-${cat.category}`"
-          @click="toggleRail({ kind: 'category', category: cat.category })"
+          :content="`${cat.category} (${cat.items.length})`"
+          side="right"
         >
-          <OperatorIcon kind="category" :category="cat.category" size="lg" />
-          <span class="max-w-[56px] truncate text-[10px] font-semibold leading-tight">
-            {{ cat.shortLabel }}
-          </span>
-        </button>
+          <button
+            type="button"
+            class="flex w-full min-h-[56px] flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-center transition-colors duration-100 cursor-pointer"
+            :class="
+              isRailSelected({ kind: 'category', category: cat.category })
+                ? 'border-action/45 bg-action-soft text-action-soft-fg'
+                : 'border-transparent text-fg-muted hover:border-border hover:bg-surface-2 hover:text-fg'
+            "
+            :aria-pressed="isRailSelected({ kind: 'category', category: cat.category })"
+            :data-testid="`rail-category-${cat.category}`"
+            @click="toggleRail({ kind: 'category', category: cat.category })"
+          >
+            <OperatorIcon
+              kind="category"
+              :category="cat.category"
+              size="lg"
+              :monochrome="!isRailSelected({ kind: 'category', category: cat.category })"
+            />
+            <span class="max-w-[66px] truncate text-xs font-semibold leading-tight">
+              {{ cat.shortLabel }}
+            </span>
+          </button>
+        </UiTooltip>
       </div>
     </aside>
 
     <!-- Floating Flyout Drawer (Overlays Without Compressing Canvas) -->
-    <section
-      v-if="activeRail"
-      class="absolute top-0 bottom-0 left-[76px] z-30 flex w-[min(380px,calc(100vw-96px))] flex-col overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float"
-      data-testid="operator-flyout"
-      aria-label="算子选择抽屉"
-    >
-      <header class="flex shrink-0 items-start justify-between gap-2 border-b border-border px-3.5 py-3">
-        <div class="min-w-0">
-          <div class="text-[11px] font-medium text-fg-subtle">算子库 · 点击添加或拖拽至画布</div>
-          <div class="mt-0.5 flex items-center gap-2">
-            <h3 class="truncate text-sm font-semibold text-fg">{{ flyoutTitle }}</h3>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 font-mono text-[10px] tabular-nums text-fg-muted">
-              {{ flyoutItems.length }}
-            </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          title="关闭 (Esc)"
-          class="inline-flex size-7 shrink-0 items-center justify-center rounded border border-border bg-surface text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
-          @click="closeFlyout"
-        >
-          <X class="size-3.5" />
-        </button>
-      </header>
-
-      <div class="shrink-0 border-b border-border px-3.5 py-2.5">
-        <div class="relative">
-          <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
-          <input
-            ref="searchInputRef"
-            v-model="query"
-            type="text"
-            placeholder="搜索中文名称或算子类型..."
-            data-testid="operator-search-input"
-            class="h-8 w-full rounded-md border border-border bg-toolbar pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-          />
-          <button
-            v-if="query"
-            type="button"
-            title="清空"
-            class="absolute top-1/2 right-1.5 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
-            @click="query = ''"
-          >
-            <X class="size-3" />
-          </button>
-        </div>
-      </div>
-
-      <div v-if="readOnly" class="shrink-0 border-b border-border bg-info-soft px-3.5 py-1.5 text-[11px] text-info-soft-fg" data-testid="operator-sidebar-readonly-hint">
-        只读浏览模式：可查看算子列表，添加或拖入需工程师/管理员权限
-      </div>
-
-      <div class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5">
-        <div v-if="flyoutItems.length === 0" class="py-12 text-center text-xs text-fg-subtle">
-          {{
-            activeRail.kind === 'recent'
-              ? '暂无最近使用的算子'
-              : activeRail.kind === 'favorites'
-                ? '暂无收藏算子，可点击任意算子右侧星标收藏'
-                : '未找到匹配的算子'
-          }}
-        </div>
-
-        <div v-else class="divide-y divide-border/70">
-          <div
-            v-for="op in flyoutItems"
-            :key="op.type"
-            :draggable="!readOnly"
-            class="group flex items-center gap-2.5 px-1.5 py-2 transition-colors duration-100"
-            :class="readOnly ? 'opacity-80 cursor-default' : 'hover:bg-surface-2 cursor-grab active:cursor-grabbing'"
-            :data-operator-type="op.type"
-            :data-testid="`flyout-operator-${op.type}`"
-            @dragstart="(e) => handleDragStart(e, op)"
-            @click="handleClickAdd(op)"
-          >
-            <GripVertical class="size-3.5 shrink-0 text-fg-subtle/60 group-hover:text-fg-muted" />
-            <OperatorIcon
-              :type="op.type"
-              :category="op.category"
-              :icon-name="op.iconName"
-              :icon-path="op.iconPath"
-              :color="op.color"
-              size="md"
-              badged
-            />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5">
-                <strong class="truncate text-xs font-semibold text-fg">{{ labelOf(op) }}</strong>
-              </div>
-              <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-fg-subtle">
-                <span class="truncate font-mono text-[10px]">{{ op.type }}</span>
-                <span v-if="op.description" class="truncate">· {{ op.description }}</span>
-              </div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                :title="favoriteSet.has(op.type) ? '取消收藏' : '收藏算子'"
-                class="inline-flex size-6 items-center justify-center rounded text-fg-subtle hover:bg-surface hover:text-warn transition-colors cursor-pointer"
-                :class="favoriteSet.has(op.type) && 'text-warn'"
-                @click.stop="toggleFavorite(op.type)"
-              >
-                <Star class="size-3.5" :class="favoriteSet.has(op.type) && 'fill-current'" />
-              </button>
-              <span
-                v-if="!readOnly"
-                title="点击添加到画布"
-                class="inline-flex size-6 items-center justify-center rounded border border-transparent text-fg-subtle group-hover:border-action/25 group-hover:bg-action-soft group-hover:text-action transition-colors"
-              >
-                <Plus class="size-3.5" />
+    <Transition name="cv-flyout">
+      <section
+        v-if="activeRail"
+        class="absolute top-0 bottom-0 left-[86px] z-30 flex w-[min(420px,calc(100vw-110px))] flex-col overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float"
+        data-testid="operator-flyout"
+        aria-label="算子选择抽屉"
+      >
+        <header class="flex shrink-0 items-start justify-between gap-2 border-b border-border px-4 py-3">
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-fg-subtle">算子库 · 点击添加或拖拽至画布</div>
+            <div class="mt-0.5 flex items-center gap-2">
+              <h3 class="truncate text-[15px] font-semibold text-fg">{{ flyoutTitle }}</h3>
+              <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted">
+                {{ flyoutItems.length }}
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            title="关闭 (Esc)"
+            class="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+            @click="closeFlyout"
+          >
+            <X class="size-4" />
+          </button>
+        </header>
+
+        <div class="shrink-0 border-b border-border px-4 py-2.5">
+          <div class="relative">
+            <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-subtle" />
+            <input
+              ref="searchInputRef"
+              v-model="query"
+              type="text"
+              placeholder="搜索中文名称或算子类型..."
+              data-testid="operator-search-input"
+              class="h-9 w-full rounded-md border border-border bg-toolbar pl-9 pr-8 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+            />
+            <button
+              v-if="query"
+              type="button"
+              title="清空"
+              class="absolute top-1/2 right-2 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
+              @click="query = ''"
+            >
+              <X class="size-3.5" />
+            </button>
+          </div>
         </div>
-      </div>
-    </section>
+
+        <div v-if="readOnly" class="shrink-0 border-b border-border bg-info-soft px-4 py-2 text-xs text-info-soft-fg" data-testid="operator-sidebar-readonly-hint">
+          只读浏览模式：可查看算子列表，添加或拖入需工程师/管理员权限
+        </div>
+
+        <div class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5">
+          <div v-if="flyoutItems.length === 0" class="py-12 text-center text-[13px] text-fg-subtle">
+            {{
+              activeRail.kind === 'recent'
+                ? '暂无最近使用的算子'
+                : activeRail.kind === 'favorites'
+                  ? '暂无收藏算子，可点击任意算子右侧星标收藏'
+                  : '未找到匹配的算子'
+            }}
+          </div>
+
+          <div v-else class="divide-y divide-border/70">
+            <div
+              v-for="op in flyoutItems"
+              :key="op.type"
+              :draggable="!readOnly"
+              class="group flex items-center gap-2.5 px-2 py-2.5 transition-colors duration-100"
+              :class="readOnly ? 'opacity-80 cursor-default' : 'hover:bg-surface-2 cursor-grab active:cursor-grabbing'"
+              :data-operator-type="op.type"
+              :data-testid="`flyout-operator-${op.type}`"
+              @dragstart="(e) => handleDragStart(e, op)"
+              @click="handleClickAdd(op)"
+            >
+              <GripVertical class="size-4 shrink-0 text-fg-subtle/60 group-hover:text-fg-muted" />
+              <OperatorIcon
+                :type="op.type"
+                :category="op.category"
+                :icon-name="op.iconName"
+                :icon-path="op.iconPath"
+                :color="op.color"
+                size="md"
+                badged
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <strong class="truncate text-[13px] font-semibold text-fg">{{ labelOf(op) }}</strong>
+                </div>
+                <div class="mt-0.5 flex items-center gap-1.5 text-xs text-fg-subtle">
+                  <span class="truncate font-mono">{{ op.type }}</span>
+                  <span v-if="op.description" class="truncate">· {{ op.description }}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  :title="favoriteSet.has(op.type) ? '取消收藏' : '收藏算子'"
+                  class="inline-flex size-7 items-center justify-center rounded text-fg-subtle hover:bg-surface hover:text-warn transition-colors cursor-pointer"
+                  :class="favoriteSet.has(op.type) && 'text-warn'"
+                  @click.stop="toggleFavorite(op.type)"
+                >
+                  <Star class="size-4" :class="favoriteSet.has(op.type) && 'fill-current'" />
+                </button>
+                <span
+                  v-if="!readOnly"
+                  title="点击添加到画布"
+                  class="inline-flex size-7 items-center justify-center rounded border border-transparent text-fg-subtle group-hover:border-action/25 group-hover:bg-action-soft group-hover:text-action transition-colors"
+                >
+                  <Plus class="size-4" />
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </Transition>
   </div>
 </template>

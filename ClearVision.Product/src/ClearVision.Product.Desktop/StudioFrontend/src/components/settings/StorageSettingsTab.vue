@@ -18,6 +18,7 @@ import { describeApiError, isPersistenceConflictError, isStaleSessionError } fro
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect from '@/components/ui/UiSelect.vue';
 import {
   STORAGE_SAVE_POLICIES,
   STORAGE_SAVE_POLICY_META,
@@ -25,7 +26,7 @@ import {
 } from '@/types/storageSettings';
 
 const FIELD_CLS =
-  'h-8 rounded-md border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60';
+  'h-9 rounded-md border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60';
 
 const auth = useAuthStore();
 const storageStore = useStorageSettingsStore();
@@ -43,6 +44,11 @@ const canSave = computed(
 );
 
 const effectiveConfig = computed(() => storageStore.savedConfig ?? storageStore.config);
+const savePolicyOptions = STORAGE_SAVE_POLICIES.map((policy) => ({
+  value: policy,
+  label: `${STORAGE_SAVE_POLICY_META[policy].label} (${policy})`,
+  description: STORAGE_SAVE_POLICY_META[policy].description,
+}));
 const activePolicyMeta = computed(() => STORAGE_SAVE_POLICY_META[storageStore.config.savePolicy]);
 const effectivePolicyLabel = computed(() => STORAGE_SAVE_POLICY_META[effectiveConfig.value.savePolicy].label);
 
@@ -118,11 +124,11 @@ onMounted(() => {
       <div class="space-y-1">
         <div class="flex flex-wrap items-center gap-2">
           <HardDrive class="size-4 shrink-0 text-action" />
-          <h2 class="text-sm font-semibold text-fg">文件存储设置</h2>
-          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="storage-revision-badge">
+          <h2 class="text-base font-semibold text-fg">文件存储设置</h2>
+          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted" data-testid="storage-revision-badge">
             rev #{{ storageStore.revision ?? '--' }}
           </span>
-          <span v-if="storageStore.dirty" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn-soft-fg" data-testid="storage-dirty-badge">
+          <span v-if="storageStore.dirty" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="storage-dirty-badge">
             未保存修改
           </span>
         </div>
@@ -164,14 +170,14 @@ onMounted(() => {
             <span class="text-xs font-semibold text-fg" data-testid="storage-disk-drive">
               {{ storageStore.diskUsage ? `${storageStore.diskUsage.driveName} 磁盘可用空间` : '目标磁盘可用空间' }}
             </span>
-            <span class="rounded-full border px-2 py-0.5 text-[11px] font-medium" :class="diskStatusBadge.classes" data-testid="storage-disk-status-badge">
+            <span class="rounded-full border px-2 py-0.5 text-xs font-medium" :class="diskStatusBadge.classes" data-testid="storage-disk-status-badge">
               {{ diskStatusBadge.text }}
             </span>
           </div>
 
           <template v-if="storageStore.diskUsage">
             <div class="space-y-1">
-              <div class="flex items-center justify-between text-[11px] text-fg-muted">
+              <div class="flex items-center justify-between text-xs text-fg-muted">
                 <span>已用比例</span>
                 <span class="font-mono font-semibold tabular-nums text-fg" data-testid="storage-disk-percent">{{ storageStore.diskUsage.usedPercent.toFixed(1) }}%</span>
               </div>
@@ -182,24 +188,24 @@ onMounted(() => {
 
             <div class="grid grid-cols-3 gap-2 text-xs">
               <div>
-                <span class="block text-[11px] text-fg-subtle">总容量</span>
+                <span class="block text-xs text-fg-subtle">总容量</span>
                 <span class="font-mono font-semibold tabular-nums text-fg" data-testid="storage-disk-total">{{ storageStore.diskUsage.totalGb.toFixed(2) }} GB</span>
               </div>
               <div>
-                <span class="block text-[11px] text-fg-subtle">已用空间</span>
+                <span class="block text-xs text-fg-subtle">已用空间</span>
                 <span class="font-mono font-semibold tabular-nums text-fg" data-testid="storage-disk-used">{{ storageStore.diskUsage.usedGb.toFixed(2) }} GB</span>
               </div>
               <div>
-                <span class="block text-[11px] text-fg-subtle">剩余可用</span>
+                <span class="block text-xs text-fg-subtle">剩余可用</span>
                 <span class="font-mono font-semibold tabular-nums text-ok-soft-fg" data-testid="storage-disk-free">{{ storageStore.diskUsage.freeGb.toFixed(2) }} GB</span>
               </div>
             </div>
 
-            <p class="truncate font-mono text-[11px] text-fg-subtle" :title="storageStore.diskUsage.sourcePath" data-testid="storage-disk-source-path">
+            <p class="truncate font-mono text-xs text-fg-subtle" :title="storageStore.diskUsage.sourcePath" data-testid="storage-disk-source-path">
               检查目录：{{ storageStore.diskUsage.sourcePath || '--' }}
             </p>
 
-            <div v-if="!storageStore.diskUsage.canWrite" class="flex items-start gap-2 rounded border border-warn/40 bg-warn-soft px-2.5 py-2 text-[11px] text-warn-soft-fg" role="alert" data-testid="storage-disk-readonly-warning">
+            <div v-if="!storageStore.diskUsage.canWrite" class="flex items-start gap-2 rounded border border-warn/40 bg-warn-soft px-2.5 py-2 text-xs text-warn-soft-fg" role="alert" data-testid="storage-disk-readonly-warning">
               <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
               <span>{{
                 storageStore.diskUsage.isAccessible
@@ -207,11 +213,11 @@ onMounted(() => {
                   : '目标目录尚未创建且当前无权限自动创建/写入。此提示不会阻断保存，最终校验由服务端执行。'
               }}</span>
             </div>
-            <div v-else-if="!storageStore.diskUsage.isAccessible" class="flex items-start gap-2 rounded border border-info/30 bg-info-soft px-2.5 py-2 text-[11px] text-info-soft-fg" data-testid="storage-disk-pending-create-hint">
+            <div v-else-if="!storageStore.diskUsage.isAccessible" class="flex items-start gap-2 rounded border border-info/30 bg-info-soft px-2.5 py-2 text-xs text-info-soft-fg" data-testid="storage-disk-pending-create-hint">
               <Info class="mt-0.5 size-3.5 shrink-0 text-info" />
               <span>目录尚不存在，但当前路径具备创建与写入权限，运行时将自动创建。</span>
             </div>
-            <div v-else class="flex items-center gap-1.5 text-[11px] text-ok-soft-fg" data-testid="storage-disk-writable-ok">
+            <div v-else class="flex items-center gap-1.5 text-xs text-ok-soft-fg" data-testid="storage-disk-writable-ok">
               <CheckCircle2 class="size-3.5 shrink-0 text-ok" />
               <span>目标目录可访问且具备写入权限。</span>
             </div>
@@ -272,27 +278,24 @@ onMounted(() => {
             <span>检测磁盘</span>
           </UiButton>
         </div>
-        <p class="text-[11px] text-fg-subtle">支持手动输入绝对路径，失焦或点击「检测磁盘」将刷新目标卷空间与写入权限提示。</p>
-        <p v-for="(msg, idx) in getFieldErrors('storage.imageSavePath')" :key="idx" class="text-[11px] text-ng-soft-fg" data-testid="storage-path-error">{{ msg }}</p>
+        <p class="text-xs text-fg-subtle">支持手动输入绝对路径，失焦或点击「检测磁盘」将刷新目标卷空间与写入权限提示。</p>
+        <p v-for="(msg, idx) in getFieldErrors('storage.imageSavePath')" :key="idx" class="text-xs text-ng-soft-fg" data-testid="storage-path-error">{{ msg }}</p>
       </div>
 
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="grid gap-1.5">
-          <label for="storage-save-policy" class="text-xs font-medium text-fg-muted">留图策略</label>
-          <select
-            id="storage-save-policy"
-            :value="storageStore.config.savePolicy"
+          <label class="text-xs font-medium text-fg-muted">留图策略</label>
+          <UiSelect
+            :model-value="storageStore.config.savePolicy"
+            :options="savePolicyOptions"
             :disabled="isReadOnly"
-            data-testid="storage-policy-select"
-            :class="[FIELD_CLS, getFieldErrors('storage.savePolicy').length ? 'border-ng' : 'border-border']"
-            @change="storageStore.updateDraft({ savePolicy: ($event.target as HTMLSelectElement).value as StorageSavePolicy })"
-          >
-            <option v-for="policy in STORAGE_SAVE_POLICIES" :key="policy" :value="policy">
-              {{ STORAGE_SAVE_POLICY_META[policy].label }} ({{ policy }})
-            </option>
-          </select>
-          <p class="text-[11px] text-fg-subtle">{{ activePolicyMeta.description }}</p>
-          <p v-for="(msg, idx) in getFieldErrors('storage.savePolicy')" :key="idx" class="text-[11px] text-ng-soft-fg">{{ msg }}</p>
+            aria-label="留图策略"
+            test-id="storage-policy-select"
+            :trigger-class="getFieldErrors('storage.savePolicy').length ? 'border-ng bg-surface' : 'bg-surface'"
+            @update:model-value="(val) => storageStore.updateDraft({ savePolicy: val as StorageSavePolicy })"
+          />
+          <p class="text-xs text-fg-subtle">{{ activePolicyMeta.description }}</p>
+          <p v-for="(msg, idx) in getFieldErrors('storage.savePolicy')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
 
         <div class="grid gap-1.5">
@@ -311,8 +314,8 @@ onMounted(() => {
             />
             <span class="text-xs text-fg-muted">天</span>
           </div>
-          <p class="text-[11px] text-fg-subtle">允许范围 0–3650 天；设为 0 表示不按天数自动清理。</p>
-          <p v-for="(msg, idx) in getFieldErrors('storage.retentionDays')" :key="idx" class="text-[11px] text-ng-soft-fg">{{ msg }}</p>
+          <p class="text-xs text-fg-subtle">允许范围 0–3650 天；设为 0 表示不按天数自动清理。</p>
+          <p v-for="(msg, idx) in getFieldErrors('storage.retentionDays')" :key="idx" class="text-xs text-ng-soft-fg">{{ msg }}</p>
         </div>
       </div>
 
@@ -321,17 +324,17 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <span class="text-xs font-medium text-fg-muted">磁盘低空间预警阈值</span>
-            <span class="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-fg-subtle">历史兼容 · 只读</span>
+            <span class="rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-fg-subtle">历史兼容 · 只读</span>
           </div>
           <span class="font-mono text-xs font-semibold tabular-nums text-fg">{{ storageStore.config.minFreeSpaceGb }} GB</span>
         </div>
-        <p class="mt-1 text-[11px] text-fg-subtle">暂未启用且不开放编辑，保存存储配置时不会提交该字段，仅保留历史配置兼容展示。</p>
+        <p class="mt-1 text-xs text-fg-subtle">暂未启用且不开放编辑，保存存储配置时不会提交该字段，仅保留历史配置兼容展示。</p>
       </div>
     </section>
 
     <!-- 底部操作栏：单一主保存按钮 -->
     <footer class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card" data-testid="storage-settings-footer">
-      <p class="text-[11px] text-fg-subtle">仅提交文件存储配置（saveScope = storage），采用乐观锁版本控制。</p>
+      <p class="text-xs text-fg-subtle">仅提交文件存储配置（saveScope = storage），采用乐观锁版本控制。</p>
       <div class="flex flex-wrap items-center gap-2">
         <UiButton variant="ghost" size="sm" :disabled="storageStore.loading || storageStore.saving" data-testid="btn-storage-reload" @click="handleLoadSettings">
           <RefreshCw class="size-3.5" :class="storageStore.loading && 'animate-spin'" />

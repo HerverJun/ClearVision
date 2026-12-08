@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import {
   ImagePixelProbe,
   PIXEL_PROBE_OUTSIDE_MESSAGE,
-} from '@legacy/features/flow-editor/imagePixelProbe.mjs';
+} from '@/engine/features/flow-editor/imagePixelProbe.mjs';
 import { screenClientPointToWorld } from '@/lib/canvasCoords';
 import AppShell from '@/components/shell/AppShell.vue';
 import NodePreviewPanel from '@/components/workspace/NodePreviewPanel.vue';

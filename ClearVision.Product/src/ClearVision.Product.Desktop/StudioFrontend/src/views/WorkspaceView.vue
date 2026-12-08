@@ -8,7 +8,7 @@ import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
-import { mergeFlowWithBaseMetadata } from '@/lib/utils';
+import { mergeFlowWithBaseMetadata, safePanelStorage } from '@/lib/utils';
 import type { FlowTemplateDto } from '@/lib/templateFlowConverter';
 import UiButton from '@/components/ui/UiButton.vue';
 import WorkspaceTopbarActions from '@/components/workspace/WorkspaceTopbarActions.vue';
@@ -36,6 +36,10 @@ const projectsStore = useProjectsStore();
 const workspace = useWorkspaceStore();
 
 const canvasHostRef = ref<InstanceType<typeof FlowCanvasHost> | null>(null);
+const inspectorPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
+const previewPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
+const inspectorCollapsed = ref(false);
+const previewCollapsed = ref(false);
 const loadingProject = ref(false);
 const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
@@ -235,6 +239,20 @@ const handleOperatorDropped = (operator: OperatorMetadata): void => {
 };
 const handleSplitterLayout = (): void => { window.requestAnimationFrame(() => canvasHostRef.value?.resizeCanvas()); };
 
+function toggleInspectorPanel(): void {
+  const panel = inspectorPanelRef.value;
+  if (!panel) return;
+  if (inspectorCollapsed.value) panel.expand();
+  else panel.collapse();
+}
+
+function togglePreviewPanel(): void {
+  const panel = previewPanelRef.value;
+  if (!panel) return;
+  if (previewCollapsed.value) panel.expand();
+  else panel.collapse();
+}
+
 function handleAddOperator(operator: OperatorMetadata): void {
   if (isReadOnly.value) {
     pushToast('当前账号为只读模式，添加算子需要工程师或管理员权限', 'warning');
@@ -327,9 +345,25 @@ function handleKeyDown(event: KeyboardEvent): void {
   }
 }
 
+function handleCommandAddOperator(event: Event): void {
+  const operator = (event as CustomEvent<OperatorMetadata>).detail;
+  if (operator) handleAddOperator(operator);
+}
+
+function handleCommandFitCanvas(): void {
+  canvasHostRef.value?.fitToView();
+}
+
+function handleCommandSave(): void {
+  void handleSave();
+}
+
 onMounted(() => {
   workspace.setFlowSnapshotProvider(() => canvasHostRef.value?.serializeFlow() ?? null);
   window.addEventListener('keydown', handleKeyDown);
+  window.addEventListener('cv:workspace-add-operator', handleCommandAddOperator);
+  window.addEventListener('cv:workspace-fit-canvas', handleCommandFitCanvas);
+  window.addEventListener('cv:workspace-save', handleCommandSave);
   void loadProject(projectId.value);
 });
 
@@ -343,6 +377,9 @@ onUnmounted(() => {
     pendingNavigationResolve = null;
   }
   window.removeEventListener('keydown', handleKeyDown);
+  window.removeEventListener('cv:workspace-add-operator', handleCommandAddOperator);
+  window.removeEventListener('cv:workspace-fit-canvas', handleCommandFitCanvas);
+  window.removeEventListener('cv:workspace-save', handleCommandSave);
   workspace.invalidatePendingPreview();
   workspace.setFlowSnapshotProvider(null);
 });
@@ -350,17 +387,19 @@ onUnmounted(() => {
 
 <template>
   <div class="flex h-full flex-col overflow-hidden bg-bg">
-    <!-- Teleport Workspace Actions Directly into Single 52px AppShell Topbar -->
+    <!-- Teleport Workspace Actions Directly into Single 56px AppShell Topbar -->
     <WorkspaceTopbarActions
       :has-project="Boolean(workspace.currentProject)" :has-selected-node="Boolean(workspace.selectedNode)"
       :dirty="workspace.dirty" :saving="workspace.saving" :loading-project="loadingProject"
       :exporting-draft="exportingDraft" :preview-loading="workspace.previewLoading"
       :can-preview="canPreview" :is-read-only="isReadOnly" :is-admin="auth.isAdmin"
+      :inspector-collapsed="inspectorCollapsed" :preview-collapsed="previewCollapsed"
       @open-template-library="templateLibraryOpen = true"
       @open-global-variables="openSnapshotDialog('globalVariables')"
       @open-final-decision="openSnapshotDialog('finalDecision')"
       @fit-canvas="canvasHostRef?.fitToView()" @export-json="handleExportCurrent"
       @open-runtime-package-export="runtimePackageDialogOpen = true"
+      @toggle-inspector="toggleInspectorPanel" @toggle-preview="togglePreviewPanel"
       @reload="requestReloadProject" @preview="handlePreviewNode()" @save="handleSave"
     />
 
@@ -391,9 +430,26 @@ onUnmounted(() => {
 
       <!-- Islands 2, 3, 4: Full-Height Inspector | Dominant Engineering Canvas | Full-Height Preview Workbench -->
       <div class="flex-1 min-w-0 h-full overflow-hidden">
-        <SplitterGroup direction="horizontal" class="h-full w-full" @layout="handleSplitterLayout">
-          <!-- Island 2: Full-Height Property Inspector (min 232px) -->
-          <SplitterPanel :default-size="21" :min-size="16" :max-size="30" class="min-w-[232px] h-full">
+        <SplitterGroup
+          auto-save-id="cv-studio-workspace-v1"
+          :storage="safePanelStorage"
+          direction="horizontal"
+          class="h-full w-full"
+          @layout="handleSplitterLayout"
+        >
+          <!-- Island 2: Collapsible Full-Height Property Inspector -->
+          <SplitterPanel
+            ref="inspectorPanelRef"
+            :default-size="22"
+            :min-size="16"
+            :max-size="34"
+            :collapsed-size="0"
+            collapsible
+            class="h-full"
+            :class="!inspectorCollapsed && 'min-w-[260px]'"
+            @collapse="inspectorCollapsed = true"
+            @expand="inspectorCollapsed = false"
+          >
             <ParameterPanel
               :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
               :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
@@ -423,11 +479,11 @@ onUnmounted(() => {
           </SplitterPanel>
 
           <SplitterResizeHandle class="group relative w-2 shrink-0 cursor-col-resize flex items-center justify-center focus:outline-none">
-            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
+            <span class="h-12 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
           </SplitterResizeHandle>
 
           <!-- Island 3: Dominant Cool-Gray Engineering Canvas (min 360px) -->
-          <SplitterPanel :default-size="51" :min-size="32" class="min-w-[360px] h-full">
+          <SplitterPanel :default-size="50" :min-size="32" class="min-w-[360px] h-full">
             <FlowCanvasHost
               ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
               :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
@@ -437,11 +493,22 @@ onUnmounted(() => {
           </SplitterPanel>
 
           <SplitterResizeHandle class="group relative w-2 shrink-0 cursor-col-resize flex items-center justify-center focus:outline-none">
-            <span class="h-10 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
+            <span class="h-12 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
           </SplitterResizeHandle>
 
-          <!-- Island 4: Full-Height Preview Workbench (min 260px) -->
-          <SplitterPanel :default-size="28" :min-size="20" :max-size="40" class="min-w-[260px] h-full">
+          <!-- Island 4: Collapsible Full-Height Preview Workbench -->
+          <SplitterPanel
+            ref="previewPanelRef"
+            :default-size="28"
+            :min-size="20"
+            :max-size="42"
+            :collapsed-size="0"
+            collapsible
+            class="h-full"
+            :class="!previewCollapsed && 'min-w-[280px]'"
+            @collapse="previewCollapsed = true"
+            @expand="previewCollapsed = false"
+          >
             <NodePreviewPanel
               :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"
               :pending-debounce="workspace.previewPendingDebounce" :stale="workspace.previewStale"

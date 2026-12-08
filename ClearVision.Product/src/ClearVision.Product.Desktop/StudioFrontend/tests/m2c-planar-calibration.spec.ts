@@ -25,7 +25,7 @@ const { bridgeHandlers, mockBridge } = vi.hoisted(() => {
   return { bridgeHandlers: handlers, mockBridge: bridge };
 });
 
-vi.mock('@legacy/core/messaging/webMessageBridge.js', () => ({ default: mockBridge }));
+vi.mock('@/engine/core/messaging/webMessageBridge.js', () => ({ default: mockBridge }));
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.body.querySelector(`[data-testid="${id}"]`) as T | null;
 const emitHost = (type: string, payload: Record<string, unknown>) => { for (const fn of [...(bridgeHandlers.get(type) ?? [])]) fn(payload); };

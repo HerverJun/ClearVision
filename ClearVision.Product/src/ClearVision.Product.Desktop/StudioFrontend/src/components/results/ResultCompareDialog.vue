@@ -76,9 +76,9 @@ function handleManualCompare(): void {
 <template>
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[155] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[155] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[165] flex max-h-[88vh] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none overflow-hidden"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[165] flex max-h-[88vh] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none overflow-hidden"
         data-testid="result-compare-dialog"
       >
         <!-- Header -->
@@ -89,7 +89,7 @@ function handleManualCompare(): void {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">检测结果基线对比</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 对比当前记录与上一条成功基线或手选记录的参数、缺陷与结构化输出差异
               </DialogDescription>
             </div>
@@ -173,7 +173,7 @@ function handleManualCompare(): void {
                 {{ previousSuccess.message || (previousSuccess.found ? '已找到最近一次成功基线' : '未找到可用成功基线') }}
                 <span v-if="previousSuccess.isFlowVersionFallback" class="ml-1 font-semibold">（跨流程版本回退匹配）</span>
               </div>
-              <ul v-if="previousSuccess.warnings?.length" class="mt-1 list-disc pl-4 text-[11px]">
+              <ul v-if="previousSuccess.warnings?.length" class="mt-1 list-disc pl-4 text-xs">
                 <li v-for="(w, idx) in previousSuccess.warnings" :key="idx">{{ w }}</li>
               </ul>
             </div>
@@ -195,9 +195,9 @@ function handleManualCompare(): void {
               <div class="rounded-lg border border-border bg-toolbar/50 p-3 text-xs">
                 <div class="mb-1.5 flex items-center justify-between">
                   <span class="font-semibold text-fg">基线记录（Left）</span>
-                  <span class="font-mono text-[11px] text-fg-subtle">{{ comparison.leftSummary.resultId.slice(0, 12) }}</span>
+                  <span class="font-mono text-xs text-fg-subtle">{{ comparison.leftSummary.resultId.slice(0, 12) }}</span>
                 </div>
-                <div class="grid grid-cols-2 gap-1.5 text-[11px] text-fg-muted tabular-nums">
+                <div class="grid grid-cols-2 gap-1.5 text-xs text-fg-muted tabular-nums">
                   <span>状态：{{ comparison.leftSummary.status }}</span>
                   <span>耗时：{{ comparison.leftSummary.processingTimeMs }} ms</span>
                   <span>缺陷数：{{ comparison.leftSummary.defectCount }}</span>
@@ -208,9 +208,9 @@ function handleManualCompare(): void {
               <div class="rounded-lg border border-action/40 bg-action-soft/30 p-3 text-xs">
                 <div class="mb-1.5 flex items-center justify-between">
                   <span class="font-semibold text-fg">当前记录（Right）</span>
-                  <span class="font-mono text-[11px] text-fg-subtle">{{ comparison.rightSummary.resultId.slice(0, 12) }}</span>
+                  <span class="font-mono text-xs text-fg-subtle">{{ comparison.rightSummary.resultId.slice(0, 12) }}</span>
                 </div>
-                <div class="grid grid-cols-2 gap-1.5 text-[11px] text-fg-muted tabular-nums">
+                <div class="grid grid-cols-2 gap-1.5 text-xs text-fg-muted tabular-nums">
                   <span>状态：{{ comparison.rightSummary.status }}</span>
                   <span>
                     耗时：{{ comparison.rightSummary.processingTimeMs }} ms
@@ -225,7 +225,7 @@ function handleManualCompare(): void {
             </div>
 
             <!-- 兼容性与提醒 -->
-            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
               <span
                 class="rounded border px-2 py-0.5"
                 :class="comparison.compatibility.flowVersionCompatible ? 'border-ok/35 bg-ok-soft text-ok-soft-fg' : 'border-warn/35 bg-warn-soft text-warn-soft-fg'"
@@ -245,7 +245,7 @@ function handleManualCompare(): void {
 
             <div
               v-if="comparison.warnings?.length"
-              class="rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-[11px] text-warn-soft-fg"
+              class="rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
             >
               <ul class="list-disc pl-4 space-y-0.5">
                 <li v-for="(w, i) in comparison.warnings" :key="i">{{ w }}</li>
@@ -260,7 +260,7 @@ function handleManualCompare(): void {
               <div v-if="comparison.fieldDiffs.length === 0" class="px-3 py-4 text-center text-xs text-fg-subtle">
                 两侧关键输出字段未发现显著差异
               </div>
-              <table v-else class="w-full border-collapse text-left text-[11px]">
+              <table v-else class="w-full border-collapse text-left text-xs">
                 <thead class="border-b border-border bg-toolbar/30 text-fg-subtle">
                   <tr>
                     <th class="px-3 py-1.5">字段</th>
@@ -273,12 +273,12 @@ function handleManualCompare(): void {
                   <tr v-for="diff in comparison.fieldDiffs" :key="`${diff.path}-${diff.diffType}`">
                     <td class="px-3 py-1.5 font-medium text-fg">
                       <div>{{ diff.label || diff.path }}</div>
-                      <div class="font-mono text-[10px] text-fg-subtle">{{ diff.path }}</div>
+                      <div class="font-mono text-xs text-fg-subtle">{{ diff.path }}</div>
                     </td>
                     <td class="px-3 py-1.5 font-mono text-fg-muted break-all">{{ diff.leftValuePreview ?? '--' }}</td>
                     <td class="px-3 py-1.5 font-mono text-fg break-all">{{ diff.rightValuePreview ?? '--' }}</td>
                     <td class="px-3 py-1.5 whitespace-nowrap">
-                      <span class="rounded border px-1.5 py-0.5 text-[10px]" :class="diffSeverityCls(diff)">
+                      <span class="rounded border px-1.5 py-0.5 text-xs" :class="diffSeverityCls(diff)">
                         {{ diff.diffType }}
                       </span>
                     </td>
@@ -292,7 +292,7 @@ function handleManualCompare(): void {
               <div class="border-b border-border bg-toolbar/60 px-3 py-2 text-xs font-semibold text-fg">
                 追溯上下文差异（{{ comparison.traceabilityDiff.length }} 项）
               </div>
-              <table class="w-full border-collapse text-left text-[11px]">
+              <table class="w-full border-collapse text-left text-xs">
                 <tbody class="divide-y divide-border/60">
                   <tr v-for="diff in comparison.traceabilityDiff" :key="diff.path">
                     <td class="px-3 py-1.5 font-medium text-fg w-40">{{ diff.label || diff.path }}</td>

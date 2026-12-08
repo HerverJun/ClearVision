@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@legacy/features/inspection/canonicalOutcome.mjs';
+import { normalizeCanonicalOutcome, normalizeCanonicalStatistics } from '@/engine/features/inspection/canonicalOutcome.mjs';
 import { apiClient, ApiError, captureApiSessionSnapshot, describeApiError, type RequestOptions } from '@/lib/apiClient';
 import { createSseClient, type SseClientHandle } from '@/lib/sseClient';
 import type {

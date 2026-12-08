@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { getOperatorTypeDisplayName } from '@legacy/shared/operatorDisplayNames.js';
+import { computed, ref, watch } from 'vue';
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
+import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-vue-next';
+import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 import ParameterFieldControl from '@/components/workspace/ParameterFieldControl.vue';
 import { buildNormalizedParameters, groupNormalizedParameters } from '@/lib/parameterPanelModel';
@@ -25,10 +27,41 @@ const emit = defineEmits<{
   'update-parameters': [payload: { nodeId: string; patch: Record<string, unknown> }];
 }>();
 
+const paramFilter = ref('');
+const collapsedGroups = ref<Record<string, boolean>>({});
+
+watch(
+  () => props.node?.id,
+  () => {
+    paramFilter.value = '';
+    collapsedGroups.value = {};
+  }
+);
+
 const normalizedParams = computed(() =>
   props.node ? buildNormalizedParameters(props.node, props.metadata, props.globalVariables) : []
 );
-const paramGroups = computed(() => groupNormalizedParameters(normalizedParams.value, true));
+const allParamGroups = computed(() => groupNormalizedParameters(normalizedParams.value, true));
+const totalVisibleParamCount = computed(() =>
+  allParamGroups.value.reduce((sum, group) => sum + group.params.length, 0)
+);
+
+const paramGroups = computed(() => {
+  const q = paramFilter.value.trim().toLowerCase();
+  if (!q) return allParamGroups.value;
+  return allParamGroups.value
+    .map((group) => ({
+      ...group,
+      params: group.params.filter(
+        (p) =>
+          p.displayName.toLowerCase().includes(q) ||
+          p.name.toLowerCase().includes(q) ||
+          (p.description ?? '').toLowerCase().includes(q)
+      ),
+    }))
+    .filter((group) => group.params.length > 0);
+});
+
 const visibleParamCount = computed(() => paramGroups.value.reduce((sum, group) => sum + group.params.length, 0));
 
 const nodeDisplayName = computed(() => {
@@ -42,6 +75,14 @@ const typeDisplayLabel = computed(() => {
   return zh && zh !== props.node.type ? `${zh} (${props.node.type})` : props.node.type;
 });
 
+function isGroupOpen(name: string): boolean {
+  return collapsedGroups.value[name] !== true;
+}
+
+function setGroupOpen(name: string, open: boolean): void {
+  collapsedGroups.value = { ...collapsedGroups.value, [name]: !open };
+}
+
 function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unknown> }): void {
   if (!props.node || props.readOnly) return;
   emit('update-parameters', payload);
@@ -54,33 +95,40 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
     data-testid="property-inspector-panel"
   >
     <!-- Panel Header -->
-    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3.5">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <span class="text-xs font-semibold text-fg">属性检查器</span>
+    <div class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+      <div class="flex items-center gap-2 min-w-0">
+        <SlidersHorizontal class="size-4 shrink-0 text-action" />
+        <span class="text-sm font-semibold text-fg">属性检查器</span>
         <span
           v-if="readOnly"
-          class="rounded border border-info/30 bg-info-soft px-1.5 py-0.25 text-[10px] font-medium text-info-soft-fg"
+          class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg"
           data-testid="property-readonly-badge"
         >
           只读
         </span>
       </div>
-      <span v-if="node" class="truncate font-mono text-[10px] text-fg-subtle max-w-28" :title="node.id">
-        {{ node.id.slice(0, 8) }}
+      <span v-if="node" class="truncate font-mono text-xs text-fg-subtle max-w-28" :title="node.id">
+        #{{ node.id.slice(0, 8) }}
       </span>
     </div>
 
     <!-- Empty State -->
-    <div v-if="!node" class="flex flex-1 flex-col items-center justify-start pt-10 px-4 text-center">
-      <div class="text-[11px] font-medium text-fg-muted">属性面板</div>
-      <div class="mt-2 text-sm font-semibold text-fg">未选择算子</div>
-      <p class="mt-6 text-xs italic text-fg-subtle">请在画布中选择一个算子</p>
+    <div v-if="!node" class="flex flex-1 flex-col items-center justify-start pt-14 px-5 text-center">
+      <div class="grid size-11 place-items-center rounded-lg border border-border bg-toolbar text-fg-subtle">
+        <SlidersHorizontal class="size-5" />
+      </div>
+      <div class="mt-3 text-[15px] font-semibold text-fg">未选择算子</div>
+      <p class="mt-1.5 text-[13px] leading-relaxed text-fg-subtle">
+        请在画布中点击任意算子节点查看与编辑参数，或按
+        <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs text-fg-muted">Ctrl+K</kbd>
+        快速添加算子
+      </p>
     </div>
 
     <!-- Property Form -->
-    <div v-else class="flex-1 min-h-0 overflow-y-auto px-3.5 py-3">
-      <!-- Operator Identity Header -->
-      <div class="mb-3.5 flex items-center gap-2.5 border-b border-border pb-3">
+    <div v-else class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5">
+      <!-- Unified Operator Identity Header (deduplicated basic info) -->
+      <div class="mb-4 flex items-center gap-3 rounded-lg border border-border/80 bg-toolbar/50 p-3">
         <OperatorIcon
           :type="node.type"
           :category="metadata?.category"
@@ -91,22 +139,10 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
           badged
         />
         <div class="min-w-0 flex-1">
-          <div class="text-[11px] font-medium text-fg-subtle">属性面板</div>
-          <h4 class="truncate text-sm font-semibold text-fg" :title="nodeDisplayName">{{ nodeDisplayName }}</h4>
-          <div class="truncate text-[11px] text-fg-muted" :title="typeDisplayLabel">{{ typeDisplayLabel }}</div>
-        </div>
-      </div>
-
-      <!-- Basic Information -->
-      <div class="mb-4 space-y-2 border-b border-border pb-3.5">
-        <div class="text-xs font-semibold text-fg">基础信息</div>
-        <div class="space-y-0.5">
-          <div class="text-[11px] text-fg-subtle">当前算子</div>
-          <div class="truncate text-xs text-fg" :title="nodeDisplayName">{{ nodeDisplayName }}</div>
-        </div>
-        <div class="space-y-0.5">
-          <div class="text-[11px] text-fg-subtle">类型</div>
-          <div class="truncate text-xs text-fg-muted" :title="typeDisplayLabel">{{ typeDisplayLabel }}</div>
+          <div class="flex items-center gap-1.5">
+            <h4 class="truncate text-[15px] font-semibold text-fg" :title="nodeDisplayName">{{ nodeDisplayName }}</h4>
+          </div>
+          <div class="mt-0.5 truncate font-mono text-xs text-fg-muted" :title="typeDisplayLabel">{{ typeDisplayLabel }}</div>
         </div>
       </div>
 
@@ -115,15 +151,42 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
 
       <!-- Parameters Section -->
       <div class="space-y-3.5">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-fg">参数</span>
-          <span class="font-mono text-[10px] tabular-nums text-fg-subtle">{{ visibleParamCount }} 项</span>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[13px] font-semibold text-fg">参数配置</span>
+          <span class="font-mono text-xs tabular-nums text-fg-subtle">
+            {{ paramFilter.trim() ? `${visibleParamCount} / ${totalVisibleParamCount}` : `${totalVisibleParamCount} 项` }}
+          </span>
+        </div>
+
+        <!-- Quick Parameter Filter (appears for complex operators with >= 6 params) -->
+        <div v-if="totalVisibleParamCount >= 6" class="relative">
+          <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+          <input
+            v-model="paramFilter"
+            type="text"
+            placeholder="筛选参数名或说明..."
+            data-testid="param-filter-input"
+            class="h-8.5 w-full rounded-md border border-border bg-toolbar pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+          />
+          <button
+            v-if="paramFilter"
+            type="button"
+            aria-label="清空参数筛选"
+            class="absolute top-1/2 right-1.5 -translate-y-1/2 inline-flex size-5 items-center justify-center rounded text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
+            @click="paramFilter = ''"
+          >
+            <X class="size-3.5" />
+          </button>
         </div>
 
         <slot name="parameter-actions" :node="node" :metadata="metadata" :read-only="readOnly" />
 
-        <div v-if="visibleParamCount === 0" class="py-4 text-center text-xs text-fg-subtle">
+        <div v-if="totalVisibleParamCount === 0" class="py-6 text-center text-[13px] text-fg-subtle">
           该算子无需要配置的参数
+        </div>
+
+        <div v-else-if="visibleParamCount === 0" class="py-6 text-center text-[13px] text-fg-subtle">
+          没有匹配「{{ paramFilter }}」的参数
         </div>
 
         <template v-else-if="paramGroups.length === 1">
@@ -139,28 +202,42 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
           />
         </template>
 
-        <div v-else class="space-y-4">
-          <div
+        <div v-else class="space-y-3">
+          <CollapsibleRoot
             v-for="group in paramGroups"
             :key="group.name"
-            class="space-y-3 border-t border-border pt-3 first:border-t-0 first:pt-0"
+            :open="isGroupOpen(group.name)"
+            class="rounded-md border border-border/80 bg-surface overflow-hidden"
             :data-param-group="group.name"
+            @update:open="(open) => setGroupOpen(group.name, open)"
           >
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold text-fg-muted">{{ group.name }}</span>
-              <span class="font-mono text-[10px] tabular-nums text-fg-subtle">{{ group.params.length }}</span>
-            </div>
-            <ParameterFieldControl
-              v-for="param in group.params"
-              :key="param.name"
-              :project-id="projectId"
-              :node="node"
-              :param="param"
-              :all-params="normalizedParams"
-              :read-only="readOnly"
-              @update-parameters="handleFieldUpdate"
-            />
-          </div>
+            <CollapsibleTrigger
+              class="flex w-full items-center justify-between gap-2 bg-toolbar/60 px-3 py-2 text-left text-[13px] font-semibold text-fg hover:bg-toolbar transition-colors cursor-pointer"
+            >
+              <span class="flex items-center gap-1.5 min-w-0">
+                <ChevronDown
+                  class="size-3.5 shrink-0 text-fg-subtle transition-transform duration-150"
+                  :class="!isGroupOpen(group.name) && '-rotate-90'"
+                />
+                <span class="truncate">{{ group.name }}</span>
+              </span>
+              <span class="font-mono text-xs font-normal tabular-nums text-fg-subtle">
+                {{ group.params.length }}
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent class="space-y-3.5 border-t border-border/70 px-3 py-3">
+              <ParameterFieldControl
+                v-for="param in group.params"
+                :key="param.name"
+                :project-id="projectId"
+                :node="node"
+                :param="param"
+                :all-params="normalizedParams"
+                :read-only="readOnly"
+                @update-parameters="handleFieldUpdate"
+              />
+            </CollapsibleContent>
+          </CollapsibleRoot>
         </div>
       </div>
     </div>

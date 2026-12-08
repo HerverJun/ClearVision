@@ -6,7 +6,7 @@ import {
   createVariableDraft, formatGlobalVariableValue, formatValueForInput, getTypeLabel,
   isVariableCompatibleWithDataType, normalizeGlobalVariableSchema, normalizeValueType,
   sameId, serializeVariableDraft,
-} from '@legacy/features/global-variables/globalVariableStore.js';
+} from '@/engine/features/global-variables/globalVariableStore.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import GlobalVariableEditorForm from '@/components/workspace/GlobalVariableEditorForm.vue';
 import { createClientUuid } from '@/lib/utils';
@@ -278,9 +278,9 @@ function handleApply(): void {
 <template>
   <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] flex h-[min(78vh,660px)] w-[min(920px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(78vh,660px)] w-[min(920px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
         data-testid="global-variable-dialog"
       >
         <!-- Header -->
@@ -292,9 +292,9 @@ function handleApply(): void {
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <DialogTitle class="text-sm font-semibold text-fg">全局变量管理</DialogTitle>
-                <span v-if="readOnly" class="rounded border border-info/30 bg-info-soft px-1.5 py-0.25 text-[10px] font-medium text-info-soft-fg" data-testid="gvar-readonly-badge">只读</span>
+                <span v-if="readOnly" class="rounded border border-info/30 bg-info-soft px-1.5 py-0.25 text-xs font-medium text-info-soft-fg" data-testid="gvar-readonly-badge">只读</span>
               </div>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 配置工程级变量定义与算子绑定；点击应用后写入工作区草稿，随保存工程一并落盘
               </DialogDescription>
             </div>
@@ -349,7 +349,7 @@ function handleApply(): void {
                       <span v-if="hasError(item.id)" class="size-1.5 shrink-0 rounded-full bg-ng" title="存在校验错误" />
                       <span class="truncate text-xs font-medium text-fg">{{ item.displayName || item.name || '未命名变量' }}</span>
                     </div>
-                    <div class="mt-0.5 flex items-center gap-1.5 truncate text-[10px] text-fg-subtle">
+                    <div class="mt-0.5 flex items-center gap-1.5 truncate text-xs text-fg-subtle">
                       <span class="truncate font-mono">{{ item.name || '(待填写)' }}</span>
                       <span>·</span><span class="shrink-0">{{ getTypeLabel(item.valueType) }}</span>
                       <span>·</span><span class="shrink-0">{{ hasSourceBinding(item.id) ? '算子输出' : '固定初值' }}</span>
@@ -376,7 +376,7 @@ function handleApply(): void {
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="truncate text-xs font-semibold text-fg">{{ selectedDraft.displayName || selectedDraft.name || '新建全局变量' }}</div>
-                  <div class="text-[11px] text-fg-subtle">默认初始值预览：{{ selectedInitialPreview }}</div>
+                  <div class="text-xs text-fg-subtle">默认初始值预览：{{ selectedInitialPreview }}</div>
                 </div>
                 <UiButton variant="danger" size="xs" :disabled="readOnly" data-testid="gvar-delete-selected-btn" @click="handleDeleteVariable(selectedDraft.id)">
                   <Trash2 class="size-3" /><span>删除变量</span>
@@ -395,7 +395,7 @@ function handleApply(): void {
 
         <!-- Footer -->
         <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-toolbar/50 px-5 py-3">
-          <span class="text-[11px] text-fg-subtle">
+          <span class="text-xs text-fg-subtle">
             共 {{ draftVariables.length }} 个变量 · {{ draftSourceBindings.length }} 个来源绑定 · {{ draftTargetBindings.length }} 个目标绑定
           </span>
           <div class="flex items-center gap-2">

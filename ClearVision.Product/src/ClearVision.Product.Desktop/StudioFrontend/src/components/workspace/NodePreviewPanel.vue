@@ -15,9 +15,9 @@ import {
   PIXEL_PROBE_DEFAULT_MESSAGE,
   PIXEL_PROBE_NO_IMAGE_MESSAGE,
   PIXEL_PROBE_OUTSIDE_MESSAGE,
-} from '@legacy/features/flow-editor/imagePixelProbe.mjs';
-import type { OperatorPreviewCostPolicy } from '@legacy/features/flow-editor/previewCoordinator.js';
-import { getOperatorTypeDisplayName } from '@legacy/shared/operatorDisplayNames.js';
+} from '@/engine/features/flow-editor/imagePixelProbe.mjs';
+import type { OperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
+import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import { formatDurationMs } from '@/lib/utils';
 import type { PreviewImageSourceKind } from '@/stores/workspace';
 import type { FlowOperatorNode, NodePreviewResult } from '@/types/studio';
@@ -182,29 +182,29 @@ function handleImagePointerLeave(): void {
     data-testid="node-preview-panel"
   >
     <!-- Preview Workbench Header (Aligned with legacy PreviewPanelCapabilityOwner) -->
-    <div class="shrink-0 border-b border-border px-3 py-2 space-y-2">
+    <div class="shrink-0 border-b border-border px-3.5 py-2.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs font-semibold text-fg shrink-0">预览工作台</span>
+          <span class="text-sm font-semibold text-fg shrink-0">预览工作台</span>
           <span
-            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.25 text-[10px] font-medium shrink-0"
+            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium shrink-0"
             :class="statusPill.cls"
             data-testid="preview-status-badge"
           >
-            <Loader2 v-if="loading" class="size-2.5 animate-spin" />
+            <Loader2 v-if="loading" class="size-3 animate-spin" />
             {{ statusPill.text }}
           </span>
         </div>
 
         <label
-          class="inline-flex items-center gap-1.5 text-[11px] text-fg-muted select-none shrink-0"
+          class="inline-flex items-center gap-1.5 text-[13px] text-fg-muted select-none shrink-0"
           :class="canPreview ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'"
         >
           <input
             type="checkbox"
             :checked="canPreview && autoPreviewEnabled"
             :disabled="!canPreview"
-            class="size-3.5 rounded accent-[var(--cv-action)] cursor-pointer disabled:cursor-not-allowed"
+            class="size-4 rounded accent-[var(--cv-action)] cursor-pointer disabled:cursor-not-allowed"
             data-testid="toggle-auto-preview"
             @change="(e) => { if (canPreview) emit('toggle-auto-preview', (e.target as HTMLInputElement).checked); }"
           />
@@ -214,7 +214,7 @@ function handleImagePointerLeave(): void {
 
       <!-- Action Strip -->
       <div class="flex flex-wrap items-center justify-between gap-1.5">
-        <div class="flex items-center gap-1 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0">
           <input
             ref="fileInputRef"
             type="file"
@@ -227,7 +227,7 @@ function handleImagePointerLeave(): void {
           <button
             type="button"
             :disabled="!canPreview"
-            class="inline-flex h-6.5 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            class="inline-flex h-7.5 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             :class="
               inputImageName
                 ? 'border-info/35 bg-info-soft text-info-soft-fg'
@@ -236,40 +236,40 @@ function handleImagePointerLeave(): void {
             data-testid="btn-upload-preview-image"
             @click="triggerFileSelect"
           >
-            <ImagePlus class="size-3 shrink-0" />
-            <span class="truncate max-w-24">{{ inputImageName || '导入测试图' }}</span>
+            <ImagePlus class="size-3.5 shrink-0" />
+            <span class="truncate max-w-28">{{ inputImageName || '导入测试图' }}</span>
           </button>
           <button
             v-if="inputImageName && canPreview"
             type="button"
             title="清除测试图"
-            class="inline-flex size-6 items-center justify-center rounded border border-border text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
+            class="inline-flex size-7 items-center justify-center rounded-md border border-border text-fg-subtle hover:bg-surface-2 hover:text-fg cursor-pointer"
             @click="clearInputImage"
           >
-            <X class="size-3" />
+            <X class="size-3.5" />
           </button>
         </div>
 
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             :disabled="!canPreview || !node || loading"
             :title="!canPreview ? '只读浏览模式：节点预览需要工程师或管理员权限' : '执行节点预览'"
-            class="inline-flex h-6.5 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-medium text-fg hover:border-border-strong hover:bg-surface-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            class="inline-flex h-7.5 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg hover:border-border-strong hover:bg-surface-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
             data-testid="btn-preview-selected-node"
             @click="canPreview && emit('manual-preview')"
           >
-            <Play class="size-3 text-action" />
+            <Play class="size-3.5 text-action" />
             <span>手动预览</span>
           </button>
           <button
             type="button"
             :disabled="!canPreview || (!loading && !pendingDebounce)"
-            class="inline-flex h-6.5 items-center gap-1 rounded border border-border bg-surface px-2 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            class="inline-flex h-7.5 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             data-testid="btn-cancel-preview"
             @click="canPreview && emit('cancel-preview')"
           >
-            <Square class="size-2.5" />
+            <Square class="size-3" />
             <span>取消</span>
           </button>
         </div>
@@ -278,7 +278,7 @@ function handleImagePointerLeave(): void {
       <!-- Read-Only Operator Preview Restriction Notice -->
       <div
         v-if="!canPreview"
-        class="flex items-start gap-1.5 rounded-md border border-info/30 bg-info-soft px-2.5 py-1.5 text-[11px] leading-snug text-info-soft-fg"
+        class="flex items-start gap-1.5 rounded-md border border-info/30 bg-info-soft px-2.5 py-1.5 text-xs leading-snug text-info-soft-fg"
         data-testid="preview-permission-notice"
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-info" />
@@ -288,7 +288,7 @@ function handleImagePointerLeave(): void {
       <!-- High-Cost / Camera Auto-Preview Restriction Banner (from legacy getOperatorPreviewCostPolicy) -->
       <div
         v-else-if="node && !costPolicy.autoPreviewAllowed && costPolicy.reason"
-        class="flex items-start gap-1.5 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-[11px] leading-snug text-warn-soft-fg"
+        class="flex items-start gap-1.5 rounded-md border border-warn/30 bg-warn-soft px-2.5 py-1.5 text-xs leading-snug text-warn-soft-fg"
         data-testid="preview-cost-policy-notice"
       >
         <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
@@ -301,9 +301,9 @@ function handleImagePointerLeave(): void {
       <!-- Dedicated 16:9 Pure-Black Vision Image Stage -->
       <div class="overflow-hidden rounded-md border border-border bg-[#0d1015]">
         <!-- Stage Top Bar: Source Tag + Fit / 1:1 -->
-        <div class="flex h-8 items-center justify-between border-b border-white/10 bg-[#141820] px-2.5 text-[11px]">
+        <div class="flex h-8 items-center justify-between border-b border-white/10 bg-[#141820] px-2.5 text-xs">
           <span
-            class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold"
+            class="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold"
             :class="
               sourceBadge.tone === 'ok'
                 ? 'bg-[#16866f]/25 text-[#70c3ad]'
@@ -319,7 +319,7 @@ function handleImagePointerLeave(): void {
           <div class="flex items-center gap-1">
             <button
               type="button"
-              class="rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer"
+              class="rounded border px-1.5 py-0.5 text-xs font-medium transition-colors cursor-pointer"
               :class="
                 imageMode === 'fit'
                   ? 'border-white/30 bg-white/15 text-white'
@@ -332,7 +332,7 @@ function handleImagePointerLeave(): void {
             </button>
             <button
               type="button"
-              class="rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer"
+              class="rounded border px-1.5 py-0.5 text-xs font-medium transition-colors cursor-pointer"
               :class="
                 imageMode === 'actual'
                   ? 'border-white/30 bg-white/15 text-white'
@@ -383,7 +383,7 @@ function handleImagePointerLeave(): void {
             </span>
             <p
               v-if="previewWarning"
-              class="mt-2 max-w-xs rounded border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-[11px] text-amber-200"
+              class="mt-2 max-w-xs rounded border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-xs text-amber-200"
               data-testid="preview-omitted-warning"
             >
               {{ previewWarning }}
@@ -393,7 +393,7 @@ function handleImagePointerLeave(): void {
 
         <!-- Bottom Constant Pixel Coordinate & RGB Probe Readout (powered by legacy imagePixelProbe.mjs) -->
         <div
-          class="flex min-h-[26px] items-center border-t border-white/10 bg-[#141820] px-2.5 py-1 font-mono text-[10.5px] tabular-nums text-slate-300"
+          class="flex min-h-[26px] items-center border-t border-white/10 bg-[#141820] px-2.5 py-1 font-mono text-xs tabular-nums text-slate-300"
           data-testid="pixel-probe-readout"
         >
           <span class="truncate" :title="probeText">{{ probeText }}</span>
@@ -413,21 +413,21 @@ function handleImagePointerLeave(): void {
       <slot name="assist-bar" :node="node" :result="result" />
 
       <!-- Current Operator Parameter Snapshot Card -->
-      <div class="rounded-md border border-border bg-surface p-2.5">
+      <div class="rounded-md border border-border bg-surface p-3">
         <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-semibold text-fg truncate">
+          <div class="text-[13px] font-semibold text-fg truncate">
             当前算子 <span class="font-normal text-fg-muted ml-1">{{ node ? nodeDisplayName : '请选择一个算子' }}</span>
           </div>
-          <span v-if="node" class="shrink-0 font-mono text-[10px] text-fg-subtle">{{ node.type }}</span>
+          <span v-if="node" class="shrink-0 font-mono text-xs text-fg-subtle">{{ node.type }}</span>
         </div>
-        <div v-if="node && stale" class="mt-1 text-[11px] text-warn-soft-fg">
+        <div v-if="node && stale" class="mt-1 text-xs text-warn-soft-fg">
           参数或流程已变更，需重新预览
         </div>
-        <div v-if="node && nodeParamChips.length > 0" class="mt-2 flex flex-wrap gap-1">
+        <div v-if="node && nodeParamChips.length > 0" class="mt-2 flex flex-wrap gap-1.5">
           <span
             v-for="chip in nodeParamChips"
             :key="chip.label"
-            class="inline-flex items-center gap-1 rounded border border-border bg-toolbar px-1.5 py-0.5 text-[10px]"
+            class="inline-flex items-center gap-1 rounded border border-border bg-toolbar px-2 py-0.5 text-xs"
           >
             <span class="text-fg-subtle">{{ chip.label }}</span>
             <strong class="font-mono font-medium text-fg">{{ chip.value }}</strong>
@@ -436,15 +436,15 @@ function handleImagePointerLeave(): void {
       </div>
 
       <!-- Structured Module Result Card -->
-      <div class="rounded-md border border-border bg-surface p-2.5 space-y-2">
+      <div class="rounded-md border border-border bg-surface p-3 space-y-2.5">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-fg">模块结果</span>
-          <span class="rounded-full border px-2 py-0.25 text-[10px]" :class="statusPill.cls">
+          <span class="text-[13px] font-semibold text-fg">模块结果</span>
+          <span class="rounded-full border px-2 py-0.5 text-xs" :class="statusPill.cls">
             {{ statusPill.text }}
           </span>
         </div>
 
-        <dl class="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[11px]">
+        <dl class="grid grid-cols-[84px_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-[13px]">
           <dt class="text-fg-subtle">状态</dt>
           <dd class="font-medium text-fg">{{ statusPill.text }}</dd>
 
@@ -455,19 +455,19 @@ function handleImagePointerLeave(): void {
           <dd class="truncate font-medium text-fg">{{ node ? nodeDisplayName : '未命名算子' }}</dd>
 
           <dt class="text-fg-subtle">算子类型</dt>
-          <dd class="truncate font-mono text-fg-muted">{{ node?.type || '-' }}</dd>
+          <dd class="truncate font-mono text-xs text-fg-muted">{{ node?.type || '-' }}</dd>
 
           <dt class="text-fg-subtle">最近运行</dt>
-          <dd class="font-mono tabular-nums text-fg-muted">{{ lastUpdatedAt || '-' }}</dd>
+          <dd class="font-mono text-xs tabular-nums text-fg-muted">{{ lastUpdatedAt || '-' }}</dd>
         </dl>
 
-        <div v-if="outputEntries.length > 0" class="border-t border-border pt-2 space-y-1">
-          <div class="text-[11px] font-semibold text-fg">关键输出</div>
+        <div v-if="outputEntries.length > 0" class="border-t border-border pt-2.5 space-y-1.5">
+          <div class="text-[13px] font-semibold text-fg">关键输出</div>
           <div class="divide-y divide-border/70 rounded border border-border bg-toolbar/60">
             <div
               v-for="entry in outputEntries"
               :key="entry.key"
-              class="flex items-start justify-between gap-2 px-2 py-1 text-[11px]"
+              class="flex items-start justify-between gap-2 px-2.5 py-1.5 text-xs"
             >
               <span class="font-mono text-fg-muted shrink-0">{{ entry.key }}</span>
               <span class="font-mono font-medium tabular-nums text-fg text-right break-all">{{ entry.value }}</span>
@@ -480,15 +480,15 @@ function handleImagePointerLeave(): void {
       <div class="rounded-md border border-border bg-surface">
         <button
           type="button"
-          class="flex w-full items-center justify-between px-2.5 py-2 text-xs font-semibold text-fg hover:bg-toolbar transition-colors cursor-pointer"
+          class="flex w-full items-center justify-between px-3 py-2.5 text-[13px] font-semibold text-fg hover:bg-toolbar transition-colors cursor-pointer"
           @click="showChain = !showChain"
         >
-          <span class="inline-flex items-center gap-1">
-            <ChevronDown v-if="showChain" class="size-3.5 text-fg-subtle" />
-            <ChevronRight v-else class="size-3.5 text-fg-subtle" />
+          <span class="inline-flex items-center gap-1.5">
+            <ChevronDown v-if="showChain" class="size-4 text-fg-subtle" />
+            <ChevronRight v-else class="size-4 text-fg-subtle" />
             <span>上游执行链与耗时</span>
           </span>
-          <span class="font-mono text-[10px] font-normal tabular-nums text-fg-subtle">
+          <span class="font-mono text-xs font-normal tabular-nums text-fg-subtle">
             {{ result?.executedOperators?.length ? `${result.executedOperators.length} 步` : '暂无耗时' }}
           </span>
         </button>
@@ -497,7 +497,7 @@ function handleImagePointerLeave(): void {
           <span
             v-for="op in result.executedOperators"
             :key="op.operatorId"
-            class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
+            class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs tabular-nums"
             :class="
               op.isSuccess
                 ? 'border-ok/25 bg-ok-soft text-ok-soft-fg'

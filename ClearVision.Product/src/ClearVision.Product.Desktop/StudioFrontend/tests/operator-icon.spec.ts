@@ -6,7 +6,7 @@ import {
   getOperatorIconPath,
   OPERATOR_ICON_PATHS,
   CATEGORY_ICON_PATHS,
-} from '@legacy/shared/operatorVisuals.js';
+} from '@/engine/shared/operatorVisuals.js';
 import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 
 describe('OperatorIcon preserves legacy ClearVision SVG assets', () => {

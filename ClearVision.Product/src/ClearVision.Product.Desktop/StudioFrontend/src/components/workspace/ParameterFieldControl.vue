@@ -6,8 +6,9 @@ import {
   SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, SelectViewport,
   SelectItem, SelectItemText, SelectItemIndicator,
 } from 'reka-ui';
-import { Minus, Plus, ChevronDown, Check, Loader2, Link2 } from 'lucide-vue-next';
-import webMessageBridge from '@legacy/core/messaging/webMessageBridge.js';
+import { Minus, Plus, ChevronDown, Check, Loader2, Link2, HelpCircle } from 'lucide-vue-next';
+import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
 import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import {
@@ -187,21 +188,33 @@ watch(
     :data-effective-disabled="String(param.dependency.disabled)"
     :data-effective-required="String(param.dependency.required)"
   >
-    <div class="flex items-baseline justify-between gap-2 min-w-0">
-      <label
-        class="min-w-0 truncate text-xs font-medium text-fg-muted"
-        :title="param.description ? `${param.displayName} (${param.name})\n${param.description}` : `${param.displayName} (${param.name})`"
-      >
-        <span>{{ param.displayName }}</span>
-        <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
-      </label>
-      <span class="shrink-0 max-w-28 truncate font-mono text-[10px] text-fg-subtle" :title="param.name">{{ param.name }}</span>
+    <div class="flex items-center justify-between gap-2 min-w-0">
+      <div class="flex items-center gap-1 min-w-0">
+        <label
+          class="min-w-0 truncate text-[13px] font-medium text-fg-muted"
+          :title="`${param.displayName} (${param.name})`"
+        >
+          <span>{{ param.displayName }}</span>
+          <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
+        </label>
+        <UiTooltip v-if="param.description" :content="param.description" side="top">
+          <button
+            type="button"
+            tabindex="-1"
+            :aria-label="`${param.displayName} 说明`"
+            class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-fg-subtle hover:text-action cursor-help"
+          >
+            <HelpCircle class="size-3.5" />
+          </button>
+        </UiTooltip>
+      </div>
+      <span class="shrink-0 max-w-32 truncate font-mono text-xs text-fg-subtle" :title="param.name">{{ param.name }}</span>
     </div>
 
     <div
       v-if="param.globalVariableBinding"
       :data-testid="`param-gv-badge-${param.name}`"
-      class="inline-flex max-w-full items-center gap-1 rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-[10px] font-medium text-info-soft-fg"
+      class="inline-flex max-w-full items-center gap-1 rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg"
       :title="`已绑定全局变量 ${param.globalVariableBinding.displayName}，运行时由全局变量提供`"
     >
       <Link2 class="size-3 shrink-0" />
@@ -219,7 +232,7 @@ watch(
       >
         <SwitchThumb class="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform duration-100 data-[state=checked]:translate-x-4" />
       </SwitchRoot>
-      <span class="text-[11px]" :class="boolValue ? 'text-action font-medium' : 'text-fg-subtle'">{{ boolValue ? '是' : '否' }}</span>
+      <span class="text-xs" :class="boolValue ? 'text-action font-medium' : 'text-fg-subtle'">{{ boolValue ? '是' : '否' }}</span>
     </div>
 
     <!-- Enum & CameraBinding -->
@@ -228,35 +241,35 @@ watch(
         <SelectTrigger
           :disabled="isControlDisabled"
           :data-testid="`param-select-${param.name}`"
-          class="flex h-8 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
+          class="flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-3 text-[13px] text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
         >
           <SelectValue :placeholder="selectPlaceholder" class="truncate">
             <template v-if="selectedOptionLabel">{{ selectedOptionLabel }}</template>
           </SelectValue>
-          <Loader2 v-if="isCameraBinding && cameraLoading" class="size-3.5 shrink-0 animate-spin text-fg-subtle" />
-          <ChevronDown v-else class="size-3.5 shrink-0 text-fg-subtle" />
+          <Loader2 v-if="isCameraBinding && cameraLoading" class="size-4 shrink-0 animate-spin text-fg-subtle" />
+          <ChevronDown v-else class="size-4 shrink-0 text-fg-subtle" />
         </SelectTrigger>
         <SelectPortal>
-          <SelectContent position="popper" :side-offset="4" class="z-50 max-h-60 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
+          <SelectContent position="popper" :side-offset="4" class="cv-popover-anim z-50 max-h-64 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
             <SelectViewport class="p-1">
-              <div v-if="selectOptions.length === 0" class="px-2.5 py-2 text-[11px] text-fg-subtle">
+              <div v-if="selectOptions.length === 0" class="px-2.5 py-2 text-xs text-fg-subtle">
                 {{ isCameraBinding ? (cameraLoading ? '正在加载相机绑定...' : '暂无可用相机绑定') : '暂无可选项' }}
               </div>
               <SelectItem
                 v-for="opt in selectOptions"
                 :key="opt.value"
                 :value="opt.value"
-                class="relative flex h-7.5 cursor-pointer select-none items-center rounded-md px-2.5 pr-7 text-xs text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg"
+                class="relative flex h-8.5 cursor-pointer select-none items-center rounded-md px-2.5 pr-8 text-[13px] text-fg outline-none data-[highlighted]:bg-action-soft data-[highlighted]:text-action-soft-fg"
               >
                 <SelectItemText>{{ opt.label }}</SelectItemText>
-                <SelectItemIndicator class="absolute right-2 inline-flex items-center"><Check class="size-3.5 text-action" /></SelectItemIndicator>
+                <SelectItemIndicator class="absolute right-2 inline-flex items-center"><Check class="size-4 text-action" /></SelectItemIndicator>
               </SelectItem>
             </SelectViewport>
           </SelectContent>
         </SelectPortal>
       </SelectRoot>
-      <p v-if="isCameraBinding && cameraError" :data-testid="`param-camera-error-${param.name}`" class="text-[11px] leading-snug text-ng">{{ cameraError }}</p>
-      <p v-else-if="showNoCameraHint" :data-testid="`param-camera-empty-hint-${param.name}`" class="text-[11px] leading-snug text-warn">
+      <p v-if="isCameraBinding && cameraError" :data-testid="`param-camera-error-${param.name}`" class="text-xs leading-snug text-ng">{{ cameraError }}</p>
+      <p v-else-if="showNoCameraHint" :data-testid="`param-camera-empty-hint-${param.name}`" class="text-xs leading-snug text-warn">
         暂无已绑定相机，请前往系统设置页完成相机绑定。
       </p>
     </div>
@@ -266,28 +279,28 @@ watch(
       <NumberFieldRoot
         :model-value="toNumericValue(param)"
         :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
-        class="flex h-8 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
+        class="flex h-9 w-full items-center overflow-hidden rounded-md border border-border bg-toolbar data-[disabled]:opacity-60 focus-within:border-action focus-within:bg-surface focus-within:ring-2 focus-within:ring-action/15 transition-colors"
         @update:model-value="(val) => { if (typeof val === 'number' && Number.isFinite(val)) emitSingle(param.kind === 'int' ? Math.round(val) : val); }"
       >
-        <NumberFieldDecrement class="flex h-full w-7.5 shrink-0 items-center justify-center border-r border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
-          <Minus class="size-3" />
+        <NumberFieldDecrement class="flex h-full w-8.5 shrink-0 items-center justify-center border-r border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
+          <Minus class="size-3.5" />
         </NumberFieldDecrement>
-        <NumberFieldInput :data-testid="`param-input-${param.name}`" class="h-full w-full min-w-0 bg-transparent px-2 text-center font-mono text-xs font-medium tabular-nums text-fg focus:outline-none" />
-        <NumberFieldIncrement class="flex h-full w-7.5 shrink-0 items-center justify-center border-l border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
-          <Plus class="size-3" />
+        <NumberFieldInput :data-testid="`param-input-${param.name}`" class="h-full w-full min-w-0 bg-transparent px-2 text-center font-mono text-[13px] font-medium tabular-nums text-fg focus:outline-none" />
+        <NumberFieldIncrement class="flex h-full w-8.5 shrink-0 items-center justify-center border-l border-border text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40 cursor-pointer transition-colors">
+          <Plus class="size-3.5" />
         </NumberFieldIncrement>
       </NumberFieldRoot>
       <div v-if="hasSliderRange(param)" class="space-y-0.5">
         <SliderRoot
           :model-value="[toNumericValue(param)]"
           :min="param.min" :max="param.max" :step="param.step" :disabled="isControlDisabled"
-          class="relative flex h-4 w-full touch-none select-none items-center data-[disabled]:opacity-50"
+          class="relative flex h-5 w-full touch-none select-none items-center data-[disabled]:opacity-50"
           @update:model-value="(vals) => { if (vals && typeof vals[0] === 'number') emitSingle(param.kind === 'int' ? Math.round(vals[0]) : vals[0]); }"
         >
           <SliderTrack class="relative h-1.5 grow rounded-full bg-surface-2"><SliderRange class="absolute h-full rounded-full bg-action" /></SliderTrack>
-          <SliderThumb class="block size-3.5 rounded-full border-2 border-action bg-white shadow-xs focus:outline-none focus:ring-2 focus:ring-action/25 cursor-pointer" />
+          <SliderThumb class="block size-4 rounded-full border-2 border-action bg-white shadow-xs focus:outline-none focus:ring-2 focus:ring-action/25 cursor-pointer" />
         </SliderRoot>
-        <div class="flex items-center justify-between font-mono text-[10px] tabular-nums text-fg-subtle"><span>{{ param.min }}</span><span>{{ param.max }}</span></div>
+        <div class="flex items-center justify-between font-mono text-xs tabular-nums text-fg-subtle"><span>{{ param.min }}</span><span>{{ param.max }}</span></div>
       </div>
     </div>
 
@@ -296,28 +309,27 @@ watch(
       <input
         type="text" :value="stringValue" :title="stringValue" :disabled="isControlDisabled"
         placeholder="输入文件路径或点击右侧浏览..." :data-testid="`param-input-${param.name}`"
-        class="h-8 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+        class="h-9 flex-1 min-w-0 rounded-md border border-border bg-toolbar px-3 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
         @change="(e) => emitSingle((e.target as HTMLInputElement).value)"
       />
       <button
         type="button" :disabled="isControlDisabled || Boolean(pendingPick)" :aria-busy="isPicking"
         :title="isControlDisabled ? '当前参数不可编辑' : isPicking ? '等待文件选择...' : '浏览选择文件'"
         :data-testid="`param-pick-file-${param.name}`"
-        class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-xs font-semibold text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
+        class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-[13px] font-semibold text-fg-muted hover:border-border-strong hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer transition-colors"
         @click="handlePickFile"
       >
-        <Loader2 v-if="isPicking" class="size-3.5 animate-spin text-action" /><span v-else class="leading-none tracking-wider">...</span>
+        <Loader2 v-if="isPicking" class="size-4 animate-spin text-action" /><span v-else class="leading-none tracking-wider">...</span>
       </button>
     </div>
 
     <!-- String -->
     <input
       v-else type="text" :value="stringValue" :disabled="isControlDisabled" :data-testid="`param-input-${param.name}`"
-      class="h-8 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+      class="h-9 w-full min-w-0 rounded-md border border-border bg-toolbar px-3 text-[13px] text-fg disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
       @change="(e) => emitSingle((e.target as HTMLInputElement).value)"
     />
 
-    <p v-if="param.dependency.disabled && param.dependency.hint" :data-testid="`param-dependency-hint-${param.name}`" class="text-[11px] leading-snug text-warn">{{ param.dependency.hint }}</p>
-    <p v-if="param.description" class="text-[11px] leading-snug text-fg-subtle">{{ param.description }}</p>
+    <p v-if="param.dependency.disabled && param.dependency.hint" :data-testid="`param-dependency-hint-${param.name}`" class="text-xs leading-snug text-warn">{{ param.dependency.hint }}</p>
   </div>
 </template>

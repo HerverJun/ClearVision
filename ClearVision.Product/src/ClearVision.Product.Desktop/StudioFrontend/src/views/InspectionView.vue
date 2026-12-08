@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import AnalysisCardsList from '@/components/inspection/AnalysisCardsList.vue';
 import InspectionCanvas from '@/components/inspection/InspectionCanvas.vue';
 import RunControlBar, { type CameraOptionItem } from '@/components/inspection/RunControlBar.vue';
@@ -8,7 +9,7 @@ import RuntimeVariablesDrawer from '@/components/inspection/RuntimeVariablesDraw
 import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
-import { readPersistenceRevision } from '@/lib/utils';
+import { readPersistenceRevision, safePanelStorage } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
 import { useInspectionStore } from '@/stores/inspection';
@@ -30,6 +31,15 @@ const loadedProjectDetail = ref<ProjectDetail | null>(null);
 const runMode = ref<InspectionRunMode>('camera');
 const selectedCameraId = ref<string>('');
 const variablesDrawerOpen = ref(false);
+const analysisPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
+const analysisCollapsed = ref(false);
+
+function toggleAnalysisPanel(): void {
+  const panel = analysisPanelRef.value;
+  if (!panel) return;
+  if (analysisCollapsed.value) panel.expand();
+  else panel.collapse();
+}
 
 const canEditRuntimeVariables = computed(() => auth.hasCapability(Capabilities.PROJECT_EDIT));
 
@@ -296,6 +306,7 @@ onBeforeUnmount(() => {
       :final-decision-prompt="inspectionStore.configureFinalDecisionPrompt"
       :latest-status-event="inspectionStore.latestStatusEvent"
       :runtime-variable-count="inspectionStore.runtimeVariables.length"
+      :analysis-collapsed="analysisCollapsed"
       @select-project="activateProject"
       @run-single="handleRunSingle"
       @run-single-image="handleRunSingleImage"
@@ -304,28 +315,46 @@ onBeforeUnmount(() => {
       @refresh-state="handleRefreshState"
       @open-runtime-variables="variablesDrawerOpen = true"
       @go-configure-decision="handleGoConfigureDecision"
+      @toggle-analysis="toggleAnalysisPanel"
     />
 
-    <div class="flex flex-1 min-h-0 gap-3 overflow-hidden p-3">
-      <div class="flex-1 min-w-0 min-h-0">
-        <InspectionCanvas
-          :image-url="inspectionStore.resultImageUrl"
-          :loading="inspectionStore.resultImageLoading"
-          :error="inspectionStore.resultImageError"
-          :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
-          :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
-        />
-      </div>
+    <div class="flex-1 min-h-0 overflow-hidden p-3">
+      <SplitterGroup auto-save-id="cv-studio-inspection-v1" :storage="safePanelStorage" direction="horizontal" class="h-full w-full">
+        <SplitterPanel :default-size="75" :min-size="50" class="min-w-[360px] h-full min-h-0">
+          <InspectionCanvas
+            :image-url="inspectionStore.resultImageUrl"
+            :loading="inspectionStore.resultImageLoading"
+            :error="inspectionStore.resultImageError"
+            :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
+            :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
+          />
+        </SplitterPanel>
 
-      <div class="w-[360px] xl:w-[400px] shrink-0 min-h-0">
-        <AnalysisCardsList
-          :result="inspectionStore.latestResult"
-          :recent-results="inspectionStore.recentResults"
-          :event-logs="inspectionStore.eventLogs"
-          :stats="inspectionStore.sessionStats"
-          @select-result="inspectionStore.selectRecentResult"
-        />
-      </div>
+        <SplitterResizeHandle class="group relative w-2.5 shrink-0 cursor-col-resize flex items-center justify-center focus:outline-none">
+          <span class="h-12 w-0.5 rounded-full bg-transparent group-hover:bg-action/65 group-active:bg-action transition-colors" />
+        </SplitterResizeHandle>
+
+        <SplitterPanel
+          ref="analysisPanelRef"
+          :default-size="25"
+          :min-size="18"
+          :max-size="42"
+          :collapsed-size="0"
+          collapsible
+          class="h-full min-h-0"
+          :class="!analysisCollapsed && 'min-w-[320px]'"
+          @collapse="analysisCollapsed = true"
+          @expand="analysisCollapsed = false"
+        >
+          <AnalysisCardsList
+            :result="inspectionStore.latestResult"
+            :recent-results="inspectionStore.recentResults"
+            :event-logs="inspectionStore.eventLogs"
+            :stats="inspectionStore.sessionStats"
+            @select-result="inspectionStore.selectRecentResult"
+          />
+        </SplitterPanel>
+      </SplitterGroup>
     </div>
 
     <RuntimeVariablesDrawer

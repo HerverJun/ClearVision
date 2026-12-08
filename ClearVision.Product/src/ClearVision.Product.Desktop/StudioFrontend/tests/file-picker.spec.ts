@@ -43,7 +43,7 @@ const { bridgeHandlers, mockBridge } = vi.hoisted(() => {
   return { bridgeHandlers: handlers, mockBridge: bridge };
 });
 
-vi.mock('@legacy/core/messaging/webMessageBridge.js', () => ({
+vi.mock('@/engine/core/messaging/webMessageBridge.js', () => ({
   default: mockBridge,
 }));
 

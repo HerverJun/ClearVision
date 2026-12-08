@@ -114,9 +114,9 @@ async function handleSubmit(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] max-h-[85vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] max-h-[85vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="export-runtime-package-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -126,7 +126,7 @@ async function handleSubmit(): Promise<void> {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">导出工站运行包</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 {{ projectName ? `目标工程：${projectName}` : '打包可执行流程与资源，供工站端部署运行' }}
               </DialogDescription>
             </div>
@@ -148,7 +148,7 @@ async function handleSubmit(): Promise<void> {
             <CheckCircle2 class="size-4 shrink-0 text-ok" />
             <div class="min-w-0">
               <div class="font-semibold">运行包导出成功</div>
-              <div class="font-mono text-[11px] opacity-90">
+              <div class="font-mono text-xs opacity-90">
                 {{ exportResult.packageName }} · {{ exportResult.packageId }}
               </div>
             </div>
@@ -156,10 +156,10 @@ async function handleSubmit(): Promise<void> {
 
           <div class="grid gap-2 rounded-md border border-border bg-toolbar/60 p-3 text-xs">
             <div class="grid gap-1">
-              <span class="text-[11px] text-fg-subtle">导出路径（packageRootPath）</span>
+              <span class="text-xs text-fg-subtle">导出路径（packageRootPath）</span>
               <div class="flex items-center gap-1.5">
                 <code
-                  class="flex-1 break-all rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-fg"
+                  class="flex-1 break-all rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
                   data-testid="runtime-export-root-path"
                 >
                   {{ exportResult.packageRootPath }}
@@ -180,9 +180,9 @@ async function handleSubmit(): Promise<void> {
 
             <div class="grid gap-2 sm:grid-cols-2">
               <div class="grid gap-0.5">
-                <span class="text-[11px] text-fg-subtle">流程哈希（flowHash）</span>
+                <span class="text-xs text-fg-subtle">流程哈希（flowHash）</span>
                 <code
-                  class="truncate rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-fg"
+                  class="truncate rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
                   :title="exportResult.flowHash"
                   data-testid="runtime-export-flow-hash"
                 >
@@ -190,9 +190,9 @@ async function handleSubmit(): Promise<void> {
                 </code>
               </div>
               <div class="grid gap-0.5">
-                <span class="text-[11px] text-fg-subtle">工站部署注册</span>
+                <span class="text-xs text-fg-subtle">工站部署注册</span>
                 <div
-                  class="rounded border border-border bg-surface px-2 py-1 text-[11px] text-fg"
+                  class="rounded border border-border bg-surface px-2 py-1 text-xs text-fg"
                   data-testid="runtime-export-station-status"
                 >
                   <template v-if="exportResult.registeredForStationDeployment">
@@ -204,10 +204,10 @@ async function handleSubmit(): Promise<void> {
             </div>
 
             <div v-if="exportResult.readmePath" class="grid gap-1">
-              <span class="text-[11px] text-fg-subtle">说明文档（readmePath）</span>
+              <span class="text-xs text-fg-subtle">说明文档（readmePath）</span>
               <div class="flex items-center gap-1.5">
                 <code
-                  class="flex-1 break-all rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-fg"
+                  class="flex-1 break-all rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
                   data-testid="runtime-export-readme-path"
                 >
                   {{ exportResult.readmePath }}
@@ -229,7 +229,7 @@ async function handleSubmit(): Promise<void> {
               class="grid gap-1 border-t border-border/70 pt-2"
               data-testid="runtime-export-validation-report"
             >
-              <div class="flex items-center justify-between text-[11px]">
+              <div class="flex items-center justify-between text-xs">
                 <span class="font-medium text-fg-muted">校验报告摘要</span>
                 <span :class="exportResult.validationReport.isValid ? 'text-ok' : 'text-ng'">
                   {{ exportResult.validationReport.isValid ? '校验通过' : '存在告警/错误' }}
@@ -237,7 +237,7 @@ async function handleSubmit(): Promise<void> {
               </div>
               <ul
                 v-if="exportResult.validationReport.notes?.length"
-                class="flex flex-wrap gap-1.5 font-mono text-[10px] text-fg-subtle"
+                class="flex flex-wrap gap-1.5 font-mono text-xs text-fg-subtle"
               >
                 <li
                   v-for="note in exportResult.validationReport.notes"
@@ -247,7 +247,7 @@ async function handleSubmit(): Promise<void> {
                   {{ note }}
                 </li>
               </ul>
-              <ul v-if="exportResult.validationReport.warnings?.length" class="list-disc pl-4 text-[11px] text-warn-soft-fg">
+              <ul v-if="exportResult.validationReport.warnings?.length" class="list-disc pl-4 text-xs text-warn-soft-fg">
                 <li v-for="(warn, idx) in exportResult.validationReport.warnings" :key="idx">{{ warn }}</li>
               </ul>
             </div>
@@ -322,7 +322,7 @@ async function handleSubmit(): Promise<void> {
                 <ShieldAlert class="size-3.5" />
                 <span>运行包校验问题（{{ validationIssues.length }} 项）</span>
               </div>
-              <ul class="grid gap-1 text-[11px]">
+              <ul class="grid gap-1 text-xs">
                 <li
                   v-for="(issue, idx) in validationIssues"
                   :key="`${issue.code}-${idx}`"
@@ -330,7 +330,7 @@ async function handleSubmit(): Promise<void> {
                 >
                   <span class="font-mono font-semibold text-ng">[{{ issue.severity }}] {{ issue.code }}</span>
                   <span class="ml-1">{{ issue.message }}</span>
-                  <span v-if="issue.relativePath" class="ml-1 font-mono text-[10px] text-fg-subtle">
+                  <span v-if="issue.relativePath" class="ml-1 font-mono text-xs text-fg-subtle">
                     ({{ issue.relativePath }})
                   </span>
                 </li>

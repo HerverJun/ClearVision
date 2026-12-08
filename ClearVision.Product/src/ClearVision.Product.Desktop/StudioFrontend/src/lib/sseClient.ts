@@ -1,4 +1,4 @@
-import { buildSseHeaders, buildSseUrl, parseSseFrame, type ParsedSseFrame } from '@legacy/features/inspection/inspectionSseClient.mjs';
+import { buildSseHeaders, buildSseUrl, parseSseFrame, type ParsedSseFrame } from '@/engine/features/inspection/inspectionSseClient.mjs';
 import { ApiError, getApiAuthToken, getApiSessionSignal, resolveApiBaseUrl } from '@/lib/apiClient';
 
 export interface SseReconnectInfo { attempt: number; delayMs: number; lastEventId: string | null; }

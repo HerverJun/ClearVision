@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Radio, RefreshCw, RotateCcw, Save, SlidersHorizontal, Usb, Zap } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect from '@/components/ui/UiSelect.vue';
 import { pushToast } from '@/lib/toast';
 import {
   CAMERA_HARDWARE_TRIGGER_SOURCES,
@@ -10,6 +11,7 @@ import {
   CAMERA_TRIGGER_MODES,
   validateCameraParameterDraft,
   type CameraBindingConfig,
+  type CameraSoftwareTriggerSource,
   type SerialPhotoelectricPortInfo,
 } from '@/types/camera';
 
@@ -50,6 +52,15 @@ const isEnterTrigger = computed(
 const isSerialTrigger = computed(
   () => isSoftwareTrigger.value && draft.value?.softwareTriggerSource === 'SerialPhotoelectric'
 );
+
+const hardwareTriggerOptions = CAMERA_HARDWARE_TRIGGER_SOURCES.map((line) => ({ value: line, label: line }));
+const serialPortOptions = computed(() => [
+  { value: '', label: '选择已识别串口...' },
+  ...props.serialPorts.map((port) => ({
+    value: port.portName,
+    label: `${port.displayName}${port.isRecommended ? ' (推荐)' : ''}`,
+  })),
+]);
 
 const isDirty = computed(() => {
   if (!props.binding || !draft.value) return false;
@@ -102,17 +113,17 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
     <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
       <div class="flex items-center gap-2 min-w-0">
         <SlidersHorizontal class="size-3.5 shrink-0 text-action" />
-        <h3 class="truncate text-xs font-semibold text-fg">
+        <h3 class="truncate text-sm font-semibold text-fg">
           参数配置：{{ draft ? draft.displayName : '未选择相机' }}
         </h3>
         <span
           v-if="isDirty"
-          class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn-soft-fg"
+          class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg"
         >
           有未保存修改
         </span>
       </div>
-      <span v-if="draft" class="font-mono text-[11px] text-fg-subtle">{{ draft.serialNumber || draft.id }}</span>
+      <span v-if="draft" class="font-mono text-xs text-fg-subtle">{{ draft.serialNumber || draft.id }}</span>
     </div>
 
     <div v-if="!draft" class="flex flex-1 items-center justify-center px-4 py-12 text-xs text-fg-subtle">
@@ -122,12 +133,12 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
     <div v-else class="flex flex-col gap-4 p-4">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">逻辑名称</span>
+          <span class="text-xs font-medium text-fg-muted">逻辑名称</span>
           <input
             v-model="draft.displayName"
             type="text"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
+            class="h-9 rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
           />
         </label>
         <div class="flex items-end pb-1">
@@ -140,19 +151,19 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">曝光时间 (10 - 1000000 µs)</span>
+          <span class="text-xs font-medium text-fg-muted">曝光时间 (10 - 1000000 µs)</span>
           <input
             v-model.number="draft.exposureTimeUs"
             type="number"
             min="10"
             max="1000000"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
+            class="h-9 rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
           />
         </label>
 
         <label class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">增益 (0.0 - 24.0 dB)</span>
+          <span class="text-xs font-medium text-fg-muted">增益 (0.0 - 24.0 dB)</span>
           <input
             v-model.number="draft.gainDb"
             type="number"
@@ -160,71 +171,65 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
             min="0"
             max="24"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
+            class="h-9 rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
           />
         </label>
 
-        <label class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">像素格式</span>
-          <select
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-medium text-fg-muted">像素格式</span>
+          <UiSelect
             v-model="draft.pixelFormat"
+            :options="CAMERA_PIXEL_FORMATS"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
-          >
-            <option v-for="fmt in CAMERA_PIXEL_FORMATS" :key="fmt.value" :value="fmt.value">{{ fmt.label }}</option>
-          </select>
-        </label>
+            aria-label="像素格式"
+          />
+        </div>
 
-        <label class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">触发模式</span>
-          <select
+        <div class="flex flex-col gap-1">
+          <span class="text-xs font-medium text-fg-muted">触发模式</span>
+          <UiSelect
             v-model="draft.triggerMode"
+            :options="CAMERA_TRIGGER_MODES"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
-          >
-            <option v-for="mode in CAMERA_TRIGGER_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option>
-          </select>
-        </label>
+            aria-label="触发模式"
+          />
+        </div>
 
         <label class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">目标采集帧率 (1 - 120 fps)</span>
+          <span class="text-xs font-medium text-fg-muted">目标采集帧率 (1 - 120 fps)</span>
           <input
             v-model.number="draft.targetFrameRateFps"
             type="number"
             min="1"
             max="120"
             :disabled="!canEdit || !isFrameDriven"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-45"
+            class="h-9 rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-45"
           />
-          <span class="text-[11px] text-fg-subtle">
+          <span class="text-xs text-fg-subtle">
             {{ isFrameDriven ? '帧驱动模式下按目标 fps 在应用侧节流。' : '仅 Continuous / External 模式下可编辑。' }}
           </span>
         </label>
 
-        <label v-if="draft.triggerMode === 'External'" class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">外触发输入线</span>
-          <select
+        <div v-if="draft.triggerMode === 'External'" class="flex flex-col gap-1">
+          <span class="text-xs font-medium text-fg-muted">外触发输入线</span>
+          <UiSelect
             v-model="draft.hardwareTriggerSource"
+            :options="hardwareTriggerOptions"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
-          >
-            <option v-for="line in CAMERA_HARDWARE_TRIGGER_SOURCES" :key="line" :value="line">{{ line }}</option>
-          </select>
-        </label>
+            aria-label="外触发输入线"
+          />
+        </div>
 
-        <label v-if="isSoftwareTrigger" class="flex flex-col gap-1">
-          <span class="text-[11px] font-medium text-fg-muted">软件触发来源</span>
-          <select
-            v-model="draft.softwareTriggerSource"
+        <div v-if="isSoftwareTrigger" class="flex flex-col gap-1">
+          <span class="text-xs font-medium text-fg-muted">软件触发来源</span>
+          <UiSelect
+            :model-value="draft.softwareTriggerSource"
+            :options="CAMERA_SOFTWARE_TRIGGER_SOURCES"
             :disabled="!canEdit"
-            class="h-8 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
-            @change="handleSoftwareSourceChange"
-          >
-            <option v-for="src in CAMERA_SOFTWARE_TRIGGER_SOURCES" :key="src.value" :value="src.value">
-              {{ src.label }}
-            </option>
-          </select>
-        </label>
+            aria-label="软件触发来源"
+            @update:model-value="(val) => { if (draft) { draft.softwareTriggerSource = val as CameraSoftwareTriggerSource; handleSoftwareSourceChange(); } }"
+          />
+        </div>
       </div>
 
       <!-- 回车光电触发子区 -->
@@ -235,14 +240,14 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label class="flex flex-col gap-1 sm:col-span-2">
-            <span class="text-[11px] text-fg-muted">回车设备过滤（留空接受任意键盘类回车设备）</span>
+            <span class="text-xs text-fg-muted">回车设备过滤（留空接受任意键盘类回车设备）</span>
             <div class="flex items-center gap-2">
               <input
                 v-model="draft.enterPhotoelectricDeviceId"
                 type="text"
                 :disabled="!canEdit"
                 placeholder="例如 HID\\VID_..."
-                class="h-8 flex-1 rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
+                class="h-9 flex-1 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-50"
               />
               <UiButton
                 variant="secondary"
@@ -258,25 +263,25 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
             </div>
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-[11px] text-fg-muted">防抖时间 (0 - 5000 ms)</span>
+            <span class="text-xs text-fg-muted">防抖时间 (0 - 5000 ms)</span>
             <input
               v-model.number="draft.enterPhotoelectricDebounceMs"
               type="number"
               min="0"
               max="5000"
               :disabled="!canEdit"
-              class="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
+              class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-[11px] text-fg-muted">等待超时 (100 - 600000 ms)</span>
+            <span class="text-xs text-fg-muted">等待超时 (100 - 600000 ms)</span>
             <input
               v-model.number="draft.enterPhotoelectricTimeoutMs"
               type="number"
               min="100"
               max="600000"
               :disabled="!canEdit"
-              class="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
+              class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
             />
           </label>
         </div>
@@ -294,28 +299,25 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="flex flex-col gap-1 sm:col-span-2">
-            <span class="text-[11px] text-fg-muted">串口号（如 COM3）</span>
+            <span class="text-xs text-fg-muted">串口号（如 COM3）</span>
             <div class="flex flex-wrap items-center gap-2">
               <input
                 v-model="draft.serialPhotoelectricPortName"
                 type="text"
                 :disabled="!canEdit"
                 placeholder="COM3"
-                class="h-8 w-28 rounded-md border border-border bg-surface px-2.5 font-mono text-xs uppercase text-fg focus:border-action focus:outline-none disabled:opacity-50"
+                class="h-9 w-28 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] uppercase text-fg focus:border-action focus:outline-none disabled:opacity-50"
               />
-              <select
+              <UiSelect
                 v-if="serialPorts.length > 0"
-                :value="draft.serialPhotoelectricPortName"
+                :model-value="draft.serialPhotoelectricPortName"
+                :options="serialPortOptions"
                 :disabled="!canEdit"
+                size="sm"
                 aria-label="选择已识别串口"
-                class="h-8 flex-1 min-w-[140px] rounded-md border border-border bg-surface px-2 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
-                @change="(e) => { if (draft) draft.serialPhotoelectricPortName = (e.target as HTMLSelectElement).value; }"
-              >
-                <option value="">选择已识别串口...</option>
-                <option v-for="port in serialPorts" :key="port.portName" :value="port.portName">
-                  {{ port.displayName }}{{ port.isRecommended ? ' (推荐)' : '' }}
-                </option>
-              </select>
+                trigger-class="flex-1 min-w-[140px] bg-surface"
+                @update:model-value="(val) => { if (draft) draft.serialPhotoelectricPortName = val; }"
+              />
               <UiButton
                 variant="secondary"
                 size="sm"
@@ -337,39 +339,39 @@ defineExpose({ applyLearnedDeviceId, applyRecommendedPort });
                 <span>{{ testingSerial ? '等待遮挡...' : '测试触发' }}</span>
               </UiButton>
             </div>
-            <span class="text-[11px] text-fg-subtle">{{ serialPortHint }}</span>
+            <span class="text-xs text-fg-subtle">{{ serialPortHint }}</span>
           </div>
 
           <label class="flex flex-col gap-1">
-            <span class="text-[11px] text-fg-muted">波特率</span>
+            <span class="text-xs text-fg-muted">波特率</span>
             <input
               v-model.number="draft.serialPhotoelectricBaudRate"
               type="number"
               min="1"
               :disabled="!canEdit"
-              class="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
+              class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-[11px] text-fg-muted">防抖时间 (0 - 5000 ms)</span>
+            <span class="text-xs text-fg-muted">防抖时间 (0 - 5000 ms)</span>
             <input
               v-model.number="draft.serialPhotoelectricDebounceMs"
               type="number"
               min="0"
               max="5000"
               :disabled="!canEdit"
-              class="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
+              class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
             />
           </label>
           <label class="flex flex-col gap-1">
-            <span class="text-[11px] text-fg-muted">等待超时 (100 - 600000 ms)</span>
+            <span class="text-xs text-fg-muted">等待超时 (100 - 600000 ms)</span>
             <input
               v-model.number="draft.serialPhotoelectricTimeoutMs"
               type="number"
               min="100"
               max="600000"
               :disabled="!canEdit"
-              class="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
+              class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-50"
             />
           </label>
           <div class="flex items-end pb-1">

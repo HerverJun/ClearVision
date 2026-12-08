@@ -17,7 +17,7 @@ import {
 } from '@/types/databaseMaintenance';
 
 const INPUT_CLS =
-  'h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60';
+  'h-9 rounded-md border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60';
 
 const auth = useAuthStore();
 const dbStore = useDatabaseMaintenanceStore();
@@ -190,8 +190,8 @@ onMounted(() => {
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <Database class="size-4 shrink-0 text-action" />
-            <h2 class="text-sm font-semibold text-fg">数据库维护</h2>
-            <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium" :class="stateBadge.classes" data-testid="db-state-badge">
+            <h2 class="text-base font-semibold text-fg">数据库维护</h2>
+            <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium" :class="stateBadge.classes" data-testid="db-state-badge">
               <span class="size-1.5 rounded-full" :class="stateBadge.dot" />
               <span>{{ stateBadge.text }}</span>
             </span>
@@ -225,43 +225,43 @@ onMounted(() => {
       <template v-if="dbStore.status">
         <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5" data-testid="db-metrics-grid">
           <div class="rounded-md border border-border bg-toolbar px-3 py-2">
-            <div class="text-[11px] text-fg-subtle">Schema 版本</div>
+            <div class="text-xs text-fg-subtle">Schema 版本</div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg" data-testid="db-schema-version">
               {{ dbStore.status.schemaVersion }} / {{ dbStore.status.currentSchemaVersion }}
             </div>
-            <div v-if="dbStore.status.pendingMigrations.length" class="text-[10px] text-warn-soft-fg">待迁移 {{ dbStore.status.pendingMigrations.length }} 项</div>
+            <div v-if="dbStore.status.pendingMigrations.length" class="text-xs text-warn-soft-fg">待迁移 {{ dbStore.status.pendingMigrations.length }} 项</div>
           </div>
           <div class="rounded-md border border-border bg-toolbar px-3 py-2">
-            <div class="text-[11px] text-fg-subtle">主库 + WAL 大小</div>
+            <div class="text-xs text-fg-subtle">主库 + WAL 大小</div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg" data-testid="db-size-summary">
               {{ formatDatabaseBytes(dbStore.status.databaseSizeBytes) }} / WAL {{ formatDatabaseBytes(dbStore.status.walSizeBytes) }}
             </div>
           </div>
           <div class="rounded-md border border-border bg-toolbar px-3 py-2">
-            <div class="text-[11px] text-fg-subtle">完整性检查</div>
+            <div class="text-xs text-fg-subtle">完整性检查</div>
             <div class="mt-0.5 truncate font-mono text-xs font-semibold text-fg" :title="dbStore.status.integrityCheck" data-testid="db-integrity-check">
               {{ dbStore.status.integrityCheck || 'not-run' }}
             </div>
           </div>
           <div class="rounded-md border border-border bg-toolbar px-3 py-2">
-            <div class="text-[11px] text-fg-subtle">外键违规数</div>
+            <div class="text-xs text-fg-subtle">外键违规数</div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums" :class="dbStore.status.foreignKeyViolationCount > 0 ? 'text-ng-soft-fg' : 'text-ok-soft-fg'" data-testid="db-fk-violations">
               {{ dbStore.status.foreignKeyViolationCount }}
             </div>
           </div>
           <div class="rounded-md border border-border bg-toolbar px-3 py-2">
-            <div class="text-[11px] text-fg-subtle">包文件数</div>
+            <div class="text-xs text-fg-subtle">包文件数</div>
             <div class="mt-0.5 font-mono text-xs font-semibold tabular-nums text-fg" data-testid="db-package-count">{{ dbStore.status.packageFileCount }}</div>
           </div>
         </div>
 
         <dl class="mt-3 grid grid-cols-1 gap-2 rounded-md border border-border bg-toolbar/60 px-3 py-2.5 text-xs md:grid-cols-2">
           <div class="min-w-0">
-            <dt class="text-[11px] text-fg-subtle">数据库路径</dt>
+            <dt class="text-xs text-fg-subtle">数据库路径</dt>
             <dd class="mt-0.5 truncate font-mono text-fg" :title="dbStore.status.databasePath" data-testid="db-path">{{ dbStore.status.databasePath || '--' }}</dd>
           </div>
           <div class="min-w-0">
-            <dt class="text-[11px] text-fg-subtle">备份目录</dt>
+            <dt class="text-xs text-fg-subtle">备份目录</dt>
             <dd class="mt-0.5 truncate font-mono text-fg" :title="dbStore.status.backupRootDirectory" data-testid="db-backup-root">{{ dbStore.status.backupRootDirectory || '--' }}</dd>
           </div>
         </dl>
@@ -271,16 +271,16 @@ onMounted(() => {
             <AlertTriangle class="size-3.5 shrink-0" />
             <span>发现 {{ dbStore.status.issues.length }} 项健康告警</span>
           </div>
-          <ul class="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px]">
+          <ul class="mt-1.5 list-disc space-y-0.5 pl-4 text-xs">
             <li v-for="(issue, idx) in dbStore.status.issues" :key="idx">{{ issue }}</li>
           </ul>
         </div>
 
         <div class="mt-3">
-          <div class="mb-1.5 text-[11px] font-medium text-fg-muted">数据表记录统计（12 张核心表）</div>
+          <div class="mb-1.5 text-xs font-medium text-fg-muted">数据表记录统计（12 张核心表）</div>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" data-testid="db-row-counts-grid">
             <div v-for="table in KNOWN_DATABASE_TABLES" :key="table.key" class="rounded border border-border bg-toolbar/70 px-2.5 py-1.5" :title="table.key" :data-testid="`db-table-count-${table.key}`">
-              <div class="truncate text-[11px] text-fg-subtle">{{ table.label }}</div>
+              <div class="truncate text-xs text-fg-subtle">{{ table.label }}</div>
               <div class="font-mono text-xs font-semibold tabular-nums text-fg">{{ dbStore.status.rowCounts[table.key] ?? 0 }}</div>
             </div>
           </div>
@@ -314,8 +314,8 @@ onMounted(() => {
           </UiButton>
         </div>
       </div>
-      <div class="mt-2 break-all font-mono text-[11px] text-fg" data-testid="db-backup-result-path">{{ dbStore.lastBackupResult.backupPath }}</div>
-      <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fg-muted" data-testid="db-backup-result-meta">
+      <div class="mt-2 break-all font-mono text-xs text-fg" data-testid="db-backup-result-path">{{ dbStore.lastBackupResult.backupPath }}</div>
+      <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted" data-testid="db-backup-result-meta">
         <span>归档大小：{{ formatDatabaseBytes(dbStore.lastBackupResult.sizeBytes) }}</span>
         <span>主库大小：{{ formatDatabaseBytes(dbStore.lastBackupResult.databaseSizeBytes) }}</span>
         <span>运行包数量：{{ dbStore.lastBackupResult.packageFileCount }}（{{ formatDatabaseBytes(dbStore.lastBackupResult.packageBytes) }}）</span>
@@ -340,7 +340,7 @@ onMounted(() => {
               :class="[INPUT_CLS, 'w-full font-mono placeholder:font-sans placeholder:text-fg-subtle']"
             />
           </div>
-          <div v-if="dbStore.lastRestoreResult" class="rounded-md border border-ok/30 bg-ok-soft/50 px-3 py-2 text-[11px] text-fg" data-testid="db-restore-result">
+          <div v-if="dbStore.lastRestoreResult" class="rounded-md border border-ok/30 bg-ok-soft/50 px-3 py-2 text-xs text-fg" data-testid="db-restore-result">
             <div class="font-semibold text-ok-soft-fg">最近恢复完成（恢复运行包 {{ dbStore.lastRestoreResult.restoredPackageFileCount }} 个）</div>
             <div class="mt-0.5 break-all font-mono text-fg-muted">安全备份：{{ dbStore.lastRestoreResult.safetyBackupPath || '--' }}</div>
           </div>
@@ -373,9 +373,9 @@ onMounted(() => {
               />
               <span class="text-xs text-fg-muted">天</span>
             </div>
-            <p v-if="retentionDaysError" class="text-[11px] text-ng-soft-fg" data-testid="db-cleanup-days-error">{{ retentionDaysError }}</p>
+            <p v-if="retentionDaysError" class="text-xs text-ng-soft-fg" data-testid="db-cleanup-days-error">{{ retentionDaysError }}</p>
           </div>
-          <div v-if="dbStore.lastCleanupResult" class="rounded-md border border-ok/30 bg-ok-soft/50 px-3 py-2 text-[11px] text-fg" data-testid="db-cleanup-result">
+          <div v-if="dbStore.lastCleanupResult" class="rounded-md border border-ok/30 bg-ok-soft/50 px-3 py-2 text-xs text-fg" data-testid="db-cleanup-result">
             <div class="font-semibold text-ok-soft-fg">最近清理完成（保留 {{ dbStore.lastCleanupResult.retentionDays }} 天，共删除 {{ cleanupTotalDeleted }} 行）</div>
             <div v-if="cleanupNonZeroEntries.length" class="mt-0.5 font-mono text-fg-muted">{{ cleanupNonZeroEntries.map(([t, c]) => `${t}: ${c}`).join(' · ') }}</div>
             <div v-else class="mt-0.5 text-fg-muted">无过期记录被删除。</div>
@@ -392,8 +392,8 @@ onMounted(() => {
     <!-- Reka Dialog 二次确认框 -->
     <DialogRoot :open="confirmMode !== null" @update:open="handleDialogOpenChange">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
-        <DialogContent class="fixed top-1/2 left-1/2 z-[160] w-[min(460px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none" data-testid="db-confirm-dialog">
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogContent class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(460px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none" data-testid="db-confirm-dialog">
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-2.5">
               <div class="grid size-8 place-items-center rounded-md border border-ng/30 bg-ng-soft text-ng">
@@ -402,7 +402,7 @@ onMounted(() => {
               </div>
               <div>
                 <DialogTitle class="text-sm font-semibold text-fg">{{ confirmMode === 'restore' ? '确认恢复数据库备份' : '确认清理历史数据' }}</DialogTitle>
-                <DialogDescription class="text-[11px] text-fg-subtle">{{ confirmMode === 'restore' ? '高风险恢复操作，请核对目标备份路径' : '删除后不可撤回，请确认保留天数与清理范围' }}</DialogDescription>
+                <DialogDescription class="text-xs text-fg-subtle">{{ confirmMode === 'restore' ? '高风险恢复操作，请核对目标备份路径' : '删除后不可撤回，请确认保留天数与清理范围' }}</DialogDescription>
               </div>
             </div>
             <button type="button" aria-label="关闭" :disabled="confirmBusy" class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40" @click="handleDialogOpenChange(false)">
@@ -413,7 +413,7 @@ onMounted(() => {
           <div class="mt-4 grid gap-3 text-xs">
             <template v-if="confirmMode === 'restore'">
               <div class="rounded-md border border-border bg-toolbar px-3 py-2.5">
-                <div class="text-[11px] text-fg-subtle">目标备份路径</div>
+                <div class="text-xs text-fg-subtle">目标备份路径</div>
                 <div class="mt-1 break-all font-mono text-fg" data-testid="db-confirm-restore-path">{{ restorePath.trim() }}</div>
               </div>
               <div class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-warn-soft-fg">
@@ -423,7 +423,7 @@ onMounted(() => {
             </template>
             <template v-else-if="confirmMode === 'cleanup'">
               <div class="rounded-md border border-border bg-toolbar px-3 py-2.5">
-                <div class="text-[11px] text-fg-subtle">保留策略</div>
+                <div class="text-xs text-fg-subtle">保留策略</div>
                 <div class="mt-1 font-semibold text-fg" data-testid="db-confirm-cleanup-retention">
                   {{ pendingRetentionDays !== undefined ? `保留最近 ${pendingRetentionDays} 天数据` : '按后端存储策略默认保留天数执行' }}
                 </div>

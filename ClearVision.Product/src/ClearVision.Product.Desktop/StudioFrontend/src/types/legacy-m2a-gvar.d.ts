@@ -1,4 +1,4 @@
-declare module '@legacy/features/global-variables/globalVariableStore.js' {
+declare module '@/engine/features/global-variables/globalVariableStore.js' {
   import type {
     GlobalVariableCoerceResult,
     GlobalVariableConversionMode,

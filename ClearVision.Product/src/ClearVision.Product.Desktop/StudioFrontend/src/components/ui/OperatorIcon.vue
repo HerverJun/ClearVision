@@ -4,7 +4,7 @@ import {
   getCategoryIconPath,
   getOperatorColor,
   getOperatorIconPath,
-} from '@legacy/shared/operatorVisuals.js';
+} from '@/engine/shared/operatorVisuals.js';
 
 const props = withDefaults(
   defineProps<{
@@ -16,6 +16,7 @@ const props = withDefaults(
     kind?: 'operator' | 'category';
     size?: 'sm' | 'md' | 'lg';
     badged?: boolean;
+    monochrome?: boolean;
   }>(),
   {
     type: '',
@@ -26,6 +27,7 @@ const props = withDefaults(
     kind: 'operator',
     size: 'md',
     badged: false,
+    monochrome: false,
   }
 );
 
@@ -82,7 +84,7 @@ const badgeStyle = computed(() => ({
     viewBox="0 0 24 24"
     class="shrink-0"
     :class="iconSizeClass"
-    :style="{ color: resolvedColor }"
+    :style="monochrome ? undefined : { color: resolvedColor }"
     fill="currentColor"
     aria-hidden="true"
   >

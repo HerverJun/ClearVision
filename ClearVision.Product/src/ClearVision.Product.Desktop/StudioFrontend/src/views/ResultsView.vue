@@ -197,7 +197,7 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
 
 <template>
   <div class="h-full overflow-y-auto bg-bg p-4" data-testid="results-view">
-    <div class="mx-auto flex max-w-[1520px] flex-col gap-3">
+    <div class="mx-auto flex w-full max-w-[1880px] flex-col gap-3.5">
       <!-- 权限不足提示 -->
       <section
         v-if="!canReadResults"
@@ -209,7 +209,7 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
         </div>
         <h1 class="text-sm font-semibold text-fg">当前账号无追溯结果查看权限</h1>
         <p class="mt-1.5 text-xs leading-relaxed text-fg-muted">
-          访问检测历史、统计分析与证据归档需要 <code class="font-mono text-[11px]">{{ Capabilities.INSPECTION_RESULTS_READ }}</code> 权限，请联系管理员调整角色权限。
+          访问检测历史、统计分析与证据归档需要 <code class="font-mono text-xs">{{ Capabilities.INSPECTION_RESULTS_READ }}</code> 权限，请联系管理员调整角色权限。
         </p>
       </section>
 
@@ -263,42 +263,42 @@ async function handleManualCompare(payload: { leftId: string; rightId: string })
         </div>
 
         <!-- KPI 概览条 -->
-        <section class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5" data-testid="results-kpi-strip">
-          <div class="rounded-lg border border-border bg-surface px-3.5 py-2.5 cv-shadow-card">
-            <div class="text-[11px] text-fg-subtle">总检测次数</div>
-            <div class="mt-0.5 text-lg font-bold text-fg tabular-nums">
+        <section class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="results-kpi-strip">
+          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+            <div class="text-[13px] text-fg-subtle">总检测次数</div>
+            <div class="mt-1 text-2xl font-bold text-fg tabular-nums">
               {{ resultsStore.statistics.total.toLocaleString() }}
             </div>
           </div>
 
-          <div class="rounded-lg border border-border bg-surface px-3.5 py-2.5 cv-shadow-card">
-            <div class="text-[11px] text-fg-subtle">有效判定良率</div>
-            <div class="mt-0.5 text-lg font-bold text-ok-soft-fg tabular-nums">{{ yieldRateDisplay }}</div>
+          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+            <div class="text-[13px] text-fg-subtle">有效判定良率</div>
+            <div class="mt-1 text-2xl font-bold text-ok-soft-fg tabular-nums">{{ yieldRateDisplay }}</div>
           </div>
 
-          <div class="rounded-lg border border-border bg-surface px-3.5 py-2.5 cv-shadow-card">
-            <div class="text-[11px] text-fg-subtle">OK / NG</div>
-            <div class="mt-0.5 text-lg font-bold tabular-nums">
+          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+            <div class="text-[13px] text-fg-subtle">OK / NG</div>
+            <div class="mt-1 text-2xl font-bold tabular-nums">
               <span class="text-ok-soft-fg">{{ resultsStore.statistics.ok.toLocaleString() }}</span>
               <span class="mx-1 text-fg-subtle font-normal">/</span>
               <span class="text-ng-soft-fg">{{ resultsStore.statistics.ng.toLocaleString() }}</span>
             </div>
           </div>
 
-          <div class="rounded-lg border border-border bg-surface px-3.5 py-2.5 cv-shadow-card">
-            <div class="text-[11px] text-fg-subtle">执行失败 / 无效</div>
-            <div class="mt-0.5 text-lg font-bold text-warn-soft-fg tabular-nums">
+          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+            <div class="text-[13px] text-fg-subtle">执行失败 / 无效</div>
+            <div class="mt-1 text-2xl font-bold text-warn-soft-fg tabular-nums">
               {{ resultsStore.statistics.executionFailures.toLocaleString() }}
-              <span class="text-xs font-normal text-fg-subtle">
+              <span class="text-sm font-normal text-fg-subtle">
                 / {{ resultsStore.statistics.invalid + resultsStore.statistics.undetermined }}
               </span>
             </div>
           </div>
 
-          <div class="rounded-lg border border-border bg-surface px-3.5 py-2.5 cv-shadow-card">
-            <div class="text-[11px] text-fg-subtle">平均耗时</div>
-            <div class="mt-0.5 text-lg font-bold text-fg tabular-nums">
-              {{ resultsStore.statistics.avgTime }} <span class="text-xs font-normal text-fg-subtle">ms</span>
+          <div class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+            <div class="text-[13px] text-fg-subtle">平均耗时</div>
+            <div class="mt-1 text-2xl font-bold text-fg tabular-nums">
+              {{ resultsStore.statistics.avgTime }} <span class="text-sm font-normal text-fg-subtle">ms</span>
             </div>
           </div>
         </section>

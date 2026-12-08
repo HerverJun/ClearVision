@@ -1,4 +1,4 @@
-declare module '@legacy/features/inspection/inspectionSseClient.mjs' {
+declare module '@/engine/features/inspection/inspectionSseClient.mjs' {
   export interface ParsedSseFrame<TPayload = unknown> {
     eventName: string;
     eventId: string | null;
@@ -9,7 +9,7 @@ declare module '@legacy/features/inspection/inspectionSseClient.mjs' {
   export function parseSseFrame<TPayload = unknown>(frame: string): ParsedSseFrame<TPayload> | null;
 }
 
-declare module '@legacy/features/inspection/canonicalOutcome.mjs' {
+declare module '@/engine/features/inspection/canonicalOutcome.mjs' {
   export type CanonicalOutcomeCategory =
     | 'ok' | 'ng' | 'undetermined' | 'notApplicable' | 'invalid'
     | 'failed' | 'cancelled' | 'timedOut' | 'skipped';
@@ -62,7 +62,7 @@ declare module '@legacy/features/inspection/canonicalOutcome.mjs' {
   export function getCanonicalOutcomeDefinition(category: CanonicalOutcomeCategory | string): CanonicalOutcomeDefinition;
 }
 
-declare module '@legacy/features/results/portDataTypeRenderer.mjs' {
+declare module '@/engine/features/results/portDataTypeRenderer.mjs' {
   export type PortDataType =
     | 'Image' | 'Integer' | 'Float' | 'Boolean' | 'String' | 'Point' | 'Rectangle'
     | 'Contour' | 'PointList' | 'DetectionResult' | 'DetectionList' | 'CircleData' | 'LineData' | 'Any';
@@ -111,7 +111,7 @@ declare module '@legacy/features/results/portDataTypeRenderer.mjs' {
   export function summarizeResultField(field: ResultField | null | undefined): string;
 }
 
-declare module '@legacy/shared/csvSanitizer.js' {
+declare module '@/engine/shared/csvSanitizer.js' {
   export function sanitizeCsvText(value: unknown): string;
   export function formatCsvField(value: unknown): string;
   export function formatCsvRow(fields: Iterable<unknown> | ArrayLike<unknown> | null | undefined): string;

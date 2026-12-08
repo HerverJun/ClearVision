@@ -87,7 +87,7 @@ function handleApplyPaste(): void {
       <textarea
         v-model="pasteText"
         rows="3"
-        class="w-full rounded border border-border bg-surface px-2 py-1.5 font-mono text-[11px] text-fg focus:border-action focus:outline-none"
+        class="w-full rounded border border-border bg-surface px-2 py-1.5 font-mono text-xs text-fg focus:border-action focus:outline-none"
         placeholder="每行 CSV: pixelX,pixelY,worldX,worldY 或粘贴 JSON 点对数组"
         data-testid="npoint-paste-input"
       />
@@ -100,8 +100,8 @@ function handleApplyPaste(): void {
     </div>
 
     <div class="max-h-[260px] overflow-auto">
-      <table class="w-full border-collapse text-left text-[11px]" data-testid="npoint-sample-table">
-        <thead class="sticky top-0 z-10 bg-toolbar text-[10.5px] font-semibold text-fg-muted">
+      <table class="w-full border-collapse text-left text-xs" data-testid="npoint-sample-table">
+        <thead class="sticky top-0 z-10 bg-toolbar text-xs font-semibold text-fg-muted">
           <tr class="border-b border-border">
             <th class="px-1.5 py-1.5">#</th>
             <th class="px-1 py-1.5 text-center">启用</th>
@@ -148,7 +148,7 @@ function handleApplyPaste(): void {
                 step="any"
                 :value="sample[field] ?? ''"
                 :disabled="readOnly"
-                class="w-[64px] rounded border border-border bg-surface px-1 py-0.5 font-mono text-[11px] tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-60"
+                class="w-[64px] rounded border border-border bg-surface px-1 py-0.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none disabled:opacity-60"
                 :data-testid="`npoint-row-${field}-${index}`"
                 @change="handleNumberInput(index, field, $event)"
               />
@@ -156,11 +156,11 @@ function handleApplyPaste(): void {
             <td class="px-1 py-1 text-center" :data-testid="`npoint-row-inlier-${index}`">
               <span
                 v-if="sample.inlier === true"
-                class="rounded bg-ok-soft px-1 py-0.25 text-[10px] font-medium text-ok-soft-fg"
+                class="rounded bg-ok-soft px-1 py-0.25 text-xs font-medium text-ok-soft-fg"
               >内点</span>
               <span
                 v-else-if="sample.inlier === false"
-                class="rounded bg-ng-soft px-1 py-0.25 text-[10px] font-medium text-ng-soft-fg"
+                class="rounded bg-ng-soft px-1 py-0.25 text-xs font-medium text-ng-soft-fg"
               >外点</span>
               <span v-else class="text-fg-subtle">-</span>
             </td>

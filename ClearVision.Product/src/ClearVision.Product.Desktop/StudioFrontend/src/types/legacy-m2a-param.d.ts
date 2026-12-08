@@ -1,4 +1,4 @@
-declare module '@legacy/shared/parameterDependencyRules.js' {
+declare module '@/engine/shared/parameterDependencyRules.js' {
   export interface ParameterDependencyCondition {
     parameter?: string;
     equals?: unknown;

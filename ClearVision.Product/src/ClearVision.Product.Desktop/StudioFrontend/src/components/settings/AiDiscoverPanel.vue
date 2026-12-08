@@ -14,7 +14,7 @@ import type {
 
 const RENDER_LIMIT = 300;
 const INPUT_CLS =
-  'h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60';
+  'h-9 rounded-md border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60';
 
 export interface DiscoverDraftContext {
   provider: string;
@@ -248,8 +248,8 @@ function handleUseModel(modelId: string): void {
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
       <div class="flex items-center gap-2 min-w-0">
         <Sparkles class="size-4 shrink-0 text-action" />
-        <h3 class="text-xs font-semibold text-fg">上游模型发现与批量添加</h3>
-        <span class="truncate rounded border border-border bg-toolbar px-1.5 py-0.5 text-[11px] text-fg-muted">
+        <h3 class="text-sm font-semibold text-fg">上游模型发现与批量添加</h3>
+        <span class="truncate rounded border border-border bg-toolbar px-1.5 py-0.5 text-xs text-fg-muted">
           批量目标：{{ batchTargetProviderName || conn.provider || '未绑定服务商' }}
         </span>
       </div>
@@ -267,23 +267,23 @@ function handleUseModel(modelId: string): void {
     <!-- 发现目标连接参数（独立于批量添加目标，偏离已保存配置自动切回临时 Key） -->
     <div class="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
       <label class="grid gap-1">
-        <span class="text-[11px] font-medium text-fg-muted">发现协议</span>
+        <span class="text-xs font-medium text-fg-muted">发现协议</span>
         <select v-model="conn.protocol" :disabled="discovering" data-testid="discover-protocol-select" :class="INPUT_CLS">
           <option v-for="opt in AI_PROTOCOL_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
       </label>
       <label class="grid gap-1 sm:col-span-2">
-        <span class="text-[11px] font-medium text-fg-muted">发现地址 (Base URL)</span>
+        <span class="text-xs font-medium text-fg-muted">发现地址 (Base URL)</span>
         <input v-model="conn.baseUrl" type="text" :disabled="discovering" placeholder="例如 https://api.deepseek.com" data-testid="discover-baseurl-input" :class="[INPUT_CLS, 'font-mono']" />
       </label>
       <label class="grid gap-1">
-        <span class="text-[11px] font-medium text-fg-muted">鉴权方式</span>
+        <span class="text-xs font-medium text-fg-muted">鉴权方式</span>
         <select v-model="conn.authMode" :disabled="discovering" data-testid="discover-authmode-select" :class="INPUT_CLS" @change="handleDiscoverAuthModeChange">
           <option v-for="opt in AI_AUTH_MODE_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
       </label>
       <label v-if="conn.authMode === 'header_key'" class="grid gap-1 sm:col-span-2 lg:col-span-4">
-        <span class="text-[11px] font-medium text-fg-muted">鉴权请求头 (Auth Header Name)</span>
+        <span class="text-xs font-medium text-fg-muted">鉴权请求头 (Auth Header Name)</span>
         <input v-model="conn.authHeaderName" type="text" :disabled="discovering" :placeholder="conn.protocol === 'azure_openai' ? '留空默认 api-key' : '留空默认 x-api-key'" data-testid="discover-auth-header-input" :class="[INPUT_CLS, 'font-mono']" />
       </label>
     </div>
@@ -300,7 +300,7 @@ function handleUseModel(modelId: string): void {
       </label>
 
       <div v-if="!useSavedCredentials" class="min-w-[200px] flex-1">
-        <label for="ai-discover-temp-key" class="mb-1 block text-[11px] font-medium text-fg-muted">
+        <label for="ai-discover-temp-key" class="mb-1 block text-xs font-medium text-fg-muted">
           临时 API Key（仅本次发现使用，留空即空 Key，不复用已保存凭据）
         </label>
         <input
@@ -323,7 +323,7 @@ function handleUseModel(modelId: string): void {
 
     <div
       v-if="credentialNotice"
-      class="mt-2.5 flex items-start gap-1.5 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-[11px] text-warn-soft-fg"
+      class="mt-2.5 flex items-start gap-1.5 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
       role="status"
       data-testid="discover-credential-notice"
     >
@@ -342,7 +342,7 @@ function handleUseModel(modelId: string): void {
 
     <template v-else-if="result?.ok">
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="text-[11px] text-fg-muted" data-testid="discover-summary">
+        <div class="text-xs text-fg-muted" data-testid="discover-summary">
           共发现 <strong class="font-mono text-fg">{{ result.models.length }}</strong> 个模型 ·
           <span class="font-mono">{{ result.latencyMs }} ms</span>
           <span v-if="result.resolvedUrl" class="ml-2 font-mono text-fg-subtle">{{ result.resolvedUrl }}</span>
@@ -364,16 +364,16 @@ function handleUseModel(modelId: string): void {
           <label class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer">
             <input type="checkbox" :checked="selectedSet.has(item.id)" :disabled="existingSet.has(item.id.toLowerCase()) || !batchAddAllowed" :data-testid="`discover-check-${item.id}`" @change="toggleSelect(item.id)" />
             <span class="truncate font-mono text-fg" :title="item.id">{{ item.id }}</span>
-            <span v-if="item.supportsVision" class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-[10px] text-info-soft-fg">视觉</span>
-            <span v-if="item.supportsReasoning" class="rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-[10px] text-action-soft-fg">推理</span>
-            <span v-if="item.contextLength" class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">{{ item.contextLength }} ctx</span>
-            <span v-if="existingSet.has(item.id.toLowerCase())" class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-[10px] text-ok-soft-fg">
+            <span v-if="item.supportsVision" class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs text-info-soft-fg">视觉</span>
+            <span v-if="item.supportsReasoning" class="rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs text-action-soft-fg">推理</span>
+            <span v-if="item.contextLength" class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs text-fg-muted">{{ item.contextLength }} ctx</span>
+            <span v-if="existingSet.has(item.id.toLowerCase())" class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-xs text-ok-soft-fg">
               <Check class="size-2.5" />已添加
             </span>
           </label>
           <UiButton variant="ghost" size="xs" :data-testid="`btn-discover-use-${item.id}`" @click="handleUseModel(item.id)">填入当前模型</UiButton>
         </div>
-        <div v-if="filteredModels.length > RENDER_LIMIT" class="px-3 py-2 text-center text-[11px] text-fg-subtle">
+        <div v-if="filteredModels.length > RENDER_LIMIT" class="px-3 py-2 text-center text-xs text-fg-subtle">
           仅展示前 {{ RENDER_LIMIT }} 条，请通过搜索缩小范围。
         </div>
       </div>
@@ -382,7 +382,7 @@ function handleUseModel(modelId: string): void {
         <div class="flex flex-wrap items-center gap-2">
           <UiButton variant="ghost" size="xs" :disabled="!batchAddAllowed" data-testid="btn-discover-select-all" @click="selectAllVisible">全选当前列表</UiButton>
           <UiButton variant="ghost" size="xs" :disabled="selectedIds.length === 0" data-testid="btn-discover-clear" @click="clearSelection">清空勾选</UiButton>
-          <span class="text-[11px]" :class="effectiveBatchAddBlockReason ? 'font-medium text-warn-soft-fg' : 'text-fg-subtle'" data-testid="discover-batch-block-hint">
+          <span class="text-xs" :class="effectiveBatchAddBlockReason ? 'font-medium text-warn-soft-fg' : 'text-fg-subtle'" data-testid="discover-batch-block-hint">
             {{ effectiveBatchAddBlockReason || '批量添加将写入目标服务商并共享其已保存连接与密钥。' }}
           </span>
         </div>

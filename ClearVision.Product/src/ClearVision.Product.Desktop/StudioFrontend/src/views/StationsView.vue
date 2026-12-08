@@ -7,6 +7,7 @@ import { Capabilities } from '@/lib/permissions';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiTabs, { type UiTabItem } from '@/components/ui/UiTabs.vue';
 import StationFleetGrid from '@/components/stations/StationFleetGrid.vue';
 import StationInspectorDrawer from '@/components/stations/StationInspectorDrawer.vue';
 import StationCommandConfirmDialog from '@/components/stations/StationCommandConfirmDialog.vue';
@@ -84,6 +85,24 @@ const streamBadge = computed(() => {
 });
 
 const selectedIsOnline = computed(() => stationsStore.isStationOnline(stationsStore.selectedStation));
+
+const fleetFilterTabs = computed<UiTabItem[]>(() => [
+  { value: 'all', label: '全部', count: summaryKpis.value.total, testId: 'filter-all' },
+  {
+    value: 'online',
+    label: '在线',
+    count: summaryKpis.value.online,
+    testId: 'filter-online',
+    activeClass: 'data-[state=active]:text-ok-soft-fg',
+  },
+  {
+    value: 'offline',
+    label: '离线',
+    count: summaryKpis.value.offline,
+    testId: 'filter-offline',
+    activeClass: 'data-[state=active]:text-ng-soft-fg',
+  },
+]);
 
 async function refreshAll(): Promise<void> {
   loadError.value = '';
@@ -200,66 +219,44 @@ onBeforeUnmount(() => {
   <div class="flex h-full flex-col overflow-hidden bg-bg p-3" data-testid="stations-view">
     <div class="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-surface">
       <!-- Top Toolbar -->
-      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2 min-w-0">
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
           <div class="flex items-center gap-2">
-            <Server class="size-4 text-action" />
-            <h1 class="text-sm font-semibold text-fg">工位监控</h1>
+            <Server class="size-4.5 text-action" />
+            <h1 class="text-base font-semibold text-fg">工位监控</h1>
           </div>
 
           <span
-            class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
             :class="streamBadge.cls"
             :title="stationsStore.lastStreamError || `离线超时阈值 ${stationsStore.offlineThresholdSeconds}s`"
             data-testid="stations-stream-status"
           >
-            <span class="size-1.5 rounded-full" :class="streamBadge.dot" />
+            <span class="size-2 rounded-full" :class="streamBadge.dot" />
             <span>{{ streamBadge.label }}</span>
           </span>
 
-          <div class="relative w-48 sm:w-56">
-            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-fg-subtle" />
+          <div class="relative w-56 sm:w-64">
+            <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-subtle" />
             <input
               v-model="keyword"
               type="text"
               placeholder="搜索工位名称、ID 或产线..."
               data-testid="stations-search-input"
-              class="h-8 w-full rounded-md border border-border bg-toolbar pl-8 pr-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+              class="h-9 w-full rounded-md border border-border bg-toolbar pl-9 pr-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
             />
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <!-- 在线/离线筛选 -->
-          <div class="inline-flex h-8 items-center rounded-md border border-border bg-toolbar p-0.5 text-xs">
-            <button
-              type="button"
-              data-testid="filter-all"
-              class="h-6.5 rounded px-2.5 font-medium transition-colors cursor-pointer"
-              :class="statusFilter === 'all' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-muted hover:text-fg'"
-              @click="statusFilter = 'all'"
-            >
-              全部 ({{ summaryKpis.total }})
-            </button>
-            <button
-              type="button"
-              data-testid="filter-online"
-              class="h-6.5 rounded px-2.5 font-medium transition-colors cursor-pointer"
-              :class="statusFilter === 'online' ? 'bg-surface text-ok-soft-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
-              @click="statusFilter = 'online'"
-            >
-              在线 ({{ summaryKpis.online }})
-            </button>
-            <button
-              type="button"
-              data-testid="filter-offline"
-              class="h-6.5 rounded px-2.5 font-medium transition-colors cursor-pointer"
-              :class="statusFilter === 'offline' ? 'bg-surface text-ng-soft-fg cv-shadow-card' : 'text-fg-muted hover:text-fg'"
-              @click="statusFilter = 'offline'"
-            >
-              离线 ({{ summaryKpis.offline }})
-            </button>
-          </div>
+          <UiTabs
+            :model-value="statusFilter"
+            :items="fleetFilterTabs"
+            variant="segmented"
+            aria-label="工位状态筛选"
+            @update:model-value="(v) => (statusFilter = v as StationFleetFilter)"
+          />
 
           <UiButton
             variant="secondary"
@@ -275,47 +272,47 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Summary KPI Strip -->
-      <section class="grid shrink-0 grid-cols-2 gap-2.5 border-b border-border bg-toolbar/60 px-4 py-3 lg:grid-cols-4">
-        <article class="rounded-md border border-border bg-surface px-3 py-2 cv-shadow-card">
-          <div class="flex items-center justify-between text-[11px] text-fg-muted">
+      <section class="grid shrink-0 grid-cols-2 gap-3 border-b border-border bg-toolbar/60 px-4 py-3 lg:grid-cols-4">
+        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+          <div class="flex items-center justify-between text-[13px] text-fg-muted">
             <span>在线工位</span>
-            <Radio class="size-3.5 text-ok" />
+            <Radio class="size-4 text-ok" />
           </div>
-          <div class="mt-1 font-mono text-base font-bold tabular-nums text-fg">
-            {{ summaryKpis.online }} <span class="text-xs font-normal text-fg-subtle">/ {{ summaryKpis.total }}</span>
+          <div class="mt-1 font-mono text-xl font-bold tabular-nums text-fg">
+            {{ summaryKpis.online }} <span class="text-sm font-normal text-fg-subtle">/ {{ summaryKpis.total }}</span>
           </div>
-          <div class="text-[10px] text-fg-subtle">{{ summaryKpis.offline }} 个离线 · 阈值 {{ stationsStore.offlineThresholdSeconds }}s</div>
+          <div class="mt-0.5 text-xs text-fg-subtle">{{ summaryKpis.offline }} 个离线 · 阈值 {{ stationsStore.offlineThresholdSeconds }}s</div>
         </article>
 
-        <article class="rounded-md border border-border bg-surface px-3 py-2 cv-shadow-card">
-          <div class="flex items-center justify-between text-[11px] text-fg-muted">
+        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+          <div class="flex items-center justify-between text-[13px] text-fg-muted">
             <span>告警 / 故障</span>
-            <AlertTriangle class="size-3.5" :class="summaryKpis.faulted > 0 ? 'text-warn' : 'text-fg-subtle'" />
+            <AlertTriangle class="size-4" :class="summaryKpis.faulted > 0 ? 'text-warn' : 'text-fg-subtle'" />
           </div>
-          <div class="mt-1 font-mono text-base font-bold tabular-nums" :class="summaryKpis.faulted > 0 ? 'text-warn-soft-fg' : 'text-fg'">
+          <div class="mt-1 font-mono text-xl font-bold tabular-nums" :class="summaryKpis.faulted > 0 ? 'text-warn-soft-fg' : 'text-fg'">
             {{ summaryKpis.faulted }}
           </div>
-          <div class="text-[10px] text-fg-subtle">离线或运行态异常工位</div>
+          <div class="mt-0.5 text-xs text-fg-subtle">离线或运行态异常工位</div>
         </article>
 
-        <article class="rounded-md border border-border bg-surface px-3 py-2 cv-shadow-card">
-          <div class="flex items-center justify-between text-[11px] text-fg-muted">
+        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+          <div class="flex items-center justify-between text-[13px] text-fg-muted">
             <span>集群良率</span>
-            <Activity class="size-3.5 text-info" />
+            <Activity class="size-4 text-info" />
           </div>
-          <div class="mt-1 font-mono text-base font-bold tabular-nums text-fg">{{ summaryKpis.yieldText }}</div>
-          <div class="text-[10px] font-mono tabular-nums text-fg-subtle">
+          <div class="mt-1 font-mono text-xl font-bold tabular-nums text-fg">{{ summaryKpis.yieldText }}</div>
+          <div class="mt-0.5 text-xs font-mono tabular-nums text-fg-subtle">
             {{ summaryKpis.ok }} OK / {{ summaryKpis.ng }} NG · {{ summaryKpis.failures }} 异常
           </div>
         </article>
 
-        <article class="rounded-md border border-border bg-surface px-3 py-2 cv-shadow-card">
-          <div class="flex items-center justify-between text-[11px] text-fg-muted">
+        <article class="rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
+          <div class="flex items-center justify-between text-[13px] text-fg-muted">
             <span>平均节拍</span>
-            <Timer class="size-3.5 text-action" />
+            <Timer class="size-4 text-action" />
           </div>
-          <div class="mt-1 font-mono text-base font-bold tabular-nums text-fg">{{ formatMs(summaryKpis.avgMs) }}</div>
-          <div class="text-[10px] text-fg-subtle">每 5s 自动刷新心跳相对时间</div>
+          <div class="mt-1 font-mono text-xl font-bold tabular-nums text-fg">{{ formatMs(summaryKpis.avgMs) }}</div>
+          <div class="mt-0.5 text-xs text-fg-subtle">每 5s 自动刷新心跳相对时间</div>
         </article>
       </section>
 

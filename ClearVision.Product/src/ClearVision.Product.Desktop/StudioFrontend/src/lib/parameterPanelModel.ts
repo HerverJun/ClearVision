@@ -1,7 +1,7 @@
 import {
   getOperatorOutputAvailabilityStates, getParameterEffectiveState, normalizeParameterName,
   type OutputAvailabilityState, type ParameterDependencyRule, type ParameterEffectiveState,
-} from '@legacy/shared/parameterDependencyRules.js';
+} from '@/engine/shared/parameterDependencyRules.js';
 import { isPathLikeParameter, resolveFilePickerFilter } from '@/lib/filePicker';
 import { normalizeCameraBinding, type CameraBindingConfig } from '@/types/camera';
 import type { FlowOperatorNode, OperatorMetadata, OperatorParameter, OperatorParameterOption } from '@/types/studio';

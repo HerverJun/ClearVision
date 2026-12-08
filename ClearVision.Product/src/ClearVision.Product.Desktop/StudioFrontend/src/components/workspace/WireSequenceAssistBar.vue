@@ -16,7 +16,7 @@ import {
   type WireSequenceMissingResource,
   type WireSequenceParameterPatch,
   type WireSequenceSuggestionItem,
-} from '@legacy/features/flow-editor/wireSequenceAssist.js';
+} from '@/engine/features/flow-editor/wireSequenceAssist.js';
 import UiButton from '@/components/ui/UiButton.vue';
 import { apiClient, ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
@@ -409,7 +409,7 @@ async function handleCopyHint(): Promise<void> {
 
     <div
       v-if="errorMessage"
-      class="flex items-start gap-1.5 rounded border border-ng/30 bg-ng-soft px-2.5 py-1.5 text-[11px] text-ng-soft-fg"
+      class="flex items-start gap-1.5 rounded border border-ng/30 bg-ng-soft px-2.5 py-1.5 text-xs text-ng-soft-fg"
       data-testid="wire-assist-error"
     >
       <AlertCircle class="mt-0.5 size-3.5 shrink-0 text-ng" />
@@ -417,14 +417,14 @@ async function handleCopyHint(): Promise<void> {
     </div>
 
     <div v-if="resultSummary" class="space-y-2 border-t border-border pt-2" data-testid="wire-assist-summary">
-      <div class="flex items-center justify-between gap-2 text-[11px]">
+      <div class="flex items-center justify-between gap-2 text-xs">
         <span
           class="font-medium"
           :class="resultSummary.success && resultSummary.missingResources.length === 0 ? 'text-ok-soft-fg' : 'text-warn-soft-fg'"
         >
           {{ resultSummary.headline }}
         </span>
-        <span v-if="resultSummary.detailLine" class="font-mono text-[10px] text-fg-subtle shrink-0">
+        <span v-if="resultSummary.detailLine" class="font-mono text-xs text-fg-subtle shrink-0">
           {{ resultSummary.detailLine }}
         </span>
       </div>
@@ -433,7 +433,7 @@ async function handleCopyHint(): Promise<void> {
         <span
           v-for="code in resultSummary.diagnosticCodes"
           :key="code"
-          class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 font-mono text-[10px] text-warn-soft-fg"
+          class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 font-mono text-xs text-warn-soft-fg"
         >
           {{ code }}
         </span>
@@ -441,41 +441,41 @@ async function handleCopyHint(): Promise<void> {
 
       <div
         v-if="resultSummary.missingResources.length > 0"
-        class="rounded border border-warn/30 bg-warn-soft px-2 py-1.5 text-[11px] text-warn-soft-fg space-y-0.5"
+        class="rounded border border-warn/30 bg-warn-soft px-2 py-1.5 text-xs text-warn-soft-fg space-y-0.5"
         data-testid="wire-missing-resources"
       >
         <div class="flex items-center gap-1 font-medium">
           <AlertTriangle class="size-3 shrink-0" />
           <span>缺失资源</span>
         </div>
-        <div v-for="(item, idx) in resultSummary.missingResources" :key="idx" class="pl-4 text-[10.5px]">
+        <div v-for="(item, idx) in resultSummary.missingResources" :key="idx" class="pl-4 text-xs">
           {{ normalizeMissingResourceLabel(item) }}
         </div>
       </div>
 
       <div
         v-if="resultSummary.suggestions.length > 0"
-        class="rounded border border-border bg-toolbar/70 px-2 py-1.5 text-[11px] text-fg space-y-0.5"
+        class="rounded border border-border bg-toolbar/70 px-2 py-1.5 text-xs text-fg space-y-0.5"
         data-testid="wire-suggestions-list"
       >
         <div class="font-medium text-fg-muted">参数建议</div>
-        <div v-for="(item, idx) in resultSummary.suggestions.slice(0, 4)" :key="idx" class="font-mono text-[10.5px]">
+        <div v-for="(item, idx) in resultSummary.suggestions.slice(0, 4)" :key="idx" class="font-mono text-xs">
           {{ formatSuggestionLabel(item) }}
         </div>
       </div>
 
       <div
         v-if="resultSummary.upstreamPatchSummary"
-        class="rounded border border-ok/30 bg-ok-soft px-2 py-1.5 text-[11px] text-ok-soft-fg"
+        class="rounded border border-ok/30 bg-ok-soft px-2 py-1.5 text-xs text-ok-soft-fg"
         data-testid="wire-upstream-patch-card"
       >
         <div class="font-medium">已回写上游参数补丁</div>
-        <div class="font-mono text-[10.5px] break-all">{{ resultSummary.upstreamPatchSummary }}</div>
+        <div class="font-mono text-xs break-all">{{ resultSummary.upstreamPatchSummary }}</div>
       </div>
 
       <div v-if="resultSummary.followupHint" class="space-y-1">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-medium text-fg-muted">调参建议</span>
+          <span class="text-xs font-medium text-fg-muted">调参建议</span>
           <UiButton
             variant="ghost"
             size="xs"
@@ -488,7 +488,7 @@ async function handleCopyHint(): Promise<void> {
           </UiButton>
         </div>
         <pre
-          class="max-h-36 overflow-y-auto whitespace-pre-wrap rounded border border-border bg-toolbar px-2 py-1.5 font-mono text-[10.5px] leading-relaxed text-fg"
+          class="max-h-36 overflow-y-auto whitespace-pre-wrap rounded border border-border bg-toolbar px-2 py-1.5 font-mono text-xs leading-relaxed text-fg"
           data-testid="wire-followup-hint"
         >{{ resultSummary.followupHint }}</pre>
       </div>

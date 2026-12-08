@@ -22,6 +22,7 @@ import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import { formatDurationMs } from '@/lib/utils';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect from '@/components/ui/UiSelect.vue';
 import PlcMappingTable from '@/components/settings/PlcMappingTable.vue';
 import {
   PLC_PROTOCOLS,
@@ -39,6 +40,7 @@ const canUpdateSettings = computed(() => auth.hasCapability(Capabilities.PLC_SET
 const canTestConnection = computed(() => auth.hasCapability(Capabilities.PLC_CONNECTION_TEST));
 const activeMeta = computed(() => PLC_PROTOCOL_META[plc.activeProtocol]);
 const s7Profile = computed(() => plc.config.s7);
+const s7CpuOptions = S7_CPU_TYPES.map((cpu) => ({ value: cpu, label: cpu }));
 
 const currentProtocolErrors = computed(() =>
   plc.validationErrors.filter((item) => item.protocol === plc.activeProtocol)
@@ -154,22 +156,22 @@ onMounted(() => {
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <Cpu class="size-4 shrink-0 text-action" />
-            <h2 class="text-sm font-semibold text-fg">PLC 通讯配置</h2>
+            <h2 class="text-base font-semibold text-fg">PLC 通讯配置</h2>
             <span
-              class="rounded border border-action/30 bg-action-soft px-2 py-0.5 text-[11px] font-medium text-action-soft-fg"
+              class="rounded border border-action/30 bg-action-soft px-2 py-0.5 text-xs font-medium text-action-soft-fg"
               data-testid="plc-active-protocol-badge"
             >
               当前协议：{{ activeMeta.shortLabel }}
             </span>
             <span
-              class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted"
+              class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted"
               data-testid="plc-revision-badge"
             >
               rev #{{ plc.revision ?? '--' }}
             </span>
             <span
               v-if="plc.dirty"
-              class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn-soft-fg"
+              class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg"
               data-testid="plc-dirty-badge"
             >
               未保存修改
@@ -182,7 +184,7 @@ onMounted(() => {
 
         <div class="flex flex-wrap items-center gap-2">
           <span
-            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
             :class="statusBadgeMeta.classes"
             data-testid="plc-connection-status-badge"
           >
@@ -230,7 +232,7 @@ onMounted(() => {
           <span class="font-medium">{{ plc.lastTestResult.profileId }}</span>
           <span class="truncate">{{ plc.lastTestResult.message }}</span>
         </div>
-        <span class="font-mono text-[11px] tabular-nums opacity-85">
+        <span class="font-mono text-xs tabular-nums opacity-85">
           耗时 {{ formatDurationMs(plc.lastTestResult.durationMs) }}
         </span>
       </div>
@@ -290,7 +292,7 @@ onMounted(() => {
     <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-[13px] font-semibold text-fg">通讯协议与连接参数</h3>
-        <span class="text-[11px] text-fg-subtle">
+        <span class="text-xs text-fg-subtle">
           已保存可用 Profile：
           <span class="font-mono text-fg-muted">
             {{ plc.savedProfileIds.length ? plc.savedProfileIds.join(' / ') : '无' }}
@@ -317,7 +319,7 @@ onMounted(() => {
         >
           <span class="text-xs font-semibold">{{ PLC_PROTOCOL_META[protocolId].shortLabel }}</span>
           <span
-            class="rounded px-1.5 py-0.5 text-[10px]"
+            class="rounded px-1.5 py-0.5 text-xs"
             :class="
               plc.savedProfileIds.includes(protocolId)
                 ? 'bg-ok-soft text-ok-soft-fg'
@@ -340,14 +342,14 @@ onMounted(() => {
             :disabled="!canUpdateSettings"
             placeholder="例如 192.168.0.10"
             data-testid="plc-ip-input"
-            class="h-8 rounded-md border bg-surface px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="getConnectionFieldErrors('ipAddress').length ? 'border-ng' : 'border-border'"
             @input="plc.updateActiveProfile({ ipAddress: ($event.target as HTMLInputElement).value })"
           />
           <p
             v-for="(msg, idx) in getConnectionFieldErrors('ipAddress')"
             :key="idx"
-            class="text-[11px] text-ng-soft-fg"
+            class="text-xs text-ng-soft-fg"
           >
             {{ msg }}
           </p>
@@ -363,14 +365,14 @@ onMounted(() => {
             :value="plc.activeProfile.port"
             :disabled="!canUpdateSettings"
             data-testid="plc-port-input"
-            class="h-8 rounded-md border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="getConnectionFieldErrors('port').length ? 'border-ng' : 'border-border'"
             @input="plc.updateActiveProfile({ port: parseIntField($event, activeMeta.defaultPort) })"
           />
           <p
             v-for="(msg, idx) in getConnectionFieldErrors('port')"
             :key="idx"
-            class="text-[11px] text-ng-soft-fg"
+            class="text-xs text-ng-soft-fg"
           >
             {{ msg }}
           </p>
@@ -386,7 +388,7 @@ onMounted(() => {
             :value="plc.config.heartbeatIntervalMs"
             :disabled="!canUpdateSettings"
             data-testid="plc-heartbeat-input"
-            class="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             @input="plc.updateHeartbeatInterval(parseIntField($event, 1000))"
           />
         </div>
@@ -399,22 +401,20 @@ onMounted(() => {
         data-testid="plc-s7-fields"
       >
         <div class="grid gap-1">
-          <label for="plc-s7-cpu" class="text-xs font-medium text-fg-muted">S7 CPU 类型</label>
-          <select
-            id="plc-s7-cpu"
-            :value="s7Profile.cpuType"
+          <label class="text-xs font-medium text-fg-muted">S7 CPU 类型</label>
+          <UiSelect
+            :model-value="s7Profile.cpuType"
+            :options="s7CpuOptions"
             :disabled="!canUpdateSettings"
-            data-testid="plc-s7-cpu-select"
-            class="h-8 rounded-md border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
-            :class="getConnectionFieldErrors('cpuType').length ? 'border-ng' : 'border-border'"
-            @change="plc.updateActiveProfile({ cpuType: ($event.target as HTMLSelectElement).value })"
-          >
-            <option v-for="cpu in S7_CPU_TYPES" :key="cpu" :value="cpu">{{ cpu }}</option>
-          </select>
+            aria-label="S7 CPU 类型"
+            test-id="plc-s7-cpu-select"
+            :trigger-class="getConnectionFieldErrors('cpuType').length ? 'border-ng bg-surface' : 'bg-surface'"
+            @update:model-value="(val) => plc.updateActiveProfile({ cpuType: val })"
+          />
           <p
             v-for="(msg, idx) in getConnectionFieldErrors('cpuType')"
             :key="idx"
-            class="text-[11px] text-ng-soft-fg"
+            class="text-xs text-ng-soft-fg"
           >
             {{ msg }}
           </p>
@@ -430,14 +430,14 @@ onMounted(() => {
             :value="s7Profile.rack"
             :disabled="!canUpdateSettings"
             data-testid="plc-s7-rack-input"
-            class="h-8 rounded-md border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="getConnectionFieldErrors('rack').length ? 'border-ng' : 'border-border'"
             @input="plc.updateActiveProfile({ rack: parseIntField($event, 0) })"
           />
           <p
             v-for="(msg, idx) in getConnectionFieldErrors('rack')"
             :key="idx"
-            class="text-[11px] text-ng-soft-fg"
+            class="text-xs text-ng-soft-fg"
           >
             {{ msg }}
           </p>
@@ -453,14 +453,14 @@ onMounted(() => {
             :value="s7Profile.slot"
             :disabled="!canUpdateSettings"
             data-testid="plc-s7-slot-input"
-            class="h-8 rounded-md border bg-surface px-2.5 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border bg-surface px-2.5 font-mono text-[13px] tabular-nums text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             :class="getConnectionFieldErrors('slot').length ? 'border-ng' : 'border-border'"
             @input="plc.updateActiveProfile({ slot: parseIntField($event, 1) })"
           />
           <p
             v-for="(msg, idx) in getConnectionFieldErrors('slot')"
             :key="idx"
-            class="text-[11px] text-ng-soft-fg"
+            class="text-xs text-ng-soft-fg"
           >
             {{ msg }}
           </p>
@@ -484,7 +484,7 @@ onMounted(() => {
       class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card"
       data-testid="plc-settings-footer"
     >
-      <p class="text-[11px] text-fg-subtle">
+      <p class="text-xs text-fg-subtle">
         连接参数与地址映射将作为一个整体保存至 PLC 通讯配置（乐观锁版本控制）。
       </p>
 

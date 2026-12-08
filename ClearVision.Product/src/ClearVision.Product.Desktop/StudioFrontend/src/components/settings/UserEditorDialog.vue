@@ -26,11 +26,11 @@ interface EditUserSnapshot {
 }
 
 const INPUT_CLS =
-  'h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-65';
+  'h-9 rounded-md border border-border bg-surface px-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-65';
 const PWD_INPUT_CLS =
-  'cv-password-input h-8 w-full rounded-md border border-border bg-surface pl-2.5 pr-8 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-65';
+  'cv-password-input h-9 w-full rounded-md border border-border bg-surface pl-3 pr-9 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-65';
 const EYE_BTN_CLS =
-  'absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer';
+  'absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded text-fg-subtle hover:bg-toolbar hover:text-fg cursor-pointer';
 
 const props = defineProps<{
   open: boolean;
@@ -232,9 +232,9 @@ async function handleSubmit(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(450px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(450px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="user-editor-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -244,7 +244,7 @@ async function handleSubmit(): Promise<void> {
             </span>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">{{ dialogMeta.title }}</DialogTitle>
-              <DialogDescription class="mt-0.5 text-[11px] text-fg-muted">{{ dialogMeta.description }}</DialogDescription>
+              <DialogDescription class="mt-0.5 text-xs text-fg-muted">{{ dialogMeta.description }}</DialogDescription>
             </div>
           </div>
           <DialogClose as-child>
@@ -300,7 +300,7 @@ async function handleSubmit(): Promise<void> {
             <div v-if="mode === 'create'" class="grid gap-1">
               <div class="flex items-baseline justify-between gap-2">
                 <label for="user-dlg-password" class="text-xs font-medium text-fg-muted">初始密码</label>
-                <span class="text-[11px] text-fg-subtle" data-testid="user-dialog-password-hint">至少 {{ passwordMinLength }} 位</span>
+                <span class="text-xs text-fg-subtle" data-testid="user-dialog-password-hint">至少 {{ passwordMinLength }} 位</span>
               </div>
               <div class="relative">
                 <input
@@ -331,7 +331,7 @@ async function handleSubmit(): Promise<void> {
             <div class="grid gap-1">
               <div class="flex items-baseline justify-between gap-2">
                 <label for="user-dlg-new-password" class="text-xs font-medium text-fg-muted">新密码</label>
-                <span class="text-[11px] text-fg-subtle" data-testid="user-dialog-password-hint">至少 {{ passwordMinLength }} 位</span>
+                <span class="text-xs text-fg-subtle" data-testid="user-dialog-password-hint">至少 {{ passwordMinLength }} 位</span>
               </div>
               <div class="relative">
                 <input

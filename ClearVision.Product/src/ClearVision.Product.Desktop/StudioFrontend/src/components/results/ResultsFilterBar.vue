@@ -2,6 +2,8 @@
 import { computed } from 'vue';
 import { RefreshCw, Download, FileSpreadsheet, FileJson, FolderKanban, Radio } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
+import UiTabs, { type UiTabItem } from '@/components/ui/UiTabs.vue';
 import {
   RESULTS_DEFECT_TYPE_OPTIONS,
   RESULTS_STATUS_OPTIONS,
@@ -71,7 +73,31 @@ function handleEndInput(event: Event): void {
 }
 
 const selectCls =
-  'h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/20';
+  'h-9 rounded-md border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/20';
+const nativeSelectCls = `${selectCls} cv-native-select cursor-pointer`;
+
+const SOURCE_TABS: readonly UiTabItem[] = [
+  { value: 'project', label: '工程来源', icon: FolderKanban, testId: 'source-tab-project' },
+  { value: 'station', label: '工站来源', icon: Radio, testId: 'source-tab-station' },
+];
+
+const stationOptions = computed<UiSelectOption[]>(() => [
+  { value: '', label: '全部工站' },
+  ...props.stations.map((s) => ({
+    value: s.stationId,
+    label: s.stationName,
+    description: s.lineName || undefined,
+    badge: s.isOnline ? '在线' : undefined,
+  })),
+]);
+
+const statusOptions = computed<UiSelectOption[]>(() =>
+  RESULTS_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))
+);
+
+const defectOptions = computed<UiSelectOption[]>(() =>
+  RESULTS_DEFECT_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))
+);
 </script>
 
 <template>
@@ -81,47 +107,16 @@ const selectCls =
   >
     <div class="flex flex-wrap items-center justify-between gap-2.5 border-b border-border pb-2.5">
       <!-- 数据来源分段切换 -->
-      <div class="flex items-center gap-2">
-        <div
-          class="inline-flex rounded-md border border-border bg-toolbar p-0.5"
-          role="tablist"
+      <div class="flex items-center gap-2.5">
+        <UiTabs
+          :model-value="filters.source"
+          :items="SOURCE_TABS"
+          variant="segmented"
           aria-label="数据来源"
-        >
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="filters.source === 'project'"
-            data-testid="source-tab-project"
-            class="inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="
-              filters.source === 'project'
-                ? 'bg-action text-action-fg shadow-xs'
-                : 'text-fg-muted hover:text-fg'
-            "
-            @click="emit('update:source', 'project')"
-          >
-            <FolderKanban class="size-3.5" />
-            工程来源
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="filters.source === 'station'"
-            data-testid="source-tab-station"
-            class="inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors cursor-pointer"
-            :class="
-              filters.source === 'station'
-                ? 'bg-action text-action-fg shadow-xs'
-                : 'text-fg-muted hover:text-fg'
-            "
-            @click="emit('update:source', 'station')"
-          >
-            <Radio class="size-3.5" />
-            工站来源
-          </button>
-        </div>
+          @update:model-value="(v) => emit('update:source', v as ResultsDataSource)"
+        />
 
-        <span class="hidden md:inline text-[11px] text-fg-subtle">
+        <span class="hidden md:inline text-xs text-fg-subtle">
           默认查询 ≤ 7 天窗口（服务端上限 31 天 / 25,000 行）
         </span>
       </div>
@@ -168,11 +163,11 @@ const selectCls =
     <!-- 条件筛选行 -->
     <div class="mt-2.5 flex flex-wrap items-end gap-2.5">
       <!-- 工程 / 工站选择器 -->
-      <label v-if="filters.source === 'project'" class="flex flex-col gap-1 min-w-[190px]">
-        <span class="text-[11px] font-medium text-fg-muted">目标工程</span>
+      <label v-if="filters.source === 'project'" class="flex flex-col gap-1 min-w-[210px]">
+        <span class="text-xs font-medium text-fg-muted">目标工程</span>
         <select
           :value="filters.projectId"
-          :class="selectCls"
+          :class="nativeSelectCls"
           data-testid="filter-project-select"
           @change="emit('update:projectId', ($event.target as HTMLSelectElement).value)"
         >
@@ -183,53 +178,46 @@ const selectCls =
         </select>
       </label>
 
-      <label v-else class="flex flex-col gap-1 min-w-[190px]">
-        <span class="text-[11px] font-medium text-fg-muted">目标工站</span>
-        <select
-          :value="filters.stationId"
-          :class="selectCls"
-          data-testid="filter-station-select"
-          @change="emit('update:stationId', ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">全部工站</option>
-          <option v-for="s in stations" :key="s.stationId" :value="s.stationId">
-            {{ s.stationName }}{{ s.lineName ? ` (${s.lineName})` : '' }}{{ s.isOnline ? ' · 在线' : '' }}
-          </option>
-        </select>
-      </label>
+      <div v-else class="flex flex-col gap-1 min-w-[210px]">
+        <span class="text-xs font-medium text-fg-muted">目标工站</span>
+        <UiSelect
+          :model-value="filters.stationId"
+          :options="stationOptions"
+          aria-label="目标工站"
+          test-id="filter-station-select"
+          trigger-class="bg-surface"
+          @update:model-value="(v) => emit('update:stationId', v)"
+        />
+      </div>
 
       <!-- 状态 -->
-      <label class="flex flex-col gap-1 min-w-[125px]">
-        <span class="text-[11px] font-medium text-fg-muted">判定状态</span>
-        <select
-          :value="filters.status"
-          :class="selectCls"
-          data-testid="filter-status-select"
-          @change="emit('update:status', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="opt in RESULTS_STATUS_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-      </label>
+      <div class="flex flex-col gap-1 min-w-[140px]">
+        <span class="text-xs font-medium text-fg-muted">判定状态</span>
+        <UiSelect
+          :model-value="filters.status"
+          :options="statusOptions"
+          aria-label="判定状态"
+          test-id="filter-status-select"
+          trigger-class="bg-surface"
+          @update:model-value="(v) => emit('update:status', v)"
+        />
+      </div>
 
       <!-- 工程源：缺陷类型 / 工站源：诊断码 -->
-      <label v-if="filters.source === 'project'" class="flex flex-col gap-1 min-w-[155px]">
-        <span class="text-[11px] font-medium text-fg-muted">缺陷类型</span>
-        <select
-          :value="filters.defectType"
-          :class="selectCls"
-          data-testid="filter-defect-select"
-          @change="emit('update:defectType', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="opt in RESULTS_DEFECT_TYPE_OPTIONS" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
-      </label>
+      <div v-if="filters.source === 'project'" class="flex flex-col gap-1 min-w-[170px]">
+        <span class="text-xs font-medium text-fg-muted">缺陷类型</span>
+        <UiSelect
+          :model-value="filters.defectType"
+          :options="defectOptions"
+          aria-label="缺陷类型"
+          test-id="filter-defect-select"
+          trigger-class="bg-surface"
+          @update:model-value="(v) => emit('update:defectType', v)"
+        />
+      </div>
 
       <label v-else class="flex flex-col gap-1 min-w-[165px]">
-        <span class="text-[11px] font-medium text-fg-muted">诊断码</span>
+        <span class="text-xs font-medium text-fg-muted">诊断码</span>
         <input
           type="text"
           :value="filters.diagnosticCode"
@@ -243,14 +231,14 @@ const selectCls =
 
       <!-- 快捷时间窗 -->
       <div class="flex flex-col gap-1">
-        <span class="text-[11px] font-medium text-fg-muted">快捷时间窗</span>
+        <span class="text-xs font-medium text-fg-muted">快捷时间窗</span>
         <div class="inline-flex items-center gap-1">
           <button
             v-for="preset in TIME_PRESETS"
             :key="preset.id"
             type="button"
             :data-testid="`preset-${preset.id}`"
-            class="h-8 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer"
+            class="h-9 rounded-md border px-3 text-[13px] font-medium transition-colors cursor-pointer"
             :class="
               filters.timePreset === preset.id
                 ? 'border-action/65 bg-action-soft text-action-soft-fg'
@@ -265,7 +253,7 @@ const selectCls =
 
       <!-- 自定义起止时间 -->
       <label class="flex flex-col gap-1">
-        <span class="text-[11px] font-medium text-fg-muted">开始时间</span>
+        <span class="text-xs font-medium text-fg-muted">开始时间</span>
         <input
           type="datetime-local"
           :value="startLocal"
@@ -276,7 +264,7 @@ const selectCls =
       </label>
 
       <label class="flex flex-col gap-1">
-        <span class="text-[11px] font-medium text-fg-muted">结束时间</span>
+        <span class="text-xs font-medium text-fg-muted">结束时间</span>
         <input
           type="datetime-local"
           :value="endLocal"
@@ -288,7 +276,7 @@ const selectCls =
 
       <div
         v-if="hasItems"
-        class="ml-auto hidden xl:flex items-center gap-1 text-[11px] text-fg-subtle tabular-nums"
+        class="ml-auto hidden xl:flex items-center gap-1 text-xs text-fg-subtle tabular-nums"
       >
         <Download class="size-3" />
         <span>批量导出仅覆盖当前页 {{ currentPageCount }} / {{ totalCount }} 条</span>

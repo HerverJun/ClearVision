@@ -5,7 +5,7 @@ import {
   AlertTriangle, Bot, FolderGit2, ImagePlus, Loader2,
   Plus, RefreshCw, Send, Settings, Square, Trash2, Upload,
 } from 'lucide-vue-next';
-import webMessageBridge from '@legacy/core/messaging/webMessageBridge.js';
+import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
 import AgentLightbox from '@/components/ai/AgentLightbox.vue';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -243,21 +243,21 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     @drop.prevent="handleDrop"
   >
     <!-- Top Bar -->
-    <header class="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-border bg-surface px-4 py-2.5">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/30 bg-action-soft text-action">
-          <Bot class="size-4" />
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
+      <div class="flex min-w-0 items-center gap-3">
+        <div class="grid size-9 shrink-0 place-items-center rounded-md border border-action/30 bg-action-soft text-action">
+          <Bot class="size-5" />
         </div>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h1 class="text-sm font-semibold text-fg">视觉流程助手</h1>
-            <span class="rounded border border-info/30 bg-info-soft px-1.5 py-0.5 font-mono text-[10px] font-medium text-info-soft-fg">Agent V2</span>
-            <span class="inline-flex max-w-[300px] items-center gap-1 truncate rounded border border-border bg-toolbar px-2 py-0.5 text-[11px] text-fg-muted" data-testid="ai-project-status-badge">
-              <FolderGit2 class="size-3 shrink-0 text-fg-subtle" />
+            <h1 class="text-base font-semibold text-fg">视觉流程助手</h1>
+            <span class="rounded border border-info/30 bg-info-soft px-2 py-0.5 font-mono text-xs font-medium text-info-soft-fg">Agent V2</span>
+            <span class="inline-flex max-w-[400px] items-center gap-1.5 truncate rounded border border-border bg-toolbar px-2.5 py-0.5 text-xs text-fg-muted" data-testid="ai-project-status-badge">
+              <FolderGit2 class="size-3.5 shrink-0 text-fg-subtle" />
               <span class="truncate">{{ projectBadgeText }}</span>
             </span>
           </div>
-          <p class="truncate text-[11px] text-fg-subtle">上传样本图并描述检测目标，自动查算子、沙盒试跑与视觉调参，确认后手动应用到工程</p>
+          <p class="mt-0.5 truncate text-xs text-fg-subtle">上传样本图并描述检测目标，自动查算子、沙盒试跑与视觉调参，确认后手动应用到工程</p>
         </div>
       </div>
 
@@ -267,7 +267,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           :disabled="aiStore.streaming || aiStore.modelsLoading || aiStore.supportedModels.length === 0"
           aria-label="选择 V2 模型"
           data-testid="ai-model-select"
-          class="h-8 max-w-[260px] rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
+          class="cv-native-select h-9 max-w-[320px] rounded-md border border-border bg-surface px-3 text-[13px] text-fg focus:border-action focus:outline-none disabled:opacity-50 cursor-pointer"
         >
           <option v-if="aiStore.modelsLoading && !aiStore.modelsLoaded" value="">正在加载模型...</option>
           <option v-else-if="aiStore.supportedModels.length === 0" value="">无可用 V2 模型</option>
@@ -298,7 +298,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
         <AlertTriangle class="mt-0.5 size-4 shrink-0" />
         <div class="min-w-0">
           <div class="font-semibold">{{ unavailabilityBanner.title }}</div>
-          <div class="text-[11px] opacity-90">{{ unavailabilityBanner.detail }}</div>
+          <div class="text-xs opacity-90">{{ unavailabilityBanner.detail }}</div>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-2">
@@ -331,21 +331,21 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     </div>
 
     <!-- Messages Timeline -->
-    <section ref="messagesContainerRef" aria-label="视觉助手对话记录" class="flex-1 overflow-y-auto px-4 py-4">
-      <div v-if="aiStore.turns.length === 0" class="mx-auto mt-10 max-w-2xl rounded-xl border border-border bg-surface p-6 text-center cv-shadow-card">
-        <div class="mx-auto grid size-11 place-items-center rounded-lg border border-action/30 bg-action-soft text-action">
-          <ImagePlus class="size-5" />
+    <section ref="messagesContainerRef" aria-label="视觉助手对话记录" class="flex-1 overflow-y-auto px-5 py-5">
+      <div v-if="aiStore.turns.length === 0" class="mx-auto mt-12 max-w-3xl rounded-xl border border-border bg-surface p-8 text-center cv-shadow-card">
+        <div class="mx-auto grid size-12 place-items-center rounded-lg border border-action/30 bg-action-soft text-action">
+          <ImagePlus class="size-6" />
         </div>
-        <h2 class="mt-3 text-base font-semibold text-fg">给一张样本图，描述你的视觉检测目标</h2>
-        <p class="mt-1.5 text-xs text-fg-muted">
-          支持点击「选择样本图」、拖拽本地图片到窗口，或在输入框按 <kbd class="rounded border border-border bg-toolbar px-1 py-0.5 font-mono text-[11px]">Ctrl+V</kbd> 粘贴截图。
+        <h2 class="mt-3.5 text-lg font-semibold text-fg">给一张样本图，描述你的视觉检测目标</h2>
+        <p class="mt-2 text-[13px] text-fg-muted">
+          支持点击「选择样本图」、拖拽本地图片到窗口，或在输入框按 <kbd class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs">Ctrl+V</kbd> 粘贴截图。
         </p>
-        <div class="mt-4 flex flex-wrap justify-center gap-2">
+        <div class="mt-5 flex flex-wrap justify-center gap-2">
           <button
             v-for="prompt in QUICK_PROMPTS"
             :key="prompt.label"
             type="button"
-            class="cursor-pointer rounded-full border border-border bg-toolbar px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-action/40 hover:bg-action-soft/40 hover:text-fg"
+            class="cursor-pointer rounded-full border border-border bg-toolbar px-3.5 py-1.5 text-[13px] text-fg-muted transition-colors hover:border-action/40 hover:bg-action-soft/40 hover:text-fg"
             @click="inputText = prompt.text"
           >
             {{ prompt.label }}
@@ -353,7 +353,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
         </div>
       </div>
 
-      <div v-else class="mx-auto max-w-4xl space-y-3.5">
+      <div v-else class="mx-auto max-w-[1200px] space-y-4">
         <AgentMessageCard
           v-for="turn in aiStore.turns"
           :key="turn.id"
@@ -376,8 +376,8 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     </section>
 
     <!-- Composer Footer -->
-    <footer class="shrink-0 border-t border-border bg-surface px-4 py-3">
-      <div class="mx-auto max-w-4xl space-y-2">
+    <footer class="shrink-0 border-t border-border bg-surface px-5 py-3.5">
+      <div class="mx-auto max-w-[1200px] space-y-2.5">
         <div v-if="aiStore.activeAttachment" class="flex items-center justify-between gap-2.5 rounded-md border border-border bg-toolbar/70 px-2.5 py-1.5" data-testid="ai-active-attachment-bar">
           <button
             type="button"
@@ -387,7 +387,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
             <img v-if="aiStore.activeAttachment.previewUrl" :src="aiStore.activeAttachment.previewUrl" :alt="aiStore.activeAttachment.fileName" class="size-10 shrink-0 rounded border border-border object-cover" />
             <div class="min-w-0">
               <div class="truncate text-xs font-medium text-fg">{{ aiStore.activeAttachment.fileName }}</div>
-              <div class="font-mono text-[10px] text-fg-subtle tabular-nums">{{ aiStore.activeAttachment.width }}×{{ aiStore.activeAttachment.height }} · 本轮及后续试跑默认使用此样本图</div>
+              <div class="font-mono text-xs text-fg-subtle tabular-nums">{{ aiStore.activeAttachment.width }}×{{ aiStore.activeAttachment.height }} · 本轮及后续试跑默认使用此样本图</div>
             </div>
           </button>
           <UiButton variant="ghost" size="xs" :disabled="aiStore.streaming || attachmentBusy" data-testid="btn-remove-attachment" @click="handleRemoveAttachment(aiStore.activeAttachment.imageId)">
@@ -410,33 +410,33 @@ async function handleUndoFlow(turnId: string): Promise<void> {
                 :key="prompt.label"
                 type="button"
                 :disabled="aiStore.streaming"
-                class="cursor-pointer rounded border border-border bg-toolbar px-2 py-1 text-[11px] text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
+                class="cursor-pointer rounded border border-border bg-toolbar px-2 py-1 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
                 @click="inputText = prompt.text"
               >
                 {{ prompt.label }}
               </button>
             </template>
           </div>
-          <span class="text-[11px] text-fg-subtle">Enter 发送 · Shift+Enter 换行 · 支持拖拽或 Ctrl+V 贴图</span>
+          <span class="text-xs text-fg-subtle">Enter 发送 · Shift+Enter 换行 · 支持拖拽或 Ctrl+V 贴图</span>
         </div>
 
-        <div class="flex items-end gap-2">
+        <div class="flex items-end gap-2.5">
           <textarea
             v-model="inputText"
             rows="2"
             :disabled="aiStore.streaming"
             placeholder="例如：统计图中所有零件数量并滤除噪点，试跑后把标注图发给我看..."
             data-testid="ai-prompt-input"
-            class="min-h-[54px] max-h-40 flex-1 resize-y rounded-md border border-border bg-surface px-3 py-2 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none disabled:opacity-55"
+            class="min-h-[60px] max-h-44 flex-1 resize-y rounded-md border border-border bg-surface px-3.5 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none disabled:opacity-55"
             @keydown="handleInputKeydown"
             @paste="handlePaste"
           />
-          <UiButton v-if="aiStore.streaming" variant="danger" size="md" class="h-[54px] px-4" data-testid="btn-cancel-stream" @click="aiStore.cancelStream()">
-            <Square class="size-3.5 fill-current" />
+          <UiButton v-if="aiStore.streaming" variant="danger" size="md" class="h-[60px] px-5" data-testid="btn-cancel-stream" @click="aiStore.cancelStream()">
+            <Square class="size-4 fill-current" />
             <span>停止</span>
           </UiButton>
-          <UiButton v-else variant="primary" size="md" class="h-[54px] px-4" :disabled="!canSend" data-testid="btn-send-message" @click="handleSend">
-            <Send class="size-3.5" />
+          <UiButton v-else variant="primary" size="md" class="h-[60px] px-5" :disabled="!canSend" data-testid="btn-send-message" @click="handleSend">
+            <Send class="size-4" />
             <span>发送</span>
           </UiButton>
         </div>

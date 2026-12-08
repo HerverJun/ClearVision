@@ -130,7 +130,7 @@ function handleRevert(): void {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5 min-w-0">
         <Sparkles class="size-3.5 shrink-0 text-action" />
-        <span class="text-[11px] font-medium text-fg truncate">参数智能推荐</span>
+        <span class="text-xs font-medium text-fg truncate">参数智能推荐</span>
       </div>
       <UiButton
         variant="secondary"
@@ -148,7 +148,7 @@ function handleRevert(): void {
 
     <div
       v-if="!hasImage"
-      class="flex items-start gap-1.5 text-[11px] leading-snug text-fg-muted"
+      class="flex items-start gap-1.5 text-xs leading-snug text-fg-muted"
       data-testid="recommend-no-image-hint"
     >
       <Info class="mt-0.5 size-3 shrink-0 text-fg-subtle" />
@@ -160,9 +160,9 @@ function handleRevert(): void {
       class="flex flex-wrap items-center justify-between gap-2 rounded border border-ok/30 bg-ok-soft px-2 py-1.5"
       data-testid="recommendation-undo-bar"
     >
-      <div class="min-w-0 text-[11px] text-ok-soft-fg">
+      <div class="min-w-0 text-xs text-ok-soft-fg">
         <span class="font-medium">已应用 {{ pending.changedKeys.length }} 项推荐</span>
-        <span class="ml-1 font-mono text-[10px] opacity-80">({{ pending.changedKeys.join(', ') }})</span>
+        <span class="ml-1 font-mono text-xs opacity-80">({{ pending.changedKeys.join(', ') }})</span>
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <UiButton
@@ -189,7 +189,7 @@ function handleRevert(): void {
 
     <div
       v-if="statusMessage && !pending"
-      class="text-[11px] text-fg-muted"
+      class="text-xs text-fg-muted"
       data-testid="recommend-status-message"
     >
       {{ statusMessage }}
@@ -197,7 +197,7 @@ function handleRevert(): void {
 
     <div
       v-if="errorMessage"
-      class="flex items-start gap-1.5 rounded border border-ng/30 bg-ng-soft px-2 py-1.5 text-[11px] text-ng-soft-fg"
+      class="flex items-start gap-1.5 rounded border border-ng/30 bg-ng-soft px-2 py-1.5 text-xs text-ng-soft-fg"
       data-testid="recommend-error-message"
     >
       <AlertCircle class="mt-0.5 size-3 shrink-0 text-ng" />

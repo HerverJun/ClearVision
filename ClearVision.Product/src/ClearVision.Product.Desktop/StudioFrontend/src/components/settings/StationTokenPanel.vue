@@ -127,7 +127,7 @@ onBeforeUnmount(() => {
         <KeyRound class="size-4 text-action" />
         <h3 class="text-[13px] font-semibold text-fg">共享 Token 分发</h3>
         <span
-          class="rounded border px-2 py-0.5 text-[11px] font-medium"
+          class="rounded border px-2 py-0.5 text-xs font-medium"
           :class="
             store.hasRevealedToken
               ? 'border-warn/35 bg-warn-soft text-warn-soft-fg'
@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
           {{ store.hasRevealedToken ? '明文可见（60s 后自动隐藏）' : store.settings.token.hasToken ? '已生成（默认掩码）' : '未生成' }}
         </span>
       </div>
-      <span class="text-[11px] text-fg-subtle">明文仅暂存内存，切换页面或保存后立即清空。</span>
+      <span class="text-xs text-fg-subtle">明文仅暂存内存，切换页面或保存后立即清空。</span>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
         readonly
         :value="tokenDisplayValue"
         data-testid="station-token-display"
-        class="h-8 min-w-[220px] flex-1 rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg"
+        class="h-9 min-w-[220px] flex-1 rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] text-fg"
       />
       <UiButton
         variant="secondary"
@@ -189,9 +189,9 @@ onBeforeUnmount(() => {
       @update:open="(v) => { if (!store.tokenLoading || v) regenerateDialogOpen = v; }"
     >
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
         <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+          class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
           data-testid="station-regenerate-token-dialog"
         >
           <div class="flex items-start justify-between gap-3">
@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
               </div>
               <div>
                 <DialogTitle class="text-sm font-semibold text-fg">确认重新生成共享 Token</DialogTitle>
-                <DialogDescription class="text-[11px] text-fg-subtle">高风险凭据轮换操作</DialogDescription>
+                <DialogDescription class="text-xs text-fg-subtle">高风险凭据轮换操作</DialogDescription>
               </div>
             </div>
             <button

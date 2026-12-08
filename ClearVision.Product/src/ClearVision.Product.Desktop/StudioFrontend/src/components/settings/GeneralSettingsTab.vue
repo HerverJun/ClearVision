@@ -19,6 +19,12 @@ import { applyStudioTheme, type StudioTheme } from '@/lib/theme';
 import { MAX_SOFTWARE_TITLE_LENGTH } from '@/types/generalSettings';
 import ChangePasswordDialog from '@/components/shell/ChangePasswordDialog.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
+
+const THEME_OPTIONS: readonly UiSelectOption[] = [
+  { value: 'light', label: '浅色主题（Light）', description: '高对比日间工业界面' },
+  { value: 'dark', label: '深色主题（Dark）', description: '低眩光暗室产线界面' },
+];
 
 const auth = useAuthStore();
 const generalStore = useGeneralSettingsStore();
@@ -170,11 +176,11 @@ onMounted(() => {
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <SlidersHorizontal class="size-4 shrink-0 text-action" />
-            <h2 class="text-sm font-semibold text-fg">常规设置</h2>
-            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted" data-testid="general-revision-badge">
+            <h2 class="text-base font-semibold text-fg">常规设置</h2>
+            <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted" data-testid="general-revision-badge">
               rev #{{ generalStore.revision ?? '--' }}
             </span>
-            <span v-if="generalStore.dirty" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn-soft-fg" data-testid="general-dirty-badge">
+            <span v-if="generalStore.dirty" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="general-dirty-badge">
               未保存修改
             </span>
           </div>
@@ -244,7 +250,7 @@ onMounted(() => {
         <div class="grid gap-1">
           <div class="flex items-baseline justify-between gap-2">
             <label for="general-software-title" class="text-xs font-medium text-fg-muted">软件标题</label>
-            <span class="font-mono text-[11px] tabular-nums text-fg-subtle">{{ titleLength }} / {{ MAX_SOFTWARE_TITLE_LENGTH }}</span>
+            <span class="font-mono text-xs tabular-nums text-fg-subtle">{{ titleLength }} / {{ MAX_SOFTWARE_TITLE_LENGTH }}</span>
           </div>
           <input
             id="general-software-title"
@@ -254,26 +260,24 @@ onMounted(() => {
             :disabled="formDisabled"
             placeholder="ClearVision 检测站"
             data-testid="general-software-title-input"
-            class="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+            class="h-9 rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
             @input="generalStore.updateDraft({ softwareTitle: ($event.target as HTMLInputElement).value })"
           />
-          <p class="text-[11px] text-fg-subtle">允许 1 - {{ MAX_SOFTWARE_TITLE_LENGTH }} 个字符，将显示在系统顶部全局标题栏上。</p>
+          <p class="text-xs text-fg-subtle">允许 1 - {{ MAX_SOFTWARE_TITLE_LENGTH }} 个字符，将显示在系统顶部全局标题栏上。</p>
         </div>
 
         <div class="grid gap-1">
-          <label for="general-theme-select" class="text-xs font-medium text-fg-muted">界面主题</label>
-          <select
-            id="general-theme-select"
-            :value="generalStore.draft.theme"
+          <span class="text-xs font-medium text-fg-muted">界面主题</span>
+          <UiSelect
+            :model-value="generalStore.draft.theme"
+            :options="THEME_OPTIONS"
             :disabled="formDisabled"
-            data-testid="general-theme-select"
-            class="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
-            @change="generalStore.updateDraft({ theme: ($event.target as HTMLSelectElement).value as StudioTheme })"
-          >
-            <option value="light">浅色主题（Light）</option>
-            <option value="dark">深色主题（Dark）</option>
-          </select>
-          <p class="text-[11px] text-fg-subtle">保存成功后立即应用并同步当前窗口主题。</p>
+            aria-label="界面主题"
+            test-id="general-theme-select"
+            trigger-class="bg-surface"
+            @update:model-value="(v) => generalStore.updateDraft({ theme: v as StudioTheme })"
+          />
+          <p class="text-xs text-fg-subtle">保存成功后立即应用并同步当前窗口主题。</p>
         </div>
       </div>
 
@@ -291,16 +295,16 @@ onMounted(() => {
           <span class="space-y-0.5">
             <span class="flex flex-wrap items-center gap-1.5 font-medium text-fg">
               <span>开机自动启动软件</span>
-              <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-[10px] font-normal text-fg-subtle">只读兼容项</span>
+              <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-xs font-normal text-fg-subtle">只读兼容项</span>
             </span>
-            <span class="block text-[11px] text-fg-subtle">暂未启用，需安装器支持，不写 Windows 启动项；旧配置值仅作只读展示，保存时不提交此字段。</span>
+            <span class="block text-xs text-fg-subtle">暂未启用，需安装器支持，不写 Windows 启动项；旧配置值仅作只读展示，保存时不提交此字段。</span>
           </span>
         </label>
       </div>
 
       <!-- 单一保存操作栏 -->
       <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-        <p class="text-[11px] text-fg-subtle">仅提交常规设置域（saveScope = general），不覆盖其他系统设置（乐观锁版本控制）。</p>
+        <p class="text-xs text-fg-subtle">仅提交常规设置域（saveScope = general），不覆盖其他系统设置（乐观锁版本控制）。</p>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton variant="secondary" size="sm" :disabled="formDisabled || !generalStore.dirty" data-testid="btn-general-discard" @click="generalStore.discardChanges()">
             <RotateCcw class="size-3.5" />
@@ -330,7 +334,7 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5">
           <div class="min-w-0 space-y-0.5">
             <p class="text-xs font-medium text-fg">修改当前账号密码</p>
-            <p class="text-[11px] text-fg-subtle">
+            <p class="text-xs text-fg-subtle">
               当前账号：{{ auth.user?.username || '--' }}（{{ auth.roleLabel }}）
               <span v-if="minimumPasswordLength">· 密码最小长度 {{ minimumPasswordLength }} 位</span>
               ；修改成功后当前会话会立即失效并需重新登录。
@@ -345,7 +349,7 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-3 pt-3.5">
           <div class="min-w-0 space-y-0.5">
             <p class="text-xs font-medium text-ng-soft-fg">恢复默认设置</p>
-            <p class="text-[11px] text-fg-subtle">将重置软件标题与界面主题、相机绑定与触发、PLC/TCP 通讯、生产运行保护、文件存储策略、安全策略与 AI 模型配置；不会重置用户账号与工站通讯。</p>
+            <p class="text-xs text-fg-subtle">将重置软件标题与界面主题、相机绑定与触发、PLC/TCP 通讯、生产运行保护、文件存储策略、安全策略与 AI 模型配置；不会重置用户账号与工站通讯。</p>
           </div>
           <UiButton
             variant="danger"
@@ -369,9 +373,9 @@ onMounted(() => {
     <!-- 恢复默认设置二次确认弹窗 -->
     <DialogRoot :open="resetConfirmOpen" @update:open="handleResetDialogChange">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
         <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+          class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
           data-testid="general-reset-confirm-dialog"
         >
           <div class="flex items-start justify-between gap-3">
@@ -395,12 +399,12 @@ onMounted(() => {
 
           <DialogDescription as="div" class="mt-3 space-y-2 text-xs leading-relaxed text-fg-muted">
             <p>此操作将立即重置以下配置并写入本机配置文件，当前未保存的修改将会丢失：</p>
-            <ul class="list-disc space-y-1 pl-4 text-[11px] text-fg">
+            <ul class="list-disc space-y-1 pl-4 text-xs text-fg">
               <li>软件标题与界面主题、相机绑定与触发、PLC/TCP 通讯</li>
               <li>生产运行保护、文件存储策略与 AI 模型配置</li>
               <li><strong>安全策略（密码最小长度恢复为 6 位、登录失败锁定阈值恢复为 5 次）</strong></li>
             </ul>
-            <p class="rounded-md border border-border bg-toolbar px-3 py-2 text-[11px] text-fg-subtle">
+            <p class="rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-subtle">
               说明：不会重置用户账号与密码，也不会重置工站通讯及共享 Token（Station 专用配置）。
             </p>
           </DialogDescription>

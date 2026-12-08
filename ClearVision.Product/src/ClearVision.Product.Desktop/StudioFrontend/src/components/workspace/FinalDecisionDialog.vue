@@ -264,9 +264,9 @@ async function handleApply(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] flex max-h-[88vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[88vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
         data-testid="final-decision-dialog"
         :data-project-id="projectId"
       >
@@ -278,11 +278,11 @@ async function handleApply(): Promise<void> {
             <div>
               <div class="flex items-center gap-2">
                 <DialogTitle class="text-sm font-semibold text-fg">最终判定配置</DialogTitle>
-                <span v-if="readOnly" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn-soft-fg" data-testid="decision-readonly-badge">
+                <span v-if="readOnly" class="rounded border border-warn/35 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg" data-testid="decision-readonly-badge">
                   只读模式
                 </span>
               </div>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 绑定正式运行的 OK/NG 判定事实源，应用后写入当前工作台草稿并随工程保存
               </DialogDescription>
             </div>
@@ -315,7 +315,7 @@ async function handleApply(): Promise<void> {
             </div>
             <ul v-if="validationResult.issues.length > 0" class="grid gap-1 pl-5 list-disc" data-testid="decision-validation-error">
               <li v-for="(issue, idx) in validationResult.issues" :key="`${issue.code}-${idx}`">
-                <code v-if="issue.code" class="mr-1.5 font-mono text-[11px] opacity-85">{{ issue.code }}</code>
+                <code v-if="issue.code" class="mr-1.5 font-mono text-xs opacity-85">{{ issue.code }}</code>
                 <span>{{ describeIssue(issue) }}</span>
               </li>
             </ul>
@@ -341,18 +341,18 @@ async function handleApply(): Promise<void> {
                 {{ c.operatorName }} · {{ c.outputName }} ({{ c.dataType }})
               </option>
             </select>
-            <p v-if="isBindingOrphaned && bindingDraft" class="flex items-center gap-1.5 text-[11px] text-warn-soft-fg" data-testid="decision-orphaned-notice">
+            <p v-if="isBindingOrphaned && bindingDraft" class="flex items-center gap-1.5 text-xs text-warn-soft-fg" data-testid="decision-orphaned-notice">
               <AlertTriangle class="size-3.5 shrink-0 text-warn" />
               <span>当前原绑定（{{ bindingDraft.sourceOperatorId }} · {{ bindingDraft.sourceOutputName || '未知端口' }}）不在可用候选中，可重新选择或清空绑定。</span>
             </p>
-            <p v-else-if="candidates.length === 0" class="text-[11px] text-fg-subtle">当前流程暂无可提取的启用算子标量输出端口。</p>
+            <p v-else-if="candidates.length === 0" class="text-xs text-fg-subtle">当前流程暂无可提取的启用算子标量输出端口。</p>
           </div>
 
           <div v-if="bindingDraft" class="grid gap-3 rounded-md border border-border bg-toolbar/50 p-3">
             <div class="grid gap-1">
               <div class="flex items-center justify-between gap-2">
                 <label for="decision-rule-select" class="text-xs font-medium text-fg-muted">判定规则</label>
-                <span class="font-mono text-[11px] text-fg-subtle">输出类型：{{ bindingDraft.dataType }}</span>
+                <span class="font-mono text-xs text-fg-subtle">输出类型：{{ bindingDraft.dataType }}</span>
               </div>
               <select
                 id="decision-rule-select" :value="bindingDraft.rule" :disabled="readOnly || validating"
@@ -386,7 +386,7 @@ async function handleApply(): Promise<void> {
                   <input id="decision-ng-value" v-model="ngValueText" type="text" placeholder="例如：NG 或 0" :disabled="readOnly || validating" data-testid="decision-ng-value-input" :class="INPUT_CLASS" @input="clearValidationFeedback" />
                 </div>
               </div>
-              <p v-if="matchedCandidate?.requiredOkValue || matchedCandidate?.requiredNgValue" class="text-[11px] text-fg-subtle">
+              <p v-if="matchedCandidate?.requiredOkValue || matchedCandidate?.requiredNgValue" class="text-xs text-fg-subtle">
                 契约要求：OK={{ matchedCandidate.requiredOkValue || '--' }}，NG={{ matchedCandidate.requiredNgValue || '--' }}
               </p>
             </div>
@@ -415,13 +415,13 @@ async function handleApply(): Promise<void> {
             <select id="decision-missing-policy" v-model="missingDecisionPolicy" :disabled="readOnly || validating" data-testid="decision-missing-policy-select" :class="SELECT_LG_CLASS" @change="clearValidationFeedback">
               <option v-for="opt in POLICY_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
-            <p class="text-[11px] text-fg-subtle">当来源算子未产出绑定输出值时采用的缺失处理策略。</p>
+            <p class="text-xs text-fg-subtle">当来源算子未产出绑定输出值时采用的缺失处理策略。</p>
           </div>
 
           <div class="grid gap-0.5 rounded-md border border-info/25 bg-info-soft px-3 py-2 text-xs text-info-soft-fg" data-testid="decision-rule-summary">
             <div class="font-medium text-fg">当前规则摘要</div>
             <div>{{ ruleSummary.ruleText }}</div>
-            <div class="text-[11px] opacity-85">缺失信号策略：{{ ruleSummary.policyLabel }}</div>
+            <div class="text-xs opacity-85">缺失信号策略：{{ ruleSummary.policyLabel }}</div>
           </div>
         </div>
 

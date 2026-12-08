@@ -1,7 +1,7 @@
 import {
   normalizePointSequenceGeometry, parsePointPairs,
   type PointSequenceGeometry, type PointSequencePoint, type RoiImageBounds,
-} from '@legacy/features/flow-editor/roiGeometry.mjs';
+} from '@/engine/features/flow-editor/roiGeometry.mjs';
 import { apiClient, ApiError, describeApiError, type RequestOptions } from '@/lib/apiClient';
 import { readNodeParameterValues } from '@/lib/roiEditorModel';
 import { createClientUuid } from '@/lib/utils';

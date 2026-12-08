@@ -3,7 +3,7 @@ import type {
   CanonicalOutcomeCategory,
   CanonicalOutcomeTone,
   NormalizedCanonicalStatistics,
-} from '@legacy/features/inspection/canonicalOutcome.mjs';
+} from '@/engine/features/inspection/canonicalOutcome.mjs';
 
 export type ResultsDataSource = 'project' | 'station';
 export type ResultsTimePreset = '24h' | '3d' | '7d' | 'custom';

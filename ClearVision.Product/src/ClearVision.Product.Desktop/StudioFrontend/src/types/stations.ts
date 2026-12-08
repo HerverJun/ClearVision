@@ -1,7 +1,7 @@
 import type {
   CanonicalOutcomeCategory,
   NormalizedCanonicalStatistics,
-} from '@legacy/features/inspection/canonicalOutcome.mjs';
+} from '@/engine/features/inspection/canonicalOutcome.mjs';
 
 export type StationOnlineState = 'Unknown' | 'Online' | 'Warning' | 'Degraded' | 'Critical' | 'Offline';
 export type StationRuntimeState = 'Unknown' | 'Idle' | 'Running' | 'Paused' | 'LoadingPackage' | 'Faulted' | 'Stopping';

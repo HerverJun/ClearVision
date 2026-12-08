@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { getOperatorPreviewCostPolicy, type OperatorPreviewCostPolicy } from '@legacy/features/flow-editor/previewCoordinator.js';
+import { getOperatorPreviewCostPolicy, type OperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
 import {
   apiClient, ApiError, captureApiSessionSnapshot, describeApiError,
   isPersistenceConflictError, isStaleSessionError,

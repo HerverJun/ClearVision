@@ -1,4 +1,4 @@
-declare module '@legacy/features/flow-editor/wireSequenceAssist.js' {
+declare module '@/engine/features/flow-editor/wireSequenceAssist.js' {
   export interface WireSequenceParameterPatch {
     operatorId: string;
     parameters: Record<string, unknown>;

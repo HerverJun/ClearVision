@@ -24,9 +24,9 @@ const classes = computed(() =>
     'inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors duration-100 ease-out select-none cursor-pointer',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/30 focus-visible:ring-offset-1 focus-visible:ring-offset-surface',
     'disabled:opacity-45 disabled:pointer-events-none',
-    props.size === 'xs' && 'h-7 px-2.5 text-xs',
-    props.size === 'sm' && 'h-8 px-3 text-xs',
-    props.size === 'md' && 'h-9 px-3.5 text-[13px]',
+    props.size === 'xs' && 'h-7.5 px-2.5 text-xs',
+    props.size === 'sm' && 'h-8.5 px-3 text-[13px]',
+    props.size === 'md' && 'h-9.5 px-4 text-sm',
     props.variant === 'primary' &&
       'bg-action text-action-fg hover:bg-action-hover border border-action/90 shadow-xs',
     props.variant === 'secondary' &&

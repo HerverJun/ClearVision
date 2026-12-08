@@ -6,14 +6,16 @@ const { items, dismissToast } = useToasts();
 </script>
 
 <template>
-  <div
-    class="pointer-events-none fixed right-3 bottom-9 z-[200] flex flex-col gap-2 max-w-sm"
+  <TransitionGroup
+    tag="div"
+    name="cv-toast"
+    class="pointer-events-none fixed top-16 right-4 z-[200] flex flex-col gap-2 max-w-md"
     aria-live="polite"
   >
     <div
       v-for="item in items"
       :key="item.id"
-      class="pointer-events-auto flex items-start gap-2 rounded-md border px-3 py-2 text-xs shadow-lg backdrop-blur-sm"
+      class="pointer-events-auto flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-[13px] cv-shadow-float backdrop-blur-sm"
       :class="{
         'bg-surface border-border-strong text-fg': item.tone === 'info',
         'bg-surface border-ok/50 text-fg': item.tone === 'success',
@@ -32,8 +34,8 @@ const { items, dismissToast } = useToasts();
         aria-label="关闭通知"
         @click="dismissToast(item.id)"
       >
-        <X class="size-3.5" />
+        <X class="size-4" />
       </button>
     </div>
-  </div>
+  </TransitionGroup>
 </template>

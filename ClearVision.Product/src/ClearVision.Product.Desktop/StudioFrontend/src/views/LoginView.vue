@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeftRight, Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-vue-next';
+import { Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-vue-next';
 import {
   REMEMBERED_USERNAME_KEY,
   consumeAuthNotice,
@@ -89,10 +89,6 @@ function setNotice(message: string, tone: AuthNoticeTone = 'error'): void {
 
 function handleToggleTheme(): void {
   theme.value = toggleStudioTheme();
-}
-
-function backToLegacy(): void {
-  window.location.assign('/login.html');
 }
 
 function resolvePostLoginDestination(loggedInUsername: string): string | { name: 'projects' } {
@@ -190,16 +186,6 @@ async function handleSetupSubmit(): Promise<void> {
     <div class="fixed top-4 right-4 z-10 flex items-center gap-1.5">
       <button
         type="button"
-        class="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg-muted hover:border-border-strong hover:text-fg cursor-pointer transition-colors"
-        title="切换到旧前端入口"
-        data-testid="login-switch-legacy"
-        @click="backToLegacy"
-      >
-        <ArrowLeftRight class="size-3.5" />
-        <span>旧入口</span>
-      </button>
-      <button
-        type="button"
         class="inline-flex size-8 items-center justify-center rounded-md border border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg cursor-pointer transition-colors"
         :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'"
         data-testid="login-theme-toggle"
@@ -236,7 +222,7 @@ async function handleSetupSubmit(): Promise<void> {
       <!-- Setup Mode Pill Badge -->
       <div
         v-if="isSetupMode"
-        class="mx-auto -mt-2 mb-5 flex h-6 w-max items-center rounded-full border border-action/30 bg-action-soft px-2.5 text-[11px] font-semibold text-action"
+        class="mx-auto -mt-2 mb-5 flex h-6 w-max items-center rounded-full border border-action/30 bg-action-soft px-2.5 text-xs font-semibold text-action"
         data-testid="login-mode-badge"
       >
         首次初始化
@@ -253,7 +239,7 @@ async function handleSetupSubmit(): Promise<void> {
         <div class="group grid gap-1.5">
           <label
             for="studio-login-username"
-            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+            class="text-[13px] font-semibold text-fg-muted transition-colors group-focus-within:text-action"
           >
             用户名
           </label>
@@ -271,7 +257,7 @@ async function handleSetupSubmit(): Promise<void> {
         <div class="group grid gap-1.5">
           <label
             for="studio-login-password"
-            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+            class="text-[13px] font-semibold text-fg-muted transition-colors group-focus-within:text-action"
           >
             密码
           </label>
@@ -340,7 +326,7 @@ async function handleSetupSubmit(): Promise<void> {
         <div class="group grid gap-1.5">
           <label
             for="studio-setup-username"
-            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+            class="text-[13px] font-semibold text-fg-muted transition-colors group-focus-within:text-action"
           >
             管理员账号
           </label>
@@ -358,7 +344,7 @@ async function handleSetupSubmit(): Promise<void> {
         <div class="group grid gap-1.5">
           <label
             for="studio-setup-display-name"
-            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+            class="text-[13px] font-semibold text-fg-muted transition-colors group-focus-within:text-action"
           >
             显示名称（选填）
           </label>
@@ -376,7 +362,7 @@ async function handleSetupSubmit(): Promise<void> {
         <div class="group grid gap-1.5">
           <label
             for="studio-setup-password"
-            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+            class="text-[13px] font-semibold text-fg-muted transition-colors group-focus-within:text-action"
           >
             管理员密码
           </label>
@@ -407,7 +393,7 @@ async function handleSetupSubmit(): Promise<void> {
         <div class="group grid gap-1.5">
           <label
             for="studio-setup-confirm-password"
-            class="text-xs font-semibold text-fg-muted transition-colors group-focus-within:text-action"
+            class="text-[13px] font-semibold text-fg-muted transition-colors group-focus-within:text-action"
           >
             确认密码
           </label>
@@ -472,7 +458,7 @@ async function handleSetupSubmit(): Promise<void> {
 
       <!-- Footer -->
       <div class="mt-5 border-t border-border pt-4 text-center">
-        <p class="text-[11px] text-fg-subtle" data-testid="login-footer-text">
+        <p class="text-xs text-fg-subtle" data-testid="login-footer-text">
           {{ isSetupMode ? '初始化完成后将自动登录并进入系统。' : '请输入现有账号登录系统。' }}
         </p>
       </div>

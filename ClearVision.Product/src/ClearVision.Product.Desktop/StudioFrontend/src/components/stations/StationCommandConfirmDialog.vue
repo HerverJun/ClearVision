@@ -114,9 +114,9 @@ function handleOpenChange(nextOpen: boolean): void {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="station-command-confirm-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -137,7 +137,7 @@ function handleOpenChange(nextOpen: boolean): void {
             </div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">{{ meta.title }}</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">{{ meta.subtitle }}</DialogDescription>
+              <DialogDescription class="text-xs text-fg-subtle">{{ meta.subtitle }}</DialogDescription>
             </div>
           </div>
           <button
@@ -161,7 +161,7 @@ function handleOpenChange(nextOpen: boolean): void {
             </div>
             <div class="flex items-center justify-between gap-2">
               <dt class="shrink-0 text-fg-subtle">工站标识</dt>
-              <dd class="truncate font-mono text-[11px] text-fg-muted" data-testid="confirm-station-id">
+              <dd class="truncate font-mono text-xs text-fg-muted" data-testid="confirm-station-id">
                 {{ request.station.stationId }}
               </dd>
             </div>
@@ -173,7 +173,7 @@ function handleOpenChange(nextOpen: boolean): void {
             </div>
             <div class="flex items-start justify-between gap-2">
               <dt class="shrink-0 text-fg-subtle">目标运行包</dt>
-              <dd class="text-right font-mono text-[11px] text-fg break-all" data-testid="confirm-package-label">
+              <dd class="text-right font-mono text-xs text-fg break-all" data-testid="confirm-package-label">
                 {{ packageSummary.label }}
               </dd>
             </div>
@@ -181,7 +181,7 @@ function handleOpenChange(nextOpen: boolean): void {
               <dt class="shrink-0 text-fg-subtle">包类型</dt>
               <dd>
                 <span
-                  class="inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                  class="inline-flex rounded border px-1.5 py-0.5 text-xs font-semibold"
                   :class="
                     packageSummary.isTest
                       ? 'border-warn/35 bg-warn-soft text-warn-soft-fg'
@@ -206,11 +206,11 @@ function handleOpenChange(nextOpen: boolean): void {
             <AlertTriangle class="mt-0.5 size-3.5 shrink-0" />
             <div class="grid gap-1">
               <span>{{ meta.impact }}</span>
-              <span class="text-[11px] opacity-85">{{ meta.channelNote }}</span>
+              <span class="text-xs opacity-85">{{ meta.channelNote }}</span>
             </div>
           </div>
 
-          <p class="text-[11px] text-fg-subtle">
+          <p class="text-xs text-fg-subtle">
             该操作将由服务端审计记录操作人、时间戳与命令 ID。确认后立即派发。
           </p>
 

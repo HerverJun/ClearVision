@@ -23,7 +23,7 @@ const STEPS: ReadonlyArray<{ num: WizardStep; label: string }> = [
   { num: 3, label: '3. 保存工程资产' },
 ];
 const INPUT_CLS =
-  'h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs font-mono tabular-nums text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
+  'h-9 w-full rounded-md border border-border bg-surface px-3 text-[13px] font-mono tabular-nums text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-50';
 
 const props = defineProps<{
   open: boolean;
@@ -262,9 +262,9 @@ async function runFormalSave(): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="handleOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] flex max-h-[90vh] w-[min(920px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[90vh] w-[min(920px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
         data-testid="planar-calibration-dialog"
       >
         <div class="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
@@ -272,7 +272,7 @@ async function runFormalSave(): Promise<void> {
             <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action"><Crosshair class="size-4" /></div>
             <div>
               <DialogTitle class="text-sm font-semibold text-fg">平面比例偏移标定向导</DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 当前相机：{{ binding?.displayName || '未选择相机' }} · 最小二乘求解像素到物理毫米比例偏移
               </DialogDescription>
             </div>
@@ -342,7 +342,7 @@ async function runFormalSave(): Promise<void> {
               </div>
 
               <div class="max-h-[190px] overflow-y-auto rounded-md border border-border">
-                <table class="w-full border-collapse text-left text-[11px]">
+                <table class="w-full border-collapse text-left text-[13px]">
                   <thead>
                     <tr class="border-b border-border bg-toolbar text-fg-muted">
                       <th class="px-2 py-1.5">#</th><th class="px-2 py-1.5">像素 (X, Y)</th><th class="px-2 py-1.5">物理 (mm)</th><th class="w-8 px-2 py-1.5 text-right">删</th>
@@ -379,16 +379,16 @@ async function runFormalSave(): Promise<void> {
             <div v-if="solveResult?.success" class="flex flex-col gap-3 rounded-md border border-border bg-toolbar/30 p-3.5" data-testid="planar-solve-result">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-semibold text-fg">求解结果与达标验收</span>
-                <span class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium" :class="solveResult.accepted ? 'border-ok/35 bg-ok-soft text-ok-soft-fg' : 'border-ng/35 bg-ng-soft text-ng-soft-fg'" data-testid="planar-acceptance-badge">
+                <span class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium" :class="solveResult.accepted ? 'border-ok/35 bg-ok-soft text-ok-soft-fg' : 'border-ng/35 bg-ng-soft text-ng-soft-fg'" data-testid="planar-acceptance-badge">
                   <CheckCircle2 v-if="solveResult.accepted" class="size-3" /><AlertTriangle v-else class="size-3" />
                   <span>{{ solveResult.accepted ? '达标通过' : '未达验收门槛' }}</span>
                 </span>
               </div>
               <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono text-xs tabular-nums">
-                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-[11px] text-fg-subtle">Origin X / Y (mm)</div><div class="mt-1 font-semibold text-fg" data-testid="planar-metric-origin">{{ solveResult.originX.toFixed(3) }} / {{ solveResult.originY.toFixed(3) }}</div></div>
-                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-[11px] text-fg-subtle">Scale X / Y (mm/px)</div><div class="mt-1 font-semibold text-fg" data-testid="planar-metric-scale">{{ solveResult.scaleX.toFixed(6) }} / {{ solveResult.scaleY.toFixed(6) }}</div></div>
-                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-[11px] text-fg-subtle">RMSE (≤ 0.15 mm)</div><div class="mt-1 font-semibold" :class="acceptance?.rmseOk ? 'text-ok-soft-fg' : 'text-ng'" data-testid="planar-metric-rmse">{{ solveResult.rmse.toFixed(4) }} mm</div></div>
-                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-[11px] text-fg-subtle">MeanErr X / Y · 点数</div><div class="mt-1 font-semibold" :class="acceptance?.meanErrorXOk && acceptance?.meanErrorYOk && acceptance?.pointCountOk ? 'text-ok-soft-fg' : 'text-ng'" data-testid="planar-metric-mean-count">{{ solveResult.meanErrorX.toFixed(4) }} / {{ solveResult.meanErrorY.toFixed(4) }} · {{ solveResult.pointCount }}点</div></div>
+                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-xs text-fg-subtle">Origin X / Y (mm)</div><div class="mt-1 font-semibold text-fg" data-testid="planar-metric-origin">{{ solveResult.originX.toFixed(3) }} / {{ solveResult.originY.toFixed(3) }}</div></div>
+                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-xs text-fg-subtle">Scale X / Y (mm/px)</div><div class="mt-1 font-semibold text-fg" data-testid="planar-metric-scale">{{ solveResult.scaleX.toFixed(6) }} / {{ solveResult.scaleY.toFixed(6) }}</div></div>
+                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-xs text-fg-subtle">RMSE (≤ 0.15 mm)</div><div class="mt-1 font-semibold" :class="acceptance?.rmseOk ? 'text-ok-soft-fg' : 'text-ng'" data-testid="planar-metric-rmse">{{ solveResult.rmse.toFixed(4) }} mm</div></div>
+                <div class="rounded border border-border bg-surface p-2.5"><div class="font-sans text-xs text-fg-subtle">MeanErr X / Y · 点数</div><div class="mt-1 font-semibold" :class="acceptance?.meanErrorXOk && acceptance?.meanErrorYOk && acceptance?.pointCountOk ? 'text-ok-soft-fg' : 'text-ng'" data-testid="planar-metric-mean-count">{{ solveResult.meanErrorX.toFixed(4) }} / {{ solveResult.meanErrorY.toFixed(4) }} · {{ solveResult.pointCount }}点</div></div>
               </div>
               <div class="text-xs text-fg-muted" data-testid="planar-solve-hint">
                 <span v-if="!solveResult.accepted">未达标原因：{{ acceptance?.reasons.join('；') || solveResult.message }}</span>

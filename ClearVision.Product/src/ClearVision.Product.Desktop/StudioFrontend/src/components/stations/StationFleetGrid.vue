@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Clock, Cpu, MonitorOff, Radio, RefreshCw } from 'lucide-vue-next';
+import { Clock, Cpu, MonitorOff, Radio } from 'lucide-vue-next';
 import {
   computeStationOnline,
   formatRelativeTime,
@@ -66,9 +66,19 @@ function formatMs(ms: number): string {
 </script>
 
 <template>
-  <div v-if="loading && stations.length === 0" class="flex flex-col items-center justify-center py-24 text-xs text-fg-subtle">
-    <RefreshCw class="mb-2 size-5 animate-spin text-action" />
-    正在读取工位集群状态...
+  <div
+    v-if="loading && stations.length === 0"
+    class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+  >
+    <div v-for="idx in 8" :key="idx" class="rounded-lg border border-border bg-surface p-4 space-y-3">
+      <div class="h-5 w-1/2 rounded cv-skeleton" />
+      <div class="h-2.5 w-full rounded cv-skeleton" />
+      <div class="grid grid-cols-3 gap-2">
+        <div class="h-7 rounded cv-skeleton" />
+        <div class="h-7 rounded cv-skeleton" />
+        <div class="h-7 rounded cv-skeleton" />
+      </div>
+    </div>
   </div>
 
   <div
@@ -76,16 +86,16 @@ function formatMs(ms: number): string {
     class="flex flex-col items-center justify-center py-24 text-center"
     data-testid="stations-empty-state"
   >
-    <MonitorOff class="mb-2.5 size-8 text-fg-subtle/60" />
-    <p class="text-sm font-semibold text-fg">暂无匹配的工位</p>
-    <p class="mt-1 max-w-sm text-xs text-fg-subtle">
+    <MonitorOff class="mb-3 size-10 text-fg-subtle/60" />
+    <p class="text-base font-semibold text-fg">暂无匹配的工位</p>
+    <p class="mt-1.5 max-w-md text-[13px] text-fg-subtle">
       {{ emptyHint || '等待工站通过 /hubs/station-ingest 注册、上报心跳与检测结果。' }}
     </p>
   </div>
 
   <div
     v-else
-    class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+    class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
     data-testid="station-fleet-grid"
   >
     <button
@@ -109,18 +119,18 @@ function formatMs(ms: number): string {
                 class="size-2 shrink-0 rounded-full"
                 :class="online ? 'bg-ok' : 'bg-fg-subtle/60'"
               />
-              <h3 class="truncate text-[13.5px] font-semibold text-fg" :title="station.stationName || station.stationId">
+              <h3 class="truncate text-[15px] font-semibold text-fg" :title="station.stationName || station.stationId">
                 {{ station.stationName || station.stationId }}
               </h3>
             </div>
-            <p class="mt-0.5 truncate font-mono text-[11px] text-fg-subtle">
+            <p class="mt-0.5 truncate font-mono text-xs text-fg-subtle">
               {{ station.stationId }}
               <span v-if="station.lineName"> · {{ station.lineName }}</span>
             </p>
           </div>
 
           <span
-            class="shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+            class="shrink-0 rounded border px-1.5 py-0.5 text-xs font-semibold"
             :class="runtimeBadgeClass(station.runtimeState || station.state, online)"
             :data-testid="`station-state-${station.stationId}`"
           >
@@ -130,7 +140,7 @@ function formatMs(ms: number): string {
 
         <!-- 良率条 -->
         <div class="mt-3">
-          <div class="mb-1 flex items-center justify-between text-[11px] tabular-nums">
+          <div class="mb-1 flex items-center justify-between text-xs tabular-nums">
             <span class="text-fg-muted">会话良率</span>
             <span class="font-mono font-semibold text-fg">
               {{ yieldPct === null ? '--' : `${yieldPct.toFixed(1)}%` }}
@@ -146,23 +156,23 @@ function formatMs(ms: number): string {
         </div>
 
         <!-- OK / NG / 异常统计 -->
-        <div class="mt-2.5 grid grid-cols-3 gap-1.5 text-center font-mono text-[11px] tabular-nums">
+        <div class="mt-2.5 grid grid-cols-3 gap-1.5 text-center font-mono text-xs tabular-nums">
           <div class="rounded border border-border/80 bg-toolbar px-1.5 py-1">
             <span class="font-semibold text-ok-soft-fg">{{ stats.ok }}</span>
-            <span class="ml-1 text-[10px] text-fg-subtle">OK</span>
+            <span class="ml-1 text-xs text-fg-subtle">OK</span>
           </div>
           <div class="rounded border border-border/80 bg-toolbar px-1.5 py-1">
             <span class="font-semibold text-ng-soft-fg">{{ stats.ng }}</span>
-            <span class="ml-1 text-[10px] text-fg-subtle">NG</span>
+            <span class="ml-1 text-xs text-fg-subtle">NG</span>
           </div>
           <div class="rounded border border-border/80 bg-toolbar px-1.5 py-1">
             <span class="font-semibold text-warn-soft-fg">{{ stats.executionFailures }}</span>
-            <span class="ml-1 text-[10px] text-fg-subtle">异常</span>
+            <span class="ml-1 text-xs text-fg-subtle">异常</span>
           </div>
         </div>
       </div>
 
-      <div class="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-[11px] text-fg-subtle">
+      <div class="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs text-fg-subtle">
         <span class="inline-flex items-center gap-1 truncate font-mono tabular-nums">
           <Cpu class="size-3 shrink-0" />
           {{ formatMs(station.averageExecutionTimeMs) }}

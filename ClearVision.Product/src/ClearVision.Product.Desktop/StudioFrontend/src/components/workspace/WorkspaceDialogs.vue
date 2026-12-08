@@ -53,9 +53,9 @@ const emit = defineEmits<{
   <!-- Unsaved Changes Navigation Guard Dialog (onBeforeRouteLeave + onBeforeRouteUpdate) -->
   <DialogRoot :open="unsavedGuardOpen" @update:open="(v) => emit('unsaved-open-change', v)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="workspace-unsaved-guard-dialog"
       >
         <DialogTitle class="text-sm font-semibold text-fg">
@@ -101,9 +101,9 @@ const emit = defineEmits<{
   <!-- Dirty Reload Confirmation Dialog -->
   <DialogRoot :open="reloadConfirmOpen" @update:open="(v) => emit('update:reloadConfirmOpen', v)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="workspace-reload-confirm-dialog"
       >
         <DialogTitle class="text-sm font-semibold text-fg">重新加载将丢弃未保存修改</DialogTitle>
@@ -135,9 +135,9 @@ const emit = defineEmits<{
   <!-- Local Draft Recovery Modal Dialog -->
   <DialogRoot :open="localDraftOpen">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(430px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="workspace-local-draft-dialog"
         @escape-key-down.prevent
         @pointer-down-outside.prevent

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Maximize2, ZoomIn, ZoomOut, RotateCcw, Loader2, ImageOff } from 'lucide-vue-next';
-import ImageCanvas from '@legacy/core/canvas/imageCanvas.js';
+import ImageCanvas from '@/engine/core/canvas/imageCanvas.js';
 import {
   formatPixelProbeStatus,
   mapPointToImagePixel,
@@ -10,7 +10,7 @@ import {
   PIXEL_PROBE_NO_IMAGE_MESSAGE,
   PIXEL_PROBE_OUTSIDE_MESSAGE,
   PIXEL_PROBE_UNREADABLE_MESSAGE,
-} from '@legacy/features/flow-editor/imagePixelProbe.mjs';
+} from '@/engine/features/flow-editor/imagePixelProbe.mjs';
 
 const props = withDefaults(
   defineProps<{
@@ -248,19 +248,19 @@ onBeforeUnmount(() => {
         <span class="font-medium text-slate-200">检测图像</span>
         <span
           v-if="outcomeLabel"
-          class="inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+          class="inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold"
           :class="outcomeBadgeClass"
           data-testid="canvas-outcome-badge"
         >
           {{ outcomeLabel }}
         </span>
-        <span v-if="imageSize" class="font-mono text-[11px] tabular-nums text-slate-400">
+        <span v-if="imageSize" class="font-mono text-xs tabular-nums text-slate-400">
           {{ imageSize.width }} × {{ imageSize.height }}
         </span>
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
-        <span class="mr-1 font-mono text-[11px] tabular-nums text-slate-400" data-testid="canvas-zoom-label">
+        <span class="mr-1 font-mono text-xs tabular-nums text-slate-400" data-testid="canvas-zoom-label">
           {{ zoomPercent }}%
         </span>
         <button
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
           :disabled="!imageSize"
           title="适应窗口"
           data-testid="btn-canvas-fit"
-          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-[11px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
           @click="handleFitToScreen"
         >
           <Maximize2 class="size-3" /><span>适应</span>
@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
           :disabled="!imageSize"
           title="1:1 原始大小"
           data-testid="btn-canvas-actual"
-          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-[11px] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
           @click="handleActualSize"
         >
           <RotateCcw class="size-3" /><span>1:1</span>
@@ -346,11 +346,11 @@ onBeforeUnmount(() => {
 
     <!-- Bottom Pixel Probe Bar -->
     <div
-      class="flex min-h-[28px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#141820] px-3 py-1 font-mono text-[11px] tabular-nums text-slate-300"
+      class="flex min-h-[28px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#141820] px-3 py-1 font-mono text-xs tabular-nums text-slate-300"
       data-testid="inspection-pixel-probe"
     >
       <span class="truncate" :title="probeText">{{ probeText }}</span>
-      <span class="hidden sm:inline shrink-0 text-[10px] text-slate-500">滚轮缩放 · 拖拽平移 · 双击复原</span>
+      <span class="hidden sm:inline shrink-0 text-xs text-slate-500">滚轮缩放 · 拖拽平移 · 双击复原</span>
     </div>
   </section>
 </template>

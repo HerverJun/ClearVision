@@ -1,4 +1,4 @@
-declare module '@legacy/features/settings/settingsValidators.js' {
+declare module '@/engine/features/settings/settingsValidators.js' {
   export interface AiValidationSuccess<T = unknown> {
     ok: true;
     value: T;

@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { Save, Trash2 } from 'lucide-vue-next';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiSelect from '@/components/ui/UiSelect.vue';
 import {
   TCP_ENCODINGS,
   TCP_FRAME_MODES,
@@ -26,6 +27,9 @@ const emit = defineEmits<{
 }>();
 
 const isServer = computed(() => props.profile.mode === 'Server');
+const encodingOptions = TCP_ENCODINGS.map((item) => ({ value: item, label: item }));
+const frameModeOptions = TCP_FRAME_MODES.map((item) => ({ value: item, label: item }));
+const lineEndingOptions = TCP_LINE_ENDINGS.map((item) => ({ value: item, label: item }));
 
 function onNumberInput(
   field: 'remotePort' | 'localPort' | 'timeoutMs' | 'fixedLength',
@@ -51,7 +55,7 @@ function onModeChange(mode: TcpProfileMode): void {
           配置参数 · {{ profile.name || '未命名 Profile' }}
         </h3>
         <span
-          class="rounded border px-1.5 py-0.5 text-[10px] font-medium"
+          class="rounded border px-1.5 py-0.5 text-xs font-medium"
           :class="
             isServer
               ? 'border-action/30 bg-action-soft text-action-soft-fg'
@@ -79,19 +83,19 @@ function onModeChange(mode: TcpProfileMode): void {
       <!-- Basic Identity & Role -->
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">Profile 名称</span>
+          <span class="block text-xs font-medium text-fg-muted">Profile 名称</span>
           <input
             type="text"
             :value="profile.name"
             :disabled="!canUpdateProfiles"
             data-testid="input-tcp-name"
-            class="h-8 w-full rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+            class="h-9 w-full rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
             @input="emit('update', { name: ($event.target as HTMLInputElement).value })"
           />
         </label>
 
         <div class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">通讯角色</span>
+          <span class="block text-xs font-medium text-fg-muted">通讯角色</span>
           <div class="grid h-8 grid-cols-2 rounded-md border border-border bg-toolbar p-0.5 text-xs">
             <button
               type="button"
@@ -117,7 +121,7 @@ function onModeChange(mode: TcpProfileMode): void {
         </div>
 
         <label class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">超时时间 (ms)</span>
+          <span class="block text-xs font-medium text-fg-muted">超时时间 (ms)</span>
           <input
             type="number"
             min="100"
@@ -125,7 +129,7 @@ function onModeChange(mode: TcpProfileMode): void {
             :value="profile.timeoutMs"
             :disabled="!canUpdateProfiles"
             data-testid="input-tcp-timeout"
-            class="h-8 w-full rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+            class="h-9 w-full rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
             @input="onNumberInput('timeoutMs', $event)"
           />
         </label>
@@ -137,26 +141,26 @@ function onModeChange(mode: TcpProfileMode): void {
           <span class="text-xs font-medium text-fg">
             {{ isServer ? '服务端监听地址与选项' : '客户端目标主机与连接选项' }}
           </span>
-          <span class="text-[11px] text-fg-subtle">
+          <span class="text-xs text-fg-subtle">
             {{ isServer ? '本机将监听该地址和端口等待设备连入' : '作为客户端主动连接目标设备或机器人' }}
           </span>
         </div>
 
         <div v-if="!isServer" class="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="tcp-client-fields">
           <label class="space-y-1">
-            <span class="block text-[11px] font-medium text-fg-muted">目标远端主机 (RemoteHost)</span>
+            <span class="block text-xs font-medium text-fg-muted">目标远端主机 (RemoteHost)</span>
             <input
               type="text"
               :value="profile.remoteHost"
               :disabled="!canUpdateProfiles"
               placeholder="127.0.0.1"
               data-testid="input-tcp-remote-host"
-              class="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+              class="h-9 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
               @input="emit('update', { remoteHost: ($event.target as HTMLInputElement).value })"
             />
           </label>
           <label class="space-y-1">
-            <span class="block text-[11px] font-medium text-fg-muted">目标远端端口 (RemotePort)</span>
+            <span class="block text-xs font-medium text-fg-muted">目标远端端口 (RemotePort)</span>
             <input
               type="number"
               min="1"
@@ -164,7 +168,7 @@ function onModeChange(mode: TcpProfileMode): void {
               :value="profile.remotePort"
               :disabled="!canUpdateProfiles"
               data-testid="input-tcp-remote-port"
-              class="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+              class="h-9 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
               @input="onNumberInput('remotePort', $event)"
             />
           </label>
@@ -172,19 +176,19 @@ function onModeChange(mode: TcpProfileMode): void {
 
         <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="tcp-server-fields">
           <label class="space-y-1">
-            <span class="block text-[11px] font-medium text-fg-muted">本地监听地址 (LocalHost)</span>
+            <span class="block text-xs font-medium text-fg-muted">本地监听地址 (LocalHost)</span>
             <input
               type="text"
               :value="profile.localHost"
               :disabled="!canUpdateProfiles"
               placeholder="127.0.0.1 或 0.0.0.0"
               data-testid="input-tcp-local-host"
-              class="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+              class="h-9 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
               @input="emit('update', { localHost: ($event.target as HTMLInputElement).value })"
             />
           </label>
           <label class="space-y-1">
-            <span class="block text-[11px] font-medium text-fg-muted">本地监听端口 (LocalPort)</span>
+            <span class="block text-xs font-medium text-fg-muted">本地监听端口 (LocalPort)</span>
             <input
               type="number"
               min="1"
@@ -192,7 +196,7 @@ function onModeChange(mode: TcpProfileMode): void {
               :value="profile.localPort"
               :disabled="!canUpdateProfiles"
               data-testid="input-tcp-local-port"
-              class="h-8 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+              class="h-9 w-full rounded-md border border-border bg-surface px-2.5 font-mono text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
               @input="onNumberInput('localPort', $event)"
             />
           </label>
@@ -234,47 +238,44 @@ function onModeChange(mode: TcpProfileMode): void {
 
       <!-- Framing & Encoding -->
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">字符编码</span>
-          <select
-            :value="profile.encoding"
+        <div class="space-y-1">
+          <span class="block text-xs font-medium text-fg-muted">字符编码</span>
+          <UiSelect
+            :model-value="profile.encoding"
+            :options="encodingOptions"
             :disabled="!canUpdateProfiles"
-            data-testid="select-tcp-encoding"
-            class="h-8 w-full rounded-md border border-border bg-toolbar px-2 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-60"
-            @change="emit('update', { encoding: ($event.target as HTMLSelectElement).value as TcpEncoding })"
-          >
-            <option v-for="item in TCP_ENCODINGS" :key="item" :value="item">{{ item }}</option>
-          </select>
-        </label>
+            aria-label="字符编码"
+            test-id="select-tcp-encoding"
+            @update:model-value="(val) => emit('update', { encoding: val as TcpEncoding })"
+          />
+        </div>
 
-        <label class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">报文分帧模式</span>
-          <select
-            :value="profile.frameMode"
+        <div class="space-y-1">
+          <span class="block text-xs font-medium text-fg-muted">报文分帧模式</span>
+          <UiSelect
+            :model-value="profile.frameMode"
+            :options="frameModeOptions"
             :disabled="!canUpdateProfiles"
-            data-testid="select-tcp-frame-mode"
-            class="h-8 w-full rounded-md border border-border bg-toolbar px-2 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-60"
-            @change="emit('update', { frameMode: ($event.target as HTMLSelectElement).value as TcpFrameMode })"
-          >
-            <option v-for="item in TCP_FRAME_MODES" :key="item" :value="item">{{ item }}</option>
-          </select>
-        </label>
+            aria-label="报文分帧模式"
+            test-id="select-tcp-frame-mode"
+            @update:model-value="(val) => emit('update', { frameMode: val as TcpFrameMode })"
+          />
+        </div>
 
-        <label class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">行结束符</span>
-          <select
-            :value="profile.lineEnding"
+        <div class="space-y-1">
+          <span class="block text-xs font-medium text-fg-muted">行结束符</span>
+          <UiSelect
+            :model-value="profile.lineEnding"
+            :options="lineEndingOptions"
             :disabled="!canUpdateProfiles || profile.frameMode !== 'Line'"
-            data-testid="select-tcp-line-ending"
-            class="h-8 w-full rounded-md border border-border bg-toolbar px-2 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
-            @change="emit('update', { lineEnding: ($event.target as HTMLSelectElement).value as TcpLineEnding })"
-          >
-            <option v-for="item in TCP_LINE_ENDINGS" :key="item" :value="item">{{ item }}</option>
-          </select>
-        </label>
+            aria-label="行结束符"
+            test-id="select-tcp-line-ending"
+            @update:model-value="(val) => emit('update', { lineEnding: val as TcpLineEnding })"
+          />
+        </div>
 
         <label class="space-y-1">
-          <span class="block text-[11px] font-medium text-fg-muted">固定字节长度</span>
+          <span class="block text-xs font-medium text-fg-muted">固定字节长度</span>
           <input
             type="number"
             min="1"
@@ -283,21 +284,21 @@ function onModeChange(mode: TcpProfileMode): void {
             :disabled="!canUpdateProfiles || profile.frameMode !== 'FixedLength'"
             placeholder="仅 FixedLength 生效"
             data-testid="input-tcp-fixed-length"
-            class="h-8 w-full rounded-md border border-border bg-toolbar px-2.5 font-mono text-xs text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
+            class="h-9 w-full rounded-md border border-border bg-toolbar px-2.5 font-mono text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none disabled:opacity-50"
             @input="onNumberInput('fixedLength', $event)"
           />
         </label>
       </div>
 
       <label class="block space-y-1">
-        <span class="block text-[11px] font-medium text-fg-muted">备注说明</span>
+        <span class="block text-xs font-medium text-fg-muted">备注说明</span>
         <input
           type="text"
           :value="profile.description"
           :disabled="!canUpdateProfiles"
           placeholder="例如：上料机械手通讯通道"
           data-testid="input-tcp-description"
-          class="h-8 w-full rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
+          class="h-9 w-full rounded-md border border-border bg-toolbar px-2.5 text-[13px] text-fg focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 disabled:opacity-60"
           @input="emit('update', { description: ($event.target as HTMLInputElement).value })"
         />
       </label>
@@ -306,7 +307,7 @@ function onModeChange(mode: TcpProfileMode): void {
     <!-- Single Save Entry Footer -->
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-toolbar/50 px-4 py-2.5">
       <div class="flex items-center gap-2">
-        <span class="font-mono text-[11px] text-fg-subtle">ID: {{ profile.id }}</span>
+        <span class="font-mono text-xs text-fg-subtle">ID: {{ profile.id }}</span>
         <UiButton
           variant="danger"
           size="xs"

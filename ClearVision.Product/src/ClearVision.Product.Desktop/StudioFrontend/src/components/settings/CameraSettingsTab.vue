@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
     <!-- 顶部栏 -->
     <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 cv-shadow-card">
       <div>
-        <h2 class="text-sm font-semibold text-fg">相机管理</h2>
+        <h2 class="text-base font-semibold text-fg">相机管理</h2>
         <p class="mt-0.5 text-xs text-fg-muted">
           管理已绑定工业相机、发现新设备，配置曝光增益与光电触发，并进行画面预览校验。
         </p>
@@ -287,11 +287,11 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-2 text-xs font-semibold text-fg">
           <Camera class="size-3.5 text-action" />
           <span>已绑定相机列表</span>
-          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted">
+          <span class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted">
             {{ cameraStore.bindings.length }} 台
           </span>
         </div>
-        <span v-if="cameraStore.configRevision !== null" class="font-mono text-[11px] text-fg-subtle">
+        <span v-if="cameraStore.configRevision !== null" class="font-mono text-xs text-fg-subtle">
           rev #{{ cameraStore.configRevision }}
         </span>
       </div>
@@ -303,9 +303,9 @@ onBeforeUnmount(() => {
         暂无已绑定相机，请点击上方“搜索全部 / 华睿搜索 / 海康搜索”发现并绑定设备。
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full min-w-[680px] border-collapse text-left text-xs">
+        <table class="w-full min-w-[680px] border-collapse text-left text-[13px]">
           <thead>
-            <tr class="border-b border-border bg-toolbar text-[11px] text-fg-muted">
+            <tr class="border-b border-border bg-toolbar text-xs text-fg-muted">
               <th class="px-3.5 py-2 font-medium">逻辑名称 / 序列号</th>
               <th class="px-3.5 py-2 font-medium">IP 地址</th>
               <th class="px-3.5 py-2 font-medium">厂商 / 型号</th>
@@ -325,20 +325,20 @@ onBeforeUnmount(() => {
             >
               <td class="px-3.5 py-2.5">
                 <div class="font-medium text-fg">{{ binding.displayName }}</div>
-                <div class="font-mono text-[11px] text-fg-subtle">{{ binding.serialNumber || '未绑定序列号' }}</div>
+                <div class="font-mono text-xs text-fg-subtle">{{ binding.serialNumber || '未绑定序列号' }}</div>
               </td>
               <td class="px-3.5 py-2.5 font-mono text-fg-muted">{{ binding.ipAddress || '—' }}</td>
               <td class="px-3.5 py-2.5 text-fg-muted">
                 <div>{{ binding.manufacturer || '—' }}</div>
-                <div class="text-[11px] text-fg-subtle">{{ binding.modelName || '—' }}</div>
+                <div class="text-xs text-fg-subtle">{{ binding.modelName || '—' }}</div>
               </td>
               <td class="px-3.5 py-2.5">
                 <div class="font-mono text-fg">{{ binding.pixelFormat }}</div>
-                <div class="text-[11px] text-fg-subtle">{{ getCameraTriggerSummary(binding) }}</div>
+                <div class="text-xs text-fg-subtle">{{ getCameraTriggerSummary(binding) }}</div>
               </td>
               <td class="px-3.5 py-2.5">
                 <span
-                  class="inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium"
+                  class="inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-medium"
                   :class="getStatusBadge(binding).cls"
                 >
                   {{ getStatusBadge(binding).label }}

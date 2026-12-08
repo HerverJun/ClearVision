@@ -127,22 +127,26 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
 
     for (const [tabId, panelTestId] of ALL_TABS) {
       await wrapper.get(`[data-testid="settings-tab-${tabId}"]`).trigger('click');
+      await vi.waitFor(() => {
+        expect(wrapper.find(`[data-testid="${panelTestId}"]`).exists()).toBe(true);
+      });
       await flushPromises();
-      expect(wrapper.find(`[data-testid="${panelTestId}"]`).exists()).toBe(true);
       if (tabId === 'ai') expect((wrapper.get('[data-testid="ai-input-provider"]').element as HTMLSelectElement).value).toBe('OpenAI');
     }
 
     await wrapper.get('[data-testid="nav-ai"]').trigger('click');
-    await flushPromises();
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="ai-assistant-view"]').exists()).toBe(true);
+    });
     expect(router.currentRoute.value.name).toBe('ai');
-    expect(wrapper.find('[data-testid="ai-assistant-view"]').exists()).toBe(true);
     expect(wrapper.findAll('main').length).toBe(1);
 
     await wrapper.get('[data-testid="btn-goto-ai-settings"]').trigger('click');
-    await flushPromises();
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="ai-settings-tab"]').exists()).toBe(true);
+    });
     expect(router.currentRoute.value.name).toBe('settings');
     expect(router.currentRoute.value.query.tab).toBe('ai');
-    expect(wrapper.find('[data-testid="ai-settings-tab"]').exists()).toBe(true);
 
     expect(wrapper.get('[data-testid="btn-toggle-theme"]').attributes('title')).toBe('切换深色主题');
     await wrapper.get('[data-testid="btn-toggle-theme"]').trigger('click');

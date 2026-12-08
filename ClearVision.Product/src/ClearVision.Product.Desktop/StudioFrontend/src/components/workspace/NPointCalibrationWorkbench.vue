@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
 import { AlertTriangle, CheckCircle2, Crosshair, Download, Loader2, Play, Save, X } from 'lucide-vue-next';
-import type { RoiImageBounds } from '@legacy/features/flow-editor/roiGeometry.mjs';
+import type { RoiImageBounds } from '@/engine/features/flow-editor/roiGeometry.mjs';
 import UiButton from '@/components/ui/UiButton.vue';
 import NPointCanvasStage from '@/components/workspace/NPointCanvasStage.vue';
 import NPointSampleTable from '@/components/workspace/NPointSampleTable.vue';
@@ -234,18 +234,18 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
         <Crosshair class="size-3.5 shrink-0 text-action" />
         <span class="text-xs font-semibold text-fg truncate">N 点标定工作台</span>
       </div>
-      <span class="shrink-0 rounded border px-1.5 py-0.25 text-[10px] font-medium" :class="statusBadge.cls" data-testid="npoint-status-badge">{{ statusBadge.text }}</span>
+      <span class="shrink-0 rounded border px-1.5 py-0.25 text-xs font-medium" :class="statusBadge.cls" data-testid="npoint-status-badge">{{ statusBadge.text }}</span>
     </div>
 
-    <div class="rounded border border-border bg-surface px-2 py-1.5 font-mono text-[11px] tabular-nums text-fg space-y-0.5" data-testid="npoint-card-summary">
+    <div class="rounded border border-border bg-surface px-2 py-1.5 font-mono text-xs tabular-nums text-fg space-y-0.5" data-testid="npoint-card-summary">
       <div>模式: {{ draft.mode }} · 样本 {{ enabledSampleCount }}/{{ draft.samples.length }} ({{ draft.unit }})</div>
-      <div v-if="draft.lastSolveResult" class="text-[10.5px] text-fg-muted">
+      <div v-if="draft.lastSolveResult" class="text-xs text-fg-muted">
         Mean {{ formatNPointNumber(draft.lastSolveResult.meanError, 3) }}px · Max {{ formatNPointNumber(draft.lastSolveResult.maxError, 3) }}px · 内点 {{ draft.lastSolveResult.inlierCount }}/{{ draft.lastSolveResult.totalSampleCount }}
       </div>
-      <div v-if="draft.savedAssetInfo" class="text-[10.5px] text-ok-soft-fg">资产 {{ draft.savedAssetInfo.assetId }} (rev #{{ draft.savedAssetInfo.revision }})</div>
+      <div v-if="draft.savedAssetInfo" class="text-xs text-ok-soft-fg">资产 {{ draft.savedAssetInfo.assetId }} (rev #{{ draft.savedAssetInfo.revision }})</div>
     </div>
 
-    <p class="text-[11px] leading-snug text-fg-subtle">草稿求解验证后可正式保存为工程资产，不会自动覆盖算子参数。</p>
+    <p class="text-xs leading-snug text-fg-subtle">草稿求解验证后可正式保存为工程资产，不会自动覆盖算子参数。</p>
 
     <UiButton variant="primary" size="xs" class="w-full" data-testid="btn-open-npoint-workbench" @click="modalOpen = true">
       <Crosshair class="size-3.5" /><span>打开 N 点标定工作台</span>
@@ -253,18 +253,18 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
 
     <DialogRoot :open="modalOpen" @update:open="(v) => (modalOpen = v)">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
         <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] flex h-[min(820px,calc(100vh-28px))] w-[min(1180px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+          class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(820px,calc(100vh-28px))] w-[min(1180px,calc(100vw-28px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
           data-testid="npoint-workbench-modal"
         >
           <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <DialogTitle class="truncate text-sm font-semibold text-fg">N 点标定工作台 · {{ nodeDisplayName }}</DialogTitle>
-                <span class="rounded border px-1.5 py-0.25 text-[10px] font-medium" :class="statusBadge.cls">{{ statusBadge.text }}</span>
+                <span class="rounded border px-1.5 py-0.25 text-xs font-medium" :class="statusBadge.cls">{{ statusBadge.text }}</span>
               </div>
-              <DialogDescription class="mt-0.5 truncate text-[11px] text-fg-subtle">
+              <DialogDescription class="mt-0.5 truncate text-xs text-fg-subtle">
                 仅草稿求解，未正式保存前不写入工程资产；保存后也不会自动修改 NPointCalibration 算子参数
               </DialogDescription>
             </div>
@@ -292,16 +292,16 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
                 @select-sample="(id) => (draft.selectedSampleId = id)" @bounds-change="(b) => (draft.imageBounds = b)"
               />
               <div class="shrink-0 rounded-lg border border-border bg-toolbar/50 p-2.5 space-y-2" data-testid="npoint-solve-metrics">
-                <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-6 text-[11px]">
+                <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-6 text-xs">
                   <div v-for="c in metricCards" :key="c.label" class="rounded border border-border bg-surface px-2 py-1">
-                    <div class="text-[10px] text-fg-subtle">{{ c.label }}</div>
+                    <div class="text-xs text-fg-subtle">{{ c.label }}</div>
                     <strong class="font-mono tabular-nums" :class="c.ok ? 'text-ok-soft-fg' : 'text-fg'">{{ c.value }}</strong>
                   </div>
                 </div>
-                <div v-if="draft.solveError" class="flex items-start gap-1.5 rounded border border-ng/35 bg-ng-soft px-2 py-1 text-[11px] text-ng-soft-fg" data-testid="npoint-solve-error">
+                <div v-if="draft.solveError" class="flex items-start gap-1.5 rounded border border-ng/35 bg-ng-soft px-2 py-1 text-xs text-ng-soft-fg" data-testid="npoint-solve-error">
                   <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" /><span>{{ draft.solveError }}</span>
                 </div>
-                <ul v-if="draft.diagnostics.length > 0" class="max-h-16 overflow-y-auto space-y-0.5 text-[11px] text-fg-muted" data-testid="npoint-diagnostics">
+                <ul v-if="draft.diagnostics.length > 0" class="max-h-16 overflow-y-auto space-y-0.5 text-xs text-fg-muted" data-testid="npoint-diagnostics">
                   <li v-for="(item, idx) in draft.diagnostics" :key="idx">• {{ item }}</li>
                 </ul>
               </div>
@@ -309,20 +309,20 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
 
             <div class="flex min-h-0 flex-col gap-2.5 overflow-y-auto pr-0.5">
               <div class="rounded-lg border border-border bg-toolbar/40 p-2.5">
-                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 text-[11px]">
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
                   <label class="space-y-0.5">
-                    <span class="text-[10.5px] text-fg-subtle">变换模式</span>
+                    <span class="text-xs text-fg-subtle">变换模式</span>
                     <select :value="draft.mode" :disabled="readOnly" class="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-fg focus:border-action focus:outline-none" data-testid="npoint-mode-select" @change="(e) => { draft.mode = (e.target as HTMLSelectElement).value as NPointCalibrationMode; invalidateSolve(); }">
                       <option value="Affine">Affine (≥3 点)</option>
                       <option value="Perspective">Perspective (≥4 点)</option>
                     </select>
                   </label>
                   <label class="space-y-0.5">
-                    <span class="text-[10.5px] text-fg-subtle">物理单位</span>
+                    <span class="text-xs text-fg-subtle">物理单位</span>
                     <input :value="draft.unit" :disabled="readOnly" class="w-full rounded border border-border bg-surface px-2 py-1 text-xs text-fg focus:border-action focus:outline-none" data-testid="npoint-unit-input" @change="(e) => { draft.unit = (e.target as HTMLInputElement).value.trim() || 'mm'; invalidateSolve(); }" />
                   </label>
                   <label v-for="f in NPOINT_SOLVER_FIELDS" :key="f.key" class="space-y-0.5">
-                    <span class="text-[10.5px] text-fg-subtle">{{ f.label }}</span>
+                    <span class="text-xs text-fg-subtle">{{ f.label }}</span>
                     <input type="number" :step="f.step" :value="draft.solverOptions[f.key]" :disabled="readOnly" class="w-full rounded border border-border bg-surface px-2 py-1 font-mono text-xs tabular-nums text-fg focus:border-action focus:outline-none" :data-testid="`npoint-opt-${f.key}`" @change="handleSolverOptionChange(f.key, $event)" />
                   </label>
                 </div>
@@ -340,7 +340,7 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
               <div class="rounded-lg border border-border bg-toolbar/50 p-2.5 space-y-2" data-testid="npoint-formal-save-card">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs font-semibold text-fg">正式保存工程标定资产</span>
-                  <span class="font-mono text-[10.5px] tabular-nums text-fg-muted">rev #{{ effectiveRevision ?? '-' }}</span>
+                  <span class="font-mono text-xs tabular-nums text-fg-muted">rev #{{ effectiveRevision ?? '-' }}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <input v-model="draft.assetIdInput" type="text" :disabled="readOnly || draft.savingAsset" placeholder="资产 ID（可选，如 calib-station-1）" class="min-w-[180px] flex-1 rounded border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg focus:border-action focus:outline-none disabled:opacity-60" data-testid="npoint-asset-id-input" />
@@ -349,12 +349,12 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
                     <span>{{ draft.savingAsset ? '保存中...' : '正式保存工程资产' }}</span>
                   </UiButton>
                 </div>
-                <p v-if="!readOnly && draft.lastSolveResult && !draft.lastSolveResult.accepted" class="text-[11px] text-warn-soft-fg">当前求解结果未达标（Accepted = false），请调整样本或验收阈值并重新求解后再保存。</p>
-                <div v-if="draft.actionNotice" class="text-[11px] text-fg-muted" data-testid="npoint-action-notice">{{ draft.actionNotice }}</div>
-                <div v-if="draft.saveError" class="flex items-start gap-1.5 rounded border border-ng/35 bg-ng-soft px-2.5 py-1.5 text-[11px] text-ng-soft-fg" data-testid="npoint-save-error">
+                <p v-if="!readOnly && draft.lastSolveResult && !draft.lastSolveResult.accepted" class="text-xs text-warn-soft-fg">当前求解结果未达标（Accepted = false），请调整样本或验收阈值并重新求解后再保存。</p>
+                <div v-if="draft.actionNotice" class="text-xs text-fg-muted" data-testid="npoint-action-notice">{{ draft.actionNotice }}</div>
+                <div v-if="draft.saveError" class="flex items-start gap-1.5 rounded border border-ng/35 bg-ng-soft px-2.5 py-1.5 text-xs text-ng-soft-fg" data-testid="npoint-save-error">
                   <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-ng" /><span>{{ draft.saveError }}</span>
                 </div>
-                <div v-if="draft.savedAssetInfo" class="flex items-start gap-1.5 rounded border border-ok/35 bg-ok-soft px-2.5 py-1.5 text-[11px] text-ok-soft-fg" data-testid="npoint-save-success">
+                <div v-if="draft.savedAssetInfo" class="flex items-start gap-1.5 rounded border border-ok/35 bg-ok-soft px-2.5 py-1.5 text-xs text-ok-soft-fg" data-testid="npoint-save-success">
                   <CheckCircle2 class="mt-0.5 size-3.5 shrink-0 text-ok" />
                   <span>已保存资产 {{ draft.savedAssetInfo.assetId }}（工程修订 rev #{{ draft.savedAssetInfo.revision }}），未改动算子参数。</span>
                 </div>

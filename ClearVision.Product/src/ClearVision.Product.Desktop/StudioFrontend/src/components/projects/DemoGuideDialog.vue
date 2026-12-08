@@ -54,9 +54,9 @@ watch(
 <template>
   <DialogRoot :open="open" @update:open="(v) => emit('update:open', v)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
+      <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[160] flex max-h-[82vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[82vh] w-[min(560px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="demo-guide-dialog"
       >
         <div class="flex shrink-0 items-start justify-between gap-3">
@@ -68,7 +68,7 @@ watch(
               <DialogTitle class="text-sm font-semibold text-fg">
                 {{ guide?.title || 'ClearVision 演示指南' }}
               </DialogTitle>
-              <DialogDescription class="text-[11px] text-fg-subtle">
+              <DialogDescription class="text-xs text-fg-subtle">
                 {{ guide?.description || '工业视觉检测示例工程快速上手说明（只读）' }}
               </DialogDescription>
             </div>
@@ -112,13 +112,13 @@ watch(
                 :key="item.step"
                 class="flex items-start gap-3 rounded-lg border border-border bg-toolbar/60 p-3"
               >
-                <span class="grid size-6 shrink-0 place-items-center rounded-full bg-action text-[11px] font-bold text-white">
+                <span class="grid size-6 shrink-0 place-items-center rounded-full bg-action text-xs font-bold text-white">
                   {{ item.step }}
                 </span>
                 <div class="min-w-0 grid gap-0.5">
                   <div class="text-xs font-semibold text-fg">{{ item.title }}</div>
                   <p class="text-xs leading-relaxed text-fg-muted">{{ item.description }}</p>
-                  <p v-if="item.expectedResult" class="text-[11px] text-fg-subtle">
+                  <p v-if="item.expectedResult" class="text-xs text-fg-subtle">
                     预期结果：{{ item.expectedResult }}
                   </p>
                 </div>

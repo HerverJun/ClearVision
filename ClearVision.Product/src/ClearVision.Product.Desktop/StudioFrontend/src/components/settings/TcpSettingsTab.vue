@@ -161,17 +161,17 @@ onBeforeUnmount(() => {
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
           <Network class="size-4 text-action" />
-          <h2 class="text-sm font-semibold text-fg">TCP 通讯</h2>
+          <h2 class="text-base font-semibold text-fg">TCP 通讯</h2>
           <span
             v-if="tcpStore.revision !== null"
-            class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-fg-muted"
+            class="rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted"
             data-testid="tcp-config-revision"
           >
             rev #{{ tcpStore.revision }}
           </span>
           <span
             v-if="tcpStore.dirty"
-            class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[10px] font-medium text-warn-soft-fg"
+            class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg"
             data-testid="tcp-dirty-badge"
           >
             有未保存修改
@@ -264,7 +264,7 @@ onBeforeUnmount(() => {
         >
           <Server class="mb-2 size-7 text-fg-subtle/60" />
           <p class="text-xs font-medium text-fg">暂无 TCP Profile</p>
-          <p class="mt-1 text-[11px] text-fg-subtle">点击「新增 Profile」创建客户端或服务端通讯配置。</p>
+          <p class="mt-1 text-xs text-fg-subtle">点击「新增 Profile」创建客户端或服务端通讯配置。</p>
         </div>
 
         <div v-else class="flex-1 divide-y divide-border/70 overflow-y-auto" data-testid="tcp-profile-list">
@@ -285,15 +285,15 @@ onBeforeUnmount(() => {
               <span class="truncate text-xs font-semibold text-fg" :title="item.name">
                 {{ item.name || '未命名 Profile' }}
               </span>
-              <span class="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium" :class="getListStatusMeta(item).textClass">
+              <span class="inline-flex shrink-0 items-center gap-1 text-xs font-medium" :class="getListStatusMeta(item).textClass">
                 <span class="size-1.5 rounded-full" :class="getListStatusMeta(item).dotClass" />
                 {{ getListStatusMeta(item).label }}
               </span>
             </div>
-            <div class="flex items-center justify-between gap-2 text-[11px] text-fg-muted">
+            <div class="flex items-center justify-between gap-2 text-xs text-fg-muted">
               <span class="inline-flex items-center gap-1.5 truncate font-mono">
                 <span
-                  class="rounded border px-1 py-0.25 font-sans text-[10px] font-medium"
+                  class="rounded border px-1 py-0.25 font-sans text-xs font-medium"
                   :class="
                     item.mode === 'Server'
                       ? 'border-action/30 bg-action-soft text-action-soft-fg'
@@ -304,7 +304,7 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="truncate">{{ getProfileEndpoint(item) }}</span>
               </span>
-              <span v-if="!item.enabled" class="shrink-0 text-[10px] text-fg-subtle">已禁用</span>
+              <span v-if="!item.enabled" class="shrink-0 text-xs text-fg-subtle">已禁用</span>
             </div>
           </button>
         </div>

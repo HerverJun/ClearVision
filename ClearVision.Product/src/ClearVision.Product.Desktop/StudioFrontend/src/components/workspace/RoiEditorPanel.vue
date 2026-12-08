@@ -6,8 +6,8 @@ import {
 import {
   Crop, Maximize2, RotateCcw, Undo2, Redo2, Trash2, X, ImageOff, Info, Loader2,
 } from 'lucide-vue-next';
-import ImageCanvas, { type RoiOverlayChangePhase } from '@legacy/core/canvas/imageCanvas.js';
-import type { RoiGeometry, RoiImageBounds } from '@legacy/features/flow-editor/roiGeometry.mjs';
+import ImageCanvas, { type RoiOverlayChangePhase } from '@/engine/core/canvas/imageCanvas.js';
+import type { RoiGeometry, RoiImageBounds } from '@/engine/features/flow-editor/roiGeometry.mjs';
 import UiButton from '@/components/ui/UiButton.vue';
 import {
   ROI_MISSING_IMAGE_MESSAGE, buildRoiClearPatch, buildRoiCommitPatch, extractNodeRoiGeometry,
@@ -206,7 +206,7 @@ onBeforeUnmount(() => disposeCanvas());
         <span class="text-xs font-semibold text-fg truncate">图上 ROI 编辑</span>
       </div>
       <span
-        class="shrink-0 rounded border px-1.5 py-0.25 text-[10px] font-medium"
+        class="shrink-0 rounded border px-1.5 py-0.25 text-xs font-medium"
         :class="roiState.editable ? 'border-action/30 bg-action-soft text-action-soft-fg' : 'border-info/30 bg-info-soft text-info-soft-fg'"
         data-testid="roi-shape-badge"
       >
@@ -215,17 +215,17 @@ onBeforeUnmount(() => disposeCanvas());
     </div>
 
     <template v-if="roiState.editable">
-      <div class="rounded border border-border bg-surface px-2 py-1.5 font-mono text-[11px] tabular-nums text-fg" data-testid="roi-summary">
+      <div class="rounded border border-border bg-surface px-2 py-1.5 font-mono text-xs tabular-nums text-fg" data-testid="roi-summary">
         {{ roiState.summary }}
       </div>
 
-      <p v-if="roiState.description" class="text-[11px] leading-snug text-fg-subtle">
+      <p v-if="roiState.description" class="text-xs leading-snug text-fg-subtle">
         {{ roiState.description }}
       </p>
 
       <div
         v-if="!imageSrc"
-        class="flex items-start gap-1.5 rounded border border-warn/30 bg-warn-soft px-2 py-1.5 text-[11px] leading-snug text-warn-soft-fg"
+        class="flex items-start gap-1.5 rounded border border-warn/30 bg-warn-soft px-2 py-1.5 text-xs leading-snug text-warn-soft-fg"
         data-testid="roi-no-image-hint"
       >
         <ImageOff class="mt-0.5 size-3.5 shrink-0 text-warn" />
@@ -253,7 +253,7 @@ onBeforeUnmount(() => disposeCanvas());
 
     <div
       v-else
-      class="flex items-start gap-1.5 rounded border border-info/25 bg-info-soft px-2 py-1.5 text-[11px] leading-snug text-info-soft-fg"
+      class="flex items-start gap-1.5 rounded border border-info/25 bg-info-soft px-2 py-1.5 text-xs leading-snug text-info-soft-fg"
       data-testid="roi-readonly-notice"
     >
       <Info class="mt-0.5 size-3.5 shrink-0 text-info" />
@@ -262,20 +262,20 @@ onBeforeUnmount(() => disposeCanvas());
 
     <DialogRoot :open="modalOpen" @update:open="(v) => (modalOpen = v)">
       <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
+        <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
         <DialogContent
-          class="fixed top-1/2 left-1/2 z-[160] flex h-[min(720px,calc(100vh-32px))] w-[min(920px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
+          class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(720px,calc(100vh-32px))] w-[min(920px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
           data-testid="roi-editor-modal"
         >
           <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <DialogTitle class="truncate text-sm font-semibold text-fg">ROI 交互编辑 · {{ nodeDisplayName }}</DialogTitle>
-                <span class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-[10px] font-medium text-action-soft-fg">
+                <span class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-xs font-medium text-action-soft-fg">
                   {{ roiState.shapeLabel }}
                 </span>
               </div>
-              <DialogDescription class="mt-0.5 truncate text-[11px] text-fg-subtle">{{ roiState.subtitle }}</DialogDescription>
+              <DialogDescription class="mt-0.5 truncate text-xs text-fg-subtle">{{ roiState.subtitle }}</DialogDescription>
             </div>
 
             <div class="flex shrink-0 items-center gap-1.5">
@@ -329,18 +329,18 @@ onBeforeUnmount(() => disposeCanvas());
           <div class="shrink-0 space-y-2 border-t border-border bg-toolbar/70 px-4 py-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5" data-testid="roi-modal-metrics">
-                <span v-if="imageBounds" class="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-fg-muted">
+                <span v-if="imageBounds" class="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs tabular-nums text-fg-muted">
                   图像 {{ imageBounds.width }}×{{ imageBounds.height }}
                 </span>
                 <span
                   v-for="item in draftMetrics"
                   :key="item.label"
-                  class="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[11px]"
+                  class="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-xs"
                 >
                   <span class="text-fg-subtle">{{ item.label }}</span>
                   <strong class="font-mono font-medium tabular-nums text-fg">{{ item.value }}</strong>
                 </span>
-                <span v-if="draftMetrics.length === 0 && imageSrc" class="text-[11px] text-fg-muted">
+                <span v-if="draftMetrics.length === 0 && imageSrc" class="text-xs text-fg-muted">
                   在图像上按住左键拖拽框选 ROI 区域
                 </span>
               </div>
@@ -359,7 +359,7 @@ onBeforeUnmount(() => disposeCanvas());
               </div>
             </div>
 
-            <p class="text-[11px] text-fg-subtle">{{ interactionHint }}</p>
+            <p class="text-xs text-fg-subtle">{{ interactionHint }}</p>
           </div>
         </DialogContent>
       </DialogPortal>

@@ -65,7 +65,7 @@ function handleAccessChange(index: number, event: Event): void {
           <h3 class="text-[13px] font-semibold text-fg">
             {{ protocolMeta.shortLabel }} 地址映射表
           </h3>
-          <p class="text-[11px] text-fg-subtle">
+          <p class="text-xs text-fg-subtle">
             地址示例：{{ protocolMeta.addressExample }} · 共 {{ mappings.length }} 项
           </p>
         </div>
@@ -85,9 +85,9 @@ function handleAccessChange(index: number, event: Event): void {
     </div>
 
     <div class="overflow-x-auto">
-      <table class="w-full min-w-[680px] border-collapse text-left text-xs">
+      <table class="w-full min-w-[680px] border-collapse text-left text-[13px]">
         <thead>
-          <tr class="border-b border-border bg-toolbar text-[11px] text-fg-muted">
+          <tr class="border-b border-border bg-toolbar text-xs text-fg-muted">
             <th class="w-40 px-3 py-2 font-medium">变量名称</th>
             <th class="w-44 px-3 py-2 font-medium">PLC 地址</th>
             <th class="w-28 px-3 py-2 font-medium">数据类型</th>
@@ -121,14 +121,14 @@ function handleAccessChange(index: number, event: Event): void {
                 :disabled="disabled"
                 placeholder="如 Trigger"
                 :data-testid="`plc-mapping-name-${index}`"
-                class="h-8 w-full rounded-md border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+                class="h-9 w-full rounded-md border bg-surface px-2.5 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
                 :class="getRowFieldErrors(index, 'name').length ? 'border-ng' : 'border-border'"
                 @input="handleTextInput(index, 'name', $event)"
               />
               <p
                 v-for="(msg, errIdx) in getRowFieldErrors(index, 'name')"
                 :key="errIdx"
-                class="mt-1 text-[11px] text-ng-soft-fg"
+                class="mt-1 text-xs text-ng-soft-fg"
               >
                 {{ msg }}
               </p>
@@ -141,14 +141,14 @@ function handleAccessChange(index: number, event: Event): void {
                 :disabled="disabled"
                 :placeholder="protocolMeta.addressExample"
                 :data-testid="`plc-mapping-address-${index}`"
-                class="h-8 w-full rounded-md border bg-surface px-2.5 font-mono text-xs text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+                class="h-9 w-full rounded-md border bg-surface px-2.5 font-mono text-[13px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
                 :class="getRowFieldErrors(index, 'address').length ? 'border-ng' : 'border-border'"
                 @input="handleTextInput(index, 'address', $event)"
               />
               <p
                 v-for="(msg, errIdx) in getRowFieldErrors(index, 'address')"
                 :key="errIdx"
-                class="mt-1 text-[11px] text-ng-soft-fg"
+                class="mt-1 text-xs text-ng-soft-fg"
               >
                 {{ msg }}
               </p>
@@ -160,7 +160,7 @@ function handleAccessChange(index: number, event: Event): void {
                 :disabled="disabled"
                 aria-label="数据类型"
                 :data-testid="`plc-mapping-datatype-${index}`"
-                class="h-8 w-full rounded-md border bg-surface px-2 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+                class="h-9 w-full rounded-md border bg-surface px-2 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
                 :class="getRowFieldErrors(index, 'dataType').length ? 'border-ng' : 'border-border'"
                 @change="handleDataTypeChange(index, $event)"
               >
@@ -171,7 +171,7 @@ function handleAccessChange(index: number, event: Event): void {
               <p
                 v-for="(msg, errIdx) in getRowFieldErrors(index, 'dataType')"
                 :key="errIdx"
-                class="mt-1 text-[11px] text-ng-soft-fg"
+                class="mt-1 text-xs text-ng-soft-fg"
               >
                 {{ msg }}
               </p>
@@ -183,7 +183,7 @@ function handleAccessChange(index: number, event: Event): void {
                 :disabled="disabled"
                 aria-label="读写权限"
                 :data-testid="`plc-mapping-access-${index}`"
-                class="h-8 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+                class="cv-native-select h-9 w-full rounded-md border border-border bg-surface px-2 text-[13px] text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
                 @change="handleAccessChange(index, $event)"
               >
                 <option value="false">只读 (R)</option>
@@ -198,7 +198,7 @@ function handleAccessChange(index: number, event: Event): void {
                 :disabled="disabled"
                 placeholder="用途说明（可选）"
                 :data-testid="`plc-mapping-desc-${index}`"
-                class="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-xs text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
+                class="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15 disabled:bg-toolbar disabled:opacity-60"
                 @input="handleTextInput(index, 'description', $event)"
               />
             </td>

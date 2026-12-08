@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ImageOff, Loader2, Maximize2, RotateCcw } from 'lucide-vue-next';
-import ImageCanvas, { type ImageCanvasOverlayItem, type RoiOverlayChangePhase } from '@legacy/core/canvas/imageCanvas.js';
+import ImageCanvas, { type ImageCanvasOverlayItem, type RoiOverlayChangePhase } from '@/engine/core/canvas/imageCanvas.js';
 import {
   hitTestPointSequencePoint, type PointSequencePoint, type RoiGeometry, type RoiImageBounds,
-} from '@legacy/features/flow-editor/roiGeometry.mjs';
+} from '@/engine/features/flow-editor/roiGeometry.mjs';
 import UiButton from '@/components/ui/UiButton.vue';
 import {
   applyPointSequenceCommit, buildMappedPointSequence, clampImageCoordinate,
@@ -182,7 +182,7 @@ onBeforeUnmount(() => disposeCanvas());
     <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-toolbar/70 px-3 py-1.5">
       <div class="flex items-center gap-2 min-w-0">
         <span class="text-xs font-semibold text-fg">标定图像画布</span>
-        <span v-if="imageBounds" class="rounded border border-border bg-surface px-1.5 py-0.25 font-mono text-[10px] tabular-nums text-fg-muted">
+        <span v-if="imageBounds" class="rounded border border-border bg-surface px-1.5 py-0.25 font-mono text-xs tabular-nums text-fg-muted">
           {{ imageBounds.width }}×{{ imageBounds.height }}
         </span>
       </div>
@@ -211,7 +211,7 @@ onBeforeUnmount(() => disposeCanvas());
       </div>
     </div>
 
-    <div class="shrink-0 border-t border-border bg-toolbar/50 px-3 py-1.5 text-[11px] text-fg-subtle">
+    <div class="shrink-0 border-t border-border bg-toolbar/50 px-3 py-1.5 text-xs text-fg-subtle">
       左键点击图像采集像素点 · 拖拽绿点微调坐标 · 蓝/红点与连线表示重投影误差向量 · 右键平移 · 滚轮缩放
     </div>
   </div>

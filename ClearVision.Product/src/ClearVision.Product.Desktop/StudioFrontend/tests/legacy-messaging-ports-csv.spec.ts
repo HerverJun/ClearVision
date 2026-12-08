@@ -4,9 +4,9 @@ import {
   buildPortTooltipModel,
   getPortTypeColor,
   getPortTypeMismatchMessage,
-} from '@legacy/core/canvas/portTypeCompatibility.mjs';
-import { formatCsvField, formatCsvRow, sanitizeCsvText } from '@legacy/shared/csvSanitizer.js';
-import { getOperatorPreviewCostPolicy } from '@legacy/features/flow-editor/previewCoordinator.js';
+} from '@/engine/core/canvas/portTypeCompatibility.mjs';
+import { formatCsvField, formatCsvRow, sanitizeCsvText } from '@/engine/shared/csvSanitizer.js';
+import { getOperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
 
 describe('Shared @legacy底座: WebMessage auth, port compatibility, CSV sanitizer & preview cost', () => {
   afterEach(() => {
@@ -28,8 +28,8 @@ describe('Shared @legacy底座: WebMessage auth, port compatibility, CSV sanitiz
       },
     };
 
-    const authStorage = await import('@legacy/features/auth/authStorage.js');
-    const { default: bridge } = await import('@legacy/core/messaging/webMessageBridge.js');
+    const authStorage = await import('@/engine/features/auth/authStorage.js');
+    const { default: bridge } = await import('@/engine/core/messaging/webMessageBridge.js');
 
     const debugLines: string[] = [];
     vi.spyOn(console, 'debug').mockImplementation((...args: unknown[]) => {
