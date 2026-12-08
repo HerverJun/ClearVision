@@ -1261,16 +1261,32 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
                 {
                     await signal.Task.WaitAsync(_frameHealthProbeInterval, cancellationToken);
                 }
-                catch (TimeoutException) when (!cancellationToken.IsCancellationRequested)
+                catch (TimeoutException)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!entry.IsRunning)
+                    {
+                        throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
+                    }
+
                     if (IsProducerCameraAcquiring(entry))
                     {
                         continue;
                     }
 
                     var message = $"Camera stream '{entry.CameraBindingId}' stopped producing frames because the camera acquisition loop is no longer running.";
-                    await MarkProducerFaultedAsync(entry, message);
-                    throw new InvalidOperationException(message);
+                    if (await TryMarkProducerFaultedIfStoppedAcquiringAsync(entry, message))
+                    {
+                        throw new InvalidOperationException(message);
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!entry.IsRunning)
+                    {
+                        throw new OperationCanceledException($"Camera stream '{entry.CameraBindingId}' is not running.", cancellationToken);
+                    }
+
+                    continue;
                 }
             }
             finally
@@ -1297,14 +1313,14 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
         return entry.CameraLease?.Camera.IsAcquiring == true;
     }
 
-    private async Task MarkProducerFaultedAsync(ProducerEntry entry, string reason)
+    private async Task<bool> TryMarkProducerFaultedIfStoppedAcquiringAsync(ProducerEntry entry, string reason)
     {
         await entry.Gate.WaitAsync();
         try
         {
-            if (!entry.IsRunning)
+            if (!entry.IsRunning || IsProducerCameraAcquiring(entry))
             {
-                return;
+                return false;
             }
 
             _logger.LogWarning(
@@ -1314,6 +1330,7 @@ public sealed class CameraFrameStreamCoordinator : ICameraFrameStreamCoordinator
 
             await StopProducerCoreAsync(entry, new InvalidOperationException(reason));
             RetireProducer(entry);
+            return true;
         }
         finally
         {

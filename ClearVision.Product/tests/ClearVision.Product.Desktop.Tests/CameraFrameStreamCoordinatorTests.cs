@@ -144,6 +144,41 @@ public class CameraFrameStreamCoordinatorTests
     }
 
     [Fact]
+    public async Task StopPreviewSessionAsync_WhenHealthProbeOverlapsCancel_ShouldThrowOperationCanceled()
+    {
+        var cameraManager = Substitute.For<ICameraManager>();
+        var camera = CreateIndustrialCamera();
+        var binding = new CameraBindingConfig
+        {
+            Id = "binding-stop-race",
+            SerialNumber = "SN-STOP-RACE",
+            TriggerMode = "Continuous"
+        };
+
+        cameraManager.GetBindings().Returns(new List<CameraBindingConfig> { binding });
+        ConfigureCameraLeases(cameraManager, binding.Id, camera);
+        cameraManager.GetCamera(binding.SerialNumber).Returns(camera);
+
+        await using var sut = new CameraFrameStreamCoordinator(
+            cameraManager,
+            NullLogger<CameraFrameStreamCoordinator>.Instance,
+            NoOpTriggerInputService.Instance,
+            NoOpSerialPhotoelectricTriggerInputService.Instance,
+            TimeSpan.FromMilliseconds(5));
+
+        for (var i = 0; i < 10; i++)
+        {
+            var previewSession = await sut.StartPreviewSessionAsync(binding.Id, PreviewOwner);
+            var waitTask = sut.WaitForPreviewFrameAsync(previewSession.SessionId, PreviewOwner);
+            await Task.Delay(5);
+            await sut.StopPreviewSessionAsync(previewSession.SessionId, PreviewOwner);
+
+            var act = async () => await waitTask;
+            await act.Should().ThrowAsync<OperationCanceledException>();
+        }
+    }
+
+    [Fact]
     public async Task PreviewProducer_ShouldHoldCameraLeaseUntilStopAndReleaseItExactlyOnce()
     {
         var cameraManager = Substitute.For<ICameraManager>();
