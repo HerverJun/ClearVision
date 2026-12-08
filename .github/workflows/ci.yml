@@ -666,11 +666,17 @@ jobs:
             --runtime win-x64 `
             --self-contained false `
             --no-restore `
+            -p:PublishSingleFile=false `
+            -p:IncludeNativeLibrariesForSelfExtract=false `
+            -p:EnableCompressionInSingleFile=false `
+            -p:EnableHuaraySdk=false `
             -p:DebugType=none `
             -p:DebugSymbols=false `
             -p:Version="${{ steps.version.outputs.VERSION }}" `
             --output $publishRoot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "./scripts/Test-ReleasePublishHygiene.ps1" -PublishDirectory $publishRoot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Set-Content -LiteralPath "$publishRoot/DIAGNOSTIC-ARTIFACT-NOT-FOR-SITE-DEPLOYMENT.txt" `
             -Value "Raw main-branch diagnostic build. This is not the governed portable field package."
           Compress-Archive -Path "$publishRoot/*" `
