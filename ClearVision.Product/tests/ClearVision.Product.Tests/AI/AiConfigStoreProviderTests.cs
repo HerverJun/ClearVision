@@ -1,0 +1,210 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using ClearVision.Product.Infrastructure.AI;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Xunit;
+
+namespace ClearVision.Product.Tests.AI;
+
+[TestClassification(TestDomain.Ai, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Medium, TestFlakyPolicy.Blocking, "vision-agent")]
+public class AiConfigStoreProviderTests : AiConfigStoreTestBase
+{
+    [Fact]
+    public void Constructor_WhenLegacyModelListSharesConnection_ShouldGroupIntoOneProvider()
+    {
+        var legacy = new[]
+        {
+            new AiModelConfig { Id = "m1", Name = "A", Provider = "OpenAI Compatible", Model = "gpt-a", BaseUrl = "https://x/v1", ApiKey = "k", IsActive = true },
+            new AiModelConfig { Id = "m2", Name = "B", Provider = "OpenAI Compatible", Model = "gpt-b", BaseUrl = "https://X/v1/", ApiKey = "k" },
+            new AiModelConfig { Id = "m3", Name = "C", Provider = "OpenAI Compatible", Model = "gpt-c", BaseUrl = "https://x/v1", ApiKey = "other" }
+        };
+        File.WriteAllText(_testModelsFile, JsonSerializer.Serialize(legacy, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        }));
+
+        var store = CreateStore();
+
+        var providers = store.GetProviders();
+        Assert.Equal(2, providers.Count);
+        Assert.Equal(store.GetById("m1")!.ProviderId, store.GetById("m2")!.ProviderId);
+        Assert.NotEqual(store.GetById("m1")!.ProviderId, store.GetById("m3")!.ProviderId);
+        Assert.Equal("other", store.GetById("m3")!.ApiKey);
+    }
+
+    [Fact]
+    public void ProviderBatch_ShouldShareConnectionAndPersistSecretOnlyOnProvider()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig
+        {
+            Name = "DeepSeek",
+            Provider = "OpenAI Compatible",
+            BaseUrl = "https://api.deepseek.com",
+            ApiKey = "provider-secret"
+        });
+
+        var added = store.AddModelsBatch(provider.Id, new[]
+        {
+            new AiModelConfig { Name = "chat", Model = "deepseek-chat" },
+            new AiModelConfig { Name = "dup", Model = "DEEPSEEK-CHAT" },
+            new AiModelConfig { Name = "reasoner", Model = "deepseek-reasoner" }
+        });
+
+        Assert.NotNull(added);
+        Assert.Equal(2, added!.Count);
+        Assert.All(added, m => Assert.Equal("provider-secret", m.ApiKey));
+        Assert.All(added, m => Assert.Equal("https://api.deepseek.com", m.BaseUrl));
+
+        var json = File.ReadAllText(_testModelsFile);
+        Assert.DoesNotContain("provider-secret", json);
+        using (var document = JsonDocument.Parse(json))
+        {
+            Assert.Equal(3, document.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.Contains(
+                document.RootElement.GetProperty("secretProviderIds").EnumerateArray(),
+                item => item.GetString() == provider.Id);
+        }
+
+        var restarted = CreateStore();
+        Assert.Equal(2, restarted.GetAll().Count(m => m.ProviderId == provider.Id));
+        Assert.All(
+            restarted.GetAll().Where(m => m.ProviderId == provider.Id),
+            m => Assert.Equal("provider-secret", m.ApiKey));
+    }
+
+    [Fact]
+    public void UpdateProvider_ShouldPropagateToModelsAndKeepSecretWhenKeyOmitted()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "s1" });
+        store.AddModelsBatch(provider.Id, new[] { new AiModelConfig { Name = "m", Model = "m-1" } });
+
+        var updated = store.UpdateProvider(
+            provider.Id,
+            new AiProviderConfig { Name = "P2", BaseUrl = "https://b/v1" },
+            AiApiKeyUpdateMode.Keep);
+
+        Assert.NotNull(updated);
+        var model = store.GetAll().Single(m => m.ProviderId == provider.Id);
+        Assert.Equal("https://b/v1", model.BaseUrl);
+        Assert.Equal("s1", model.ApiKey);
+        Assert.Equal("s1", CreateStore().GetProviderById(provider.Id)!.ApiKey);
+    }
+
+    [Fact]
+    public void DeleteProvider_WhenModelsReferenceIt_ShouldRejectThenAllowAfterModelsRemoved()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "s1" });
+        var added = store.AddModelsBatch(provider.Id, new[] { new AiModelConfig { Name = "m", Model = "m-1" } })!;
+
+        Assert.Throws<InvalidOperationException>(() => store.DeleteProvider(provider.Id));
+        Assert.Equal(added[0].ProviderId, store.GetProviderById(provider.Id)!.Id);
+
+        var unused = store.AddProvider(new AiProviderConfig { Name = "Unused", BaseUrl = "https://b/v1" });
+        Assert.True(store.DeleteProvider(unused.Id));
+        Assert.Null(store.GetProviderById(unused.Id));
+        Assert.False(store.DeleteProvider(unused.Id));
+    }
+
+    [Fact]
+    public void Update_WithoutProviderId_ShouldWriteConnectionThroughToSharedProvider()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "s1" });
+        var added = store.AddModelsBatch(provider.Id, new[]
+        {
+            new AiModelConfig { Name = "m1", Model = "m-1" },
+            new AiModelConfig { Name = "m2", Model = "m-2" }
+        })!;
+
+        store.Update(added[0].Id, new AiModelConfig
+        {
+            Name = "m1",
+            Provider = "OpenAI Compatible",
+            Model = "m-1",
+            BaseUrl = "https://changed/v1",
+            TimeoutMs = 120000,
+            IsEnabled = true
+        });
+
+        Assert.All(
+            store.GetAll().Where(m => m.ProviderId == provider.Id),
+            m => Assert.Equal("https://changed/v1", m.BaseUrl));
+    }
+    [Fact]
+    public void ProviderIds_ForUnmigratedV2Document_ShouldStayStableAcrossReloads()
+    {
+        var generationId = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(_testDir, "ai_model_secrets", generationId));
+        File.WriteAllText(_testModelsFile, JsonSerializer.Serialize(new
+        {
+            schemaVersion = 2,
+            generationId,
+            models = new[]
+            {
+                new { id = "v2-model", name = "V2", provider = "OpenAI Compatible", model = "gpt-x", baseUrl = "https://v2.example/v1", isActive = true, isEnabled = true }
+            },
+            secretModelIds = Array.Empty<string>()
+        }));
+
+        var store = CreateStore();
+        var providerId = store.GetById("v2-model")!.ProviderId!;
+
+        // 每次变更都会从磁盘重新加载；未迁移的 v2 文档也必须得到同一个服务商 ID。
+        var added = store.AddModelsBatch(providerId, new[] { new AiModelConfig { Name = "n", Model = "gpt-y" } });
+
+        Assert.NotNull(added);
+        Assert.Single(added!);
+        Assert.Equal(providerId, CreateStore().GetById("v2-model")!.ProviderId);
+    }
+
+    [Fact]
+    public void Delete_LastModelOfProvider_ShouldRemoveProviderAndItsSecret()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "orphan-secret" });
+        var added = store.AddModelsBatch(provider.Id, new[] { new AiModelConfig { Name = "m", Model = "m-1" } })!;
+
+        Assert.True(store.Delete(added[0].Id));
+
+        Assert.Null(store.GetProviderById(provider.Id));
+        Assert.Null(CreateStore().GetProviderById(provider.Id));
+    }
+
+    [Fact]
+    public void Update_WithUnknownProviderId_ShouldBeRejected()
+    {
+        var store = CreateStore();
+        var model = store.GetAll().First();
+
+        Assert.Throws<InvalidOperationException>(() => store.Update(model.Id, new AiModelConfig
+        {
+            Name = model.Name,
+            Provider = model.Provider,
+            Model = model.Model,
+            ProviderId = "provider_missing",
+            TimeoutMs = 120000,
+            IsEnabled = true
+        }));
+    }
+
+    [Fact]
+    public void Constructor_WhenV3ModelReferencesMissingProvider_ShouldNotSilentlyDropConnection()
+    {
+        var store = CreateStore();
+        store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "k" });
+        var json = File.ReadAllText(_testModelsFile);
+        var providerId = store.GetAll().First().ProviderId!;
+        File.WriteAllText(_testModelsFile, json.Replace($"\"providerId\": \"{providerId}\"", "\"providerId\": \"provider_dangling\""));
+        File.Delete(_testModelsFile + ".previous");
+
+        var failure = Assert.Throws<AiConfigPersistenceException>(() => CreateStore());
+
+        Assert.Equal("AI_MODEL_RECOVERY_FAILED", failure.ErrorCode);
+    }
+}
