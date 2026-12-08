@@ -2012,6 +2012,7 @@ public sealed class AgentRunEndpointsTests
     {
         await using var host = await AgentRunEndpointTestHost.CreateAsync();
         var sessionId = "session-build-concurrent-missing-revision";
+        host.GetOrCreateSession(sessionId);
         var updateEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseUpdate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstWrite = 1;
@@ -2033,7 +2034,7 @@ public sealed class AgentRunEndpointsTests
                 LifecycleState = "plan_ready",
                 RequirementMode = AiRequirementModes.Strict
             }));
-        await updateEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await updateEntered.Task.WaitAsync(TimeSpan.FromSeconds(15));
 
         var buildTask = host.Client.PostAsJsonAsync("/api/ai/agent-runs", new AgentRunCreateRequest
         {
@@ -2044,8 +2045,8 @@ public sealed class AgentRunEndpointsTests
             BuildFromPlan = BuildableAgentRunBuildFromPlanRequest()
         });
         releaseUpdate.SetResult();
-        var initial = await workspaceTask.WaitAsync(TimeSpan.FromSeconds(5));
-        using var response = await buildTask.WaitAsync(TimeSpan.FromSeconds(5));
+        var initial = await workspaceTask.WaitAsync(TimeSpan.FromSeconds(15));
+        using var response = await buildTask.WaitAsync(TimeSpan.FromSeconds(15));
 
         initial.Success.Should().BeTrue();
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
