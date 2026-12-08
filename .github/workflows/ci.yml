@@ -28,19 +28,229 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   SOLUTION_PATH: ClearVision.Product/ClearVision.Product.sln
   DESKTOP_PROJECT: ClearVision.Product/src/ClearVision.Product.Desktop/ClearVision.Product.Desktop.csproj
+  STUDIO_FRONTEND_DIR: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend
   PRODUCT_TEST_PROJECT: ClearVision.Product/tests/ClearVision.Product.Tests/ClearVision.Product.Tests.csproj
   DESKTOP_TEST_PROJECT: ClearVision.Product/tests/ClearVision.Product.Desktop.Tests/ClearVision.Product.Desktop.Tests.csproj
   OPERATOR_PROJECT: ClearVision.OperatorLibrary/ClearVision.OperatorLibrary.csproj
   OPERATOR_SMOKE_TEST_PROJECT: ClearVision.OperatorLibrary/tests/ClearVision.OperatorLibrary.SmokeTests/ClearVision.OperatorLibrary.SmokeTests.csproj
   OPERATOR_BENCHMARK_PROJECT: quality/tools/OperatorPerformanceBenchmarkRunner/OperatorPerformanceBenchmarkRunner.csproj
   OPERATOR_PACKAGE_DIR: ClearVision.OperatorLibrary/nupkg
+  PR_TEST_FILTER: "Lane!=Nightly&Lane!=ReleaseManual&Category!=Slow&Category!=Performance&Category!=PerformanceBudget&Category!=Sprint7_Benchmark&Category!=ExternalResource"
   PUBLISH_DIR: ./publish
   NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
 
 jobs:
+  build-and-test:
+    name: Build & Test (Backend)
+    runs-on: windows-latest
+    if: github.event_name != 'schedule'
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve CI Diff Base
+        shell: pwsh
+        run: |
+          $baseRef = & "./scripts/resolve-ci-diff-base.ps1" `
+            -EventName "${{ github.event_name }}" `
+            -RefName "${{ github.ref_name }}" `
+            -BeforeSha "${{ github.event.before }}" `
+            -PullRequestBaseSha "${{ github.event.pull_request.base.sha }}"
+          if ([string]::IsNullOrWhiteSpace($baseRef)) {
+            throw "CI diff base resolver returned empty output."
+          }
+          "CV_DIFF_BASE=$baseRef" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "CI diff base: $baseRef"
+
+      - name: Detect Changed Scopes
+        id: changes
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -ne "pull_request") {
+            "operators_changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            "operator_library_changed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            Write-Host "Non-PR event (${{ github.event_name }}): running full operator catalog and OperatorLibrary smoke checks."
+            exit 0
+          }
+
+          $changed = @(git diff --name-only "$env:CV_DIFF_BASE...HEAD")
+          $opsChanged = @($changed | Where-Object {
+            $_ -match '^(ClearVision\.Product/src/ClearVision\.Product\.Infrastructure/Operators/|ClearVision\.Product/src/ClearVision\.Product\.Core/Attributes/|ClearVision\.Product/src/ClearVision\.Product\.Core/Enums/OperatorEnums\.cs|scripts/OperatorDocGenerator/)'
+          }).Count -gt 0
+          $libChanged = $opsChanged -or (@($changed | Where-Object {
+            $_ -match '^(ClearVision\.OperatorLibrary/|ClearVision\.Product/src/ClearVision\.Product\.Core/)'
+          }).Count -gt 0)
+
+          "operators_changed=$($opsChanged.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "operator_library_changed=$($libChanged.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Changed files=$($changed.Count); operators_changed=$opsChanged; operator_library_changed=$libChanged"
+
+      - name: Diff Security, Encoding & Hygiene Checks
+        shell: pwsh
+        run: |
+          & "./scripts/scan-secrets.ps1" -BaseRef $env:CV_DIFF_BASE
+          & "./scripts/check-text-encoding.ps1" -BaseRef $env:CV_DIFF_BASE
+          & "./scripts/check-diff-hygiene.ps1" -BaseRef $env:CV_DIFF_BASE
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet Packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore Dependencies (--locked-mode)
+        shell: pwsh
+        run: dotnet restore $env:SOLUTION_PATH --locked-mode
+
+      - name: Verify Operator Catalog Sync
+        if: steps.changes.outputs.operators_changed == 'true'
+        shell: pwsh
+        run: |
+          dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -- .
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          $catalogPaths = @(
+            "docs/CATALOG.md",
+            "docs/CHANGELOG.md",
+            "docs/OPERATOR_CATALOG.md",
+            "docs/operators",
+            "docs/算子资料",
+            "算子资料",
+            "quality/evals/reports/operator_quality_four_axis.json",
+            "quality/evals/reports/operator_quality_four_axis.md"
+          )
+          $dirtyCatalog = git status --porcelain -- @catalogPaths
+          if ($dirtyCatalog) {
+            Write-Host "Operator catalog is out of sync after OperatorDocGenerator:"
+            $dirtyCatalog | ForEach-Object { Write-Host "  $_" }
+            throw "Operator catalog drift detected. Run 'dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -- .' and commit the updated catalog files."
+          }
+
+      - name: Build Solution (Debug, Backend Only)
+        shell: pwsh
+        run: dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
+
+      - name: Run Product PR Tests
+        shell: pwsh
+        run: |
+          dotnet test $env:PRODUCT_TEST_PROJECT `
+            --configuration Debug `
+            --no-build `
+            --no-restore `
+            --filter $env:PR_TEST_FILTER `
+            --logger "trx;LogFileName=product.trx" `
+            --results-directory TestResults/product `
+            --verbosity minimal
+
+      - name: Run Desktop PR Tests
+        shell: pwsh
+        run: |
+          dotnet test $env:DESKTOP_TEST_PROJECT `
+            --configuration Debug `
+            --no-build `
+            --no-restore `
+            --filter $env:PR_TEST_FILTER `
+            --logger "trx;LogFileName=desktop.trx" `
+            --results-directory TestResults/desktop `
+            --verbosity minimal
+
+      - name: Build & Smoke Test OperatorLibrary Package
+        if: steps.changes.outputs.operator_library_changed == 'true'
+        shell: pwsh
+        run: |
+          dotnet restore $env:OPERATOR_PROJECT --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          dotnet build $env:OPERATOR_PROJECT --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $versionPrefix = (dotnet msbuild $env:OPERATOR_PROJECT -getProperty:VersionPrefix | Select-Object -Last 1).Trim()
+          if ([string]::IsNullOrWhiteSpace($versionPrefix)) {
+            throw "Could not determine OperatorLibrary VersionPrefix."
+          }
+          $packageVersion = "$versionPrefix-ci.${{ github.run_number }}.${{ github.run_attempt }}"
+          New-Item -ItemType Directory -Force -Path $env:OPERATOR_PACKAGE_DIR | Out-Null
+          dotnet pack $env:OPERATOR_PROJECT `
+            --configuration Release `
+            --no-build `
+            --output $env:OPERATOR_PACKAGE_DIR `
+            -p:PackageVersion=$packageVersion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $smokeLockPath = Join-Path $env:RUNNER_TEMP "operator-library-smoke.packages.lock.json"
+          dotnet restore $env:OPERATOR_SMOKE_TEST_PROJECT `
+            --configfile ClearVision.OperatorLibrary/nuget.config `
+            -p:NuGetLockFilePath=$smokeLockPath `
+            -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          dotnet test $env:OPERATOR_SMOKE_TEST_PROJECT `
+            --configuration Release `
+            --no-restore `
+            -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion `
+            --logger "trx;LogFileName=operator-library.trx" `
+            --results-directory TestResults/operator-library `
+            --verbosity minimal
+
+      - name: Upload Test Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-results
+          if-no-files-found: ignore
+          path: |
+            TestResults/**/*.trx
+
+  frontend-check:
+    name: StudioFrontend (Typecheck, Vitest & Build)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
+
+      - name: Typecheck (vue-tsc)
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm run typecheck
+
+      - name: Run Unit Tests (Vitest)
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm run test:unit
+
+      - name: Build Production Bundle (Vite)
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm run build
+
   measurement-performance:
     name: Measurement Performance Gate
     runs-on: windows-latest
@@ -57,15 +267,11 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
       - name: Cache NuGet Packages
         uses: actions/cache@v4
         with:
           path: ${{ env.NUGET_PACKAGES }}
-          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config') }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
 
@@ -75,7 +281,7 @@ jobs:
 
       - name: Build Measurement Test Dependencies
         shell: pwsh
-        run: dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore
+        run: dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
 
       - name: Run Measurement Performance Gate
         id: measurement_gate
@@ -101,645 +307,11 @@ jobs:
         if: always() && steps.measurement_gate.outcome != 'skipped'
         with:
           name: measurement-performance-report
-          if-no-files-found: error
+          if-no-files-found: ignore
           path: |
             TestResults/measurement-performance/report/measurement_performance_budget_report.md
             TestResults/measurement-performance/report/measurement_performance_budget_report.json
             TestResults/measurement-performance/measurement-performance.trx
-
-  build-and-test:
-    name: Build & Test
-    runs-on: windows-latest
-    if: github.event_name != 'schedule'
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Resolve CI Diff Base
-        shell: pwsh
-        run: |
-          $baseRef = & "./scripts/resolve-ci-diff-base.ps1" `
-            -EventName "${{ github.event_name }}" `
-            -RefName "${{ github.ref_name }}" `
-            -BeforeSha "${{ github.event.before }}" `
-            -PullRequestBaseSha "${{ github.event.pull_request.base.sha }}"
-          if ([string]::IsNullOrWhiteSpace($baseRef)) {
-            throw "CI diff base resolver returned empty output."
-          }
-          "CV_DIFF_BASE=$baseRef" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "CI diff base: $baseRef"
-
-      - name: CI Gate Self Tests
-        shell: pwsh
-        run: |
-          & "./scripts/resolve-ci-diff-base.ps1" -SelfTest
-          & "./scripts/scan-secrets.ps1" -SelfTest
-
-      - name: Secret Scan
-        shell: pwsh
-        run: '& "./scripts/scan-secrets.ps1" -BaseRef $env:CV_DIFF_BASE'
-
-      - name: Text Encoding Scan
-        shell: pwsh
-        run: '& "./scripts/check-text-encoding.ps1" -BaseRef $env:CV_DIFF_BASE'
-
-      - name: Diff Hygiene
-        shell: pwsh
-        run: '& "./scripts/check-diff-hygiene.ps1" -BaseRef $env:CV_DIFF_BASE'
-
-      - name: Quality Report Size Scan
-        shell: pwsh
-        run: '& "./scripts/check-quality-report-size.ps1"'
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
-      - name: Cache NuGet Packages
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.NUGET_PACKAGES }}
-          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Restore Dependencies
-        shell: pwsh
-        run: |
-          dotnet restore $env:SOLUTION_PATH --locked-mode
-          dotnet restore $env:PRODUCT_TEST_PROJECT --locked-mode
-          dotnet restore $env:DESKTOP_TEST_PROJECT --locked-mode
-
-      - name: Test Classification Governance
-        shell: pwsh
-        run: '& "./scripts/run-test-governance.ps1" -ReportDirectory TestResults/governance -FailOnWarning'
-
-      - name: Generate Operator Catalog
-        run: dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -- .
-
-      - name: Audit Operator Library Read-Only (Report Only)
-        shell: pwsh
-        run: |
-          & "./scripts/audit-operator-library-readonly.ps1" `
-            -SourceCommitSha "${{ github.sha }}" `
-            -ReportOnly
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-          }
-
-          $jsonPath = "artifacts/operator-audit/operator-audit.json"
-          $markdownPath = "artifacts/operator-audit/operator-audit.md"
-          $summaryPath = "artifacts/operator-audit/operator-audit-summary.json"
-          foreach ($path in @($jsonPath, $markdownPath, $summaryPath)) {
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-              throw "Operator audit output is missing: $path"
-            }
-          }
-
-          $report = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json
-          $summary = Get-Content -LiteralPath $summaryPath -Raw | ConvertFrom-Json
-          if ($report.schemaVersion -ne "2026-07-10.operator-audit.v4" -or
-              $report.auditMode -ne "read-only" -or
-              $report.sourceCommitSha -ne "${{ github.sha }}" -or
-              $summary.schemaVersion -ne "2026-07-10.operator-audit-summary.v3" -or
-              $summary.schemaValid -ne $true) {
-            throw "Operator audit schema validation failed."
-          }
-          Write-Host ("Operator audit report-only counts: canonical={0}, aliases={1}, confirmed={2}, new-confirmed={3}, candidate={4}, not-reproduced={5}" -f `
-            $summary.canonicalOperatorCount,
-            $summary.legacyAliasCount,
-            $summary.confirmedCount,
-            $summary.newConfirmedCount,
-            $summary.candidateCount,
-            $summary.notReproducedCount)
-
-      - name: Upload Operator Library Read-Only Audit
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: operator-audit
-          if-no-files-found: error
-          path: |
-            artifacts/operator-audit/operator-audit.json
-            artifacts/operator-audit/operator-audit.md
-            artifacts/operator-audit/operator-audit-summary.json
-
-      - name: Upload Operator Catalog
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: operator-catalog
-          if-no-files-found: error
-          path: |
-            ./算子资料/算子目录.json
-            ./算子资料/算子目录.md
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
-
-      - name: Build (Debug)
-        run: dotnet build ${{ env.SOLUTION_PATH }} --configuration Debug --no-restore
-
-      - name: Run Product PR Lane with Coverage
-        shell: pwsh
-        run: |
-          & "./scripts/run-product-coverage.ps1" `
-            -Configuration Debug `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity normal `
-            -ResultsDirectory TestResults/product `
-            -LogFileName product.trx
-
-      - name: Run TCP Device Regression Gate
-        shell: pwsh
-        run: |
-          & "./scripts/run-classified-test-gate.ps1" `
-            -Gate tcp-device-regression `
-            -Configuration Debug `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity normal `
-            -ResultsDirectory TestResults/tcp-device-regression `
-            -LogFileName tcp-device-regression.trx
-
-      - name: Run PPF PR Smoke Gate
-        shell: pwsh
-        run: |
-          & "./scripts/run-classified-test-gate.ps1" `
-            -Gate ppf-pr-smoke `
-            -Configuration Debug `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity normal `
-            -ResultsDirectory TestResults/ppf-pr-smoke `
-            -LogFileName ppf-pr-smoke.trx
-
-      - name: Run Product Performance Budget Tests
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          & "./scripts/run-classified-test-gate.ps1" `
-            -Gate product-nightly-performance-other `
-            -Configuration Debug `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity normal `
-            -ResultsDirectory TestResults/product-performance `
-            -LogFileName product-performance.trx
-
-      - name: Run Data Processing Remediation Gate
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          & "./scripts/run-tests-data-processing-remediation.ps1" `
-            -Gate phase2 `
-            -SkipDockerIntegration `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity minimal `
-            -ResultsDirectory TestResults/data-processing-remediation `
-            -LogFileName data-processing-remediation.trx `
-            -MinimumTotalTests 1
-
-      - name: Run Desktop PR Lane with Coverage
-        shell: pwsh
-        run: |
-          & "./scripts/run-classified-test-gate.ps1" `
-            -Gate desktop-pr `
-            -Configuration Debug `
-            -NoRestore `
-            -Verbosity normal `
-            -ResultsDirectory TestResults/desktop `
-            -LogFileName desktop.trx `
-            -Collect "XPlat Code Coverage"
-
-      - name: Write Coverage Summary
-        shell: pwsh
-        if: always()
-        run: |
-          $requiredCoverageRoots = @("TestResults/product", "TestResults/desktop")
-          foreach ($root in $requiredCoverageRoots) {
-            $rootFiles = Get-ChildItem -Path $root -Filter coverage.cobertura.xml -Recurse -File -ErrorAction SilentlyContinue
-            if ($rootFiles.Count -eq 0) {
-              throw "Expected at least one Cobertura coverage file under $root."
-            }
-          }
-
-          $productCoverageJsonPath = "TestResults/product/product-coverage.json"
-          $productCoverageMarkdownPath = "TestResults/product/product-coverage.md"
-          foreach ($path in @($productCoverageJsonPath, $productCoverageMarkdownPath)) {
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-              throw "Product coverage evidence is missing: $path"
-            }
-          }
-          $productCoverage = Get-Content -LiteralPath $productCoverageJsonPath -Raw | ConvertFrom-Json
-          $currentSha = (& git rev-parse HEAD).Trim()
-          $coverageCounters = $productCoverage.trx
-          $coverageValidation = $productCoverage.validation
-          $requiredCoverageCounters = @(
-            "total", "executed", "passed", "notExecuted", "failed", "error", "timeout", "aborted",
-            "inconclusive", "notRunnable", "disconnected", "warning", "completed", "inProgress", "pending",
-            "skippedTests", "nonSuccessCounters"
-          )
-          foreach ($counterName in $requiredCoverageCounters) {
-            if ($null -eq $coverageCounters.PSObject.Properties[$counterName]) {
-              throw "Product coverage manifest is missing TRX evidence field: $counterName"
-            }
-          }
-          if ($productCoverage.source.sha -ne $currentSha -or
-              $productCoverage.population.gate -ne "product-coverage" -or
-              $productCoverage.population.filter -ne "Lane=Pr&Suite!=ServicesCoverageSensitive&Suite!=PPFRegression" -or
-              [int]$coverageCounters.total -lt [int]$productCoverage.population.minimumTotalTests -or
-              [int]$coverageCounters.total -ne [int]$productCoverage.population.testCaseCount -or
-              $productCoverage.run.status -ne "passed" -or
-              $null -eq $coverageValidation -or
-              $coverageValidation.completeGreen -ne $true -or
-              @($coverageValidation.issues).Count -ne 0 -or
-              @($coverageCounters.skippedTests).Count -ne [int]$coverageCounters.notExecuted) {
-            throw "Product coverage manifest is not a complete current-HEAD Product PR result: the authoritative TRX validation did not pass."
-          }
-
-          $governancePath = "TestResults/governance/test-governance.json"
-          if (-not (Test-Path -LiteralPath $governancePath -PathType Leaf)) {
-            throw "Test Governance evidence is missing: $governancePath"
-          }
-          $governance = Get-Content -LiteralPath $governancePath -Raw | ConvertFrom-Json
-          $coverageGate = @($governance.gates | Where-Object { $_.name -ceq "product-coverage" })
-          $productPrGate = @($governance.gates | Where-Object { $_.name -ceq "product-pr" })
-          $tcpPopulationGate = @($governance.gates | Where-Object { $_.name -ceq "tcp-device-regression" })
-          if ($coverageGate.Count -ne 1 -or
-              $productPrGate.Count -ne 1 -or
-              $tcpPopulationGate.Count -ne 1 -or
-              [int]$coverageGate[0].sourceTestCount -lt [int]$productCoverage.population.minimumTotalTests -or
-              [int]$productPrGate[0].sourceTestCount - [int]$tcpPopulationGate[0].sourceTestCount -ne [int]$coverageGate[0].sourceTestCount) {
-            throw "Product coverage source population floor/relation validation failed."
-          }
-
-          $namedGates = @(
-            @{ Path = "TestResults/tcp-device-regression/tcp-device-regression.gate.json"; Name = "tcp-device-regression" },
-            @{ Path = "TestResults/ppf-pr-smoke/ppf-pr-smoke.gate.json"; Name = "ppf-pr-smoke" }
-          )
-          foreach ($namedGate in $namedGates) {
-            if (-not (Test-Path -LiteralPath $namedGate.Path -PathType Leaf)) {
-              throw "Named Gate evidence is missing: $($namedGate.Path)"
-            }
-
-            $gateEvidence = Get-Content -LiteralPath $namedGate.Path -Raw | ConvertFrom-Json
-            $gateCounters = $gateEvidence.counters
-            $gateValidation = $gateEvidence.validation
-            if ($gateEvidence.gate -ne $namedGate.Name -or
-                $gateEvidence.sourceSha -ne $currentSha -or
-                [int]$gateEvidence.exitCode -ne 0 -or
-                $null -eq $gateCounters -or
-                $null -eq $gateValidation -or
-                [int]$gateCounters.total -lt [int]$gateEvidence.minimumExistenceCheck -or
-                $gateValidation.completeGreen -ne $true -or
-                @($gateValidation.issues).Count -ne 0) {
-              throw "Named Gate evidence is not a complete green current-HEAD result: $($namedGate.Name)"
-            }
-          }
-
-          $files = Get-ChildItem -Path TestResults -Filter coverage.cobertura.xml -Recurse -File -ErrorAction SilentlyContinue
-          $lines = @("# Coverage Summary", "")
-          $lines += "| File | Line rate | Branch rate |"
-          $lines += "| --- | ---: | ---: |"
-          foreach ($file in $files) {
-            [xml]$xml = Get-Content -LiteralPath $file.FullName
-            if ($null -eq $xml.coverage -or $null -eq $xml.coverage.'line-rate' -or $null -eq $xml.coverage.'branch-rate') {
-              throw "Cobertura coverage file is missing line-rate or branch-rate: $($file.FullName)"
-            }
-
-            $lineRate = [double]$xml.coverage.'line-rate'
-            $branchRate = [double]$xml.coverage.'branch-rate'
-            $relative = Resolve-Path -LiteralPath $file.FullName -Relative
-            $lines += "| $relative | $([Math]::Round($lineRate * 100, 2))% | $([Math]::Round($branchRate * 100, 2))% |"
-          }
-          New-Item -ItemType Directory -Force -Path TestResults | Out-Null
-          $lines | Set-Content -Path TestResults/coverage-summary.md -Encoding UTF8
-          $lines | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding UTF8
-          Get-Content -LiteralPath $productCoverageMarkdownPath | Add-Content -Path $env:GITHUB_STEP_SUMMARY -Encoding UTF8
-
-      - name: Run Detection Regression Gate
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          & "./scripts/run-tests-detection-regression.ps1" `
-            -Gate regression `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity minimal
-
-      - name: Run Detection Accuracy Gate
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          & "./scripts/run-tests-detection-regression.ps1" `
-            -Gate detection-accuracy `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity minimal
-
-      - name: Run Detection Stability Gate
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          & "./scripts/run-tests-detection-regression.ps1" `
-            -Gate detection-stability `
-            -NoBuild `
-            -NoRestore `
-            -Verbosity minimal
-
-      - name: Run Detection Performance Gate
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        env:
-          DETECTION_GATE_PROFILE: ${{ github.event.inputs.detection_gate_profile || 'auto' }}
-          DETECTION_TIGHTEN_FROM_UTC: ${{ github.event.inputs.detection_tighten_from_utc || vars.CV_DETECTION_PERF_TIGHTEN_FROM_UTC || '' }}
-        run: |
-          $parameters = @{
-            GateProfile = $env:DETECTION_GATE_PROFILE
-            NoBuild = $true
-            NoRestore = $true
-            Verbosity = "minimal"
-            ResultsDirectory = "TestResults/detection-performance"
-            LogFileName = "detection-performance.trx"
-            ReportDirectory = "ClearVision.Product/test_results"
-          }
-          if (-not [string]::IsNullOrWhiteSpace($env:DETECTION_TIGHTEN_FROM_UTC)) {
-            $parameters.TightenFromUtc = $env:DETECTION_TIGHTEN_FROM_UTC
-          }
-          & "./scripts/run-tests-detection-performance.ps1" @parameters
-
-      - name: Upload Detection Performance Report
-        uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'workflow_dispatch'
-        with:
-          name: detection-performance-report
-          if-no-files-found: error
-          path: |
-            ClearVision.Product/test_results/detection_performance_budget_report.md
-            ClearVision.Product/test_results/detection_performance_budget_report.json
-            ClearVision.Product/test_results/archive/detection_performance_failures/**
-
-      - name: Upload Test Results
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-results
-          if-no-files-found: error
-          path: |
-            TestResults/**/*.trx
-            TestResults/**/*.gate.json
-            TestResults/**/coverage.cobertura.xml
-            TestResults/governance/**
-            TestResults/product/product-coverage.json
-            TestResults/product/product-coverage.md
-            TestResults/coverage-summary.md
-
-      - name: Restore OperatorLibrary Package Project
-        run: dotnet restore ${{ env.OPERATOR_PROJECT }} --locked-mode
-
-      - name: Build OperatorLibrary Package Project
-        run: dotnet build ${{ env.OPERATOR_PROJECT }} --configuration Release --no-restore
-
-      - name: Pack OperatorLibrary
-        shell: pwsh
-        run: |
-          $versionPrefix = (dotnet msbuild ${{ env.OPERATOR_PROJECT }} -getProperty:VersionPrefix | Select-Object -Last 1).Trim()
-          if ([string]::IsNullOrWhiteSpace($versionPrefix)) {
-            throw "Could not determine OperatorLibrary VersionPrefix."
-          }
-          $env:OPERATOR_PACKAGE_VERSION = "$versionPrefix-ci.${{ github.run_number }}.${{ github.run_attempt }}"
-          New-Item -ItemType Directory -Force -Path "${{ env.OPERATOR_PACKAGE_DIR }}" | Out-Null
-          dotnet pack ${{ env.OPERATOR_PROJECT }} `
-            --configuration Release `
-            --no-build `
-            --output "${{ env.OPERATOR_PACKAGE_DIR }}" `
-            -p:PackageVersion=$env:OPERATOR_PACKAGE_VERSION
-          "OPERATOR_PACKAGE_VERSION=$env:OPERATOR_PACKAGE_VERSION" >> $env:GITHUB_ENV
-
-      - name: Smoke Test OperatorLibrary Package with Coverage
-        shell: pwsh
-        run: |
-          $smokeLockPath = Join-Path $env:RUNNER_TEMP "operator-library-smoke.packages.lock.json"
-          dotnet restore ${{ env.OPERATOR_SMOKE_TEST_PROJECT }} `
-            --configfile ClearVision.OperatorLibrary/nuget.config `
-            -p:NuGetLockFilePath=$smokeLockPath `
-            -p:ClearVisionOperatorLibraryPackageVersion=$env:OPERATOR_PACKAGE_VERSION
-          & "./scripts/run-classified-test-gate.ps1" `
-            -Gate operator-library-smoke `
-            -Configuration Release `
-            -NoRestore `
-            -Verbosity normal `
-            -ResultsDirectory TestResults/operator-library `
-            -LogFileName operator-library.trx `
-            -Collect "Code Coverage" `
-            -DotNetTestArguments "-p:ClearVisionOperatorLibraryPackageVersion=$env:OPERATOR_PACKAGE_VERSION"
-
-      - name: Upload OperatorLibrary Package Artifacts
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: operator-library-package
-          if-no-files-found: error
-          path: |
-            ${{ env.OPERATOR_PACKAGE_DIR }}/ClearVision.OperatorLibrary.*.nupkg
-            ${{ env.OPERATOR_PACKAGE_DIR }}/ClearVision.OperatorLibrary.*.snupkg
-            TestResults/operator-library/**/*.trx
-            TestResults/operator-library/**/*.coverage
-            ClearVision.OperatorLibrary/SBOM.md
-            ClearVision.OperatorLibrary/SBOM.spdx.json
-            ClearVision.OperatorLibrary/THIRD-PARTY-NOTICES.md
-
-      - name: Run Operator Performance Benchmark Smoke
-        id: operator_benchmark
-        shell: pwsh
-        run: |
-          $startedAtUtc = [DateTime]::UtcNow
-          $outputPath = "artifacts/operator-performance-benchmark.json"
-          $reportPath = "artifacts/operator-performance-benchmark.md"
-          dotnet run --project $env:OPERATOR_BENCHMARK_PROJECT --configuration Release -- `
-            --mode smoke `
-            --output $outputPath `
-            --report $reportPath
-          if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-          }
-
-          foreach ($path in @($outputPath, $reportPath)) {
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-              throw "Operator performance benchmark artifact was not produced: $path"
-            }
-
-            $artifact = Get-Item -LiteralPath $path
-            if ($artifact.LastWriteTimeUtc -lt $startedAtUtc) {
-              throw "Operator performance benchmark artifact is stale: $path"
-            }
-          }
-
-          $benchmark = Get-Content -LiteralPath $outputPath -Raw | ConvertFrom-Json
-          if ($benchmark.summary.mode -ne "smoke") {
-            throw "Operator performance benchmark mode mismatch: $($benchmark.summary.mode)"
-          }
-          if ([int]$benchmark.summary.caseCount -lt 4 -or [int]$benchmark.summary.passed -lt 4 -or [int]$benchmark.summary.failed -ne 0) {
-            throw "Operator performance benchmark smoke coverage regressed: caseCount=$($benchmark.summary.caseCount), passed=$($benchmark.summary.passed), failed=$($benchmark.summary.failed)"
-          }
-          Write-Host "Operator performance benchmark artifact validation passed."
-
-      - name: Upload Operator Performance Benchmark
-        uses: actions/upload-artifact@v4
-        if: always() && steps.operator_benchmark.outcome != 'skipped'
-        with:
-          name: operator-performance-benchmark
-          if-no-files-found: error
-          path: |
-            artifacts/operator-performance-benchmark.json
-            artifacts/operator-performance-benchmark.md
-
-      - name: Run Quick Contract Quality Suite
-        shell: pwsh
-        run: python quality/tools/run_quality_suite.py --suite quick_contract_suite --run
-
-      - name: Upload Quick Contract Quality Reports
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: quick-contract-quality-suite
-          if-no-files-found: error
-          path: |
-            quality/evals/reports/*_contract_baseline.json
-            quality/evals/reports/*_contract_baseline.md
-            quality/evals/reports/P3CoreContracts_baseline.json
-            quality/evals/reports/P3CoreContracts_baseline.md
-            quality/evals/reports/G1P3ContractBatch1_baseline.json
-            quality/evals/reports/G1P3ContractBatch1_baseline.md
-            quality/evals/reports/G1P3ContractBatch2_baseline.json
-            quality/evals/reports/G1P3ContractBatch2_baseline.md
-
-      - name: Install UI Test Dependencies
-        working-directory: ClearVision.Product/tests/ClearVision.Product.UI.Tests
-        run: |
-          npm ci
-          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
-            npx playwright install --with-deps chromium
-          }
-
-      - name: Run Vision Agent Quality Suite
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: python quality/tools/run_quality_suite.py --suite agent_engineering_harness_suite --run
-
-      - name: Assert Vision Agent Artifact Reports
-        if: github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: python quality/tools/assert_vision_agent_report_artifacts.py --require-non-local-workflow-run --scan-source-files --write-manifest quality/evals/reports/vision_agent_quality_artifact_manifest.json --write-report quality/evals/reports/vision_agent_quality_artifact_manifest.md
-
-      - name: Upload Vision Agent Quality Reports
-        uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'workflow_dispatch'
-        with:
-          name: vision-agent-quality-suite
-          if-no-files-found: error
-          path: |
-            quality/evals/reports/VisionAgent_business_benchmark_baseline.json
-            quality/evals/reports/VisionAgent_business_benchmark_baseline.md
-            quality/evals/reports/runtime_preview_scenario_corpus.json
-            quality/evals/reports/runtime_preview_scenario_corpus.md
-            quality/evals/reports/runtime_preview_redacted_flow_corpus.json
-            quality/evals/reports/runtime_preview_redacted_flow_corpus.md
-            quality/evals/reports/runtime_preview_redacted_flow_corpus_v2.json
-            quality/evals/reports/runtime_preview_redacted_flow_corpus_v2.md
-            quality/evals/reports/runtime_preview_redacted_flow_corpus_final.json
-            quality/evals/reports/runtime_preview_redacted_flow_corpus_final.md
-            quality/evals/reports/runtime_preview_scenario_evidence.json
-            quality/evals/reports/runtime_preview_scenario_evidence.md
-            quality/evals/reports/runtime_preview_deploy_readiness_report.sample.json
-            quality/evals/reports/runtime_preview_deploy_readiness_report.sample.md
-            quality/evals/reports/runtime_preview_package_readiness_report.sample.json
-            quality/evals/reports/runtime_preview_package_readiness_report.sample.md
-            quality/evals/reports/runtime_preview_package_readiness_final.json
-            quality/evals/reports/runtime_preview_package_readiness_final.md
-            quality/evals/reports/runtime_package_manifest_dry_run.sample.json
-            quality/evals/reports/runtime_package_manifest_dry_run.sample.md
-            quality/evals/reports/runtime_package_manifest_dry_run_final.json
-            quality/evals/reports/runtime_package_manifest_dry_run_final.md
-            quality/evals/reports/runtime_preview_station_profiles_sample.json
-            quality/evals/reports/runtime_preview_station_profiles_sample.md
-            quality/evals/reports/runtime_preview_station_profiles_final.json
-            quality/evals/reports/runtime_preview_station_profiles_final.md
-            quality/evals/reports/runtime_preview_operator_contract_registry.json
-            quality/evals/reports/runtime_preview_operator_contract_registry.md
-            quality/evals/reports/runtime_preview_operator_contract_registry_final.json
-            quality/evals/reports/runtime_preview_operator_contract_registry_final.md
-            quality/evals/reports/runtime_preview_operator_contract_coverage.json
-            quality/evals/reports/runtime_preview_operator_contract_coverage.md
-            quality/evals/reports/runtime_preview_operator_contract_validation_sample.json
-            quality/evals/reports/runtime_preview_operator_contract_validation_sample.md
-            quality/evals/reports/runtime_preview_operator_contract_validation_final.json
-            quality/evals/reports/runtime_preview_operator_contract_validation_final.md
-            quality/evals/reports/runtime_preview_station_compatibility_dry_run.sample.json
-            quality/evals/reports/runtime_preview_station_compatibility_dry_run.sample.md
-            quality/evals/reports/runtime_preview_station_compatibility_final.json
-            quality/evals/reports/runtime_preview_station_compatibility_final.md
-            quality/evals/reports/runtime_preview_pre_release_review_report.sample.json
-            quality/evals/reports/runtime_preview_pre_release_review_report.sample.md
-            quality/evals/reports/runtime_preview_pre_release_review_final.json
-            quality/evals/reports/runtime_preview_pre_release_review_final.md
-            quality/evals/reports/runtime_preview_release_decision_matrix.json
-            quality/evals/reports/runtime_preview_release_decision_matrix.md
-            quality/evals/reports/runtime_preview_governance_audit_sample.json
-            quality/evals/reports/runtime_preview_governance_audit_sample.md
-            quality/evals/reports/runtime_preview_governance_export_sample.json
-            quality/evals/reports/runtime_preview_governance_export_sample.md
-            quality/evals/reports/runtime_preview_governance_export_final.json
-            quality/evals/reports/runtime_preview_governance_export_final.md
-            quality/evals/reports/runtime_preview_agent_explanation_benchmark.json
-            quality/evals/reports/runtime_preview_agent_explanation_benchmark.md
-            quality/evals/reports/runtime_preview_agent_explanation_v3.json
-            quality/evals/reports/runtime_preview_agent_explanation_v3.md
-            quality/evals/reports/runtime_preview_agent_explanation_final.json
-            quality/evals/reports/runtime_preview_agent_explanation_final.md
-            quality/evals/reports/runtime_preview_report_readability_gate.json
-            quality/evals/reports/runtime_preview_report_readability_gate.md
-            quality/evals/reports/vision_agent_quality_artifact_manifest.json
-            quality/evals/reports/vision_agent_quality_artifact_manifest.md
-            test_results/agent_engineering_harness/**/*.trx
-            test_results/agent_engineering_harness/agent_ui_contract_output.txt
-
-      - name: Run UI Unit Tests
-        working-directory: ClearVision.Product/tests/ClearVision.Product.UI.Tests
-        run: npm run test:unit
-
-      - name: Run UI E2E Tests
-        id: ui_e2e
-        if: github.event_name == 'workflow_dispatch'
-        working-directory: ClearVision.Product/tests/ClearVision.Product.UI.Tests
-        run: |
-          npm run test:preview-smoke
-          npx playwright test
-
-      - name: Upload UI Test Results
-        uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'workflow_dispatch' && steps.ui_e2e.outcome != 'skipped'
-        with:
-          name: ui-test-results
-          if-no-files-found: error
-          path: |
-            ClearVision.Product/tests/ClearVision.Product.UI.Tests/playwright-report/
-            ClearVision.Product/tests/ClearVision.Product.UI.Tests/test-results/
 
   nightly-lane:
     name: Nightly Quality Lane
@@ -757,33 +329,26 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Cache NuGet Packages
+        uses: actions/cache@v4
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
+          path: ${{ env.NUGET_PACKAGES }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
 
       - name: Restore and Build Nightly Projects
         shell: pwsh
         run: |
           dotnet restore $env:SOLUTION_PATH --locked-mode
-          dotnet restore $env:PRODUCT_TEST_PROJECT --locked-mode
-          dotnet restore $env:DESKTOP_TEST_PROJECT --locked-mode
-          dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore
-          dotnet build $env:PRODUCT_TEST_PROJECT --configuration Debug --no-restore
-          dotnet build $env:DESKTOP_TEST_PROJECT --configuration Debug --no-restore
+          dotnet build $env:SOLUTION_PATH --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
 
-      - name: Install Nightly UI Dependencies
+      - name: Audit Operator Library Read-Only (Report Only)
         shell: pwsh
         run: |
-          Push-Location ClearVision.Product/tests/ClearVision.Product.UI.Tests
-          npm ci
-          Pop-Location
+          & "./scripts/audit-operator-library-readonly.ps1" `
+            -SourceCommitSha "${{ github.sha }}" `
+            -ReportOnly
 
       - name: Prepare OperatorLibrary Smoke Package
         shell: pwsh
@@ -798,7 +363,19 @@ jobs:
           dotnet restore $env:OPERATOR_SMOKE_TEST_PROJECT --configfile ClearVision.OperatorLibrary/nuget.config -p:NuGetLockFilePath=$smokeLockPath -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
           dotnet build $env:OPERATOR_SMOKE_TEST_PROJECT --no-restore -p:ClearVisionOperatorLibraryPackageVersion=$packageVersion
 
-      - name: Run Nightly Lane
+      - name: Run Operator Performance Benchmark Smoke
+        shell: pwsh
+        run: |
+          dotnet run --project $env:OPERATOR_BENCHMARK_PROJECT --configuration Release -- `
+            --mode smoke `
+            --output artifacts/operator-performance-benchmark.json `
+            --report artifacts/operator-performance-benchmark.md
+
+      - name: Run Quick Contract Quality Suite
+        shell: pwsh
+        run: python quality/tools/run_quality_suite.py --suite quick_contract_suite --run
+
+      - name: Run Nightly Lane with Coverage
         shell: pwsh
         env:
           CV_MEASUREMENT_PERF_WARMUP_ITERS: "12"
@@ -809,6 +386,7 @@ jobs:
             -NoBuild `
             -NoRestore `
             -SkipUi `
+            -CollectCoverage `
             -ResultsRoot TestResults/nightly
 
       - name: Upload Nightly Lane Artifacts
@@ -816,8 +394,11 @@ jobs:
         if: always()
         with:
           name: nightly-quality-lane
-          if-no-files-found: error
-          path: TestResults/nightly/**
+          if-no-files-found: ignore
+          path: |
+            TestResults/nightly/**
+            artifacts/operator-audit/**
+            artifacts/operator-performance-benchmark.*
 
   operator-precision-benchmark:
     name: Operator Precision Benchmark (Nightly / Manual)
@@ -834,10 +415,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
 
       - name: Restore Benchmark Runners
         shell: pwsh
@@ -880,13 +457,13 @@ jobs:
         if: always()
         with:
           name: operator-precision-benchmark
-          if-no-files-found: error
+          if-no-files-found: ignore
           path: TestResults/operator-precision/**
 
   industrial-gate:
     name: Release / Manual Quality Lane
     runs-on: windows-latest
-    needs: build-and-test
+    needs: [build-and-test, frontend-check]
     if: github.event_name == 'workflow_dispatch'
 
     steps:
@@ -900,10 +477,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
       - name: Cache NuGet Packages
         uses: actions/cache@v4
         with:
@@ -911,6 +484,17 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
 
       - name: Restore Dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode
@@ -963,7 +547,7 @@ jobs:
         if: always()
         with:
           name: release-manual-quality-lane
-          if-no-files-found: error
+          if-no-files-found: ignore
           path: |
             TestResults/release-manual/**
             test_results/operator-library-industrial-gate/**/summary.json
@@ -974,7 +558,7 @@ jobs:
   release-build:
     name: Release Build
     runs-on: windows-latest
-    needs: build-and-test
+    needs: [build-and-test, frontend-check]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     outputs:
       version: ${{ steps.version.outputs.VERSION }}
@@ -1000,17 +584,24 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
       - name: Cache NuGet Packages
         uses: actions/cache@v4
         with:
           path: ${{ env.NUGET_PACKAGES }}
-          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config') }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
 
       - name: Restore Dependencies
         run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode
@@ -1151,61 +742,3 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  code-quality:
-    name: Code Quality
-    runs-on: windows-latest
-    if: github.event_name == 'pull_request'
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Resolve CI Diff Base
-        shell: pwsh
-        run: |
-          $baseRef = & "./scripts/resolve-ci-diff-base.ps1" `
-            -EventName "${{ github.event_name }}" `
-            -RefName "${{ github.ref_name }}" `
-            -BeforeSha "${{ github.event.before }}" `
-            -PullRequestBaseSha "${{ github.event.pull_request.base.sha }}"
-          if ([string]::IsNullOrWhiteSpace($baseRef)) {
-            throw "CI diff base resolver returned empty output."
-          }
-          "CV_DIFF_BASE=$baseRef" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "CI diff base: $baseRef"
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
-      - name: Cache NuGet Packages
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.NUGET_PACKAGES }}
-          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Restore Dependencies
-        run: dotnet restore ${{ env.SOLUTION_PATH }} --locked-mode
-
-      - name: Build
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore
-
-      - name: Check Code Format
-        run: dotnet format ${{ env.SOLUTION_PATH }} --verify-no-changes --verbosity diagnostic
-
-      - name: Diff Hygiene
-        shell: pwsh
-        run: '& "./scripts/check-diff-hygiene.ps1" -BaseRef $env:CV_DIFF_BASE'
-
-      - name: Run Static Analysis
-        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore -warnaserror

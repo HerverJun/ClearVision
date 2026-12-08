@@ -2,8 +2,8 @@
 // GetProject查询
 // 作者：蘅芜君
 
-using AutoMapper;
 using ClearVision.Product.Application.DTOs;
+using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
 using MediatR;
 
@@ -14,17 +14,29 @@ public record GetProjectQuery(Guid Id) : IRequest<ProjectDto?>;
 public class GetProjectQueryHandler : IRequestHandler<GetProjectQuery, ProjectDto?>
 {
     private readonly IProjectRepository _repository;
-    private readonly IMapper _mapper;
 
-    public GetProjectQueryHandler(IProjectRepository repository, IMapper mapper)
+    public GetProjectQueryHandler(IProjectRepository repository)
     {
         _repository = repository;
-        _mapper = mapper;
     }
 
     public async Task<ProjectDto?> Handle(GetProjectQuery request, CancellationToken cancellationToken)
     {
         var project = await _repository.GetByIdAsync(request.Id);
-        return project == null ? null : _mapper.Map<ProjectDto>(project);
+        return project == null ? null : MapSummary(project);
     }
+
+    internal static ProjectDto MapSummary(Project project) => new()
+    {
+        Id = project.Id,
+        Name = project.Name,
+        Description = project.Description,
+        Version = project.Version,
+        PersistenceRevision = project.PersistenceRevision,
+        CreatedAt = project.CreatedAt,
+        ModifiedAt = project.ModifiedAt,
+        LastOpenedAt = project.LastOpenedAt,
+        GlobalSettings = project.GlobalSettings,
+        GlobalVariables = project.GlobalVariables
+    };
 }

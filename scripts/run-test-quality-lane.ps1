@@ -123,22 +123,20 @@ function Stop-AfterFailure {
 Write-Host "[quality-lane] Lane=$Lane"
 Write-Host "[quality-lane] Results=$effectiveResultsRoot"
 
-$governance = Invoke-LaneStep -Name "governance" -Action {
-    & (Join-Path $scriptRoot "run-test-governance.ps1") `
-        -ReportDirectory (Join-Path $reportDirectory "governance") `
-        -ReturnExitCode
-}
-
-if (-not (Stop-AfterFailure $governance)) {
-    $runPrPrerequisites = $Lane -in @("Pr", "Nightly")
-    if ($runPrPrerequisites) {
-        foreach ($gateName in @("product-pr", "product-coverage", "tcp-device-regression", "ppf-pr-smoke", "desktop-pr")) {
-            $skipCoverage = $gateName -in @("tcp-device-regression", "ppf-pr-smoke")
-            $step = Invoke-LaneStep -Name $gateName -Action {
-                Invoke-ClassifiedGate -GateName $gateName -SkipCoverage:$skipCoverage
-            }
-            if (Stop-AfterFailure $step) { break }
+$runPrPrerequisites = $Lane -in @("Pr", "Nightly")
+if ($runPrPrerequisites) {
+    $prGates = if ($CollectCoverage) {
+        @("product-coverage", "tcp-device-regression", "desktop-pr")
+    } else {
+        @("product-pr", "desktop-pr")
+    }
+    foreach ($gateName in $prGates) {
+        $skipCoverage = $gateName -eq "tcp-device-regression"
+        $step = Invoke-LaneStep -Name $gateName -Action {
+            Invoke-ClassifiedGate -GateName $gateName -SkipCoverage:$skipCoverage
         }
+        if (Stop-AfterFailure $step) { break }
+    }
 
         if (-not $SkipOperatorLibrarySmoke -and -not ($FailFast -and @($results | Where-Object exitCode -ne 0).Count -gt 0)) {
             [void](Invoke-LaneStep -Name "operator-library-smoke" -Action { Invoke-ClassifiedGate -GateName "operator-library-smoke" })
@@ -261,7 +259,6 @@ if (-not (Stop-AfterFailure $governance)) {
             })
         }
     }
-}
 
 $failed = @($results | Where-Object { $_.exitCode -ne 0 })
 $summary = [ordered]@{

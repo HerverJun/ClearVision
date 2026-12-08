@@ -22,9 +22,6 @@
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
     
-    <!-- 对象映射 -->
-    <PackageReference Include="AutoMapper" />
-    
     <!-- 依赖注入 -->
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     

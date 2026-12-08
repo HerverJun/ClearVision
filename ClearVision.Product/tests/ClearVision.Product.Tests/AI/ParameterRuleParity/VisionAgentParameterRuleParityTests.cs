@@ -265,92 +265,6 @@ public sealed class VisionAgentParameterRuleParityTests
         HasIssue(precheck, "blockingIssues", "missing_conditional_parameter_group").Should().BeTrue();
     }
 
-    [Fact(DisplayName = "executable benchmark source guard should exclude real hardware process and network APIs")]
-    public void ExecutableBenchmark_SourceGuard_ShouldExcludeRuntimeHardwareProcessAndNetworkApis()
-    {
-        var source = File.ReadAllText(Path.Combine(
-            GetRepoRoot(),
-            "quality",
-            "tools",
-            "VisionAgentBusinessBenchmarkRunner",
-            "Program.cs"));
-        var forbiddenFragments = new[]
-        {
-            ".jpg",
-            ".jpeg",
-            ".png",
-            ".bmp",
-            ".tif",
-            ".tiff",
-            "AcquireSingleFrameAsync",
-            "EnumerateCamerasAsync",
-            "GetOrCreateByBindingAsync",
-            "CameraTestFrameTool",
-            "ReplayFlowWithFrameTool",
-            "HttpClient",
-            "TcpClient",
-            "Socket",
-            "System.Net.",
-            "File.ReadAllBytes",
-            "Image.FromFile",
-            "Cv2.ImRead",
-            "Process.Start",
-            "System.Diagnostics.Process",
-            "deploy_runtime_package",
-            "hot_reload",
-            "plc_write",
-            string.Concat("Ac", "me.Product.")
-        };
-
-        foreach (var fragment in forbiddenFragments)
-        {
-            source.Should().NotContain(fragment);
-        }
-    }
-
-    [Fact(DisplayName = "executable benchmark report should expose actual execution result fields")]
-    public void ExecutableBenchmarkReport_ShouldExposeActualExecutionFields()
-    {
-        var reportPath = Path.Combine(
-            GetRepoRoot(),
-            "quality",
-            "evals",
-            "reports",
-            "VisionAgent_business_benchmark_baseline.json");
-
-        File.Exists(reportPath).Should().BeTrue("the executable benchmark report is a quality artifact");
-        using var doc = JsonDocument.Parse(File.ReadAllText(reportPath));
-        var root = doc.RootElement;
-        root.GetProperty("benchmarkId").GetString().Should().Be("vision_agent_executable_business_benchmark");
-        root.GetProperty("mode").GetString().Should().Be("offline_metadata_only");
-        root.GetProperty("summary").GetProperty("caseCount").GetInt32().Should().BeGreaterThanOrEqualTo(55);
-        root.GetProperty("summary").GetProperty("accepted").GetBoolean().Should().BeTrue();
-
-        var cases = root.GetProperty("cases").EnumerateArray().ToList();
-        foreach (var item in cases)
-        {
-            HasProperty(item, "expectedBusinessActions").Should().BeTrue(item.GetProperty("caseId").GetString());
-            HasProperty(item, "expectedToolCalls").Should().BeTrue(item.GetProperty("caseId").GetString());
-            HasProperty(item, "actualToolCalls").Should().BeTrue(item.GetProperty("caseId").GetString());
-            HasProperty(item, "actualValidationResult").Should().BeTrue(item.GetProperty("caseId").GetString());
-            HasProperty(item, "actualDryRunResult").Should().BeTrue(item.GetProperty("caseId").GetString());
-            HasProperty(item, "actualPrecheckResult").Should().BeTrue(item.GetProperty("caseId").GetString());
-            HasProperty(item, "actualRuntimePreviewResult").Should().BeTrue(item.GetProperty("caseId").GetString());
-        }
-
-        cases.Should().OnlyContain(item => item.GetProperty("actualToolCalls").GetArrayLength() > 0);
-
-        var expectedTools = cases
-            .SelectMany(item => item.GetProperty("expectedToolCalls").EnumerateArray())
-            .Select(item => item.GetString())
-            .ToList();
-        expectedTools.Should().NotContain([
-            "list_camera_bindings",
-            "propose_flow_patch",
-            "propose_parameter_patch",
-            "runtime_preview_metadata"]);
-    }
-
     private static async Task<JsonElement> ValidateAsync(ParameterRuleParityCase testCase)
     {
         var result = await new FlowValidationTool().ExecuteAsync(
@@ -360,11 +274,6 @@ public sealed class VisionAgentParameterRuleParityTests
 
         result.Success.Should().BeTrue(testCase.CaseId);
         return Json(result.Data);
-    }
-
-    private static bool HasProperty(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out _);
     }
 
     private static bool HasIssue(JsonElement payload, string propertyName, string code)

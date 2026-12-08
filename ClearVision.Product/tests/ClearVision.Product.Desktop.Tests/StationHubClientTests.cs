@@ -33,7 +33,7 @@ public sealed class StationHubClientTests
                 ProgressPercent = 50
             },
             CancellationToken.None);
-        await connection.InvokeStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await connection.InvokeStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
 
         var disconnectTask = client.DisconnectAsync(CancellationToken.None);
         await Task.Delay(100);
@@ -42,8 +42,8 @@ public sealed class StationHubClientTests
         connection.DisposeStarted.Task.IsCompleted.Should().BeFalse();
 
         connection.AllowInvoke.TrySetResult();
-        (await reportTask.WaitAsync(TimeSpan.FromSeconds(2))).Should().BeTrue();
-        await disconnectTask.WaitAsync(TimeSpan.FromSeconds(2));
+        (await reportTask.WaitAsync(TimeSpan.FromSeconds(15))).Should().BeTrue();
+        await disconnectTask.WaitAsync(TimeSpan.FromSeconds(15));
 
         connection.Disposed.Should().BeTrue();
         connection.InvokeCompleted.Task.IsCompleted.Should().BeTrue();

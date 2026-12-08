@@ -59,7 +59,7 @@ $excludedExtensions = [System.Collections.Generic.HashSet[string]]::new([System.
 ) | ForEach-Object { [void]$excludedExtensions.Add($_) }
 
 $rules = [ordered]@{
-    "OpenAI/compatible sk token" = 'sk-[A-Za-z0-9][A-Za-z0-9_-]{20,}'
+    "OpenAI/compatible sk token" = '(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9][A-Za-z0-9_-]{20,}'
     "GitHub classic token"      = 'ghp_[A-Za-z0-9_]{20,}'
     "GitHub fine-grained token" = 'github_pat_[A-Za-z0-9_]{20,}'
     "AWS access key id"         = 'AKIA[0-9A-Z]{16}'
@@ -472,8 +472,9 @@ function Invoke-SecretScanSelfTest {
     $cleanFindings = [System.Collections.Generic.List[object]]::new()
     $cleanKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     Add-LineFindings -Findings $cleanFindings -FindingKeys $cleanKeys -RelativePath "fixture.txt" -LineNumber 1 -Line "token=<REDACTED>"
+    Add-LineFindings -Findings $cleanFindings -FindingKeys $cleanKeys -RelativePath "fixture.txt" -LineNumber 2 -Line "| E-task-projection-parity.trx | E-task-origin-contract-governance.trx |"
     if ($cleanFindings.Count -ne 0) {
-        throw "Secret scan self-test failed: redacted placeholder was reported."
+        throw "Secret scan self-test failed: redacted placeholder or task-* filename was reported."
     }
 
     $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("clearvision-secret-scan-" + [System.Guid]::NewGuid().ToString("N"))

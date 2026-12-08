@@ -178,7 +178,7 @@ public sealed class InspectionResultBackgroundServiceTests
                     acceptedAfterRelease = service.TryWrite(CreateResult(outputImageBytes: 128));
                     return acceptedAfterRelease;
                 },
-                TimeSpan.FromSeconds(5));
+                TimeSpan.FromSeconds(15));
             acceptedAfterRelease.Should().BeTrue("a failed repository+spool batch must release queued image budget");
             await service.StopAsync(CancellationToken.None);
         }

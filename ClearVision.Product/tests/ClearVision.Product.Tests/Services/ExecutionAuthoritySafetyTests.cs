@@ -609,9 +609,13 @@ public sealed class ExecutionAuthoritySafetyTests
         Directory.CreateDirectory(approvedRoot);
         Directory.CreateDirectory(externalRoot);
         File.WriteAllText(Path.Combine(externalRoot, "model.bin"), "test");
-        Directory.CreateSymbolicLink(link, externalRoot);
         try
         {
+            if (!TryCreateDirectoryReparsePoint(link, externalRoot))
+            {
+                return;
+            }
+
             var allowed = CanonicalPathSafety.TryValidateWithinRoots(
                 Path.Combine(link, "model.bin"),
                 [approvedRoot],
@@ -624,7 +628,48 @@ public sealed class ExecutionAuthoritySafetyTests
         }
         finally
         {
-            Directory.Delete(baseDirectory, recursive: true);
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+
+            if (Directory.Exists(baseDirectory))
+            {
+                Directory.Delete(baseDirectory, recursive: true);
+            }
+        }
+    }
+
+    private static bool TryCreateDirectoryReparsePoint(string linkPath, string targetPath)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return false;
+            }
+
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (process is null)
+            {
+                return false;
+            }
+
+            process.WaitForExit(5000);
+            return process.ExitCode == 0 && Directory.Exists(linkPath);
         }
     }
 

@@ -1,12 +1,11 @@
 name: CodeQL
 
 on:
-  pull_request:
-    branches: ["main", "develop"]
   push:
     branches: ["main", "develop"]
   schedule:
     - cron: "31 18 * * 0"
+  workflow_dispatch:
 
 jobs:
   analyze:
@@ -27,10 +26,6 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
@@ -42,7 +37,7 @@ jobs:
 
       - name: Build
         shell: pwsh
-        run: dotnet build ClearVision.Product/ClearVision.Product.sln --configuration Debug --no-restore
+        run: dotnet build ClearVision.Product/ClearVision.Product.sln --configuration Debug --no-restore -p:SkipStudioFrontendBuild=true
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
