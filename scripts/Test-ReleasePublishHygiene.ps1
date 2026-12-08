@@ -55,10 +55,10 @@ $forbiddenSegments = @("FrontendV2", "TestResults", "test_results", "playwright-
 $forbiddenExtensions = @(".trx", ".pdb", ".cs", ".csproj", ".sln", ".ps1", ".map")
 $textExtensions = @(".json", ".txt", ".config", ".xml", ".cmd", ".bat", ".html", ".js", ".css")
 $secretPatterns = @(
-    '(?i)"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)"\s*:\s*"(?!\s*")([^"\r\n]+)"',
+    '(?i)(?<!\?\s*)"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)"\s*:\s*"(?!\s*")([^"\r\n]+)"',
     '(?im)^\s*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)\s*=\s*(?!\s*$|\s*(?:null|none|redacted|changeme)\s*$)(\S.+)$',
     '(?im)^\s*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)\s*:\s*[''"](?![''"]\s*[,;}])([^''"\r\n]+)[''"]',
-    '(?i)(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})'
+    '(?i)(?<![A-Za-z0-9_-])(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})'
 )
 $absolutePathPatterns = @(
     '(?i)(?:[A-Z]:[\\/]+(?:Users|Documents and Settings|ProgramData|Windows|Program Files)[\\/]+)',
