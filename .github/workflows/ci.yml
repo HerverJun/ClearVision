@@ -36,6 +36,7 @@ env:
   SOLUTION_PATH: ClearVision.Product/ClearVision.Product.sln
   DESKTOP_PROJECT: ClearVision.Product/src/ClearVision.Product.Desktop/ClearVision.Product.Desktop.csproj
   STUDIO_FRONTEND_DIR: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend
+  UI_TESTS_DIR: ClearVision.Product/tests/ClearVision.Product.UI.Tests
   PRODUCT_TEST_PROJECT: ClearVision.Product/tests/ClearVision.Product.Tests/ClearVision.Product.Tests.csproj
   DESKTOP_TEST_PROJECT: ClearVision.Product/tests/ClearVision.Product.Desktop.Tests/ClearVision.Product.Desktop.Tests.csproj
   OPERATOR_PROJECT: ClearVision.OperatorLibrary/ClearVision.OperatorLibrary.csproj
@@ -219,6 +220,37 @@ jobs:
           path: |
             TestResults/**/*.trx
 
+      - name: Write Backend Job Summary
+        if: always()
+        shell: pwsh
+        run: |
+          $lines = @(
+            "### Backend Build & Test Summary"
+            ""
+            "| Suite | Total | Passed | Failed | Skipped |"
+            "| --- | ---: | ---: | ---: | ---: |"
+          )
+          $trxFiles = Get-ChildItem -Path "TestResults" -Filter "*.trx" -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName
+          if (-not $trxFiles) {
+            $lines += "| *(no .trx files produced)* | 0 | 0 | 0 | 0 |"
+          } else {
+            foreach ($file in $trxFiles) {
+              try {
+                [xml]$doc = Get-Content -LiteralPath $file.FullName -Raw
+                $c = $doc.TestRun.ResultSummary.Counters
+                $total = if ($c.total) { $c.total } else { "0" }
+                $passed = if ($c.passed) { $c.passed } else { "0" }
+                $failed = if ($c.failed) { $c.failed } else { "0" }
+                $skipped = if ($c.notExecuted) { $c.notExecuted } else { "0" }
+                $lines += "| ``$($file.BaseName)`` | $total | $passed | $failed | $skipped |"
+              } catch {
+                $lines += "| ``$($file.BaseName)`` | parse-error | - | - | - |"
+              }
+            }
+          }
+          $lines += ""
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($lines -join "`n") -Encoding UTF8
+
   frontend-check:
     name: StudioFrontend (Typecheck, Vitest & Build)
     runs-on: ubuntu-latest
@@ -250,6 +282,127 @@ jobs:
       - name: Build Production Bundle (Vite)
         working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
         run: npm run build
+
+      - name: Write Frontend Job Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### StudioFrontend Check Summary"
+            echo ""
+            echo "- **Pipeline**: \`npm ci\` -> \`vue-tsc\` -> \`vitest\` -> \`vite build\`"
+            echo "- **Job Status**: \`${{ job.status }}\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  detect-pr-smoke:
+    name: Detect Desktop Smoke Scope
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run_desktop_smoke: ${{ steps.detect.outputs.run_desktop_smoke }}
+
+    steps:
+      - name: Detect Desktop / Packaging / CI Changes
+        id: detect
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          FILES=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
+          PATTERN='^(ClearVision\.Product/src/ClearVision\.Product\.Desktop/|ClearVision\.Product/tests/ClearVision\.Product\.UI\.Tests/|ClearVision\.Product/Directory\.Packages\.props$|\.github/workflows/ci\.yml$|scripts/(package-portable-deployment|Test-ReleasePublishHygiene|publish-desktop-diagnostic)\.ps1$)'
+          MATCHED=$(printf '%s\n' "$FILES" | grep -E "$PATTERN" || true)
+          if [ -n "$MATCHED" ]; then
+            echo "run_desktop_smoke=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Desktop Publish & E2E Smoke Trigger"
+              echo ""
+              echo "- **Triggered**: \`true\`"
+              echo "- **Matched files (up to 10)**:"
+              printf '%s\n' "$MATCHED" | head -n 10 | sed 's/^/  - `/' | sed 's/$/`/'
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run_desktop_smoke=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Desktop Publish & E2E Smoke Trigger"
+              echo ""
+              echo "- **Triggered**: \`false\` (no Desktop, UI.Tests, Directory.Packages.props, packaging script, or ci.yml changes in PR)"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  desktop-publish-smoke:
+    name: Desktop Publish & E2E Smoke
+    runs-on: windows-latest
+    needs: detect-pr-smoke
+    if: github.event_name == 'pull_request' && needs.detect-pr-smoke.outputs.run_desktop_smoke == 'true'
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 Runtime (for Diagnostic Desktop E2E)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet Packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', '**/*.sln', '**/*.csproj', '**/*.props', '**/*.targets', '**/nuget.config', '**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+            ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
+
+      - name: Install StudioFrontend Dependencies
+        working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
+
+      - name: Install UI Smoke Runner Dependencies
+        working-directory: ${{ env.UI_TESTS_DIR }}
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Restore Desktop Project Dependencies
+        shell: pwsh
+        run: dotnet restore $env:DESKTOP_PROJECT --locked-mode
+
+      - name: Build & Verify Diagnostic Desktop Publish
+        shell: pwsh
+        run: |
+          & "./scripts/publish-desktop-diagnostic.ps1" `
+            -OutputDirectory "${{ github.workspace }}/publish/pr-smoke" `
+            -Version "1.0.0-pr.${{ github.event.pull_request.number }}" `
+            -NoRestore
+
+      - name: Run Studio Frontend E2E Smoke (Diagnostic Publish + Edge)
+        working-directory: ${{ env.UI_TESTS_DIR }}
+        shell: pwsh
+        env:
+          CV_DESKTOP_BIN_DIR: ${{ github.workspace }}/publish/pr-smoke
+          CV_PLAYWRIGHT_CHANNEL: msedge
+          CV_BACKEND_READY_TIMEOUT_MS: "90000"
+        run: npm run test:studio-smoke
 
   measurement-performance:
     name: Measurement Performance Gate
@@ -579,6 +732,12 @@ jobs:
             throw "Release tag is not bound to completed Release / Manual evidence. Set CV_RELEASE_MANUAL_APPROVED_SHA to the exact approved commit SHA after the manual lane succeeds."
           }
 
+      - name: Setup .NET 8 Runtime (for Main Diagnostic Desktop E2E)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -597,10 +756,19 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+          cache-dependency-path: |
+            ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/package-lock.json
+            ClearVision.Product/tests/ClearVision.Product.UI.Tests/package-lock.json
 
       - name: Install StudioFrontend Dependencies
         working-directory: ${{ env.STUDIO_FRONTEND_DIR }}
+        run: npm ci
+
+      - name: Install UI Smoke Runner Dependencies (main)
+        if: github.ref == 'refs/heads/main'
+        working-directory: ${{ env.UI_TESTS_DIR }}
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
 
       - name: Restore Dependencies
@@ -654,29 +822,31 @@ jobs:
             throw "Tag release bundle is not bound to a clean checkout of the workflow commit."
           }
 
-      - name: Build Main Diagnostic Artifact
+      - name: Build & Verify Main Diagnostic Publish
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          & "./scripts/publish-desktop-diagnostic.ps1" `
+            -OutputDirectory "${{ github.workspace }}/publish/diagnostic/raw-build" `
+            -Version "${{ steps.version.outputs.VERSION }}" `
+            -NoRestore
+
+      - name: Run Studio Frontend E2E Smoke (Main Diagnostic Publish + Edge)
+        if: github.ref == 'refs/heads/main'
+        working-directory: ${{ env.UI_TESTS_DIR }}
+        shell: pwsh
+        env:
+          CV_DESKTOP_BIN_DIR: ${{ github.workspace }}/publish/diagnostic/raw-build
+          CV_PLAYWRIGHT_CHANNEL: msedge
+          CV_BACKEND_READY_TIMEOUT_MS: "90000"
+        run: npm run test:studio-smoke
+
+      - name: Package Main Diagnostic Artifact
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
           $diagnosticRoot = "${{ env.PUBLISH_DIR }}/diagnostic"
-          $publishRoot = "$diagnosticRoot/raw-build"
-          New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
-          dotnet publish $env:DESKTOP_PROJECT `
-            --configuration Release `
-            --runtime win-x64 `
-            --self-contained false `
-            --no-restore `
-            -p:PublishSingleFile=false `
-            -p:IncludeNativeLibrariesForSelfExtract=false `
-            -p:EnableCompressionInSingleFile=false `
-            -p:EnableHuaraySdk=false `
-            -p:DebugType=none `
-            -p:DebugSymbols=false `
-            -p:Version="${{ steps.version.outputs.VERSION }}" `
-            --output $publishRoot
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "./scripts/Test-ReleasePublishHygiene.ps1" -PublishDirectory $publishRoot
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $publishRoot = "${{ github.workspace }}/publish/diagnostic/raw-build"
           Set-Content -LiteralPath "$publishRoot/DIAGNOSTIC-ARTIFACT-NOT-FOR-SITE-DEPLOYMENT.txt" `
             -Value "Raw main-branch diagnostic build. This is not the governed portable field package."
           Compress-Archive -Path "$publishRoot/*" `

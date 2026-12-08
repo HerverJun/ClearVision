@@ -5,10 +5,15 @@ const path = require('node:path');
 const { chromium } = require('@playwright/test');
 
 const repoRoot = path.resolve(__dirname, '../../../../../');
-const desktopBinDir = path.join(repoRoot, 'ClearVision.Product/src/ClearVision.Product.Desktop/bin/Debug/net8.0-windows/win-x64');
+const desktopBinDir = process.env.CV_DESKTOP_BIN_DIR
+  ? path.resolve(process.env.CV_DESKTOP_BIN_DIR)
+  : path.join(repoRoot, 'ClearVision.Product/src/ClearVision.Product.Desktop/bin/Debug/net8.0-windows/win-x64');
+const browserChannel = (process.env.CV_PLAYWRIGHT_CHANNEL || '').trim() || undefined;
 const apiBase = process.env.CV_API_BASE || 'http://localhost:5000/api';
+const backendReadyTimeoutMs = Number(process.env.CV_BACKEND_READY_TIMEOUT_MS || 60000);
 
 const EMPTY_TOP_DIRS = new Set(['app_data', 'logs', 'ai_model_secrets']);
+const SKIP_TOP_FILES = new Set(['ai_models.json', 'ai_models.json.previous', 'ai_config.json']);
 const WRITABLE_EXTS = new Set(['.json', '.config', '.xml', '.db', '.ini', '.previous', '.log']);
 const READONLY_EXTS = new Set(['.dll', '.exe', '.pdb', '.so', '.dylib', '.pak', '.wasm', '.onnx', '.bin', '.dat']);
 const TINY_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
@@ -38,6 +43,7 @@ function prepareIsolatedDesktop(srcRoot, dstRoot) {
         if (relParts.length === 0 && EMPTY_TOP_DIRS.has(lower)) continue;
         walk(srcPath, dstPath, [...relParts, lower]);
       } else if (entry.isFile()) {
+        if (relParts.length === 0 && SKIP_TOP_FILES.has(lower)) continue;
         const ext = path.extname(lower);
         if (lower === 'config.json' || WRITABLE_EXTS.has(ext)) fs.copyFileSync(srcPath, dstPath);
         else if (relParts[0] === 'wwwroot' || READONLY_EXTS.has(ext)) linkOrCopy(srcPath, dstPath);
@@ -74,13 +80,18 @@ async function api(method, route, token, body) {
   return { status: res.status, ok: res.ok, data };
 }
 
-async function waitForBackend(timeoutMs = 35000) {
+async function waitForBackend(child, getStderr, timeoutMs = backendReadyTimeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (child && child.exitCode !== null) {
+      const errOut = getStderr().trim();
+      throw new Error(`Desktop backend exited prematurely with code ${child.exitCode}.${errOut ? `\nSTDERR:\n${errOut}` : ''}`);
+    }
     try { if ((await fetch(`${apiBase}/auth/setup-status`)).ok) return; } catch { /* retry */ }
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error('Desktop backend did not become ready within timeout.');
+  const errOut = getStderr().trim();
+  throw new Error(`Desktop backend did not become ready within timeout (${timeoutMs}ms).${errOut ? `\nSTDERR:\n${errOut}` : ''}`);
 }
 
 function startupInjection(apiUrl) {
@@ -141,13 +152,17 @@ async function main() {
   const child = spawn(isolatedExe, [], {
     cwd: appDir,
     env: { ...process.env, Database__Path: path.join(runTmpDir, 'smoke.db') },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
+  });
+  let childStderr = '';
+  child.stderr?.on('data', (chunk) => {
+    childStderr = (childStderr + chunk.toString('utf8')).slice(-4096);
   });
 
   let browser = null;
   try {
-    await waitForBackend();
+    await waitForBackend(child, () => childStderr);
 
     const setupStatus = await api('GET', '/auth/setup-status');
     assert(setupStatus.ok && setupStatus.data.requiresInitialAdminSetup === true, 'Expected clean setup-status');
@@ -174,7 +189,11 @@ async function main() {
     assert(settingsPut.ok, `PUT /settings (storage) failed: ${settingsPut.status} ${JSON.stringify(settingsPut.data)}`);
 
     const pageErrors = [];
-    browser = await chromium.launch({ headless: true, args: ['--disable-web-security', '--allow-insecure-localhost'] });
+    browser = await chromium.launch({
+      headless: true,
+      ...(browserChannel ? { channel: browserChannel } : {}),
+      args: ['--disable-web-security', '--allow-insecure-localhost'],
+    });
     const context = await browser.newContext({ viewport: { width: 1536, height: 864 }, acceptDownloads: true });
     await context.addInitScript(startupInjection(apiBase));
 
@@ -325,9 +344,26 @@ async function main() {
     }
     assert((await page.locator('[data-testid^="settings-tab-"]').count()) === 10, 'Expected 10 settings tabs mounted');
 
+    const aiModelsWait = page.waitForResponse((r) => r.url().endsWith('/api/ai-v2/models') && r.request().method() === 'GET');
     await page.locator('[data-testid="nav-ai"]').click();
     await page.waitForURL(/#\/ai/, { timeout: 10000 });
     await page.locator('[data-testid="ai-assistant-view"]').waitFor({ state: 'visible', timeout: 15000 });
+    assert((await aiModelsWait).status() === 200, 'AI V2 models GET expected 200');
+    await page.waitForFunction(
+      () => Boolean(document.querySelector('[data-testid="ai-model-select"]')?.value),
+      { timeout: 10000 }
+    );
+
+    // Disable all enabled models via real admin API to verify unavailable-banner -> AI settings nav deterministically
+    const aiModelsRes = await api('GET', '/ai/models', adminToken);
+    assert(aiModelsRes.ok && Array.isArray(aiModelsRes.data), `GET /ai/models failed: ${aiModelsRes.status}`);
+    for (const model of aiModelsRes.data.filter((m) => m.isEnabled)) {
+      const disableRes = await api('PUT', `/ai/models/${model.id}`, adminToken, { ...model, isEnabled: false });
+      assert(disableRes.ok, `Disable AI model ${model.id} failed: ${disableRes.status}`);
+    }
+    const aiModelsRefreshWait = page.waitForResponse((r) => r.url().endsWith('/api/ai-v2/models') && r.request().method() === 'GET');
+    await page.locator('[data-testid="btn-refresh-models"]').click();
+    assert((await aiModelsRefreshWait).status() === 200, 'AI V2 models refresh expected 200');
     await page.locator('[data-testid="ai-models-unavailable-banner"]').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('[data-testid="btn-goto-ai-settings"]').click();
     await page.waitForURL(/#\/settings\?tab=ai/, { timeout: 10000 });
@@ -354,8 +390,10 @@ async function main() {
     }
     assert(pageErrors.length === 0, `Unexpected page errors: ${pageErrors.join('; ')}`);
 
-    console.log(JSON.stringify({
+    const summary = {
       status: 'STUDIO_SMOKE_PASS',
+      desktopBinDir,
+      browserChannel: browserChannel || 'playwright-chromium',
       importedFlowIdMatched: importedProj.flow.id === importedProj.id,
       deleteCurrentStatus: delResp.status(),
       inspectionResultId: resultId,
@@ -363,7 +401,21 @@ async function main() {
       aiOfflineToSettingsNavVerified: true,
       legacyReopenOperators: 3,
       pageErrors: pageErrors.length,
-    }));
+    };
+    console.log(JSON.stringify(summary));
+
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const md = [
+        '### Desktop Diagnostic Publish + E2E Smoke Summary',
+        '',
+        `- **Status**: \`${summary.status}\` (\`pageErrors: ${summary.pageErrors}\`)`,
+        `- **Scope Verified**: Started \`ClearVision.Product.Desktop.exe\` from diagnostic publish output (isolated SQLite) and drove standalone headless \`${summary.browserChannel}\` via Playwright against the live backend.`,
+        `- **Covered Flows**: Admin setup & login, project create/rename/Ctrl+S save/export/import/real \`204\` delete, single-image inspection & results detail drawer, 10 settings tabs mounted, AI assistant navigation, legacy reopen parity (\`${summary.legacyReopenOperators}\` operators).`,
+        '- **Explicit Boundary**: Does not cover WinForms-hosted Edge WebView2 native bridge/DPI or formal `v*` tag self-contained portable packaging.',
+        '',
+      ].join('\n');
+      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md, 'utf8');
+    }
   } finally {
     if (browser) await browser.close().catch(() => {});
     if (child.pid) {

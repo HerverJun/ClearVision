@@ -24,7 +24,12 @@ foreach ($relativePath in $AllowedManifestRelativePath) {
 function Get-RelativePublishPath {
     param([string]$FullName)
 
-    return [System.IO.Path]::GetRelativePath($publishRoot, $FullName).Replace("\\", "/")
+    $rootWithSep = $publishRoot.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    if ($FullName.StartsWith($rootWithSep, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $FullName.Substring($rootWithSep.Length).Replace('\', '/')
+    }
+
+    return [System.Uri]::UnescapeDataString(([System.Uri]$rootWithSep).MakeRelativeUri([System.Uri]$FullName).ToString()).Replace('\', '/')
 }
 
 function Test-NodePackageManifest {

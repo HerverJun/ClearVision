@@ -77,9 +77,9 @@
     </Content>
   </ItemGroup>
 
-  <!-- 复制 wwwroot 前端文件到输出目录 -->
+  <!-- 复制 wwwroot 前端文件到输出目录（wwwroot\app 由 CopyStudioFrontendAssetsToOutput/Publish 权威管理，避免增量构建 MSB3030） -->
   <ItemGroup>
-    <Content Include="wwwroot\**\*" Exclude="wwwroot\**\*.test.*;wwwroot\**\*.spec.*">
+    <Content Include="wwwroot\**\*" Exclude="wwwroot\app\**\*;wwwroot\**\*.test.*;wwwroot\**\*.spec.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
