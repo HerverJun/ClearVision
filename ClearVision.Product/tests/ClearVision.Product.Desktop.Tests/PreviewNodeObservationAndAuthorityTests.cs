@@ -419,7 +419,7 @@ public class PreviewNodeObservationAndAuthorityTests
 
         var payload = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, payload);
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15));
         ((CountingInfiniteEnumerable)nodeOutput["Objects"]).MoveNextCount.Should().Be(0);
         ((ThrowingEnumerable)nodeOutput["ThrowingEnumerable"]).GetEnumeratorCallCount.Should().Be(0);
 

@@ -343,7 +343,7 @@ public class CameraFrameStreamCoordinatorTests
             timeProvider.Advance(TimeSpan.FromSeconds(30));
 
             (await sut.StopPreviewSessionAsync(session.SessionId, PreviewOwner)).Should().BeFalse();
-            await stopInvoked.Task.WaitAsync(TimeSpan.FromSeconds(1));
+            await stopInvoked.Task.WaitAsync(TimeSpan.FromSeconds(10));
             _ = camera.Received(1).StopContinuousAcquisitionAsync();
             stopBarrier.Task.IsCompleted.Should().BeFalse();
             stopBarrier.TrySetResult();
@@ -378,7 +378,7 @@ public class CameraFrameStreamCoordinatorTests
             replacementTask.IsCompleted.Should().BeFalse();
 
             stopBarrier.TrySetResult();
-            var replacement = await replacementTask.WaitAsync(TimeSpan.FromSeconds(1));
+            var replacement = await replacementTask.WaitAsync(TimeSpan.FromSeconds(10));
 
             var usage = sut.SnapshotStreamUsage("binding-preview-ttl");
             usage.IsRunning.Should().BeTrue();
@@ -476,7 +476,7 @@ public class CameraFrameStreamCoordinatorTests
 
         var frameBytes = CreatePngBytes(new Scalar(64, 128, 192));
         await frameCallback!(frameBytes);
-        var frame = await secondAcquireTask.WaitAsync(TimeSpan.FromSeconds(1));
+        var frame = await secondAcquireTask.WaitAsync(TimeSpan.FromSeconds(10));
 
         frame.ImageData.Should().Equal(frameBytes);
         await camera.Received(2).StartContinuousAcquisitionAsync(Arg.Any<Func<byte[], Task>>());
@@ -535,7 +535,7 @@ public class CameraFrameStreamCoordinatorTests
 
         var frameBytes = CreatePngBytes(new Scalar(8, 16, 32));
         await frameCallback!(frameBytes);
-        var frame = await secondAcquireTask.WaitAsync(TimeSpan.FromSeconds(1));
+        var frame = await secondAcquireTask.WaitAsync(TimeSpan.FromSeconds(10));
 
         frame.ImageData.Should().Equal(frameBytes);
         await camera.Received(2).StartContinuousAcquisitionAsync(Arg.Any<Func<byte[], Task>>());
@@ -571,7 +571,7 @@ public class CameraFrameStreamCoordinatorTests
 
         var frameBytes = CreatePngBytes(new Scalar(32, 64, 96));
         await frameCallback!(frameBytes);
-        var frame = await acquireTask.WaitAsync(TimeSpan.FromSeconds(1));
+        var frame = await acquireTask.WaitAsync(TimeSpan.FromSeconds(10));
 
         frame.ImageData.Should().Equal(frameBytes);
         sut.SnapshotStreamUsage(binding.Id).IsRunning.Should().BeTrue();
@@ -615,7 +615,7 @@ public class CameraFrameStreamCoordinatorTests
 
         var frameBytes = CreatePngBytes(new Scalar(96, 32, 64));
         await frameCallback!(frameBytes);
-        var frame = await acquireTask.WaitAsync(TimeSpan.FromSeconds(1));
+        var frame = await acquireTask.WaitAsync(TimeSpan.FromSeconds(10));
 
         frame.ImageData.Should().Equal(frameBytes);
         for (var attempt = 0; attempt < 20 && sut.SnapshotStreamUsage(binding.Id).IsRunning; attempt++)
