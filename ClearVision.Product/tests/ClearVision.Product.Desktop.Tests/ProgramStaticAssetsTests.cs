@@ -16,10 +16,10 @@ public sealed class ProgramStaticAssetsTests : IDisposable
         Guid.NewGuid().ToString("N"));
 
     [Theory]
-    [InlineData("index.html")]
-    [InlineData("src/features/flow-editor/propertyPanel.js")]
-    [InlineData("src/features/flow-editor/propertyPanelCapabilityOwner.mjs")]
-    [InlineData("src/shared/styles/property-panel-enhancements.css")]
+    [InlineData("app/index.html")]
+    [InlineData("app/assets/main.js")]
+    [InlineData("app/assets/module.mjs")]
+    [InlineData("app/assets/main.css")]
     public async Task UseDesktopStaticAssets_ShouldDisableCachingForDesktopFrontendAssets(string relativePath)
     {
         var legacyRoot = Path.Combine(_tempRoot, "cache-wwwroot");
@@ -56,12 +56,14 @@ public sealed class ProgramStaticAssetsTests : IDisposable
     }
 
     [Fact]
-    public async Task UseDesktopStaticAssets_ShouldServeProductionRootAndRejectV2Assets()
+    public async Task UseDesktopStaticAssets_ShouldServeStudioRootRedirectLegacyIndexAndRejectV2Assets()
     {
-        var legacyRoot = Path.Combine(_tempRoot, "legacy-wwwroot");
-        var legacyV2Root = Path.Combine(legacyRoot, "v2");
+        var webRoot = Path.Combine(_tempRoot, "studio-wwwroot");
+        var studioAppRoot = Path.Combine(webRoot, "app");
+        var legacyV2Root = Path.Combine(webRoot, "v2");
+        Directory.CreateDirectory(studioAppRoot);
         Directory.CreateDirectory(legacyV2Root);
-        File.WriteAllText(Path.Combine(legacyRoot, "index.html"), "legacy-index");
+        File.WriteAllText(Path.Combine(studioAppRoot, "index.html"), "studio-index");
         File.WriteAllText(Path.Combine(legacyV2Root, "index.html"), "legacy-v2-index");
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -70,16 +72,19 @@ public sealed class ProgramStaticAssetsTests : IDisposable
         });
         builder.WebHost.UseTestServer();
         var app = builder.Build();
-        Program.UseDesktopStaticAssets(app, legacyRoot);
+        Program.UseDesktopStaticAssets(app, webRoot);
         await app.StartAsync();
         try
         {
             using var client = app.GetTestClient();
 
-            var legacyIndex = await client.GetStringAsync("/index.html");
+            var studioIndex = await client.GetStringAsync("/app/index.html");
+            using var rootRedirect = await client.GetAsync("/");
             using var v2Response = await client.GetAsync("/v2/index.html");
 
-            legacyIndex.Should().Be("legacy-index");
+            studioIndex.Should().Be("studio-index");
+            rootRedirect.StatusCode.Should().Be(System.Net.HttpStatusCode.Redirect);
+            rootRedirect.Headers.Location?.ToString().Should().Be(StudioStartupPageResolver.StudioFrontendPagePath);
             v2Response.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
         }
         finally

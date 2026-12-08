@@ -161,10 +161,8 @@ if ($MinimumCatalogCategories -lt 1) {
     throw "MinimumCatalogCategories must be greater than or equal to 1."
 }
 
-$visualPath = Join-Path $repoRoot "ClearVision.Product\src\ClearVision.Product.Desktop\wwwroot\src\shared\operatorVisuals.js"
+$visualPath = Join-Path $repoRoot "ClearVision.Product\src\ClearVision.Product.Desktop\StudioFrontend\src\engine\shared\operatorVisuals.js"
 $enumPath = Join-Path $repoRoot "ClearVision.Product\src\ClearVision.Product.Core\Enums\OperatorEnums.cs"
-$appPath = Join-Path $repoRoot "ClearVision.Product\src\ClearVision.Product.Desktop\wwwroot\src\app.js"
-$flowEditorPath = Join-Path $repoRoot "ClearVision.Product\src\ClearVision.Product.Desktop\wwwroot\src\features\flow-editor\flowEditorInteraction.js"
 $visualContent = Get-Content -Path $visualPath -Raw -Encoding UTF8
 $enumContent = Get-Content -Path $enumPath -Raw -Encoding UTF8
 $catalogInfo = Get-OperatorCatalog -RepoRoot $repoRoot -CatalogPath $CatalogPath -MinimumCatalogOperators $MinimumCatalogOperators
@@ -204,12 +202,6 @@ $categoryMissing = $catalogCategories | Where-Object { -not $categoryMap.Contain
 $categoryColorMissing = $catalogCategories | Where-Object { -not $categoryColorMap.ContainsKey($_) }
 
 $legacyOperatorConfigs = @()
-if (Select-String -Path $appPath -SimpleMatch "const operatorConfigs = {" -Quiet) {
-    $legacyOperatorConfigs += $appPath
-}
-if (Select-String -Path $flowEditorPath -SimpleMatch "const operatorConfigs = {" -Quiet) {
-    $legacyOperatorConfigs += $flowEditorPath
-}
 
 Write-Host "Runtime operator count: $($enumTypes.Count)" -ForegroundColor Cyan
 Write-Host "Canonical operator count: $($canonicalTypes.Count)" -ForegroundColor Cyan

@@ -11,7 +11,7 @@ public class WebView2HostTests
     [InlineData(5010)]
     public void CreateInitialPageUri_ShouldUseAuthenticatedAppLocalOrigin(int port)
     {
-        WebView2Host.CreateInitialPageUri(port).ToString().Should().Be("https://app.local/index.html");
+        WebView2Host.CreateInitialPageUri(port).ToString().Should().Be("https://app.local/app/index.html");
     }
 
     [Theory]

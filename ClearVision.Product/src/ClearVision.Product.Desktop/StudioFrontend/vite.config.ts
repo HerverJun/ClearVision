@@ -5,7 +5,6 @@ import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
-const wwwrootSrcDir = path.resolve(rootDir, '../wwwroot/src');
 const outDir = process.env.VITE_OUT_DIR
   ? path.resolve(process.env.VITE_OUT_DIR)
   : path.resolve(rootDir, '../wwwroot/app');
@@ -16,14 +15,13 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@legacy': wwwrootSrcDir,
     },
   },
   server: {
     port: 5173,
     strictPort: true,
     fs: {
-      allow: [rootDir, path.resolve(rootDir, '../wwwroot')],
+      allow: [rootDir],
     },
   },
   build: {

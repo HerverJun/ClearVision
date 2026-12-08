@@ -36,7 +36,7 @@ public sealed class WebView2Host : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(webPort), "Web port must be between 1 and 65535.");
         }
 
-        return new Uri("https://app.local/index.html");
+        return new Uri($"https://app.local{StudioStartupPageResolver.StudioFrontendPagePath}");
     }
 
     internal static string BuildStartupInjectionScript(
@@ -296,49 +296,6 @@ public sealed class WebView2Host : IAsyncDisposable
         }
 
         return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// 导航到新版 Studio 前端试用入口。
-    /// </summary>
-    public bool TryNavigateToStudioFrontendPreview()
-    {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (!_isInitialized || _webView.CoreWebView2 is null)
-        {
-            return false;
-        }
-
-        var previewDecision = StudioStartupPageResolver.TryResolveStudioFrontendPreview();
-        if (previewDecision == null)
-        {
-            return false;
-        }
-
-        _webView.Source = StudioStartupPageResolver.CreateInitialPageUri(
-            Program.GetWebPort(),
-            previewDecision);
-        return true;
-    }
-
-    /// <summary>
-    /// 切回旧版正式前端入口。
-    /// </summary>
-    public void NavigateToLegacyFrontend()
-    {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        if (!_isInitialized || _webView.CoreWebView2 is null)
-        {
-            return;
-        }
-
-        var legacyDecision = StudioStartupPageResolver.ResolveLegacy();
-        if (legacyDecision.IsNavigable)
-        {
-            _webView.Source = StudioStartupPageResolver.CreateInitialPageUri(
-                Program.GetWebPort(),
-                legacyDecision);
-        }
     }
 
     /// <summary>

@@ -58,17 +58,17 @@ public sealed class DesktopWebRootResolverTests : IDisposable
     private string CreateDesktopProject()
     {
         var projectRoot = Path.Combine(_tempRoot, "ClearVision.Product", "src", "ClearVision.Product.Desktop");
-        var wwwRoot = Path.Combine(projectRoot, "wwwroot");
-        Directory.CreateDirectory(wwwRoot);
+        var appDir = Path.Combine(projectRoot, "wwwroot", "app");
+        Directory.CreateDirectory(appDir);
         File.WriteAllText(Path.Combine(projectRoot, "ClearVision.Product.Desktop.csproj"), "<Project />");
-        File.WriteAllText(Path.Combine(wwwRoot, "index.html"), "<!doctype html>");
+        File.WriteAllText(Path.Combine(appDir, "index.html"), "<!doctype html>");
         return projectRoot;
     }
 
     private static void CreateOutputWwwRoot(string baseDirectory)
     {
-        var outputWwwRoot = Path.Combine(baseDirectory, "wwwroot");
-        Directory.CreateDirectory(outputWwwRoot);
-        File.WriteAllText(Path.Combine(outputWwwRoot, "index.html"), "<!doctype html>");
+        var outputAppDir = Path.Combine(baseDirectory, "wwwroot", "app");
+        Directory.CreateDirectory(outputAppDir);
+        File.WriteAllText(Path.Combine(outputAppDir, "index.html"), "<!doctype html>");
     }
 }

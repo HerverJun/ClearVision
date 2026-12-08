@@ -33,9 +33,9 @@ internal static class DesktopWebRootResolver
         {
             var projectFile = Path.Combine(current.FullName, "ClearVision.Product.Desktop.csproj");
             var candidateWwwRoot = Path.Combine(current.FullName, "wwwroot");
-            var indexFile = Path.Combine(candidateWwwRoot, "index.html");
+            var studioIndexFile = Path.Combine(candidateWwwRoot, "app", "index.html");
 
-            if (File.Exists(projectFile) && File.Exists(indexFile))
+            if (File.Exists(projectFile) && File.Exists(studioIndexFile))
             {
                 wwwRoot = Path.GetFullPath(candidateWwwRoot);
                 return true;

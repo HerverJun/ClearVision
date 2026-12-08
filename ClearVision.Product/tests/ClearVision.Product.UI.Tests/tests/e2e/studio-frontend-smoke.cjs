@@ -369,20 +369,23 @@ async function main() {
     await page.waitForURL(/#\/settings\?tab=ai/, { timeout: 10000 });
     await page.locator('[data-testid="ai-settings-tab"]').waitFor({ state: 'visible', timeout: 10000 });
 
-    // 5. Switch to Legacy Entry -> Reopen Imported Project & Verify Parity
-    await page.evaluate(() => window.localStorage.setItem('cv_welcome_shown', 'true'));
-    await page.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(
-      () => Boolean(window.flowCanvas && document.querySelector('.nav-btn[data-view="project"]') && !document.getElementById('loading-screen')),
-      { timeout: 25000 }
+    // 5. Return to Projects -> Reopen Imported Project & Verify 3-Operator Vue Flow Persistence Parity
+    await page.locator('header nav button', { hasText: '工程' }).click();
+    await page.waitForURL(/#\/projects$/, { timeout: 10000 });
+    const reopenedProjWait = page.waitForResponse(
+      (r) => r.url().endsWith(`/api/projects/${importedProj.id}`) && r.request().method() === 'GET'
     );
-    const welcomeBtn = page.locator('#btn-welcome-start');
-    if (await welcomeBtn.isVisible()) { await welcomeBtn.click(); await page.waitForTimeout(350); }
-    await page.click('.nav-btn[data-view="project"]');
-    const legacyOpenBtn = page.locator(`[data-project-id="${importedProj.id}"] .btn-open`);
-    await legacyOpenBtn.waitFor({ state: 'visible', timeout: 15000 });
-    await legacyOpenBtn.click();
-    await page.waitForFunction(() => (window.flowCanvas?.serialize?.()?.operators || []).length === 3, { timeout: 15000 });
+    await page.locator(`[data-testid="open-project-${importedProj.id}"]`).click();
+    await page.waitForURL(new RegExp(`#/projects/${importedProj.id}/workspace`), { timeout: 15000 });
+    const reopenedProjResp = await reopenedProjWait;
+    assert(reopenedProjResp.status() === 200, `Reopen imported project GET expected 200, got ${reopenedProjResp.status()}`);
+    const reopenedProjJson = await reopenedProjResp.json();
+    const reopenedOpCount = (reopenedProjJson?.flow?.operators || []).length;
+    assert(reopenedOpCount === 3, `Expected 3 operators on reopen, got ${reopenedOpCount}`);
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="flow-node-"]').length === 3,
+      { timeout: 15000 }
+    );
 
     for (const pid of [importedProj.id, inspProj.id]) {
       const cleanRes = await api('DELETE', `/projects/${pid}`, adminToken);
@@ -399,7 +402,7 @@ async function main() {
       inspectionResultId: resultId,
       settingsTabsVerified: ['general', 'runtime', 'storage', 'station', 'ai', 'users', 'database'],
       aiOfflineToSettingsNavVerified: true,
-      legacyReopenOperators: 3,
+      reopenedOperators: reopenedOpCount,
       pageErrors: pageErrors.length,
     };
     console.log(JSON.stringify(summary));
@@ -410,7 +413,7 @@ async function main() {
         '',
         `- **Status**: \`${summary.status}\` (\`pageErrors: ${summary.pageErrors}\`)`,
         `- **Scope Verified**: Started \`ClearVision.Product.Desktop.exe\` from diagnostic publish output (isolated SQLite) and drove standalone headless \`${summary.browserChannel}\` via Playwright against the live backend.`,
-        `- **Covered Flows**: Admin setup & login, project create/rename/Ctrl+S save/export/import/real \`204\` delete, single-image inspection & results detail drawer, 10 settings tabs mounted, AI assistant navigation, legacy reopen parity (\`${summary.legacyReopenOperators}\` operators).`,
+        `- **Covered Flows**: Admin setup & login, project create/rename/Ctrl+S save/export/import/real \`204\` delete, single-image inspection & results detail drawer, 10 settings tabs mounted, AI assistant navigation, Studio reload & reopen persistence parity (\`${summary.reopenedOperators}\` operators).`,
         '- **Explicit Boundary**: Does not cover WinForms-hosted Edge WebView2 native bridge/DPI or formal `v*` tag self-contained portable packaging.',
         '',
       ].join('\n');

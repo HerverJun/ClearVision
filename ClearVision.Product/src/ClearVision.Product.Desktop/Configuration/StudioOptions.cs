@@ -12,5 +12,4 @@ public sealed class StudioOptions
     public bool ResultsReviewCapabilityEnabled { get; set; }
     public bool CircleSearchV2ToolEnabled { get; set; } = true;
     public bool NPointCalibrationWorkbenchEnabled { get; set; } = true;
-    public bool StudioFrontendPreviewEnabled { get; set; } = true;
 }

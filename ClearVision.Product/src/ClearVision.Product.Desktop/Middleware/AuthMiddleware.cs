@@ -31,16 +31,14 @@ public class AuthMiddleware
         "/health",
         "/",
         "/index.html",
-        "/login.html"
+        "/app/index.html"
     };
 
     // 静态文件路径前缀 - 不需要认证
     private static readonly string[] _staticFilePrefixes = new[]
     {
-        "/src/",
+        "/app/",
         "/assets/",
-        "/css/",
-        "/js/",
         "/images/",
         "/fonts/"
     };

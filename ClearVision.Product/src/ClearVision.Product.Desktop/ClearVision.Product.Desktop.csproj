@@ -77,19 +77,8 @@
     </Content>
   </ItemGroup>
 
-  <!-- 复制 wwwroot 前端文件到输出目录（wwwroot\app 由 CopyStudioFrontendAssetsToOutput/Publish 权威管理，避免增量构建 MSB3030） -->
+  <!-- StudioFrontend 源码由下方 Vite 构建目标管理，不直接作为普通 Content 复制 -->
   <ItemGroup>
-    <Content Include="wwwroot\**\*" Exclude="wwwroot\app\**\*;wwwroot\**\*.test.*;wwwroot\**\*.spec.*">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-    </Content>
-  </ItemGroup>
-
-  <!-- FrontendV2 is a non-production development asset and is deliberately
-       excluded from Desktop build, output, and publish. -->
-  <ItemGroup>
-    <Content Remove="FrontendV2\**\*" />
-    <None Remove="FrontendV2\**\*" />
     <Content Remove="StudioFrontend\**\*" />
     <None Remove="StudioFrontend\**\*" />
   </ItemGroup>
@@ -110,12 +99,6 @@
     <StudioFrontendBuildInput Include="$(StudioFrontendRoot)tsconfig.json" />
     <StudioFrontendBuildInput Include="$(StudioFrontendRoot)vite.config.ts" />
     <StudioFrontendBuildInput Include="$(StudioFrontendRoot)src\**\*" />
-    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\core\canvas\flowCanvas.js" />
-    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\core\canvas\flowCanvasAdapter.js" />
-    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\core\canvas\portTypeCompatibility.mjs" />
-    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\shared\operatorVisuals.js" />
-    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\shared\operatorDisplayNames.js" />
-    <StudioFrontendBuildInput Include="$(MSBuildThisFileDirectory)wwwroot\src\shared\operatorSearch.js" />
   </ItemGroup>
 
   <Target Name="BuildStudioFrontend"

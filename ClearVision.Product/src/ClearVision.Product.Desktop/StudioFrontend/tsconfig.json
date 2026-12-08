@@ -18,8 +18,7 @@
     "allowJs": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@legacy/*": ["../wwwroot/src/*"]
+      "@/*": ["src/*"]
     },
     "types": ["vite/client", "node"]
   },

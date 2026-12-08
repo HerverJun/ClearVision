@@ -397,21 +397,35 @@ static class Program
             await next();
         });
 
-        var resolvedLegacyWebRootPath = legacyWebRootPath ?? DesktopWebRootResolver.Resolve();
-        if (!Directory.Exists(resolvedLegacyWebRootPath))
+        var resolvedWebRootPath = legacyWebRootPath ?? DesktopWebRootResolver.Resolve();
+        if (!Directory.Exists(resolvedWebRootPath))
         {
             return;
         }
 
-        var legacyProvider = new PhysicalFileProvider(resolvedLegacyWebRootPath);
+        var studioIndexPath = Path.Combine(resolvedWebRootPath, "app", "index.html");
+        app.Use(async (context, next) =>
+        {
+            if ((context.Request.Path == "/" ||
+                 context.Request.Path.Equals("/index.html", StringComparison.OrdinalIgnoreCase)) &&
+                File.Exists(studioIndexPath))
+            {
+                context.Response.Redirect(StudioStartupPageResolver.StudioFrontendPagePath, permanent: false);
+                return;
+            }
+
+            await next();
+        });
+
+        var staticProvider = new PhysicalFileProvider(resolvedWebRootPath);
         app.UseDefaultFiles(new DefaultFilesOptions
         {
-            FileProvider = legacyProvider,
+            FileProvider = staticProvider,
             DefaultFileNames = new List<string> { "index.html" }
         });
 
-        app.UseStaticFiles(CreateDesktopStaticFileOptions(legacyProvider));
-        Debug.WriteLine($"静态资源目录: {resolvedLegacyWebRootPath}");
+        app.UseStaticFiles(CreateDesktopStaticFileOptions(staticProvider));
+        Debug.WriteLine($"静态资源目录: {resolvedWebRootPath}");
     }
 
     private static StaticFileOptions CreateDesktopStaticFileOptions(IFileProvider provider)
