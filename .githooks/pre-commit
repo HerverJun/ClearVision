@@ -32,5 +32,13 @@ else
   dotnet run --project scripts/OperatorDocGenerator/OperatorDocGenerator.csproj -- .
 fi
 
-git add -- 'docs/算子资料' '算子资料'
-echo "[pre-commit] Staged updated docs/算子资料 and 算子资料 outputs"
+git add -- \
+  'docs/CATALOG.md' \
+  'docs/CHANGELOG.md' \
+  'docs/OPERATOR_CATALOG.md' \
+  'docs/operators' \
+  'docs/算子资料' \
+  '算子资料' \
+  'quality/evals/reports/operator_quality_four_axis.json' \
+  'quality/evals/reports/operator_quality_four_axis.md'
+echo "[pre-commit] Staged all updated operator catalog outputs"

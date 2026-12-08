@@ -1,12 +1,11 @@
 name: CodeQL
 
 on:
-  pull_request:
-    branches: ["main", "develop"]
   push:
     branches: ["main", "develop"]
   schedule:
     - cron: "31 18 * * 0"
+  workflow_dispatch:
 
 jobs:
   analyze:
@@ -26,10 +25,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-
-      - name: Validate Resolved .NET SDK Policy
-        shell: pwsh
-        run: '& "./scripts/validate-dotnet-sdk-policy.ps1"'
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3

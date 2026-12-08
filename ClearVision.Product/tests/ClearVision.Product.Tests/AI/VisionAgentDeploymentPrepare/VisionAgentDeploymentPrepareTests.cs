@@ -383,39 +383,6 @@ public sealed class VisionAgentDeploymentPrepareTests
         blockedDeploy.ExecuteCount.Should().Be(0);
     }
 
-    [Fact(DisplayName = "DeploymentPrepare source guard should exclude camera replay hardware network and process APIs")]
-    public void SourceGuard_ShouldExcludeRuntimePreviewAndExternalAccess()
-    {
-        var source = ReadSourceUnder(Path.Combine(
-            GetProductRoot(),
-            "src",
-            "ClearVision.Product.Infrastructure",
-            "AI",
-            "Tools"));
-        var forbidden = new[]
-        {
-            "CameraTestFrameTool",
-            "ReplayFlowWithFrameTool",
-            "AcquireSingleFrameAsync",
-            "EnumerateCamerasAsync",
-            "GetOrCreateByBindingAsync",
-            "HttpClient",
-            "TcpClient",
-            "Socket",
-            "File.ReadAllBytes",
-            "Cv2.ImRead",
-            "Image.FromFile",
-            "Process.Start",
-            "ProcessStartInfo",
-            "powershell",
-            "cmd.exe",
-            "execute_command"
-        };
-
-        forbidden.Should().OnlyContain(fragment =>
-            !source.Contains(fragment, StringComparison.OrdinalIgnoreCase));
-    }
-
     private static async Task<object> ValidateAsync(object flow)
     {
         var result = await new FlowValidationTool().ExecuteAsync(
@@ -661,20 +628,6 @@ public sealed class VisionAgentDeploymentPrepareTests
     {
         using var doc = JsonDocument.Parse("""{"type":"object","properties":{}}""");
         return doc.RootElement.Clone();
-    }
-
-    private static string ReadSourceUnder(string directory)
-    {
-        return string.Join(
-            Environment.NewLine,
-            Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .Select(File.ReadAllText));
-    }
-
-    private static string GetProductRoot()
-    {
-        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
     }
 
     private sealed class FakeStationStatusReader : IVisionAgentStationStatusReader

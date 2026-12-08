@@ -2,9 +2,7 @@
 // UpdateFlow命令
 // 作者：蘅芜君
 
-using AutoMapper;
 using ClearVision.Product.Application.DTOs;
-using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Interfaces;
 using MediatR;
 
@@ -15,12 +13,10 @@ public record UpdateFlowCommand(Guid ProjectId, OperatorFlowDto Flow) : IRequest
 public class UpdateFlowCommandHandler : IRequestHandler<UpdateFlowCommand, Unit>
 {
     private readonly IProjectRepository _repository;
-    private readonly IMapper _mapper;
 
-    public UpdateFlowCommandHandler(IProjectRepository repository, IMapper mapper)
+    public UpdateFlowCommandHandler(IProjectRepository repository)
     {
         _repository = repository;
-        _mapper = mapper;
     }
 
     public async Task<Unit> Handle(UpdateFlowCommand request, CancellationToken cancellationToken)

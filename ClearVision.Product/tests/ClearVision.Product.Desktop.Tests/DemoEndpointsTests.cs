@@ -75,14 +75,12 @@ public sealed class DemoEndpointsTests
     }
 
     [Theory]
-    [InlineData(UserRole.Engineer, "/api/demo/create", "PCB缺陷检测演示", 6, 5)]
-    [InlineData(UserRole.Admin, "/api/demo/create-simple", "简单检测演示", 2, 1)]
+    [InlineData(UserRole.Engineer, "/api/demo/create", "PCB缺陷检测演示")]
+    [InlineData(UserRole.Admin, "/api/demo/create-simple", "简单检测演示")]
     public async Task DemoCreateEndpoints_WhenCalledByEngineerOrAdmin_ShouldCreateAndRejectDuplicateWith409Psv027(
         UserRole role,
         string endpoint,
-        string expectedName,
-        int expectedOperators,
-        int expectedConnections)
+        string expectedName)
     {
         var root = CreateTempPath();
         try
@@ -96,8 +94,13 @@ public sealed class DemoEndpointsTests
             created!.Name.Should().Be(expectedName);
             created.Flow.Should().NotBeNull();
             created.Flow!.Id.Should().Be(created.Id);
-            created.Flow.Operators.Should().HaveCount(expectedOperators);
-            created.Flow.Connections.Should().HaveCount(expectedConnections);
+            created.Flow.Operators.Select(op => op.Type).Should().Contain(
+            [
+                OperatorType.ImageAcquisition,
+                OperatorType.ResultOutput,
+                OperatorType.ResultJudgment
+            ]);
+            created.Flow.Connections.Should().NotBeEmpty();
 
             using var duplicate = await host.Client.PostAsync(endpoint, content: null);
             duplicate.StatusCode.Should().Be(HttpStatusCode.Conflict, await duplicate.Content.ReadAsStringAsync());

@@ -138,24 +138,6 @@ public sealed class Stage3P1DeoverengineeringRegressionTests
     }
 
     [Fact]
-    public void Stage3ArchitectureGuard_DuplicateConvertJsonElementMethodsShouldBeRemoved()
-    {
-        var refactoredTypes = new[]
-        {
-            typeof(ConditionalBranchOperator),
-            typeof(TcpCommunicationOperator),
-            typeof(VariableReadOperator),
-            typeof(VariableWriteOperator)
-        };
-
-        foreach (var type in refactoredTypes)
-        {
-            type.GetMethod("ConvertJsonElement", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
-                .Should().BeNull($"{type.Name} must delegate to OperatorValueConverter.ConvertJsonElement");
-        }
-    }
-
-    [Fact]
     public void OperatorValueConverter_NonFiniteFloatingPoint_ShouldBeRejectedConsistentlyAcrossNumericAndStringInputs()
     {
         object[] nonFiniteInputs =

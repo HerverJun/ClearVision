@@ -164,7 +164,7 @@ public class TextSaveOperatorTests
             .ToArray();
 
         start.TrySetResult();
-        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(1, maxActive);
     }

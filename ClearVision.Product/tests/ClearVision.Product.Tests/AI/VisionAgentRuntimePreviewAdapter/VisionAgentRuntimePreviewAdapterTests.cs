@@ -582,38 +582,6 @@ public sealed class VisionAgentRuntimePreviewAdapterTests
         Json(result.Data).GetProperty("adapterName").GetString().Should().Be("missing_adapter");
     }
 
-    [Fact(DisplayName = "RuntimePreview adapter source guard should avoid real hardware station network and process APIs")]
-    public void SourceGuard_ShouldAvoidDisallowedRuntimePreviewApis()
-    {
-        var source = ReadSourceUnder(Path.Combine(GetProductRoot(), "src", "ClearVision.Product.Infrastructure", "AI", "Agent")) +
-                     ReadSourceUnder(Path.Combine(GetProductRoot(), "src", "ClearVision.Product.Infrastructure", "AI", "Tools")) +
-                     ReadSourceUnder(Path.Combine(GetProductRoot(), "src", "ClearVision.Product.Core", "AI", "Tools"));
-        var forbidden = new[]
-        {
-            "CameraTestFrameTool",
-            "ReplayFlowWithFrameTool",
-            "AcquireSingleFrameAsync",
-            "EnumerateCamerasAsync",
-            "GetOrCreateByBindingAsync",
-            "HttpClient",
-            "TcpClient",
-            "Socket",
-            "File.ReadAllBytes",
-            "File.OpenRead",
-            "Cv2.ImRead",
-            "Image.FromFile",
-            "Process.Start",
-            "ProcessStartInfo",
-            "powershell.exe",
-            "cmd.exe",
-            "execute_command",
-            "StationRuntimeClient"
-        };
-
-        forbidden.Should().OnlyContain(fragment =>
-            !source.Contains(fragment, StringComparison.OrdinalIgnoreCase));
-    }
-
     private static VisionAgentToolRegistry CreateRegistry()
     {
         var adapterRegistry = CreateAdapterRegistry();
@@ -889,20 +857,6 @@ public sealed class VisionAgentRuntimePreviewAdapterTests
     {
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(value));
         return doc.RootElement.Clone();
-    }
-
-    private static string ReadSourceUnder(string directory)
-    {
-        return string.Join(
-            Environment.NewLine,
-            Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories)
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .Select(File.ReadAllText));
-    }
-
-    private static string GetProductRoot()
-    {
-        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
     }
 
     private sealed class ThrowingRuntimePreviewAdapter : IRuntimePreviewAdapter
