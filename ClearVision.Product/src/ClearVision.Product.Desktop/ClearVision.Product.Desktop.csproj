@@ -133,36 +133,48 @@
   </Target>
 
   <Target Name="CollectStudioFrontendAssets"
-          DependsOnTargets="BuildStudioFrontend"
-          Condition="Exists('$(StudioFrontendIntermediateDist)\index.html')">
-    <ItemGroup>
-      <StudioFrontendDistAsset Include="$(StudioFrontendIntermediateDist)\**\*" />
+          DependsOnTargets="BuildStudioFrontend">
+    <ItemGroup Condition="Exists('$(StudioFrontendIntermediateDist)\index.html')">
+      <StudioFrontendDistAsset Include="$(StudioFrontendIntermediateDist)\**\*"
+                               Exclude="$(StudioFrontendIntermediateDist)\.vite\**\*" />
     </ItemGroup>
   </Target>
 
   <Target Name="CopyStudioFrontendAssetsToOutput"
           AfterTargets="AfterBuild"
-          DependsOnTargets="CollectStudioFrontendAssets"
-          Condition="'@(StudioFrontendDistAsset)' != ''">
-    <RemoveDir Directories="$(OutDir)wwwroot\app" />
+          DependsOnTargets="CollectStudioFrontendAssets">
+    <Error Condition="'$(SkipStudioFrontendBuild)' != 'true' and Exists('$(StudioFrontendRoot)package.json') and '@(StudioFrontendDistAsset)' == ''"
+           Text="StudioFrontend build assets were not collected from $(StudioFrontendIntermediateDist). Expected index.html under $(StudioFrontendIntermediateDist)." />
+    <RemoveDir Directories="$(OutDir)wwwroot\app"
+               Condition="'@(StudioFrontendDistAsset)' != ''" />
     <Copy SourceFiles="@(StudioFrontendDistAsset)"
           DestinationFiles="@(StudioFrontendDistAsset->'$(OutDir)wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
-    <RemoveDir Directories="$(MSBuildThisFileDirectory)wwwroot\app" Condition="'$(Configuration)' == 'Debug'" />
+          SkipUnchangedFiles="true"
+          Condition="'@(StudioFrontendDistAsset)' != ''" />
+    <RemoveDir Directories="$(MSBuildThisFileDirectory)wwwroot\app"
+               Condition="'$(Configuration)' == 'Debug' and '@(StudioFrontendDistAsset)' != ''" />
     <Copy SourceFiles="@(StudioFrontendDistAsset)"
           DestinationFiles="@(StudioFrontendDistAsset->'$(MSBuildThisFileDirectory)wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true"
-          Condition="'$(Configuration)' == 'Debug'" />
+          Condition="'$(Configuration)' == 'Debug' and '@(StudioFrontendDistAsset)' != ''" />
+    <Error Condition="'$(SkipStudioFrontendBuild)' != 'true' and Exists('$(StudioFrontendRoot)package.json') and !Exists('$(OutDir)wwwroot\app\index.html')"
+           Text="StudioFrontend entry asset was not copied to $(OutDir)wwwroot\app\index.html." />
   </Target>
 
   <Target Name="CopyStudioFrontendAssetsToPublish"
           AfterTargets="Publish"
           DependsOnTargets="CollectStudioFrontendAssets"
-          Condition="'$(PublishDir)' != '' and '@(StudioFrontendDistAsset)' != ''">
-    <RemoveDir Directories="$(PublishDir)wwwroot\app" />
+          Condition="'$(PublishDir)' != ''">
+    <Error Condition="'$(SkipStudioFrontendBuild)' != 'true' and Exists('$(StudioFrontendRoot)package.json') and '@(StudioFrontendDistAsset)' == ''"
+           Text="StudioFrontend build assets were not collected for publish from $(StudioFrontendIntermediateDist)." />
+    <RemoveDir Directories="$(PublishDir)wwwroot\app"
+               Condition="'@(StudioFrontendDistAsset)' != ''" />
     <Copy SourceFiles="@(StudioFrontendDistAsset)"
           DestinationFiles="@(StudioFrontendDistAsset->'$(PublishDir)wwwroot\app\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
+          SkipUnchangedFiles="true"
+          Condition="'@(StudioFrontendDistAsset)' != ''" />
+    <Error Condition="'$(SkipStudioFrontendBuild)' != 'true' and Exists('$(StudioFrontendRoot)package.json') and !Exists('$(PublishDir)wwwroot\app\index.html')"
+           Text="StudioFrontend entry asset was not copied to $(PublishDir)wwwroot\app\index.html." />
   </Target>
 
   <Target Name="CleanStudioFrontendAssets" AfterTargets="Clean">
