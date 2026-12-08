@@ -625,19 +625,15 @@ public class AutoTuneEndpointsTests
             Arg.Any<CancellationToken>());
     }
 
-    [Theory]
-    [InlineData("Camera", null)]
-    [InlineData("File", "model-input.png")]
-    public async Task ScenarioAutoTune_ShouldRejectRawAcquisitionAuthorityBeforeService(
-        string sourceType,
-        string? filePath)
+    [Fact]
+    public async Task ScenarioAutoTune_ShouldRejectCameraAcquisitionAuthorityBeforeService()
     {
         var nodeId = Guid.NewGuid();
         var previewService = Substitute.For<IFlowNodePreviewService>();
         var autoTuneService = Substitute.For<IAutoTuneService>();
         await using var host = await AutoTuneEndpointTestHost.CreateAsync(previewService, autoTuneService);
         var request = CreateScenarioRequest(host.Project, nodeId);
-        request.FlowData = CreateImageAcquisitionFlowData(nodeId, sourceType, filePath);
+        request.FlowData = CreateImageAcquisitionFlowData(nodeId, "Camera", null);
 
         using var response = await host.Client.PostAsJsonAsync("/api/autotune/scenario", request);
 
@@ -645,6 +641,48 @@ public class AutoTuneEndpointsTests
         response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest, payload);
         payload.Should().Contain("ADMISSION_AUTOTUNE_PREVIEW_SIDE_EFFECT_BLOCKED");
         await autoTuneService.DidNotReceiveWithAnyArgs().AutoTuneScenarioAsync(
+            Arg.Any<string>(),
+            Arg.Any<OperatorFlow>(),
+            Arg.Any<byte[]>(),
+            Arg.Any<AutoTuneGoal>(),
+            Arg.Any<Guid>(),
+            Arg.Any<long>(),
+            Arg.Any<ExecutionRequestAuthority>(),
+            Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ScenarioAutoTune_ShouldAllowFileAcquisition_ByDeveloperDecision()
+    {
+        var nodeId = Guid.NewGuid();
+        var previewService = Substitute.For<IFlowNodePreviewService>();
+        var autoTuneService = Substitute.For<IAutoTuneService>();
+        autoTuneService.AutoTuneScenarioAsync(
+                Arg.Any<string>(),
+                Arg.Any<OperatorFlow>(),
+                Arg.Any<byte[]>(),
+                Arg.Any<AutoTuneGoal>(),
+                Arg.Any<Guid>(),
+                Arg.Any<long>(),
+                Arg.Any<ExecutionRequestAuthority>(),
+                Arg.Any<int>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ScenarioAutoTuneResult
+            {
+                Success = true,
+                ScenarioKey = "wire-sequence-terminal"
+            }));
+
+        await using var host = await AutoTuneEndpointTestHost.CreateAsync(previewService, autoTuneService);
+        var request = CreateScenarioRequest(host.Project, nodeId);
+        request.FlowData = CreateImageAcquisitionFlowData(nodeId, "File", "model-input.png");
+
+        using var response = await host.Client.PostAsJsonAsync("/api/autotune/scenario", request);
+
+        var payload = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, payload);
+        await autoTuneService.Received(1).AutoTuneScenarioAsync(
             Arg.Any<string>(),
             Arg.Any<OperatorFlow>(),
             Arg.Any<byte[]>(),
