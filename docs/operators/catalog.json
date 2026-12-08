@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-07T22:02:09.7986765+08:00",
-  "generationFingerprint": "ED983C86236A79A9FDC336403088E3539B90CC353C449BB6F34D41817798AEF9",
+  "generatedAt": "2026-12-08T02:11:42.4349111+00:00",
+  "generationFingerprint": "0688BA5050CDD687116042E9C5A37668C7F126DB63858BCFAACD40226375D151",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -22864,7 +22864,7 @@
             },
             {
               "value": "GradientVector",
-              "label": "GradientVector"
+              "label": "梯度向量"
             }
           ]
         },
@@ -23997,7 +23997,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "4615FF4AC4275D35BC29564A9EAC53E0A26BA8603F07943E189A0727744FD313",
+      "generationFingerprint": "3B8356C0BE8D69CB2FC403270255429F889B93334880D307C1D413FBBB775575",
       "docPath": "算子资料/算子名片/TemplateMatching.md"
     },
     {

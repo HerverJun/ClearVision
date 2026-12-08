@@ -1,22 +1,22 @@
 # Operator Knowledge Graph Report
 
-GeneratedAtUtc: `2026-09-01T05:03:00.7357464Z`
+GeneratedAtUtc: `2026-12-08T02:12:00.0014860Z`
 SchemaVersion: `2026-07.operator-knowledge-graph.v4`
 Source: `OperatorMetadata + FlowTemplate + operator_quality_evidence_manifest`
-GenerationFingerprint: `0A9685B5A8E6CADE4D2E8B16473732B7A80EFEAE6E541FD25190AE9724C848BA`
+GenerationFingerprint: `0688BA5050CDD687116042E9C5A37668C7F126DB63858BCFAACD40226375D151`
 
 ## Summary
 
 | Metric | Value |
 | --- | ---: |
 | Cards | 157 |
-| Edges | 1976 |
+| Edges | 1978 |
 
 ## Edge Types
 
 | RelationType | Count |
 | --- | ---: |
-| ALIAS_OF | 945 |
+| ALIAS_OF | 947 |
 | COMMONLY_FOLLOWS | 52 |
 | COMMONLY_PRECEDES | 52 |
 | CONSUMES | 206 |
