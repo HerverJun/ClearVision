@@ -532,6 +532,7 @@ internal static class OperatorMetadataTextLocalization
             ["GaussianModel"] = "高斯模型",
             ["Gradient"] = "梯度",
             ["GradientMagnitude"] = "梯度幅值",
+            ["GradientVector"] = "梯度向量",
             ["Gray"] = "灰度",
             ["Grid"] = "网格",
             ["Horizontal"] = "水平",

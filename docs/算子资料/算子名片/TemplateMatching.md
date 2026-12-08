@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.2.0` |
+| 版本 (Version) | `1.3.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -24,7 +24,7 @@
 | 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
-该算子用于执行经典模板匹配，可限制旋转和尺度搜索范围；多目标结果通过基于 IoU 的 NMS 去重。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+该算子用于执行经典模板匹配与归一化梯度向量匹配（NGVC），支持空间-姿态金字塔粗精搜索；多目标结果通过基于 IoU 的 NMS 去重。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
@@ -46,15 +46,15 @@
 - `Cv2.Sobel`
 - `Cv2.Magnitude`
 - `Cv2.Normalize`
-- `Cv2.Resize`
-- `Cv2.MatchTemplate`
-- `Cv2.MinMaxLoc`
+- `Cv2.GetStructuringElement`
+- `Cv2.Erode`
+- `Cv2.BitwiseNot`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
 | `Method` | 匹配方法 | `enum` | CCoeffNormed | CCoeffNormed；SqDiff；SqDiffNormed；CCorr；CCorrNormed；CCoeff | Yes | - |
-| `Domain` | 匹配域 | `enum` | Gray | Gray/灰度；Edge；Gradient/梯度 | Yes | - |
+| `Domain` | 匹配域 | `enum` | Gray | Gray/灰度；Edge；Gradient/梯度；GradientVector/梯度向量 | Yes | - |
 | `Threshold` | 匹配分数阈值 | `double` | 0.8 | [0, 1] | Yes | - |
 | `MaxMatches` | 最大匹配数 | `int` | 1 | [1, 100] | Yes | - |
 | `UseRoi` | 使用 ROI | `bool` | false | - | Yes | - |
@@ -106,6 +106,7 @@
 | `AngleExtent` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
 | `AngleStart` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
 | `AngleStep` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `Method` | metadata; - | visible: -; hidden: ALL(Domain == GradientVector) | enabled: -; disabled: ALL(Domain == GradientVector) | ALL(Domain == GradientVector) | - | - | `TEMPLATE_MATCHING_METHOD_FIXED_FOR_GRADIENT_VECTOR` |
 | `OriginX` | metadata; ALL(OriginMode == Custom) | visible: -; hidden: ALL(OriginMode != Custom) | enabled: -; disabled: ALL(OriginMode != Custom) | ALL(OriginMode != Custom) | - | - | `TEMPLATE_MATCHING_CUSTOM_ORIGIN` |
 | `OriginY` | metadata; ALL(OriginMode == Custom) | visible: -; hidden: ALL(OriginMode != Custom) | enabled: -; disabled: ALL(OriginMode != Custom) | ALL(OriginMode != Custom) | - | - | `TEMPLATE_MATCHING_CUSTOM_ORIGIN` |
 | `PyramidLevels` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
@@ -140,7 +141,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0D64DE48699914570EFCA22DF364504365782D74140DE4F2BA66C6E3CE20C4EE`
+- 组合指纹 (Generation Fingerprint)：`3B8356C0BE8D69CB2FC403270255429F889B93334880D307C1D413FBBB775575`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -184,4 +185,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-08 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

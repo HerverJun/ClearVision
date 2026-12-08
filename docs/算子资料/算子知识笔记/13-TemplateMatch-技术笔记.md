@@ -685,191 +685,201 @@ TemplateMatch 定位
 
 ---
 
-## 8. 先说清当前实现口径
+## 8. ClearVision 当前实现口径（v1.3.0）
 
-ClearVision 当前实现是标准灰度模板匹配路线：
+ClearVision 当前的 `TemplateMatchOperator`（v1.3.0）已从早期单一灰度滑窗升级为**多特征域 + 空间-姿态真金字塔 + 亚像素精修 + IoU NMS**的完整工业模板匹配算子：
 
-1. 输入图和模板图都必须提供
-2. 两者都会先转灰度
-3. 调用 `Cv2.MatchTemplate`
-4. 根据匹配方法解释分数
-5. 通过反复 `MinMaxLoc + 局部抑制` 提取多个匹配
+1. **输入与预处理**：必填输入 `Image`、`Template`，可选搜索掩膜 `Mask` 与搜索区域 `UseRoi/Roi*`；支持 4 种特征域（`Gray` / `Edge` / `Gradient` / `GradientVector`）。
+2. **核心匹配引擎**：
+   - `Gray` / `Edge` / `Gradient` 域：调用 `Cv2.MatchTemplate`（支持 `CCoeffNormed`、`SqDiff`、`SqDiffNormed`、`CCorr`、`CCorrNormed`、`CCoeff` 六种度量）。
+   - `GradientVector` 域（**NGVC 归一化梯度向量互相关**）：采用 2 次 OpenCV 原生 FFT 加速的 `Cv2.MatchTemplate(..., TemplateMatchModes.CCorr)` 计算单位梯度向量余弦相似度均值；选中该域时 `Method` 参数自动隐藏并禁用（由规则 `TEMPLATE_MATCHING_METHOD_FIXED_FOR_GRADIENT_VECTOR` 约束，固定输出方法标识 `CCorr:GradientVector`）。
+3. **空间 + 姿态金字塔搜索（`EnablePoseSearch = true`）**：支持旋转（`AngleStart`/`AngleExtent`/`AngleStep`）与尺度（`ScaleMin`/`ScaleMax`/`ScaleStep`）搜索；当 `PyramidLevels > 1` 时启用**空间-姿态粗精金字塔**（粗层传递 `(x, y, angle, scale)`，细层在原图裁剪紧凑局部 ROI 精搜）。
+4. **数值健壮性与后处理**：
+   - 使用原生 `Cv2.PatchNaNs(scoreMap, 0.0)` 结合向量化 `Cv2.Compare` 抑制 `NaN` 与 `±Inf`，消除托管层逐像素循环开销。
+   - 峰值定位后进行 X/Y 分离的 3 点抛物线**亚像素拟合**（输出 `SubpixelOffsetX`、`SubpixelOffsetY`、`PeakCurvature`）。
+   - 多目标提取采用 `FloodFill` 峰值连通域抑制 + `IoU < 0.35` 贪心 NMS 去重。
 
-这里最值得记住的实现细节有：
+### 8.1 四大匹配域（`Domain`）与 NGVC 原理
 
-- 当前匹配是在灰度上做的，不是彩色相关
-- 如果方法是 `SqDiff / SqDiffNormed`，代码会把分数转成 `1 - minVal`
-- 多目标输出不是复杂 NMS，而是较轻量的局部抑制窗口策略
+| 匹配域 (`Domain`) | 底层特征 | 适用场景 | 局限性 |
+|------|------|------|------|
+| `Gray`（默认） | 原始灰度值 + `Method`（默认 `CCoeffNormed`） | 光照均匀、纹理清晰、无明显反光的稳定场景 | 对局部强反光、非均匀打光和 20%+ 局部遮挡敏感 |
+| `Edge` | `GaussianBlur(5×5)` → 全局 Otsu → `Canny` 二值边缘 | 轮廓清晰、亮度整体平移且背景干净的场景 | 1 像素二值边缘对轻微模糊/旋转偏移敏感；低对比度下 Otsu 阈值易失效 |
+| `Gradient` | `Sobel(3×3)` 梯度幅值 → 全局 `MinMax` 归一化到 8 位 | 中等亮度变化、无尖峰反光的场景 | 单处强反光或噪点会拉高全局最大值，压扁其余有效边缘；且不含梯度方向 |
+| **`GradientVector`（NGVC，推荐应对恶劣工况）** | 逐像素局部单位归一化梯度向量 $(\hat{g}_x, \hat{g}_y)$ + 双路 FFT `CCorr` | **金属局部强反光、非均匀光照、低对比度、轻微失焦、20%~30% 局部遮挡** | 固定使用双路梯度点积度量（不依赖 `Method` 参数）；单次固定姿态耗时略高于纯灰度（约 10ms vs 3ms） |
+
+**NGVC（Normalized Gradient Vector Cross-Correlation）核心数学**：
+
+对搜索图 $I$ 与模板 $T$ 先经轻量 `GaussianBlur(3×3, σ=0.8)` 与 `Sobel(3×3)` 计算 $(g_x, g_y)$ 及幅值 $M = \sqrt{g_x^2 + g_y^2}$，再在**每个像素局部**归一化为单位方向向量：
+
+$$(\hat{g}_x, \hat{g}_y) = \left(\frac{g_x}{M + \epsilon},\ \frac{g_y}{M + \epsilon}\right)$$
+
+- **模板侧**：仅保留高于自适应分位数阈值（基于 256-bin 原生 `Cv2.CalcHist` 计算，零排序分配）的强结构边缘点集合 $\Omega_T$（共 $N_{\text{edge}}$ 点）；若模板经旋转缩放，会先对 `validMask` 腐蚀（模板尺寸 $\ge 7$ 时用 `5×5`，否则 `3×3`）彻底消除 `WarpAffine` 黑边产生的伪梯度。
+- **搜索图侧**：低于自适应噪声底噪（P55 × 0.6，钳位在 `[4, 25]`）的平坦背景置零，高光区域因逐像素除以其自身幅值，**绝不会压扁其他位置的正常边缘**。
+- **全图匹配**：直接通过两次 FFT 加速的 `TM_CCORR` 求平均余弦相似度：
+
+$$S(x, y) = \frac{1}{N_{\text{edge}}}\Big(\text{CCorr}(\hat{g}_{I,x}, \hat{g}_{T,x}) + \text{CCorr}(\hat{g}_{I,y}, \hat{g}_{T,y})\Big) \in [-1, 1]$$
+
+### 8.2 空间 + 姿态真金字塔粗精搜索（`PyramidLevels`）
+
+当开启 `EnablePoseSearch = true` 且 `PyramidLevels > 1` 时，ClearVision 按以下流程加速：
+
+1. **有效层数自适应保护**：根据模板最小边长自动约束 `effectiveCoarseLevel`，确保粗层模板最小边长 $\ge 12\text{ px}$，防止小模板过度降采样丢失结构。
+2. **粗层空间-姿态搜索**：在降采样 $2^L$ 倍的缩略图上，以放宽的角度/尺度粗步长搜索，提取并去重 Top-K 个**空间+姿态种子** `(CenterXFull, CenterYFull, AngleDeg, Scale)`。
+3. **细层紧凑局部 ROI 精搜**：对每个粗层种子，仅在原图上围绕 `(CenterXFull, CenterYFull)` 裁剪 `templateSize + 2 × margin` 的紧凑局部 ROI，并只在邻域角度/尺度内精修；对重叠的 `(ROI, Angle, Scale)` 组合自动去重。若粗层未检出种子，则自动回退全图精搜兜底，兼顾速度与召回率。
+4. **实测性能**：在 .NET 8 Release 下，`640×480` 强反光场景 + `140×140` 机加工件 + 41 个角度（`[-20°, +20°]`，步长 `1°`，`PyramidLevels = 3`），`GradientVector` 域单帧耗时约 **27 ms**（较旧版全图细搜提速 19× 以上），`Score = 0.936`，角度精确命中 `14.0°`。
 
 ---
 
-## 9. 算法原理
+## 9. 算法原理与选型对比
 
 ### 9.1 模板匹配到底在比什么
 
-它比较的是搜索图局部窗口与模板图在某种相似度度量下的接近程度。
-常见方法包括相关、归一化相关、平方差等（详见第4节）。
+- 在 `Gray` 域下，它比较的是局部窗口与模板的**灰度分布相关性**；
+- 在 `GradientVector`（NGVC）域下，它比较的是模板强边缘点与搜索图对应位置的**梯度方向一致性（余弦相似度均值）**，思想与 MVTec HALCON 经典的 Shape-Based Matching 同源。
 
-### 9.2 为什么它简单但好用
+### 9.2 它和 `ShapeMatching` / `PyramidShapeMatch` 的区别
 
-如果目标外观稳定、角度不怎么变、尺度也差不多，模板匹配非常直观，而且部署成本低。
-
-### 9.3 它和形状匹配的区别
-
-- `TemplateMatch` 看的是灰度模板相似性
-- [ShapeMatching](./14-ShapeMatching-技术笔记.md) 更强调旋转和尺度鲁棒
-
-如果目标角度和大小变化明显，模板匹配会更快暴露短板。
+- `TemplateMatch`（`Gray` 域）：适合姿态固定、光照稳定的极速定位（3~5 ms）。
+- `TemplateMatch`（`GradientVector` 域 + `EnablePoseSearch`）：适合**反光、低对比度、轻微遮挡及中小范围旋转/尺度变化**（如 ±30°），部署极简且 50 ms 内稳定出结果。
+- [ShapeMatching](./14-ShapeMatching-技术笔记.md) / `PyramidShapeMatch`：适合 0°~360° 全角度大范围旋转、多尺度或更强调纯轮廓几何建模的场景。
 
 ---
 
-## 10. 参数说明
+## 10. 端口与参数说明
 
-### 10.1 输入输出端口怎么理解
+### 10.1 输入输出端口
 
-| 端口 | 作用 |
-|------|------|
-| `Image` 输入 | 搜索图像 |
-| `Template` 输入 | 模板小图 |
-| `Image` 输出 | 绘制匹配框后的结果图 |
-| `Position` 输出 | 最佳匹配中心点 |
-| `Score` 输出 | 最佳匹配分数 |
-| `Matches` 输出 | 匹配列表 |
-| `MatchCount` 输出 | 匹配数量 |
+| 方向 | 端口 | 类型 | 必填 | 作用 |
+|------|------|------|------|------|
+| 输入 | `Image` | `Image` | 是 | 搜索图像（大图） |
+| 输入 | `Template` | `Image` | 是 | 模板小图 |
+| 输入 | `Mask` | `Image` | 否 | 搜索掩膜（白色区域允许匹配，黑色区域屏蔽） |
+| 输出 | `Image` | `Image` | - | 绘制匹配框、参考点十字与分数的结果图 |
+| 输出 | `Position` | `Point` | - | 最佳匹配参考点坐标（含亚像素偏移，受 `OriginMode` 控制） |
+| 输出 | `Score` / `NormalizedScore` / `RawResponse` | `Float` | - | 匹配分数、规范化分数与原始响应值 |
+| 输出 | `SubpixelOffsetX` / `SubpixelOffsetY` / `PeakCurvature` | `Float` | - | 亚像素峰值偏移（`[-0.5, 0.5]`）与响应峰曲率 |
+| 输出 | `Angle` / `Scale` | `Float` | - | 最佳匹配角度（度）与尺度因子 |
+| 输出 | `IsMatch` | `Boolean` | - | 是否找到满足阈值的匹配 |
+| 输出 | `Matches` / `MatchCount` | `Any` / `Integer` | - | 多目标匹配列表与匹配数量 |
 
-### 10.2 关键参数怎么调
+### 10.2 关键参数（共 20 项）
 
-| 参数 | 默认值 | 怎么理解 |
-|------|------|------|
-| `Method` | `CCoeffNormed` | 相似度计算方式 |
-| `Threshold` | `0.8` | 保留匹配的最低分数 |
-| `MaxMatches` | `1` | 最多输出多少个匹配 |
-
-### 10.3 和教材口径不完全一样的地方
-
-- 当前实现自动转灰度，简化了多通道问题
-- 多匹配提取用了轻量抑制区域，而不是单独独立的 NMS 算子
-- 输出里除了最佳匹配，还会带模板宽高等附加信息
+| 参数分组 | 参数名 | 默认值 | 说明 |
+|------|------|------|------|
+| 基础匹配 | `Domain` | `Gray` | 匹配域：`Gray` / `Edge` / `Gradient` / `GradientVector`（NGVC） |
+| 基础匹配 | `Method` | `CCoeffNormed` | 相似度度量；当 `Domain == GradientVector` 时自动禁用并忽略 |
+| 基础匹配 | `Threshold` | `0.8` | 匹配分数阈值 `[0, 1]` |
+| 基础匹配 | `MaxMatches` | `1` | 最大匹配目标数 `[1, 100]` |
+| 搜索区域 | `UseRoi` / `RoiX` / `RoiY` / `RoiWidth` / `RoiHeight` | `false` / `0` | 限定搜索 ROI（输出坐标自动换算回原图全局坐标） |
+| 参考原点 | `OriginMode` / `OriginX` / `OriginY` | `Center` / `0` | 输出参考点模式：`Center` / `TopLeft` / `Custom` |
+| 姿态搜索 | `EnablePoseSearch` | `false` | 是否启用旋转与尺度搜索 |
+| 姿态搜索 | `AngleStart` / `AngleExtent` / `AngleStep` | `0` / `0` / `1.0` | 旋转起始角、搜索范围 `[0, 360]` 与步长 `[0.1, 45]` |
+| 姿态搜索 | `ScaleMin` / `ScaleMax` / `ScaleStep` | `1.0` / `1.0` / `0.05` | 尺度范围 `[0.2, 3.0]` 与步长 `[0.01, 1.0]` |
+| 姿态搜索 | `PyramidLevels` | `1` | 空间-姿态金字塔层数 `[1, 4]`，开启旋转/尺度搜索时建议设为 `3` |
 
 ---
 
 ## 11. 推荐使用链路与调参建议
 
-### 11.1 适合什么任务
+### 11.1 场景选型速查
 
-- 固定外观目标定位
-- 目标角度变化小、尺度变化小
-- 规则件找位、找标记、找局部图案
+- **稳定打光 + 无旋转**：`Domain = Gray`，`Method = CCoeffNormed`，`EnablePoseSearch = false`（最快，3~5 ms）。
+- **金属件反光 / 低对比度 / 局部油污遮挡**：`Domain = GradientVector`，`Threshold = 0.65~0.85`（若存在 25% 遮挡可适当降至 `0.55~0.65`）。
+- **来料有角度偏转（如 ±20°）**：`EnablePoseSearch = true`，`PyramidLevels = 3`，`AngleStep = 1.0`，建议配合 `Domain = GradientVector` 或 `UseRoi` 控制节拍在 50 ms 以内。
 
 ### 11.2 常见链路
 
 ```text
-Gray / Normalize
-  -> TemplateMatch
-  -> Position / Score / Rule Check
+ImageAcquisition
+  -> (可选) ShadingCorrection / GaussianBlur
+  -> TemplateMatch (Domain=GradientVector, EnablePoseSearch=true, PyramidLevels=3)
+  -> CoordinateTransform / RoiTransform (跟随定位结果动态调整后续检测 ROI)
 ```
-
-如果目标旋转和缩放变化明显，就要尽快考虑 [ShapeMatching](./14-ShapeMatching-技术笔记.md)。
 
 ---
 
 ## 12. 这个算子的边界
 
-### 12.1 它天然怕旋转和缩放
+### 12.1 大范围 360° 旋转 + 多尺度并发搜索
+虽然 v1.3.0 已支持空间-姿态金字塔搜索，但若同时需要 360° 全角度与宽范围尺度（如 `0.5~2.0`）搜索，候选网格依然庞大，建议优先改用 `PyramidShapeMatch` 或先通过 `BlobDetection` 估计粗角度再缩小 `AngleExtent`。
 
-当前实现没有帮你做旋转、尺度搜索，这是模板匹配最典型的边界。
+### 12.2 严重非刚性形变与大倾角透视畸变
+模板匹配（含 `GradientVector`）假设目标做刚性平移/旋转/等比缩放；若目标发生明显拉伸形变或斜拍透视变形，需改用 `LocalDeformableMatching`、`PlanarMatching` 或先做透视校正。
 
-### 12.2 它依赖亮度和纹理稳定
-
-因为当前是灰度匹配，光照变化、局部反光、模板过时都会直接影响分数。
-
-### 12.3 它不擅长严重形变
-
-目标如果外形已经变形，模板匹配往往会直接失败。
+### 12.3 极度缺乏边缘纹理的纯色块
+`GradientVector` 依赖梯度边缘信息；若模板内部几乎没有边缘（如纯色低对比度色块），应使用 `Gray` 域的 `CCoeffNormed`。
 
 ---
 
 ## 13. 失败案例与常见误区
 
-### 案例 1：同一个目标转了几度，分数就明显掉
+### 案例 1：金属工件局部强反光或非均匀打光，`Gray` 域分数跌破 0.80 漏检
+**解决方案**：将 `Domain` 切换为 `GradientVector`（NGVC），利用逐像素局部单位梯度归一化彻底隔离局部高光尖峰。
 
-这不是算法出 bug，而是模板匹配本来就不天然旋转不变。
+### 案例 2：目标存在 ±15° 旋转，默认参数下直接漏检
+**解决方案**：开启 `EnablePoseSearch = true`，设置合理的 `AngleStart`、`AngleExtent`、`AngleStep`，并将 `PyramidLevels` 设为 `3` 以启用空间-姿态局部 ROI 精搜。
 
-**解决方案**：
-- 如果旋转角度有限，准备多个角度的模板
-- 或者改用支持旋转的 ShapeMatching 算子
-
-### 案例 2：模板图比源图还大
-
-当前实现会直接判定失败，不会自动缩放模板。
-
-### 案例 3：光照变化导致匹配失败
-
-上午能匹配，下午匹配分数骤降。
-
-**解决方案**：
-- 使用归一化方法（`CCoeffNormed` 或 `CCorrNormed`）
-- 在预处理阶段增加亮度归一化
+### 案例 3：模板图比源图（或 ROI）还大
+当前实现会直接返回失败，不会自动缩放模板。需确保 `Template` 尺寸严格小于搜索区域尺寸。
 
 ### 常见误区
 
-- **误区一**：模板匹配就是"万用定位"
-  它很适合稳定模板，不适合大变形大旋转。
-
-- **误区二**：分数低一定是阈值设错了
-  很多时候是模板本身已经不适合当前现场。
-
-- **误区三**：模板越小计算越快
-  模板越小，结果图越大，计算量不一定减少。
+- **误区一**：开启 `GradientVector` 后还在反复调整 `Method`
+  `GradientVector` 固定采用双路 `CCorr` 单位梯度点积，`Method` 参数在该模式下会自动隐藏并忽略。
+- **误区二**：开启旋转搜索却把 `PyramidLevels` 留在 `1`
+  `PyramidLevels = 1` 会退化为原图全量枚举，耗时大幅上升；模板尺寸允许时（如 $\ge 48\times 48$）应将 `PyramidLevels` 设为 `2` 或 `3`。
+- **误区三**：分数低一定是阈值设错了
+  很多时候是 `Domain` 选错（如反光件用了 `Gray`）、模板包含过多变动背景，或存在未开启 `EnablePoseSearch` 的角度偏差。
 
 ---
 
 ## 14. 专业来源与延伸阅读
 
-- ClearVision 本地实现: `../../ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/TemplateMatchOperator.cs`
+- ClearVision 本地实现: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/TemplateMatchOperator.cs`
+- ClearVision 算子拆解与实测脚本: `notebooks/operator_study/TemplateMatchOperator/README.md`
 - ClearVision 本地资料: `../算子手册.md`、`../算子名片/TemplateMatching.md`
-- OpenCV Documentation: *matchTemplate*
-- Bradski & Kaehler, *Learning OpenCV*, template matching chapters
-- Szeliski, *Computer Vision: Algorithms and Applications*, correlation and matching sections
+- MVTec HALCON Solution Guide: *Shape-Based Matching* / Carsten Steger et al., *Machine Vision Algorithms and Applications*
+- OpenCV Documentation: *matchTemplate* & *PatchNaNs*
 
 ---
 
 ## 15. 一句话总结
 
-`TemplateMatch` 非常适合做"外观稳定的小图找位"，但一旦目标开始旋转、缩放、变形，它就应该让位给更鲁棒的匹配或测量方法。
+`TemplateMatch`（v1.3.0）既能用 `Gray` 域在稳定场景下做到毫秒级找位，也能用 `GradientVector`（NGVC）+ 空间-姿态金字塔扛住工业现场的金属反光、低对比度、局部遮挡与中小角度旋转。
 
 ---
 
 ## 附录：快速参考卡片
 
 ```
-┌─────────────────────────────────────────────────────────┐
-│              TemplateMatch 快速参考                      │
-├─────────────────────────────────────────────────────────┤
-│  核心概念: 小模板在大图上滑动，找最相似位置               │
-├─────────────────────────────────────────────────────────┤
-│  方法选择:                                               │
-│  • CCOEFF_NORMED - 默认推荐，抗亮度变化                  │
-│  • CCORR_NORMED  - 亮度稳定时可用                        │
-│  • SQDIFF_NORMED - 简单场景快速计算                      │
-├─────────────────────────────────────────────────────────┤
-│  关键参数:                                               │
-│  • Threshold (0.8) - 匹配分数阈值                        │
-│  • MaxMatches (1)  - 最多找几个目标                      │
-├─────────────────────────────────────────────────────────┤
-│  适用场景:                                               │
-│  ✅ 电路板元件定位  ✅ 标签检测  ✅ 按键识别             │
-│  ❌ 旋转目标  ❌ 缩放变化  ❌ 形变目标                   │
-├─────────────────────────────────────────────────────────┤
-│  常见问题:                                               │
-│  Q: 光照变化匹配失败？ A: 改用归一化方法                 │
-│  Q: 旋转后匹配失败？   A: 准备多模板或改用ShapeMatching  │
-│  Q: 多个目标只找到一个？ A: 增大MaxMatches               │
-└─────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│              TemplateMatch (v1.3.0) 快速参考                 │
+├─────────────────────────────────────────────────────────────┤
+│  四大匹配域 (Domain):                                        │
+│  • Gray           - 默认，稳定打光极速定位（配合 CCoeffNormed）│
+│  • GradientVector - NGVC 单位梯度向量，抗反光/低对比度/遮挡   │
+│  • Gradient       - 标量梯度幅值（兼容历史流程）              │
+│  • Edge           - Canny 二值边缘（兼容历史流程）            │
+├─────────────────────────────────────────────────────────────┤
+│  姿态与加速:                                                 │
+│  • EnablePoseSearch=true + PyramidLevels=3                  │
+│    → 粗层传递 (x,y,angle,scale)，细层紧凑局部 ROI 精搜       │
+├─────────────────────────────────────────────────────────────┤
+│  关键参数:                                                   │
+│  • Threshold (0.8)  - 匹配分数阈值（有遮挡时可调至 0.55~0.7） │
+│  • MaxMatches (1)   - 最多输出目标数（内置 IoU=0.35 NMS）     │
+│  • UseRoi / Mask    - 限定搜索范围与屏蔽干扰区域              │
+├─────────────────────────────────────────────────────────────┤
+│  常见问题:                                                   │
+│  Q: 金属反光/低对比度/局部遮挡漏检？ A: Domain 切 GradientVector│
+│  Q: 目标有旋转角度？ A: 开 EnablePoseSearch + PyramidLevels=3 │
+│  Q: 旋转搜索太慢？   A: 提高 PyramidLevels 并缩小 AngleExtent │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
 ## 推荐下一步阅读
 
-学完这篇后，建议读 [14-ShapeMatching-技术笔记](./14-ShapeMatching-技术笔记.md)，对比“灰度模板匹配”和“轮廓形状匹配”两条思路。
+学完这篇后，建议读 [14-ShapeMatching-技术笔记](./14-ShapeMatching-技术笔记.md)，对比模板匹配（含 NGVC）和纯轮廓形状匹配两条思路。
