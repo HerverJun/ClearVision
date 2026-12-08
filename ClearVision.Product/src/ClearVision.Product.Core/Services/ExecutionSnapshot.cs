@@ -106,7 +106,6 @@ public static class ExecutionSideEffectCatalog
         OperatorType.NPointCalibration,
         OperatorType.TranslationRotationCalibration,
         OperatorType.HandEyeCalibration,
-        OperatorType.CalibrationLoader,
         OperatorType.TriggerModule
     ];
 
@@ -248,11 +247,14 @@ public sealed class ExecutionSideEffectPolicy
             new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.DeviceRead | ExecutionSideEffect.FileRead |
                 ExecutionSideEffect.FileWrite | ExecutionSideEffect.NetworkWrite | ExecutionSideEffect.DeviceWrite |
                 ExecutionSideEffect.StateWrite),
-        // Preview/debug consume only bounded request input and may mutate
-        // variables inside an isolated preview session. They never acquire a
-        // filesystem, network, database, or device resource from node params.
+        // [Developer Decision] ClearVision Desktop is a local/LAN industrial vision
+        // workbench, not a multi-tenant web sandbox. Preview/Debug intentionally
+        // allow read-only FileRead (local test images, ONNX/OCR models, templates,
+        // calibration files) plus isolated StateWrite, while continuing to block
+        // external writes and live hardware side effects (FileWrite, NetworkWrite,
+        // DeviceWrite, DeviceRead). Do not re-tighten Preview to block FileRead.
         ExecutionRunMode.Preview or ExecutionRunMode.Debug =>
-            new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.StateWrite),
+            new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.FileRead | ExecutionSideEffect.StateWrite),
         // Shadow intentionally receives no shared state write capability.
         ExecutionRunMode.ShadowCandidate =>
             new ExecutionSideEffectPolicy(runMode, ExecutionSideEffect.None),

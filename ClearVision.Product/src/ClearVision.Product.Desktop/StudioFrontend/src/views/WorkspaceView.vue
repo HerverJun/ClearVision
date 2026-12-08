@@ -448,7 +448,7 @@ onUnmounted(() => {
               :auto-preview-enabled="workspace.autoPreviewEnabled" :cost-policy="workspace.selectedPreviewPolicy"
               :result="workspace.previewResult" :error="workspace.previewError"
               :preview-warning="workspace.previewWarning" :image-source-kind="workspace.previewImageSourceKind"
-              :last-updated-at="workspace.previewLastUpdatedAt" :input-image-name="workspace.previewInputImageName"
+              :last-updated-at="workspace.previewLastUpdatedAt" :input-image-name="workspace.previewInputImageName" :input-image-base64="workspace.previewInputImageBase64"
               @select-input-image="(payload) => workspace.setPreviewInputImage(payload.base64, payload.fileName)"
               @toggle-auto-preview="(enabled) => workspace.setAutoPreviewEnabled(enabled)"
               @manual-preview="handlePreviewNode()" @cancel-preview="workspace.cancelPreview()"

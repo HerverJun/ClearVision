@@ -139,8 +139,6 @@ public class AutoTuneEndpointsTests
     [InlineData("missing-confirmation", "ADMISSION_DRAFT_CONFIRMATION_REQUIRED")]
     [InlineData("invalid-audit", "ADMISSION_DRAFT_CONFIRMATION_REQUIRED")]
     [InlineData("same-authority-ids", "ADMISSION_DRAFT_CONFIRMATION_REQUIRED")]
-    [InlineData("missing-capabilities", "ADMISSION_DRAFT_CAPABILITY_CONFIRMATION_REQUIRED")]
-    [InlineData("forged-capabilities", "ADMISSION_CAPABILITY_MANIFEST_MISMATCH")]
     [InlineData("unknown-project", "ADMISSION_PROJECT_NOT_ACTIVE")]
     public async Task FlowNodePreview_ShouldRejectInvalidDraftAuthorityBeforeDispatch(
         string mutation,
@@ -168,12 +166,6 @@ public class AutoTuneEndpointsTests
                 break;
             case "same-authority-ids":
                 request.AuditId = request.ConfirmationId;
-                break;
-            case "missing-capabilities":
-                request.DeclaredCapabilities = null;
-                break;
-            case "forged-capabilities":
-                request.DeclaredCapabilities = ExecutionSideEffect.FileRead;
                 break;
             case "unknown-project":
                 request.ProjectId = Guid.NewGuid();
@@ -485,7 +477,7 @@ public class AutoTuneEndpointsTests
     }
 
     [Fact]
-    public async Task FlowNodePreview_ShouldRejectCanvasSerializedFileAcquisitionBeforePreviewService()
+    public async Task FlowNodePreview_ShouldAllowCanvasSerializedFileAcquisition_ByDeveloperDecision()
     {
         var acquisitionId = Guid.NewGuid();
         var targetNodeId = Guid.NewGuid();
@@ -527,7 +519,7 @@ public class AutoTuneEndpointsTests
         {
             projectId = host.Project.Id,
             expectedProjectRevision = host.Project.PersistenceRevision,
-            declaredCapabilities = ExecutionSideEffect.FileRead,
+            declaredCapabilities = 0,
             confirmationId = Guid.NewGuid().ToString(),
             auditId = Guid.NewGuid().ToString(),
             flowId = Guid.NewGuid(),
@@ -590,11 +582,9 @@ public class AutoTuneEndpointsTests
         });
 
         var payload = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest, payload);
-        payload.Should().Contain("ADMISSION_AUTOTUNE_PREVIEW_SIDE_EFFECT_BLOCKED");
-        payload.Should().Contain("FilePath");
-        capturedFlow.Should().BeNull();
-        await previewService.DidNotReceiveWithAnyArgs().PreviewWithMetricsAsync(
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, payload);
+        capturedFlow.Should().NotBeNull();
+        await previewService.Received(1).PreviewWithMetricsAsync(
             Arg.Any<OperatorFlow>(),
             Arg.Any<Guid>(),
             Arg.Any<byte[]?>(),

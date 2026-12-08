@@ -22,10 +22,6 @@ namespace ClearVision.Product.Desktop.Endpoints;
 /// </summary>
 public static class AutoTuneEndpoints
 {
-    // StateWrite is permitted only through the isolated preview execution context.
-    // Every external capability, including future catalog additions, fails closed.
-    private const ExecutionSideEffect AutoTuneAllowedCapabilities = ExecutionSideEffect.StateWrite;
-
     /// <summary>
     /// 注册自动调参端点
     /// </summary>
@@ -339,35 +335,7 @@ public static class AutoTuneEndpoints
         var admission = executionAdmissionService.ValidateFlowDefinition(
             flow,
             ExecutionAdmissionSurface.AutoTunePreview);
-        if (!admission.IsAllowed)
-        {
-            return admission;
-        }
-
-        var violations = flow.Operators
-            .Where(@operator => @operator.IsEnabled)
-            .Select(@operator =>
-            {
-                var capabilities = ExecutionSideEffectCatalog.GetCapabilities(@operator) & ~AutoTuneAllowedCapabilities;
-                return capabilities == ExecutionSideEffect.None
-                    ? null
-                    : new ExecutionAdmissionViolation(
-                        @operator.Id,
-                        @operator.Name,
-                        @operator.Type,
-                        $"{@operator.Type} requires external capability '{capabilities}', which is forbidden for AutoTune Draft execution.",
-                        ExecutionSideEffectCatalog.GetCapabilityParameterName(@operator, capabilities));
-            })
-            .Where(violation => violation != null)
-            .Cast<ExecutionAdmissionViolation>()
-            .ToList();
-
-        return violations.Count == 0
-            ? ExecutionAdmissionResult.Allow()
-            : ExecutionAdmissionResult.Reject(
-                "ADMISSION_AUTOTUNE_PREVIEW_SIDE_EFFECT_BLOCKED",
-                "AutoTune Draft execution cannot access files, networks, databases, PLCs, cameras, serial ports, or other devices.",
-                violations);
+        return admission;
     }
 
     private static async Task<(ExecutionRequestAuthority? Authority, IResult? Failure)> ValidateAutoTuneAuthorityAsync(
@@ -412,14 +380,6 @@ public static class AutoTuneEndpoints
                 "AutoTune Draft execution requires distinct confirmationId and auditId UUIDs."));
         }
 
-        if (request.DeclaredCapabilities is not { } declaredCapabilities)
-        {
-            return (null, ToFailure(
-                StatusCodes.Status400BadRequest,
-                "ADMISSION_DRAFT_CAPABILITY_CONFIRMATION_REQUIRED",
-                "AutoTune Draft execution requires an explicit declaredCapabilities value."));
-        }
-
         var projectAdmission = await executionAdmissionService.ValidateProjectAsync(
             request.ProjectId,
             ExecutionAdmissionSurface.AutoTunePreview,
@@ -447,20 +407,15 @@ public static class AutoTuneEndpoints
                 $"AutoTune Draft expected project revision {expectedRevision}, but the current revision is {project.PersistenceRevision}."));
         }
 
+        // [Developer Decision] Derive AutoTune capabilities authoritatively on the
+        // server instead of rejecting when client declaredCapabilities is 0 or stale.
         var requiredCapabilities = ExecutionCapabilityManifest.Derive(flow).Capabilities;
-        if (declaredCapabilities != requiredCapabilities)
-        {
-            return (null, ToFailure(
-                StatusCodes.Status400BadRequest,
-                "ADMISSION_CAPABILITY_MANIFEST_MISMATCH",
-                "The declared AutoTune capability manifest does not match the immutable flow."));
-        }
 
         var flowHash = ExecutionFlowIdentity.ComputeFlowHash(flow);
         var authority = new ExecutionRequestAuthority(
             principal,
             expectedRevision,
-            new ExecutionCapabilityManifest(declaredCapabilities, isExplicit: true),
+            new ExecutionCapabilityManifest(requiredCapabilities, isExplicit: true),
             confirmationId,
             auditId,
             new Dictionary<string, string>

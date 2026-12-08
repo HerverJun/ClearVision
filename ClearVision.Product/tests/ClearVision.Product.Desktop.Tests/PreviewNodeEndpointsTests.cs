@@ -259,7 +259,7 @@ public class PreviewNodeEndpointsTests
     }
 
     [Fact]
-    public async Task PreviewNode_WithChineseFileImageAcquisitionFlowData_ShouldRejectBeforeFileDispatch()
+    public async Task PreviewNode_WithChineseFileImageAcquisitionFlowData_ShouldAllowReadOnlyFilePreview()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"ClearVision-预览链路-{Guid.NewGuid():N}");
         var filePath = Path.Combine(directory, "中文文件名-样张.png");
@@ -328,9 +328,8 @@ public class PreviewNodeEndpointsTests
             });
 
             var payload = await response.Content.ReadAsStringAsync();
-            response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest, payload);
-            payload.Should().Contain("ADMISSION_DRAFT_PREVIEW_SIDE_EFFECT_BLOCKED");
-            acquisitionExecutor.ExecuteCount.Should().Be(0);
+            response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, payload);
+            acquisitionExecutor.ExecuteCount.Should().Be(1);
         }
         finally
         {
@@ -446,7 +445,7 @@ public class PreviewNodeEndpointsTests
 
 
     [Fact]
-    public async Task PreviewNode_WithExplicitMissingFilePathAndRuntimeImage_ShouldRejectBeforeFileDispatch()
+    public async Task PreviewNode_WithExplicitMissingFilePathAndRuntimeImage_ShouldNotBeBlockedByFileReadPolicy()
     {
         var project = new Project("preview-explicit-missing-file");
         var acquisitionId = Guid.NewGuid();
@@ -483,9 +482,8 @@ public class PreviewNodeEndpointsTests
         });
 
         var payload = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest, payload);
-        payload.Should().Contain("ADMISSION_DRAFT_PREVIEW_SIDE_EFFECT_BLOCKED");
-        acquisitionExecutor.ExecuteCount.Should().Be(0);
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, payload);
+        acquisitionExecutor.ExecuteCount.Should().Be(1);
     }
 
     [Fact]

@@ -36,6 +36,7 @@ const props = withDefaults(
     imageSourceKind: PreviewImageSourceKind;
     lastUpdatedAt: string | null;
     inputImageName?: string | null;
+    inputImageBase64?: string | null;
     canPreview?: boolean;
   }>(),
   {
@@ -83,7 +84,7 @@ function clearInputImage(): void {
 }
 
 const imageSrc = computed(() => {
-  const b64 = props.result?.outputImageBase64 || props.result?.inputImageBase64;
+  const b64 = props.result?.outputImageBase64 || props.result?.inputImageBase64 || props.inputImageBase64;
   if (!b64) return null;
   if (b64.startsWith('data:')) return b64;
   return `data:image/png;base64,${b64}`;

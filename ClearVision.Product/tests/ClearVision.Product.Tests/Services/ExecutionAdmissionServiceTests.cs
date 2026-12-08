@@ -135,17 +135,17 @@ public sealed class ExecutionAdmissionServiceTests
 
     [Theory]
     [MemberData(nameof(PreviewSurfaces_Data))]
-    public void ValidateFlowSideEffects_FileImageAcquisition_ShouldBlockOnEveryPreviewSurface(
+    public void ValidateFlowSideEffects_FileImageAcquisition_ShouldAllowOnEveryPreviewSurface_ByDeveloperDecision(
         ExecutionAdmissionSurface surface)
     {
-        // 所有 preview/debug 仅接受有界输入，不能从客户端参数读取文件。
+        // [Developer Decision] 预览/调试模式允许只读 FileRead（本地测试图/模型/模板/标定文件），仅拦截写操作与真相机硬件访问。
         var admission = CreateService();
         var flow = SingleOperatorFlow(
             OperatorType.ImageAcquisition,
             ("SourceType", "File"),
             ("FilePath", @"C:\images\sample.png"));
 
-        admission.ValidateFlowSideEffects(flow, surface).IsAllowed.Should().BeFalse();
+        admission.ValidateFlowSideEffects(flow, surface).IsAllowed.Should().BeTrue();
     }
 
     [Theory]
