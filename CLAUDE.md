@@ -108,6 +108,14 @@ Studio builds/executes flows locally, exports a **runtime package** (`Runtime/Ru
 - **Secrets** (AI provider keys, etc.) are never committed; configure them in local config or environment. The secret scanner runs in CI.
 - Much of the codebase and docs are in **Chinese**; match the surrounding language when editing comments and docs. XML doc comments are expected on public APIs and complex lifecycle logic (concurrency, cancellation, `ImageWrapper` lifetime, Station sync, persistence recovery).
 
+### Developer Decision: Preview / Debug Execution Policy
+
+ClearVision Desktop is a **local / LAN industrial vision debugging workbench**, not a multi-tenant public SaaS sandbox. By explicit developer decision:
+
+- **`Preview` and `Debug` modes allow `FileRead | StateWrite`** (`ExecutionSideEffectPolicy.For` in `Core/Services/ExecutionSnapshot.cs` and `AutoTuneEndpoints.cs`). Vision operators that read local test images, ONNX/OCR models, templates, or calibration files must remain previewable and tunable on the canvas.
+- **External writes and live hardware I/O remain blocked in Preview/Debug** (`FileWrite`, `NetworkWrite`, `DeviceWrite`, `DeviceRead`) to prevent accidental PLC/network triggers or disk writes while tuning parameters.
+- **Server-derived preview capabilities (no client manifest mismatch gate)**: Preview and AutoTune endpoints derive required capabilities authoritatively on the server from the execution flow rather than rejecting requests with `ADMISSION_CAPABILITY_MANIFEST_MISMATCH` when frontend capability tables or full-canvas vs. upstream-subgraph shapes diverge. Do not re-introduce strict client-declared capability matching or block `FileRead` in Preview/Debug during future audits.
+
 ## Quality vs. evidence maturity
 
 The project deliberately separates "feature exists" from "release evidence is sufficient." Public datasets, semi-synthetic samples, field-substitute replay, and dry-run smoke tests are **not** equivalent to real production sign-off. Do not describe simulated/replayed validation as real-hardware or real-line acceptance.

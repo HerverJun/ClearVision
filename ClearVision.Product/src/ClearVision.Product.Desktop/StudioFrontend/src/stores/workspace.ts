@@ -335,6 +335,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (previewResult.value) {
       previewStale.value = true;
     }
+    const auth = useAuthStore();
+    if (
+      previewInputImageBase64.value &&
+      currentProject.value &&
+      selectedNode.value &&
+      (!auth.isAuthenticated || auth.canPreviewDraft)
+    ) {
+      void previewNode(selectedNode.value.id);
+    }
   }
 
   function notifyParameterEdited(nodeId: string): void {

@@ -261,12 +261,34 @@ public class PreviewNodeObservationAndAuthorityTests
     }
 
     [Fact]
-    public async Task PreviewNode_ForgedCapabilityManifest_ShouldFailClosedWhenTestEnrichmentIsDisabled()
+    public async Task PreviewNode_StaleClientCapabilityManifest_ShouldUseServerDerivedCapabilities()
     {
-        var project = new Project("forged-preview-authority");
+        var project = new Project("server-derived-preview-authority");
         var targetNodeId = Guid.NewGuid();
         await using var host = await PreviewNodeTestHost.CreateAsync(
-            _ => { },
+            flowExecution =>
+            {
+                flowExecution.ExecuteDebugWithSnapshotAsync(
+                        Arg.Any<ExecutionSnapshot>(),
+                        Arg.Any<DebugOptions>(),
+                        Arg.Any<Dictionary<string, object>?>(),
+                        Arg.Any<ClearVision.Product.Core.ProjectVariables.ProjectVariableExecutionContext?>(),
+                        Arg.Any<CancellationToken>())
+                    .Returns(new FlowDebugExecutionResult
+                    {
+                        IsSuccess = true,
+                        OperatorResults =
+                        [
+                            new OperatorExecutionResult
+                            {
+                                OperatorId = targetNodeId,
+                                OperatorName = "Threshold",
+                                IsSuccess = true,
+                                OutputData = new Dictionary<string, object>()
+                            }
+                        ]
+                    });
+            },
             configureProjectRepository: repository =>
                 repository.GetByIdFreshAsync(project.Id).Returns(project),
             enrichDraftAuthority: false);
@@ -283,8 +305,9 @@ public class PreviewNodeObservationAndAuthorityTests
                 CreateOperatorDto(targetNodeId, "Threshold", OperatorType.Thresholding))
         });
 
-        response.StatusCode.Should().Be(System.Net.HttpStatusCode.BadRequest);
-        (await response.Content.ReadAsStringAsync()).Should().Contain("ADMISSION_CAPABILITY_MANIFEST_MISMATCH");
+        var payload = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, payload);
+        payload.Should().NotContain("ADMISSION_CAPABILITY_MANIFEST_MISMATCH");
     }
 
     [Fact]

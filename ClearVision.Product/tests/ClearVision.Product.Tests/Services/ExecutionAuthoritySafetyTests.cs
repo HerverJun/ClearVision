@@ -101,18 +101,39 @@ public sealed class ExecutionAuthoritySafetyTests
     }
 
     [Theory]
-    [InlineData(OperatorType.ImageAcquisition, ExecutionSideEffect.FileRead)]
     [InlineData(OperatorType.TextSave, ExecutionSideEffect.FileWrite)]
     [InlineData(OperatorType.HttpRequest, ExecutionSideEffect.NetworkWrite)]
     [InlineData(OperatorType.DatabaseWrite, ExecutionSideEffect.NetworkWrite)]
     [InlineData(OperatorType.TcpCommunication, ExecutionSideEffect.NetworkWrite)]
     [InlineData(OperatorType.SerialCommunication, ExecutionSideEffect.NetworkWrite)]
     [InlineData(OperatorType.CameraCalibration, ExecutionSideEffect.DeviceWrite)]
-    [InlineData(OperatorType.DeepLearning, ExecutionSideEffect.FileRead)]
-    [InlineData(OperatorType.SemanticSegmentation, ExecutionSideEffect.FileRead)]
-    public void PreviewResourceMatrix_ShouldRejectExternalCapabilities(
+    public void PreviewResourceMatrix_ShouldRejectExternalWriteAndDeviceCapabilities(
         OperatorType operatorType,
         ExecutionSideEffect expectedCapability)
+    {
+        var @operator = new OperatorFactory().CreateOperator(operatorType, operatorType.ToString(), 0, 0);
+
+        var snapshot = CreateSnapshot(
+            ExecutionSnapshotSource.Draft,
+            ExecutionRunMode.Preview,
+            Engineer(),
+            @operator);
+
+        snapshot.CapabilityManifest.Capabilities.Should().HaveFlag(expectedCapability);
+        var decision = ExecutionAuthorityMatrix.Validate(snapshot);
+
+        decision.Allowed.Should().BeFalse();
+        decision.Code.Should().Be("ADMISSION_DRAFT_PREVIEW_SIDE_EFFECT_BLOCKED");
+    }
+
+    [Theory]
+    [InlineData(OperatorType.ImageAcquisition)]
+    [InlineData(OperatorType.DeepLearning)]
+    [InlineData(OperatorType.SemanticSegmentation)]
+    [InlineData(OperatorType.ShapeMatching)]
+    [InlineData(OperatorType.CalibrationLoader)]
+    public void PreviewResourceMatrix_ShouldAllowReadOnlyFileCapabilities_ByDeveloperDecision(
+        OperatorType operatorType)
     {
         var @operator = new OperatorFactory().CreateOperator(operatorType, operatorType.ToString(), 0, 0);
         if (operatorType == OperatorType.ImageAcquisition)
@@ -127,11 +148,11 @@ public sealed class ExecutionAuthoritySafetyTests
             Engineer(),
             @operator);
 
-        snapshot.CapabilityManifest.Capabilities.Should().HaveFlag(expectedCapability);
+        snapshot.CapabilityManifest.Capabilities.Should().HaveFlag(ExecutionSideEffect.FileRead);
         var decision = ExecutionAuthorityMatrix.Validate(snapshot);
 
-        decision.Allowed.Should().BeFalse();
-        decision.Code.Should().Be("ADMISSION_DRAFT_PREVIEW_SIDE_EFFECT_BLOCKED");
+        decision.Allowed.Should().BeTrue();
+        decision.Code.Should().Be("EXECUTION_AUTHORITY_ALLOWED");
     }
 
     [Theory]

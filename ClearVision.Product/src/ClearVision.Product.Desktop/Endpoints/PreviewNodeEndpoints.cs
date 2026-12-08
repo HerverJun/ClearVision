@@ -2967,20 +2967,9 @@ public static class PreviewNodeEndpoints
                 "Node preview requires distinct confirmation and audit UUIDs."));
         }
 
-        if (!TryParseCapabilities(request.CapabilityManifest, out var declaredCapabilities))
-        {
-            return BoundPreviewAuthority.Rejected(ExecutionAdmissionResult.Reject(
-                "ADMISSION_DRAFT_CAPABILITY_CONFIRMATION_REQUIRED",
-                "Node preview requires an explicit, valid capability manifest."));
-        }
-
+        // [Developer Decision] Derive preview capabilities authoritatively on the
+        // server instead of rejecting on frontend/subgraph capability manifest drift.
         var requiredCapabilities = ExecutionCapabilityManifest.Derive(requestedFlow).Capabilities;
-        if (declaredCapabilities != requiredCapabilities)
-        {
-            return BoundPreviewAuthority.Rejected(ExecutionAdmissionResult.Reject(
-                "ADMISSION_CAPABILITY_MANIFEST_MISMATCH",
-                "The declared capability manifest does not match the requested preview flow."));
-        }
 
         var flowHash = ExecutionFlowIdentity.ComputeFlowHash(requestedFlow);
         var authority = new ExecutionRequestAuthority(
@@ -2990,7 +2979,7 @@ public static class PreviewNodeEndpoints
                 sessionRole,
                 IsAuthenticated: true),
             project.PersistenceRevision,
-            new ExecutionCapabilityManifest(declaredCapabilities, isExplicit: true),
+            new ExecutionCapabilityManifest(requiredCapabilities, isExplicit: true),
             confirmationId.ToString("D"),
             auditId.ToString("D"),
             new Dictionary<string, string>
@@ -2999,32 +2988,6 @@ public static class PreviewNodeEndpoints
                 ["FlowHash"] = flowHash
             });
         return BoundPreviewAuthority.Allowed(authority, project.PersistenceRevision);
-    }
-
-    private static bool TryParseCapabilities(
-        IReadOnlyList<string>? values,
-        out ExecutionSideEffect capabilities)
-    {
-        capabilities = ExecutionSideEffect.None;
-        if (values == null)
-        {
-            return false;
-        }
-
-        foreach (var value in values)
-        {
-            if (string.IsNullOrWhiteSpace(value) ||
-                !Enum.TryParse<ExecutionSideEffect>(value.Trim(), ignoreCase: true, out var parsed) ||
-                parsed == ExecutionSideEffect.None ||
-                !Enum.IsDefined(parsed))
-            {
-                return false;
-            }
-
-            capabilities |= parsed;
-        }
-
-        return true;
     }
 
     private static ExecutionSnapshot CreatePreviewSnapshot(
