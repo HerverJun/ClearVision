@@ -85,7 +85,7 @@ jobs:
 
           $changed = @(git diff --name-only "$env:CV_DIFF_BASE...HEAD")
           $opsChanged = @($changed | Where-Object {
-            $_ -match '^(ClearVision\.Product/src/ClearVision\.Product\.Infrastructure/Operators/|ClearVision\.Product/src/ClearVision\.Product\.Core/Attributes/|ClearVision\.Product/src/ClearVision\.Product\.Core/Enums/OperatorEnums\.cs|scripts/OperatorDocGenerator/)'
+            $_ -match '^(ClearVision\.Product/src/ClearVision\.Product\.Infrastructure/Operators/|ClearVision\.Product/src/ClearVision\.Product\.Core/Attributes/|ClearVision\.Product/src/ClearVision\.Product\.Core/Enums/OperatorEnums\.cs|scripts/OperatorDocGenerator/|docs/算子资料/|算子资料/)'
           }).Count -gt 0
           $libChanged = $opsChanged -or (@($changed | Where-Object {
             $_ -match '^(ClearVision\.OperatorLibrary/|ClearVision\.Product/src/ClearVision\.Product\.Core/)'
