@@ -1,0 +1,292 @@
+<script setup lang="ts">
+import {
+  BoxSelect,
+  ClipboardPaste,
+  Copy,
+  HelpCircle,
+  Map as MapIcon,
+  Maximize2,
+  Minus,
+  Play,
+  Plus,
+  Power,
+  Redo2,
+  Trash2,
+  Undo2,
+} from 'lucide-vue-next';
+import UiButton from '@/components/ui/UiButton.vue';
+import UiDialog from '@/components/ui/UiDialog.vue';
+import UiTooltip from '@/components/ui/UiTooltip.vue';
+import type { StudioFlowNode } from '@/lib/flowGraphBridge';
+
+export interface CanvasContextMenuState {
+  open: boolean;
+  kind: 'node' | 'pane';
+  x: number;
+  y: number;
+  nodeId: string | null;
+}
+
+defineProps<{
+  readOnly: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  canPaste: boolean;
+  boxSelectMode: boolean;
+  zoomPercent: number;
+  showMinimap: boolean;
+  minimapUserVisible: boolean;
+  contextMenu: CanvasContextMenuState;
+  contextNode: StudioFlowNode | null;
+  helpOpen: boolean;
+  helpTitle: string;
+  helpSubtitle: string;
+  helpContent: string;
+}>();
+
+const emit = defineEmits<{
+  undo: [];
+  redo: [];
+  'toggle-box-select': [];
+  'zoom-in': [];
+  'zoom-out': [];
+  'reset-zoom': [];
+  'fit-view': [];
+  'toggle-minimap': [];
+  'close-menu': [];
+  'run-node': [nodeId: string];
+  'toggle-disabled': [nodeId: string];
+  'duplicate-node': [nodeId: string];
+  'open-help': [nodeId: string];
+  'delete-selection': [];
+  'paste-nodes': [];
+  'update:helpOpen': [value: boolean];
+  'copy-help': [];
+}>();
+</script>
+
+<template>
+  <!-- 只读模式徽标 -->
+  <div
+    v-if="readOnly"
+    class="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-info/35 bg-surface/95 px-2.5 py-1 text-xs font-medium text-info-soft-fg cv-shadow-card backdrop-blur-xs"
+    data-testid="canvas-readonly-badge"
+  >
+    <span class="size-1.5 rounded-full bg-info" />
+    <span>只读浏览模式</span>
+  </div>
+
+  <!-- 底部悬浮工具条（撤销/重做 + 框选切换 + 缩放/适应 + 小地图切换） -->
+  <div
+    class="absolute left-3.5 bottom-3.5 z-[110] inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface/95 p-1 backdrop-blur-xs cv-shadow-float"
+    data-testid="canvas-zoom-controls"
+  >
+    <template v-if="!readOnly">
+      <UiTooltip content="撤销" shortcut="Ctrl+Z" side="top">
+        <button
+          type="button"
+          aria-label="撤销"
+          data-testid="canvas-btn-undo"
+          :disabled="!canUndo"
+          class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          @click="emit('undo')"
+        >
+          <Undo2 class="size-4" />
+        </button>
+      </UiTooltip>
+      <UiTooltip content="重做" shortcut="Ctrl+Y" side="top">
+        <button
+          type="button"
+          aria-label="重做"
+          data-testid="canvas-btn-redo"
+          :disabled="!canRedo"
+          class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+          @click="emit('redo')"
+        >
+          <Redo2 class="size-4" />
+        </button>
+      </UiTooltip>
+      <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+    </template>
+
+    <UiTooltip :content="boxSelectMode ? '当前：框选模式（点击切回拖拽平移）' : '切换框选多选模式（或按住 Shift 拖选）'" side="top">
+      <button
+        type="button"
+        aria-label="切换框选模式"
+        data-testid="canvas-btn-box-select"
+        :aria-pressed="boxSelectMode"
+        class="inline-flex size-7.5 items-center justify-center rounded-md transition-colors cursor-pointer"
+        :class="boxSelectMode ? 'bg-action-soft text-action' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
+        @click="emit('toggle-box-select')"
+      >
+        <BoxSelect class="size-4" />
+      </button>
+    </UiTooltip>
+
+    <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+
+    <UiTooltip content="缩小视图" side="top">
+      <button
+        type="button"
+        aria-label="缩小视图"
+        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        @click="emit('zoom-out')"
+      >
+        <Minus class="size-4" />
+      </button>
+    </UiTooltip>
+    <UiTooltip content="重置为 100%" side="top">
+      <button
+        type="button"
+        aria-label="重置为 100%"
+        class="inline-flex h-7.5 min-w-13 items-center justify-center rounded-md px-2 font-mono text-xs font-medium tabular-nums text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        data-testid="canvas-zoom-value"
+        @click="emit('reset-zoom')"
+      >
+        {{ zoomPercent }}%
+      </button>
+    </UiTooltip>
+    <UiTooltip content="放大视图" side="top">
+      <button
+        type="button"
+        aria-label="放大视图"
+        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        @click="emit('zoom-in')"
+      >
+        <Plus class="size-4" />
+      </button>
+    </UiTooltip>
+    <span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+    <UiTooltip content="适应画布视口" side="top">
+      <button
+        type="button"
+        aria-label="适应画布视口"
+        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-action-soft hover:text-action transition-colors cursor-pointer"
+        @click="emit('fit-view')"
+      >
+        <Maximize2 class="size-4" />
+      </button>
+    </UiTooltip>
+    <UiTooltip :content="minimapUserVisible ? '隐藏小地图' : '显示小地图'" side="top">
+      <button
+        type="button"
+        aria-label="切换小地图"
+        data-testid="canvas-btn-minimap"
+        class="inline-flex size-7.5 items-center justify-center rounded-md transition-colors cursor-pointer"
+        :class="showMinimap ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'"
+        @click="emit('toggle-minimap')"
+      >
+        <MapIcon class="size-4" />
+      </button>
+    </UiTooltip>
+  </div>
+
+  <!-- 右键上下文菜单（节点 / 画布空白） -->
+  <div
+    v-if="contextMenu.open"
+    data-testid="canvas-context-menu"
+    class="cv-popover-anim absolute z-[130] min-w-[184px] rounded-lg border border-border bg-surface p-1 text-[13px] cv-shadow-float"
+    :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+  >
+    <template v-if="contextMenu.kind === 'node' && contextNode">
+      <button
+        v-if="!readOnly"
+        type="button"
+        data-testid="ctx-run-node"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-action-soft hover:text-action-soft-fg transition-colors cursor-pointer"
+        @click="emit('run-node', contextNode.id); emit('close-menu')"
+      >
+        <Play class="size-3.5 text-ok" />
+        <span>单步预览运行</span>
+      </button>
+      <button
+        v-if="!readOnly"
+        type="button"
+        data-testid="ctx-toggle-disabled"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        @click="emit('toggle-disabled', contextNode.id); emit('close-menu')"
+      >
+        <Power class="size-3.5 text-fg-muted" />
+        <span>{{ contextNode.data?.disabled ? '启用算子' : '禁用算子' }}</span>
+      </button>
+      <button
+        v-if="!readOnly"
+        type="button"
+        data-testid="ctx-duplicate-node"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        @click="emit('duplicate-node', contextNode.id); emit('close-menu')"
+      >
+        <Copy class="size-3.5 text-fg-muted" />
+        <span>创建副本</span>
+        <span class="ml-auto font-mono text-xs text-fg-subtle">Ctrl+D</span>
+      </button>
+      <button
+        type="button"
+        data-testid="ctx-node-help"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        @click="emit('open-help', contextNode.id); emit('close-menu')"
+      >
+        <HelpCircle class="size-3.5 text-info" />
+        <span>查看算子说明</span>
+      </button>
+      <template v-if="!readOnly && !contextNode.data?.systemNode">
+        <div class="my-1 h-px bg-border" />
+        <button
+          type="button"
+          data-testid="ctx-delete-node"
+          class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-ng-soft-fg hover:bg-ng-soft transition-colors cursor-pointer"
+          @click="emit('delete-selection'); emit('close-menu')"
+        >
+          <Trash2 class="size-3.5" />
+          <span>删除节点</span>
+          <span class="ml-auto font-mono text-xs opacity-75">Del</span>
+        </button>
+      </template>
+    </template>
+
+    <template v-else>
+      <button
+        v-if="!readOnly"
+        type="button"
+        data-testid="ctx-paste-nodes"
+        :disabled="!canPaste"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+        @click="emit('paste-nodes'); emit('close-menu')"
+      >
+        <ClipboardPaste class="size-3.5 text-fg-muted" />
+        <span>粘贴算子</span>
+        <span class="ml-auto font-mono text-xs text-fg-subtle">Ctrl+V</span>
+      </button>
+      <button
+        type="button"
+        data-testid="ctx-fit-view"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+        @click="emit('fit-view'); emit('close-menu')"
+      >
+        <Maximize2 class="size-3.5 text-fg-muted" />
+        <span>适应画布视口</span>
+      </button>
+    </template>
+  </div>
+
+  <!-- 结构化算子帮助弹窗 -->
+  <UiDialog
+    :open="helpOpen"
+    :title="helpTitle"
+    :description="helpSubtitle"
+    size="md"
+    test-id="canvas-node-help-dialog"
+    @update:open="(v) => emit('update:helpOpen', v)"
+  >
+    <pre class="whitespace-pre-wrap break-words rounded-md border border-border bg-toolbar/70 p-3.5 font-sans text-[13px] leading-relaxed text-fg">{{ helpContent }}</pre>
+    <template #footer>
+      <UiButton variant="secondary" size="sm" @click="emit('copy-help')">
+        <Copy class="size-3.5" />
+        <span>复制说明</span>
+      </UiButton>
+      <UiButton variant="primary" size="sm" @click="emit('update:helpOpen', false)">
+        关闭
+      </UiButton>
+    </template>
+  </UiDialog>
+</template>

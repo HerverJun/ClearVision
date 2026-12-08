@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { nextTick } from 'vue';
-import FlowCanvas from '@legacy/core/canvas/flowCanvas.js';
+import { createApp, nextTick } from 'vue';
+import FlowCanvasHost from '@/components/workspace/FlowCanvasHost.vue';
 import {
   consumeAuthNotice,
   consumeTempPrefillUsername,
@@ -342,29 +342,38 @@ describe('M1-A: Session epoch isolation, auth hydration, password revoke & readO
     expect((await workspace.previewNode('node-2'))?.success).toBe(true);
     expect(previewCalls).toBe(1);
 
-    // Direct FlowCanvas readOnly=true vs default editable check
-    const host = document.createElement('div');
-    const cRo = document.createElement('canvas');
-    cRo.id = 'fc-ro';
-    const cRw = document.createElement('canvas');
-    cRw.id = 'fc-rw';
-    host.append(cRo, cRw);
-    document.body.appendChild(host);
+    // Direct FlowCanvasHost readOnly=true vs default editable check
+    const hostRo = document.createElement('div');
+    const hostRw = document.createElement('div');
+    document.body.append(hostRo, hostRw);
 
-    const fcRo = new FlowCanvas('fc-ro', { readOnly: true });
-    fcRo.deserialize(sampleFlow());
-    expect(fcRo.requestNodeDuplicate('node-1', 't')).toBe(false);
-    expect(fcRo.requestNodeDisabledToggle('node-1', 't')).toBe(false);
-    expect(fcRo.requestSelectionDelete('t')).toBe(false);
-    expect(fcRo.nodes.size).toBe(2);
-    fcRo.destroy();
+    const appRo = createApp(FlowCanvasHost, { flow: sampleFlow(), operatorMap: new Map(), readOnly: true });
+    const vmRo = appRo.mount(hostRo) as unknown as {
+      serializeFlow: () => { operators: unknown[] } | null;
+      duplicateNodeOrSelection: (id?: string) => boolean;
+      toggleNodeDisabled: (id: string) => boolean;
+      deleteSelection: () => boolean;
+      selectNode: (id: string | null) => boolean;
+    };
+    await nextTick();
+    vmRo.selectNode('node-1');
+    expect(vmRo.duplicateNodeOrSelection('node-1')).toBe(false);
+    expect(vmRo.toggleNodeDisabled('node-1')).toBe(false);
+    expect(vmRo.deleteSelection()).toBe(false);
+    expect(vmRo.serializeFlow()?.operators).toHaveLength(2);
+    appRo.unmount();
 
-    const fcRw = new FlowCanvas('fc-rw');
-    fcRw.deserialize(sampleFlow());
-    expect(fcRw.requestNodeDuplicate('node-1', 't')).toBe(true);
-    expect(fcRw.nodes.size).toBe(3);
-    fcRw.destroy();
-    host.remove();
+    const appRw = createApp(FlowCanvasHost, { flow: sampleFlow(), operatorMap: new Map(), readOnly: false });
+    const vmRw = appRw.mount(hostRw) as unknown as {
+      serializeFlow: () => { operators: unknown[] } | null;
+      duplicateNodeOrSelection: (id?: string) => boolean;
+    };
+    await nextTick();
+    expect(vmRw.duplicateNodeOrSelection('node-1')).toBe(true);
+    expect(vmRw.serializeFlow()?.operators).toHaveLength(3);
+    appRw.unmount();
+    hostRo.remove();
+    hostRw.remove();
   });
 
   it('guards dirty workspace on route leave and same-component project switch until stayed or discarded', async () => {
@@ -417,37 +426,19 @@ describe('M1-A: Session epoch isolation, auth hydration, password revoke & readO
     wrapper.unmount();
   });
 
-  it('prompts dirty confirmation before switching to legacy only for editable roles and skips for Operator', async () => {
-    const assignSpy = vi.fn();
-    vi.stubGlobal('location', { ...window.location, assign: assignSpy });
+  it('renders unified Studio AppShell without legacy entry switch and exposes read-only footer badge for Operator', async () => {
     const auth = useAuthStore();
-    const workspace = useWorkspaceStore();
     const router = createTestRouter();
     await router.push('/projects');
     await router.isReady();
 
-    auth.token = 'tok-eng';
-    auth.user = { id: 'e1', username: 'eng', role: 'Engineer', capabilities: [Capabilities.PROJECT_EDIT] };
-    workspace.markDirty(1);
+    auth.token = 'tok-op';
+    auth.user = { id: 'o1', username: 'op', role: 'Operator', capabilities: [Capabilities.INSPECTION_RESULTS_READ] };
 
     const shell = mount(AppShell, { attachTo: document.body, global: { plugins: [router] }, slots: { default: '<div />' } });
     await nextTick();
-    await shell.get('[data-testid="btn-switch-legacy"]').trigger('click');
-    await nextTick();
-    expect(document.body.querySelector('[data-testid="legacy-switch-dirty-confirm-dialog"]')).not.toBeNull();
-    expect(assignSpy).not.toHaveBeenCalled();
-    (document.body.querySelector('[data-testid="legacy-switch-cancel"]') as HTMLButtonElement).click();
-    await flushPromises();
-
-    auth.user = { id: 'o1', username: 'op', role: 'Operator', capabilities: [Capabilities.INSPECTION_RESULTS_READ] };
-    workspace.dirty = true;
-    await nextTick();
-    await shell.get('[data-testid="btn-switch-legacy"]').trigger('click');
-    await nextTick();
-    const dialogAfterOp = document.body.querySelector('[data-testid="legacy-switch-dirty-confirm-dialog"]');
-    expect(dialogAfterOp === null || dialogAfterOp.getAttribute('data-state') === 'closed').toBe(true);
-    expect(assignSpy).toHaveBeenCalledWith('/index.html');
-    vi.unstubAllGlobals();
+    expect(shell.find('[data-testid="btn-switch-legacy"]').exists()).toBe(false);
+    expect(shell.find('[data-testid="footer-readonly-badge"]').exists()).toBe(true);
     shell.unmount();
   });
 });
