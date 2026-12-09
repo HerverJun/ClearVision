@@ -227,22 +227,23 @@ internal sealed class IntranetBypassWebProxy : IWebProxy
             return true;
         }
 
-        var host = uri.IdnHost;
+        var host = uri.IdnHost.Trim('[', ']');
         if (string.IsNullOrWhiteSpace(host))
         {
             return true;
         }
 
-        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase) ||
-            !host.Contains('.'))
+        // 先判定 IP 字面量，避免公网 IPv6 字面量因不含 '.' 被误判为单标签内网主机名
+        if (IPAddress.TryParse(host, out var ip))
         {
-            return true;
+            return IsPrivateOrLoopbackIp(ip);
         }
 
-        return IPAddress.TryParse(host, out var ip) && IsPrivateOrLoopbackIp(ip);
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase) ||
+               !host.Contains('.');
     }
 
     private static bool IsPrivateOrLoopbackIp(IPAddress ip)

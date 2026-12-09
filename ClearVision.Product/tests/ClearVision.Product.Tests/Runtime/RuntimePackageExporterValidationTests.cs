@@ -1296,6 +1296,114 @@ public class RuntimePackageExporterValidationTests
         }
     }
 
+    [Fact]
+    public async Task ExportAsync_SharedModelCatalog_ShouldBundleOnlyFlowReferencedEntriesAndIgnoreUnusedUnavailableModels()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var imagePath = Path.Combine(root, "sample.png");
+            await File.WriteAllBytesAsync(imagePath, [1, 2, 3, 4]);
+
+            var catalogDir = Path.Combine(root, "models");
+            var weightsDir = Path.Combine(catalogDir, "weights");
+            Directory.CreateDirectory(weightsDir);
+
+            var segModelPath = Path.Combine(weightsDir, "seg.onnx");
+            var detModelPath = Path.Combine(weightsDir, "det.onnx");
+            await File.WriteAllBytesAsync(segModelPath, [11, 22, 33]);
+            await File.WriteAllBytesAsync(detModelPath, [44, 55, 66]);
+
+            var sharedCatalogPath = Path.Combine(catalogDir, "model_catalog.json");
+            await File.WriteAllTextAsync(
+                sharedCatalogPath,
+                JsonSerializer.Serialize(new
+                {
+                    models = new object[]
+                    {
+                        new { id = "seg-installed", name = "Installed Seg", type = "segmentation", path = "weights/seg.onnx" },
+                        new { id = "det-installed", name = "Installed Det", type = "detection", path = "weights/det.onnx" },
+                        new { id = "optional-missing", name = "Missing Optional", type = "anomaly_embedding", path = "weights/not_downloaded.onnx" },
+                        new { id = "optional-abs", name = "Unused Absolute", type = "object_detection", path = Path.Combine(root, "never-used.onnx") }
+                    }
+                }));
+
+            var exportRoot = Path.Combine(root, "export-shared");
+            Directory.CreateDirectory(exportRoot);
+
+            var project = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "shared-catalog-scoped",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto(
+                            "Image acquisition",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "File"),
+                            CreateParameter("FilePath", "file", imagePath),
+                            CreateParameter("CameraId", "cameraBinding", string.Empty)),
+                        CreateOperatorDto(
+                            "Segmentation",
+                            OperatorType.SemanticSegmentation,
+                            CreateParameter("ModelPath", "file", string.Empty),
+                            CreateParameter("ModelId", "string", "seg-installed"),
+                            CreateParameter("ModelCatalogPath", "file", sharedCatalogPath)),
+                        CreateOperatorDto(
+                            "Detector",
+                            OperatorType.DeepLearning,
+                            CreateParameter("ModelPath", "file", string.Empty),
+                            CreateParameter("ModelId", "string", "det-installed"),
+                            CreateParameter("ModelCatalogPath", "file", sharedCatalogPath),
+                            CreateParameter("Confidence", "double", 0.5),
+                            CreateParameter("ModelVersion", "enum", "Auto"),
+                            CreateParameter("LabelsPath", "file", string.Empty),
+                            CreateParameter("TargetClasses", "string", string.Empty)),
+                        CreateOperatorDto(
+                            "Result output",
+                            OperatorType.ResultOutput,
+                            CreateParameter("Format", "enum", "JSON"),
+                            CreateParameter("SaveToFile", "bool", false))
+                    ]
+                }
+            };
+
+            var export = await CreateExporter().ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = exportRoot
+            });
+
+            var packagedFlow = JsonSerializer.Deserialize<OperatorFlowDto>(
+                await File.ReadAllTextAsync(Path.Combine(export.PackageRootPath, "flow.json")),
+                CreateJsonOptions())!;
+            var segCatalogRel = ReadParameter(packagedFlow.Operators.Single(op => op.Type == OperatorType.SemanticSegmentation), "ModelCatalogPath");
+            var detCatalogRel = ReadParameter(packagedFlow.Operators.Single(op => op.Type == OperatorType.DeepLearning), "ModelCatalogPath");
+            segCatalogRel.Should().Be(detCatalogRel);
+
+            var packagedCatalogFullPath = Path.Combine(
+                export.PackageRootPath,
+                segCatalogRel.Replace('/', Path.DirectorySeparatorChar));
+            var packagedDoc = ModelCatalog.Load(packagedCatalogFullPath);
+            packagedDoc.Models.Select(m => m.Id).Should().BeEquivalentTo(["seg-installed", "det-installed"]);
+
+            SafeDeleteDirectory(catalogDir);
+
+            var resolvedSeg = ModelCatalog.ResolveExplicitOrCatalogPath(null, "seg-installed", packagedCatalogFullPath, ["segmentation"], out _);
+            var resolvedDet = ModelCatalog.ResolveExplicitOrCatalogPath(null, "det-installed", packagedCatalogFullPath, ["detection"], out _);
+            (await File.ReadAllBytesAsync(resolvedSeg)).Should().Equal([11, 22, 33]);
+            (await File.ReadAllBytesAsync(resolvedDet)).Should().Equal([44, 55, 66]);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
     private static async Task<RuntimePackageManifest> ReadManifestAsync(string manifestPath) =>
         JsonSerializer.Deserialize<RuntimePackageManifest>(
             await File.ReadAllTextAsync(manifestPath),

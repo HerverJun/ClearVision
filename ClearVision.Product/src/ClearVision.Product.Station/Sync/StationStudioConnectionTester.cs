@@ -17,6 +17,8 @@ public sealed class StationStudioConnectionTester
         _httpClientFactory = httpClientFactory;
     }
 
+    internal TimeSpan RequestTimeout { get; init; } = DefaultTimeout;
+
     public static SocketsHttpHandler CreateHttpMessageHandler() => new()
     {
         UseProxy = false,
@@ -48,7 +50,7 @@ public sealed class StationStudioConnectionTester
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(DefaultTimeout);
+        timeout.CancelAfter(RequestTimeout);
 
         var healthResult = await TestHealthAsync(baseUri, timeout.Token);
         if (!healthResult.Success)
@@ -66,7 +68,7 @@ public sealed class StationStudioConnectionTester
         try
         {
             using var httpClient = _httpClientFactory?.CreateClient(HttpClientName)
-                ?? new HttpClient(CreateHttpMessageHandler()) { Timeout = DefaultTimeout };
+                ?? new HttpClient(CreateHttpMessageHandler()) { Timeout = RequestTimeout };
             using var response = await httpClient.GetAsync(BuildHealthUri(baseUri), cancellationToken);
             if (response.IsSuccessStatusCode)
             {
@@ -101,6 +103,7 @@ public sealed class StationStudioConnectionTester
                     options =>
                     {
                         options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
+                        options.WebSocketConfiguration = webSocketOptions => webSocketOptions.Proxy = null;
                         options.HttpMessageHandlerFactory = handler =>
                         {
                             if (handler is HttpClientHandler httpClientHandler)

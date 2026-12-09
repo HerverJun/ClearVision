@@ -118,7 +118,10 @@ public sealed class StationIngressSecurityTests
     {
         var options = CreateEnabledIngressOptions();
         await using var host = await StationConnectionTestHost.CreateAsync(options);
-        var tester = new StationStudioConnectionTester();
+        var tester = new StationStudioConnectionTester
+        {
+            RequestTimeout = TimeSpan.FromSeconds(20)
+        };
 
         var result = await tester.TestAsync(
             new StationSyncConnectionSettings

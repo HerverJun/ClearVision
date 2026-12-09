@@ -791,6 +791,7 @@ public sealed class RuntimePackageExporter
     {
         var assets = new List<RuntimeBundledAsset>();
         var bundledBySource = new Dictionary<string, RuntimeBundledAsset>(StringComparer.OrdinalIgnoreCase);
+        var (requiredModelIdsByCatalog, fullCatalogPaths) = CollectReferencedCatalogModelIds(flow);
 
         foreach (var op in flow.Operators)
         {
@@ -813,16 +814,31 @@ public sealed class RuntimePackageExporter
                     continue;
                 }
 
-                var asset = parameter.Name.Equals("ModelCatalogPath", StringComparison.OrdinalIgnoreCase)
-                    ? await BundleModelCatalogAsync(
+                RuntimeBundledAsset asset;
+                if (parameter.Name.Equals("ModelCatalogPath", StringComparison.OrdinalIgnoreCase))
+                {
+                    var resolvedCatalogPath = Path.GetFullPath(sourcePath);
+                    IReadOnlySet<string>? requiredModelIds = null;
+                    if (!fullCatalogPaths.Contains(resolvedCatalogPath) &&
+                        requiredModelIdsByCatalog.TryGetValue(resolvedCatalogPath, out var scopedIds) &&
+                        scopedIds.Count > 0)
+                    {
+                        requiredModelIds = scopedIds;
+                    }
+
+                    asset = await BundleModelCatalogAsync(
                         packageRoot,
                         op,
                         parameter.Name,
                         sourcePath,
+                        requiredModelIds,
                         bundledBySource,
                         assets,
-                        cancellationToken)
-                    : await BundleResourceAsync(
+                        cancellationToken);
+                }
+                else
+                {
+                    asset = await BundleResourceAsync(
                         packageRoot,
                         op,
                         parameter.Name,
@@ -830,6 +846,7 @@ public sealed class RuntimePackageExporter
                         bundledBySource,
                         assets,
                         cancellationToken);
+                }
 
                 parameter.Value = asset.RelativePath;
             }
@@ -962,11 +979,68 @@ public sealed class RuntimePackageExporter
             .IsAvailable == true;
     }
 
+    private (Dictionary<string, HashSet<string>> RequiredModelIdsByCatalog, HashSet<string> FullCatalogPaths) CollectReferencedCatalogModelIds(
+        OperatorFlowDto flow)
+    {
+        var requiredModelIdsByCatalog = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var fullCatalogPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var op in flow.Operators)
+        {
+            var inactiveParameters = ResolveInactiveRuntimeParameters(op);
+            var catalogParameter = op.Parameters.FirstOrDefault(parameter =>
+                !inactiveParameters.Contains(parameter.Name) &&
+                parameter.Name.Equals("ModelCatalogPath", StringComparison.OrdinalIgnoreCase));
+            var catalogPath = NormalizeScalar(catalogParameter?.Value);
+            if (string.IsNullOrWhiteSpace(catalogPath))
+            {
+                continue;
+            }
+
+            var resolvedCatalogPath = Path.GetFullPath(catalogPath);
+            var referencedIds = new List<string>();
+            foreach (var parameter in op.Parameters)
+            {
+                if (inactiveParameters.Contains(parameter.Name) ||
+                    !parameter.Name.EndsWith("ModelId", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var modelId = NormalizeScalar(parameter.Value);
+                if (!string.IsNullOrWhiteSpace(modelId))
+                {
+                    referencedIds.Add(modelId);
+                }
+            }
+
+            if (referencedIds.Count == 0)
+            {
+                fullCatalogPaths.Add(resolvedCatalogPath);
+                continue;
+            }
+
+            if (!requiredModelIdsByCatalog.TryGetValue(resolvedCatalogPath, out var idSet))
+            {
+                idSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                requiredModelIdsByCatalog[resolvedCatalogPath] = idSet;
+            }
+
+            foreach (var id in referencedIds)
+            {
+                idSet.Add(id);
+            }
+        }
+
+        return (requiredModelIdsByCatalog, fullCatalogPaths);
+    }
+
     private static async Task<RuntimeBundledAsset> BundleModelCatalogAsync(
         string packageRoot,
         OperatorDto op,
         string parameterName,
         string sourcePath,
+        IReadOnlySet<string>? requiredModelIds,
         Dictionary<string, RuntimeBundledAsset> bundledBySource,
         List<RuntimeBundledAsset> assets,
         CancellationToken cancellationToken)
@@ -999,14 +1073,37 @@ public sealed class RuntimePackageExporter
         if (rootNode is JsonObject rootObj && rootObj["models"] is JsonArray modelsArray)
         {
             var usedModelFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var keptEntries = new List<JsonObject>();
+            var matchedModelIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var entryNode in modelsArray)
             {
-                if (entryNode is not JsonObject entryObj || entryObj["path"] is not JsonValue pathValue)
+                if (entryNode is not JsonObject entryObj)
                 {
                     continue;
                 }
 
-                if (!pathValue.TryGetValue<string>(out var rawPath) || string.IsNullOrWhiteSpace(rawPath))
+                string? entryId = null;
+                if (entryObj["id"] is JsonValue idValue && idValue.TryGetValue<string>(out var parsedId))
+                {
+                    entryId = parsedId?.Trim();
+                }
+
+                if (requiredModelIds != null)
+                {
+                    if (string.IsNullOrWhiteSpace(entryId) || !requiredModelIds.Contains(entryId))
+                    {
+                        continue;
+                    }
+
+                    matchedModelIds.Add(entryId);
+                }
+
+                keptEntries.Add(entryObj);
+
+                if (entryObj["path"] is not JsonValue pathValue ||
+                    !pathValue.TryGetValue<string>(out var rawPath) ||
+                    string.IsNullOrWhiteSpace(rawPath))
                 {
                     continue;
                 }
@@ -1059,6 +1156,25 @@ public sealed class RuntimePackageExporter
 
                 var modelTargetPath = RuntimePathGuard.ResolveChildPath(packageRoot, modelAsset.RelativePath);
                 entryObj["path"] = ToPackageRelativePath(Path.GetRelativePath(catalogTargetDirectory, modelTargetPath));
+            }
+
+            if (requiredModelIds != null)
+            {
+                var missingModelIds = requiredModelIds
+                    .Where(id => !matchedModelIds.Contains(id))
+                    .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (missingModelIds.Count > 0)
+                {
+                    throw new RuntimePackageException(
+                        $"导出被阻止：算子 {op.Name} 的模型目录 '{Path.GetFileName(resolvedCatalogPath)}' 中未找到引用的模型 ID：{string.Join(", ", missingModelIds)}。");
+                }
+
+                modelsArray.Clear();
+                foreach (var keptEntry in keptEntries)
+                {
+                    modelsArray.Add(keptEntry);
+                }
             }
         }
 
