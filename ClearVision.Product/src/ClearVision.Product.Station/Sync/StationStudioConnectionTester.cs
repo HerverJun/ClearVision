@@ -7,7 +7,21 @@ namespace ClearVision.Product.Station.Sync;
 
 public sealed class StationStudioConnectionTester
 {
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
+    public const string HttpClientName = "StationStudioHealth";
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
+
+    private readonly IHttpClientFactory? _httpClientFactory;
+
+    public StationStudioConnectionTester(IHttpClientFactory? httpClientFactory = null)
+    {
+        _httpClientFactory = httpClientFactory;
+    }
+
+    public static SocketsHttpHandler CreateHttpMessageHandler() => new()
+    {
+        UseProxy = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    };
 
     public async Task<StationStudioConnectionTestResult> TestAsync(
         StationSyncConnectionSettings settings,
@@ -45,13 +59,14 @@ public sealed class StationStudioConnectionTester
         return await TestSignalRAsync(hubUrl, token, timeout.Token);
     }
 
-    private static async Task<StationStudioConnectionTestResult> TestHealthAsync(
+    private async Task<StationStudioConnectionTestResult> TestHealthAsync(
         Uri baseUri,
         CancellationToken cancellationToken)
     {
         try
         {
-            using var httpClient = new HttpClient();
+            using var httpClient = _httpClientFactory?.CreateClient(HttpClientName)
+                ?? new HttpClient(CreateHttpMessageHandler()) { Timeout = DefaultTimeout };
             using var response = await httpClient.GetAsync(BuildHealthUri(baseUri), cancellationToken);
             if (response.IsSuccessStatusCode)
             {
@@ -86,6 +101,19 @@ public sealed class StationStudioConnectionTester
                     options =>
                     {
                         options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
+                        options.HttpMessageHandlerFactory = handler =>
+                        {
+                            if (handler is HttpClientHandler httpClientHandler)
+                            {
+                                httpClientHandler.UseProxy = false;
+                            }
+                            else if (handler is SocketsHttpHandler socketsHttpHandler)
+                            {
+                                socketsHttpHandler.UseProxy = false;
+                            }
+
+                            return handler;
+                        };
                         if (!string.IsNullOrWhiteSpace(token))
                         {
                             options.AccessTokenProvider = () => Task.FromResult<string?>(token);

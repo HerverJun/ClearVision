@@ -3112,9 +3112,6 @@ public class PreviewNodeRequest
     /// <summary>Authoritative project revision bound to this Draft preview.</summary>
     public long? ExpectedProjectRevision { get; set; }
 
-    /// <summary>Explicit capabilities derived from the requested immutable flow.</summary>
-    public List<string>? CapabilityManifest { get; set; }
-
     public string? ConfirmationId { get; set; }
 
     public string? AuditId { get; set; }

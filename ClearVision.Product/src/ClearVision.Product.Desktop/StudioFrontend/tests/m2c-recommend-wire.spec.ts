@@ -144,7 +144,8 @@ describe('M2C-A parameter recommendation & wire sequence assist', () => {
     await flushPromises();
     const [analyzePath, analyzeBody] = postSpy.mock.calls[0] as [string, Record<string, unknown>];
     expect(analyzePath).toBe('/autotune/flow-node/preview');
-    expect(analyzeBody).toMatchObject({ projectId: PROJECT_ID, expectedProjectRevision: 7, declaredCapabilities: 0, targetNodeId: 'node-judge', inputImageBase64: 'WIRE_IMG' });
+    expect(analyzeBody).toMatchObject({ projectId: PROJECT_ID, expectedProjectRevision: 7, targetNodeId: 'node-judge', inputImageBase64: 'WIRE_IMG' });
+    expect(analyzeBody).not.toHaveProperty('declaredCapabilities');
     expect(String(analyzeBody.confirmationId)).toMatch(UUID_RE);
     expect(String(analyzeBody.auditId)).toMatch(UUID_RE);
     expect(analyzeBody.confirmationId).not.toBe(analyzeBody.auditId);
@@ -156,7 +157,8 @@ describe('M2C-A parameter recommendation & wire sequence assist', () => {
     await wrapper.get('[data-testid="btn-wire-autotune"]').trigger('click');
     await flushPromises();
     expect(postSpy.mock.calls[1]?.[0]).toBe('/autotune/scenario');
-    expect(postSpy.mock.calls[1]?.[1]).toMatchObject({ projectId: PROJECT_ID, expectedProjectRevision: 7, declaredCapabilities: 0, scenarioKey: 'wire-sequence-terminal', maxIterations: 5, inputImageBase64: 'WIRE_IMG' });
+    expect(postSpy.mock.calls[1]?.[1]).toMatchObject({ projectId: PROJECT_ID, expectedProjectRevision: 7, scenarioKey: 'wire-sequence-terminal', maxIterations: 5, inputImageBase64: 'WIRE_IMG' });
+    expect(postSpy.mock.calls[1]?.[1]).not.toHaveProperty('declaredCapabilities');
     expect(wrapper.emitted('apply-upstream-patch')?.[0]?.[0]).toMatchObject({ operatorId: 'node-dl', parameters: { Confidence: 0.35 } });
 
     await wrapper.get('[data-testid="btn-wire-autotune"]').trigger('click');

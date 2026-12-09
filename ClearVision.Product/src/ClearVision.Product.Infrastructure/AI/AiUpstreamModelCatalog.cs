@@ -44,7 +44,7 @@ public sealed class AiUpstreamModelCatalog
     }
 
     public static HttpMessageHandler CreateHttpMessageHandler() =>
-        new SocketsHttpHandler { AllowAutoRedirect = false };
+        AiGenerationServiceExtensions.CreateAiHttpMessageHandler(allowAutoRedirect: false);
 
     public async Task<AiUpstreamModelListResult> ListAsync(AiProviderConfig provider, CancellationToken cancellationToken)
     {

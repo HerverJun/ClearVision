@@ -188,7 +188,7 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     expect(capturedBody.projectId).toBe('proj-3');
     expect(capturedBody.targetNodeId).toBe('node-a');
     expect(capturedBody.expectedProjectRevision).toBe(2);
-    expect(capturedBody.capabilityManifest).toEqual(['FileRead']);
+    expect(capturedBody).not.toHaveProperty('capabilityManifest');
     expect(typeof capturedBody.confirmationId).toBe('string');
     expect(typeof capturedBody.auditId).toBe('string');
     expect(capturedBody.confirmationId).not.toBe(capturedBody.auditId);

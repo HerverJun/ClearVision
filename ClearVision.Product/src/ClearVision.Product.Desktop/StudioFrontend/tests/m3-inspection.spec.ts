@@ -64,7 +64,7 @@ describe('M3-1 Inspection store contract', () => {
     expect(store.latestResult?.id).toBe('r-1');
     const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(sent).toMatchObject({ expectedProjectRevision: 7 });
-    expect(sent.capabilityManifest).toContain('StateWrite');
+    expect(sent).not.toHaveProperty('capabilityManifest');
     expect(sent.confirmationId && sent.auditId).toBeTruthy();
 
     fetchMock.mockResolvedValueOnce(jsonRes({

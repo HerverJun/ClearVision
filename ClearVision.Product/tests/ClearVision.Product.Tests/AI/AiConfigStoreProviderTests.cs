@@ -207,4 +207,87 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
 
         Assert.Equal("AI_MODEL_RECOVERY_FAILED", failure.ErrorCode);
     }
+
+    [Fact]
+    public void UpdateProvider_PartialUpdate_ShouldPreserveOmittedFieldsAndSecret()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig
+        {
+            Name = "Intranet Claude",
+            Provider = "Anthropic",
+            Protocol = AiModelConfig.ProtocolAnthropic,
+            BaseUrl = "http://10.73.133.147:8000",
+            AuthMode = AiModelConfig.AuthModeHeaderKey,
+            AuthHeaderName = "x-api-key",
+            ApiKey = "keep-secret-key",
+            ExtraHeaders = new Dictionary<string, string> { ["X-Env"] = "lan" }
+        });
+
+        // 仅改名称（其余字段留空/默认）不应抹除 BaseUrl、Provider、Protocol、ExtraHeaders 或密钥
+        var renamed = store.UpdateProvider(
+            provider.Id,
+            new AiProviderConfig { Name = "Intranet Claude Renamed" },
+            AiApiKeyUpdateMode.Keep);
+
+        Assert.NotNull(renamed);
+        Assert.Equal("Intranet Claude Renamed", renamed!.Name);
+        Assert.Equal("Anthropic", renamed.Provider);
+        Assert.Equal(AiModelConfig.ProtocolAnthropic, renamed.Protocol);
+        Assert.Equal("http://10.73.133.147:8000", renamed.BaseUrl);
+        Assert.Equal("keep-secret-key", renamed.ApiKey);
+        Assert.Equal("lan", renamed.ExtraHeaders?["X-Env"]);
+
+        // Replace 模式但未传有效密钥时也不应清空密钥（仅 Clear 才清空）
+        var noKeyReplace = store.UpdateProvider(
+            provider.Id,
+            new AiProviderConfig { Name = "Intranet Claude Renamed 2", ApiKey = "   " },
+            AiApiKeyUpdateMode.Replace);
+        Assert.Equal("keep-secret-key", noKeyReplace!.ApiKey);
+    }
+
+    [Fact]
+    public void UpdateModel_PartialUpdate_ShouldPreserveOmittedFieldsAndNotForceEnable()
+    {
+        var store = CreateStore();
+        var added = store.Add(new AiModelConfig
+        {
+            Id = "disabled-lan-model",
+            Name = "LAN Model",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            Model = "qwen2.5-vl",
+            BaseUrl = "http://10.73.133.147:8000/v1",
+            ApiKey = "model-secret",
+            Remark = "do-not-wipe",
+            IsEnabled = false,
+            Priority = 20
+        });
+
+        var updated = store.Update(
+            added.Id,
+            new AiModelConfig
+            {
+                Name = string.Empty,
+                Provider = string.Empty,
+                Model = string.Empty,
+                BaseUrl = null,
+                TimeoutMs = 0,
+                Remark = null,
+                Priority = 5,
+                IsEnabled = true
+            },
+            AiApiKeyUpdateMode.Keep,
+            updateIsEnabled: false);
+
+        Assert.NotNull(updated);
+        Assert.Equal("LAN Model", updated!.Name);
+        Assert.Equal("OpenAI Compatible", updated.Provider);
+        Assert.Equal("qwen2.5-vl", updated.Model);
+        Assert.Equal("http://10.73.133.147:8000/v1", updated.BaseUrl);
+        Assert.Equal("model-secret", updated.ApiKey);
+        Assert.Equal("do-not-wipe", updated.Remark);
+        Assert.False(updated.IsEnabled);
+        Assert.Equal(5, updated.Priority);
+    }
 }

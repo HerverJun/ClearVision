@@ -1817,6 +1817,80 @@ public class InspectionServiceSingleRunTests
         await resultRepository.DidNotReceive().AddAsync(Arg.Any<InspectionResult>());
     }
 
+    [Fact]
+    public async Task ExecuteSingleAsync_DraftFlowWithoutClientCapabilityManifest_ShouldDeriveOnServerAndSucceed()
+    {
+        var projectId = Guid.NewGuid();
+        var flowExecution = Substitute.For<IFlowExecutionService>();
+        var resultRepository = Substitute.For<IInspectionResultRepository>();
+        var projectRepository = Substitute.For<IProjectRepository>();
+        var imageAcquisition = Substitute.For<IImageAcquisitionService>();
+        var configurationService = Substitute.For<IConfigurationService>();
+        var coordinator = Substitute.For<IInspectionRuntimeCoordinator>();
+        var worker = Substitute.For<IInspectionWorker>();
+        var flowStorage = Substitute.For<IProjectFlowStorage>();
+        projectRepository.GetByIdFreshAsync(projectId).Returns(new Project("active-inline-project"));
+        var inlineFlow = CreateDetectionRunFlow((OperatorType.VariableWrite, []));
+
+        ExecutionSnapshot? capturedSnapshot = null;
+        flowExecution.ExecuteWithSnapshotAsync(
+                Arg.Any<ExecutionSnapshot>(),
+                Arg.Any<Dictionary<string, object>?>(),
+                Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                capturedSnapshot = callInfo.Arg<ExecutionSnapshot>();
+                return Task.FromResult(new FlowExecutionResult
+                {
+                    IsSuccess = true,
+                    ExecutionTimeMs = 12,
+                    OutputData = new Dictionary<string, object> { ["Text"] = "OK" },
+                    OperatorResults =
+                    [
+                        new OperatorExecutionResult
+                        {
+                            OperatorId = inlineFlow.Operators[0].Id,
+                            OperatorName = inlineFlow.Operators[0].Name,
+                            IsSuccess = true,
+                            OutputData = new Dictionary<string, object> { ["Text"] = "OK" }
+                        }
+                    ]
+                });
+            });
+
+        var service = new InspectionService(
+            resultRepository,
+            projectRepository,
+            flowExecution,
+            imageAcquisition,
+            configurationService,
+            coordinator,
+            worker,
+            Substitute.For<IImageCacheRepository>(),
+            new AnalysisDataBuilder(),
+            flowStorage,
+            NullLogger<InspectionService>.Instance);
+
+        var authorityWithoutManifest = new ExecutionRequestAuthority(
+            new ExecutionPrincipal("single-run-test-engineer", "Single Run Test Engineer", "Engineer", true),
+            expectedProjectRevision: 0,
+            capabilityManifest: null,
+            confirmationId: Guid.NewGuid().ToString("D"),
+            auditId: Guid.NewGuid().ToString("D"));
+
+        var result = await service.ExecuteSingleAsync(
+            projectId,
+            new byte[] { 1, 2, 3 },
+            inlineFlow,
+            authorityWithoutManifest);
+
+        result.Should().NotBeNull();
+        capturedSnapshot.Should().NotBeNull();
+        capturedSnapshot!.CapabilityManifest.IsExplicit.Should().BeTrue();
+        capturedSnapshot.CapabilityManifest.Capabilities.Should().Be(ExecutionSideEffect.StateWrite);
+    }
+
     private static OperatorFlow CreateDetectionRunFlow(
         params (OperatorType Type, (string Name, object Value)[] Parameters)[] operators)
     {

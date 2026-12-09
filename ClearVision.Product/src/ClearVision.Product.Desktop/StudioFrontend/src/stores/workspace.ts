@@ -536,7 +536,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     const normalizedFlow = liveFlow ? toUpdateFlowRequest(liveFlow) : undefined;
-    const draftAuthority = createDraftExecutionAuthority(normalizedFlow ?? liveFlow, persistenceRevision.value);
+    const draftAuthority = createDraftExecutionAuthority(persistenceRevision.value);
 
     const isStillCurrent = (): boolean =>
       seq === previewSequence && currentProject.value?.id === projectId && selectedNode.value?.id === nodeId;

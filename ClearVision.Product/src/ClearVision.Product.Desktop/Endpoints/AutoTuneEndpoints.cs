@@ -597,7 +597,6 @@ public abstract class AutoTuneDraftAuthorityRequest
 {
     public Guid ProjectId { get; set; }
     public long? ExpectedProjectRevision { get; set; }
-    public ExecutionSideEffect? DeclaredCapabilities { get; set; }
     public string? ConfirmationId { get; set; }
     public string? AuditId { get; set; }
 }

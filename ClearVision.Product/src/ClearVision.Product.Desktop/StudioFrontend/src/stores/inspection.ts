@@ -31,21 +31,13 @@ function buildExecutionBody(
   source: InspectionExecutionBase & { imageBase64?: string | null; runMode?: string }
 ): Record<string, unknown> {
   const normalizedFlow = source.flowData ? toUpdateFlowRequest(source.flowData) : undefined;
-  const generated = normalizedFlow ? createDraftExecutionAuthority(normalizedFlow, source.expectedProjectRevision ?? null) : null;
-  const manifest = source.capabilityManifest
-    ? [...source.capabilityManifest]
-    : generated ? [...generated.capabilityManifest] : undefined;
-  if (manifest && source.cameraId && !source.imageBase64 && !manifest.includes('DeviceRead')) {
-    manifest.push('DeviceRead');
-    manifest.sort();
-  }
+  const generated = normalizedFlow ? createDraftExecutionAuthority(source.expectedProjectRevision ?? null) : null;
   const rev = source.expectedProjectRevision ?? generated?.expectedProjectRevision;
   const confirmationId = source.confirmationId ?? generated?.confirmationId;
   const auditId = source.auditId ?? generated?.auditId;
   return {
     projectId: source.projectId,
     ...(rev !== undefined && rev !== null ? { expectedProjectRevision: rev } : {}),
-    ...(manifest ? { capabilityManifest: manifest } : {}),
     ...(confirmationId ? { confirmationId } : {}),
     ...(auditId ? { auditId } : {}),
     ...(source.runMode ? { runMode: source.runMode } : {}),

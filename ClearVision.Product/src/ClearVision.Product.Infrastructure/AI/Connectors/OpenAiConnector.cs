@@ -26,10 +26,21 @@ public class OpenAiConnector : ILLMConnector, IDisposable
     public OpenAiConnector(OpenAiConfig config, HttpClient? httpClient = null, IRetryPolicy? retryPolicy = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        if (string.IsNullOrWhiteSpace(_config.BaseUrl))
+        {
+            throw new ArgumentException("OpenAI 连接器必须显式配置 BaseUrl，不允许留空回退到公网地址。", nameof(config));
+        }
+
+        if (!Uri.TryCreate(EnsureTrailingSlash(_config.BaseUrl.Trim()), UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new ArgumentException($"OpenAI 连接器 BaseUrl 无效: '{_config.BaseUrl}'，必须为 http 或 https 绝对地址。", nameof(config));
+        }
+
         _httpClient = httpClient ?? new HttpClient();
         _retryPolicy = retryPolicy ?? new ExponentialBackoffRetryPolicy(3, TimeSpan.FromSeconds(1));
         _ownsHttpClient = httpClient is null;
-        _baseUri = new Uri(EnsureTrailingSlash(_config.BaseUrl), UriKind.Absolute);
+        _baseUri = baseUri;
     }
 
     /// <summary>
@@ -281,8 +292,8 @@ public class OpenAiConfig
     /// <summary>模型名称 (默认 gpt-4)</summary>
     public string Model { get; set; } = "gpt-4";
 
-    /// <summary>基础 URL (默认 https://api.openai.com/v1)</summary>
-    public string BaseUrl { get; set; } = "https://api.openai.com/v1";
+    /// <summary>基础 URL（必填，禁用公网默认兜底）</summary>
+    public string BaseUrl { get; set; } = string.Empty;
 
     /// <summary>温度参数 (默认 0.1)</summary>
     public float Temperature { get; set; } = 0.1f;

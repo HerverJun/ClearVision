@@ -249,7 +249,6 @@ public class PreviewNodeObservationAndAuthorityTests
             ProjectId = project.Id,
             TargetNodeId = targetNodeId,
             ExpectedProjectRevision = project.PersistenceRevision + 1,
-            CapabilityManifest = new List<string>(),
             ConfirmationId = Guid.NewGuid().ToString("D"),
             AuditId = Guid.NewGuid().ToString("D"),
             FlowData = CreateUpdateFlowRequest(
@@ -293,12 +292,12 @@ public class PreviewNodeObservationAndAuthorityTests
                 repository.GetByIdFreshAsync(project.Id).Returns(project),
             enrichDraftAuthority: false);
 
-        using var response = await host.Client.PostAsJsonAsync("/api/flows/preview-node", new PreviewNodeRequest
+        using var response = await host.Client.PostAsJsonAsync("/api/flows/preview-node", new
         {
             ProjectId = project.Id,
             TargetNodeId = targetNodeId,
             ExpectedProjectRevision = project.PersistenceRevision,
-            CapabilityManifest = [ExecutionSideEffect.NetworkWrite.ToString()],
+            CapabilityManifest = new[] { ExecutionSideEffect.NetworkWrite.ToString() },
             ConfirmationId = Guid.NewGuid().ToString("D"),
             AuditId = Guid.NewGuid().ToString("D"),
             FlowData = CreateUpdateFlowRequest(
