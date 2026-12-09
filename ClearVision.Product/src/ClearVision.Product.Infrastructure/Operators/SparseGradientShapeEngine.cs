@@ -656,7 +656,12 @@ internal static class SparseGradientShapeEngine
             ArrayPool<double>.Shared.Return(scoreGrid);
         }
 
-        return DeduplicateCandidates(nextCandidates, dedupCenterDistance, angleTolerance: 360.0, maxCandidates: maxOutputCandidates);
+        return DeduplicateCandidates(
+            nextCandidates,
+            dedupCenterDistance,
+            angleTolerance: 360.0,
+            maxCandidates: maxOutputCandidates,
+            scaleDistanceByCandidate: true);
     }
 
     /// <summary>
@@ -666,7 +671,8 @@ internal static class SparseGradientShapeEngine
         List<SparseMatchCandidate> candidates,
         double minCenterDistance,
         double angleTolerance,
-        int maxCandidates)
+        int maxCandidates,
+        bool scaleDistanceByCandidate = false)
     {
         if (candidates.Count == 0)
         {
@@ -682,7 +688,6 @@ internal static class SparseGradientShapeEngine
             .ToList();
 
         var kept = new List<SparseMatchCandidate>(Math.Min(maxCandidates, sorted.Count));
-        var distSqThreshold = minCenterDistance * minCenterDistance;
 
         foreach (var cand in sorted)
         {
@@ -691,7 +696,10 @@ internal static class SparseGradientShapeEngine
             {
                 var dx = cand.CenterX - existing.CenterX;
                 var dy = cand.CenterY - existing.CenterY;
-                var closeInSpace = ((dx * dx) + (dy * dy)) < distSqThreshold;
+                var effectiveDist = scaleDistanceByCandidate
+                    ? Math.Max(3.0, minCenterDistance * Math.Max(0.1, Math.Min(cand.Scale, existing.Scale)))
+                    : minCenterDistance;
+                var closeInSpace = ((dx * dx) + (dy * dy)) < (effectiveDist * effectiveDist);
                 var closeInAngle = Math.Abs(cand.Angle - existing.Angle) <= angleTolerance;
                 if (closeInSpace && closeInAngle)
                 {

@@ -220,6 +220,29 @@ public class SparseGradientShapeEngineTests
         result[1].Score.Should().Be(0.88);
     }
 
+    [Fact]
+    public void DeduplicateCandidates_WithReducedScaleTargets_ShouldScaleSuppressionDistanceToCandidateSize()
+    {
+        // 100x100 模板基准抑制距 35px；当目标缩小至 0.2 (20x20) 且两目标相距 30px 时应同时保留，仅抑制 4px 重复峰
+        var candidates = new List<SparseMatchCandidate>
+        {
+            new() { CenterX = 100.0, CenterY = 100.0, Angle = 0.0, Scale = 0.2, Score = 0.93 },
+            new() { CenterX = 104.0, CenterY = 100.0, Angle = 0.0, Scale = 0.2, Score = 0.85 },
+            new() { CenterX = 130.0, CenterY = 100.0, Angle = 0.0, Scale = 0.2, Score = 0.90 }
+        };
+
+        var result = SparseGradientShapeEngine.DeduplicateCandidates(
+            candidates,
+            minCenterDistance: 35.0,
+            angleTolerance: 360.0,
+            maxCandidates: 5,
+            scaleDistanceByCandidate: true);
+
+        result.Should().HaveCount(2);
+        result[0].CenterX.Should().Be(100.0);
+        result[1].CenterX.Should().Be(130.0);
+    }
+
 
     [Fact]
     public void ExtractSparseModelFromGray_WithLowContrastTemplate_ShouldFallbackAndExtractFeatures()

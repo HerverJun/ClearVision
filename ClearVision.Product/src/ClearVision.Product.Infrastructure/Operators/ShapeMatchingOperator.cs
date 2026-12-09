@@ -379,9 +379,10 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             coarseRaw,
             minCenterDistance: 6.0,
             angleTolerance: Math.Max(coarseAngleStep, 4.0),
-            maxCandidates: coarseKeepLimit);
+            maxCandidates: coarseKeepLimit,
+            scaleDistanceByCandidate: true);
 
-        var finalDedupDist = Math.Max(10.0, Math.Min(tmplPyramid[0].Width, tmplPyramid[0].Height) * 0.35);
+        var finalDedupDist = Math.Max(4.0, Math.Min(tmplPyramid[0].Width, tmplPyramid[0].Height) * 0.35);
 
         if (topLv == 0 && activeCandidates.Count > 0)
         {
