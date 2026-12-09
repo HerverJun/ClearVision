@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-08 02:11:42 +00:00`
+> 生成时间 / Generated At: `2026-12-09 09:51:04 +00:00`
 > 算子总数 / Total Operators: **158**
 
 ## 分类统计 / Category Summary
@@ -123,7 +123,7 @@
 | `OperatorType.QuadrilateralFind` | 四边形查找 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 4 | `1.0.0` | 该算子用于查找不受直角约束的四边形轮廓。运行时从声明输入端口读取数据，按参数表解析配… | [QuadrilateralFind](./QuadrilateralFind.md) |
 | `OperatorType.RectangleDetection` | 矩形检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 4 | `1.0.0` | 该算子用于根据轮廓检测矩形/四边形目标。运行时从声明输入端口读取数据，按参数表解析配… | [RectangleDetection](./RectangleDetection.md) |
 | `OperatorType.RoiTransform` | ROI位姿变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.0.2` | Pose-driven ROI rectangle transform | [RoiTransform](./RoiTransform.md) |
-| `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 13 | `1.2.0` | 该算子用于基于金字塔粗到细搜索的旋转/尺度模板匹配；不是通用轮廓描述子匹配。运行时从… | [ShapeMatching](./ShapeMatching.md) |
+| `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 16 | `1.3.0` | 该算子用于支持灰度模板匹配与 Steger 稀疏梯度形状匹配（空间-姿态联合金字塔粗… | [ShapeMatching](./ShapeMatching.md) |
 | `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.3.0` | 该算子用于执行经典模板匹配与归一化梯度向量匹配（NGVC），支持空间-姿态金字塔粗精… | [TemplateMatching](./TemplateMatching.md) |
 
 ### 缺陷检测 / `DefectDetection` (4)

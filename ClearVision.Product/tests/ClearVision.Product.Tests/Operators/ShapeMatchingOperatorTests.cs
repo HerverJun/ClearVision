@@ -359,6 +359,241 @@ public class ShapeMatchingOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_SparseGradient_WithRotatedScaledTarget_ShouldMatchAndExposeContractFields()
+    {
+        var op = CreateSparseGradientOperator(
+            minScore: 0.55,
+            angleStart: -45.0,
+            angleExtent: 90.0,
+            angleStep: 1.0,
+            scaleMin: 0.9,
+            scaleMax: 1.3,
+            scaleStep: 0.05,
+            numLevels: 3,
+            ignorePolarity: false);
+
+        using var template = CreateBrightBackgroundRotationTemplate();
+        using var scaled = ResizeTemplate(template.MatReadOnly, 1.15);
+        var (rotated, rotatedMask) = RotateExpandedWithMask(scaled, 25.0);
+        using var rotatedTemplate = rotated;
+        using var rotatedTemplateMask = rotatedMask;
+        using var sceneMat = new Mat(280, 280, MatType.CV_8UC3, new Scalar(96, 96, 96));
+        CopyTemplateWithMask(sceneMat, rotatedTemplate, rotatedTemplateMask, 85, 75);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(sceneMat),
+            ["Template"] = template
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        result.OutputData["Method"].Should().Be("SparseGradientShapeMatch");
+        result.OutputData["MatchMode"].Should().Be("SparseGradient");
+        result.OutputData["MaskAwareTransforms"].Should().Be(false);
+        result.OutputData["IgnorePolarity"].Should().Be(false);
+        ((int)result.OutputData["ModelPointCount"]).Should().BeGreaterThan(0);
+        result.OutputData.Should().ContainKey("Position");
+
+        var match = result.OutputData["Matches"]
+            .Should().BeAssignableTo<IEnumerable<object>>()
+            .Subject
+            .Cast<Dictionary<string, object>>()
+            .Single();
+
+        Convert.ToDouble(match["Angle"]).Should().BeApproximately(25.0, 3.0);
+        Convert.ToDouble(match["Scale"]).Should().BeApproximately(1.15, 0.10);
+        Convert.ToDouble(match["CenterX"]).Should().BeApproximately(85.0 + (rotatedTemplate.Width / 2.0), 3.0);
+        Convert.ToDouble(match["CenterY"]).Should().BeApproximately(75.0 + (rotatedTemplate.Height / 2.0), 3.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SparseGradient_WithSmallTemplateAndHighNumLevels_ShouldFallbackToValidTopLevel()
+    {
+        var op = CreateSparseGradientOperator(
+            minScore: 0.55,
+            angleStart: -30.0,
+            angleExtent: 60.0,
+            angleStep: 1.0,
+            scaleMin: 1.0,
+            scaleMax: 1.0,
+            scaleStep: 0.1,
+            numLevels: 4,
+            ignorePolarity: false);
+
+        using var template = CreateSmallAsymmetricTemplate();
+        using var rotated = RotateExpanded(template.MatReadOnly, 15.0);
+        using var sceneMat = new Mat(200, 200, MatType.CV_8UC3, Scalar.Black);
+        CopyTemplate(sceneMat, rotated, 80, 70);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(sceneMat),
+            ["Template"] = template
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        ((int)result.OutputData["NumLevelsUsed"]).Should().BeLessThan(4);
+
+        var match = result.OutputData["Matches"]
+            .Should().BeAssignableTo<IEnumerable<object>>()
+            .Subject
+            .Cast<Dictionary<string, object>>()
+            .Single();
+
+        Convert.ToDouble(match["Angle"]).Should().BeApproximately(15.0, 3.0);
+        Convert.ToDouble(match["CenterX"]).Should().BeApproximately(80.0 + (rotated.Width / 2.0), 3.0);
+        Convert.ToDouble(match["CenterY"]).Should().BeApproximately(70.0 + (rotated.Height / 2.0), 3.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SparseGradient_WithLocalPolarityInversion_ShouldMatchWhenIgnorePolarityEnabled()
+    {
+        using var template = CreateSplitPolarityTemplate();
+        using var scene = CreateSplitPolarityScene(template.MatReadOnly);
+
+        var strictOp = CreateSparseGradientOperator(
+            minScore: 0.60,
+            angleStart: -15.0,
+            angleExtent: 30.0,
+            angleStep: 2.0,
+            scaleMin: 1.0,
+            scaleMax: 1.0,
+            scaleStep: 0.1,
+            numLevels: 2,
+            ignorePolarity: false);
+
+        var polarityFreeOp = CreateSparseGradientOperator(
+            minScore: 0.60,
+            angleStart: -15.0,
+            angleExtent: 30.0,
+            angleStep: 2.0,
+            scaleMin: 1.0,
+            scaleMax: 1.0,
+            scaleStep: 0.1,
+            numLevels: 2,
+            ignorePolarity: true);
+
+        var strictResult = await _operator.ExecuteAsync(strictOp, new Dictionary<string, object>
+        {
+            ["Image"] = scene.AddRef(),
+            ["Template"] = template.AddRef()
+        });
+
+        var polarityFreeResult = await _operator.ExecuteAsync(polarityFreeOp, new Dictionary<string, object>
+        {
+            ["Image"] = scene.AddRef(),
+            ["Template"] = template.AddRef()
+        });
+
+        strictResult.IsSuccess.Should().BeTrue();
+        strictResult.OutputData!["IsMatch"].Should().Be(false);
+
+        polarityFreeResult.IsSuccess.Should().BeTrue();
+        polarityFreeResult.OutputData!["IsMatch"].Should().Be(true);
+        polarityFreeResult.OutputData["IgnorePolarity"].Should().Be(true);
+        Convert.ToDouble(polarityFreeResult.OutputData["Score"]).Should().BeGreaterThan(0.70);
+
+        var match = polarityFreeResult.OutputData["Matches"]
+            .Should().BeAssignableTo<IEnumerable<object>>()
+            .Subject
+            .Cast<Dictionary<string, object>>()
+            .Single();
+
+        Convert.ToDouble(match["CenterX"]).Should().BeApproximately(120.0, 2.5);
+        Convert.ToDouble(match["CenterY"]).Should().BeApproximately(120.0, 2.5);
+        Convert.ToDouble(match["Angle"]).Should().BeApproximately(0.0, 2.5);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_GrayTemplate_NearBorderRotatedScaledTarget_ShouldNotBeClippedByPyramidRoi()
+    {
+        var op = new Operator("ShapeNearBorder", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", "GrayTemplate", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", "MinScore", "double", 0.45, 0.1, 1.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", "AngleStart", "double", 0.0, -180.0, 180.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", "AngleExtent", "double", 90.0, 0.0, 360.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", "AngleStep", "double", 2.0, 0.1, 10.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", "ScaleMin", "double", 0.9, 0.2, 3.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", "ScaleMax", "double", 1.4, 0.2, 3.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleStep", "ScaleStep", "double", 0.1, 0.01, 1.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("NumLevels", "NumLevels", "int", 3, 1, 6, true));
+
+        using var template = CreateTightRotationTemplate();
+        using var scaled = ResizeTemplate(template.MatReadOnly, 1.3);
+        using var rotatedScaled = RotateExpanded(scaled, 45.0);
+        using var sceneMat = new Mat(512, 512, MatType.CV_8UC3, Scalar.Black);
+        CopyTemplate(sceneMat, rotatedScaled, 4, 4);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(sceneMat),
+            ["Template"] = template
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+
+        var match = result.OutputData["Matches"]
+            .Should().BeAssignableTo<IEnumerable<object>>()
+            .Subject
+            .Cast<Dictionary<string, object>>()
+            .Single();
+
+        Convert.ToDouble(match["Angle"]).Should().BeApproximately(45.0, 4.0);
+        Convert.ToDouble(match["Scale"]).Should().BeApproximately(1.3, 0.15);
+        Convert.ToDouble(match["CenterX"]).Should().BeApproximately(4.0 + (rotatedScaled.Width / 2.0), 5.0);
+        Convert.ToDouble(match["CenterY"]).Should().BeApproximately(4.0 + (rotatedScaled.Height / 2.0), 5.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SparseGradient_WithOddSizedTemplate_ShouldPreserveExactAlignmentAndCoordinates()
+    {
+        var op = CreateSparseGradientOperator(
+            minScore: 0.85,
+            angleStart: -10.0,
+            angleExtent: 20.0,
+            angleStep: 1.0,
+            scaleMin: 1.0,
+            scaleMax: 1.0,
+            scaleStep: 0.1,
+            numLevels: 2,
+            ignorePolarity: false);
+
+        var tmplMat = new Mat(47, 49, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        Cv2.Rectangle(tmplMat, new Rect(7, 7, 35, 33), new Scalar(215, 215, 215), -1);
+        Cv2.Circle(tmplMat, new Point(19, 23), 6, new Scalar(40, 40, 40), -1);
+        Cv2.Rectangle(tmplMat, new Rect(29, 14, 8, 18), new Scalar(45, 45, 45), -1);
+        using var template = new ImageWrapper(tmplMat);
+
+        using var sceneMat = new Mat(220, 220, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        CopyTemplate(sceneMat, template.MatReadOnly, 70, 60);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(sceneMat),
+            ["Template"] = template
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeGreaterThan(0.90);
+
+        var match = result.OutputData["Matches"]
+            .Should().BeAssignableTo<IEnumerable<object>>()
+            .Subject
+            .Cast<Dictionary<string, object>>()
+            .Single();
+
+        Convert.ToDouble(match["CenterX"]).Should().BeApproximately(70.0 + (49.0 * 0.5), 1.0);
+        Convert.ToDouble(match["CenterY"]).Should().BeApproximately(60.0 + (47.0 * 0.5), 1.0);
+        Convert.ToInt32(match["X"]).Should().BeInRange(69, 71);
+        Convert.ToInt32(match["Y"]).Should().BeInRange(59, 61);
+        Convert.ToDouble(match["Angle"]).Should().BeApproximately(0.0, 1.0);
+    }
+
     private static ImageWrapper CreateTemplateImage()
     {
         var mat = new Mat(40, 40, MatType.CV_8UC3, Scalar.Black);
@@ -456,6 +691,69 @@ public class ShapeMatchingOperatorTests
     {
         using var roi = new Mat(scene, new Rect(x, y, template.Width, template.Height));
         template.CopyTo(roi);
+    }
+
+    private static Operator CreateSparseGradientOperator(
+        double minScore,
+        double angleStart,
+        double angleExtent,
+        double angleStep,
+        double scaleMin,
+        double scaleMax,
+        double scaleStep,
+        int numLevels,
+        bool ignorePolarity)
+    {
+        var op = new Operator("ShapeSparseE2E", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", "SparseGradient", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", "MinScore", "double", minScore, 0.1, 1.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", "AngleStart", "double", angleStart, -180.0, 180.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", "AngleExtent", "double", angleExtent, 0.0, 360.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", "AngleStep", "double", angleStep, 0.1, 10.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", "ScaleMin", "double", scaleMin, 0.2, 3.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", "ScaleMax", "double", scaleMax, 0.2, 3.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleStep", "ScaleStep", "double", scaleStep, 0.01, 1.0, true));
+        op.AddParameter(TestHelpers.CreateParameter("NumLevels", "NumLevels", "int", numLevels, 1, 6, true));
+        op.AddParameter(TestHelpers.CreateParameter("IgnorePolarity", ignorePolarity, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxModelPoints", 260, "int"));
+        return op;
+    }
+
+    private static ImageWrapper CreateSmallAsymmetricTemplate()
+    {
+        var mat = new Mat(32, 32, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(mat, new Rect(4, 4, 24, 24), new Scalar(220, 220, 220), -1);
+        Cv2.Circle(mat, new Point(12, 14), 4, new Scalar(30, 30, 30), -1);
+        Cv2.Rectangle(mat, new Rect(18, 10, 6, 14), new Scalar(30, 30, 30), -1);
+        Cv2.Line(mat, new Point(6, 23), new Point(24, 23), new Scalar(30, 30, 30), 2);
+        return new ImageWrapper(mat);
+    }
+
+    private static ImageWrapper CreateSplitPolarityTemplate()
+    {
+        var mat = new Mat(64, 64, MatType.CV_8UC1, Scalar.All(30));
+        Cv2.Rectangle(mat, new Rect(10, 12, 18, 40), Scalar.All(220), -1);
+        Cv2.Circle(mat, new Point(19, 26), 5, Scalar.All(30), -1);
+        Cv2.Rectangle(mat, new Rect(36, 12, 18, 40), Scalar.All(220), -1);
+        Cv2.Rectangle(mat, new Rect(42, 22, 6, 18), Scalar.All(30), -1);
+        return new ImageWrapper(mat);
+    }
+
+    private static ImageWrapper CreateSplitPolarityScene(Mat template)
+    {
+        var scene = new Mat(240, 240, MatType.CV_8UC1, Scalar.All(30));
+        Cv2.Rectangle(scene, new Rect(120, 0, 120, 240), Scalar.All(220), -1);
+        for (var ty = 0; ty < template.Height; ty++)
+        {
+            for (var tx = 0; tx < template.Width; tx++)
+            {
+                var value = template.At<byte>(ty, tx);
+                var mapped = tx < (template.Width / 2) ? value : (byte)(250 - value);
+                scene.Set<byte>(88 + ty, 88 + tx, mapped);
+            }
+        }
+
+        return new ImageWrapper(scene);
     }
 
     private static void CopyTemplateWithMask(Mat scene, Mat template, Mat mask, int x, int y)
