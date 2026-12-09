@@ -369,7 +369,8 @@ public class LLMConnectorSmokeTests
 
         var openAi = factory.Create(LLMProviderType.OpenAI, new Dictionary<string, string>
         {
-            ["ApiKey"] = "openai-key"
+            ["ApiKey"] = "openai-key",
+            ["BaseUrl"] = "http://127.0.0.1:8000/v1"
         });
         var azure = factory.Create(LLMProviderType.AzureOpenAI, new Dictionary<string, string>
         {
@@ -386,6 +387,38 @@ public class LLMConnectorSmokeTests
         openAi.Should().BeOfType<OpenAiConnector>();
         azure.Should().BeOfType<AzureOpenAiConnector>();
         ollama.Should().BeOfType<OllamaConnector>();
+    }
+
+    [Fact]
+    public void OpenAiConnector_AndFactory_WithEmptyBaseUrl_ShouldThrowAndNeverSendPublicRequest()
+    {
+        var outboundCallCount = 0;
+        using var handler = new CaptureHandler((_, _) =>
+        {
+            Interlocked.Increment(ref outboundCallCount);
+            return Task.FromResult(JsonResponse("{}"));
+        });
+        using var httpClient = new HttpClient(handler);
+
+        var defaultConfig = new OpenAiConfig { ApiKey = "intranet-key" };
+        defaultConfig.BaseUrl.Should().BeEmpty();
+
+        var directAct = () => new OpenAiConnector(defaultConfig, httpClient, NoRetryPolicy.Instance);
+        directAct.Should().Throw<ArgumentException>().WithMessage("*BaseUrl*");
+
+        var services = new ServiceCollection();
+        services.AddHttpClient("LLM");
+        using var provider = services.BuildServiceProvider();
+        var factory = new LLMConnectorFactory(provider, NullLoggerFactory.Instance);
+
+        var factoryAct = () => factory.Create(LLMProviderType.OpenAI, new Dictionary<string, string>
+        {
+            ["ApiKey"] = "intranet-key",
+            ["BaseUrl"] = "   "
+        });
+        factoryAct.Should().Throw<InvalidOperationException>().WithMessage("*BaseUrl*");
+
+        outboundCallCount.Should().Be(0);
     }
 
     private static HttpResponseMessage JsonResponse(string json)

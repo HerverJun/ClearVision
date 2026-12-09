@@ -81,7 +81,7 @@ flowchart LR
 - .NET 8 Desktop Runtime（调试/运行 WinForms + WebView2 桌面端需要）
 - Microsoft Edge WebView2 Runtime
 - PowerShell
-- Node.js 20，仅 UI/Playwright 测试需要
+- Node.js 20（构建 Desktop 桌面端时会自动执行 `StudioFrontend` 的 Vite 构建；若仅做纯后端快速构建可追加 `-p:SkipStudioFrontendBuild=true`）
 
 ```powershell
 git clone https://github.com/HerverJun/ClearVision.git

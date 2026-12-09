@@ -17,7 +17,7 @@ export type InspectionRunMode = 'camera' | 'flow';
 export type InspectionStreamState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
 export interface DraftExecutionAuthorityFields {
-  expectedProjectRevision?: number | null; capabilityManifest?: string[];
+  expectedProjectRevision?: number | null;
   confirmationId?: string; auditId?: string;
 }
 

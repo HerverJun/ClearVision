@@ -7,7 +7,23 @@ namespace ClearVision.Product.Station.Sync;
 
 public sealed class StationStudioConnectionTester
 {
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
+    public const string HttpClientName = "StationStudioHealth";
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
+
+    private readonly IHttpClientFactory? _httpClientFactory;
+
+    public StationStudioConnectionTester(IHttpClientFactory? httpClientFactory = null)
+    {
+        _httpClientFactory = httpClientFactory;
+    }
+
+    internal TimeSpan RequestTimeout { get; init; } = DefaultTimeout;
+
+    public static SocketsHttpHandler CreateHttpMessageHandler() => new()
+    {
+        UseProxy = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    };
 
     public async Task<StationStudioConnectionTestResult> TestAsync(
         StationSyncConnectionSettings settings,
@@ -34,7 +50,7 @@ public sealed class StationStudioConnectionTester
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(DefaultTimeout);
+        timeout.CancelAfter(RequestTimeout);
 
         var healthResult = await TestHealthAsync(baseUri, timeout.Token);
         if (!healthResult.Success)
@@ -45,13 +61,14 @@ public sealed class StationStudioConnectionTester
         return await TestSignalRAsync(hubUrl, token, timeout.Token);
     }
 
-    private static async Task<StationStudioConnectionTestResult> TestHealthAsync(
+    private async Task<StationStudioConnectionTestResult> TestHealthAsync(
         Uri baseUri,
         CancellationToken cancellationToken)
     {
         try
         {
-            using var httpClient = new HttpClient();
+            using var httpClient = _httpClientFactory?.CreateClient(HttpClientName)
+                ?? new HttpClient(CreateHttpMessageHandler()) { Timeout = RequestTimeout };
             using var response = await httpClient.GetAsync(BuildHealthUri(baseUri), cancellationToken);
             if (response.IsSuccessStatusCode)
             {
@@ -86,6 +103,20 @@ public sealed class StationStudioConnectionTester
                     options =>
                     {
                         options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
+                        options.WebSocketConfiguration = webSocketOptions => webSocketOptions.Proxy = null;
+                        options.HttpMessageHandlerFactory = handler =>
+                        {
+                            if (handler is HttpClientHandler httpClientHandler)
+                            {
+                                httpClientHandler.UseProxy = false;
+                            }
+                            else if (handler is SocketsHttpHandler socketsHttpHandler)
+                            {
+                                socketsHttpHandler.UseProxy = false;
+                            }
+
+                            return handler;
+                        };
                         if (!string.IsNullOrWhiteSpace(token))
                         {
                             options.AccessTokenProvider = () => Task.FromResult<string?>(token);

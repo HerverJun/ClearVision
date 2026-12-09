@@ -101,94 +101,10 @@ export function createClientUuid(): string {
   });
 }
 
-const NETWORK_WRITE_TYPES = new Set([
-  'HttpRequest',
-  'TcpCommunication',
-  'SerialCommunication',
-  'ModbusCommunication',
-  'SiemensS7Communication',
-  'MitsubishiMcCommunication',
-  'OmronFinsCommunication',
-  'MqttPublish',
-  'DatabaseWrite',
-]);
-
-const DEVICE_WRITE_TYPES = new Set([
-  'CameraCalibration',
-  'FisheyeCalibration',
-  'StereoCalibration',
-  'NPointCalibration',
-  'TranslationRotationCalibration',
-  'HandEyeCalibration',
-  'CalibrationLoader',
-  'TriggerModule',
-]);
-
-function readOperatorParameter(operator: Record<string, unknown>, name: string): unknown {
-  const params = Array.isArray(operator.parameters)
-    ? operator.parameters
-    : Array.isArray(operator.Parameters)
-      ? operator.Parameters
-      : [];
-  const targetLower = name.toLowerCase();
-  const match = params.find((item) => {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    return String(rec.name ?? rec.Name ?? '').toLowerCase() === targetLower;
-  }) as Record<string, unknown> | undefined;
-  return match?.value ?? match?.Value ?? match?.defaultValue ?? match?.DefaultValue;
-}
-
-export function deriveExecutionCapabilities(
-  flow: ProjectFlowData | Record<string, unknown> | null | undefined
-): string[] {
-  const capabilities = new Set<string>();
-  const source = (flow ?? {}) as Record<string, unknown>;
-  const operators = Array.isArray(source.operators)
-    ? source.operators
-    : Array.isArray(source.Operators)
-      ? source.Operators
-      : [];
-
-  for (const rawOp of operators) {
-    if (!rawOp || typeof rawOp !== 'object') continue;
-    const op = rawOp as Record<string, unknown>;
-    if ((op.isEnabled ?? op.IsEnabled) === false) continue;
-    const type = String(op.type ?? op.Type ?? '');
-    if (NETWORK_WRITE_TYPES.has(type)) capabilities.add('NetworkWrite');
-    if (DEVICE_WRITE_TYPES.has(type)) capabilities.add('DeviceWrite');
-    if (
-      type === 'ImageSave' ||
-      type === 'TextSave' ||
-      (type === 'ResultOutput' && String(readOperatorParameter(op, 'SaveToFile')).toLowerCase() === 'true')
-    ) {
-      capabilities.add('FileWrite');
-    }
-    if (type === 'ImageAcquisition') {
-      const sourceType = String(readOperatorParameter(op, 'SourceType') ?? '')
-        .split('|')[0]
-        .trim()
-        .toLowerCase();
-      if (sourceType === 'camera') {
-        capabilities.add('DeviceRead');
-      } else if (String(readOperatorParameter(op, 'FilePath') ?? '').trim()) {
-        capabilities.add('FileRead');
-      }
-    }
-    if (type === 'VariableWrite' || type === 'VariableIncrement') {
-      capabilities.add('StateWrite');
-    }
-  }
-
-  return Array.from(capabilities).sort();
-}
-
 export function createDraftExecutionAuthority(
-  flow: ProjectFlowData | Record<string, unknown> | null | undefined,
   expectedProjectRevision: number | null
 ): {
   expectedProjectRevision: number | null;
-  capabilityManifest: string[];
   confirmationId: string;
   auditId: string;
 } {
@@ -199,7 +115,6 @@ export function createDraftExecutionAuthority(
   }
   return {
     expectedProjectRevision,
-    capabilityManifest: deriveExecutionCapabilities(flow),
     confirmationId,
     auditId,
   };

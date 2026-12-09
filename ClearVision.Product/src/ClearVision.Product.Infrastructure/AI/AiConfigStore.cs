@@ -182,10 +182,14 @@ public class AiConfigStore
     /// </summary>
     public AiModelConfig? Update(string id, AiModelConfig updated)
     {
-        return Update(id, updated, AiApiKeyUpdateMode.Keep);
+        return Update(id, updated, AiApiKeyUpdateMode.Keep, updateIsEnabled: true);
     }
 
-    public AiModelConfig? Update(string id, AiModelConfig updated, AiApiKeyUpdateMode apiKeyUpdateMode)
+    public AiModelConfig? Update(
+        string id,
+        AiModelConfig updated,
+        AiApiKeyUpdateMode apiKeyUpdateMode,
+        bool updateIsEnabled = true)
     {
         AiModelConfig? committed;
         lock (_lock)
@@ -197,7 +201,7 @@ public class AiConfigStore
                 return null;
 
             var candidate = CloneModel(candidateModels[index]);
-            ApplyUpdatedValues(candidate, updated, apiKeyUpdateMode);
+            ApplyUpdatedValues(candidate, updated, apiKeyUpdateMode, updateIsEnabled);
             var candidateProviders = _providers.Select(x => x.Clone()).ToList();
             if (!string.IsNullOrWhiteSpace(updated.ProviderId))
             {
@@ -593,15 +597,22 @@ public class AiConfigStore
             if (target == null)
                 return null;
 
-            var protocolChanged = updated.Protocol != null &&
-                !string.Equals(updated.Protocol, target.Protocol, StringComparison.OrdinalIgnoreCase);
-            target.Name = string.IsNullOrWhiteSpace(updated.Name) ? target.Name : updated.Name;
-            target.Provider = string.IsNullOrWhiteSpace(updated.Provider) ? target.Provider : updated.Provider;
-            target.Protocol = updated.Protocol ?? target.Protocol;
-            target.BaseUrl = updated.BaseUrl;
-            target.AuthMode = updated.AuthMode ?? (protocolChanged ? null : target.AuthMode);
-            target.AuthHeaderName = updated.AuthHeaderName ??
-                (protocolChanged || updated.AuthMode != null ? null : target.AuthHeaderName);
+            var updatedProtocol = string.IsNullOrWhiteSpace(updated.Protocol) ? null : updated.Protocol.Trim();
+            var updatedAuthMode = string.IsNullOrWhiteSpace(updated.AuthMode) ? null : updated.AuthMode.Trim();
+            var updatedAuthHeaderName = string.IsNullOrWhiteSpace(updated.AuthHeaderName) ? null : updated.AuthHeaderName.Trim();
+            var protocolChanged = updatedProtocol != null &&
+                !string.Equals(updatedProtocol, target.Protocol, StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(updated.Name))
+                target.Name = updated.Name.Trim();
+            if (!string.IsNullOrWhiteSpace(updated.Provider))
+                target.Provider = updated.Provider.Trim();
+            if (updatedProtocol != null)
+                target.Protocol = updatedProtocol;
+            if (!string.IsNullOrWhiteSpace(updated.BaseUrl))
+                target.BaseUrl = updated.BaseUrl.Trim();
+            target.AuthMode = updatedAuthMode ?? (protocolChanged ? null : target.AuthMode);
+            target.AuthHeaderName = updatedAuthHeaderName ??
+                (protocolChanged || updatedAuthMode != null ? null : target.AuthHeaderName);
             if (updated.ExtraHeaders != null)
                 target.ExtraHeaders = CloneStringDictionary(updated.ExtraHeaders);
             if (updated.ExtraQuery != null)
@@ -612,13 +623,14 @@ public class AiConfigStore
             switch (apiKeyUpdateMode)
             {
                 case AiApiKeyUpdateMode.Replace:
-                    target.ApiKey = updated.ApiKey ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(updated.ApiKey))
+                        target.ApiKey = updated.ApiKey;
                     break;
                 case AiApiKeyUpdateMode.Clear:
                     target.ApiKey = string.Empty;
                     break;
                 default:
-                    if (!string.IsNullOrEmpty(updated.ApiKey))
+                    if (!string.IsNullOrWhiteSpace(updated.ApiKey))
                         target.ApiKey = updated.ApiKey;
                     break;
             }
@@ -1318,15 +1330,19 @@ public class AiConfigStore
     private static void ApplyUpdatedValues(
         AiModelConfig candidate,
         AiModelConfig updated,
-        AiApiKeyUpdateMode apiKeyUpdateMode)
+        AiApiKeyUpdateMode apiKeyUpdateMode,
+        bool updateIsEnabled)
     {
         var providerChanged = !string.IsNullOrWhiteSpace(updated.Provider) &&
-            !string.Equals(updated.Provider, candidate.Provider, StringComparison.Ordinal);
+            !string.Equals(updated.Provider.Trim(), candidate.Provider, StringComparison.Ordinal);
 
-        candidate.Name = updated.Name ?? candidate.Name;
+        if (!string.IsNullOrWhiteSpace(updated.Name))
+            candidate.Name = updated.Name.Trim();
         candidate.DisplayName = updated.DisplayName ?? candidate.DisplayName;
-        candidate.Provider = updated.Provider ?? candidate.Provider;
-        candidate.Model = updated.Model ?? candidate.Model;
+        if (!string.IsNullOrWhiteSpace(updated.Provider))
+            candidate.Provider = updated.Provider.Trim();
+        if (!string.IsNullOrWhiteSpace(updated.Model))
+            candidate.Model = updated.Model.Trim();
         candidate.BaseUrl = string.IsNullOrWhiteSpace(updated.BaseUrl)
             ? candidate.BaseUrl
             : updated.BaseUrl.Trim();
@@ -1338,8 +1354,10 @@ public class AiConfigStore
             (providerChanged || updated.Protocol != null || updated.AuthMode != null ? null : candidate.AuthHeaderName);
         candidate.Priority = updated.Priority ?? candidate.Priority;
         candidate.ModelRole = updated.ModelRole ?? candidate.ModelRole;
-        candidate.Remark = updated.Remark;
-        candidate.IsEnabled = updated.IsEnabled;
+        if (updated.Remark != null)
+            candidate.Remark = updated.Remark;
+        if (updateIsEnabled)
+            candidate.IsEnabled = updated.IsEnabled;
 
         if (updated.ExtraHeaders != null)
             candidate.ExtraHeaders = CloneStringDictionary(updated.ExtraHeaders);
@@ -1366,14 +1384,18 @@ public class AiConfigStore
         switch (apiKeyUpdateMode)
         {
             case AiApiKeyUpdateMode.Replace:
-                candidate.ApiKey = updated.ApiKey ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(updated.ApiKey))
+                {
+                    candidate.ApiKey = updated.ApiKey;
+                }
+
                 break;
             case AiApiKeyUpdateMode.Clear:
                 candidate.ApiKey = string.Empty;
                 break;
             case AiApiKeyUpdateMode.Keep:
             default:
-                if (!string.IsNullOrEmpty(updated.ApiKey))
+                if (!string.IsNullOrWhiteSpace(updated.ApiKey))
                 {
                     candidate.ApiKey = updated.ApiKey;
                 }

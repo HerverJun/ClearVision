@@ -214,92 +214,13 @@ internal sealed class PreviewNodeTestHost : IAsyncDisposable
         request.ExpectedProjectRevision = project.PersistenceRevision;
         request.ConfirmationId = Guid.NewGuid().ToString("D");
         request.AuditId = Guid.NewGuid().ToString("D");
-        OperatorFlow? requestedFlow;
-        try
-        {
-            requestedFlow = await ResolveRequestedFlowAsync(request, projectRepository, flowStorage);
-        }
-        catch
-        {
-            requestedFlow = null;
-        }
-        request.CapabilityManifest = requestedFlow == null
-            ? new List<string>()
-            : ExpandCapabilities(ExecutionCapabilityManifest.Derive(requestedFlow).Capabilities);
 
         return new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(request, RequestJsonOptions));
     }
 
-    private static async Task<OperatorFlow?> ResolveRequestedFlowAsync(
-        PreviewNodeRequest request,
-        IProjectRepository projectRepository,
-        IProjectFlowStorage flowStorage)
-    {
-        OperatorFlow? flow;
-        if (request.FlowData is { Operators.Count: > 0 } inlineFlow)
-        {
-            flow = FlowEntityMapper.ToPreviewEntity(inlineFlow, request.TargetNodeId, "PreviewFlow");
-        }
-        else
-        {
-            var project = await projectRepository.GetWithFlowAsync(request.ProjectId);
-            if (project == null)
-            {
-                return null;
-            }
-
-            flow = null;
-            try
-            {
-                var storedJson = await flowStorage.LoadFlowJsonAsync(request.ProjectId);
-                var storedDto = string.IsNullOrWhiteSpace(storedJson)
-                    ? null
-                    : JsonSerializer.Deserialize<OperatorFlowDto>(storedJson, StoredFlowJsonOptions);
-                if (storedDto?.Operators?.Count > 0)
-                {
-                    flow = storedDto.ToEntity();
-                }
-            }
-            catch
-            {
-            }
-
-            if (flow == null && project.Flow?.Operators?.Count > 0)
-            {
-                flow = ExecutionFlowIdentity.CloneFlow(project.Flow);
-            }
-        }
-
-        if (flow != null && request.Parameters is { Count: > 0 })
-        {
-            var target = flow.Operators.FirstOrDefault(item => item.Id == request.TargetNodeId);
-            if (target != null)
-            {
-                foreach (var (name, value) in request.Parameters)
-                {
-                    target.Parameters.FirstOrDefault(parameter => parameter.Name == name)?.SetValue(value);
-                }
-            }
-        }
-
-        return flow;
-    }
-
-    private static List<string> ExpandCapabilities(ExecutionSideEffect capabilities) =>
-        Enum.GetValues<ExecutionSideEffect>()
-            .Where(value => value != ExecutionSideEffect.None && capabilities.HasFlag(value))
-            .Select(value => value.ToString())
-            .ToList();
-
     private static readonly JsonSerializerOptions RequestJsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true
-    };
-
-    private static readonly JsonSerializerOptions StoredFlowJsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
     public async ValueTask DisposeAsync()

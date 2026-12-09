@@ -11,12 +11,19 @@ namespace ClearVision.Product.Station.Sync;
 
 public sealed class StationPackageDeploymentService
 {
+    public const string HttpClientName = "StationPackageDeployment";
+    public static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(5);
+
     private readonly StationSyncOptions _options;
     private readonly RuntimeHost _runtimeHost;
     private readonly StationLocalSettingsStore _settingsStore;
     private readonly StationSiteProfileStore _siteProfileStore;
     private readonly ILogger<StationPackageDeploymentService> _logger;
-    private readonly HttpClient _httpClient = new();
+    private readonly IHttpClientFactory? _httpClientFactory;
+    private readonly Lazy<HttpClient> _fallbackHttpClient = new(() => new HttpClient(CreateHttpMessageHandler())
+    {
+        Timeout = DefaultDownloadTimeout
+    });
     private readonly SemaphoreSlim _deploymentGate = new(1, 1);
 
     public StationPackageDeploymentService(
@@ -24,14 +31,22 @@ public sealed class StationPackageDeploymentService
         RuntimeHost runtimeHost,
         StationLocalSettingsStore settingsStore,
         StationSiteProfileStore siteProfileStore,
-        ILogger<StationPackageDeploymentService> logger)
+        ILogger<StationPackageDeploymentService> logger,
+        IHttpClientFactory? httpClientFactory = null)
     {
         _options = options.Value;
         _runtimeHost = runtimeHost;
         _settingsStore = settingsStore;
         _siteProfileStore = siteProfileStore;
         _logger = logger;
+        _httpClientFactory = httpClientFactory;
     }
+
+    public static SocketsHttpHandler CreateHttpMessageHandler() => new()
+    {
+        UseProxy = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    };
 
     public async Task<string> DeployAsync(string payloadJson, CancellationToken cancellationToken)
     {
@@ -134,7 +149,8 @@ public sealed class StationPackageDeploymentService
             request.Headers.TryAddWithoutValidation("X-Station-Token", _options.SharedToken);
         }
 
-        using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var httpClient = _httpClientFactory?.CreateClient(HttpClientName) ?? _fallbackHttpClient.Value;
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using var fileStream = File.Create(targetPath);

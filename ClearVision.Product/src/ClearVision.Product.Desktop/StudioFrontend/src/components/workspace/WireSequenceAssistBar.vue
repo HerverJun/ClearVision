@@ -29,7 +29,6 @@ const WIRE_SEQUENCE_MAX_ITERATIONS = 5;
 interface AutoTuneDraftAuthority {
   projectId: string;
   expectedProjectRevision: number;
-  declaredCapabilities: 0;
   confirmationId: string;
   auditId: string;
 }
@@ -126,7 +125,6 @@ function buildAutoTuneAuthority(): AutoTuneDraftAuthority | null {
   return {
     projectId,
     expectedProjectRevision: rev,
-    declaredCapabilities: 0,
     confirmationId,
     auditId,
   };

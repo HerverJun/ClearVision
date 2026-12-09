@@ -424,4 +424,14 @@ public sealed class StationPackageDeploymentServiceTests
                 },
                 producerOperator = "StationPackageDeploymentServiceTests"
             });
+
+    [Fact]
+    public void CreateHttpMessageHandler_ShouldDisableProxyForStationLinks()
+    {
+        using var deployHandler = StationPackageDeploymentService.CreateHttpMessageHandler();
+        using var probeHandler = StationStudioConnectionTester.CreateHttpMessageHandler();
+
+        deployHandler.UseProxy.Should().BeFalse();
+        probeHandler.UseProxy.Should().BeFalse();
+    }
 }

@@ -970,13 +970,11 @@ public class AutoTuneEndpointsTests
 
     private static T WithAuthority<T>(
         T request,
-        Project project,
-        ExecutionSideEffect capabilities = ExecutionSideEffect.None)
+        Project project)
         where T : AutoTuneDraftAuthorityRequest
     {
         request.ProjectId = project.Id;
         request.ExpectedProjectRevision = project.PersistenceRevision;
-        request.DeclaredCapabilities = capabilities;
         request.ConfirmationId = Guid.NewGuid().ToString();
         request.AuditId = Guid.NewGuid().ToString();
         return request;

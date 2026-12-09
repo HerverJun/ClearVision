@@ -489,4 +489,57 @@ public class AiProviderEndpointsTests
         discover.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task PartialPutProviderAndModel_ShouldNotWipeOmittedFieldsOrForceEnable()
+    {
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "LAN Provider",
+            Provider = "Anthropic",
+            Protocol = AiModelConfig.ProtocolAnthropic,
+            BaseUrl = "http://10.73.133.147:8000",
+            ApiKey = "provider-secret"
+        });
+        var model = host.AiConfigStore.Add(new AiModelConfig
+        {
+            Id = "lan-disabled-model",
+            Name = "LAN Model",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            Model = "qwen2.5-7b",
+            BaseUrl = "http://10.73.133.147:8001/v1",
+            ApiKey = "model-secret",
+            Remark = "keep-remark",
+            IsEnabled = false,
+            Priority = 20
+        });
+
+        using var providerPut = await host.Client.PutAsync($"/api/ai/providers/{provider.Id}", Json(new
+        {
+            name = "LAN Provider Renamed"
+        }));
+        providerPut.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updatedProvider = host.AiConfigStore.GetProviderById(provider.Id)!;
+        updatedProvider.Name.Should().Be("LAN Provider Renamed");
+        updatedProvider.Provider.Should().Be("Anthropic");
+        updatedProvider.Protocol.Should().Be(AiModelConfig.ProtocolAnthropic);
+        updatedProvider.BaseUrl.Should().Be("http://10.73.133.147:8000");
+        updatedProvider.ApiKey.Should().Be("provider-secret");
+
+        using var modelPut = await host.Client.PutAsync($"/api/ai/models/{model.Id}", Json(new
+        {
+            priority = 3
+        }));
+        modelPut.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updatedModel = host.AiConfigStore.GetById(model.Id)!;
+        updatedModel.Priority.Should().Be(3);
+        updatedModel.Name.Should().Be("LAN Model");
+        updatedModel.Model.Should().Be("qwen2.5-7b");
+        updatedModel.BaseUrl.Should().Be("http://10.73.133.147:8001/v1");
+        updatedModel.ApiKey.Should().Be("model-secret");
+        updatedModel.Remark.Should().Be("keep-remark");
+        updatedModel.IsEnabled.Should().BeFalse();
+    }
 }

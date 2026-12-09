@@ -491,11 +491,16 @@ public static class PreviewNodeEndpoints
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "[PreviewNode] 预览节点失败: {ProjectId}, {NodeId}",
-                    request.ProjectId, request.TargetNodeId);
-                return Results.Problem(
-                    detail: $"预览节点失败: {ex.Message}",
-                    statusCode: 500);
+                logger.LogError(ex, "[PreviewNode] 预览节点失败: {ProjectId}, {NodeId}, TraceId={TraceId}",
+                    request.ProjectId, request.TargetNodeId, context.TraceIdentifier);
+                return Results.Json(
+                    new
+                    {
+                        code = "PREVIEW_NODE_FAILED",
+                        message = "预览节点失败，请查看服务端日志。",
+                        traceId = context.TraceIdentifier
+                    },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
             finally
             {
@@ -3111,9 +3116,6 @@ public class PreviewNodeRequest
 
     /// <summary>Authoritative project revision bound to this Draft preview.</summary>
     public long? ExpectedProjectRevision { get; set; }
-
-    /// <summary>Explicit capabilities derived from the requested immutable flow.</summary>
-    public List<string>? CapabilityManifest { get; set; }
 
     public string? ConfirmationId { get; set; }
 

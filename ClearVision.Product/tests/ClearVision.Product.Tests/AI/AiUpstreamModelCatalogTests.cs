@@ -184,4 +184,32 @@ public class AiUpstreamModelCatalogTests
         Assert.Empty(result.Models);
         Assert.Single(handler.Requests);
     }
+
+    [Fact]
+    public void AiHttpMessageHandler_ShouldBypassSystemProxyForIntranetAndLoopbackButRespectForPublic()
+    {
+        using var primaryHandler = AiUpstreamModelCatalog.CreateHttpMessageHandler();
+        var socketsHandler = Assert.IsType<SocketsHttpHandler>(primaryHandler);
+        Assert.NotNull(socketsHandler.Proxy);
+
+        var proxy = new IntranetBypassWebProxy(new WebProxy("http://127.0.0.1:7890"));
+
+        Assert.True(proxy.IsBypassed(new Uri("http://127.0.0.1:11434/api/tags")));
+        Assert.True(proxy.IsBypassed(new Uri("http://localhost:8000/v1/models")));
+        Assert.True(proxy.IsBypassed(new Uri("http://10.73.133.147:8000/v1/models")));
+        Assert.True(proxy.IsBypassed(new Uri("http://192.168.1.20:8000/v1/models")));
+        Assert.True(proxy.IsBypassed(new Uri("http://172.16.0.5:8000/v1/models")));
+        Assert.True(proxy.IsBypassed(new Uri("http://vllm-internal:8000/v1/models")));
+        Assert.True(proxy.IsBypassed(new Uri("http://[::1]:8000/v1/models")));
+        Assert.True(proxy.IsBypassed(new Uri("http://[fd12:3456::1]:8000/v1/models")));
+        Assert.Null(proxy.GetProxy(new Uri("http://10.73.133.147:8000/v1/models")));
+
+        var publicUri = new Uri("https://api.deepseek.com/v1/models");
+        Assert.False(proxy.IsBypassed(publicUri));
+        Assert.Equal(new Uri("http://127.0.0.1:7890"), proxy.GetProxy(publicUri));
+
+        var publicIpv6Uri = new Uri("https://[2606:4700:4700::1111]/v1/models");
+        Assert.False(proxy.IsBypassed(publicIpv6Uri));
+        Assert.Equal(new Uri("http://127.0.0.1:7890"), proxy.GetProxy(publicIpv6Uri));
+    }
 }

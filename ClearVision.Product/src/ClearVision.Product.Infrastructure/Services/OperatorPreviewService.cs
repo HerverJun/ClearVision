@@ -77,7 +77,7 @@ public sealed class OperatorPreviewService
             ExecutionRunMode.Preview,
             resourceBindings,
             principal: authority.Principal,
-            capabilityManifest: authority.CapabilityManifest,
+            capabilityManifest: ExecutionCapabilityManifest.Derive(previewFlow, isExplicit: true),
             expectedProjectRevision: authority.ExpectedProjectRevision,
             confirmationId: authority.ConfirmationId,
             auditId: authority.AuditId,

@@ -3,6 +3,8 @@ using ClearVision.Product.Application.Security;
 using ClearVision.Product.Core.Enums;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Desktop.Endpoints;
 
@@ -78,6 +80,19 @@ public static class EndpointPermissionGuards
         {
             if (!ClearVisionPermissionPolicies.Authorize(context.HttpContext, policy, out var denial))
             {
+                var logger = context.HttpContext.RequestServices
+                    .GetService<ILoggerFactory>()
+                    ?.CreateLogger("ClearVision.Product.Desktop.SecurityAudit");
+                logger?.LogWarning(
+                    "[SecurityAudit] 403 Forbidden: Method={Method} Path={Path} Policy={Policy} Code={Code} User={User} Role={Role} TraceId={TraceId}",
+                    context.HttpContext.Request.Method,
+                    context.HttpContext.Request.Path.Value,
+                    denial.Policy,
+                    denial.Code,
+                    GetAuthenticatedUserName(context.HttpContext),
+                    GetCurrentRole(context.HttpContext) ?? "<anonymous>",
+                    context.HttpContext.TraceIdentifier);
+
                 return Results.Json(
                     new
                     {

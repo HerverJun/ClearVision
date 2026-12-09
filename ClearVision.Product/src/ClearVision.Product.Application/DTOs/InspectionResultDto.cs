@@ -231,8 +231,6 @@ public class ExecuteInspectionRequest
 
     public long? ExpectedProjectRevision { get; set; }
 
-    public List<string>? CapabilityManifest { get; set; }
-
     public string? ConfirmationId { get; set; }
 
     public string? AuditId { get; set; }
@@ -265,8 +263,6 @@ public class StartRealtimeInspectionRequest
     public OperatorFlowDto? FlowData { get; set; }
 
     public long? ExpectedProjectRevision { get; set; }
-
-    public List<string>? CapabilityManifest { get; set; }
 
     public string? ConfirmationId { get; set; }
 

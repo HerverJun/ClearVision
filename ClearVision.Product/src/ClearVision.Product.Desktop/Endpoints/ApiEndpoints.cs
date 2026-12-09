@@ -71,7 +71,6 @@ public static class ApiEndpoints
         public Guid ProjectId { get; set; }
         public Guid SessionId { get; set; }
         public long? ExpectedProjectRevision { get; set; }
-        public List<string>? CapabilityManifest { get; set; }
         public string? ConfirmationId { get; set; }
         public string? AuditId { get; set; }
         public string ImageBase64 { get; set; } = string.Empty;
@@ -597,7 +596,6 @@ public static class ApiEndpoints
                 var authority = BuildExecutionRequestAuthority(
                     principal,
                     request.ExpectedProjectRevision,
-                    request.CapabilityManifest,
                     request.ConfirmationId,
                     request.AuditId);
                 if (!string.IsNullOrEmpty(request.ImageBase64))
@@ -797,7 +795,6 @@ public static class ApiEndpoints
                 var authority = BuildExecutionRequestAuthority(
                     context,
                     request.ExpectedProjectRevision,
-                    request.CapabilityManifest,
                     request.ConfirmationId,
                     request.AuditId);
                 // 根据运行模式选择启动方式
@@ -1281,7 +1278,6 @@ public static class ApiEndpoints
                 authority = BuildExecutionRequestAuthority(
                     context,
                     request.ExpectedProjectRevision,
-                    request.CapabilityManifest,
                     request.ConfirmationId,
                     request.AuditId);
             }
@@ -1672,7 +1668,6 @@ public static class ApiEndpoints
     private static ExecutionRequestAuthority BuildExecutionRequestAuthority(
         HttpContext context,
         long? expectedProjectRevision,
-        IReadOnlyList<string>? declaredCapabilities,
         string? confirmationId,
         string? auditId)
     {
@@ -1683,13 +1678,12 @@ public static class ApiEndpoints
             out var role)
             ? new ExecutionPrincipal(userId, username, role, IsAuthenticated: true)
             : null;
-        return BuildExecutionRequestAuthority(principal, expectedProjectRevision, declaredCapabilities, confirmationId, auditId);
+        return BuildExecutionRequestAuthority(principal, expectedProjectRevision, confirmationId, auditId);
     }
 
     private static ExecutionRequestAuthority BuildExecutionRequestAuthority(
         ExecutionPrincipal? principal,
         long? expectedProjectRevision,
-        IReadOnlyList<string>? declaredCapabilities,
         string? confirmationId,
         string? auditId)
     {
@@ -1701,33 +1695,11 @@ public static class ApiEndpoints
                     "Execution requires an authenticated user session."));
         }
 
-        ExecutionCapabilityManifest? manifest = null;
-        if (declaredCapabilities != null)
-        {
-            var capabilities = ExecutionSideEffect.None;
-            foreach (var rawCapability in declaredCapabilities)
-            {
-                var normalized = rawCapability?.Trim();
-                if (string.IsNullOrWhiteSpace(normalized) ||
-                    !Enum.TryParse<ExecutionSideEffect>(normalized, ignoreCase: true, out var parsed) ||
-                    !Enum.IsDefined(parsed))
-                {
-                    throw new ExecutionAdmissionService.ExecutionAdmissionRejectedException(
-                        ExecutionAdmissionResult.Reject(
-                            "ADMISSION_CAPABILITY_MANIFEST_INVALID",
-                            $"Capability '{normalized ?? "<missing>"}' is not recognized."));
-                }
-
-                capabilities |= parsed;
-            }
-
-            manifest = new ExecutionCapabilityManifest(capabilities, isExplicit: true);
-        }
-
+        // [Developer Decision] 能力清单统一由服务端按实际执行流程派生，不信任或校验客户端声明。
         return new ExecutionRequestAuthority(
             principal,
             expectedProjectRevision,
-            manifest,
+            capabilityManifest: null,
             confirmationId,
             auditId);
     }

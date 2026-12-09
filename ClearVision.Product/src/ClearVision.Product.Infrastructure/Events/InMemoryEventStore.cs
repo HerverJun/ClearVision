@@ -9,6 +9,7 @@ namespace ClearVision.Product.Infrastructure.Events;
 public interface IEventStore
 {
     long Append(Guid projectId, IInspectionEvent evt);
+    bool TryGetSequenceId(Guid projectId, IInspectionEvent evt, out long sequenceId);
     IReadOnlyList<StoredInspectionEvent> GetEventsAfter(Guid projectId, long sequenceId);
     void Cleanup(Guid projectId);
 }
@@ -95,6 +96,21 @@ public sealed class InMemoryEventStore : IEventStore, IDisposable
 
             return stored.SequenceId;
         }
+    }
+
+    public bool TryGetSequenceId(Guid projectId, IInspectionEvent evt, out long sequenceId)
+    {
+        lock (_eventIndexLock)
+        {
+            if (_eventIndex.TryGetValue(evt, out var existing) && existing.Event.ProjectId == projectId)
+            {
+                sequenceId = existing.SequenceId;
+                return true;
+            }
+        }
+
+        sequenceId = 0;
+        return false;
     }
 
     public IReadOnlyList<StoredInspectionEvent> GetEventsAfter(Guid projectId, long sequenceId)

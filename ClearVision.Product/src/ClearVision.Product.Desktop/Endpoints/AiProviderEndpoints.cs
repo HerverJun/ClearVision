@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Desktop.Endpoints;
 
@@ -17,7 +19,7 @@ public static class AiProviderEndpoints
         app.MapGet("/api/ai/providers", (AiConfigStore store, HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "list_ai_providers");
 
             var models = store.GetAll();
             return Results.Ok(store.GetProviders().Select(p => ToProviderResponse(p, models.Count(m => m.ProviderId == p.Id))));
@@ -27,7 +29,7 @@ public static class AiProviderEndpoints
         app.MapPost("/api/ai/providers", (AiProviderRequest request, AiConfigStore store, HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "create_ai_provider");
 
             try
             {
@@ -40,9 +42,13 @@ public static class AiProviderEndpoints
             {
                 return BuildPersistenceError(ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 return Results.BadRequest(new { Error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return BuildInternalError(context, ex, "AI 服务商配置操作失败，请查看服务端日志。");
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
@@ -50,7 +56,7 @@ public static class AiProviderEndpoints
         app.MapPut("/api/ai/providers/{id}", (string id, AiProviderRequest request, AiConfigStore store, HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "update_ai_provider");
 
             try
             {
@@ -66,9 +72,13 @@ public static class AiProviderEndpoints
             {
                 return BuildPersistenceError(ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 return Results.BadRequest(new { Error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return BuildInternalError(context, ex, "AI 服务商配置操作失败，请查看服务端日志。");
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
@@ -76,7 +86,7 @@ public static class AiProviderEndpoints
         app.MapDelete("/api/ai/providers/{id}", (string id, AiConfigStore store, HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "delete_ai_provider");
 
             try
             {
@@ -103,7 +113,7 @@ public static class AiProviderEndpoints
             HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "discover_ai_provider_models");
 
             var draft = ToProviderConfig(request);
             if (request.UseSavedCredentials)
@@ -167,7 +177,7 @@ public static class AiProviderEndpoints
         app.MapPost("/api/ai/providers/{id}/models/batch", (string id, AiModelBatchRequest request, AiConfigStore store, HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "batch_add_ai_models");
 
             var requested = (request.Models ?? new List<AiModelBatchItem>())
                 .Where(item => !string.IsNullOrWhiteSpace(item.Model))
@@ -202,9 +212,13 @@ public static class AiProviderEndpoints
             {
                 return BuildPersistenceError(ex);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 return Results.BadRequest(new { Error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return BuildInternalError(context, ex, "AI 服务商配置操作失败，请查看服务端日志。");
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
@@ -213,7 +227,7 @@ public static class AiProviderEndpoints
         app.MapPost("/api/ai/endpoint-preview", (AiEndpointPreviewRequest request, HttpContext context) =>
         {
             if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return Results.Forbid();
+                return ForbidWithAudit(context, "preview_ai_endpoint");
 
             var protocol = AiModelConfig.NormalizeProtocol(request.Protocol, request.Provider);
             var wireApi = AiModelConfig.NormalizeWireApi(request.WireApi);
@@ -244,10 +258,10 @@ public static class AiProviderEndpoints
     {
         Name = request.Name ?? string.Empty,
         Provider = request.Provider ?? string.Empty,
-        Protocol = request.Protocol,
-        BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl,
-        AuthMode = request.AuthMode,
-        AuthHeaderName = request.AuthHeaderName,
+        Protocol = string.IsNullOrWhiteSpace(request.Protocol) ? null : request.Protocol.Trim(),
+        BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl.Trim(),
+        AuthMode = string.IsNullOrWhiteSpace(request.AuthMode) ? null : request.AuthMode.Trim(),
+        AuthHeaderName = string.IsNullOrWhiteSpace(request.AuthHeaderName) ? null : request.AuthHeaderName.Trim(),
         ApiKey = request.ApiKey ?? string.Empty,
         ExtraHeaders = SettingsEndpoints.CloneStringMap(request.ExtraHeaders),
         ExtraQuery = SettingsEndpoints.CloneStringMap(request.ExtraQuery),
@@ -355,6 +369,43 @@ public static class AiProviderEndpoints
             return (trimmed.TrimEnd('/'), string.Empty);
 
         return (trimmed[..queryIndex].TrimEnd('/'), trimmed[queryIndex..]);
+    }
+
+    private static IResult ForbidWithAudit(HttpContext context, string action)
+    {
+        var logger = context.RequestServices
+            .GetService<ILoggerFactory>()
+            ?.CreateLogger("ClearVision.Product.Desktop.SecurityAudit");
+        logger?.LogWarning(
+            "[SecurityAudit] 403 Forbidden: Action={Action} Method={Method} Path={Path} User={User} Role={Role} TraceId={TraceId}",
+            action,
+            context.Request.Method,
+            context.Request.Path.Value,
+            EndpointPermissionGuards.GetAuthenticatedUserName(context),
+            EndpointPermissionGuards.GetCurrentRole(context) ?? "<anonymous>",
+            context.TraceIdentifier);
+        return Results.Forbid();
+    }
+
+    private static IResult BuildInternalError(HttpContext context, Exception ex, string message)
+    {
+        var logger = context.RequestServices
+            .GetService<ILoggerFactory>()
+            ?.CreateLogger("ClearVision.Product.Desktop.AiProviderEndpoints");
+        logger?.LogError(
+            ex,
+            "[AiProviderAPI] Operation failed on {Method} {Path} TraceId={TraceId}",
+            context.Request.Method,
+            context.Request.Path.Value,
+            context.TraceIdentifier);
+        return Results.Json(
+            new
+            {
+                code = "AI_PROVIDER_INTERNAL_ERROR",
+                message,
+                traceId = context.TraceIdentifier
+            },
+            statusCode: StatusCodes.Status500InternalServerError);
     }
 
     private static IResult BuildPersistenceError(AiConfigPersistenceException ex) =>

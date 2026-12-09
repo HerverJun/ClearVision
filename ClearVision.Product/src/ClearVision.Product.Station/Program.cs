@@ -42,6 +42,16 @@ internal static class Program
                 services.AddSingleton<StationSiteProfileStore>();
                 services.Configure<Sync.StationSyncOptions>(context.Configuration.GetSection(Sync.StationSyncOptions.SectionName));
                 services.AddSingleton<Sync.StationSyncSettingsStore>();
+                services.AddHttpClient(Sync.StationStudioConnectionTester.HttpClientName, client =>
+                    {
+                        client.Timeout = Sync.StationStudioConnectionTester.DefaultTimeout;
+                    })
+                    .ConfigurePrimaryHttpMessageHandler(Sync.StationStudioConnectionTester.CreateHttpMessageHandler);
+                services.AddHttpClient(Sync.StationPackageDeploymentService.HttpClientName, client =>
+                    {
+                        client.Timeout = Sync.StationPackageDeploymentService.DefaultDownloadTimeout;
+                    })
+                    .ConfigurePrimaryHttpMessageHandler(Sync.StationPackageDeploymentService.CreateHttpMessageHandler);
                 services.AddSingleton<Sync.StationStudioConnectionTester>();
                 services.AddSingleton<Sync.StationIdentityResolver>();
                 services.AddSingleton<Sync.StationSpoolStore>();

@@ -455,11 +455,11 @@ public static class SettingsEndpoints
             {
                 var updated = new AiModelConfig
                 {
-                    Name = request.Name!,
+                    Name = request.Name ?? string.Empty,
                     DisplayName = request.DisplayName,
-                    Provider = request.Provider!,
+                    Provider = request.Provider ?? string.Empty,
                     ProviderId = request.ProviderId,
-                    ApiKey = request.ApiKey ?? "", // 空字符串 → 保留原值（由 AiConfigStore.Update 处理）
+                    ApiKey = request.ApiKey ?? string.Empty, // 空字符串 → 保留原值（由 AiConfigStore.Update 处理）
                     Model = request.Model ?? string.Empty,
                     BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl.Trim(),
                     TimeoutMs = request.TimeoutMs,
@@ -474,11 +474,15 @@ public static class SettingsEndpoints
                     ModelRole = request.ModelRole,
                     Priority = request.Priority,
                     Remark = request.Remark,
-                    IsEnabled = request.IsEnabled ?? true,
+                    IsEnabled = request.IsEnabled ?? false,
                     Capabilities = request.Capabilities?.Clone(),
                     Reasoning = request.Reasoning?.Clone()
                 };
-                var result = configStore.Update(id, updated, ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey));
+                var result = configStore.Update(
+                    id,
+                    updated,
+                    ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey),
+                    updateIsEnabled: request.IsEnabled.HasValue);
                 if (result == null)
                     return Results.NotFound(new { Error = $"模型 {id} 不存在" });
 
@@ -2748,8 +2752,7 @@ public static class SettingsEndpoints
         return normalized switch
         {
             "clear" => AiApiKeyUpdateMode.Clear,
-            "replace" => AiApiKeyUpdateMode.Replace,
-            "new" => AiApiKeyUpdateMode.Replace,
+            "replace" or "new" => string.IsNullOrWhiteSpace(apiKey) ? AiApiKeyUpdateMode.Keep : AiApiKeyUpdateMode.Replace,
             "keep" => AiApiKeyUpdateMode.Keep,
             _ => string.IsNullOrWhiteSpace(apiKey) ? AiApiKeyUpdateMode.Keep : AiApiKeyUpdateMode.Replace
         };

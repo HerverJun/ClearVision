@@ -327,6 +327,7 @@ static class Program
         });
 
         var app = builder.Build();
+        UseGlobalExceptionHandler(app);
         app.UseMiddleware<StationIngressIsolationMiddleware>();
 
         using (var scope = app.Services.CreateScope())
@@ -378,9 +379,48 @@ static class Program
         Debug.WriteLine($"Web服务器已启动: http://localhost:{_webPort}");
     }
 
+    internal static void UseGlobalExceptionHandler(IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        app.UseExceptionHandler(exceptionApp =>
+        {
+            exceptionApp.Run(async context =>
+            {
+                var exceptionFeature = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>();
+                var logger = context.RequestServices
+                    .GetService<ILoggerFactory>()
+                    ?.CreateLogger("ClearVision.Product.Desktop.HttpExceptionHandler");
+                if (exceptionFeature?.Error != null)
+                {
+                    logger?.LogError(
+                        exceptionFeature.Error,
+                        "[HttpException] Unhandled exception on {Method} {Path} TraceId={TraceId}",
+                        context.Request.Method,
+                        context.Request.Path.Value,
+                        context.TraceIdentifier);
+                }
+
+                if (context.Response.HasStarted)
+                {
+                    return;
+                }
+
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                context.Response.ContentType = "application/json; charset=utf-8";
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    code = "INTERNAL_SERVER_ERROR",
+                    message = "服务器内部错误，请查看服务端日志。",
+                    traceId = context.TraceIdentifier
+                });
+            });
+        });
+    }
+
     internal static void UseDesktopStaticAssets(
         IApplicationBuilder app,
-        string? legacyWebRootPath = null)
+        string? webRootPath = null)
     {
         ArgumentNullException.ThrowIfNull(app);
 
@@ -397,7 +437,7 @@ static class Program
             await next();
         });
 
-        var resolvedWebRootPath = legacyWebRootPath ?? DesktopWebRootResolver.Resolve();
+        var resolvedWebRootPath = webRootPath ?? DesktopWebRootResolver.Resolve();
         if (!Directory.Exists(resolvedWebRootPath))
         {
             return;

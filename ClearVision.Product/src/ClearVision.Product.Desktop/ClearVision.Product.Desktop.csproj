@@ -111,7 +111,7 @@
     <Message Importance="high" Text="Building StudioFrontend preview assets into $(StudioFrontendIntermediateDist)" />
     <RemoveDir Directories="$(StudioFrontendIntermediateDist)" />
     <Exec WorkingDirectory="$(StudioFrontendRoot)"
-          Command="&quot;$(StudioFrontendNodeExecutable)&quot; node_modules\vite\bin\vite.js build"
+          Command="&quot;$(StudioFrontendNodeExecutable)&quot; node_modules/vite/bin/vite.js build"
           EnvironmentVariables="VITE_OUT_DIR=$(StudioFrontendIntermediateDist)" />
   </Target>
 
@@ -126,6 +126,8 @@
   <Target Name="CopyStudioFrontendAssetsToOutput"
           AfterTargets="AfterBuild"
           DependsOnTargets="CollectStudioFrontendAssets">
+    <Warning Condition="'$(SkipStudioFrontendBuild)' == 'true' and Exists('$(StudioFrontendRoot)package.json')"
+             Text="SkipStudioFrontendBuild=true: skipping StudioFrontend build and asset verification for build output. Output wwwroot\app may be missing or stale." />
     <Error Condition="'$(SkipStudioFrontendBuild)' != 'true' and Exists('$(StudioFrontendRoot)package.json') and '@(StudioFrontendDistAsset)' == ''"
            Text="StudioFrontend build assets were not collected from $(StudioFrontendIntermediateDist). Expected index.html under $(StudioFrontendIntermediateDist)." />
     <RemoveDir Directories="$(OutDir)wwwroot\app"
@@ -148,6 +150,8 @@
           AfterTargets="Publish"
           DependsOnTargets="CollectStudioFrontendAssets"
           Condition="'$(PublishDir)' != ''">
+    <Warning Condition="'$(SkipStudioFrontendBuild)' == 'true' and Exists('$(StudioFrontendRoot)package.json')"
+             Text="SkipStudioFrontendBuild=true: skipping StudioFrontend build and asset verification for publish output. Published wwwroot\app may be missing or stale." />
     <Error Condition="'$(SkipStudioFrontendBuild)' != 'true' and Exists('$(StudioFrontendRoot)package.json') and '@(StudioFrontendDistAsset)' == ''"
            Text="StudioFrontend build assets were not collected for publish from $(StudioFrontendIntermediateDist)." />
     <RemoveDir Directories="$(PublishDir)wwwroot\app"

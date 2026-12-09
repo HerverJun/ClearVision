@@ -4,7 +4,8 @@
 > 日期：2026-07-01
 > Goal：G01
 > Initial SHA：`789e9ec643390f5a79c68cfa6c4b401c1a679be3`
-> 适用范围：Studio 2.0 Foundation 及后续 capability 迁移。
+> 适用范围：Studio 2.0 Foundation 及后续 capability 迁移（历史 ADR 证据）。
+> 路径纠偏：文中历史提及的 `FrontendV2/`、`wwwroot/v2/`、`Studio:WorkspaceV2Enabled` 与旧 `wwwroot/src/app.js` 入口已由当前单一生产前端 **`ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/`**（构建产物 `wwwroot/app/index.html`，`/v2` 返回 404）取代；以下内容保留原 ADR 的状态权威与架构边界原则。
 
 ## 背景
 

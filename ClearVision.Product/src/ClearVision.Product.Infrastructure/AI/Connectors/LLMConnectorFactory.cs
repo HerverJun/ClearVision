@@ -36,11 +36,17 @@ public class LLMConnectorFactory
 
     private ILLMConnector CreateOpenAIConnector(Dictionary<string, string> settings)
     {
+        var baseUrl = GetString(settings, "BaseUrl", string.Empty);
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            throw new InvalidOperationException("OpenAI 连接器未配置 BaseUrl，已禁止默认回退到公网地址，请先显式填写服务端地址。");
+        }
+
         var config = new OpenAiConfig
         {
             ApiKey = GetString(settings, "ApiKey", ""),
             Model = GetString(settings, "Model", "gpt-4"),
-            BaseUrl = GetString(settings, "BaseUrl", "https://api.openai.com/v1"),
+            BaseUrl = baseUrl,
             Temperature = GetFloat(settings, "Temperature", 0.1f),
             MaxTokens = GetInt(settings, "MaxTokens", 4000)
         };

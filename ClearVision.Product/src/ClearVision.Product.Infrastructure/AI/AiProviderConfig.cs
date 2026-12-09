@@ -8,10 +8,10 @@ public class AiProviderConfig
 {
     public string Id { get; set; } = $"provider_{Guid.NewGuid():N}";
 
-    public string Name { get; set; } = "新建服务商";
+    public string Name { get; set; } = string.Empty;
 
     /// <summary>服务商显示标签，如 "OpenAI Compatible"。</summary>
-    public string Provider { get; set; } = "OpenAI Compatible";
+    public string Provider { get; set; } = string.Empty;
 
     public string? Protocol { get; set; }
 

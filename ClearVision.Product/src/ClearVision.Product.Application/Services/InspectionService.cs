@@ -1122,7 +1122,9 @@ public class InspectionService : IInspectionService
                     resourceBindings,
                     globalVariables: draftProject.GlobalVariables,
                     principal: authority.Principal,
-                    capabilityManifest: authority.CapabilityManifest,
+                    capabilityManifest: new ExecutionCapabilityManifest(
+                        ExecutionCapabilityManifest.Derive(admittedFlow).Capabilities | externalCapabilities,
+                        isExplicit: true),
                     expectedProjectRevision: authority.ExpectedProjectRevision,
                     confirmationId: authority.ConfirmationId,
                     auditId: authority.AuditId,

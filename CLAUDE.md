@@ -27,7 +27,7 @@ Run the desktop app:
 & ".\ClearVision.Product\src\ClearVision.Product.Desktop\bin\Debug\net8.0-windows\win-x64\ClearVision.Product.Desktop.exe"
 ```
 
-Skip the FrontendV2 npm build/install during .NET builds when you are not touching the Vue app: add `-p:SkipFrontendV2Install=true` (and/or `-p:SkipFrontendV2Build=true`).
+Skip the StudioFrontend Vite build during .NET builds when you are not touching the Vue app: add `-p:SkipStudioFrontendBuild=true` (note: emits an MSBuild warning because `wwwroot/app` will not be rebuilt or verified).
 
 ### Tests — always serialize per project
 
@@ -42,11 +42,11 @@ Skip the FrontendV2 npm build/install during .NET builds when you are not touchi
 - After the project has already built in this session, add `-NoBuild -NoRestore` to follow-up runs.
 - Prefer the fixed preset scripts when they match the task: `run-tests-services-regression.ps1`, `run-tests-plc-regression.ps1`, `run-tests-desktop-endpoints.ps1`, `run-tests-detection-regression.ps1`, `run-tests-measurement-performance.ps1`, `run-tests-phase42-regression.ps1`, and the other `run-tests-*.ps1` under `scripts/`.
 
-FrontendV2 quality gates (from `ClearVision.Product/src/ClearVision.Product.Desktop/FrontendV2`):
+StudioFrontend quality gates (from `ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend`):
 ```powershell
-npm run lint
 npm run typecheck
 npm run test:unit
+npm run build
 ```
 
 UI/Playwright tests live in `ClearVision.Product/tests/ClearVision.Product.UI.Tests` (`npm run test:unit`, `npm run test:preview-smoke`, `npx playwright test`).
@@ -89,13 +89,11 @@ Operators are **attribute-driven**. Each operator class in `Infrastructure/Opera
 
 When adding or changing an operator you typically touch: the operator class, the `OperatorType` enum (`Core/Enums/OperatorEnums.cs`), and DI registration. The **git pre-commit hook** (`.githooks/pre-commit`) auto-regenerates the operator catalog (`算子资料/算子目录.{json,md}`) via `scripts/OperatorDocGenerator` whenever operator sources, attributes, `OperatorEnums.cs`, or the generator change. Install hooks with `scripts/install-githooks.ps1`.
 
-### Frontend — two coexisting apps
+### Frontend — single StudioFrontend entry
 
-The Desktop app can serve one of two frontends, selected by `StudioStartupPageResolver` based on `StudioOptions.WorkspaceV2Enabled`:
-- **Legacy** (`wwwroot/`, served at `/index.html`) — vanilla JS/CSS, no build step. `wwwroot/src/` (app.js, core/features/shared).
-- **FrontendV2** (`FrontendV2/`, served at `/v2/index.html`) — **Vue 3 + Pinia + Vite + TypeScript**, built by the Desktop csproj's MSBuild targets into the output. Source under `FrontendV2/src/` (flowEditor, workspace, project, api, host, etc.).
-
-`ClearVision.Product/UI.md` documents DOM IDs, CSS class names, HTTP endpoints, WebMessage types, and `data-*` attributes that the **legacy** JS depends on — treat those as a contract and do not rename/remove them without updating the JS.
+The Desktop app serves a single frontend, **`StudioFrontend`** (`ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/`, **Vue 3 + Pinia + Vite + TypeScript**):
+- Built by `ClearVision.Product.Desktop.csproj` MSBuild targets into `wwwroot/app/` (requires Node.js 20 and `npm install` in `StudioFrontend/` unless `-p:SkipStudioFrontendBuild=true` is passed).
+- Served at `/app/index.html`; `/` and `/index.html` redirect to `/app/index.html` when `wwwroot/app/index.html` exists, and legacy `/v2` paths return `404`.
 
 ### Studio ↔ Station flow
 
