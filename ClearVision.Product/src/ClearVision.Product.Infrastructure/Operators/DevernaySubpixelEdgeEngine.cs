@@ -79,10 +79,30 @@ public static class DevernaySubpixelEdgeEngine
         }
 
         var derivative = new double[length];
+        double firstMoment = 0.0;
         for (var i = -radius; i <= radius; i++)
         {
             // 互相关语义 sum_i K[i+r] * I(x+i)：暗到亮阶跃边缘产生正梯度
-            derivative[i + radius] = effectiveGain * (i / sigma2) * smoothing[i + radius];
+            var rawDeriv = i * Math.Exp(-(i * i) / (2.0 * sigma2));
+            derivative[i + radius] = rawDeriv;
+            firstMoment += i * rawDeriv;
+        }
+
+        // 一阶矩归一化（sum_i i * d[i] = effectiveGain）：
+        // 在 sigma >= 1.0 时与连续高斯一阶导数等价，在极小 sigma（如 0.1~0.3）时平滑退化为 Sobel 等效中心差分 [-2, 0, +2]，避免离散采样塌缩为零
+        if (firstMoment > 1e-300)
+        {
+            var scale = effectiveGain / firstMoment;
+            for (var i = 0; i < length; i++)
+            {
+                derivative[i] *= scale;
+            }
+        }
+        else
+        {
+            Array.Clear(derivative);
+            derivative[radius - 1] = -0.5 * effectiveGain;
+            derivative[radius + 1] = 0.5 * effectiveGain;
         }
 
         return (smoothing, derivative, radius);

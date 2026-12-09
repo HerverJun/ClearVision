@@ -27,6 +27,48 @@ public class DevernaySubpixelEdgeEngineTests
         deriv[radius + 1].Should().BeGreaterThan(0.0);
     }
 
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(0.3)]
+    [InlineData(0.5)]
+    [InlineData(1.2)]
+    public void CreateGaussianKernels_WithSmallAndNormalSigma_ShouldPreserveFirstMomentGainAndDetectStepEdge(double sigma)
+    {
+        var (smooth, deriv, radius) = DevernaySubpixelEdgeEngine.CreateGaussianKernels(sigma);
+
+        smooth.Sum().Should().BeApproximately(1.0, 1e-12);
+        double firstMoment = 0.0;
+        for (var i = -radius; i <= radius; i++)
+        {
+            firstMoment += i * deriv[i + radius];
+        }
+
+        firstMoment.Should().BeApproximately(DevernaySubpixelEdgeEngine.DefaultSobelEquivalentGain, 1e-9);
+
+        const int width = 32;
+        const int height = 32;
+        var gray = new double[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                gray[(y * width) + x] = x >= 16 ? 255.0 : 0.0;
+            }
+        }
+
+        var result = DevernaySubpixelEdgeEngine.DetectFromGrayBuffer(
+            gray,
+            width,
+            height,
+            sigma: sigma,
+            lowThreshold: 50.0,
+            highThreshold: 150.0);
+
+        result.ContourCount.Should().Be(1);
+        result.Points.Count.Should().BeGreaterOrEqualTo(height - 4);
+        result.Points.Select(p => p.Strength).Max().Should().BeGreaterThan(250.0);
+    }
+
     [Fact]
     public void DetectFromGrayBuffer_WithVerticalSubpixelStepEdge_ShouldLocalizeAccurately()
     {
