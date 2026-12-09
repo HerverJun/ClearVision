@@ -8,7 +8,6 @@ Release owners must verify third-party notices against the exact `.nupkg` conten
 
 | Package | Version | Declared license in local nuspec | Release note |
 | --- | ---: | --- | --- |
-| HslCommunication | 12.7.0 | Commercial / Proprietary | **License gate**: commercial PLC protocol library; obtain commercial license or split PLC operators into an optional extension package before MIT external publication. |
 | Microsoft.Data.SqlClient | 5.2.2 | MIT | Includes SQL Server client runtime assets and SNI native assets transitively. |
 | Microsoft.Data.Sqlite | 8.0.0 | MIT | Pulls SQLitePCLRaw/e_sqlite3 native runtime assets transitively. |
 | Microsoft.Extensions.DependencyInjection.Abstractions | 8.0.2 | MIT | Managed dependency. |
@@ -20,7 +19,7 @@ Release owners must verify third-party notices against the exact `.nupkg` conten
 | OpenCvSharp4 | 4.9.0.20240103 | Apache-2.0 | Managed OpenCvSharp bindings. |
 | OpenCvSharp4.runtime.win | 4.9.0.20240103 | Apache-2.0 | Windows OpenCV native runtime payload. |
 | PaddleOCRSharp | 4.4.0.1 | Apache-2.0 | OCR wrapper; pulls Paddle runtime assets transitively. |
-| S7NetPlus | 0.20.0 | not declared in nuspec | Must be manually reviewed against upstream repository before external redistribution. |
+| S7NetPlus | 0.20.0 | MIT (upstream License.txt) | Verified against upstream `https://github.com/S7NetPlus/s7netplus` tag `v0.20.0` (`License.txt`, MIT) in `quality/policies/release-provenance-sources.json`. |
 | System.Drawing.Common | 8.0.11 | MIT | Windows-oriented drawing dependency. |
 | System.IO.Ports | 8.0.0 | MIT | Serial-port dependency and native runtime assets transitively. |
 | ZXing.Net | 0.16.9 | Apache-2.0 | Barcode decoding dependency. |

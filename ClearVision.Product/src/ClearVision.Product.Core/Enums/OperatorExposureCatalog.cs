@@ -71,7 +71,7 @@ public static class OperatorExposureCatalog
         Public(OperatorType.OmronFinsCommunication),
         Public(OperatorType.ResultJudgment),
         Public(OperatorType.DetectionSequenceJudge),
-        Alias(OperatorType.ModbusRtuCommunication),
+        Disabled(OperatorType.ModbusRtuCommunication, "Retired compatibility sentinel retained only for fail-closed historical rejection (MODBUS_RTU_UNSUPPORTED)."),
         Public(OperatorType.ClaheEnhancement),
         Public(OperatorType.MorphologicalOperation),
         Alias(OperatorType.GaussianBlur),

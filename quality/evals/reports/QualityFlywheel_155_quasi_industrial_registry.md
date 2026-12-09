@@ -4,11 +4,11 @@ GeneratedAtUtc: `2026-04-29T00:00:00Z`
 
 ## Summary
 
-- Operators: 158
-- Population fingerprint: `sha256:4cd53973dd918e3669dc06e2ae1e901b440810e9021ac974fcce1038b719896a`
-- Exposure: public=156, internal=1, legacy=4, disabled=1
+- Operators: 157
+- Population fingerprint: `sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484`
+- Exposure: public=156, internal=1, legacy=3, disabled=2
 - Core20 operators: 20
-- Target met: 94
+- Target met: 93
 - Gap open: 64
 - Real industrial validation complete: 0
 - Claim boundary: quasi-industrial public/substitute evidence only; real field sign-off remains pending.
@@ -17,12 +17,12 @@ GeneratedAtUtc: `2026-04-29T00:00:00Z`
 
 | Dataset | Status | Records | Proof Use |
 |---|---|---:|---|
-| kolektorsdd2 | planned | 3335 | public industrial surface defect benchmark |
+| kolektorsdd2 | available-local | 3335 | public industrial surface defect benchmark |
 | mvtec_ad_lite | available-local | 444 | public industrial anomaly detection benchmark subset |
-| bsds500 | planned | 500 | public boundary and segmentation benchmark |
-| opencv_calibration_samples | planned | 13 | public calibration sample images and parameter files |
-| coco2017 | planned | 5000 | public object detection benchmark bridge |
-| hpatches | planned | 116 | public homography and feature matching benchmark |
+| bsds500 | available-local | 500 | public boundary and segmentation benchmark |
+| opencv_calibration_samples | available-local | 13 | public calibration sample images and parameter files |
+| coco2017 | available-local | 5000 | public object detection benchmark bridge |
+| hpatches | available-local | 116 | public homography and feature matching benchmark |
 
 ## Operator Gaps
 

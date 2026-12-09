@@ -63,6 +63,139 @@ public class RuntimePackageExporterValidationTests
         }
     }
 
+    [Theory]
+    [InlineData(OperatorType.MqttPublish, "MQTT_PUBLISH_DISABLED")]
+    [InlineData(OperatorType.ModbusRtuCommunication, "MODBUS_RTU_UNSUPPORTED")]
+    public async Task ExportAsync_WithDisabledOrRetiredOperator_ShouldRejectBeforePackageCreation(
+        OperatorType disabledType,
+        string expectedReasonCode)
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var project = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = $"disabled-{disabledType}",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto("Disabled op", disabledType)
+                    ]
+                }
+            };
+
+            var act = () => CreateRawExporter().ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            await act.Should().ThrowAsync<RuntimePackageException>()
+                .WithMessage($"*OPERATOR_DISABLED_FOR_EXPORT*{expectedReasonCode}*");
+            Directory.EnumerateDirectories(root).Should().BeEmpty();
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task ExportAsync_WithModbusCommunicationRtuProtocol_ShouldRejectBeforePackageCreation()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var project = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "modbus-rtu-protocol",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto(
+                            "Legacy RTU",
+                            OperatorType.ModbusCommunication,
+                            CreateParameter("Protocol", "enum", "RTU"))
+                    ]
+                }
+            };
+
+            var act = () => CreateRawExporter().ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = project,
+                TargetRootDirectory = root
+            });
+
+            await act.Should().ThrowAsync<RuntimePackageException>()
+                .WithMessage("*OPERATOR_DISABLED_FOR_EXPORT*MODBUS_RTU_UNSUPPORTED*");
+            Directory.EnumerateDirectories(root).Should().BeEmpty();
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(OperatorType.MqttPublish, "MQTT_PUBLISH_DISABLED")]
+    [InlineData(OperatorType.ModbusRtuCommunication, "MODBUS_RTU_UNSUPPORTED")]
+    public async Task ValidateAsync_WhenPackageContainsDisabledOrRetiredOperator_ShouldReportError(
+        OperatorType disabledType,
+        string expectedReasonCode)
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var export = await CreateExporter().ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = new ProjectDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = $"tamper-{disabledType}",
+                    Flow = new OperatorFlowDto
+                    {
+                        Id = Guid.NewGuid(),
+                        Name = "main",
+                        Operators =
+                        [
+                            CreateOperatorDto(
+                                "Result output",
+                                OperatorType.ResultOutput,
+                                CreateParameter("Format", "enum", "JSON"))
+                        ]
+                    }
+                },
+                TargetRootDirectory = root
+            });
+
+            var loader = new RuntimePackageLoader(
+                new RuntimePackageValidator(),
+                NullLogger<RuntimePackageLoader>.Instance);
+            var loaded = await loader.LoadAsync(export.PackageRootPath);
+            loaded.Flow.Operators.Add(CreateOperatorDto("Injected disabled", disabledType));
+
+            var validation = await new RuntimePackageValidator().ValidateAsync(loaded);
+
+            validation.IsValid.Should().BeFalse();
+            validation.Issues.Should().Contain(issue =>
+                issue.Severity == RuntimeIssueSeverity.Error &&
+                issue.Code == "OPERATOR_DISABLED_IN_PACKAGE" &&
+                issue.Message.Contains(expectedReasonCode, StringComparison.Ordinal));
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
+
     [Fact]
     public async Task RuntimePackage_ShouldCarryDecisionIdentityAndCreateLoadedSnapshot()
     {

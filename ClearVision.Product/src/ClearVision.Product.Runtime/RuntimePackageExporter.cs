@@ -101,7 +101,16 @@ public sealed class RuntimePackageExporter
             throw new RuntimePackageException("The selected project does not contain any operators.");
         }
 
-        var decisionIssues = FinalDecisionResolver.Validate(flow.ToEntity());
+        var flowEntity = flow.ToEntity();
+        var disabledOperatorErrors = FindDisabledOperatorErrors(flowEntity).ToList();
+        if (disabledOperatorErrors.Count > 0)
+        {
+            throw new RuntimePackageException(
+                "Export blocked: OPERATOR_DISABLED_FOR_EXPORT: the flow contains disabled or retired operators.\n- " +
+                string.Join("\n- ", disabledOperatorErrors));
+        }
+
+        var decisionIssues = FinalDecisionResolver.Validate(flowEntity);
         if (decisionIssues.Count > 0)
         {
             throw new RuntimePackageException(
@@ -277,6 +286,22 @@ public sealed class RuntimePackageExporter
             }
 
             throw;
+        }
+    }
+
+    private static IEnumerable<string> FindDisabledOperatorErrors(OperatorFlow flow)
+    {
+        foreach (var op in NestedExecutionFlowCatalog.EnumerateFlows(flow).SelectMany(item => item.Operators))
+        {
+            if (OperatorExposureCatalog.IsDisabled(op.Type))
+            {
+                var entry = OperatorExposureCatalog.GetEntry(op.Type);
+                yield return $"{op.Name} ({op.Type}): {entry.Reason}";
+            }
+            else if (ExecutionResourceBindingManifest.UsesModbusRtuAuthority(op))
+            {
+                yield return $"{op.Name} ({op.Type}): MODBUS_RTU_UNSUPPORTED: Modbus RTU is a retired compatibility mode and cannot be exported.";
+            }
         }
     }
 

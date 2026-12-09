@@ -36,7 +36,6 @@ def build_mc_read_d0_request() -> bytes:
     frame.append(0x00)
     frame += len(payload).to_bytes(2, "little")
     frame += payload
-    frame += b"\x00" * 6
     return bytes(frame)
 
 
@@ -59,15 +58,15 @@ def test_mc(host: str, port: int, timeout: float) -> None:
             raise RuntimeError(f"MC expected D0=0x1234, got 0x{value:04X}.")
 
 
-def fins_tcp_frame(command: int, payload: bytes, *, handshake_length: bool = False) -> bytes:
-    length = len(payload) + 8 if handshake_length else len(payload)
+def fins_tcp_frame(command: int, payload: bytes) -> bytes:
+    length = len(payload) + 8
     return b"FINS" + length.to_bytes(4, "big") + command.to_bytes(4, "big") + (0).to_bytes(4, "big") + payload
 
 
 def test_fins(host: str, port: int, timeout: float) -> None:
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.settimeout(timeout)
-        sock.sendall(fins_tcp_frame(0, (0).to_bytes(4, "big"), handshake_length=True))
+        sock.sendall(fins_tcp_frame(0, (0).to_bytes(4, "big")))
         handshake = read_exact(sock, 24)
         if handshake[0:4] != b"FINS":
             raise RuntimeError("FINS handshake magic was invalid.")
@@ -75,8 +74,8 @@ def test_fins(host: str, port: int, timeout: float) -> None:
             raise RuntimeError("FINS handshake response command was not 1.")
         if int.from_bytes(handshake[12:16], "big") != 0:
             raise RuntimeError("FINS handshake returned an error.")
-        server_node = int.from_bytes(handshake[16:20], "big") & 0xFF
-        client_node = int.from_bytes(handshake[20:24], "big") & 0xFF
+        client_node = int.from_bytes(handshake[16:20], "big") & 0xFF
+        server_node = int.from_bytes(handshake[20:24], "big") & 0xFF
 
         fins_payload = bytearray()
         fins_payload += bytes([0x80, 0x00, 0x02, 0x00, server_node, 0x00, 0x00, client_node, 0x00, 0x01])

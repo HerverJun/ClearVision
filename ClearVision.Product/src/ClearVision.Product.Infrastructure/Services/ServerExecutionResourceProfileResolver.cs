@@ -185,23 +185,27 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
             .Where(profile => string.Equals(profile.Id, normalizedProfileId, StringComparison.OrdinalIgnoreCase))
             .Take(2)
             .ToArray();
-        var compatibilityMatch = IsCompatibilityProfileId(normalizedProfileId);
-        if (commonMatches.Length + (compatibilityMatch ? 1 : 0) == 0)
+        var explicitCompatibilityMatch = TryResolveExplicitCompatibilityProtocol(normalizedProfileId, out var compatProtocol);
+        var shortAliasCompatibilityMatch = !explicitCompatibilityMatch &&
+            commonMatches.Length == 0 &&
+            TryResolveShortCompatibilityProtocol(normalizedProfileId, out compatProtocol);
+
+        if (commonMatches.Length + (explicitCompatibilityMatch ? 1 : 0) + (shortAliasCompatibilityMatch ? 1 : 0) == 0)
         {
             return RejectPlc(
                 "RESOURCE_PLC_PROFILE_NOT_FOUND",
                 "The requested server PLC profile does not exist.");
         }
 
-        if (commonMatches.Length + (compatibilityMatch ? 1 : 0) > 1)
+        if (commonMatches.Length + (explicitCompatibilityMatch ? 1 : 0) > 1)
         {
             return RejectPlc(
                 "RESOURCE_PLC_PROFILE_AMBIGUOUS",
                 "The requested server PLC profile id is ambiguous.");
         }
 
-        return compatibilityMatch
-            ? ResolveCompatibilityPlc(normalizedProfileId, requestedProtocol, request, config)
+        return (explicitCompatibilityMatch || shortAliasCompatibilityMatch)
+            ? ResolveCompatibilityPlc(normalizedProfileId, compatProtocol, requestedProtocol, request, config)
             : ResolveCommonPlc(commonMatches[0], requestedProtocol, request);
     }
 
@@ -315,17 +319,11 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
 
     private static ExecutionResourceProfileResolution<ResolvedPlcExecutionResource> ResolveCompatibilityPlc(
         string profileId,
+        string expectedProtocol,
         string requestedProtocol,
         PlcExecutionResourceRequest request,
         AppConfig config)
     {
-        var expectedProtocol = profileId.ToLowerInvariant() switch
-        {
-            ExecutionResourceCompatibilityProfileIds.CommunicationS7 => ExecutionPlcProtocols.SiemensS7,
-            ExecutionResourceCompatibilityProfileIds.CommunicationMc => ExecutionPlcProtocols.MitsubishiMc,
-            ExecutionResourceCompatibilityProfileIds.CommunicationFins => ExecutionPlcProtocols.OmronFins,
-            _ => string.Empty
-        };
         if (!string.Equals(expectedProtocol, requestedProtocol, StringComparison.Ordinal))
         {
             return RejectPlc(
@@ -487,10 +485,29 @@ public sealed class ServerExecutionResourceProfileResolver : IExecutionResourceP
                configured == requested;
     }
 
-    private static bool IsCompatibilityProfileId(string profileId) =>
-        profileId.Equals(ExecutionResourceCompatibilityProfileIds.CommunicationS7, StringComparison.OrdinalIgnoreCase) ||
-        profileId.Equals(ExecutionResourceCompatibilityProfileIds.CommunicationMc, StringComparison.OrdinalIgnoreCase) ||
-        profileId.Equals(ExecutionResourceCompatibilityProfileIds.CommunicationFins, StringComparison.OrdinalIgnoreCase);
+    private static bool TryResolveExplicitCompatibilityProtocol(string profileId, out string protocol)
+    {
+        protocol = profileId.ToLowerInvariant() switch
+        {
+            ExecutionResourceCompatibilityProfileIds.CommunicationS7 => ExecutionPlcProtocols.SiemensS7,
+            ExecutionResourceCompatibilityProfileIds.CommunicationMc => ExecutionPlcProtocols.MitsubishiMc,
+            ExecutionResourceCompatibilityProfileIds.CommunicationFins => ExecutionPlcProtocols.OmronFins,
+            _ => string.Empty
+        };
+        return protocol.Length > 0;
+    }
+
+    private static bool TryResolveShortCompatibilityProtocol(string profileId, out string protocol)
+    {
+        protocol = profileId.ToUpperInvariant() switch
+        {
+            "S7" => ExecutionPlcProtocols.SiemensS7,
+            "MC" => ExecutionPlcProtocols.MitsubishiMc,
+            "FINS" => ExecutionPlcProtocols.OmronFins,
+            _ => string.Empty
+        };
+        return protocol.Length > 0;
+    }
 
     private static bool TryNormalizePlcProtocol(string value, out string protocol)
     {

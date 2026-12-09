@@ -13,7 +13,8 @@ public class OperatorMetadataMigrationTests
     public void AllOperatorTypes_ShouldHaveMetadataAfterMigration()
     {
         var factory = new OperatorFactory();
-        var allTypes = Enum.GetValues<OperatorType>();
+        var allTypes = Enum.GetValues<OperatorType>()
+            .Where(type => !OperatorExposureCatalog.IsDisabled(type));
         var missing = new List<OperatorType>();
         var missingDisplayName = new List<OperatorType>();
         var missingPorts = new List<OperatorType>();

@@ -289,8 +289,8 @@ public class HalfPacketIntegrationTests
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(4, 4), 16u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(8, 4), 1u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(12, 4), 0u);
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(16, 4), serverNode);
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(20, 4), clientNode);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(16, 4), clientNode);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(20, 4), serverNode);
         return response;
     }
 

@@ -216,6 +216,10 @@ public class SiemensS7CommunicationOperator : PlcCommunicationOperatorBase
 
             return CreateFailureOutput("PLC_OPERATION_INVALID: Operation must be Read or Write.");
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             Logger.LogError(ex, "[SiemensS7] 通信错误: {IP}:{Port} - {Message}", logIp, logPort, ex.Message);
@@ -223,10 +227,30 @@ public class SiemensS7CommunicationOperator : PlcCommunicationOperatorBase
         }
     }
 
+    private ushort ResolveReadLength(string address, string dataType)
+    {
+        var parsed = new S7AddressParser().Parse(address);
+        if (!parsed.IsSuccess || parsed.Content == null || parsed.Content.DataType == ClearVision.PlcComm.Core.PlcDataType.Bit)
+        {
+            return GetReadElementCount(dataType);
+        }
+
+        var elementBytes = parsed.Content.DataType switch
+        {
+            ClearVision.PlcComm.Core.PlcDataType.Byte => 1,
+            ClearVision.PlcComm.Core.PlcDataType.Word or ClearVision.PlcComm.Core.PlcDataType.Int16 => 2,
+            ClearVision.PlcComm.Core.PlcDataType.DWord or ClearVision.PlcComm.Core.PlcDataType.Int32 or ClearVision.PlcComm.Core.PlcDataType.Float => 4,
+            ClearVision.PlcComm.Core.PlcDataType.LWord or ClearVision.PlcComm.Core.PlcDataType.Double => 8,
+            _ => 2
+        };
+        var requiredBytes = GetRequiredByteCountForDataType(dataType);
+        return (ushort)Math.Max(1, (requiredBytes + elementBytes - 1) / elementBytes);
+    }
+
     private async Task<OperatorExecutionOutput> ExecuteReadAsync(
         IPlcClient client, string address, string dataType, CancellationToken ct)
     {
-        var length = GetReadElementCount(dataType);
+        var length = ResolveReadLength(address, dataType);
         var result = await client.ReadAsync(address, length, ct);
 
         if (!result.IsSuccess)
@@ -280,7 +304,7 @@ public class SiemensS7CommunicationOperator : PlcCommunicationOperatorBase
             ct.ThrowIfCancellationRequested();
 
             // 读取当前值
-            var length = GetReadElementCount(dataType);
+            var length = ResolveReadLength(address, dataType);
             var result = await client.ReadAsync(address, length, ct);
 
             if (!result.IsSuccess)

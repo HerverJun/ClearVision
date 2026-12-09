@@ -24,6 +24,7 @@ const ALL_TABS: ReadonlyArray<readonly [string, string]> = [
   ['camera', 'camera-settings-tab'],
   ['plc', 'plc-settings-tab'],
   ['tcp', 'tcp-settings-tab'],
+  ['resources', 'execution-resources-tab'],
   ['station', 'station-communication-tab'],
   ['runtime', 'runtime-settings-tab'],
   ['storage', 'storage-settings-tab'],
@@ -77,6 +78,9 @@ function stubSettingsAndAiApi() {
       if (url.endsWith('/trigger-input/serial-photoelectric-ports')) return json({ ports: [] });
       if (url.endsWith('/plc/settings')) return json({ revision: 1, communication: { activeProtocol: 'S7', mappings: [] } });
       if (url.endsWith('/tcp/profiles')) return json({ revision: 1, profiles: [] });
+      if (url.endsWith('/settings/execution-resources')) {
+        return json({ success: true, revision: 1, executionResources: { plcProfiles: [], serialProfiles: [] } });
+      }
       if (url.endsWith('/station-communication/settings')) {
         return json({ saved: { enabled: false, listenMode: 'Loopback', port: 5000 }, currentRunning: { enabled: false, port: 5000 }, requiresRestart: false });
       }
@@ -121,7 +125,7 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     );
     await flushPromises();
 
-    expect(wrapper.findAll('[data-testid^="settings-tab-"]').length).toBe(10);
+    expect(wrapper.findAll('[data-testid^="settings-tab-"]').length).toBe(11);
     expect(wrapper.find('[data-testid="general-settings-tab"]').exists()).toBe(true);
     expect([wrapper.get('[data-testid="shell-brand-title"]').text(), document.title]).toEqual(['ClearVision Studio', 'ClearVision Studio']);
 

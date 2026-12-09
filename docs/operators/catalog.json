@@ -1,19 +1,19 @@
 {
-  "generatedAt": "2026-12-09T09:51:04.1298173+00:00",
-  "generationFingerprint": "286EE757C97B400A5FDE517DB47A8A6D3F003D04550E341A76825FB17676335D",
-  "totalCount": 158,
+  "generatedAt": "2026-12-09T20:58:38.0158078+08:00",
+  "generationFingerprint": "5A2E423C6B9F5C347F7EDFF5A4E1844D94D5F9AF5EBF925C1A4495BFA0D752ED",
+  "totalCount": 157,
   "population": {
     "enumTotal": 162,
-    "formalTotal": 158,
+    "formalTotal": 157,
     "packagePublic": 156,
     "packageInternal": 1,
-    "legacyAlias": 4,
-    "disabled": 1,
-    "fingerprint": "sha256:4cd53973dd918e3669dc06e2ae1e901b440810e9021ac974fcce1038b719896a"
+    "legacyAlias": 3,
+    "disabled": 2,
+    "fingerprint": "sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484"
   },
   "populationDelta": {
     "baselinePath": "quality/evals/baselines/operator-exposure-approved-baseline.json",
-    "baselineFingerprint": "sha256:4cd53973dd918e3669dc06e2ae1e901b440810e9021ac974fcce1038b719896a",
+    "baselineFingerprint": "sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484",
     "added": [],
     "removed": [],
     "reclassified": [],
@@ -40,6 +40,8 @@
       "ImageCompose",
       "ImageStitching",
       "MinEnclosingGeometry",
+      "MitsubishiMcCommunication",
+      "OmronFinsCommunication",
       "PyramidShapeMatch",
       "ResultJudgment",
       "ResultOutput",
@@ -49,6 +51,7 @@
       "SerialCommunication",
       "ShapeMatching",
       "SharpnessEvaluation",
+      "SiemensS7Communication",
       "StereoCalibration",
       "SubpixelEdgeDetection",
       "TcpCommunication",
@@ -306,12 +309,11 @@
       "categoryId": "Communication",
       "displayName": "通信",
       "order": 13,
-      "count": 8,
+      "count": 7,
       "operators": [
         "HttpRequest",
         "MitsubishiMcCommunication",
         "ModbusCommunication",
-        "MqttPublish",
         "OmronFinsCommunication",
         "SerialCommunication",
         "SiemensS7Communication",
@@ -43573,7 +43575,7 @@
           "displayName": "API 地址",
           "dataType": "string",
           "description": "",
-          "defaultValue": "http://localhost:5000/api",
+          "defaultValue": "",
           "min": null,
           "max": null,
           "isRequired": true,
@@ -43652,12 +43654,39 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "Url",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": "network_endpoint",
+          "reasonCode": "HTTP_URL_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [],
-      "resourceRequirements": [],
+      "resourceRequirements": [
+        {
+          "parameter": "Url",
+          "resourceKind": "network_endpoint",
+          "reasonCode": "HTTP_URL_REQUIRED",
+          "atLeastOneGroup": null,
+          "requiredWhen": null,
+          "satisfiedByInputPorts": []
+        }
+      ],
       "generationDependencies": [],
-      "generationFingerprint": "0567517B4707A111AB70056628534E5699DA1C2D1E27DD76879BD70D9DA64A6A",
+      "generationFingerprint": "645F9021B04A8E5EAB68AAD23232F62D987E06ED7D7AE3226BF6B47CB9924E0E",
       "docPath": "算子资料/算子名片/HttpRequest.md"
     },
     {
@@ -44323,7 +44352,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "D9DAA52E3334A95828B46E9A466902AB7E19759BD18B4DA1A5396FC83CD484CC",
+      "generationFingerprint": "C5A53A68A2AA10F23FAA35F35C6AF6B0784A2AD5894989EF1C06D68C52177BE3",
       "docPath": "算子资料/算子名片/MitsubishiMcCommunication.md"
     },
     {
@@ -44688,152 +44717,6 @@
       "generationDependencies": [],
       "generationFingerprint": "37F4F681C1B9B8979BE1E41902487D34087D64437FEB78DD4D1FDD94D4C5C738",
       "docPath": "算子资料/算子名片/ModbusCommunication.md"
-    },
-    {
-      "id": "MqttPublish",
-      "type": 114,
-      "exposureClassification": "disabled",
-      "exposureReason": "Placeholder executor retained only for historical flow fail-closed execution (MQTT_PUBLISH_DISABLED).",
-      "displayName": "MQTT 发布",
-      "description": "在启用可选 MQTT 集成时发布检测数据。",
-      "categoryId": "Communication",
-      "categoryOrder": 13,
-      "category": "通信",
-      "lifecycle": "Reference",
-      "lifecycleNote": "当前包未启用 MQTT 发布集成，执行返回 MQTT_PUBLISH_DISABLED，仅用于兼容和参考。",
-      "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
-      "qualityState": {
-        "execution": "Implemented",
-        "algorithmQuality": "Unknown",
-        "productionReadiness": "Reference",
-        "fieldValidation": "NotValidated",
-        "evidenceRefs": [],
-        "evidenceScope": "Operator",
-        "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
-        "modeEvidence": []
-      },
-      "version": "0.1.0",
-      "keywords": [
-        "Communication",
-        "IoT",
-        "MQTT",
-        "MQTT Publish",
-        "MQTT发布",
-        "Publish"
-      ],
-      "tags": [
-        "AlgorithmQuality:Unknown",
-        "Execution:Implemented",
-        "FieldValidation:NotValidated",
-        "ProductionReadiness:Reference",
-        "experimental",
-        "integration:mqtt",
-        "maturity:placeholder-disabled",
-        "分类:Communication",
-        "分类显示:通信",
-        "生命周期:Reference",
-        "算法类型:自研"
-      ],
-      "algorithm": "该算子用于在启用可选 MQTT 集成时发布检测数据。运行时从声明输入端口读取数据，按…",
-      "inputPorts": [
-        {
-          "name": "Payload",
-          "displayName": "Message Payload",
-          "dataType": "Any",
-          "isRequired": true
-        },
-        {
-          "name": "Message",
-          "displayName": "Message Text",
-          "dataType": "String",
-          "isRequired": false
-        }
-      ],
-      "outputPorts": [
-        {
-          "name": "IsSuccess",
-          "displayName": "Is Success",
-          "dataType": "Boolean",
-          "isRequired": false
-        }
-      ],
-      "parameters": [
-        {
-          "name": "Broker",
-          "displayName": "Broker Address",
-          "dataType": "string",
-          "description": "",
-          "defaultValue": "localhost",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "Port",
-          "displayName": "Port",
-          "dataType": "int",
-          "description": "",
-          "defaultValue": "1883",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "Topic",
-          "displayName": "Topic",
-          "dataType": "string",
-          "description": "",
-          "defaultValue": "cv/results",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "Qos",
-          "displayName": "QoS",
-          "dataType": "int",
-          "description": "",
-          "defaultValue": "1",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "Retain",
-          "displayName": "Retain Message",
-          "dataType": "bool",
-          "description": "",
-          "defaultValue": "false",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        },
-        {
-          "name": "TimeoutMs",
-          "displayName": "超时（ms）",
-          "dataType": "int",
-          "description": "",
-          "defaultValue": "5000",
-          "min": null,
-          "max": null,
-          "isRequired": true,
-          "options": null
-        }
-      ],
-      "parameterConditions": [],
-      "outputConditions": [],
-      "imageInputContracts": [],
-      "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "4F56C778A447E277256FA20DD36262B3AFFEFB829B8116D892D0A5F2E5590B61",
-      "docPath": "算子资料/算子名片/MqttPublish.md"
     },
     {
       "id": "OmronFinsCommunication",
@@ -45492,7 +45375,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "119A6776F434026B281AD623CCC8026E35034DA5F5DF63426E13A85374AADF0E",
+      "generationFingerprint": "554A2A80A67253A95DD2D842BAF6C67E7CD684E3BE751AC88E7870F4534B623A",
       "docPath": "算子资料/算子名片/OmronFinsCommunication.md"
     },
     {
@@ -46355,7 +46238,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "64F3A29E33BD1139693B3102D9CCD072F348FC6529B20D7E2B3C7C14FE8DEF71",
+      "generationFingerprint": "3EE219D44AF7054E8ED054A7DC97CE6E88E7E728C0D8B43099499BA3556C2359",
       "docPath": "算子资料/算子名片/SiemensS7Communication.md"
     },
     {

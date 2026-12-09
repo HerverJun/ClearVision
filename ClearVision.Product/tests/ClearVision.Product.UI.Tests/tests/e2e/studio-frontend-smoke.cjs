@@ -318,6 +318,7 @@ async function main() {
 
     for (const [tab, testId] of [
       ['general', 'general-settings-tab'],
+      ['resources', 'execution-resources-tab'],
       ['runtime', 'runtime-settings-tab'],
       ['storage', 'storage-settings-tab'],
       ['station', 'station-communication-tab'],
@@ -342,7 +343,7 @@ async function main() {
         await page.locator('[data-testid="db-overview-card"]').waitFor({ state: 'visible', timeout: 10000 });
       }
     }
-    assert((await page.locator('[data-testid^="settings-tab-"]').count()) === 10, 'Expected 10 settings tabs mounted');
+    assert((await page.locator('[data-testid^="settings-tab-"]').count()) === 11, 'Expected 11 settings tabs mounted');
 
     const aiModelsWait = page.waitForResponse((r) => r.url().endsWith('/api/ai-v2/models') && r.request().method() === 'GET');
     await page.locator('[data-testid="nav-ai"]').click();

@@ -43,7 +43,7 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Url` | API 地址 | `string` | http://localhost:5000/api | - | Yes | - |
+| `Url` | API 地址 | `string` | "" | - | Yes | - |
 | `Method` | 方法 | `enum` | POST | GET；POST；PUT；DELETE | Yes | - |
 | `TimeoutMs` | 超时(ms) | `int` | 10000 | [1000, 60000] | Yes | - |
 | `RetryCount` | 最大重试 | `int` | 0 | [0, 5] | Yes | - |
@@ -68,7 +68,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `Url` | required; - | visible: -; hidden: - | enabled: -; disabled: - | - | network_endpoint | - | `HTTP_URL_REQUIRED` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -76,7 +76,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A89C8CE5EECD82CFA258DFBBAA6A6CBF6E3C29F2F013F3E51761F260FAECA017`
+- 组合指纹 (Generation Fingerprint)：`645F9021B04A8E5EAB68AAD23232F62D987E06ED7D7AE3226BF6B47CB9924E0E`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -109,4 +109,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-09 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
