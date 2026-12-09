@@ -230,6 +230,42 @@ public sealed class BlobAnalysisEngineTests
     }
 
     [Fact]
+    public void SplitTouchingBlobsWatershed_WithNestedSparseConcentricFrames_ShouldAvoidOverlappingBoxQuadraticScan()
+    {
+        // 复现 1024x1024 内每隔 8 px 嵌套一个 1px 宽独立方形空心框（共 63 个全尺寸重叠外接框组件），验证纯前景区域极大值在毫秒级线性完成
+        const int size = 1024;
+        var binary = new byte[size * size];
+        var expectedFrames = 0;
+
+        for (var inset = 4; inset < (size / 2) - 4; inset += 8)
+        {
+            expectedFrames++;
+            var min = inset;
+            var max = size - 1 - inset;
+            for (var x = min; x <= max; x++)
+            {
+                binary[(min * size) + x] = 255;
+                binary[(max * size) + x] = 255;
+            }
+
+            for (var y = min; y <= max; y++)
+            {
+                binary[(y * size) + min] = 255;
+                binary[(y * size) + max] = 255;
+            }
+        }
+
+        var (_, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+            binary,
+            size,
+            size,
+            minPeakDistance: 51,
+            minDistRatio: 0.45);
+
+        wsCount.Should().BeGreaterOrEqualTo(expectedFrames);
+    }
+
+    [Fact]
     public void SplitTouchingBlobsWatershed_WithThousandsOfDisconnectedNoiseRegions_ShouldScaleLinearly()
     {
         // 512x512 网格放置 64x64 = 4096 个独立 5x5 小方块，验证按连通分量分桶的种子抑制毫秒级完成

@@ -153,31 +153,21 @@ public static class BlobAnalysisEngine
             }
         }
 
-        // 3. 在滑窗内提取候选峰值平台，并对候选种子质心执行严格欧氏最小峰距非极大值抑制（NMS）：
-        // 避免两个等高邻近峰同时等于滑窗局部最大值（dist == localMax）而绕过 minPeakDistance 产生过分割
+        // 3. 纯前景域严格 8 邻域区域极大值（Regional Maxima）提取 + 按连通分量分桶的欧氏最小峰距 NMS：
+        // - 仅访问前景像素自身及其 8 邻域同组件像素，严格 O(W*H) 复杂度，彻底消除嵌套空心框/稀疏重叠外接框的二次遍历；
+        // - 先剔除任何可连通至更高 8 邻域点的伪平顶肩部，再对真局部峰值平台执行欧氏 minPeakDistance 质心抑制
         var clampedMinPeakDist = Math.Clamp(minPeakDistance, 3, 255);
-        var peakRadius = Math.Max(1, clampedMinPeakDist / 2);
         var ratio = Math.Clamp(double.IsFinite(minDistRatio) ? minDistRatio : 0.45, 0.05, 0.95);
-        var localMax = ComputeComponentLocalMaximum2D(smoothDist, ccLabels, ccCount, width, height, peakRadius, cancellationToken);
 
-        var peakMask = new byte[pixelCount];
-        for (var i = 0; i < pixelCount; i++)
-        {
-            var cc = ccLabels[i];
-            if (cc <= 0)
-            {
-                continue;
-            }
+        var (rawSeedLabels, rawSeedCount) = ExtractComponentRegionalMaximaSeeds(
+            smoothDist,
+            ccLabels,
+            ccMaxDist,
+            width,
+            height,
+            ratio,
+            cancellationToken);
 
-            var compMax = ccMaxDist[cc];
-            var floor = Math.Max(1.0, compMax * ratio);
-            if (smoothDist[i] >= floor && smoothDist[i] >= localMax[i] - 1e-4f)
-            {
-                peakMask[i] = 255;
-            }
-        }
-
-        var (rawSeedLabels, rawSeedCount) = LabelConnectedComponents8(peakMask, width, height, cancellationToken);
         var (seedLabels, seedCount) = SuppressCloseSeedComponents(
             rawSeedLabels,
             rawSeedCount,
@@ -725,143 +715,139 @@ public static class BlobAnalysisEngine
         return outDist;
     }
 
-    private static float[] ComputeComponentLocalMaximum2D(
-        float[] src,
+    private static (int[] SeedLabels, int SeedCount) ExtractComponentRegionalMaximaSeeds(
+        float[] smoothDist,
         int[] ccLabels,
-        int ccCount,
+        float[] ccMaxDist,
         int width,
         int height,
-        int radius,
+        double ratio,
         CancellationToken cancellationToken)
     {
+        const float plateauTolerance = 1e-4f;
         var pixelCount = width * height;
-        var dst = new float[pixelCount];
-        if (ccCount <= 0)
+        var candidateMask = new byte[pixelCount];
+
+        ReadOnlySpan<int> dx8 = [-1, 0, 1, -1, 1, -1, 0, 1];
+        ReadOnlySpan<int> dy8 = [-1, -1, -1, 0, 0, 1, 1, 1];
+
+        for (var y = 0; y < height; y++)
         {
-            return dst;
+            if ((y & 0x7F) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var row = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var idx = row + x;
+                var cc = ccLabels[idx];
+                if (cc <= 0)
+                {
+                    continue;
+                }
+
+                var d = smoothDist[idx];
+                var floor = Math.Max(1.0, ccMaxDist[cc] * ratio);
+                if (d < floor)
+                {
+                    continue;
+                }
+
+                var hasHigherNeighbor = false;
+                for (var dir = 0; dir < 8; dir++)
+                {
+                    var nx = x + dx8[dir];
+                    var ny = y + dy8[dir];
+                    if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
+                    {
+                        continue;
+                    }
+
+                    var nIdx = (ny * width) + nx;
+                    if (ccLabels[nIdx] == cc && smoothDist[nIdx] > d + plateauTolerance)
+                    {
+                        hasHigherNeighbor = true;
+                        break;
+                    }
+                }
+
+                if (!hasHigherNeighbor)
+                {
+                    candidateMask[idx] = 255;
+                }
+            }
         }
 
-        // 先一次性统计每个连通分量的轴对齐外接框，仅在各连通分量自身局部 ROI 内掩码隔离计算 2D 滑窗最大值：
-        // 彻底杜绝邻近独立大目标跨背景间隙压制细小粘连组件的距离场峰值，且避免全图空背景无效滑窗
-        var minX = new int[ccCount + 1];
-        var minY = new int[ccCount + 1];
-        var maxX = new int[ccCount + 1];
-        var maxY = new int[ccCount + 1];
-        Array.Fill(minX, int.MaxValue);
-        Array.Fill(minY, int.MaxValue);
-        Array.Fill(maxX, int.MinValue);
-        Array.Fill(maxY, int.MinValue);
+        // 将候选局部非递增像素连成 8 连通平台，并剔除任何边界邻接更高距离像素的“斜坡肩部平台”，仅保留严格区域极大值
+        var (plateauLabels, plateauCount) = LabelConnectedComponents8(candidateMask, width, height, cancellationToken);
+        if (plateauCount == 0)
+        {
+            return (plateauLabels, 0);
+        }
+
+        var isStrictRegionalMax = new bool[plateauCount + 1];
+        Array.Fill(isStrictRegionalMax, true);
 
         for (var y = 0; y < height; y++)
         {
             var row = y * width;
             for (var x = 0; x < width; x++)
             {
-                var cc = ccLabels[row + x];
-                if (cc <= 0)
+                var idx = row + x;
+                var pLbl = plateauLabels[idx];
+                if (pLbl <= 0 || !isStrictRegionalMax[pLbl])
                 {
                     continue;
                 }
 
-                if (x < minX[cc]) minX[cc] = x;
-                if (x > maxX[cc]) maxX[cc] = x;
-                if (y < minY[cc]) minY[cc] = y;
-                if (y > maxY[cc]) maxY[cc] = y;
-            }
-        }
-
-        float[]? roiTemp = null;
-        for (var cc = 1; cc <= ccCount; cc++)
-        {
-            if ((cc & 0x3F) == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
-            if (minX[cc] > maxX[cc])
-            {
-                continue;
-            }
-
-            var xStart = minX[cc];
-            var yStart = minY[cc];
-            var bw = maxX[cc] - xStart + 1;
-            var bh = maxY[cc] - yStart + 1;
-
-            if (bw == 1 && bh == 1)
-            {
-                var idx = (yStart * width) + xStart;
-                dst[idx] = src[idx];
-                continue;
-            }
-
-            var roiLen = bw * bh;
-            if (roiTemp == null || roiTemp.Length < roiLen)
-            {
-                roiTemp = new float[roiLen];
-            }
-
-            for (var ry = 0; ry < bh; ry++)
-            {
-                if ((ry & 0x7F) == 0)
+                var cc = ccLabels[idx];
+                var d = smoothDist[idx];
+                for (var dir = 0; dir < 8; dir++)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-
-                var imgRow = (yStart + ry) * width;
-                var roiRow = ry * bw;
-                for (var rx = 0; rx < bw; rx++)
-                {
-                    var rx0 = Math.Max(0, rx - radius);
-                    var rx1 = Math.Min(bw - 1, rx + radius);
-                    var maxVal = 0f;
-                    for (var xi = rx0; xi <= rx1; xi++)
-                    {
-                        var imgIdx = imgRow + xStart + xi;
-                        if (ccLabels[imgIdx] == cc && src[imgIdx] > maxVal)
-                        {
-                            maxVal = src[imgIdx];
-                        }
-                    }
-
-                    roiTemp[roiRow + rx] = maxVal;
-                }
-            }
-
-            for (var ry = 0; ry < bh; ry++)
-            {
-                if ((ry & 0x7F) == 0)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-
-                var ry0 = Math.Max(0, ry - radius);
-                var ry1 = Math.Min(bh - 1, ry + radius);
-                var imgRow = (yStart + ry) * width;
-                for (var rx = 0; rx < bw; rx++)
-                {
-                    var imgIdx = imgRow + xStart + rx;
-                    if (ccLabels[imgIdx] != cc)
+                    var nx = x + dx8[dir];
+                    var ny = y + dy8[dir];
+                    if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
                     {
                         continue;
                     }
 
-                    var maxVal = 0f;
-                    for (var yi = ry0; yi <= ry1; yi++)
+                    var nIdx = (ny * width) + nx;
+                    if (ccLabels[nIdx] == cc && smoothDist[nIdx] > d + plateauTolerance)
                     {
-                        var v = roiTemp[(yi * bw) + rx];
-                        if (v > maxVal)
-                        {
-                            maxVal = v;
-                        }
+                        isStrictRegionalMax[pLbl] = false;
+                        break;
                     }
-
-                    dst[imgIdx] = maxVal;
                 }
             }
         }
 
-        return dst;
+        var remap = new int[plateauCount + 1];
+        var validSeedCount = 0;
+        for (var p = 1; p <= plateauCount; p++)
+        {
+            if (isStrictRegionalMax[p])
+            {
+                remap[p] = ++validSeedCount;
+            }
+        }
+
+        if (validSeedCount == plateauCount)
+        {
+            return (plateauLabels, plateauCount);
+        }
+
+        for (var i = 0; i < pixelCount; i++)
+        {
+            var p = plateauLabels[i];
+            if (p > 0)
+            {
+                plateauLabels[i] = remap[p];
+            }
+        }
+
+        return (plateauLabels, validSeedCount);
     }
 
     private static int ReflectIndex(int index, int length)

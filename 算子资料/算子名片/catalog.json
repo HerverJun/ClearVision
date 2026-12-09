@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-09T13:10:14.4471738+00:00",
-  "generationFingerprint": "6F10EE0549B816E211CC930BD43CA30EEF0363A7BF81910876EF31DE8624AD94",
+  "generatedAt": "2026-12-09T13:20:34.5669843+00:00",
+  "generationFingerprint": "38910D645245E44BF72FE73B9BBE1F1AA05A079E5812BFD7DEB322E2370A741B",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -10271,7 +10271,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.BlobAnalysisEngine",
         "type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation"
       ],
-      "generationFingerprint": "FDD3CD80EF01A35B6F84896044D5AD2E46E1E09B19CF02022D47A2966555165D",
+      "generationFingerprint": "1DDD4D9F5FB836E6A67C66F6B1C7836755A884A01CF8D3F2232263EEF69B1B7D",
       "docPath": "算子资料/算子名片/BlobAnalysis.md"
     },
     {
