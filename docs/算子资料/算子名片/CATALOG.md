@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-09 09:51:04 +00:00`
+> 生成时间 / Generated At: `2026-12-09 12:04:32 +00:00`
 > 算子总数 / Total Operators: **158**
 
 ## 分类统计 / Category Summary
@@ -72,7 +72,7 @@
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AdaptiveThreshold` | 自适应阈值 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.0.0` | 该算子用于根据局部均值或高斯加权均值进行自适应阈值分割，适合光照不均场景。运行时从声… | [AdaptiveThreshold](./AdaptiveThreshold.md) |
 | `OperatorType.BinaryImageToRegion` | 二值图转区域 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.1.0` | 该算子用于将二值图、掩膜或灰度阈值结果转换为像素区域 Region，供区域形态学和区… | [BinaryImageToRegion](./BinaryImageToRegion.md) |
-| `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 17 | `1.2.1` | 该算子用于连通区域分析。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果… | [BlobAnalysis](./BlobAnalysis.md) |
+| `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 26 | `1.3.0` | 该算子用于连通区域分析。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果… | [BlobAnalysis](./BlobAnalysis.md) |
 | `OperatorType.DistanceTransform` | 距离变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 7 | `1.0.1` | OpenCV binary distance transform | [DistanceTransform](./DistanceTransform.md) |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 7 | `1.0.0` | 该算子用于支持腐蚀、膨胀、开运算、闭运算、梯度、顶帽、黑帽等形态学操作。运行时从声明… | [MorphologicalOperation](./MorphologicalOperation.md) |
 | `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.0` | 该算子用于旧版图像形态学节点；新建图像流程请使用“形态学操作”，区域流程请使用 Re… | [Morphology](./Morphology.md) |

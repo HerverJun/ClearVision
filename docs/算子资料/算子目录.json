@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-09T09:51:04.1298173+00:00",
-  "generationFingerprint": "286EE757C97B400A5FDE517DB47A8A6D3F003D04550E341A76825FB17676335D",
+  "generatedAt": "2026-12-09T12:04:32.6716064+00:00",
+  "generationFingerprint": "284A4D4AA3FC1617CE6A974D7916038D00F0B49A4E25A13269E12256992FB1A5",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -9289,7 +9289,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
         "modeEvidence": []
       },
-      "version": "1.2.1",
+      "version": "1.3.0",
       "keywords": [
         "Blob",
         "Blob Analysis",
@@ -9396,6 +9396,107 @@
           ]
         },
         {
+          "name": "SegmentationMode",
+          "displayName": "分割模式",
+          "dataType": "enum",
+          "description": "Otsu 兼容默认全局分割；DynamicLocal 采用局部背景差分应对光照不均与良品误报；DirectBinary 直通上游已二值化掩码。",
+          "defaultValue": "Otsu",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Otsu",
+              "label": "全局Otsu"
+            },
+            {
+              "value": "DynamicLocal",
+              "label": "局部动态阈值"
+            },
+            {
+              "value": "DirectBinary",
+              "label": "直通二值图"
+            }
+          ]
+        },
+        {
+          "name": "BgKernelSize",
+          "displayName": "背景核尺寸",
+          "dataType": "int",
+          "description": "局部动态阈值估计背景的平滑窗口尺寸（像素）。",
+          "defaultValue": "51",
+          "min": "3",
+          "max": "511",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "DynamicOffset",
+          "displayName": "动态阈值偏移",
+          "dataType": "double",
+          "description": "前景与局部平滑背景的最小灰度温差。",
+          "defaultValue": "15",
+          "min": "0",
+          "max": "255",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MorphOpenSize",
+          "displayName": "形态学开运算尺寸",
+          "dataType": "int",
+          "description": "可选椭圆结构元开运算核尺寸（0 为关闭，>=3 剔除孤立噪点与细毛刺）。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "31",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EnableWatershedSplit",
+          "displayName": "启用分水岭拆分",
+          "dataType": "bool",
+          "description": "基于精确欧氏距离变换与局部峰值种子的分水岭粘连目标拆分。",
+          "defaultValue": "false",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "WatershedMinPeakDistance",
+          "displayName": "分水岭最小峰距",
+          "dataType": "int",
+          "description": "粘连目标距离场峰值种子的最小空间间隔（像素）。",
+          "defaultValue": "15",
+          "min": "3",
+          "max": "255",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "WatershedDistRatio",
+          "displayName": "分水岭峰高比例",
+          "dataType": "double",
+          "description": "距离场峰值相对于该连通域最大内切半径的最小比例。",
+          "defaultValue": "0.45",
+          "min": "0.05",
+          "max": "0.95",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "ExcludeBorderBlobs",
+          "displayName": "排除触边目标",
+          "dataType": "bool",
+          "description": "剔除触碰图像四周边框的截断残缺目标。",
+          "defaultValue": "false",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
           "name": "MinCircularity",
           "displayName": "最小圆度",
           "dataType": "double",
@@ -9440,6 +9541,17 @@
           "options": null
         },
         {
+          "name": "MinOrientedRectangularity",
+          "displayName": "最小旋转矩形度",
+          "dataType": "double",
+          "description": "基于最小面积外接矩形（OBB）的旋转不变矩形度下限。",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "1",
+          "isRequired": true,
+          "options": null
+        },
+        {
           "name": "MinEccentricity",
           "displayName": "最小离心率",
           "dataType": "double",
@@ -9465,7 +9577,7 @@
           "name": "FeatureFilter",
           "displayName": "特征过滤表达式",
           "dataType": "string",
-          "description": "可选。支持 Area、ContourArea、Perimeter、Circularity、Convexity、Rectangularity、Eccentricity、EulerNumber、MeanGray、GrayDeviation、Width、Height、X、Y、CenterX、CenterY、InertiaRatio、ConvexHullArea、HoleCount；示例：Area >= 100 && Circularity >= 0.8。留空不过滤。",
+          "description": "可选。支持 Area、ContourArea、Perimeter、Circularity、Convexity、Rectangularity、OrientedRectangularity、Angle、AspectRatio、MajorAxisLength、MinorAxisLength、Eccentricity、EulerNumber、MeanGray、GrayDeviation、Width、Height、X、Y、CenterX、CenterY、InertiaRatio、ConvexHullArea、HoleCount；示例：Area >= 100 && Circularity >= 0.8。留空不过滤。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -9551,6 +9663,94 @@
         }
       ],
       "parameterConditions": [
+        {
+          "parameter": "BgKernelSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "SegmentationMode",
+                "comparison": "not-equals",
+                "value": "DynamicLocal"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "BLOB_DYNAMIC_ONLY_IN_DYNAMIC_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "SegmentationMode",
+                "comparison": "not-equals",
+                "value": "DynamicLocal"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "SegmentationMode",
+                "comparison": "not-equals",
+                "value": "DynamicLocal"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DynamicOffset",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "SegmentationMode",
+                "comparison": "not-equals",
+                "value": "DynamicLocal"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "BLOB_DYNAMIC_ONLY_IN_DYNAMIC_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "SegmentationMode",
+                "comparison": "not-equals",
+                "value": "DynamicLocal"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "SegmentationMode",
+                "comparison": "not-equals",
+                "value": "DynamicLocal"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
         {
           "parameter": "FeatureFilter",
           "requiredPolicy": "optional",
@@ -9831,6 +10031,94 @@
             "any": null
           },
           "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "WatershedDistRatio",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EnableWatershedSplit",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "BLOB_WATERSHED_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EnableWatershedSplit",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EnableWatershedSplit",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "WatershedMinPeakDistance",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EnableWatershedSplit",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "BLOB_WATERSHED_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EnableWatershedSplit",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EnableWatershedSplit",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
         }
       ],
       "outputConditions": [],
@@ -9979,8 +10267,11 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "8723559D7A6CDB3567EB3999019CCE5FEF3D8D094253FF593E4618A5E5778FB8",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.BlobAnalysisEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation"
+      ],
+      "generationFingerprint": "16B508B20AF5023937353C49B0DB09BF24EF4E8E0B84843306957780F5E4ACA5",
       "docPath": "算子资料/算子名片/BlobAnalysis.md"
     },
     {

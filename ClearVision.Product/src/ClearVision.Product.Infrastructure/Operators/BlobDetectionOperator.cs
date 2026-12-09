@@ -3,6 +3,7 @@
 // 作者：蘅芜君
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -20,9 +21,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "blob",
     Keywords = new[] { "连通域", "缺陷区域", "斑点", "面积提取", "缺陷分析", "Blob", "Connected components" },
-    Version = "1.2.1"
+    Version = "1.3.0"
 )]
+[OperatorGenerationDependency(typeof(BlobAnalysisEngine))]
+[OperatorGenerationDependency(typeof(BlobSegmentation))]
 [OperatorParameterRule("FeatureFilter", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ReasonCode = "BLOB_FEATURE_FILTER_OPTIONAL")]
+[OperatorParameterRule("BgKernelSize", DisabledWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, HiddenWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, IgnoredWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, ReasonCode = "BLOB_DYNAMIC_ONLY_IN_DYNAMIC_MODE")]
+[OperatorParameterRule("DynamicOffset", DisabledWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, HiddenWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, IgnoredWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, ReasonCode = "BLOB_DYNAMIC_ONLY_IN_DYNAMIC_MODE")]
+[OperatorParameterRule("WatershedMinPeakDistance", DisabledWhenAll = new[] { "EnableWatershedSplit==false" }, HiddenWhenAll = new[] { "EnableWatershedSplit==false" }, IgnoredWhenAll = new[] { "EnableWatershedSplit==false" }, ReasonCode = "BLOB_WATERSHED_ONLY_WHEN_ENABLED")]
+[OperatorParameterRule("WatershedDistRatio", DisabledWhenAll = new[] { "EnableWatershedSplit==false" }, HiddenWhenAll = new[] { "EnableWatershedSplit==false" }, IgnoredWhenAll = new[] { "EnableWatershedSplit==false" }, ReasonCode = "BLOB_WATERSHED_ONLY_WHEN_ENABLED")]
 [OperatorParameterRule("HueLow", DisabledWhenAll = new[] { "EnableColorFilter==false" }, HiddenWhenAll = new[] { "EnableColorFilter==false" }, IgnoredWhenAll = new[] { "EnableColorFilter==false" }, ReasonCode = "BLOB_HSV_ONLY_WITH_COLOR_FILTER")]
 [OperatorParameterRule("HueHigh", DisabledWhenAll = new[] { "EnableColorFilter==false" }, HiddenWhenAll = new[] { "EnableColorFilter==false" }, IgnoredWhenAll = new[] { "EnableColorFilter==false" }, ReasonCode = "BLOB_HSV_ONLY_WITH_COLOR_FILTER")]
 [OperatorParameterRule("SatLow", DisabledWhenAll = new[] { "EnableColorFilter==false" }, HiddenWhenAll = new[] { "EnableColorFilter==false" }, IgnoredWhenAll = new[] { "EnableColorFilter==false" }, ReasonCode = "BLOB_HSV_ONLY_WITH_COLOR_FILTER")]
@@ -38,13 +45,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("MinArea", "最小面积", "int", DefaultValue = 100, Min = 0)]
 [OperatorParam("MaxArea", "最大面积", "int", DefaultValue = 100000, Min = 0)]
 [OperatorParam("Color", "目标颜色", "enum", DefaultValue = "White", Options = new[] { "White|白色", "Black|黑色" })]
+[OperatorParam("SegmentationMode", "分割模式", "enum", DefaultValue = "Otsu", Options = new[] { "Otsu|全局Otsu", "DynamicLocal|局部动态阈值", "DirectBinary|直通二值图" }, Description = "Otsu 兼容默认全局分割；DynamicLocal 采用局部背景差分应对光照不均与良品误报；DirectBinary 直通上游已二值化掩码。")]
+[OperatorParam("BgKernelSize", "背景核尺寸", "int", DefaultValue = 51, Min = 3, Max = 511, Description = "局部动态阈值估计背景的平滑窗口尺寸（像素）。")]
+[OperatorParam("DynamicOffset", "动态阈值偏移", "double", DefaultValue = 15.0, Min = 0.0, Max = 255.0, Description = "前景与局部平滑背景的最小灰度温差。")]
+[OperatorParam("MorphOpenSize", "形态学开运算尺寸", "int", DefaultValue = 0, Min = 0, Max = 31, Description = "可选椭圆结构元开运算核尺寸（0 为关闭，>=3 剔除孤立噪点与细毛刺）。")]
+[OperatorParam("EnableWatershedSplit", "启用分水岭拆分", "bool", DefaultValue = false, Description = "基于精确欧氏距离变换与局部峰值种子的分水岭粘连目标拆分。")]
+[OperatorParam("WatershedMinPeakDistance", "分水岭最小峰距", "int", DefaultValue = 15, Min = 3, Max = 255, Description = "粘连目标距离场峰值种子的最小空间间隔（像素）。")]
+[OperatorParam("WatershedDistRatio", "分水岭峰高比例", "double", DefaultValue = 0.45, Min = 0.05, Max = 0.95, Description = "距离场峰值相对于该连通域最大内切半径的最小比例。")]
+[OperatorParam("ExcludeBorderBlobs", "排除触边目标", "bool", DefaultValue = false, Description = "剔除触碰图像四周边框的截断残缺目标。")]
 [OperatorParam("MinCircularity", "最小圆度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
 [OperatorParam("MinConvexity", "最小凸度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
 [OperatorParam("MinInertiaRatio", "最小惯性比", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
 [OperatorParam("MinRectangularity", "最小矩形度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
+[OperatorParam("MinOrientedRectangularity", "最小旋转矩形度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "基于最小面积外接矩形（OBB）的旋转不变矩形度下限。")]
 [OperatorParam("MinEccentricity", "最小离心率", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
 [OperatorParam("OutputDetailedFeatures", "输出详细特征", "bool", DefaultValue = false)]
-[OperatorParam("FeatureFilter", "特征过滤表达式", "string", DefaultValue = "", IsRequired = false, Description = "可选。支持 Area、ContourArea、Perimeter、Circularity、Convexity、Rectangularity、Eccentricity、EulerNumber、MeanGray、GrayDeviation、Width、Height、X、Y、CenterX、CenterY、InertiaRatio、ConvexHullArea、HoleCount；示例：Area >= 100 && Circularity >= 0.8。留空不过滤。")]
+[OperatorParam("FeatureFilter", "特征过滤表达式", "string", DefaultValue = "", IsRequired = false, Description = "可选。支持 Area、ContourArea、Perimeter、Circularity、Convexity、Rectangularity、OrientedRectangularity、Angle、AspectRatio、MajorAxisLength、MinorAxisLength、Eccentricity、EulerNumber、MeanGray、GrayDeviation、Width、Height、X、Y、CenterX、CenterY、InertiaRatio、ConvexHullArea、HoleCount；示例：Area >= 100 && Circularity >= 0.8。留空不过滤。")]
 [OperatorParam("EnableColorFilter", "启用颜色过滤", "bool", DefaultValue = false, Description = "启用HSV颜色范围预过滤")]
 [OperatorParam("HueLow", "色相下限", "int", DefaultValue = 0, Min = 0, Max = 180)]
 [OperatorParam("HueHigh", "色相上限", "int", DefaultValue = 180, Min = 0, Max = 180)]
@@ -58,108 +74,6 @@ public class BlobDetectionOperator : OperatorBase
 
     public BlobDetectionOperator(ILogger<BlobDetectionOperator> logger) : base(logger)
     {
-    }
-
-    private Task<OperatorExecutionOutput> ExecuteCoreAsync_Legacy(
-        Operator @operator,
-        Dictionary<string, object>? inputs,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
-        }
-
-        var minArea = GetFloatParam(@operator, "MinArea", 100f, min: 0);
-        var maxArea = GetFloatParam(@operator, "MaxArea", 100000f, min: 0);
-        var color = GetStringParam(@operator, "Color", "White");
-        var minCircularity = GetDoubleParam(@operator, "MinCircularity", 0.0, min: 0, max: 1.0);
-        var minConvexity = GetDoubleParam(@operator, "MinConvexity", 0.0, min: 0, max: 1.0);
-        var minInertiaRatio = GetDoubleParam(@operator, "MinInertiaRatio", 0.0, min: 0, max: 1.0);
-        var enableColorFilter = GetBoolParam(@operator, "EnableColorFilter", false);
-        var hueLow = GetIntParam(@operator, "HueLow", 0, 0, 180);
-        var hueHigh = GetIntParam(@operator, "HueHigh", 180, 0, 180);
-        var satLow = GetIntParam(@operator, "SatLow", 50, 0, 255);
-        var satHigh = GetIntParam(@operator, "SatHigh", 255, 0, 255);
-        var valLow = GetIntParam(@operator, "ValLow", 50, 0, 255);
-        var valHigh = GetIntParam(@operator, "ValHigh", 255, 0, 255);
-
-        var src = imageWrapper.GetMat();
-        if (src.Empty())
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
-        }
-
-        // 颜色预过滤
-        Mat processedSrc = src;
-        Mat? colorMask = null;
-        if (enableColorFilter && src.Type() == MatType.CV_8UC3)
-        {
-            colorMask = ApplyColorFilter(src, hueLow, hueHigh, satLow, satHigh, valLow, valHigh);
-            if (colorMask != null)
-            {
-                // 应用掩码到原图
-                processedSrc = new Mat();
-                Cv2.BitwiseAnd(src, src, processedSrc, colorMask);
-            }
-        }
-
-        // SimpleBlobDetector 内部会自动处理灰度转换，支持彩色和灰度输入
-        var detector = new SimpleBlobDetector.Params();
-        detector.FilterByArea = true;
-        detector.MinArea = minArea;
-        detector.MaxArea = maxArea;
-        detector.FilterByColor = true;
-        detector.BlobColor = color.Equals("Black", StringComparison.OrdinalIgnoreCase) ? (byte)0 : (byte)255;
-
-        if (minCircularity > 0)
-        {
-            detector.FilterByCircularity = true;
-            detector.MinCircularity = (float)minCircularity;
-        }
-
-        if (minConvexity > 0)
-        {
-            detector.FilterByConvexity = true;
-            detector.MinConvexity = (float)minConvexity;
-        }
-
-        if (minInertiaRatio > 0)
-        {
-            detector.FilterByInertia = true;
-            detector.MinInertiaRatio = (float)minInertiaRatio;
-        }
-
-        using var blobDetector = SimpleBlobDetector.Create(detector);
-        var keypoints = blobDetector.Detect(processedSrc);
-
-        // 准备彩色结果图（用于绘制彩色标注）
-        var colorSrc = new Mat();
-        if (processedSrc.Channels() == 1)
-            Cv2.CvtColor(processedSrc, colorSrc, ColorConversionCodes.GRAY2BGR);
-        else
-            processedSrc.CopyTo(colorSrc);
-
-        foreach (var kp in keypoints)
-        {
-            Cv2.Circle(colorSrc, (int)kp.Pt.X, (int)kp.Pt.Y, (int)kp.Size / 2, new Scalar(0, 255, 0), 2);
-            Cv2.Circle(colorSrc, (int)kp.Pt.X, (int)kp.Pt.Y, 3, new Scalar(0, 0, 255), -1);
-        }
-
-        // P0: 使用ImageWrapper实现零拷贝输出
-        var additionalData = new Dictionary<string, object>
-        {
-            { "BlobCount", keypoints.Length },
-            { "Blobs", keypoints.Select(kp => new Dictionary<string, object>
-            {
-                { "X", kp.Pt.X },
-                { "Y", kp.Pt.Y },
-                { "Size", kp.Size },
-                { "Area", Math.PI * Math.Pow(kp.Size / 2, 2) }
-            }).ToList() }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(colorSrc, additionalData)));
     }
 
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
@@ -178,10 +92,19 @@ public class BlobDetectionOperator : OperatorBase
         var minArea = GetFloatParam(@operator, "MinArea", 100f, min: 0);
         var maxArea = GetFloatParam(@operator, "MaxArea", 100000f, min: 0);
         var color = GetStringParam(@operator, "Color", "White");
+        var segmentationMode = GetStringParam(@operator, "SegmentationMode", "Otsu");
+        var bgKernelSize = GetIntParam(@operator, "BgKernelSize", 51, min: 3, max: 511);
+        var dynamicOffset = GetDoubleParam(@operator, "DynamicOffset", 15.0, min: 0.0, max: 255.0);
+        var morphOpenSize = GetIntParam(@operator, "MorphOpenSize", 0, min: 0, max: 31);
+        var enableWatershedSplit = GetBoolParam(@operator, "EnableWatershedSplit", false);
+        var watershedMinPeakDistance = GetIntParam(@operator, "WatershedMinPeakDistance", 15, min: 3, max: 255);
+        var watershedDistRatio = GetDoubleParam(@operator, "WatershedDistRatio", 0.45, min: 0.05, max: 0.95);
+        var excludeBorderBlobs = GetBoolParam(@operator, "ExcludeBorderBlobs", false);
         var minCircularity = GetDoubleParam(@operator, "MinCircularity", 0.0, min: 0, max: 1.0);
         var minConvexity = GetDoubleParam(@operator, "MinConvexity", 0.0, min: 0, max: 1.0);
         var minInertiaRatio = GetDoubleParam(@operator, "MinInertiaRatio", 0.0, min: 0, max: 1.0);
         var minRectangularity = GetDoubleParam(@operator, "MinRectangularity", 0.0, min: 0, max: 1.0);
+        var minOrientedRectangularity = GetDoubleParam(@operator, "MinOrientedRectangularity", 0.0, min: 0, max: 1.0);
         var minEccentricity = GetDoubleParam(@operator, "MinEccentricity", 0.0, min: 0, max: 1.0);
         var outputDetailedFeatures = GetBoolParam(@operator, "OutputDetailedFeatures", false);
         var featureFilter = GetStringParam(@operator, "FeatureFilter", string.Empty);
@@ -194,17 +117,17 @@ public class BlobDetectionOperator : OperatorBase
         var valHigh = GetIntParam(@operator, "ValHigh", 255, 0, 255);
 
         var src = imageWrapper.GetMat();
-            if (src.Empty())
-            {
-                return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
-            }
+        if (src.Empty())
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
+        }
 
-            CompiledFeatureFilter? compiledFeatureFilter = null;
-            if (!string.IsNullOrWhiteSpace(featureFilter) &&
-                !TryCompileFeatureFilter(featureFilter, out compiledFeatureFilter, out var compileError))
-            {
-                return Task.FromResult(OperatorExecutionOutput.Failure(FormatFeatureFilterError(compileError)));
-            }
+        CompiledFeatureFilter? compiledFeatureFilter = null;
+        if (!string.IsNullOrWhiteSpace(featureFilter) &&
+            !TryCompileFeatureFilter(featureFilter, out compiledFeatureFilter, out var compileError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(FormatFeatureFilterError(compileError)));
+        }
 
         var sourceMat = sourceWrapper?.GetMat() ?? src;
         if (enableColorFilter)
@@ -213,11 +136,13 @@ public class BlobDetectionOperator : OperatorBase
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure("HSV 颜色过滤需要 8 位彩色图像。请使用彩色主图或连接彩色参考图。"));
             }
+
             if (sourceMat.Size() != src.Size())
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure("HSV 颜色过滤要求参考图与主图尺寸一致。"));
             }
         }
+
         if (sourceMat.Empty())
         {
             sourceMat = src;
@@ -228,31 +153,53 @@ public class BlobDetectionOperator : OperatorBase
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (!sourceMat.Empty())
             {
                 graySource = new Mat();
-                if (sourceMat.Channels() == 1)
-                {
-                    sourceMat.CopyTo(graySource);
-                }
-                else
-                {
-                    Cv2.CvtColor(sourceMat, graySource, ColorConversionCodes.BGR2GRAY);
-                }
+                ConvertToGray8U(sourceMat, graySource);
             }
 
             using var gray = new Mat();
-            if (src.Channels() == 1)
+            ConvertToGray8U(src, gray);
+
+            var detectDarkObjects = color.Equals("Black", StringComparison.OrdinalIgnoreCase);
+            using var binary = new Mat();
+            if (segmentationMode.Equals("DynamicLocal", StringComparison.OrdinalIgnoreCase))
             {
-                src.CopyTo(gray);
+                var grayBytes = CopyMatToFlatByteArray(gray);
+                var segmented = BlobAnalysisEngine.SegmentDynamicLocal(
+                    grayBytes,
+                    gray.Cols,
+                    gray.Rows,
+                    bgKernelSize,
+                    dynamicOffset,
+                    detectDarkObjects,
+                    cancellationToken);
+                CopyFlatByteArrayToMat(segmented, gray.Cols, gray.Rows, binary);
+            }
+            else if (segmentationMode.Equals("DirectBinary", StringComparison.OrdinalIgnoreCase))
+            {
+                var grayBytes = CopyMatToFlatByteArray(gray);
+                var segmented = BlobAnalysisEngine.SegmentDirectBinary(
+                    grayBytes,
+                    gray.Cols,
+                    gray.Rows,
+                    detectDarkObjects);
+                CopyFlatByteArrayToMat(segmented, gray.Cols, gray.Rows, binary);
             }
             else
             {
-                Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+                BlobSegmentation.ApplyOtsu(gray, binary, detectDarkObjects);
             }
 
-            using var binary = new Mat();
-            BlobSegmentation.ApplyOtsu(gray, binary, color.Equals("Black", StringComparison.OrdinalIgnoreCase));
+            if (morphOpenSize >= 3)
+            {
+                var k = morphOpenSize | 1;
+                using var element = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(k, k));
+                Cv2.MorphologyEx(binary, binary, MorphTypes.Open, element);
+            }
 
             if (enableColorFilter)
             {
@@ -263,12 +210,42 @@ public class BlobDetectionOperator : OperatorBase
             using var labels = new Mat();
             using var stats = new Mat();
             using var centroids = new Mat();
-            var labelCount = Cv2.ConnectedComponentsWithStats(binary, labels, stats, centroids, PixelConnectivity.Connectivity8, MatType.CV_32S);
+            int labelCount;
+            ComponentSummary[]? watershedSummaries = null;
+
+            if (enableWatershedSplit)
+            {
+                var binaryBytes = CopyMatToFlatByteArray(binary);
+                var (wsLabels, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+                    binaryBytes,
+                    binary.Cols,
+                    binary.Rows,
+                    watershedMinPeakDistance,
+                    watershedDistRatio,
+                    cancellationToken);
+                CopyFlatIntArrayToMat(wsLabels, binary.Cols, binary.Rows, labels);
+                watershedSummaries = BuildWatershedSummaries(wsLabels, binary.Cols, binary.Rows, wsCount);
+                labelCount = wsCount + 1;
+            }
+            else
+            {
+                labelCount = Cv2.ConnectedComponentsWithStats(
+                    binary,
+                    labels,
+                    stats,
+                    centroids,
+                    PixelConnectivity.Connectivity8,
+                    MatType.CV_32S);
+            }
 
             var resultImage = new Mat();
             if (sourceMat!.Channels() == 1)
             {
                 Cv2.CvtColor(sourceMat, resultImage, ColorConversionCodes.GRAY2BGR);
+            }
+            else if (sourceMat.Channels() == 4)
+            {
+                Cv2.CvtColor(sourceMat, resultImage, ColorConversionCodes.BGRA2BGR);
             }
             else
             {
@@ -282,18 +259,45 @@ public class BlobDetectionOperator : OperatorBase
 
             for (var label = 1; label < labelCount; label++)
             {
-                var area = stats.At<int>(label, (int)ConnectedComponentsTypes.Area);
-                if (area < minArea || area > maxArea)
+                cancellationToken.ThrowIfCancellationRequested();
+
+                int area;
+                int left;
+                int top;
+                int width;
+                int height;
+                double centerX;
+                double centerY;
+
+                if (watershedSummaries != null)
+                {
+                    var summary = watershedSummaries[label];
+                    area = summary.Area;
+                    left = summary.Left;
+                    top = summary.Top;
+                    width = summary.Width;
+                    height = summary.Height;
+                    centerX = summary.CenterX;
+                    centerY = summary.CenterY;
+                }
+                else
+                {
+                    area = stats.At<int>(label, (int)ConnectedComponentsTypes.Area);
+                    left = stats.At<int>(label, (int)ConnectedComponentsTypes.Left);
+                    top = stats.At<int>(label, (int)ConnectedComponentsTypes.Top);
+                    width = stats.At<int>(label, (int)ConnectedComponentsTypes.Width);
+                    height = stats.At<int>(label, (int)ConnectedComponentsTypes.Height);
+                    centerX = centroids.At<double>(label, 0);
+                    centerY = centroids.At<double>(label, 1);
+                }
+
+                if (area < minArea || area > maxArea || width <= 0 || height <= 0)
                 {
                     continue;
                 }
 
-                var left = stats.At<int>(label, (int)ConnectedComponentsTypes.Left);
-                var top = stats.At<int>(label, (int)ConnectedComponentsTypes.Top);
-                var width = stats.At<int>(label, (int)ConnectedComponentsTypes.Width);
-                var height = stats.At<int>(label, (int)ConnectedComponentsTypes.Height);
-
-                if (width <= 0 || height <= 0)
+                if (excludeBorderBlobs &&
+                    BlobAnalysisEngine.TouchesImageBorder(left, top, width, height, binary.Cols, binary.Rows))
                 {
                     continue;
                 }
@@ -331,6 +335,13 @@ public class BlobDetectionOperator : OperatorBase
                 var rectArea = (double)width * height;
                 var rectangularity = rectArea > 0 ? contourArea / rectArea : 0.0;
 
+                var contourCoords = new (double X, double Y)[contour.Length];
+                for (var idx = 0; idx < contour.Length; idx++)
+                {
+                    contourCoords[idx] = (contour[idx].X + rect.X, contour[idx].Y + rect.Y);
+                }
+
+                var obb = BlobAnalysisEngine.ComputeOrientedBoundingBox(contourCoords, area);
                 var circularity = ComputeCircularity(contour, contourArea, perimeter);
 
                 var moments = Cv2.Moments(mask, true);
@@ -338,9 +349,6 @@ public class BlobDetectionOperator : OperatorBase
 
                 var holeCount = CountHoles(hierarchy, externalIndex);
                 var eulerNumber = 1 - holeCount;
-
-                var centerX = centroids.At<double>(label, 0);
-                var centerY = centroids.At<double>(label, 1);
 
                 var meanGray = 0.0;
                 var grayDeviation = 0.0;
@@ -375,6 +383,11 @@ public class BlobDetectionOperator : OperatorBase
                     continue;
                 }
 
+                if (minOrientedRectangularity > 0 && obb.OrientedRectangularity < minOrientedRectangularity)
+                {
+                    continue;
+                }
+
                 if (minEccentricity > 0 && eccentricity < minEccentricity)
                 {
                     continue;
@@ -388,6 +401,11 @@ public class BlobDetectionOperator : OperatorBase
                     ["Circularity"] = circularity,
                     ["Convexity"] = convexity,
                     ["Rectangularity"] = rectangularity,
+                    ["OrientedRectangularity"] = obb.OrientedRectangularity,
+                    ["Angle"] = obb.AngleDegrees,
+                    ["AspectRatio"] = obb.AspectRatio,
+                    ["MajorAxisLength"] = obb.MajorLength,
+                    ["MinorAxisLength"] = obb.MinorLength,
                     ["Eccentricity"] = eccentricity,
                     ["EulerNumber"] = eulerNumber,
                     ["MeanGray"] = meanGray,
@@ -427,6 +445,11 @@ public class BlobDetectionOperator : OperatorBase
                     { "Circularity", circularity },
                     { "Convexity", convexity },
                     { "Rectangularity", rectangularity },
+                    { "OrientedRectangularity", obb.OrientedRectangularity },
+                    { "Angle", obb.AngleDegrees },
+                    { "AspectRatio", obb.AspectRatio },
+                    { "MajorAxisLength", obb.MajorLength },
+                    { "MinorAxisLength", obb.MinorLength },
                     { "Eccentricity", eccentricity },
                     { "EulerNumber", eulerNumber },
                     { "MeanGray", meanGray },
@@ -508,7 +531,187 @@ public class BlobDetectionOperator : OperatorBase
             return ValidationResult.Invalid("Color must be White or Black.");
         }
 
+        var segmentationMode = GetStringParam(@operator, "SegmentationMode", "Otsu");
+        var validModes = new[] { "Otsu", "DynamicLocal", "DirectBinary" };
+        if (!validModes.Contains(segmentationMode, StringComparer.OrdinalIgnoreCase))
+        {
+            return ValidationResult.Invalid($"SegmentationMode must be one of: {string.Join(", ", validModes)}");
+        }
+
+        var bgKernelSize = GetIntParam(@operator, "BgKernelSize", 51);
+        if (bgKernelSize < 3 || bgKernelSize > 511)
+        {
+            return ValidationResult.Invalid("BgKernelSize must be between 3 and 511.");
+        }
+
+        var dynamicOffset = GetDoubleParam(@operator, "DynamicOffset", 15.0);
+        if (dynamicOffset < 0.0 || dynamicOffset > 255.0)
+        {
+            return ValidationResult.Invalid("DynamicOffset must be between 0 and 255.");
+        }
+
+        var morphOpenSize = GetIntParam(@operator, "MorphOpenSize", 0);
+        if (morphOpenSize < 0 || morphOpenSize > 31)
+        {
+            return ValidationResult.Invalid("MorphOpenSize must be between 0 and 31.");
+        }
+
+        var watershedMinPeakDistance = GetIntParam(@operator, "WatershedMinPeakDistance", 15);
+        if (watershedMinPeakDistance < 3 || watershedMinPeakDistance > 255)
+        {
+            return ValidationResult.Invalid("WatershedMinPeakDistance must be between 3 and 255.");
+        }
+
+        var watershedDistRatio = GetDoubleParam(@operator, "WatershedDistRatio", 0.45);
+        if (watershedDistRatio < 0.05 || watershedDistRatio > 0.95)
+        {
+            return ValidationResult.Invalid("WatershedDistRatio must be between 0.05 and 0.95.");
+        }
+
+        var minOrientedRect = GetDoubleParam(@operator, "MinOrientedRectangularity", 0.0);
+        if (minOrientedRect < 0.0 || minOrientedRect > 1.0)
+        {
+            return ValidationResult.Invalid("MinOrientedRectangularity must be between 0 and 1.");
+        }
+
+        var featureFilter = GetStringParam(@operator, "FeatureFilter", string.Empty);
+        if (!string.IsNullOrWhiteSpace(featureFilter) &&
+            !TryCompileFeatureFilter(featureFilter, out _, out var compileError))
+        {
+            return ValidationResult.Invalid(FormatFeatureFilterError(compileError));
+        }
+
         return ValidationResult.Valid();
+    }
+
+    private static void ConvertToGray8U(Mat src, Mat dst)
+    {
+        if (src.Channels() == 4)
+        {
+            Cv2.CvtColor(src, dst, ColorConversionCodes.BGRA2GRAY);
+        }
+        else if (src.Channels() > 1)
+        {
+            Cv2.CvtColor(src, dst, ColorConversionCodes.BGR2GRAY);
+        }
+        else
+        {
+            src.CopyTo(dst);
+        }
+
+        if (dst.Depth() != MatType.CV_8U)
+        {
+            dst.ConvertTo(dst, MatType.CV_8U);
+        }
+    }
+
+    private static byte[] CopyMatToFlatByteArray(Mat mat)
+    {
+        var width = mat.Cols;
+        var height = mat.Rows;
+        var buffer = new byte[width * height];
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(mat.Data, buffer, 0, buffer.Length);
+            return buffer;
+        }
+
+        var stepBytes = mat.Step();
+        for (var y = 0; y < height; y++)
+        {
+            var rowPtr = IntPtr.Add(mat.Data, (int)(y * stepBytes));
+            Marshal.Copy(rowPtr, buffer, y * width, width);
+        }
+
+        return buffer;
+    }
+
+    private static void CopyFlatByteArrayToMat(byte[] buffer, int width, int height, Mat dst)
+    {
+        dst.Create(height, width, MatType.CV_8UC1);
+        if (dst.IsContinuous())
+        {
+            Marshal.Copy(buffer, 0, dst.Data, buffer.Length);
+            return;
+        }
+
+        var stepBytes = dst.Step();
+        for (var y = 0; y < height; y++)
+        {
+            var rowPtr = IntPtr.Add(dst.Data, (int)(y * stepBytes));
+            Marshal.Copy(buffer, y * width, rowPtr, width);
+        }
+    }
+
+    private static void CopyFlatIntArrayToMat(int[] buffer, int width, int height, Mat dst)
+    {
+        dst.Create(height, width, MatType.CV_32SC1);
+        if (dst.IsContinuous())
+        {
+            Marshal.Copy(buffer, 0, dst.Data, buffer.Length);
+            return;
+        }
+
+        var stepBytes = dst.Step();
+        for (var y = 0; y < height; y++)
+        {
+            var rowPtr = IntPtr.Add(dst.Data, (int)(y * stepBytes));
+            Marshal.Copy(buffer, y * width, rowPtr, width);
+        }
+    }
+
+    private static ComponentSummary[] BuildWatershedSummaries(int[] labels, int width, int height, int maxLabel)
+    {
+        var summaries = new ComponentSummary[maxLabel + 1];
+        for (var i = 1; i <= maxLabel; i++)
+        {
+            summaries[i].MinX = int.MaxValue;
+            summaries[i].MinY = int.MaxValue;
+            summaries[i].MaxX = int.MinValue;
+            summaries[i].MaxY = int.MinValue;
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            var row = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var lbl = labels[row + x];
+                if (lbl <= 0 || lbl > maxLabel)
+                {
+                    continue;
+                }
+
+                ref var s = ref summaries[lbl];
+                s.Area++;
+                s.SumX += x;
+                s.SumY += y;
+                if (x < s.MinX) s.MinX = x;
+                if (x > s.MaxX) s.MaxX = x;
+                if (y < s.MinY) s.MinY = y;
+                if (y > s.MaxY) s.MaxY = y;
+            }
+        }
+
+        return summaries;
+    }
+
+    private struct ComponentSummary
+    {
+        public int Area;
+        public long SumX;
+        public long SumY;
+        public int MinX;
+        public int MinY;
+        public int MaxX;
+        public int MaxY;
+
+        public readonly int Left => Area > 0 ? MinX : 0;
+        public readonly int Top => Area > 0 ? MinY : 0;
+        public readonly int Width => Area > 0 ? (MaxX - MinX + 1) : 0;
+        public readonly int Height => Area > 0 ? (MaxY - MinY + 1) : 0;
+        public readonly double CenterX => Area > 0 ? (double)SumX / Area : 0.0;
+        public readonly double CenterY => Area > 0 ? (double)SumY / Area : 0.0;
     }
 
     private static (double eccentricity, double inertiaRatio) ComputeEccentricityAndInertia(Moments moments)
@@ -631,6 +834,11 @@ public class BlobDetectionOperator : OperatorBase
         "Circularity",
         "Convexity",
         "Rectangularity",
+        "OrientedRectangularity",
+        "Angle",
+        "AspectRatio",
+        "MajorAxisLength",
+        "MinorAxisLength",
         "Eccentricity",
         "EulerNumber",
         "MeanGray",

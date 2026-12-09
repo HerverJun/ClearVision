@@ -1,0 +1,269 @@
+using ClearVision.Product.Infrastructure.Operators;
+using FluentAssertions;
+
+namespace ClearVision.Product.Tests.Operators;
+
+[TestClassification(TestDomain.Detection, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "operator-quality")]
+public sealed class BlobAnalysisEngineTests
+{
+    [Fact]
+    public void SegmentDynamicLocal_WithStrongIlluminationGradientAndTinyDarkDefects_ShouldDetectAllDefects()
+    {
+        const int width = 200;
+        const int height = 160;
+        var gray = new byte[width * height];
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                // 从左 70 到右 210 的强线性斜射光照梯度
+                var bg = 70.0 + (140.0 * x / (width - 1.0));
+                gray[(y * width) + x] = (byte)Math.Clamp(Math.Round(bg), 0, 255);
+            }
+        }
+
+        // 注入 4 个极小面积暗缺陷（总面积占比 < 0.5%），局部温差 -36 灰阶
+        (int Cx, int Cy, int R)[] defects = [(35, 45, 4), (75, 110, 4), (125, 55, 5), (165, 120, 4)];
+        foreach (var (cx, cy, r) in defects)
+        {
+            for (var y = cy - r; y <= cy + r; y++)
+            {
+                for (var x = cx - r; x <= cx + r; x++)
+                {
+                    if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= r * r)
+                    {
+                        var idx = (y * width) + x;
+                        gray[idx] = (byte)Math.Max(0, gray[idx] - 36);
+                    }
+                }
+            }
+        }
+
+        var binary = BlobAnalysisEngine.SegmentDynamicLocal(
+            gray,
+            width,
+            height,
+            bgKernelSize: 41,
+            dynamicOffset: 16.0,
+            detectDarkObjects: true);
+
+        var (_, count) = BlobAnalysisEngine.LabelConnectedComponents8(binary, width, height);
+        count.Should().Be(4);
+    }
+
+    [Fact]
+    public void SegmentDynamicLocal_OnDefectFreeVignettedNoisyBackground_ShouldReturnZeroFalsePositives()
+    {
+        const int width = 180;
+        const int height = 140;
+        var gray = new byte[width * height];
+        var rng = new Random(20261209);
+
+        for (var y = 0; y < height; y++)
+        {
+            var ny = (y - (height * 0.5)) / (height * 0.5);
+            for (var x = 0; x < width; x++)
+            {
+                var nx = (x - (width * 0.5)) / (width * 0.5);
+                var vignette = 165.0 - (24.0 * ((nx * nx) + (ny * ny)));
+                // 均匀有界传感器噪声 [-6, +6]
+                var noise = (rng.NextDouble() * 12.0) - 6.0;
+                gray[(y * width) + x] = (byte)Math.Clamp(Math.Round(vignette + noise), 0, 255);
+            }
+        }
+
+        var binary = BlobAnalysisEngine.SegmentDynamicLocal(
+            gray,
+            width,
+            height,
+            bgKernelSize: 35,
+            dynamicOffset: 15.0,
+            detectDarkObjects: true);
+
+        var (_, count) = BlobAnalysisEngine.LabelConnectedComponents8(binary, width, height);
+        count.Should().Be(0);
+    }
+
+    [Fact]
+    public void SegmentDirectBinary_ShouldRespectColorPolarityWithoutSecondaryThresholdDrift()
+    {
+        const int width = 16;
+        const int height = 16;
+        var gray = new byte[width * height];
+        // 仅 1 个亮像素（255），其余全 0
+        gray[(8 * width) + 8] = 255;
+
+        var whiteFg = BlobAnalysisEngine.SegmentDirectBinary(gray, width, height, detectDarkObjects: false);
+        whiteFg.Count(v => v == 255).Should().Be(1);
+
+        var darkFg = BlobAnalysisEngine.SegmentDirectBinary(gray, width, height, detectDarkObjects: true);
+        darkFg.Count(v => v == 255).Should().Be((width * height) - 1);
+    }
+
+    [Fact]
+    public void SplitTouchingBlobsWatershed_WithOverlappingCircles_ShouldSeparateIntoDistinctComponents()
+    {
+        const int width = 160;
+        const int height = 100;
+        var binary = new byte[width * height];
+
+        // 两个半径 22、圆心间距 35（重叠粘连 9 px）的圆 + 一个独立圆
+        (int Cx, int Cy, int R)[] circles = [(42, 50, 22), (77, 50, 22), (128, 50, 18)];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                foreach (var (cx, cy, r) in circles)
+                {
+                    if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= r * r)
+                    {
+                        binary[(y * width) + x] = 255;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 普通 8 连通会将前两个粘连圆合并为 1 个（共 2 个连通域）
+        var (_, ccCount) = BlobAnalysisEngine.LabelConnectedComponents8(binary, width, height);
+        ccCount.Should().Be(2);
+
+        // 分水岭应准确拆分为 3 个独立目标，且每个目标面积接近各自圆面积
+        var (wsLabels, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+            binary,
+            width,
+            height,
+            minPeakDistance: 17,
+            minDistRatio: 0.45);
+
+        wsCount.Should().Be(3);
+        for (var lbl = 1; lbl <= wsCount; lbl++)
+        {
+            var area = wsLabels.Count(v => v == lbl);
+            area.Should().BeGreaterThan(800);
+        }
+    }
+
+    [Fact]
+    public void SplitTouchingBlobsWatershed_WithMixedLargeAndSmallBlobs_ShouldPreserveSmallComponent()
+    {
+        const int width = 140;
+        const int height = 90;
+        var binary = new byte[width * height];
+
+        // 一个半径 26 的大圆 + 一个半径仅 4 的小圆（验证组件级自适应峰值比例不会丢弃小目标）
+        (int Cx, int Cy, int R)[] circles = [(48, 45, 26), (112, 45, 4)];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                foreach (var (cx, cy, r) in circles)
+                {
+                    if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= r * r)
+                    {
+                        binary[(y * width) + x] = 255;
+                        break;
+                    }
+                }
+            }
+        }
+
+        var (wsLabels, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+            binary,
+            width,
+            height,
+            minPeakDistance: 15,
+            minDistRatio: 0.5);
+
+        wsCount.Should().Be(2);
+        wsLabels.Count(v => v > 0).Should().Be(binary.Count(v => v > 0));
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(22.5)]
+    [InlineData(45.0)]
+    [InlineData(67.5)]
+    public void ComputeOrientedBoundingBox_WithRotatedRectangles_ShouldMaintainRotationInvariantRectangularity(double angleDeg)
+    {
+        const double cx = 80.0;
+        const double cy = 80.0;
+        const double halfMajor = 26.0;
+        const double halfMinor = 11.0;
+        var rad = angleDeg * Math.PI / 180.0;
+        var cos = Math.Cos(rad);
+        var sin = Math.Sin(rad);
+
+        var points = new List<(double X, double Y)>();
+        var pixelArea = 0;
+        for (var y = 10; y < 150; y++)
+        {
+            for (var x = 10; x < 150; x++)
+            {
+                var dx = x - cx;
+                var dy = y - cy;
+                var u = (dx * cos) + (dy * sin);
+                var v = (-dx * sin) + (dy * cos);
+                if (Math.Abs(u) <= halfMajor && Math.Abs(v) <= halfMinor)
+                {
+                    pixelArea++;
+                    // 仅收集边界像素或全部像素（凸包等价）
+                    points.Add((x, y));
+                }
+            }
+        }
+
+        var metrics = BlobAnalysisEngine.ComputeOrientedBoundingBox(points.ToArray(), pixelArea);
+
+        metrics.OrientedRectangularity.Should().BeGreaterThan(0.92);
+        metrics.AspectRatio.Should().BeApproximately(halfMajor / halfMinor, 0.25);
+        Math.Abs(metrics.AngleDegrees - angleDeg).Should().BeLessThan(2.5);
+    }
+
+    [Fact]
+    public void ComputeOrientedBoundingBox_WithSinglePixelThinLine_ShouldNotCollapseAreaToZero()
+    {
+        var linePoints = Enumerable.Range(10, 20).Select(x => ((double)x, 15.0)).ToArray();
+        var metrics = BlobAnalysisEngine.ComputeOrientedBoundingBox(linePoints, pixelArea: 20);
+
+        metrics.MajorLength.Should().BeApproximately(20.0, 1e-6);
+        metrics.MinorLength.Should().BeApproximately(1.0, 1e-6);
+        metrics.OrientedRectangularity.Should().BeApproximately(1.0, 1e-6);
+    }
+
+    [Theory]
+    [InlineData(0, 10, 5, 5, 100, 100, true)]
+    [InlineData(10, 0, 5, 5, 100, 100, true)]
+    [InlineData(95, 10, 5, 5, 100, 100, true)]
+    [InlineData(10, 95, 5, 5, 100, 100, true)]
+    [InlineData(1, 1, 98, 98, 100, 100, false)]
+    public void TouchesImageBorder_ShouldClassifyCorrectly(
+        int left,
+        int top,
+        int width,
+        int height,
+        int imageWidth,
+        int imageHeight,
+        bool expected)
+    {
+        BlobAnalysisEngine.TouchesImageBorder(left, top, width, height, imageWidth, imageHeight)
+            .Should().Be(expected);
+    }
+
+    [Fact]
+    public void EngineOperations_WhenCancelled_ShouldThrowOperationCanceledException()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var gray = new byte[64 * 64];
+        gray[100] = 255;
+
+        Action actDynamic = () => BlobAnalysisEngine.SegmentDynamicLocal(gray, 64, 64, 15, 10.0, false, cts.Token);
+        actDynamic.Should().Throw<OperationCanceledException>();
+
+        Action actWatershed = () => BlobAnalysisEngine.SplitTouchingBlobsWatershed(gray, 64, 64, 9, 0.45, cts.Token);
+        actWatershed.Should().Throw<OperationCanceledException>();
+    }
+}
