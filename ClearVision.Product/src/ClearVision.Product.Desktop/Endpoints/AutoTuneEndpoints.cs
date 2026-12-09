@@ -105,8 +105,15 @@ public static class AutoTuneEndpoints
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "[AutoTuneAPI] 线序预览分析失败");
-                return Results.Problem(ex.Message);
+                logger.LogError(ex, "[AutoTuneAPI] 线序预览分析失败 TraceId={TraceId}", context.TraceIdentifier);
+                return Results.Json(
+                    new
+                    {
+                        code = "AUTOTUNE_PREVIEW_FAILED",
+                        message = "线序预览分析失败，请查看服务端日志。",
+                        traceId = context.TraceIdentifier
+                    },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
             finally
             {
@@ -220,8 +227,15 @@ public static class AutoTuneEndpoints
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "[AutoTuneAPI] 场景级自动调参失败");
-                return Results.Problem(ex.Message);
+                logger.LogError(ex, "[AutoTuneAPI] 场景级自动调参失败 TraceId={TraceId}", context.TraceIdentifier);
+                return Results.Json(
+                    new
+                    {
+                        code = "AUTOTUNE_SCENARIO_FAILED",
+                        message = "场景级自动调参失败，请查看服务端日志。",
+                        traceId = context.TraceIdentifier
+                    },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
             finally
             {
@@ -235,6 +249,7 @@ public static class AutoTuneEndpoints
         // POST /api/autotune/suggest - 获取参数建议（快速建议，不调参）
         group.MapPost("/suggest", (
             ParameterSuggestionRequest request,
+            HttpContext context,
             IPreviewMetricsAnalyzer metricsAnalyzer,
             ILogger<AutoTuneService> logger,
             CancellationToken ct) =>
@@ -278,8 +293,15 @@ public static class AutoTuneEndpoints
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "[AutoTuneAPI] 获取参数建议失败");
-                return Results.Problem(ex.Message);
+                logger.LogError(ex, "[AutoTuneAPI] 获取参数建议失败 TraceId={TraceId}", context.TraceIdentifier);
+                return Results.Json(
+                    new
+                    {
+                        code = "AUTOTUNE_SUGGEST_FAILED",
+                        message = "获取参数建议失败，请查看服务端日志。",
+                        traceId = context.TraceIdentifier
+                    },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
         })
         .WithName("GetParameterSuggestions")

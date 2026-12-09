@@ -3,6 +3,8 @@ using ClearVision.Product.Infrastructure.AI.AgentV2;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Desktop.Endpoints;
 
@@ -120,9 +122,28 @@ public static class VisionAgentV2Endpoints
                     imageUrl = $"/api/ai-v2/sessions/{sessionId}/images/{artifact.ImageId}"
                 });
             }
-            catch (Exception ex)
+            catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                var logger = httpContext.RequestServices
+                    .GetService<ILoggerFactory>()
+                    ?.CreateLogger("ClearVision.Product.Desktop.VisionAgentV2Endpoints");
+                logger?.LogError(ex, "[VisionAgentV2] Attachment upload failed. TraceId={TraceId}", httpContext.TraceIdentifier);
+                return Results.Json(
+                    new
+                    {
+                        code = "ATTACHMENT_UPLOAD_FAILED",
+                        message = "附件处理失败，请查看服务端日志。",
+                        traceId = httpContext.TraceIdentifier
+                    },
+                    statusCode: StatusCodes.Status500InternalServerError);
             }
         });
 

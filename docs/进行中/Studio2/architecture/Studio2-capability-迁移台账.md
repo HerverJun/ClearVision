@@ -4,7 +4,8 @@
 > 日期：2026-07-01
 > Initial SHA：`789e9ec643390f5a79c68cfa6c4b401c1a679be3`
 > 历史维护规则：本文件记录 Studio 2.0 capability 迁移白名单；2026-08-28 起不再以表内“默认 on/当前状态”作为运行时事实，新的迁移或挂载必须先更新 G16/current plan 和单一 flag authority。
-> 2026-08-28 当前 release 决定：本表保留为历史迁移与 owner 证据，不再授权直接切换 `/v2`。当前唯一 production root 是 `wwwroot/index.html + app.js + capability owners`，FrontendV2 为 non-production；未来 Vue/StudioUI 迁移须另立完整 parity/migration epic。当前执行权威见 [G16](../goals/G16.md) 与 [统一补齐 TODO](../../当前计划/ClearVision-未尽事项统一补齐TODO-2026-08-28.md) U05。
+> 当前现状纠偏（单前端入口）：历史 `FrontendV2/`（`wwwroot/v2/`）与旧 `wwwroot/index.html + app.js` 双前端结构已收敛为单一生产前端 **`ClearVision.Product/src/ClearVision.Product.Desktop/StudioFrontend/`**，由 Desktop `.csproj` 构建输出至 `wwwroot/app/`（入口 `/app/index.html`，`/` 与 `/index.html` 重定向至 `/app/index.html`，`/v2` 固定返回 404）。下表仅作为历史迁移决策与归档证据保留。
+> 2026-08-28 历史 release 决定：本表保留为历史迁移与 owner 证据，不再授权直接切换 `/v2`；相关历史记录见 [G16](../goals/G16.md) 与 [统一补齐 TODO](../../当前计划/ClearVision-未尽事项统一补齐TODO-2026-08-28.md) U05。
 > 术语纠偏：G15 `*CapabilityOwner` 模块位于当前 `wwwroot/src`/`app.js` root，不等于 `Desktop/FrontendV2`。Property、Preview、GlobalVariables、Project、ResultsReview owner 继续生产挂载；Settings、Inspection、AI 的不完整实验 owner 已按本次 disposition 删除，不能再按 2026-07 历史目标启用。
 > Wave 0 implementation/evidence SHA：`1e2342c3909cb1f157d902aef1338e92f1ac44a3`。
 
