@@ -124,6 +124,8 @@ internal sealed class SparseMatchCandidate
 /// </summary>
 internal static class SparseGradientShapeEngine
 {
+    private const float LowContrastMagFloor = 4.0f;
+
     /// <summary>
     /// 从原始灰度缓冲区构建 3×3 高斯平滑 + Sobel 局部归一化单位梯度场（纯托管实现，不依赖 OpenCvSharp 原生库）。
     /// </summary>
@@ -132,7 +134,7 @@ internal static class SparseGradientShapeEngine
         int width,
         int height,
         float minMagRatio = 0.12f,
-        float minMagAbs = 6.0f)
+        float minMagAbs = LowContrastMagFloor)
     {
         var count = width * height;
         if (width < 3 || height < 3 || gray.Length < count)
@@ -173,7 +175,7 @@ internal static class SparseGradientShapeEngine
         int width,
         int height,
         float minMagRatio = 0.12f,
-        float minMagAbs = 6.0f)
+        float minMagAbs = LowContrastMagFloor)
     {
         var count = width * height;
         var gxU = new float[count];
@@ -322,11 +324,11 @@ internal static class SparseGradientShapeEngine
                 }
             }
 
-            // 低对比度或细小模板兜底：放宽到 88 分位强梯度点
+            // 低对比度或细小模板兜底：放宽到 88 分位强梯度点，与场景单位梯度场下限保持一致
             if (candidates.Count < 20)
             {
                 candidates.Clear();
-                var fallbackTh = MathF.Max(4.0f, p88);
+                var fallbackTh = MathF.Max(LowContrastMagFloor, p88);
                 for (var y = border; y < height - border; y++)
                 {
                     var row = y * width;
