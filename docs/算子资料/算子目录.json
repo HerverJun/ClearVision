@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-09T09:51:04.1298173+00:00",
-  "generationFingerprint": "286EE757C97B400A5FDE517DB47A8A6D3F003D04550E341A76825FB17676335D",
+  "generatedAt": "2026-12-09T10:30:15.8804888+00:00",
+  "generationFingerprint": "BC1DD0EFAC998A100608F3FEAEB67BB17AEADD9C7749CC1A849F2E988D401AE8",
   "totalCount": 158,
   "population": {
     "enumTotal": 162,
@@ -18011,6 +18011,10 @@
             {
               "value": "GaussianFit",
               "label": "GaussianFit"
+            },
+            {
+              "value": "Devernay",
+              "label": "Devernay"
             }
           ]
         },
@@ -18103,7 +18107,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "64BD99771802D582261922E0E55F384E45D7347BFBB5EE1D640EB0486C48A6FB",
+      "generationFingerprint": "E012AC660518A24C632828F0509F5078C23BF2C6F73DB6B11218598F5E7563A2",
       "docPath": "算子资料/算子名片/SubpixelEdgeDetection.md"
     },
     {
