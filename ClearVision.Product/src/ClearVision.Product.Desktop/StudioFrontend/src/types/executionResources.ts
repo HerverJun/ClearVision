@@ -135,6 +135,12 @@ export function createDefaultSerialProfile(index: number): SerialExecutionResour
   };
 }
 
+function parseFiniteNumber(value: unknown, fallback: number): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 export function normalizeExecutionResources(raw: unknown): ExecutionResourcesPayload {
   const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const rawPlc = Array.isArray(source.plcProfiles) ? source.plcProfiles : [];
@@ -154,11 +160,11 @@ export function normalizeExecutionResources(raw: unknown): ExecutionResourcesPay
         enabled: Boolean(item.enabled),
         protocol,
         host: String(item.host ?? '').trim(),
-        port: Number(item.port ?? 502) || 502,
+        port: parseFiniteNumber(item.port, defaultPortForPlcProtocol(protocol)),
         cpuType: String(item.cpuType ?? 'S71200').trim() || 'S71200',
-        rack: Number(item.rack ?? 0) || 0,
-        slot: Number(item.slot ?? 1) || 1,
-        unitId: Number(item.unitId ?? 1) || 1,
+        rack: parseFiniteNumber(item.rack, 0),
+        slot: parseFiniteNumber(item.slot, 1),
+        unitId: parseFiniteNumber(item.unitId, 1),
         bindings: rawBindings
           .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
           .map((b) => ({
@@ -166,7 +172,7 @@ export function normalizeExecutionResources(raw: unknown): ExecutionResourcesPay
             dataType: String(b.dataType ?? 'Word').trim() || 'Word',
             canRead: b.canRead !== false,
             canWrite: Boolean(b.canWrite),
-            maxElementCount: Number(b.maxElementCount ?? 1) || 1,
+            maxElementCount: parseFiniteNumber(b.maxElementCount, 1),
             allowedFunctionCodes: Array.isArray(b.allowedFunctionCodes)
               ? b.allowedFunctionCodes.map((fc) => String(fc).trim()).filter(Boolean)
               : [],
@@ -183,8 +189,8 @@ export function normalizeExecutionResources(raw: unknown): ExecutionResourcesPay
         id: String(item.id ?? '').trim(),
         enabled: Boolean(item.enabled),
         portName: String(item.portName ?? '').trim(),
-        baudRate: Number(item.baudRate ?? 9600) || 9600,
-        dataBits: Number(item.dataBits ?? 8) || 8,
+        baudRate: parseFiniteNumber(item.baudRate, 9600),
+        dataBits: parseFiniteNumber(item.dataBits, 8),
         stopBits:
           stopBitsRaw === 'OnePointFive' || stopBitsRaw === 'Two' ? stopBitsRaw : 'One',
         parity: parityRaw === 'Odd' || parityRaw === 'Even' ? parityRaw : 'None',

@@ -78,7 +78,9 @@ async function handleSave(): Promise<void> {
 }
 
 onMounted(() => {
-  void handleLoad();
+  if (!store.loaded || !store.dirty) {
+    void handleLoad();
+  }
 });
 </script>
 

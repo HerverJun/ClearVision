@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { syncApiSessionBinding } from '@/lib/apiClient';
 import { useExecutionResourcesStore } from '@/stores/executionResources';
+import ExecutionResourcesTab from '@/components/settings/ExecutionResourcesTab.vue';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -93,5 +95,65 @@ describe('executionResources store contract', () => {
     expect(store.conflictRevision).toBe(7);
     expect(store.dirty).toBe(true);
     expect(store.draft.serialProfiles).toHaveLength(1);
+  });
+
+  it('preserves zero-valued S7 slot/rack during load and save normalization', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        const s7Profile = {
+          id: 's7-slot0',
+          enabled: true,
+          protocol: 'S7',
+          host: '192.168.0.10',
+          port: 102,
+          cpuType: 'S71500',
+          rack: 0,
+          slot: 0,
+          unitId: 1,
+          bindings: [{ address: 'DB1.DBW0', dataType: 'Word', canRead: true, canWrite: false, maxElementCount: 1, allowedFunctionCodes: [] }],
+        };
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body));
+          expect(body.plcProfiles[0].slot).toBe(0);
+          expect(body.plcProfiles[0].rack).toBe(0);
+          return json({ success: true, revision: 6, executionResources: { plcProfiles: body.plcProfiles, serialProfiles: [] } });
+        }
+        return json({ success: true, revision: 5, executionResources: { plcProfiles: [s7Profile], serialProfiles: [] } });
+      })
+    );
+
+    const store = useExecutionResourcesStore();
+    await store.load();
+    expect(store.draft.plcProfiles[0].slot).toBe(0);
+    expect(store.draft.plcProfiles[0].rack).toBe(0);
+
+    store.draft.plcProfiles[0].host = '192.168.0.11';
+    store.markChanged();
+    await store.save();
+    expect(store.draft.plcProfiles[0].slot).toBe(0);
+    expect(store.draft.plcProfiles[0].rack).toBe(0);
+  });
+
+  it('preserves unsaved draft when ExecutionResourcesTab remounts after switching tabs', async () => {
+    const fetchMock = vi.fn(() =>
+      json({ success: true, revision: 1, executionResources: { plcProfiles: [], serialProfiles: [] } })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = mount(ExecutionResourcesTab);
+    await flushPromises();
+    const store = useExecutionResourcesStore();
+    store.addPlcProfile();
+    expect(store.dirty).toBe(true);
+    expect(store.draft.plcProfiles).toHaveLength(1);
+    first.unmount();
+
+    const second = mount(ExecutionResourcesTab);
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(store.dirty).toBe(true);
+    expect(store.draft.plcProfiles).toHaveLength(1);
+    second.unmount();
   });
 });

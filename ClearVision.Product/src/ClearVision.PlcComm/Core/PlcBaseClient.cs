@@ -351,16 +351,36 @@ public abstract class PlcBaseClient : IPlcClient
             return false;
 
         await _communicationLock.WaitAsync(ct);
+        var enteredTransport = false;
         try
         {
             if (!IsConnected)
                 return false;
 
+            enteredTransport = true;
             return await PingCoreAsync(ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            if (enteredTransport)
+            {
+                await DisconnectSafeAfterFaultAsync(
+                    DisconnectionReason.NetworkError,
+                    "心跳检测已取消，已关闭可能残留未收响应的连接");
+            }
+
             throw;
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or SocketException)
+        {
+            if (enteredTransport)
+            {
+                await DisconnectSafeAfterFaultAsync(
+                    DisconnectionReason.NetworkError,
+                    $"心跳检测通信异常: {ex.Message}");
+            }
+
+            return false;
         }
         catch
         {

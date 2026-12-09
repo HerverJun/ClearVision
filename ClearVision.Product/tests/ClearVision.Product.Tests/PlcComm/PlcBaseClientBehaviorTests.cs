@@ -231,6 +231,61 @@ public class PlcBaseClientBehaviorTests
         sut.HasNetworkStream.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task PingAsync_WhenCancelledInFlight_ShouldDisconnectTransportBeforeThrowing()
+    {
+        var pingEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sut = new TestPlcClient(
+            (_, _, _) => Task.FromResult(OperateResult<byte[]>.Success([0x00, 0x01])),
+            (_, _, _) => Task.FromResult(OperateResult.Success()),
+            async ct =>
+            {
+                pingEntered.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return true;
+            });
+
+        using var pingCts = new CancellationTokenSource();
+        var pingTask = sut.PingAsync(pingCts.Token);
+        await pingEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        pingCts.Cancel();
+        var act = async () => await pingTask;
+        await act.Should().ThrowAsync<OperationCanceledException>();
+
+        sut.DisconnectCoreCallCount.Should().Be(1);
+        sut.IsConnected.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PingAsync_WhenCancelledWhileWaitingForCommunicationLock_ShouldKeepTransportConnected()
+    {
+        var readEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sut = new TestPlcClient(
+            async (_, _, ct) =>
+            {
+                readEntered.TrySetResult();
+                await releaseRead.Task.WaitAsync(ct);
+                return OperateResult<byte[]>.Success([0x12, 0x34]);
+            },
+            (_, _, _) => Task.FromResult(OperateResult.Success()));
+
+        var readTask = sut.ReadAsync("D100", 1);
+        await readEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var pingCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var pingAct = async () => await sut.PingAsync(pingCts.Token);
+        await pingAct.Should().ThrowAsync<OperationCanceledException>();
+
+        sut.DisconnectCoreCallCount.Should().Be(0);
+        sut.IsConnected.Should().BeTrue();
+
+        releaseRead.TrySetResult();
+        var readResult = await readTask;
+        readResult.IsSuccess.Should().BeTrue();
+    }
+
 
     private static TimeSpan InvokeGetRetryDelay(PlcBaseClient client, int retry)
     {
@@ -242,15 +297,18 @@ public class PlcBaseClientBehaviorTests
     {
         private readonly Func<string, ushort, CancellationToken, Task<OperateResult<byte[]>>> _readCore;
         private readonly Func<string, byte[], CancellationToken, Task<OperateResult>> _writeCore;
+        private readonly Func<CancellationToken, Task<bool>>? _pingCore;
         private bool _hasActiveConnection = true;
         private bool _isConnected = true;
 
         public TestPlcClient(
             Func<string, ushort, CancellationToken, Task<OperateResult<byte[]>>> readCore,
-            Func<string, byte[], CancellationToken, Task<OperateResult>> writeCore)
+            Func<string, byte[], CancellationToken, Task<OperateResult>> writeCore,
+            Func<CancellationToken, Task<bool>>? pingCore = null)
         {
             _readCore = readCore;
             _writeCore = writeCore;
+            _pingCore = pingCore;
         }
 
         public int ReadCoreCallCount { get; private set; }
@@ -296,6 +354,11 @@ public class PlcBaseClientBehaviorTests
         {
             WriteCoreCallCount++;
             return await _writeCore(address, value, ct);
+        }
+
+        protected override Task<bool> PingCoreAsync(CancellationToken ct)
+        {
+            return _pingCore != null ? _pingCore(ct) : base.PingCoreAsync(ct);
         }
     }
 
