@@ -332,14 +332,17 @@ public static class ModelCatalog
             return artifactPath;
         }
 
+        var normalizedArtifactPath = artifactPath
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
         var catalogDirectory = Path.GetDirectoryName(catalogPath) ?? Directory.GetCurrentDirectory();
         var repoRoot = Directory.GetParent(catalogDirectory)?.FullName ?? catalogDirectory;
         var candidates = new[]
         {
-            Path.GetFullPath(Path.Combine(catalogDirectory, artifactPath)),
-            Path.GetFullPath(Path.Combine(repoRoot, artifactPath))
+            Path.GetFullPath(Path.Combine(catalogDirectory, normalizedArtifactPath)),
+            Path.GetFullPath(Path.Combine(repoRoot, normalizedArtifactPath))
         };
 
-        return candidates.FirstOrDefault(File.Exists) ?? candidates[1];
+        return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
     }
 }

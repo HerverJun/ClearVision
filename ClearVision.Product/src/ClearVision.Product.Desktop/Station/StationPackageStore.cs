@@ -44,6 +44,7 @@ public sealed class StationPackageStore
     private readonly ILogger<StationPackageStore> _logger;
     private readonly IWorkflowArtifactAdmissionGate? _workflowArtifactAdmissionGate;
     private readonly string _rootDirectory;
+    private readonly string _smokeRootDirectory;
 
     public StationPackageStore(
         IServiceScopeFactory scopeFactory,
@@ -57,10 +58,15 @@ public sealed class StationPackageStore
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ClearVisionStudio",
             "packages");
+        _smokeRootDirectory = Path.Combine(
+            Path.GetTempPath(),
+            "ClearVisionStudio",
+            "smoke-packages");
         Directory.CreateDirectory(FilesDirectory);
     }
 
     private string FilesDirectory => Path.Combine(_rootDirectory, "files");
+    private string SmokeFilesDirectory => Path.Combine(_smokeRootDirectory, "files");
 
     public IReadOnlyList<StationPackageManifestDto> GetPackages()
     {
@@ -127,7 +133,7 @@ public sealed class StationPackageStore
         var packageId = $"pkg_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}"[..32];
         var packageName = "ClearVision Test Package";
         var packageVersion = "0.1.0";
-        var packageDirectory = Path.Combine(FilesDirectory, packageId);
+        var packageDirectory = Path.Combine(SmokeFilesDirectory, packageId);
         Directory.CreateDirectory(packageDirectory);
 
         var staging = Path.Combine(packageDirectory, "staging");
@@ -136,100 +142,110 @@ public sealed class StationPackageStore
             Directory.Delete(staging, recursive: true);
         }
 
-        var runtimeRoot = Path.Combine(staging, "package");
-        Directory.CreateDirectory(runtimeRoot);
-        Directory.CreateDirectory(Path.Combine(runtimeRoot, "quality"));
-        Directory.CreateDirectory(Path.Combine(runtimeRoot, "field"));
-
-        var flow = CreateSmokeFlow(packageId);
-        var flowBytes = JsonSerializer.SerializeToUtf8Bytes(flow, StablePackageJsonOptions);
-        var flowEntity = flow.ToEntity();
-        var flowHash = ExecutionFlowIdentity.ComputeFlowHash(flowEntity);
-        var runtimeManifest = new RuntimePackageManifest
-        {
-            PackageId = packageId,
-            PackageName = packageName,
-            RuntimeApiVersion = "1.0",
-            MinStationVersion = "0.1.0",
-            CreatedAt = DateTimeOffset.UtcNow,
-            CreatedBy = "Studio",
-            SourceProjectId = Guid.Empty,
-            EntryFlow = "flow.json",
-            FlowHash = flowHash,
-            DecisionConfigurationHash = ExecutionFlowIdentity.ComputeDecisionConfigurationHash(
-                flowEntity.DecisionConfiguration),
-            OperatorCatalogVersion = "test-package",
-            ExportAllowed = true,
-            PendingParameters = [],
-            MissingResources = [],
-            FieldExtensions = new RuntimeFieldExtensions
-            {
-                RuntimeParameters = "field/runtime-parameters.json",
-                DefaultSiteProfile = "field/station-profile.default.json"
-            }
-        };
-        var runtimeProfile = new RuntimeProfile();
-        var validationReport = new RuntimeValidationReport
-        {
-            GeneratedAtUtc = DateTimeOffset.UtcNow,
-            IsValid = true,
-            FlowHash = flowHash,
-            Notes =
-            [
-                "Purpose=Station remote deployment smoke test",
-                "OperatorCount=1",
-                "ConnectionCount=0"
-            ]
-        };
-        var parameterSchema = new RuntimeParameterSchema
-        {
-            PackageId = packageId,
-            FlowHash = flowHash,
-            Parameters = []
-        };
-        var defaultSiteProfile = new RuntimeSiteProfile
-        {
-            ProfileId = "package-default",
-            PackageId = packageId,
-            FlowHash = flowHash,
-            Revision = 0,
-            UpdatedAtUtc = runtimeManifest.CreatedAt,
-            UpdatedBy = "Studio",
-            Overrides = []
-        };
-
-        await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "package.json"), JsonSerializer.SerializeToUtf8Bytes(runtimeManifest, PackageJsonOptions), cancellationToken);
-        await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "flow.json"), flowBytes, cancellationToken);
-        await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "runtime-profile.json"), JsonSerializer.SerializeToUtf8Bytes(runtimeProfile, PackageJsonOptions), cancellationToken);
-        await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "quality", "validation-report.json"), JsonSerializer.SerializeToUtf8Bytes(validationReport, PackageJsonOptions), cancellationToken);
-        await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "field", "runtime-parameters.json"), JsonSerializer.SerializeToUtf8Bytes(parameterSchema, PackageJsonOptions), cancellationToken);
-        await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "field", "station-profile.default.json"), JsonSerializer.SerializeToUtf8Bytes(defaultSiteProfile, PackageJsonOptions), cancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(runtimeRoot, "README.runtime.md"), "ClearVision Station deployment smoke-test runtime package.", cancellationToken);
-
-        var manifest = new StationPackageManifestDto
-        {
-            PackageId = packageId,
-            PackageName = packageName,
-            PackageVersion = packageVersion,
-            PackageKind = StationPackageKind.Test,
-            FlowHash = flowHash,
-            CreatedBy = "Studio",
-            MinStationVersion = "0.1.0",
-            CreatedAtUtc = DateTimeOffset.UtcNow
-        };
-        await File.WriteAllTextAsync(
-            Path.Combine(staging, "manifest.json"),
-            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }),
-            cancellationToken);
-
         var targetFile = Path.Combine(packageDirectory, $"{packageId}.cvpkg");
-        if (File.Exists(targetFile))
+        StationPackageManifestDto manifest;
+        try
         {
-            File.Delete(targetFile);
-        }
+            var runtimeRoot = Path.Combine(staging, "package");
+            Directory.CreateDirectory(runtimeRoot);
+            Directory.CreateDirectory(Path.Combine(runtimeRoot, "quality"));
+            Directory.CreateDirectory(Path.Combine(runtimeRoot, "field"));
 
-        ZipFile.CreateFromDirectory(staging, targetFile, CompressionLevel.Fastest, includeBaseDirectory: false);
-        Directory.Delete(staging, recursive: true);
+            var flow = CreateSmokeFlow(packageId);
+            var flowBytes = JsonSerializer.SerializeToUtf8Bytes(flow, StablePackageJsonOptions);
+            var flowEntity = flow.ToEntity();
+            var flowHash = ExecutionFlowIdentity.ComputeFlowHash(flowEntity);
+            var runtimeManifest = new RuntimePackageManifest
+            {
+                PackageId = packageId,
+                PackageName = packageName,
+                RuntimeApiVersion = "1.0",
+                MinStationVersion = "0.1.0",
+                CreatedAt = DateTimeOffset.UtcNow,
+                CreatedBy = "Studio",
+                SourceProjectId = Guid.Empty,
+                EntryFlow = "flow.json",
+                FlowHash = flowHash,
+                DecisionConfigurationHash = ExecutionFlowIdentity.ComputeDecisionConfigurationHash(
+                    flowEntity.DecisionConfiguration),
+                OperatorCatalogVersion = "test-package",
+                ExportAllowed = true,
+                PendingParameters = [],
+                MissingResources = [],
+                FieldExtensions = new RuntimeFieldExtensions
+                {
+                    RuntimeParameters = "field/runtime-parameters.json",
+                    DefaultSiteProfile = "field/station-profile.default.json"
+                }
+            };
+            var runtimeProfile = new RuntimeProfile();
+            var validationReport = new RuntimeValidationReport
+            {
+                GeneratedAtUtc = DateTimeOffset.UtcNow,
+                IsValid = true,
+                FlowHash = flowHash,
+                Notes =
+                [
+                    "Purpose=Station remote deployment smoke test",
+                    "OperatorCount=1",
+                    "ConnectionCount=0"
+                ]
+            };
+            var parameterSchema = new RuntimeParameterSchema
+            {
+                PackageId = packageId,
+                FlowHash = flowHash,
+                Parameters = []
+            };
+            var defaultSiteProfile = new RuntimeSiteProfile
+            {
+                ProfileId = "package-default",
+                PackageId = packageId,
+                FlowHash = flowHash,
+                Revision = 0,
+                UpdatedAtUtc = runtimeManifest.CreatedAt,
+                UpdatedBy = "Studio",
+                Overrides = []
+            };
+
+            await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "package.json"), JsonSerializer.SerializeToUtf8Bytes(runtimeManifest, PackageJsonOptions), cancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "flow.json"), flowBytes, cancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "runtime-profile.json"), JsonSerializer.SerializeToUtf8Bytes(runtimeProfile, PackageJsonOptions), cancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "quality", "validation-report.json"), JsonSerializer.SerializeToUtf8Bytes(validationReport, PackageJsonOptions), cancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "field", "runtime-parameters.json"), JsonSerializer.SerializeToUtf8Bytes(parameterSchema, PackageJsonOptions), cancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(runtimeRoot, "field", "station-profile.default.json"), JsonSerializer.SerializeToUtf8Bytes(defaultSiteProfile, PackageJsonOptions), cancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(runtimeRoot, "README.runtime.md"), "ClearVision Station deployment smoke-test runtime package.", cancellationToken);
+
+            manifest = new StationPackageManifestDto
+            {
+                PackageId = packageId,
+                PackageName = packageName,
+                PackageVersion = packageVersion,
+                PackageKind = StationPackageKind.Test,
+                FlowHash = flowHash,
+                CreatedBy = "Studio",
+                MinStationVersion = "0.1.0",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(staging, "manifest.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }),
+                cancellationToken);
+
+            if (File.Exists(targetFile))
+            {
+                File.Delete(targetFile);
+            }
+
+            ZipFile.CreateFromDirectory(staging, targetFile, CompressionLevel.Fastest, includeBaseDirectory: false);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+        }
 
         manifest.SizeBytes = new FileInfo(targetFile).Length;
         manifest.Sha256 = await ComputeSha256Async(targetFile, cancellationToken);
@@ -546,7 +562,9 @@ public sealed class StationPackageStore
         {
             var fullPath = Path.GetFullPath(storedPath);
             var filesRoot = EnsureTrailingSeparator(Path.GetFullPath(FilesDirectory));
-            if (!fullPath.StartsWith(filesRoot, StringComparison.OrdinalIgnoreCase))
+            var smokeFilesRoot = EnsureTrailingSeparator(Path.GetFullPath(SmokeFilesDirectory));
+            if (!fullPath.StartsWith(filesRoot, StringComparison.OrdinalIgnoreCase) &&
+                !fullPath.StartsWith(smokeFilesRoot, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }

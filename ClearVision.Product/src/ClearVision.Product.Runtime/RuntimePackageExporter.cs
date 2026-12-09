@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Decisions;
@@ -812,14 +813,23 @@ public sealed class RuntimePackageExporter
                     continue;
                 }
 
-                var asset = await BundleResourceAsync(
-                    packageRoot,
-                    op,
-                    parameter.Name,
-                    sourcePath,
-                    bundledBySource,
-                    assets,
-                    cancellationToken);
+                var asset = parameter.Name.Equals("ModelCatalogPath", StringComparison.OrdinalIgnoreCase)
+                    ? await BundleModelCatalogAsync(
+                        packageRoot,
+                        op,
+                        parameter.Name,
+                        sourcePath,
+                        bundledBySource,
+                        assets,
+                        cancellationToken)
+                    : await BundleResourceAsync(
+                        packageRoot,
+                        op,
+                        parameter.Name,
+                        sourcePath,
+                        bundledBySource,
+                        assets,
+                        cancellationToken);
 
                 parameter.Value = asset.RelativePath;
             }
@@ -950,6 +960,128 @@ public sealed class RuntimePackageExporter
         return OperatorOutputAvailabilityEvaluator.ResolveStates(metadata, values, explicitNames)
             .FirstOrDefault(state => state.Output.Equals(outputName, StringComparison.OrdinalIgnoreCase))?
             .IsAvailable == true;
+    }
+
+    private static async Task<RuntimeBundledAsset> BundleModelCatalogAsync(
+        string packageRoot,
+        OperatorDto op,
+        string parameterName,
+        string sourcePath,
+        Dictionary<string, RuntimeBundledAsset> bundledBySource,
+        List<RuntimeBundledAsset> assets,
+        CancellationToken cancellationToken)
+    {
+        var resolvedCatalogPath = Path.GetFullPath(sourcePath);
+        if (bundledBySource.TryGetValue(resolvedCatalogPath, out var existing))
+        {
+            return existing;
+        }
+
+        var catalogJson = await File.ReadAllTextAsync(resolvedCatalogPath, cancellationToken);
+        var rootNode = JsonNode.Parse(
+            catalogJson,
+            documentOptions: new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+
+        var catalogRelativePath = BuildAssetRelativePath(op, parameterName, resolvedCatalogPath, isDirectory: false);
+        var catalogTargetPath = RuntimePathGuard.ResolveChildPath(packageRoot, catalogRelativePath);
+        var catalogTargetDirectory = Path.GetDirectoryName(catalogTargetPath)
+            ?? throw new RuntimePackageException($"Unable to resolve target directory for model catalog '{catalogRelativePath}'.");
+        var catalogRelativeDirectory = Path.GetDirectoryName(catalogRelativePath.Replace('/', Path.DirectorySeparatorChar))
+            ?? string.Empty;
+
+        var catalogSourceDirectory = Path.GetDirectoryName(resolvedCatalogPath) ?? Directory.GetCurrentDirectory();
+        var repoRoot = Directory.GetParent(catalogSourceDirectory)?.FullName ?? catalogSourceDirectory;
+
+        if (rootNode is JsonObject rootObj && rootObj["models"] is JsonArray modelsArray)
+        {
+            var usedModelFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entryNode in modelsArray)
+            {
+                if (entryNode is not JsonObject entryObj || entryObj["path"] is not JsonValue pathValue)
+                {
+                    continue;
+                }
+
+                if (!pathValue.TryGetValue<string>(out var rawPath) || string.IsNullOrWhiteSpace(rawPath))
+                {
+                    continue;
+                }
+
+                rawPath = rawPath.Trim();
+                if (Path.IsPathRooted(rawPath))
+                {
+                    throw new RuntimePackageException(
+                        $"导出被阻止：算子 {op.Name} 的模型目录 '{Path.GetFileName(resolvedCatalogPath)}' 包含无法归集的绝对路径 '{rawPath}'。请改为相对路径后重新导出。");
+                }
+
+                var normalizedRelative = rawPath
+                    .Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                var candidateInCatalogDir = Path.GetFullPath(Path.Combine(catalogSourceDirectory, normalizedRelative));
+                var candidateInParentDir = Path.GetFullPath(Path.Combine(repoRoot, normalizedRelative));
+                var resolvedModelFile = File.Exists(candidateInCatalogDir)
+                    ? candidateInCatalogDir
+                    : File.Exists(candidateInParentDir)
+                        ? candidateInParentDir
+                        : null;
+
+                if (resolvedModelFile == null)
+                {
+                    throw new RuntimePackageException(
+                        $"导出被阻止：算子 {op.Name} 的模型目录 '{Path.GetFileName(resolvedCatalogPath)}' 引用的模型文件不存在：'{rawPath}'。");
+                }
+
+                var safeFileName = RuntimePathGuard.SanitizeFileName(Path.GetFileName(resolvedModelFile), "model.onnx");
+                var candidateName = safeFileName;
+                var suffix = 1;
+                while (!bundledBySource.ContainsKey(resolvedModelFile) && !usedModelFileNames.Add(candidateName))
+                {
+                    var stem = Path.GetFileNameWithoutExtension(safeFileName);
+                    var ext = Path.GetExtension(safeFileName);
+                    candidateName = $"{stem}_{suffix++}{ext}";
+                }
+
+                var preferredModelRelativePath = ToPackageRelativePath(
+                    Path.Combine(catalogRelativeDirectory, "models", candidateName));
+                var modelAsset = await BundleResourceAsync(
+                    packageRoot,
+                    op,
+                    $"{parameterName}.model",
+                    resolvedModelFile,
+                    bundledBySource,
+                    assets,
+                    cancellationToken,
+                    preferredModelRelativePath);
+
+                var modelTargetPath = RuntimePathGuard.ResolveChildPath(packageRoot, modelAsset.RelativePath);
+                entryObj["path"] = ToPackageRelativePath(Path.GetRelativePath(catalogTargetDirectory, modelTargetPath));
+            }
+        }
+
+        Directory.CreateDirectory(catalogTargetDirectory);
+        var rewrittenJson = rootNode?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? catalogJson;
+        await File.WriteAllTextAsync(catalogTargetPath, rewrittenJson, cancellationToken);
+
+        var asset = new RuntimeBundledAsset
+        {
+            OperatorId = op.Id,
+            OperatorName = op.Name,
+            OperatorType = op.Type.ToString(),
+            ParameterName = parameterName,
+            FileName = Path.GetFileName(resolvedCatalogPath),
+            RelativePath = ToPackageRelativePath(catalogRelativePath),
+            Kind = "file",
+            LengthBytes = new FileInfo(catalogTargetPath).Length,
+            Sha256 = await ComputeFileSha256Async(catalogTargetPath, cancellationToken)
+        };
+
+        bundledBySource[resolvedCatalogPath] = asset;
+        assets.Add(asset);
+        return asset;
     }
 
     private static async Task<RuntimeBundledAsset> BundleResourceAsync(

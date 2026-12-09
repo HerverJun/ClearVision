@@ -252,14 +252,37 @@ public static class SimplePatchCoreDetector
             throw new ArgumentException("Feature bank path must not be empty.", nameof(path));
         }
 
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        var resolved = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(resolved);
         if (!string.IsNullOrWhiteSpace(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
         var json = JsonSerializer.Serialize(bank, JsonOptions);
-        File.WriteAllText(path, json);
+        var tempPath = $"{resolved}.{Guid.NewGuid():N}.tmp";
+        var backupPath = $"{resolved}.bak";
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            if (File.Exists(resolved))
+            {
+                File.Replace(tempPath, resolved, backupPath, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(tempPath, resolved);
+            }
+        }
+        catch
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+
+            throw;
+        }
     }
 
     public static SimplePatchCoreFeatureBank Load(string path)

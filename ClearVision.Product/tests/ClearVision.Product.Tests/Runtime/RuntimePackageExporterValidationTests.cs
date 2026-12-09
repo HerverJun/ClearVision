@@ -9,6 +9,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Infrastructure.AI.Runtime;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using ClearVision.Product.Runtime;
@@ -1125,6 +1126,175 @@ public class RuntimePackageExporterValidationTests
             AssetsHash: ProjectAssetJson.ComputeAssetsHash(project.Assets),
             SaveId: Guid.NewGuid(),
             SavedAtUtc: DateTimeOffset.UtcNow);
+
+    [Fact]
+    public async Task ExportAsync_ModelCatalog_ShouldBlockAbsolutePathsAndBundleRelativeModels()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            var imagePath = Path.Combine(root, "sample.png");
+            await File.WriteAllBytesAsync(imagePath, [1, 2, 3, 4]);
+
+            var externalModelPath = Path.Combine(root, "external-detector.onnx");
+            await File.WriteAllBytesAsync(externalModelPath, [9, 8, 7, 6]);
+
+            var catalogDir = Path.Combine(root, "models");
+            Directory.CreateDirectory(catalogDir);
+
+            // 1. Absolute path inside model_catalog.json must block export
+            var absoluteCatalogPath = Path.Combine(catalogDir, "absolute_catalog.json");
+            await File.WriteAllTextAsync(
+                absoluteCatalogPath,
+                JsonSerializer.Serialize(new
+                {
+                    models = new[]
+                    {
+                        new { id = "det-abs", name = "Absolute Detector", type = "detection", path = externalModelPath }
+                    }
+                }));
+
+            var blockedExportRoot = Path.Combine(root, "export-blocked");
+            Directory.CreateDirectory(blockedExportRoot);
+            var blockedProject = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "catalog-absolute-blocked",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto(
+                            "Image acquisition",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "File"),
+                            CreateParameter("FilePath", "file", imagePath),
+                            CreateParameter("CameraId", "cameraBinding", string.Empty)),
+                        CreateOperatorDto(
+                            "Detector",
+                            OperatorType.DeepLearning,
+                            CreateParameter("ModelPath", "file", string.Empty),
+                            CreateParameter("ModelId", "string", "det-abs"),
+                            CreateParameter("ModelCatalogPath", "file", absoluteCatalogPath),
+                            CreateParameter("Confidence", "double", 0.5),
+                            CreateParameter("ModelVersion", "enum", "Auto"),
+                            CreateParameter("LabelsPath", "file", string.Empty),
+                            CreateParameter("TargetClasses", "string", string.Empty)),
+                        CreateOperatorDto(
+                            "Result output",
+                            OperatorType.ResultOutput,
+                            CreateParameter("Format", "enum", "JSON"),
+                            CreateParameter("SaveToFile", "bool", false))
+                    ]
+                }
+            };
+
+            var exporter = CreateExporter();
+            var blockedAct = () => exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = blockedProject,
+                TargetRootDirectory = blockedExportRoot
+            });
+
+            await blockedAct.Should().ThrowAsync<RuntimePackageException>()
+                .WithMessage("*绝对路径*");
+            Directory.EnumerateDirectories(blockedExportRoot).Should().BeEmpty();
+
+            // 2. Relative path inside model_catalog.json must bundle model and rewrite path
+            var weightsDir = Path.Combine(catalogDir, "weights");
+            Directory.CreateDirectory(weightsDir);
+            var relativeModelFile = Path.Combine(weightsDir, "detector.onnx");
+            await File.WriteAllBytesAsync(relativeModelFile, [5, 6, 7, 8]);
+
+            var relativeCatalogPath = Path.Combine(catalogDir, "model_catalog.json");
+            await File.WriteAllTextAsync(
+                relativeCatalogPath,
+                JsonSerializer.Serialize(new
+                {
+                    models = new[]
+                    {
+                        new { id = "det-rel", name = "Relative Detector", type = "detection", path = "weights/detector.onnx" }
+                    }
+                }));
+
+            var okExportRoot = Path.Combine(root, "export-ok");
+            Directory.CreateDirectory(okExportRoot);
+            var okProject = new ProjectDto
+            {
+                Id = Guid.NewGuid(),
+                Name = "catalog-relative-ok",
+                Flow = new OperatorFlowDto
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "main",
+                    Operators =
+                    [
+                        CreateOperatorDto(
+                            "Image acquisition",
+                            OperatorType.ImageAcquisition,
+                            CreateParameter("SourceType", "enum", "File"),
+                            CreateParameter("FilePath", "file", imagePath),
+                            CreateParameter("CameraId", "cameraBinding", string.Empty)),
+                        CreateOperatorDto(
+                            "Detector",
+                            OperatorType.DeepLearning,
+                            CreateParameter("ModelPath", "file", string.Empty),
+                            CreateParameter("ModelId", "string", "det-rel"),
+                            CreateParameter("ModelCatalogPath", "file", relativeCatalogPath),
+                            CreateParameter("Confidence", "double", 0.5),
+                            CreateParameter("ModelVersion", "enum", "Auto"),
+                            CreateParameter("LabelsPath", "file", string.Empty),
+                            CreateParameter("TargetClasses", "string", string.Empty)),
+                        CreateOperatorDto(
+                            "Result output",
+                            OperatorType.ResultOutput,
+                            CreateParameter("Format", "enum", "JSON"),
+                            CreateParameter("SaveToFile", "bool", false))
+                    ]
+                }
+            };
+
+            var export = await exporter.ExportAsync(new RuntimePackageExportRequest
+            {
+                Project = okProject,
+                TargetRootDirectory = okExportRoot
+            });
+
+            var packagedFlow = JsonSerializer.Deserialize<OperatorFlowDto>(
+                await File.ReadAllTextAsync(Path.Combine(export.PackageRootPath, "flow.json")),
+                CreateJsonOptions())!;
+            var packagedCatalogRelPath = ReadParameter(
+                packagedFlow.Operators.Single(op => op.Type == OperatorType.DeepLearning),
+                "ModelCatalogPath");
+            var packagedCatalogFullPath = Path.Combine(
+                export.PackageRootPath,
+                packagedCatalogRelPath.Replace('/', Path.DirectorySeparatorChar));
+            File.Exists(packagedCatalogFullPath).Should().BeTrue();
+
+            var packagedCatalogDoc = ModelCatalog.Load(packagedCatalogFullPath);
+            packagedCatalogDoc.Models.Should().ContainSingle();
+            var rewrittenPath = packagedCatalogDoc.Models[0].ArtifactPath;
+            Path.IsPathRooted(rewrittenPath).Should().BeFalse();
+            rewrittenPath.Should().Be("models/detector.onnx");
+
+            // Delete original source directory to prove package is self-contained
+            SafeDeleteDirectory(catalogDir);
+            var resolvedBundledModel = ModelCatalog.ResolveExplicitOrCatalogPath(
+                explicitPath: null,
+                modelId: "det-rel",
+                catalogPath: packagedCatalogFullPath,
+                expectedTypes: ["detection"],
+                out _);
+            File.Exists(resolvedBundledModel).Should().BeTrue();
+            (await File.ReadAllBytesAsync(resolvedBundledModel)).Should().Equal([5, 6, 7, 8]);
+        }
+        finally
+        {
+            SafeDeleteDirectory(root);
+        }
+    }
 
     private static async Task<RuntimePackageManifest> ReadManifestAsync(string manifestPath) =>
         JsonSerializer.Deserialize<RuntimePackageManifest>(

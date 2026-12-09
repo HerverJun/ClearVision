@@ -103,7 +103,9 @@ public static class InspectionEventEndpoints
                 return Task.CompletedTask;
             }
 
-            var sequenceId = eventStore.Append(projectId, evt);
+            long? sequenceId = eventStore.TryGetSequenceId(projectId, evt, out var storedSequenceId)
+                ? storedSequenceId
+                : null;
             foreach (var mappedEvent in InspectionRealtimeEventMapper.Map(evt))
             {
                 if (!channel.Writer.TryWrite(new SseMessage(sequenceId, mappedEvent.EventType, mappedEvent.Payload)))

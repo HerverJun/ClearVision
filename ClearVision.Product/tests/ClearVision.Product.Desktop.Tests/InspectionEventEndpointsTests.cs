@@ -459,6 +459,20 @@ public class InspectionEventEndpointsTests
             return sequenceId;
         }
 
+        public bool TryGetSequenceId(Guid projectId, IInspectionEvent evt, out long sequenceId)
+        {
+            var existing = _events.LastOrDefault(item =>
+                item.Event.ProjectId == projectId && ReferenceEquals(item.Event, evt));
+            if (existing is not null)
+            {
+                sequenceId = existing.SequenceId;
+                return true;
+            }
+
+            sequenceId = 0;
+            return false;
+        }
+
         public IReadOnlyList<StoredInspectionEvent> GetEventsAfter(Guid projectId, long sequenceId)
         {
             var replayEvents = _events
