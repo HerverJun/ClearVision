@@ -279,6 +279,61 @@ public class SparseGradientShapeEngineTests
         Math.Abs(refined[0].Angle - gtAngle).Should().BeLessThan(0.8);
     }
 
+    [Fact]
+    public void FitParabolicPeakOffset_ShouldRejectNonConcaveValleyAndFitConcavePeak()
+    {
+        SparseGradientShapeEngine.FitParabolicPeakOffset(0.92, 0.90, 0.91).Should().Be(0.0);
+        SparseGradientShapeEngine.FitParabolicPeakOffset(0.80, 0.80, 0.80).Should().Be(0.0);
+        SparseGradientShapeEngine.FitParabolicPeakOffset(0.80, 0.90, 0.80).Should().BeApproximately(0.0, 1e-9);
+        SparseGradientShapeEngine.FitParabolicPeakOffset(0.80, 0.90, 0.85).Should().BeApproximately(1.0 / 6.0, 1e-9);
+    }
+
+    [Fact]
+    public void PyramidPipeline_WithLocalPolarityInversion_ShouldFailStrictAndMatchWhenIgnorePolarityEnabled()
+    {
+        const int tw = 64;
+        const int th = 64;
+        var tmpl = new byte[tw * th];
+        Array.Fill(tmpl, (byte)30);
+        FillRect(tmpl, tw, th, 10, 12, 18, 40, 220);
+        FillCircle(tmpl, tw, th, 19, 26, 5, 30);
+        FillRect(tmpl, tw, th, 36, 12, 18, 40, 220);
+        FillRect(tmpl, tw, th, 42, 22, 6, 18, 30);
+
+        const int sw = 240;
+        const int sh = 240;
+        var scene = new byte[sw * sh];
+        FillRect(scene, sw, sh, 0, 0, 120, sh, 30);
+        FillRect(scene, sw, sh, 120, 0, 120, sh, 220);
+
+        // 左半保持原极性、右半反相，制造严格 50/50 局部极性反转
+        for (var ty = 0; ty < th; ty++)
+        {
+            for (var tx = 0; tx < tw; tx++)
+            {
+                var v = tmpl[(ty * tw) + tx];
+                scene[((88 + ty) * sw) + (88 + tx)] = tx < (tw / 2) ? v : (byte)(250 - v);
+            }
+        }
+
+        var strictHit = RunManagedPyramidSearch(
+            scene, sw, sh, tmpl, tw, th,
+            angleStart: -15.0, angleEnd: 15.0, angleStep: 2.0,
+            scaleMin: 1.0, scaleMax: 1.0, scaleStep: 0.1,
+            numLevels: 2, ignorePolarity: false, minScore: 0.60);
+
+        var localPolarityHit = RunManagedPyramidSearch(
+            scene, sw, sh, tmpl, tw, th,
+            angleStart: -15.0, angleEnd: 15.0, angleStep: 2.0,
+            scaleMin: 1.0, scaleMax: 1.0, scaleStep: 0.1,
+            numLevels: 2, ignorePolarity: true, minScore: 0.60);
+
+        strictHit.Should().BeNull();
+        localPolarityHit.Should().NotBeNull();
+        localPolarityHit!.Score.Should().BeGreaterThan(0.75);
+        double.Hypot(localPolarityHit.CenterX - 120.0, localPolarityHit.CenterY - 120.0).Should().BeLessThan(1.5);
+    }
+
     private static SparseMatchCandidate? RunManagedPyramidSearch(
         byte[] src, int sw, int sh,
         byte[] tmpl, int tw, int th,

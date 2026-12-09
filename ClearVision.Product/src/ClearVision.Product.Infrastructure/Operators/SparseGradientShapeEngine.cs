@@ -547,6 +547,8 @@ internal static class SparseGradientShapeEngine
                 var localScales = BuildLocalRange(cand.Scale - scaleStep, cand.Scale + scaleStep, scaleMin, scaleMax, scaleStep);
 
                 SparseMatchCandidate? bestLocal = null;
+                var bestPeakX = 0;
+                var bestPeakY = 0;
 
                 foreach (var ang in localAngles)
                 {
@@ -577,8 +579,10 @@ internal static class SparseGradientShapeEngine
 
                         if (bestLocal == null || peakScore > bestLocal.Score)
                         {
-                            double subX = x0 + peakCol;
-                            double subY = y0 + peakRow;
+                            bestPeakX = x0 + peakCol;
+                            bestPeakY = y0 + peakRow;
+                            double subX = bestPeakX;
+                            double subY = bestPeakY;
                             if (isFinalLevel && peakCol > 0 && peakCol < wCols - 1 && peakRow > 0 && peakRow < wRows - 1)
                             {
                                 var (dx, dy) = RefineSubpixel3x3(scoreGrid, wCols, peakCol, peakRow);
@@ -602,7 +606,7 @@ internal static class SparseGradientShapeEngine
                 {
                     if (isFinalLevel && angleEnd > angleStart + 1e-6)
                     {
-                        RefineSubangle(field, model, span, bestLocal, angleStart, angleEnd, angleStep, ignorePolarity);
+                        RefineSubangle(field, model, span, bestLocal, bestPeakX, bestPeakY, angleStart, angleEnd, angleStep, ignorePolarity);
                     }
 
                     nextCandidates.Add(bestLocal);
@@ -727,6 +731,18 @@ internal static class SparseGradientShapeEngine
         return sum / points.Length;
     }
 
+    internal static double FitParabolicPeakOffset(double left, double center, double right)
+    {
+        // 仅当二次抛物线严格开口向下（局部极大值）时才拟合亚像素/亚角度偏移，避免凹谷反推
+        var denom = left - (2.0 * center) + right;
+        if (denom >= -1e-9)
+        {
+            return 0.0;
+        }
+
+        return Math.Clamp(0.5 * (left - right) / denom, -0.5, 0.5);
+    }
+
     private static (double Dx, double Dy) RefineSubpixel3x3(double[] grid, int cols, int peakCol, int peakRow)
     {
         var center = grid[(peakRow * cols) + peakCol];
@@ -735,21 +751,8 @@ internal static class SparseGradientShapeEngine
         var up = grid[((peakRow - 1) * cols) + peakCol];
         var down = grid[((peakRow + 1) * cols) + peakCol];
 
-        var dx = 0.0;
-        var dy = 0.0;
-
-        var denomX = left - (2.0 * center) + right;
-        if (Math.Abs(denomX) > 1e-9)
-        {
-            dx = Math.Clamp(0.5 * (left - right) / denomX, -0.5, 0.5);
-        }
-
-        var denomY = up - (2.0 * center) + down;
-        if (Math.Abs(denomY) > 1e-9)
-        {
-            dy = Math.Clamp(0.5 * (up - down) / denomY, -0.5, 0.5);
-        }
-
+        var dx = FitParabolicPeakOffset(left, center, right);
+        var dy = FitParabolicPeakOffset(up, center, down);
         return (dx, dy);
     }
 
@@ -758,6 +761,8 @@ internal static class SparseGradientShapeEngine
         SparseEdgeModel model,
         Span<TransformedEdgePoint> scratch,
         SparseMatchCandidate candidate,
+        int peakX,
+        int peakY,
         double angleStart,
         double angleEnd,
         double angleStep,
@@ -770,19 +775,16 @@ internal static class SparseGradientShapeEngine
             return;
         }
 
-        var cx = (int)Math.Round(candidate.CenterX);
-        var cy = (int)Math.Round(candidate.CenterY);
-
         model.TransformTo(minusAngle, candidate.Scale, scratch);
-        var sMinus = EvaluateSinglePoint(field, scratch, cx, cy, ignorePolarity);
+        var sMinus = EvaluateSinglePoint(field, scratch, peakX, peakY, ignorePolarity);
 
         model.TransformTo(plusAngle, candidate.Scale, scratch);
-        var sPlus = EvaluateSinglePoint(field, scratch, cx, cy, ignorePolarity);
+        var sPlus = EvaluateSinglePoint(field, scratch, peakX, peakY, ignorePolarity);
 
-        var denom = sMinus - (2.0 * candidate.Score) + sPlus;
-        if (Math.Abs(denom) > 1e-9)
+        var offset = FitParabolicPeakOffset(sMinus, candidate.Score, sPlus);
+        if (Math.Abs(offset) > 0.0)
         {
-            var delta = Math.Clamp(0.5 * (sMinus - sPlus) / denom, -0.5, 0.5) * angleStep;
+            var delta = offset * angleStep;
             candidate.Angle = Math.Round(Math.Clamp(candidate.Angle + delta, angleStart, angleEnd), 3);
         }
     }

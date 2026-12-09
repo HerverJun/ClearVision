@@ -151,10 +151,11 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
 
                     List<MatchResult> finalMatches;
                     var modelPointCount = 0;
+                    var effectiveLevelsUsed = levelsUsed;
 
                     if (isSparseGradient)
                     {
-                        (finalMatches, modelPointCount) = ExecuteSparseGradientMatching(
+                        (finalMatches, modelPointCount, effectiveLevelsUsed) = ExecuteSparseGradientMatching(
                             srcPyramid,
                             tmplPyramid,
                             minScore,
@@ -270,7 +271,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                         { "FailureReason", string.Empty },
                         { "Matches", matchResults },
                         { "MatchCount", matchResults.Count },
-                        { "NumLevelsUsed", levelsUsed },
+                        { "NumLevelsUsed", effectiveLevelsUsed },
                         { "OriginMode", GetStringParam(@operator, "OriginMode", "Center") }
                     };
 
@@ -308,7 +309,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         }
     }
 
-    private (List<MatchResult> Matches, int ModelPointCount) ExecuteSparseGradientMatching(
+    private (List<MatchResult> Matches, int ModelPointCount, int LevelsUsed) ExecuteSparseGradientMatching(
         List<Mat> srcPyramid,
         List<Mat> tmplPyramid,
         double minScore,
@@ -325,22 +326,33 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         CancellationToken cancellationToken)
     {
         var levelsUsed = srcPyramid.Count;
-        var srcFields = new UnitGradientField[levelsUsed];
         var tmplModels = new SparseEdgeModel[levelsUsed];
 
         for (var lv = 0; lv < levelsUsed; lv++)
         {
-            srcFields[lv] = BuildUnitGradientField(srcPyramid[lv]);
             var levelMaxPoints = Math.Max(60, maxModelPoints / (1 << lv));
             tmplModels[lv] = ExtractSparseEdgeModel(tmplPyramid[lv], levelMaxPoints);
         }
 
         if (tmplModels[0].Points.Length == 0)
         {
-            return (new List<MatchResult>(), 0);
+            return (new List<MatchResult>(), 0, 0);
         }
 
+        // 跳过降采样尺寸过小导致特征点缺失的顶层，避免小模板配高 NumLevels 时粗搜直接返回空
+        const int minCoarseModelPoints = 12;
         var topLv = levelsUsed - 1;
+        while (topLv > 0 && tmplModels[topLv].Points.Length < minCoarseModelPoints)
+        {
+            topLv--;
+        }
+
+        var srcFields = new UnitGradientField[topLv + 1];
+        for (var lv = 0; lv <= topLv; lv++)
+        {
+            srcFields[lv] = BuildUnitGradientField(srcPyramid[lv]);
+        }
+
         var topField = srcFields[topLv];
         var topModel = tmplModels[topLv];
         var coarseAngleStep = Math.Min(12.0, ComputeLevelAngleStep(angleStep, topLv));
@@ -474,7 +486,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             }
         }
 
-        return (results, tmplModels[0].Points.Length);
+        return (results, tmplModels[0].Points.Length, topLv + 1);
     }
 
     private List<SparseMatchCandidate> SearchSparseCoarseLevelWithOpenCv(
@@ -493,109 +505,181 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             return raw;
         }
 
-        using var gxMat = CreateFloatMatFromArray(topField.Height, topField.Width, topField.Gx);
-        using var gyMat = CreateFloatMatFromArray(topField.Height, topField.Width, topField.Gy);
+        using Mat? gxMat = ignorePolarity ? null : CreateFloatMatFromArray(topField.Height, topField.Width, topField.Gx);
+        using Mat? gyMat = ignorePolarity ? null : CreateFloatMatFromArray(topField.Height, topField.Width, topField.Gy);
 
-        var locker = new object();
-        var transforms = angles.SelectMany(angle => scales.Select(scale => (angle, scale))).ToList();
-        var invK = 1.0f / topModel.Points.Length;
-
-        Parallel.ForEach(transforms, new ParallelOptions { CancellationToken = cancellationToken }, transform =>
+        Mat? gMagMat = null;
+        Mat? gCos2Mat = null;
+        Mat? gSin2Mat = null;
+        try
         {
-            try
+            if (ignorePolarity)
             {
-                var transformed = new TransformedEdgePoint[topModel.Points.Length];
-                topModel.TransformTo(transform.angle, transform.scale, transformed);
-
-                var minX = int.MaxValue;
-                var maxX = int.MinValue;
-                var minY = int.MaxValue;
-                var maxY = int.MinValue;
-                for (var i = 0; i < transformed.Length; i++)
+                var count = topField.Width * topField.Height;
+                var gMag = new float[count];
+                var gCos2 = new float[count];
+                var gSin2 = new float[count];
+                for (var i = 0; i < count; i++)
                 {
-                    var p = transformed[i];
-                    if (p.OffsetX < minX) minX = p.OffsetX;
-                    if (p.OffsetX > maxX) maxX = p.OffsetX;
-                    if (p.OffsetY < minY) minY = p.OffsetY;
-                    if (p.OffsetY > maxY) maxY = p.OffsetY;
+                    var gx = topField.Gx[i];
+                    var gy = topField.Gy[i];
+                    var gx2 = gx * gx;
+                    var gy2 = gy * gy;
+                    gMag[i] = gx2 + gy2;
+                    gCos2[i] = gx2 - gy2;
+                    gSin2[i] = 2.0f * gx * gy;
                 }
 
-                var tw = maxX - minX + 1;
-                var th = maxY - minY + 1;
-                if (tw <= 0 || th <= 0 || tw >= topField.Width || th >= topField.Height)
+                gMagMat = CreateFloatMatFromArray(topField.Height, topField.Width, gMag);
+                gCos2Mat = CreateFloatMatFromArray(topField.Height, topField.Width, gCos2);
+                gSin2Mat = CreateFloatMatFromArray(topField.Height, topField.Width, gSin2);
+            }
+
+            var locker = new object();
+            var transforms = angles.SelectMany(angle => scales.Select(scale => (angle, scale))).ToList();
+            var invK = 1.0f / topModel.Points.Length;
+
+            Parallel.ForEach(transforms, new ParallelOptions { CancellationToken = cancellationToken }, transform =>
+            {
+                try
                 {
-                    return;
-                }
+                    var transformed = new TransformedEdgePoint[topModel.Points.Length];
+                    topModel.TransformTo(transform.angle, transform.scale, transformed);
 
-                var txData = new float[tw * th];
-                var tyData = new float[tw * th];
-                for (var i = 0; i < transformed.Length; i++)
-                {
-                    var p = transformed[i];
-                    var idx = ((p.OffsetY - minY) * tw) + (p.OffsetX - minX);
-                    txData[idx] += p.Ux * invK;
-                    tyData[idx] += p.Uy * invK;
-                }
-
-                using var txMat = CreateFloatMatFromArray(th, tw, txData);
-                using var tyMat = CreateFloatMatFromArray(th, tw, tyData);
-                using var resX = new Mat();
-                using var resY = new Mat();
-                using var scoreMap = new Mat();
-
-                Cv2.MatchTemplate(gxMat, txMat, resX, TemplateMatchModes.CCorr);
-                Cv2.MatchTemplate(gyMat, tyMat, resY, TemplateMatchModes.CCorr);
-                Cv2.Add(resX, resY, scoreMap);
-
-                if (ignorePolarity)
-                {
-                    using var absScore = new Mat();
-                    Cv2.Absdiff(scoreMap, Scalar.All(0), absScore);
-                    absScore.CopyTo(scoreMap);
-                }
-
-                var localHits = new List<SparseMatchCandidate>(peaksPerPose);
-                var supRadius = Math.Max(3, Math.Min(tw, th) / 4);
-                for (var k = 0; k < peaksPerPose; k++)
-                {
-                    Cv2.MinMaxLoc(scoreMap, out _, out var maxVal, out _, out var maxLoc);
-                    if (double.IsNaN(maxVal) || double.IsInfinity(maxVal) || maxVal < coarseMinScore)
+                    var minX = int.MaxValue;
+                    var maxX = int.MinValue;
+                    var minY = int.MaxValue;
+                    var maxY = int.MinValue;
+                    for (var i = 0; i < transformed.Length; i++)
                     {
-                        break;
+                        var p = transformed[i];
+                        if (p.OffsetX < minX) minX = p.OffsetX;
+                        if (p.OffsetX > maxX) maxX = p.OffsetX;
+                        if (p.OffsetY < minY) minY = p.OffsetY;
+                        if (p.OffsetY > maxY) maxY = p.OffsetY;
                     }
 
-                    localHits.Add(new SparseMatchCandidate
+                    var tw = maxX - minX + 1;
+                    var th = maxY - minY + 1;
+                    if (tw <= 0 || th <= 0 || tw >= topField.Width || th >= topField.Height)
                     {
-                        CenterX = maxLoc.X - minX,
-                        CenterY = maxLoc.Y - minY,
-                        Angle = transform.angle,
-                        Scale = transform.scale,
-                        Score = maxVal
-                    });
+                        return;
+                    }
 
-                    var sx0 = Math.Max(0, maxLoc.X - supRadius);
-                    var sy0 = Math.Max(0, maxLoc.Y - supRadius);
-                    var sx1 = Math.Min(scoreMap.Width, maxLoc.X + supRadius + 1);
-                    var sy1 = Math.Min(scoreMap.Height, maxLoc.Y + supRadius + 1);
-                    using var supRoi = new Mat(scoreMap, new Rect(sx0, sy0, sx1 - sx0, sy1 - sy0));
-                    supRoi.SetTo(-1f);
-                }
-
-                if (localHits.Count > 0)
-                {
-                    lock (locker)
+                    using var scoreMap = new Mat();
+                    if (gMagMat != null && gCos2Mat != null && gSin2Mat != null)
                     {
-                        raw.AddRange(localHits);
+                        // 二次谐波恒等式：(g·u)^2 = 0.5*(|g|^2 + (gx^2-gy^2)*(ux^2-uy^2) + 4*gx*gy*ux*uy)
+                        // 使顶层粗搜与细层局部极性无关(|g·u|)语义一致，避免局部极性反转时正负点积抵消
+                        var tMagData = new float[tw * th];
+                        var tCos2Data = new float[tw * th];
+                        var tSin2Data = new float[tw * th];
+                        for (var i = 0; i < transformed.Length; i++)
+                        {
+                            var p = transformed[i];
+                            var idx = ((p.OffsetY - minY) * tw) + (p.OffsetX - minX);
+                            tMagData[idx] += 0.5f * invK;
+                            tCos2Data[idx] += 0.5f * ((p.Ux * p.Ux) - (p.Uy * p.Uy)) * invK;
+                            tSin2Data[idx] += (p.Ux * p.Uy) * invK;
+                        }
+
+                        using var tMagMat = CreateFloatMatFromArray(th, tw, tMagData);
+                        using var tCos2Mat = CreateFloatMatFromArray(th, tw, tCos2Data);
+                        using var tSin2Mat = CreateFloatMatFromArray(th, tw, tSin2Data);
+                        using var resMag = new Mat();
+                        using var resCos2 = new Mat();
+                        using var resSin2 = new Mat();
+                        using var tmpSum = new Mat();
+
+                        Cv2.MatchTemplate(gMagMat, tMagMat, resMag, TemplateMatchModes.CCorr);
+                        Cv2.MatchTemplate(gCos2Mat, tCos2Mat, resCos2, TemplateMatchModes.CCorr);
+                        Cv2.MatchTemplate(gSin2Mat, tSin2Mat, resSin2, TemplateMatchModes.CCorr);
+                        Cv2.Add(resMag, resCos2, tmpSum);
+                        Cv2.Add(tmpSum, resSin2, scoreMap);
+                    }
+                    else if (gxMat != null && gyMat != null)
+                    {
+                        var txData = new float[tw * th];
+                        var tyData = new float[tw * th];
+                        for (var i = 0; i < transformed.Length; i++)
+                        {
+                            var p = transformed[i];
+                            var idx = ((p.OffsetY - minY) * tw) + (p.OffsetX - minX);
+                            txData[idx] += p.Ux * invK;
+                            tyData[idx] += p.Uy * invK;
+                        }
+
+                        using var txMat = CreateFloatMatFromArray(th, tw, txData);
+                        using var tyMat = CreateFloatMatFromArray(th, tw, tyData);
+                        using var resX = new Mat();
+                        using var resY = new Mat();
+
+                        Cv2.MatchTemplate(gxMat, txMat, resX, TemplateMatchModes.CCorr);
+                        Cv2.MatchTemplate(gyMat, tyMat, resY, TemplateMatchModes.CCorr);
+                        Cv2.Add(resX, resY, scoreMap);
+                    }
+                    else
+                    {
+                        return;
+                    }
+
+                    var localHits = new List<SparseMatchCandidate>(peaksPerPose);
+                    var supRadius = Math.Max(3, Math.Min(tw, th) / 4);
+                    for (var k = 0; k < peaksPerPose; k++)
+                    {
+                        Cv2.MinMaxLoc(scoreMap, out _, out var maxVal, out _, out var maxLoc);
+                        if (double.IsNaN(maxVal) || double.IsInfinity(maxVal))
+                        {
+                            break;
+                        }
+
+                        var candidateScore = ignorePolarity
+                            ? (maxVal > 0.0 ? Math.Sqrt(Math.Min(1.0, maxVal)) : 0.0)
+                            : maxVal;
+                        if (candidateScore < coarseMinScore)
+                        {
+                            break;
+                        }
+
+                        localHits.Add(new SparseMatchCandidate
+                        {
+                            CenterX = maxLoc.X - minX,
+                            CenterY = maxLoc.Y - minY,
+                            Angle = transform.angle,
+                            Scale = transform.scale,
+                            Score = candidateScore
+                        });
+
+                        var sx0 = Math.Max(0, maxLoc.X - supRadius);
+                        var sy0 = Math.Max(0, maxLoc.Y - supRadius);
+                        var sx1 = Math.Min(scoreMap.Width, maxLoc.X + supRadius + 1);
+                        var sy1 = Math.Min(scoreMap.Height, maxLoc.Y + supRadius + 1);
+                        using var supRoi = new Mat(scoreMap, new Rect(sx0, sy0, sx1 - sx0, sy1 - sy0));
+                        supRoi.SetTo(-1f);
+                    }
+
+                    if (localHits.Count > 0)
+                    {
+                        lock (locker)
+                        {
+                            raw.AddRange(localHits);
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogDebug(ex, "Sparse gradient coarse search failed at angle {Angle}, scale {Scale}.", transform.angle, transform.scale);
-            }
-        });
+                catch (Exception ex)
+                {
+                    Logger.LogDebug(ex, "Sparse gradient coarse search failed at angle {Angle}, scale {Scale}.", transform.angle, transform.scale);
+                }
+            });
 
-        return raw;
+            return raw;
+        }
+        finally
+        {
+            gMagMat?.Dispose();
+            gCos2Mat?.Dispose();
+            gSin2Mat?.Dispose();
+        }
     }
 
     private static UnitGradientField BuildUnitGradientField(Mat gray)
@@ -695,7 +779,8 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         var roi = new Rect(minX, minY, maxX - minX, maxY - minY);
         var fullArea = (long)nextSrcSize.Width * nextSrcSize.Height;
         var roiArea = (long)roi.Width * roi.Height;
-        if (roi.Width <= nextTmplSize.Width || roi.Height <= nextTmplSize.Height || roiArea >= fullArea * 0.65)
+        var minRequiredDim = Math.Max(Math.Max(nextTmplSize.Width, nextTmplSize.Height), maxDim) + 2;
+        if (roi.Width <= minRequiredDim || roi.Height <= minRequiredDim || roiArea >= fullArea * 0.65)
         {
             return null;
         }
