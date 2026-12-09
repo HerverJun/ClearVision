@@ -298,6 +298,43 @@ public sealed class BlobAnalysisEngineTests
     }
 
     [Fact]
+    public void SplitTouchingBlobsWatershed_WithLollipopFlatRidgeLeadingIntoLargerHead_ShouldNotCreateSpuriousStemSeed()
+    {
+        // 复现 120x70 掩码：水平矩形柄 (10,29)-(90,41) 单调汇入圆头 (90,35, r=12)，整条平顶脊线均通向更高峰，不得被误拆为两个种子
+        const int width = 120;
+        const int height = 70;
+        var binary = new byte[width * height];
+
+        for (var y = 29; y <= 41; y++)
+        {
+            for (var x = 10; x <= 90; x++)
+            {
+                binary[(y * width) + x] = 255;
+            }
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                if (((x - 90) * (x - 90)) + ((y - 35) * (y - 35)) <= 12 * 12)
+                {
+                    binary[(y * width) + x] = 255;
+                }
+            }
+        }
+
+        var (_, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+            binary,
+            width,
+            height,
+            minPeakDistance: 15,
+            minDistRatio: 0.45);
+
+        wsCount.Should().Be(1);
+    }
+
+    [Fact]
     public void SplitTouchingBlobsWatershed_WithMixedLargeAndSmallBlobs_ShouldPreserveSmallComponent()
     {
         const int width = 140;

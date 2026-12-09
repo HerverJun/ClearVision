@@ -726,128 +726,95 @@ public static class BlobAnalysisEngine
     {
         const float plateauTolerance = 1e-4f;
         var pixelCount = width * height;
-        var candidateMask = new byte[pixelCount];
+        var seedLabels = new int[pixelCount];
+        var visited = new bool[pixelCount];
+        var bfsQueue = new int[pixelCount];
+        var plateauMembers = new List<int>(64);
+        var nextSeedId = 0;
 
         ReadOnlySpan<int> dx8 = [-1, 0, 1, -1, 1, -1, 0, 1];
         ReadOnlySpan<int> dy8 = [-1, -1, -1, 0, 0, 1, 1, 1];
 
-        for (var y = 0; y < height; y++)
+        for (var i = 0; i < pixelCount; i++)
         {
-            if ((y & 0x7F) == 0)
+            if ((i & 0x3FFF) == 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            var row = y * width;
-            for (var x = 0; x < width; x++)
+            if (visited[i])
             {
-                var idx = row + x;
-                var cc = ccLabels[idx];
-                if (cc <= 0)
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                var d = smoothDist[idx];
-                var floor = Math.Max(1.0, ccMaxDist[cc] * ratio);
-                if (d < floor)
-                {
-                    continue;
-                }
+            var cc = ccLabels[i];
+            if (cc <= 0)
+            {
+                continue;
+            }
 
-                var hasHigherNeighbor = false;
+            var baseDist = smoothDist[i];
+            var floor = Math.Max(1.0, ccMaxDist[cc] * ratio);
+            if (baseDist < floor)
+            {
+                continue;
+            }
+
+            // 1. 先沿 8 邻域泛洪整个等高平台（|d - baseDist| <= plateauTolerance），再判定整个平台是否邻接任何严格更高像素：
+            // 避免先删掉邻接高点的边界像素后，剩余平顶脊线（如棒棒糖/螺栓柄部通往大圆头的平坦脊）被截断伪装成独立局部极大值
+            var head = 0;
+            var tail = 0;
+            visited[i] = true;
+            bfsQueue[tail++] = i;
+            plateauMembers.Clear();
+            var touchesHigherPixel = false;
+
+            while (head < tail)
+            {
+                var cur = bfsQueue[head++];
+                plateauMembers.Add(cur);
+                var cx = cur % width;
+                var cy = cur / width;
+
                 for (var dir = 0; dir < 8; dir++)
                 {
-                    var nx = x + dx8[dir];
-                    var ny = y + dy8[dir];
+                    var nx = cx + dx8[dir];
+                    var ny = cy + dy8[dir];
                     if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
                     {
                         continue;
                     }
 
                     var nIdx = (ny * width) + nx;
-                    if (ccLabels[nIdx] == cc && smoothDist[nIdx] > d + plateauTolerance)
-                    {
-                        hasHigherNeighbor = true;
-                        break;
-                    }
-                }
-
-                if (!hasHigherNeighbor)
-                {
-                    candidateMask[idx] = 255;
-                }
-            }
-        }
-
-        // 将候选局部非递增像素连成 8 连通平台，并剔除任何边界邻接更高距离像素的“斜坡肩部平台”，仅保留严格区域极大值
-        var (plateauLabels, plateauCount) = LabelConnectedComponents8(candidateMask, width, height, cancellationToken);
-        if (plateauCount == 0)
-        {
-            return (plateauLabels, 0);
-        }
-
-        var isStrictRegionalMax = new bool[plateauCount + 1];
-        Array.Fill(isStrictRegionalMax, true);
-
-        for (var y = 0; y < height; y++)
-        {
-            var row = y * width;
-            for (var x = 0; x < width; x++)
-            {
-                var idx = row + x;
-                var pLbl = plateauLabels[idx];
-                if (pLbl <= 0 || !isStrictRegionalMax[pLbl])
-                {
-                    continue;
-                }
-
-                var cc = ccLabels[idx];
-                var d = smoothDist[idx];
-                for (var dir = 0; dir < 8; dir++)
-                {
-                    var nx = x + dx8[dir];
-                    var ny = y + dy8[dir];
-                    if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
+                    if (ccLabels[nIdx] != cc)
                     {
                         continue;
                     }
 
-                    var nIdx = (ny * width) + nx;
-                    if (ccLabels[nIdx] == cc && smoothDist[nIdx] > d + plateauTolerance)
+                    var nd = smoothDist[nIdx];
+                    if (nd > baseDist + plateauTolerance)
                     {
-                        isStrictRegionalMax[pLbl] = false;
-                        break;
+                        touchesHigherPixel = true;
                     }
+                    else if (!visited[nIdx] && MathF.Abs(nd - baseDist) <= plateauTolerance)
+                    {
+                        visited[nIdx] = true;
+                        bfsQueue[tail++] = nIdx;
+                    }
+                }
+            }
+
+            if (!touchesHigherPixel)
+            {
+                var id = ++nextSeedId;
+                for (var m = 0; m < plateauMembers.Count; m++)
+                {
+                    seedLabels[plateauMembers[m]] = id;
                 }
             }
         }
 
-        var remap = new int[plateauCount + 1];
-        var validSeedCount = 0;
-        for (var p = 1; p <= plateauCount; p++)
-        {
-            if (isStrictRegionalMax[p])
-            {
-                remap[p] = ++validSeedCount;
-            }
-        }
-
-        if (validSeedCount == plateauCount)
-        {
-            return (plateauLabels, plateauCount);
-        }
-
-        for (var i = 0; i < pixelCount; i++)
-        {
-            var p = plateauLabels[i];
-            if (p > 0)
-            {
-                plateauLabels[i] = remap[p];
-            }
-        }
-
-        return (plateauLabels, validSeedCount);
+        return (seedLabels, nextSeedId);
     }
 
     private static int ReflectIndex(int index, int length)
