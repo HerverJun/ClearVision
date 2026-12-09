@@ -22,12 +22,21 @@ internal sealed class SparseEdgeModel
 {
     public int Width { get; }
     public int Height { get; }
+    public float OriginX { get; }
+    public float OriginY { get; }
     public SparseEdgePoint[] Points { get; }
 
     public SparseEdgeModel(int width, int height, SparseEdgePoint[] points)
+        : this(width, height, points, width * 0.5f, height * 0.5f)
+    {
+    }
+
+    public SparseEdgeModel(int width, int height, SparseEdgePoint[] points, float originX, float originY)
     {
         Width = width;
         Height = height;
+        OriginX = originX;
+        OriginY = originY;
         Points = points;
     }
 
@@ -51,11 +60,31 @@ internal sealed class SparseEdgeModel
             var rux = (p.Ux * cos) + (p.Uy * sin);
             var ruy = (-p.Ux * sin) + (p.Uy * cos);
             destination[i] = new TransformedEdgePoint(
-                (int)MathF.Round(rx),
-                (int)MathF.Round(ry),
+                (int)MathF.Round(rx, MidpointRounding.AwayFromZero),
+                (int)MathF.Round(ry, MidpointRounding.AwayFromZero),
                 rux,
                 ruy);
         }
+    }
+
+    /// <summary>
+    /// 将模型整数锚点坐标 (OriginX, OriginY) 换算为模板几何中心 (Width * 0.5, Height * 0.5) 的旋转缩放偏移量。
+    /// </summary>
+    public (double OffsetX, double OffsetY) ComputeAnchorToCenterOffset(double angleDeg, double scale)
+    {
+        var dx = (Width * 0.5) - OriginX;
+        var dy = (Height * 0.5) - OriginY;
+        if (Math.Abs(dx) < 1e-9 && Math.Abs(dy) < 1e-9)
+        {
+            return (0.0, 0.0);
+        }
+
+        var rad = angleDeg * (Math.PI / 180.0);
+        var cos = Math.Cos(rad);
+        var sin = Math.Sin(rad);
+        return (
+            scale * ((dx * cos) + (dy * sin)),
+            scale * ((-dx * sin) + (dy * cos)));
     }
 }
 
@@ -319,8 +348,9 @@ internal static class SparseGradientShapeEngine
 
             var targetCount = Math.Min(candidates.Count, Math.Max(20, maxPoints));
             var points = new SparseEdgePoint[targetCount];
-            var halfW = width * 0.5f;
-            var halfH = height * 0.5f;
+            // 使用整数网格锚点，保证奇数尺寸模板在 0°/90°/scale=1 时偏移为精确整数，避免半像素舍入折叠
+            var originX = width / 2;
+            var originY = height / 2;
 
             for (var i = 0; i < targetCount; i++)
             {
@@ -331,13 +361,13 @@ internal static class SparseGradientShapeEngine
                 var idx = (y * width) + x;
                 var inv = 1.0f / (mag + 1e-6f);
                 points[i] = new SparseEdgePoint(
-                    x - halfW,
-                    y - halfH,
+                    x - originX,
+                    y - originY,
                     gxRaw[idx] * inv,
                     gyRaw[idx] * inv);
             }
 
-            return new SparseEdgeModel(width, height, points);
+            return new SparseEdgeModel(width, height, points, originX, originY);
         }
         finally
         {
@@ -607,6 +637,13 @@ internal static class SparseGradientShapeEngine
                     if (isFinalLevel && angleEnd > angleStart + 1e-6)
                     {
                         RefineSubangle(field, model, span, bestLocal, bestPeakX, bestPeakY, angleStart, angleEnd, angleStep, ignorePolarity);
+                    }
+
+                    if (isFinalLevel)
+                    {
+                        var (centerDx, centerDy) = model.ComputeAnchorToCenterOffset(bestLocal.Angle, bestLocal.Scale);
+                        bestLocal.CenterX += centerDx;
+                        bestLocal.CenterY += centerDy;
                     }
 
                     nextCandidates.Add(bestLocal);

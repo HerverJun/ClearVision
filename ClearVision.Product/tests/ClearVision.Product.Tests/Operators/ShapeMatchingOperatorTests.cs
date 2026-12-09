@@ -548,6 +548,52 @@ public class ShapeMatchingOperatorTests
         Convert.ToDouble(match["CenterY"]).Should().BeApproximately(4.0 + (rotatedScaled.Height / 2.0), 5.0);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_SparseGradient_WithOddSizedTemplate_ShouldPreserveExactAlignmentAndCoordinates()
+    {
+        var op = CreateSparseGradientOperator(
+            minScore: 0.85,
+            angleStart: -10.0,
+            angleExtent: 20.0,
+            angleStep: 1.0,
+            scaleMin: 1.0,
+            scaleMax: 1.0,
+            scaleStep: 0.1,
+            numLevels: 2,
+            ignorePolarity: false);
+
+        var tmplMat = new Mat(47, 49, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        Cv2.Rectangle(tmplMat, new Rect(7, 7, 35, 33), new Scalar(215, 215, 215), -1);
+        Cv2.Circle(tmplMat, new Point(19, 23), 6, new Scalar(40, 40, 40), -1);
+        Cv2.Rectangle(tmplMat, new Rect(29, 14, 8, 18), new Scalar(45, 45, 45), -1);
+        using var template = new ImageWrapper(tmplMat);
+
+        using var sceneMat = new Mat(220, 220, MatType.CV_8UC3, new Scalar(35, 35, 35));
+        CopyTemplate(sceneMat, template.MatReadOnly, 70, 60);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(sceneMat),
+            ["Template"] = template
+        });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["IsMatch"].Should().Be(true);
+        Convert.ToDouble(result.OutputData["Score"]).Should().BeGreaterThan(0.90);
+
+        var match = result.OutputData["Matches"]
+            .Should().BeAssignableTo<IEnumerable<object>>()
+            .Subject
+            .Cast<Dictionary<string, object>>()
+            .Single();
+
+        Convert.ToDouble(match["CenterX"]).Should().BeApproximately(70.0 + (49.0 * 0.5), 1.0);
+        Convert.ToDouble(match["CenterY"]).Should().BeApproximately(60.0 + (47.0 * 0.5), 1.0);
+        Convert.ToInt32(match["X"]).Should().BeInRange(69, 71);
+        Convert.ToInt32(match["Y"]).Should().BeInRange(59, 61);
+        Convert.ToDouble(match["Angle"]).Should().BeApproximately(0.0, 1.0);
+    }
+
     private static ImageWrapper CreateTemplateImage()
     {
         var mat = new Mat(40, 40, MatType.CV_8UC3, Scalar.Black);

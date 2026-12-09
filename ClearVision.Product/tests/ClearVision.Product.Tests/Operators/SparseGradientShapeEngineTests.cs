@@ -334,6 +334,50 @@ public class SparseGradientShapeEngineTests
         double.Hypot(localPolarityHit.CenterX - 120.0, localPolarityHit.CenterY - 120.0).Should().BeLessThan(1.5);
     }
 
+    [Fact]
+    public void ExtractAndTransform_WithOddSizedTemplateAtZeroAngle_ShouldPreservePixelSpacingAndMatchExactPlacement()
+    {
+        const int tw = 49;
+        const int th = 47;
+        var tmpl = new byte[tw * th];
+        Array.Fill(tmpl, (byte)35);
+        FillRect(tmpl, tw, th, 7, 7, 35, 33, 215);
+        FillCircle(tmpl, tw, th, 19, 23, 6, 40);
+        FillRect(tmpl, tw, th, 29, 14, 8, 18, 45);
+
+        var model = SparseGradientShapeEngine.ExtractSparseModelFromGray(tmpl, tw, th, maxPoints: 220);
+        model.Points.Length.Should().BeGreaterOrEqualTo(40);
+
+        var transformed = new TransformedEdgePoint[model.Points.Length];
+        model.TransformTo(0.0, 1.0, transformed);
+        var distinctOffsets = transformed.Select(p => (p.OffsetX, p.OffsetY)).Distinct().Count();
+        distinctOffsets.Should().Be(model.Points.Length);
+
+        const int sw = 200;
+        const int sh = 200;
+        var scene = new byte[sw * sh];
+        Array.Fill(scene, (byte)35);
+        for (var ty = 0; ty < th; ty++)
+        {
+            for (var tx = 0; tx < tw; tx++)
+            {
+                scene[((60 + ty) * sw) + (70 + tx)] = tmpl[(ty * tw) + tx];
+            }
+        }
+
+        var hit = RunManagedPyramidSearch(
+            scene, sw, sh, tmpl, tw, th,
+            angleStart: -10.0, angleEnd: 10.0, angleStep: 1.0,
+            scaleMin: 1.0, scaleMax: 1.0, scaleStep: 0.1,
+            numLevels: 2, ignorePolarity: false, minScore: 0.85);
+
+        hit.Should().NotBeNull();
+        hit!.Score.Should().BeGreaterThan(0.95);
+        hit.CenterX.Should().BeApproximately(70.0 + (tw * 0.5), 0.5);
+        hit.CenterY.Should().BeApproximately(60.0 + (th * 0.5), 0.5);
+        Math.Abs(hit.Angle).Should().BeLessThan(0.5);
+    }
+
     private static SparseMatchCandidate? RunManagedPyramidSearch(
         byte[] src, int sw, int sh,
         byte[] tmpl, int tw, int th,
