@@ -312,6 +312,20 @@ public class SparseGradientShapeEngineTests
     }
 
     [Fact]
+    public void BuildLocalRange_WhenClippedByBounds_ShouldAlwaysPreserveCandidatePose()
+    {
+        var scales = SparseGradientShapeEngine.BuildLocalRange(
+            center: 1.0,
+            halfSpan: 0.3,
+            minBound: 0.8,
+            maxBound: 1.2,
+            step: 0.3);
+
+        scales.Should().Contain(1.0);
+        scales.Should().BeInAscendingOrder();
+    }
+
+    [Fact]
     public void PyramidPipeline_WithLocalPolarityInversion_ShouldFailStrictAndMatchWhenIgnorePolarityEnabled()
     {
         const int tw = 64;

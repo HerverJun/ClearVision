@@ -573,8 +573,8 @@ internal static class SparseGradientShapeEngine
                 var wCols = x1 - x0 + 1;
                 var wRows = y1 - y0 + 1;
 
-                var localAngles = BuildLocalRange(cand.Angle - (2.0 * angleStep), cand.Angle + (2.0 * angleStep), angleStart, angleEnd, angleStep);
-                var localScales = BuildLocalRange(cand.Scale - scaleStep, cand.Scale + scaleStep, scaleMin, scaleMax, scaleStep);
+                var localAngles = BuildLocalRange(cand.Angle, 2.0 * angleStep, angleStart, angleEnd, angleStep);
+                var localScales = BuildLocalRange(cand.Scale, scaleStep, scaleMin, scaleMax, scaleStep);
 
                 SparseMatchCandidate? bestLocal = null;
                 var bestPeakX = 0;
@@ -834,20 +834,23 @@ internal static class SparseGradientShapeEngine
         }
     }
 
-    private static List<double> BuildLocalRange(double rawStart, double rawEnd, double minBound, double maxBound, double step)
+    internal static List<double> BuildLocalRange(double center, double halfSpan, double minBound, double maxBound, double step)
     {
         var safeStep = Math.Max(0.01, step);
-        var start = Math.Max(minBound, rawStart);
-        var end = Math.Min(maxBound, rawEnd);
+        var start = Math.Max(minBound, center - halfSpan);
+        var end = Math.Min(maxBound, center + halfSpan);
         var values = new List<double>();
         for (var v = start; v <= end + 1e-9; v += safeStep)
         {
             values.Add(Math.Round(v, 4));
         }
 
-        if (values.Count == 0)
+        // 区间被边界裁剪时，始终保留候选自身姿态值，避免精修网格跳过粗层已命中的精确角度/尺度
+        var clampedCenter = Math.Round(Math.Clamp(center, minBound, maxBound), 4);
+        if (!values.Any(v => Math.Abs(v - clampedCenter) < 1e-6))
         {
-            values.Add(Math.Round(Math.Clamp(rawStart, minBound, maxBound), 4));
+            values.Add(clampedCenter);
+            values.Sort();
         }
 
         return values;
