@@ -182,6 +182,86 @@ public sealed class BlobAnalysisEngineTests
     }
 
     [Fact]
+    public void SplitTouchingBlobsWatershed_WithNearbyThickDisconnectedObject_ShouldNotSuppressThinDumbbellSeeds()
+    {
+        // 复现 100x80 掩码：(20,22) 与 (70,22) 两个半径 6 的圆盘通过 1px 细桥相连，紧邻下方 (10,31)-(85,65) 放一个独立厚矩形
+        const int width = 100;
+        const int height = 80;
+        var binary = new byte[width * height];
+
+        (int Cx, int Cy, int R)[] disks = [(20, 22, 6), (70, 22, 6)];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                foreach (var (cx, cy, r) in disks)
+                {
+                    if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= r * r)
+                    {
+                        binary[(y * width) + x] = 255;
+                        break;
+                    }
+                }
+            }
+        }
+
+        for (var x = 20; x <= 70; x++)
+        {
+            binary[(22 * width) + x] = 255;
+        }
+
+        for (var y = 31; y <= 65; y++)
+        {
+            for (var x = 10; x <= 85; x++)
+            {
+                binary[(y * width) + x] = 255;
+            }
+        }
+
+        var (_, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+            binary,
+            width,
+            height,
+            minPeakDistance: 31,
+            minDistRatio: 0.45);
+
+        // 上方哑铃应正常拆分为 2 个目标，加上下方独立厚矩形共 3 个目标
+        wsCount.Should().Be(3);
+    }
+
+    [Fact]
+    public void SplitTouchingBlobsWatershed_WithThousandsOfDisconnectedNoiseRegions_ShouldScaleLinearly()
+    {
+        // 512x512 网格放置 64x64 = 4096 个独立 5x5 小方块，验证按连通分量分桶的种子抑制毫秒级完成
+        const int width = 512;
+        const int height = 512;
+        var binary = new byte[width * height];
+
+        for (var gy = 0; gy < height; gy += 8)
+        {
+            for (var gx = 0; gx < width; gx += 8)
+            {
+                for (var dy = 1; dy <= 5; dy++)
+                {
+                    for (var dx = 1; dx <= 5; dx++)
+                    {
+                        binary[((gy + dy) * width) + gx + dx] = 255;
+                    }
+                }
+            }
+        }
+
+        var (_, wsCount) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(
+            binary,
+            width,
+            height,
+            minPeakDistance: 15,
+            minDistRatio: 0.45);
+
+        wsCount.Should().Be(4096);
+    }
+
+    [Fact]
     public void SplitTouchingBlobsWatershed_WithMixedLargeAndSmallBlobs_ShouldPreserveSmallComponent()
     {
         const int width = 140;

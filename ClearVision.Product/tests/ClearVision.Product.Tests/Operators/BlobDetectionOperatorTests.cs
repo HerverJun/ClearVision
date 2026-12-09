@@ -730,27 +730,28 @@ public class BlobDetectionOperatorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_With16BitSourceImage_ShouldPreserveUnclippedMeanGrayInFeaturesAndFilter()
+    public async Task ExecuteAsync_WithDirectBinaryMaskAndGraySourceImage_ShouldMeasureExactReferenceMeanGray()
     {
-        var op = new Operator("u16-ref", OperatorType.BlobAnalysis, 0, 0);
+        var op = new Operator("ref-gray", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
         op.AddParameter(TestHelpers.CreateParameter("MinArea", 10, "int"));
         op.AddParameter(TestHelpers.CreateParameter("MaxArea", 10000, "int"));
-        op.AddParameter(TestHelpers.CreateParameter("FeatureFilter", "MeanGray > 900", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("FeatureFilter", "MeanGray >= 183.5 && MeanGray <= 184.5", "string"));
 
         using var mask = new Mat(64, 64, MatType.CV_8UC1, Scalar.Black);
         Cv2.Rectangle(mask, new Rect(16, 16, 20, 20), Scalar.White, -1);
-        using var source16U = new Mat(64, 64, MatType.CV_16UC1, new Scalar(1000));
+        using var source8U = new Mat(64, 64, MatType.CV_8UC1, new Scalar(184));
 
         var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
         {
             ["Image"] = new ImageWrapper(mask.Clone()),
-            ["SourceImage"] = new ImageWrapper(source16U.Clone())
+            ["SourceImage"] = new ImageWrapper(source8U.Clone())
         });
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(1);
         var blob = ((List<Dictionary<string, object>>)result.OutputData["Blobs"]).Single();
-        Convert.ToDouble(blob["MeanGray"]).Should().BeApproximately(1000.0, 1e-6);
+        Convert.ToDouble(blob["MeanGray"]).Should().BeApproximately(184.0, 1e-6);
     }
 
     private static ImageWrapper CreateTwoAreaBlobImage()

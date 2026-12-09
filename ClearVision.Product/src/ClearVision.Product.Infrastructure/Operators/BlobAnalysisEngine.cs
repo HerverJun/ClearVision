@@ -158,7 +158,7 @@ public static class BlobAnalysisEngine
         var clampedMinPeakDist = Math.Clamp(minPeakDistance, 3, 255);
         var peakRadius = Math.Max(1, clampedMinPeakDist / 2);
         var ratio = Math.Clamp(double.IsFinite(minDistRatio) ? minDistRatio : 0.45, 0.05, 0.95);
-        var localMax = ComputeLocalMaximum2D(smoothDist, width, height, peakRadius, cancellationToken);
+        var localMax = ComputeComponentLocalMaximum2D(smoothDist, ccLabels, ccCount, width, height, peakRadius, cancellationToken);
 
         var peakMask = new byte[pixelCount];
         for (var i = 0; i < pixelCount; i++)
@@ -607,6 +607,7 @@ public static class BlobAnalysisEngine
         var count = new int[rawSeedCount + 1];
         var peakVal = new float[rawSeedCount + 1];
         var parentCc = new int[rawSeedCount + 1];
+        var maxCcId = 0;
 
         for (var i = 0; i < rawSeedLabels.Length; i++)
         {
@@ -619,7 +620,13 @@ public static class BlobAnalysisEngine
             sumX[s] += i % width;
             sumY[s] += i / width;
             count[s]++;
-            parentCc[s] = ccLabels[i];
+            var cc = ccLabels[i];
+            parentCc[s] = cc;
+            if (cc > maxCcId)
+            {
+                maxCcId = cc;
+            }
+
             if (smoothDist[i] > peakVal[s])
             {
                 peakVal[s] = smoothDist[i];
@@ -633,9 +640,10 @@ public static class BlobAnalysisEngine
             .ThenBy(s => s)
             .ToArray();
 
+        // 按连通分量 ID 分桶存储已保留种子，避免多独立目标/噪声点场景下跨组件 O(K^2) 无效扫描
+        var acceptedByCc = new List<(double Cx, double Cy)>?[maxCcId + 1];
         var minDistSq = (double)minPeakDistance * minPeakDistance;
         var remap = new int[rawSeedCount + 1];
-        var accepted = new List<(int NewId, int Cc, double Cx, double Cy)>(order.Length);
         var nextSeedId = 0;
 
         foreach (var s in order)
@@ -643,22 +651,21 @@ public static class BlobAnalysisEngine
             var cx = sumX[s] / count[s];
             var cy = sumY[s] / count[s];
             var cc = parentCc[s];
+            var bucket = acceptedByCc[cc];
             var suppressed = false;
 
-            for (var j = 0; j < accepted.Count; j++)
+            if (bucket != null)
             {
-                var acc = accepted[j];
-                if (acc.Cc != cc)
+                for (var j = 0; j < bucket.Count; j++)
                 {
-                    continue;
-                }
-
-                var dx = cx - acc.Cx;
-                var dy = cy - acc.Cy;
-                if ((dx * dx) + (dy * dy) < minDistSq)
-                {
-                    suppressed = true;
-                    break;
+                    var acc = bucket[j];
+                    var dx = cx - acc.Cx;
+                    var dy = cy - acc.Cy;
+                    if ((dx * dx) + (dy * dy) < minDistSq)
+                    {
+                        suppressed = true;
+                        break;
+                    }
                 }
             }
 
@@ -666,7 +673,9 @@ public static class BlobAnalysisEngine
             {
                 var id = ++nextSeedId;
                 remap[s] = id;
-                accepted.Add((id, cc, cx, cy));
+                bucket ??= new List<(double Cx, double Cy)>(4);
+                bucket.Add((cx, cy));
+                acceptedByCc[cc] = bucket;
             }
         }
 
@@ -716,64 +725,139 @@ public static class BlobAnalysisEngine
         return outDist;
     }
 
-    private static float[] ComputeLocalMaximum2D(
+    private static float[] ComputeComponentLocalMaximum2D(
         float[] src,
+        int[] ccLabels,
+        int ccCount,
         int width,
         int height,
         int radius,
         CancellationToken cancellationToken)
     {
-        var temp = new float[width * height];
-        var dst = new float[width * height];
+        var pixelCount = width * height;
+        var dst = new float[pixelCount];
+        if (ccCount <= 0)
+        {
+            return dst;
+        }
+
+        // 先一次性统计每个连通分量的轴对齐外接框，仅在各连通分量自身局部 ROI 内掩码隔离计算 2D 滑窗最大值：
+        // 彻底杜绝邻近独立大目标跨背景间隙压制细小粘连组件的距离场峰值，且避免全图空背景无效滑窗
+        var minX = new int[ccCount + 1];
+        var minY = new int[ccCount + 1];
+        var maxX = new int[ccCount + 1];
+        var maxY = new int[ccCount + 1];
+        Array.Fill(minX, int.MaxValue);
+        Array.Fill(minY, int.MaxValue);
+        Array.Fill(maxX, int.MinValue);
+        Array.Fill(maxY, int.MinValue);
 
         for (var y = 0; y < height; y++)
         {
-            if ((y & 0x3F) == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
             var row = y * width;
             for (var x = 0; x < width; x++)
             {
-                var x0 = Math.Max(0, x - radius);
-                var x1 = Math.Min(width - 1, x + radius);
-                var maxVal = 0f;
-                for (var xi = x0; xi <= x1; xi++)
+                var cc = ccLabels[row + x];
+                if (cc <= 0)
                 {
-                    if (src[row + xi] > maxVal)
-                    {
-                        maxVal = src[row + xi];
-                    }
+                    continue;
                 }
 
-                temp[row + x] = maxVal;
+                if (x < minX[cc]) minX[cc] = x;
+                if (x > maxX[cc]) maxX[cc] = x;
+                if (y < minY[cc]) minY[cc] = y;
+                if (y > maxY[cc]) maxY[cc] = y;
             }
         }
 
-        for (var y = 0; y < height; y++)
+        float[]? roiTemp = null;
+        for (var cc = 1; cc <= ccCount; cc++)
         {
-            if ((y & 0x3F) == 0)
+            if ((cc & 0x3F) == 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            var y0 = Math.Max(0, y - radius);
-            var y1 = Math.Min(height - 1, y + radius);
-            var row = y * width;
-            for (var x = 0; x < width; x++)
+            if (minX[cc] > maxX[cc])
             {
-                var maxVal = 0f;
-                for (var yi = y0; yi <= y1; yi++)
+                continue;
+            }
+
+            var xStart = minX[cc];
+            var yStart = minY[cc];
+            var bw = maxX[cc] - xStart + 1;
+            var bh = maxY[cc] - yStart + 1;
+
+            if (bw == 1 && bh == 1)
+            {
+                var idx = (yStart * width) + xStart;
+                dst[idx] = src[idx];
+                continue;
+            }
+
+            var roiLen = bw * bh;
+            if (roiTemp == null || roiTemp.Length < roiLen)
+            {
+                roiTemp = new float[roiLen];
+            }
+
+            for (var ry = 0; ry < bh; ry++)
+            {
+                if ((ry & 0x7F) == 0)
                 {
-                    var v = temp[(yi * width) + x];
-                    if (v > maxVal)
-                    {
-                        maxVal = v;
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
 
-                dst[row + x] = maxVal;
+                var imgRow = (yStart + ry) * width;
+                var roiRow = ry * bw;
+                for (var rx = 0; rx < bw; rx++)
+                {
+                    var rx0 = Math.Max(0, rx - radius);
+                    var rx1 = Math.Min(bw - 1, rx + radius);
+                    var maxVal = 0f;
+                    for (var xi = rx0; xi <= rx1; xi++)
+                    {
+                        var imgIdx = imgRow + xStart + xi;
+                        if (ccLabels[imgIdx] == cc && src[imgIdx] > maxVal)
+                        {
+                            maxVal = src[imgIdx];
+                        }
+                    }
+
+                    roiTemp[roiRow + rx] = maxVal;
+                }
+            }
+
+            for (var ry = 0; ry < bh; ry++)
+            {
+                if ((ry & 0x7F) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                var ry0 = Math.Max(0, ry - radius);
+                var ry1 = Math.Min(bh - 1, ry + radius);
+                var imgRow = (yStart + ry) * width;
+                for (var rx = 0; rx < bw; rx++)
+                {
+                    var imgIdx = imgRow + xStart + rx;
+                    if (ccLabels[imgIdx] != cc)
+                    {
+                        continue;
+                    }
+
+                    var maxVal = 0f;
+                    for (var yi = ry0; yi <= ry1; yi++)
+                    {
+                        var v = roiTemp[(yi * bw) + rx];
+                        if (v > maxVal)
+                        {
+                            maxVal = v;
+                        }
+                    }
+
+                    dst[imgIdx] = maxVal;
+                }
             }
         }
 
