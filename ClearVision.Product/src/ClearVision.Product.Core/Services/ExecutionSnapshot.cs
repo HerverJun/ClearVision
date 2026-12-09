@@ -648,6 +648,32 @@ public static class ExecutionFlowIdentity
                 }
                 writer.WriteEndArray();
                 break;
+            case JsonValueKind.Number:
+                // Mirror CloneElement (:586-587) branch order and delegate directly to
+                // Utf8JsonWriter.WriteNumberValue -- the exact primitive invoked by STJ's
+                // built-in Int64/Double converters (do not replace with ToString("R") +
+                // WriteRawValue) -- so CanonicalizeJson stays byte-for-byte identical to
+                // CloneFlow re-serialization:
+                // 1) TryGetInt64 first ("-0" -> 0L -> "0");
+                // 2) TryGetDouble && double.IsFinite next, folding negative zero (-0.0 /
+                //    -1e-400) to +0d because CloneParameterValue serializes -0.0d to "-0"
+                //    and CloneElement/Parameter.Value parses "-0" via TryGetInt64 as 0L ("0");
+                // 3) Raw-text fallback when TryGetDouble overflows to +/-Infinity (e.g.
+                //    1e400 / -1e400), preventing WriteNumberValue from throwing
+                //    ArgumentException (CanonicalizeJson only catches JsonException).
+                if (element.TryGetInt64(out var l))
+                {
+                    writer.WriteNumberValue(l);
+                }
+                else if (element.TryGetDouble(out var d) && double.IsFinite(d))
+                {
+                    writer.WriteNumberValue(d == 0d ? 0d : d);
+                }
+                else
+                {
+                    writer.WriteRawValue(element.GetRawText(), skipInputValidation: true);
+                }
+                break;
             default:
                 element.WriteTo(writer);
                 break;
