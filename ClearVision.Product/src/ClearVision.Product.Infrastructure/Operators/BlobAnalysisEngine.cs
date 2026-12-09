@@ -467,10 +467,10 @@ public static class BlobAnalysisEngine
         int height,
         CancellationToken cancellationToken = default)
     {
-        const float inf = 1e12f;
+        const double inf = 1e20;
         var padW = width + 2;
         var padH = height + 2;
-        var grid = new float[padW * padH];
+        var grid = new double[padW * padH];
 
         // 外围补 1 圈背景零值，确保贴边粘连目标也能形成正确的内切圆距离场峰值
         for (var y = 0; y < height; y++)
@@ -479,16 +479,16 @@ public static class BlobAnalysisEngine
             var rowDst = (y + 1) * padW;
             for (var x = 0; x < width; x++)
             {
-                grid[rowDst + x + 1] = binary[rowSrc + x] != 0 ? inf : 0f;
+                grid[rowDst + x + 1] = binary[rowSrc + x] != 0 ? inf : 0.0;
             }
         }
 
-        // 垂直一维抛物线下包络
+        // 垂直一维抛物线下包络（全程使用 double + 64 位宽乘积避免超宽线扫图像 >46,340 px 整数平方溢出与 float32 精度灾难性抵消）
         var maxDim = Math.Max(padW, padH);
-        var f = new float[maxDim];
-        var d = new float[maxDim];
+        var f = new double[maxDim];
+        var d = new double[maxDim];
         var v = new int[maxDim];
-        var z = new float[maxDim + 1];
+        var z = new double[maxDim + 1];
 
         for (var x = 0; x < padW; x++)
         {
@@ -530,27 +530,29 @@ public static class BlobAnalysisEngine
             var rowOut = y * width;
             for (var x = 0; x < width; x++)
             {
-                result[rowOut + x] = binary[rowOut + x] != 0 ? MathF.Sqrt(MathF.Max(0f, d[x + 1])) : 0f;
+                result[rowOut + x] = binary[rowOut + x] != 0 ? (float)Math.Sqrt(Math.Max(0.0, d[x + 1])) : 0f;
             }
         }
 
         return result;
     }
 
-    private static void DistanceTransform1D(float[] f, float[] d, int[] v, float[] z, int n)
+    private static void DistanceTransform1D(double[] f, double[] d, int[] v, double[] z, int n)
     {
         var k = 0;
         v[0] = 0;
-        z[0] = float.NegativeInfinity;
-        z[1] = float.PositiveInfinity;
+        z[0] = double.NegativeInfinity;
+        z[1] = double.PositiveInfinity;
 
         for (var q = 1; q < n; q++)
         {
-            float s;
+            var qSq = (double)q * q;
+            double s;
             while (true)
             {
                 var vk = v[k];
-                s = ((f[q] + (q * q)) - (f[vk] + (vk * vk))) / (2f * (q - vk));
+                var vkSq = (double)vk * vk;
+                s = ((f[q] - f[vk]) + (qSq - vkSq)) / (2.0 * ((double)q - vk));
                 if (s > z[k])
                 {
                     break;
@@ -562,7 +564,7 @@ public static class BlobAnalysisEngine
             k++;
             v[k] = q;
             z[k] = s;
-            z[k + 1] = float.PositiveInfinity;
+            z[k + 1] = double.PositiveInfinity;
         }
 
         k = 0;
@@ -573,7 +575,7 @@ public static class BlobAnalysisEngine
                 k++;
             }
 
-            var diff = q - v[k];
+            var diff = (double)q - v[k];
             d[q] = (diff * diff) + f[v[k]];
         }
     }

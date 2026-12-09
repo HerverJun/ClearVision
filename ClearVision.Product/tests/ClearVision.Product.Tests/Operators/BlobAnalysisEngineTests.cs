@@ -252,6 +252,30 @@ public sealed class BlobAnalysisEngineTests
     }
 
     [Fact]
+    public void ComputeExactEuclideanDistanceTransform_WithUltraWideLineScanOver46340Pixels_ShouldNotOverflowCoordinates()
+    {
+        // 宽度 50,000 > sqrt(int.MaxValue) ≈ 46,340.95，验证 1D 抛物线下包络不会因 int32 平方溢出或 float32 精度丢失而损坏距离场
+        const int width = 50000;
+        const int height = 7;
+        var binary = new byte[width * height];
+
+        // 在 x = [48000..49999], y = [1..5] 放置一条高 5 px 的水平前景带（中心行 y=3 到上下背景 y=0/y=6 的真实欧氏距离严格为 3.0）
+        for (var y = 1; y <= 5; y++)
+        {
+            for (var x = 48000; x < 50000; x++)
+            {
+                binary[(y * width) + x] = 255;
+            }
+        }
+
+        var dist = BlobAnalysisEngine.ComputeExactEuclideanDistanceTransform(binary, width, height);
+
+        dist[(3 * width) + 49000].Should().BeApproximately(3.0f, 1e-4f);
+        dist[(1 * width) + 49000].Should().BeApproximately(1.0f, 1e-4f);
+        dist[(3 * width) + 100].Should().Be(0.0f);
+    }
+
+    [Fact]
     public void EngineOperations_WhenCancelled_ShouldThrowOperationCanceledException()
     {
         using var cts = new CancellationTokenSource();
