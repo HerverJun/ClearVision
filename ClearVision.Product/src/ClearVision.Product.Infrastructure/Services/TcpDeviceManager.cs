@@ -430,15 +430,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             return TcpDeviceSendResult.Fail(connectResult.Message, connectResult.Status, connectResult.Errors);
         }
 
-        if (!_clients.TryGetValue(profile.Id, out var session))
+        if (!_clients.TryGetValue(profile.Id, out var session) || !session.TryRetain())
         {
             return TcpDeviceSendResult.Fail("TCP 客户端连接不可用。", connectResult.Status);
         }
 
-        await session.RequestLock.WaitAsync(cancellationToken);
+        var lockAcquired = false;
         var removeSessionAfterRelease = false;
         try
         {
+            await session.RequestLock.WaitAsync(cancellationToken);
+            lockAcquired = true;
+
             if (!session.IsConnected)
             {
                 removeSessionAfterRelease = true;
@@ -475,6 +478,12 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
                 var successStatus = BuildClientStatus(profile, session);
                 return TcpDeviceSendResult.Ok("发送成功。", response, successStatus);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // 外部取消中断挂起的读取时必须销毁连接，防止半包残留引发后续响应错位
+                removeSessionAfterRelease = true;
+                throw;
+            }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 removeSessionAfterRelease = true;
@@ -499,14 +508,20 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
         finally
         {
-            session.RequestLock.Release();
+            if (lockAcquired)
+            {
+                session.RequestLock.Release();
+            }
+
             if (removeSessionAfterRelease)
             {
-                await RemoveClientSessionAsync(profile.Id);
+                await RemoveClientSessionAsync(profile.Id, session);
                 // 释放后把存储的状态也收敛为"未连接"，确保后续 GetStatusAsync 不会
                 // 报告一个已不存在的可复用连接。
                 MarkReleasedStatus(profile.Id, profile.Mode);
             }
+
+            session.ReleaseReference();
         }
     }
 
@@ -625,20 +640,28 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
 
         var client = session.GetLatestClient();
-        if (client == null || !client.IsConnected)
+        if (client == null || !client.TryRetain())
         {
             return TcpDeviceSendResult.Fail("TCP Server 当前没有已连接客户端。", BuildServerStatus(profile, session));
         }
 
-        var payloadBytesResult = TryBuildPayloadBytes(profile, request.Payload, request.IsHex, out var payloadBytes, out var payloadError);
-        if (!payloadBytesResult)
-        {
-            return TcpDeviceSendResult.Fail(payloadError, BuildServerStatus(profile, session));
-        }
-
-        await client.SendLock.WaitAsync(cancellationToken);
+        var sendLockAcquired = false;
         try
         {
+            if (!client.IsConnected)
+            {
+                return TcpDeviceSendResult.Fail("TCP Server 当前没有已连接客户端。", BuildServerStatus(profile, session));
+            }
+
+            var payloadBytesResult = TryBuildPayloadBytes(profile, request.Payload, request.IsHex, out var payloadBytes, out var payloadError);
+            if (!payloadBytesResult)
+            {
+                return TcpDeviceSendResult.Fail(payloadError, BuildServerStatus(profile, session));
+            }
+
+            await client.SendLock.WaitAsync(cancellationToken);
+            sendLockAcquired = true;
+
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(ResolveOperationTimeout(profile, request.ResponseTimeoutMs));
             await client.Stream.WriteAsync(payloadBytes, timeoutCts.Token);
@@ -658,7 +681,12 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         }
         finally
         {
-            client.SendLock.Release();
+            if (sendLockAcquired)
+            {
+                client.SendLock.Release();
+            }
+
+            client.ReleaseReference();
         }
     }
 
@@ -757,8 +785,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
         return ResolvedProfile.Ok(profile.CloneNormalized());
     }
 
-    private async Task RemoveClientSessionAsync(string profileId)
+    private async Task RemoveClientSessionAsync(string profileId, ClientSession? expectedSession = null)
     {
+        if (expectedSession != null)
+        {
+            if (_clients.TryRemove(new KeyValuePair<string, ClientSession>(profileId, expectedSession)))
+            {
+                await expectedSession.DisposeAsync();
+            }
+
+            return;
+        }
+
         if (_clients.TryRemove(profileId, out var session))
         {
             await session.DisposeAsync();
@@ -1220,6 +1258,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
     private sealed class ClientSession : IAsyncDisposable
     {
         private readonly TcpClient _client;
+        private int _closed;
+        private int _refCount = 1; // 初始 1 归 _clients 字典持有
 
         public ClientSession(TcpCommunicationProfile profile, TcpClient client)
         {
@@ -1234,15 +1274,58 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
         public SemaphoreSlim RequestLock { get; } = new(1, 1);
 
-        public bool IsConnected => IsSocketConnected(_client);
+        public bool IsConnected => Volatile.Read(ref _closed) == 0 && IsSocketConnected(_client);
 
-        public string? LocalEndpoint => _client.Client.LocalEndPoint?.ToString();
+        public string? LocalEndpoint => TryGetEndpoint(() => _client.Client.LocalEndPoint?.ToString());
 
-        public string? RemoteEndpoint => _client.Client.RemoteEndPoint?.ToString();
+        public string? RemoteEndpoint => TryGetEndpoint(() => _client.Client.RemoteEndPoint?.ToString());
+
+        public bool TryRetain()
+        {
+            while (true)
+            {
+                if (Volatile.Read(ref _closed) != 0)
+                {
+                    return false;
+                }
+
+                var current = Volatile.Read(ref _refCount);
+                if (current <= 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                {
+                    return true;
+                }
+            }
+        }
+
+        public void ReleaseReference()
+        {
+            if (Interlocked.Decrement(ref _refCount) == 0)
+            {
+                CloseTransportSafe();
+                RequestLock.Dispose();
+            }
+        }
 
         public ValueTask DisposeAsync()
         {
-            RequestLock.Dispose();
+            if (Interlocked.Exchange(ref _closed, 1) != 0)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            // 立即关闭底层 Socket 以唤醒挂起 I/O，仅当引用计数归零后再销毁 RequestLock
+            CloseTransportSafe();
+            ReleaseReference();
+            return ValueTask.CompletedTask;
+        }
+
+        private void CloseTransportSafe()
+        {
             try
             {
                 Stream.Dispose();
@@ -1261,8 +1344,18 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             {
                 // Ignore cleanup exceptions.
             }
+        }
 
-            return ValueTask.CompletedTask;
+        private static string? TryGetEndpoint(Func<string?> getter)
+        {
+            try
+            {
+                return getter();
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 
@@ -1349,6 +1442,8 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
     private sealed class ServerClientSession : IAsyncDisposable
     {
         private readonly TcpClient _client;
+        private int _closed;
+        private int _refCount = 1; // 初始 1 归 ServerSession 持有
 
         public ServerClientSession(TcpClient client)
         {
@@ -1367,11 +1462,53 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
 
         public string? RemoteEndpoint { get; }
 
-        public bool IsConnected => IsSocketConnected(_client);
+        public bool IsConnected => Volatile.Read(ref _closed) == 0 && IsSocketConnected(_client);
+
+        public bool TryRetain()
+        {
+            while (true)
+            {
+                if (Volatile.Read(ref _closed) != 0)
+                {
+                    return false;
+                }
+
+                var current = Volatile.Read(ref _refCount);
+                if (current <= 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                {
+                    return true;
+                }
+            }
+        }
+
+        public void ReleaseReference()
+        {
+            if (Interlocked.Decrement(ref _refCount) == 0)
+            {
+                CloseTransportSafe();
+                SendLock.Dispose();
+            }
+        }
 
         public ValueTask DisposeAsync()
         {
-            SendLock.Dispose();
+            if (Interlocked.Exchange(ref _closed, 1) != 0)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            CloseTransportSafe();
+            ReleaseReference();
+            return ValueTask.CompletedTask;
+        }
+
+        private void CloseTransportSafe()
+        {
             try
             {
                 Stream.Dispose();
@@ -1390,8 +1527,6 @@ public sealed class TcpDeviceManager : ITcpDeviceManager
             {
                 // Ignore cleanup exceptions.
             }
-
-            return ValueTask.CompletedTask;
         }
     }
 

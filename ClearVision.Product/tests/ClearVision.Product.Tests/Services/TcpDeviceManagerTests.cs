@@ -288,6 +288,161 @@ public class TcpDeviceManagerTests
         result.Message.Should().Contain("监听失败");
     }
 
+    [Fact]
+    public async Task SendAsync_ConcurrentWithDisconnect_ShouldNeverThrowObjectDisposedException()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var serverTask = RunConcurrentEchoServerAsync(listener, cts.Token);
+        await using var manager = CreateManager(CreateClientProfile("stress", port));
+
+        try
+        {
+            var initialConnect = await manager.ConnectAsync("stress", cts.Token);
+            initialConnect.Success.Should().BeTrue(initialConnect.Message);
+
+            var disposedExceptions = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+            var workers = new List<Task>();
+
+            for (var i = 0; i < 6; i++)
+            {
+                var workerIndex = i;
+                workers.Add(Task.Run(async () =>
+                {
+                    for (var round = 0; round < 15 && !cts.IsCancellationRequested; round++)
+                    {
+                        try
+                        {
+                            var send = await manager.SendAsync(
+                                "stress",
+                                new TcpDeviceSendRequest($"W{workerIndex}-{round}", WaitResponse: true, ResponseTimeoutMs: 1000),
+                                cts.Token);
+                            if (send.Message.Contains(nameof(ObjectDisposedException), StringComparison.OrdinalIgnoreCase))
+                            {
+                                disposedExceptions.Add(new InvalidOperationException(send.Message));
+                            }
+                        }
+                        catch (ObjectDisposedException ex)
+                        {
+                            disposedExceptions.Add(ex);
+                        }
+                    }
+                }, cts.Token));
+            }
+
+            workers.Add(Task.Run(async () =>
+            {
+                for (var round = 0; round < 20 && !cts.IsCancellationRequested; round++)
+                {
+                    try
+                    {
+                        await manager.DisconnectAsync("stress", cts.Token);
+                        await Task.Delay(5, cts.Token);
+                        await manager.ConnectAsync("stress", cts.Token);
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        disposedExceptions.Add(ex);
+                    }
+                }
+            }, cts.Token));
+
+            await Task.WhenAll(workers);
+            disposedExceptions.Should().BeEmpty("并发 SendAsync 与 DisconnectAsync 不应出现锁或句柄提前释放导致的 ObjectDisposedException");
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_WhenCancelledMidRead_ShouldDiscardSessionAndPreventStaleResponseDesync()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connectionCount = 0;
+        var serverTask = Task.Run(async () =>
+        {
+            while (!serverCts.IsCancellationRequested)
+            {
+                var client = await listener.AcceptTcpClientAsync(serverCts.Token);
+                var currentConn = Interlocked.Increment(ref connectionCount);
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using (client)
+                        await using (var stream = client.GetStream())
+                        {
+                            var buffer = new byte[256];
+                            var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), serverCts.Token);
+                            if (read <= 0)
+                            {
+                                return;
+                            }
+
+                            if (currentConn == 1)
+                            {
+                                // 第一次连接延迟响应，让客户端在等待回包期间外部取消。
+                                await Task.Delay(400, serverCts.Token);
+                            }
+
+                            await stream.WriteAsync(buffer.AsMemory(0, read), serverCts.Token);
+                            await stream.FlushAsync(serverCts.Token);
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+                    {
+                    }
+                }, CancellationToken.None);
+            }
+        }, CancellationToken.None);
+
+        await using var manager = CreateManager(CreateClientProfile("cancel-desync", port));
+
+        try
+        {
+            var connected = await manager.ConnectAsync("cancel-desync", serverCts.Token);
+            connected.Success.Should().BeTrue(connected.Message);
+
+            using var firstCallCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
+            var cancelledAction = () => manager.SendAsync(
+                "cancel-desync",
+                new TcpDeviceSendRequest("FIRST", WaitResponse: true, ResponseTimeoutMs: 2500),
+                firstCallCts.Token);
+
+            await cancelledAction.Should().ThrowAsync<OperationCanceledException>();
+
+            // 取消后原连接必须被主动拆除，下一次发送走新连接且只收到自己的响应 "SECOND"，不会读到错位的 "FIRST"。
+            var statusAfterCancel = await manager.GetStatusAsync("cancel-desync", serverCts.Token);
+            statusAfterCancel.IsConnected.Should().BeFalse("中途取消等待响应必须丢弃可能残留脏数据的旧会话");
+
+            var second = await manager.SendAsync(
+                "cancel-desync",
+                new TcpDeviceSendRequest("SECOND", WaitResponse: true, ResponseTimeoutMs: 2500),
+                serverCts.Token);
+            second.Success.Should().BeTrue(second.Message);
+            second.Response.Should().Be("SECOND");
+            Volatile.Read(ref connectionCount).Should().BeGreaterThanOrEqualTo(2);
+        }
+        finally
+        {
+            serverCts.Cancel();
+            listener.Stop();
+            await IgnoreServerTerminationAsync(serverTask);
+        }
+    }
+
     private static TcpDeviceManager CreateManager(TcpCommunicationProfile profile)
     {
         var config = new AppConfig

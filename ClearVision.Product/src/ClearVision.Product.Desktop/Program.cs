@@ -364,6 +364,7 @@ static class Program
         app.MapVisionAgentV2Endpoints();
         app.MapPlcEndpoints();
         app.MapTcpEndpoints();
+        app.MapExecutionResourceEndpoints();
         app.MapStationCommunicationEndpoints();
         app.MapStationEndpoints();
         app.MapDemoEndpoints();

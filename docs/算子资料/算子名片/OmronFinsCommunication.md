@@ -38,6 +38,7 @@
 ## 核心 API 调用链 / Core API Call Chain
 - `OperatorBase.Get*Param(...)`
 - `Math.Min`
+- `Math.Max`
 - `PlcClientFactory.CreateOmronFins`
 
 ## 参数说明 / Parameters
@@ -87,7 +88,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`119A6776F434026B281AD623CCC8026E35034DA5F5DF63426E13A85374AADF0E`
+- 组合指纹 (Generation Fingerprint)：`554A2A80A67253A95DD2D842BAF6C67E7CD684E3BE751AC88E7870F4534B623A`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -121,4 +122,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-09 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

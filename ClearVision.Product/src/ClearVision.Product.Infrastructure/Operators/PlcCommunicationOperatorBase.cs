@@ -3,6 +3,7 @@
 // 作者：蘅芜君
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using ClearVision.PlcComm;
 using ClearVision.PlcComm.Interfaces;
@@ -1355,14 +1356,42 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
         return 1;
     }
 
+    protected static ushort GetMinimumWordCountForDataType(string dataType)
+    {
+        return (dataType ?? string.Empty).Trim().ToUpperInvariant() switch
+        {
+            "DWORD" or "UINT" or "INT32" or "INT" or "FLOAT" => 2,
+            "LWORD" or "ULONG" or "INT64" or "LONG" or "DOUBLE" => 4,
+            _ => 1
+        };
+    }
+
+    protected static ushort GetRequiredByteCountForDataType(string dataType)
+    {
+        return (dataType ?? string.Empty).Trim().ToUpperInvariant() switch
+        {
+            "BIT" or "BOOL" or "BYTE" => 1,
+            "WORD" or "USHORT" or "INT16" or "SHORT" => 2,
+            "DWORD" or "UINT" or "INT32" or "INT" or "FLOAT" => 4,
+            "LWORD" or "ULONG" or "INT64" or "LONG" or "DOUBLE" => 8,
+            _ => 2
+        };
+    }
+
     /// <summary>
     /// 将字节数组转换为指定类型的值
     /// </summary>
     protected object ConvertBytesToValue(IPlcClient client, byte[] data, string dataType)
     {
         var transform = client.ByteTransform;
+        var normalizedType = (dataType ?? string.Empty).Trim().ToUpperInvariant();
 
-        return dataType.ToUpper() switch
+        if (normalizedType is "BIT" or "BOOL" or "BYTE" && data.Length == 0)
+        {
+            throw new InvalidOperationException($"PLC 返回数据为空，无法解码为 {dataType}");
+        }
+
+        return normalizedType switch
         {
             "BIT" or "BOOL" => data[0] != 0,
             "BYTE" => data[0],
@@ -1374,7 +1403,7 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
             "LWORD" or "ULONG" => transform.ToUInt64(data, 0),
             "INT64" or "LONG" => transform.ToInt64(data, 0),
             "DOUBLE" => transform.ToDouble(data, 0),
-            "STRING" => System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0'),
+            "STRING" => DecodeAsciiNullTerminated(data),
             _ => data
         };
     }
@@ -1385,36 +1414,83 @@ public abstract class PlcCommunicationOperatorBase : OperatorBase
     protected byte[] ConvertValueToBytes(IPlcClient client, object value, string dataType)
     {
         var transform = client.ByteTransform;
+        var normalizedType = (dataType ?? string.Empty).Trim().ToUpperInvariant();
 
-        return dataType.ToUpper() switch
+        return normalizedType switch
         {
-            "BIT" or "BOOL" => new byte[] { Convert.ToBoolean(value) ? (byte)1 : (byte)0 },
-            "BYTE" => new byte[] { Convert.ToByte(value) },
-            "WORD" or "USHORT" => transform.GetBytes(Convert.ToUInt16(value)),
-            "INT16" or "SHORT" => transform.GetBytes(Convert.ToInt16(value)),
-            "DWORD" or "UINT" => transform.GetBytes(Convert.ToUInt32(value)),
-            "INT32" or "INT" => transform.GetBytes(Convert.ToInt32(value)),
-            "FLOAT" => transform.GetBytes(Convert.ToSingle(value)),
-            "LWORD" or "ULONG" => transform.GetBytes(Convert.ToUInt64(value)),
-            "INT64" or "LONG" => transform.GetBytes(Convert.ToInt64(value)),
-            "DOUBLE" => transform.GetBytes(Convert.ToDouble(value)),
-            "STRING" => System.Text.Encoding.ASCII.GetBytes(Convert.ToString(value) ?? ""),
+            "BIT" or "BOOL" => new byte[] { ConvertToBooleanValue(value) ? (byte)1 : (byte)0 },
+            "BYTE" => new byte[] { Convert.ToByte(value, CultureInfo.InvariantCulture) },
+            "WORD" or "USHORT" => transform.GetBytes(Convert.ToUInt16(value, CultureInfo.InvariantCulture)),
+            "INT16" or "SHORT" => transform.GetBytes(Convert.ToInt16(value, CultureInfo.InvariantCulture)),
+            "DWORD" or "UINT" => transform.GetBytes(Convert.ToUInt32(value, CultureInfo.InvariantCulture)),
+            "INT32" or "INT" => transform.GetBytes(Convert.ToInt32(value, CultureInfo.InvariantCulture)),
+            "FLOAT" => transform.GetBytes(Convert.ToSingle(value, CultureInfo.InvariantCulture)),
+            "LWORD" or "ULONG" => transform.GetBytes(Convert.ToUInt64(value, CultureInfo.InvariantCulture)),
+            "INT64" or "LONG" => transform.GetBytes(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
+            "DOUBLE" => transform.GetBytes(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+            "STRING" => System.Text.Encoding.ASCII.GetBytes(Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""),
             _ => throw new NotSupportedException($"不支持的数据类型: {dataType}")
         };
     }
 
     /// <summary>
-    /// 创建成功的执行输出
+    /// 创建成功的执行输出（同步提供声明的输出端口 Response 以及兼容键 Value）
     /// </summary>
     protected OperatorExecutionOutput CreateSuccessOutput(object value, string dataType)
     {
         return OperatorExecutionOutput.Success(new Dictionary<string, object>
         {
+            ["Response"] = FormatResponseValue(value),
             ["Value"] = value,
             ["DataType"] = dataType,
             ["Status"] = true,
             ["Timestamp"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
         });
+    }
+
+    private static string DecodeAsciiNullTerminated(byte[] data)
+    {
+        var text = System.Text.Encoding.ASCII.GetString(data);
+        var nullIndex = text.IndexOf('\0');
+        return nullIndex >= 0 ? text[..nullIndex] : text;
+    }
+
+    private static bool ConvertToBooleanValue(object value)
+    {
+        if (value is bool boolValue)
+            return boolValue;
+
+        if (value is string text)
+        {
+            var trimmed = text.Trim();
+            if (trimmed.Equals("1", StringComparison.Ordinal) ||
+                trimmed.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Equals("on", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (trimmed.Equals("0", StringComparison.Ordinal) ||
+                trimmed.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Equals("off", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return Convert.ToBoolean(value, CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatResponseValue(object? value)
+    {
+        return value switch
+        {
+            null => string.Empty,
+            string text => text,
+            byte[] bytes => Convert.ToHexString(bytes),
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
+            _ => value.ToString() ?? string.Empty
+        };
     }
 
     protected static void AttachConnectionAuditInfo(OperatorExecutionOutput output, string connectionSource)

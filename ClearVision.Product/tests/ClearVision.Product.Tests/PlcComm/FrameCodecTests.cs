@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Text;
+using ClearVision.PlcComm.Common;
 using ClearVision.PlcComm.Mitsubishi;
 using ClearVision.PlcComm.Omron;
 using FluentAssertions;
@@ -16,7 +18,7 @@ public class FrameCodecTests
         var frame = builder.BuildReadRequest(0xA8, 100, 2, isBitAccess: false);
 
         frame.Should().NotBeNull();
-        frame.Length.Should().Be(27);
+        frame.Length.Should().Be(21);
         BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(0, 2)).Should().Be(0x0050);
         BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(7, 2)).Should().Be(12);
         BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(11, 2)).Should().Be(0x0401);
@@ -146,6 +148,58 @@ public class FrameCodecTests
         error.Should().Contain("length mismatch");
     }
 
+    [Fact]
+    public void McFrameBuilder_BitPackAndUnpack_ShouldFollowNibbleSpec()
+    {
+        var packed = McFrameBuilder.PackBitWritePayload(new byte[] { 1, 0, 1, 1, 1 }, 5);
+        packed.Should().Equal(0x10, 0x11, 0x10);
+
+        var unpacked = McFrameBuilder.UnpackBitReadPayload(packed, 5);
+        unpacked.Should().Equal(1, 0, 1, 1, 1);
+
+        var builder = new McFrameBuilder();
+        var writeFrame = builder.BuildWriteRequest(0x90, 100, 5, new byte[] { 1, 0, 1, 1, 1 }, isBitAccess: true);
+        writeFrame.Length.Should().Be(9 + 12 + 3);
+    }
+
+    [Fact]
+    public void FinsFrameBuilder_BuildReadRequest_AndSidMismatchValidation_ShouldFollowW421()
+    {
+        var builder = new FinsFrameBuilder();
+        var readFrame = builder.BuildMemoryReadRequest(0x82, 100, 0, 2, clientNode: 0x22, serverNode: 0x11, out var sid);
+
+        readFrame.Length.Should().Be(16 + 18);
+        BinaryPrimitives.ReadUInt32BigEndian(readFrame.AsSpan(4, 4)).Should().Be(8u + 18u);
+        readFrame[16 + 9].Should().Be(sid);
+
+        var response = BuildFinsReadResponse(new byte[] { 0x12, 0x34 });
+        var (ok, _, error) = builder.ParseResponse(response, expectedSid: 0x7F, expectedMrc: 0x01, expectedSrc: 0x01);
+        ok.Should().BeFalse();
+        error.Should().Contain("SID");
+    }
+
+    [Fact]
+    public void WordSwappedTransforms_ShouldMatchOmronCdabAndBadcOrder_AndStopAtFirstNull()
+    {
+        var cdab = WordSwappedBigEndianTransform.Instance;
+        var floatBytes = cdab.GetBytes(12.5f);
+        floatBytes.Should().Equal(0x00, 0x00, 0x41, 0x48);
+        cdab.ToFloat(floatBytes, 0).Should().Be(12.5f);
+
+        var intBytes = cdab.GetBytes(0x12345678);
+        intBytes.Should().Equal(0x56, 0x78, 0x12, 0x34);
+        cdab.ToInt32(intBytes, 0).Should().Be(0x12345678);
+
+        var badc = WordSwappedLittleEndianTransform.Instance;
+        var badcInt = badc.GetBytes(0x12345678);
+        badcInt.Should().Equal(0x34, 0x12, 0x78, 0x56);
+        badc.ToInt32(badcInt, 0).Should().Be(0x12345678);
+
+        var dirtyBuffer = Encoding.ASCII.GetBytes("OK\0DEFGH");
+        cdab.ToString(dirtyBuffer, 0, dirtyBuffer.Length, Encoding.ASCII).Should().Be("OK");
+        cdab.ToBool(dirtyBuffer, -1).Should().BeFalse();
+    }
+
     private static byte[] BuildMcReadResponse(params byte[] data)
     {
         var response = new byte[11 + data.Length];
@@ -176,8 +230,8 @@ public class FrameCodecTests
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(4, 4), 16u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(8, 4), 1u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(12, 4), 0u);
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(16, 4), serverNode);
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(20, 4), clientNode);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(16, 4), clientNode);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(20, 4), serverNode);
         return response;
     }
 
@@ -210,7 +264,7 @@ public class FrameCodecTests
         response[1] = 0x49;
         response[2] = 0x4E;
         response[3] = 0x53;
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(4, 4), (uint)finsFrame.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(4, 4), (uint)(8 + finsFrame.Length));
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(8, 4), 2u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(12, 4), 0u);
         finsFrame.CopyTo(response, 16);

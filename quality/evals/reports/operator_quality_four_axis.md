@@ -1,6 +1,6 @@
 # Operator Quality Four-Axis State
 
-GeneratedAtUtc: `2026-12-09T09:51:04.1298173+00:00`
+GeneratedAtUtc: `2026-12-09T20:58:38.0158078+08:00`
 
 > Execution, AlgorithmQuality, ProductionReadiness and FieldValidation are independent. Synthetic/public-dataset evidence is not Release Ready or Field Verified evidence.
 
@@ -98,7 +98,6 @@ GeneratedAtUtc: `2026-12-09T09:51:04.1298173+00:00`
 | `ModbusCommunication` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `MorphologicalOperation` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `Morphology` | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | `Operator` |  |  |
-| `MqttPublish` | `Implemented` | `Unknown` | `Reference` | `NotValidated` | `Operator` |  |  |
 | `NPointCalibration` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `OcrRecognition` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |
 | `OmronFinsCommunication` | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | `Operator` |  |  |

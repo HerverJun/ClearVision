@@ -156,4 +156,107 @@ public class AddressParserTests
         result.Content!.AreaType.Should().Be("DM");
         result.Content.DeviceCode.Should().Be(0x82);
     }
+
+    [Theory]
+    [InlineData("XAB", 0xAB, PlcDataType.Bit, 0x9C)]
+    [InlineData("WFF", 0xFF, PlcDataType.Word, 0xB4)]
+    [InlineData("BA0", 0xA0, PlcDataType.Bit, 0xA0)]
+    [InlineData("YFF", 0xFF, PlcDataType.Bit, 0x9D)]
+    [InlineData("SWAB", 0xAB, PlcDataType.Word, 0xB5)]
+    [InlineData("DXFF", 0xFF, PlcDataType.Bit, 0xA2)]
+    public void McAddressParser_ShouldParse_HexAddressesStartingWithAF(
+        string address,
+        int expectedStartAddress,
+        PlcDataType expectedDataType,
+        byte expectedDeviceCode)
+    {
+        var parser = new McAddressParser();
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeTrue(result.Message);
+        result.Content!.StartAddress.Should().Be(expectedStartAddress);
+        result.Content.DataType.Should().Be(expectedDataType);
+        result.Content.DeviceCode.Should().Be(expectedDeviceCode);
+    }
+
+    [Theory]
+    [InlineData("W80000000")]
+    [InlineData("D16777216")]
+    public void McAddressParser_ShouldReject_OutOfRangeOrNegativeHexAddress(string address)
+    {
+        var parser = new McAddressParser();
+
+        parser.Parse(address).IsSuccess.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("EM10.100", 10, 0xAA)]
+    [InlineData("EMA.100", 10, 0xAA)]
+    [InlineData("EMF.100", 15, 0xAF)]
+    [InlineData("EM15.100", 15, 0xAF)]
+    public void FinsAddressParser_ShouldParse_DecimalAndHexEmBanks(string address, int expectedBank, byte expectedCode)
+    {
+        var parser = new FinsAddressParser();
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeTrue(result.Message);
+        result.Content!.AreaType.Should().Be("EM");
+        result.Content.DbNumber.Should().Be(expectedBank);
+        result.Content.DeviceCode.Should().Be(expectedCode);
+    }
+
+    [Fact]
+    public void FinsAddressParser_ShouldApplyCounterOffsetAndRejectOverflowWithoutThrowing()
+    {
+        var parser = new FinsAddressParser();
+
+        var cnt = parser.Parse("CNT10");
+        cnt.IsSuccess.Should().BeTrue(cnt.Message);
+        FinsAddressParser.GetProtocolStartAddress(cnt.Content!).Should().Be((ushort)(0x8000 + 10));
+
+        var tim = parser.Parse("TIM10");
+        tim.IsSuccess.Should().BeTrue(tim.Message);
+        FinsAddressParser.GetProtocolStartAddress(tim.Content!).Should().Be(10);
+
+        parser.TryParse("DM100.99999999999999", out _).Should().BeFalse();
+        parser.TryParse("EM99999999999999.100", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("A0.1", "A", 0, 1, PlcDataType.Bit, 0x82)]
+    [InlineData("E2.5", "E", 2, 5, PlcDataType.Bit, 0x81)]
+    [InlineData("DB1.DBR4", "DB", 4, -1, PlcDataType.Float, 0x84)]
+    public void S7AddressParser_ShouldParse_GermanAliasesAndFloatDb(
+        string address,
+        string expectedArea,
+        int expectedStart,
+        int expectedBit,
+        PlcDataType expectedType,
+        byte expectedCode)
+    {
+        var parser = new S7AddressParser();
+
+        var result = parser.Parse(address);
+
+        result.IsSuccess.Should().BeTrue(result.Message);
+        result.Content!.AreaType.Should().Be(expectedArea);
+        result.Content.StartAddress.Should().Be(expectedStart);
+        result.Content.BitOffset.Should().Be(expectedBit);
+        result.Content.DataType.Should().Be(expectedType);
+        result.Content.DeviceCode.Should().Be(expectedCode);
+    }
+
+    [Theory]
+    [InlineData("DB0.DBW0")]
+    [InlineData("DB65536.DBW0")]
+    [InlineData("T0.1")]
+    [InlineData("C10.2")]
+    public void S7AddressParser_ShouldReject_InvalidDbNumberOrTimerCounterBit(string address)
+    {
+        var parser = new S7AddressParser();
+
+        parser.Parse(address).IsSuccess.Should().BeFalse();
+    }
 }

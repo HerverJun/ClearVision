@@ -117,16 +117,40 @@ public class SiemensS7ClientBehaviorTests
         sut.LastReadByteCount.Should().Be(2);
     }
 
+    [Fact]
+    public async Task ReadTypedAsync_ShouldRequestExactByteCountWithoutDoubling()
+    {
+        var sut = new TestableSiemensS7Client();
+        sut.SetConnectedForTest(true);
+        sut.EnqueueReadResponse(0x41, 0x48, 0x00, 0x00); // 12.5f big-endian
+
+        var floatResult = await sut.ReadAsync<float>("DB1.DBD0");
+        floatResult.IsSuccess.Should().BeTrue(floatResult.Message);
+        floatResult.Content.Should().Be(12.5f);
+        sut.LastReadByteCount.Should().Be(4);
+
+        sut.EnqueueReadResponse(0x12, 0x34);
+        var shortResult = await sut.ReadAsync<short>("DB1.DBB0");
+        shortResult.IsSuccess.Should().BeTrue(shortResult.Message);
+        shortResult.Content.Should().Be(0x1234);
+        sut.LastReadByteCount.Should().Be(2);
+    }
+
     private sealed class TestableSiemensS7Client : SiemensS7Client
     {
         private readonly Queue<byte[]?> _readResponses = new();
         private readonly Queue<bool[]> _boolResponses = new();
         private readonly S7AddressParser _parser = new();
+        private bool _connectedForTest;
 
         public TestableSiemensS7Client()
             : base("127.0.0.1")
         {
         }
+
+        public override bool IsConnected => _connectedForTest || base.IsConnected;
+
+        public void SetConnectedForTest(bool connected) => _connectedForTest = connected;
 
         public PlcAddress? LastReadAddress { get; private set; }
         public int LastReadByteCount { get; private set; }

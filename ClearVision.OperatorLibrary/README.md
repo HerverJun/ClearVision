@@ -133,7 +133,7 @@ Toolchain policy:
 - Build with exact .NET SDK `9.0.300` from the repository `global.json` (`rollForward: disable`).
 - Target framework remains `net8.0`.
 - Direct `Microsoft.Extensions.*` dependencies are aligned to the repository net8-compatible package lane through `Directory.Packages.props`.
-- Consumers should validate OpenCvSharp, ONNX Runtime, PaddleOCRSharp, HslCommunication, database, serial-port, and PLC dependencies in their deployment profile before treating the package as a thin abstractions-only dependency.
+- Consumers should validate OpenCvSharp, ONNX Runtime, PaddleOCRSharp, S7NetPlus, NModbus, database, serial-port, and PLC dependencies in their deployment profile before treating the package as a thin abstractions-only dependency.
 
 Use the package smoke/acceptance tests when validating NuGet packaging:
 

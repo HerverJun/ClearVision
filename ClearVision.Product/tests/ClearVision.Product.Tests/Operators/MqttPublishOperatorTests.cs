@@ -72,6 +72,21 @@ public class MqttPublishOperatorTests
         _operator.ValidateParameters(op).IsValid.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    public void ValidateParameters_WithOutOfRangeQos_ShouldReturnInvalid(int invalidQos)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Broker", "localhost" },
+            { "Topic", "cv/results" },
+            { "Qos", invalidQos }
+        });
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("MqttPublish", OperatorType.MqttPublish, 0, 0);

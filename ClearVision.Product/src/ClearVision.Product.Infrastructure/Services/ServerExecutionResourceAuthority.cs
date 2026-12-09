@@ -213,8 +213,6 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
             OperatorType.DatabaseWrite => ValidateDatabase(@operator, resourceProfileResolver),
             OperatorType.SerialCommunication => ValidateSerial(@operator, resourceProfileResolver),
             OperatorType.TcpCommunication => ValidateTcp(@operator, config),
-            OperatorType.ModbusCommunication when HasSerialTargetShape(@operator) =>
-                ValidateCanonicalModbusRtu(@operator, resourceProfileResolver),
             OperatorType.ModbusCommunication or
             OperatorType.SiemensS7Communication or
             OperatorType.MitsubishiMcCommunication or
@@ -285,33 +283,6 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
         (profile.Parity.Equals("None", StringComparison.OrdinalIgnoreCase) ||
          profile.Parity.Equals("Odd", StringComparison.OrdinalIgnoreCase) ||
          profile.Parity.Equals("Even", StringComparison.OrdinalIgnoreCase));
-
-    private static bool HasSerialTargetShape(Operator @operator) =>
-        !string.IsNullOrWhiteSpace(Read(@operator, "PortName")) ||
-        !string.IsNullOrWhiteSpace(Read(@operator, "BaudRate")) ||
-        !string.IsNullOrWhiteSpace(Read(@operator, "DataBits")) ||
-        !string.IsNullOrWhiteSpace(Read(@operator, "StopBits")) ||
-        !string.IsNullOrWhiteSpace(Read(@operator, "Parity"));
-
-    private static ExecutionResourceAuthorityResult ValidateCanonicalModbusRtu(
-        Operator @operator,
-        IExecutionResourceProfileResolver resourceProfileResolver)
-    {
-        // Legacy ModbusRtuCommunication snapshots use the canonical
-        // ModbusCommunication enum. Require an unambiguous RTU declaration;
-        // otherwise adding a serial-looking field to a TCP operator could
-        // bypass the PLC target authority branch.
-        if (!string.Equals(Read(@operator, "Protocol"), "RTU", StringComparison.OrdinalIgnoreCase) ||
-            !string.IsNullOrWhiteSpace(Read(@operator, "IpAddress")) ||
-            !string.IsNullOrWhiteSpace(Read(@operator, "Port")))
-        {
-            return ExecutionResourceAuthorityResult.Reject(
-                "RESOURCE_MODBUS_RTU_BINDING_INVALID",
-                "A canonical Modbus RTU binding cannot contain a TCP endpoint.");
-        }
-
-        return ValidateSerial(@operator, resourceProfileResolver);
-    }
 
     private static ExecutionResourceAuthorityResult ValidatePlc(
         Operator @operator,
