@@ -15,11 +15,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "旋转尺度模板匹配",
-    Description = "基于金字塔粗到细搜索的旋转/尺度模板匹配；不是通用轮廓描述子匹配。",
+    Description = "支持灰度模板匹配与 Steger 稀疏梯度形状匹配（空间-姿态联合金字塔粗精搜索与亚像素/亚角度精修）。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "shape-match",
-    Version = "1.2.0"
+    Version = "1.3.0"
 )]
+[OperatorParameterRule("IgnorePolarity", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
+[OperatorParameterRule("MaxModelPoints", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [InputPort("Image", "Search Image", PortDataType.Image, IsRequired = true)]
 [InputPort("Template", "Template Image", PortDataType.Image, IsRequired = false)]
 [OutputPort("Image", "Result Image", PortDataType.Image)]
@@ -37,6 +39,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|Center", "TopLeft|TopLeft", "Custom|Custom" })]
 [OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0)]
 [OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0)]
+[OperatorParam("MatchMode", "Match Mode", "enum", DefaultValue = "GrayTemplate", Options = new[] { "GrayTemplate|灰度模板匹配", "SparseGradient|稀疏梯度形状匹配(Steger)" })]
+[OperatorParam("IgnorePolarity", "Ignore Polarity", "bool", DefaultValue = false)]
+[OperatorParam("MaxModelPoints", "Max Model Points", "int", DefaultValue = 260, Min = 40, Max = 2000)]
 public class ShapeMatchingOperator : OperatorBase, IDisposable
 {
     private const int MaxTemplateCacheEntries = 8;
@@ -72,6 +77,9 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         var scaleMax = GetDoubleParam(@operator, "ScaleMax", 1.0, min: 0.2, max: 3.0);
         var scaleStep = GetDoubleParam(@operator, "ScaleStep", 0.1, min: 0.01, max: 1.0);
         var numLevels = GetIntParam(@operator, "NumLevels", 3, min: 1, max: 6);
+        var matchMode = GetStringParam(@operator, "MatchMode", "GrayTemplate");
+        var ignorePolarity = GetBoolParam(@operator, "IgnorePolarity", false);
+        var maxModelPoints = GetIntParam(@operator, "MaxModelPoints", 260, min: 40, max: 2000);
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -139,47 +147,93 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                     }
 
                     var angleEnd = angleStart + angleExtent;
-                    var currentAngles = BuildAngleRange(
-                        angleStart,
-                        angleEnd,
-                        ComputeLevelAngleStep(angleStep, levelsUsed - 1));
-                    var currentScales = BuildScaleRange(
-                        scaleMin,
-                        scaleMax,
-                        ComputeLevelScaleStep(scaleStep, levelsUsed - 1));
+                    var isSparseGradient = string.Equals(matchMode.Trim(), "SparseGradient", StringComparison.OrdinalIgnoreCase);
 
-                    List<MatchResult> levelMatches = new();
-                    var candidateLimit = Math.Max(maxMatches * 5, 20);
+                    List<MatchResult> finalMatches;
+                    var modelPointCount = 0;
 
-                    for (var level = levelsUsed - 1; level >= 0; level--)
+                    if (isSparseGradient)
                     {
-                        var levelSrc = srcPyramid[level];
-                        var levelTmpl = tmplPyramid[level];
-                        levelMatches = MatchByTransforms(levelSrc, levelTmpl, currentAngles, currentScales, minScore, candidateLimit, origin);
-
-                        if (level == 0)
-                        {
-                            break;
-                        }
-
-                        var nextStep = ComputeLevelAngleStep(angleStep, level - 1);
-                        currentAngles = BuildRefinedAngles(levelMatches, angleStart, angleEnd, nextStep);
-                        if (currentAngles.Count == 0)
-                        {
-                            currentAngles = BuildAngleRange(angleStart, angleEnd, nextStep);
-                        }
-
-                        var nextScaleStep = ComputeLevelScaleStep(scaleStep, level - 1);
-                        currentScales = BuildRefinedScales(levelMatches, scaleMin, scaleMax, nextScaleStep);
-                        if (currentScales.Count == 0)
-                        {
-                            currentScales = BuildScaleRange(scaleMin, scaleMax, nextScaleStep);
-                        }
+                        (finalMatches, modelPointCount) = ExecuteSparseGradientMatching(
+                            srcPyramid,
+                            tmplPyramid,
+                            minScore,
+                            maxMatches,
+                            angleStart,
+                            angleEnd,
+                            angleStep,
+                            scaleMin,
+                            scaleMax,
+                            scaleStep,
+                            origin,
+                            ignorePolarity,
+                            maxModelPoints,
+                            cancellationToken);
                     }
+                    else
+                    {
+                        var currentAngles = BuildAngleRange(
+                            angleStart,
+                            angleEnd,
+                            ComputeLevelAngleStep(angleStep, levelsUsed - 1));
+                        var currentScales = BuildScaleRange(
+                            scaleMin,
+                            scaleMax,
+                            ComputeLevelScaleStep(scaleStep, levelsUsed - 1));
 
-                    var finalMatches = NonMaximumSuppression(levelMatches, 0.5f)
-                        .Take(maxMatches)
-                        .ToList();
+                        List<MatchResult> levelMatches = new();
+                        var candidateLimit = Math.Max(maxMatches * 5, 20);
+                        Rect? levelSearchRoi = null;
+
+                        for (var level = levelsUsed - 1; level >= 0; level--)
+                        {
+                            var levelSrc = srcPyramid[level];
+                            var levelTmpl = tmplPyramid[level];
+                            var levelMinScore = level > 0 ? Math.Max(0.35, minScore * 0.72) : minScore;
+
+                            if (levelSearchRoi.HasValue)
+                            {
+                                var roiRect = levelSearchRoi.Value;
+                                using var croppedSrc = new Mat(levelSrc, roiRect);
+                                var roiMatches = MatchByTransforms(croppedSrc, levelTmpl, currentAngles, currentScales, levelMinScore, candidateLimit, origin, cancellationToken);
+                                levelMatches = OffsetMatches(roiMatches, roiRect.X, roiRect.Y);
+                            }
+                            else
+                            {
+                                levelMatches = MatchByTransforms(levelSrc, levelTmpl, currentAngles, currentScales, levelMinScore, candidateLimit, origin, cancellationToken);
+                            }
+
+                            if (level == 0)
+                            {
+                                break;
+                            }
+
+                            var nextStep = ComputeLevelAngleStep(angleStep, level - 1);
+                            currentAngles = BuildRefinedAngles(levelMatches, angleStart, angleEnd, nextStep);
+                            if (currentAngles.Count == 0)
+                            {
+                                currentAngles = BuildAngleRange(angleStart, angleEnd, nextStep);
+                            }
+
+                            var nextScaleStep = ComputeLevelScaleStep(scaleStep, level - 1);
+                            currentScales = BuildRefinedScales(levelMatches, scaleMin, scaleMax, nextScaleStep);
+                            if (currentScales.Count == 0)
+                            {
+                                currentScales = BuildScaleRange(scaleMin, scaleMax, nextScaleStep);
+                            }
+
+                            levelSearchRoi = BuildNextLevelSearchRoi(
+                                levelMatches,
+                                srcPyramid[level - 1].Size(),
+                                tmplPyramid[level - 1].Size(),
+                                scaleMax,
+                                maxMatches);
+                        }
+
+                        finalMatches = NonMaximumSuppression(levelMatches, 0.5f)
+                            .Take(maxMatches)
+                            .ToList();
+                    }
 
                     var resultImage = src.Clone();
                     foreach (var match in finalMatches)
@@ -208,8 +262,11 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                     {
                         { "IsMatch", matchResults.Count > 0 },
                         { "Score", matchResults.Count > 0 ? finalMatches[0].Score : 0.0 },
-                        { "Method", "RotationScaleTemplateSearch" },
-                        { "MaskAwareTransforms", true },
+                        { "Method", isSparseGradient ? "SparseGradientShapeMatch" : "RotationScaleTemplateSearch" },
+                        { "MatchMode", isSparseGradient ? "SparseGradient" : "GrayTemplate" },
+                        { "MaskAwareTransforms", !isSparseGradient },
+                        { "IgnorePolarity", isSparseGradient && ignorePolarity },
+                        { "ModelPointCount", modelPointCount },
                         { "FailureReason", string.Empty },
                         { "Matches", matchResults },
                         { "MatchCount", matchResults.Count },
@@ -249,6 +306,426 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         {
             templateLease?.Dispose();
         }
+    }
+
+    private (List<MatchResult> Matches, int ModelPointCount) ExecuteSparseGradientMatching(
+        List<Mat> srcPyramid,
+        List<Mat> tmplPyramid,
+        double minScore,
+        int maxMatches,
+        double angleStart,
+        double angleEnd,
+        double angleStep,
+        double scaleMin,
+        double scaleMax,
+        double scaleStep,
+        Position origin,
+        bool ignorePolarity,
+        int maxModelPoints,
+        CancellationToken cancellationToken)
+    {
+        var levelsUsed = srcPyramid.Count;
+        var srcFields = new UnitGradientField[levelsUsed];
+        var tmplModels = new SparseEdgeModel[levelsUsed];
+
+        for (var lv = 0; lv < levelsUsed; lv++)
+        {
+            srcFields[lv] = BuildUnitGradientField(srcPyramid[lv]);
+            var levelMaxPoints = Math.Max(60, maxModelPoints / (1 << lv));
+            tmplModels[lv] = ExtractSparseEdgeModel(tmplPyramid[lv], levelMaxPoints);
+        }
+
+        if (tmplModels[0].Points.Length == 0)
+        {
+            return (new List<MatchResult>(), 0);
+        }
+
+        var topLv = levelsUsed - 1;
+        var topField = srcFields[topLv];
+        var topModel = tmplModels[topLv];
+        var coarseAngleStep = Math.Min(12.0, ComputeLevelAngleStep(angleStep, topLv));
+        var coarseScaleStep = Math.Min(0.20, ComputeLevelScaleStep(scaleStep, topLv));
+        var coarseAngles = BuildAngleRange(angleStart, angleEnd, coarseAngleStep);
+        var coarseScales = BuildScaleRange(scaleMin, scaleMax, coarseScaleStep);
+        var coarseMinScore = Math.Max(0.32, minScore * 0.65);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 顶层采用两路 OpenCV FFT-accelerated TM_CCORR 粗搜，避免逐像素托管扫描
+        var coarseRaw = SearchSparseCoarseLevelWithOpenCv(
+            topField,
+            topModel,
+            coarseAngles,
+            coarseScales,
+            coarseMinScore,
+            ignorePolarity,
+            Math.Max(3, maxMatches + 2),
+            cancellationToken);
+
+        var coarseKeepLimit = Math.Max(10, maxMatches * 4);
+        var activeCandidates = SparseGradientShapeEngine.DeduplicateCandidates(
+            coarseRaw,
+            minCenterDistance: 6.0,
+            angleTolerance: Math.Max(coarseAngleStep, 4.0),
+            maxCandidates: coarseKeepLimit);
+
+        var finalDedupDist = Math.Max(10.0, Math.Min(tmplPyramid[0].Width, tmplPyramid[0].Height) * 0.35);
+
+        if (topLv == 0 && activeCandidates.Count > 0)
+        {
+            // NumLevels == 1 时仍对顶层候选执行 1:1 局部亚像素/亚角度精修与正式空间去重
+            activeCandidates = SparseGradientShapeEngine.TrackFineLevel(
+                srcFields[0],
+                tmplModels[0],
+                activeCandidates,
+                angleStart,
+                angleEnd,
+                angleStep,
+                scaleMin,
+                scaleMax,
+                scaleStep,
+                searchRadius: 2,
+                isFinalLevel: true,
+                ignorePolarity: ignorePolarity,
+                maxOutputCandidates: Math.Max(maxMatches * 2, 10),
+                dedupCenterDistance: finalDedupDist,
+                centerScaleFactor: 1.0);
+        }
+
+        // 细层：真正的「空间小窗口 × 局部姿态邻域」稀疏点集追踪
+        for (var lv = topLv - 1; lv >= 0; lv--)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (activeCandidates.Count == 0)
+            {
+                break;
+            }
+
+            var lvAngleStep = ComputeLevelAngleStep(angleStep, lv);
+            var lvScaleStep = ComputeLevelScaleStep(scaleStep, lv);
+            var isFinal = lv == 0;
+            var searchRadius = isFinal ? 3 : 4;
+            var dedupDist = isFinal ? finalDedupDist : 8.0;
+            var maxOut = isFinal ? Math.Max(maxMatches * 2, 10) : Math.Max(6, maxMatches * 3);
+
+            activeCandidates = SparseGradientShapeEngine.TrackFineLevel(
+                srcFields[lv],
+                tmplModels[lv],
+                activeCandidates,
+                angleStart,
+                angleEnd,
+                lvAngleStep,
+                scaleMin,
+                scaleMax,
+                lvScaleStep,
+                searchRadius,
+                isFinal,
+                ignorePolarity,
+                maxOut,
+                dedupDist,
+                centerScaleFactor: 2.0);
+        }
+
+        var baseTmplSize = tmplPyramid[0].Size();
+        var results = new List<MatchResult>(maxMatches);
+        foreach (var cand in activeCandidates)
+        {
+            if (cand.Score < minScore)
+            {
+                continue;
+            }
+
+            var rad = cand.Angle * (Math.PI / 180.0);
+            var cos = Math.Abs(Math.Cos(rad));
+            var sin = Math.Abs(Math.Sin(rad));
+            var boundW = Math.Max(1, (int)Math.Ceiling(((baseTmplSize.Height * sin) + (baseTmplSize.Width * cos)) * cand.Scale));
+            var boundH = Math.Max(1, (int)Math.Ceiling(((baseTmplSize.Height * cos) + (baseTmplSize.Width * sin)) * cand.Scale));
+
+            var subTopLeftX = cand.CenterX - (boundW * 0.5);
+            var subTopLeftY = cand.CenterY - (boundH * 0.5);
+            var (refDx, refDy) = SparseGradientShapeEngine.ComputeRotatedReferenceOffset(
+                cand.Angle,
+                cand.Scale,
+                baseTmplSize.Width,
+                baseTmplSize.Height,
+                origin.X,
+                origin.Y);
+
+            results.Add(new MatchResult
+            {
+                X = (int)Math.Round(subTopLeftX),
+                Y = (int)Math.Round(subTopLeftY),
+                SubpixelX = subTopLeftX,
+                SubpixelY = subTopLeftY,
+                Angle = cand.Angle,
+                Scale = cand.Scale,
+                Score = Math.Clamp(cand.Score, -1.0, 1.0),
+                Width = boundW,
+                Height = boundH,
+                CenterOffsetX = boundW * 0.5,
+                CenterOffsetY = boundH * 0.5,
+                ReferenceOffsetX = (boundW * 0.5) + refDx,
+                ReferenceOffsetY = (boundH * 0.5) + refDy
+            });
+
+            if (results.Count >= maxMatches)
+            {
+                break;
+            }
+        }
+
+        return (results, tmplModels[0].Points.Length);
+    }
+
+    private List<SparseMatchCandidate> SearchSparseCoarseLevelWithOpenCv(
+        UnitGradientField topField,
+        SparseEdgeModel topModel,
+        IReadOnlyList<double> angles,
+        IReadOnlyList<double> scales,
+        double coarseMinScore,
+        bool ignorePolarity,
+        int peaksPerPose,
+        CancellationToken cancellationToken)
+    {
+        var raw = new List<SparseMatchCandidate>();
+        if (topModel.Points.Length == 0 || topField.Width <= 2 || topField.Height <= 2)
+        {
+            return raw;
+        }
+
+        using var gxMat = CreateFloatMatFromArray(topField.Height, topField.Width, topField.Gx);
+        using var gyMat = CreateFloatMatFromArray(topField.Height, topField.Width, topField.Gy);
+
+        var locker = new object();
+        var transforms = angles.SelectMany(angle => scales.Select(scale => (angle, scale))).ToList();
+        var invK = 1.0f / topModel.Points.Length;
+
+        Parallel.ForEach(transforms, new ParallelOptions { CancellationToken = cancellationToken }, transform =>
+        {
+            try
+            {
+                var transformed = new TransformedEdgePoint[topModel.Points.Length];
+                topModel.TransformTo(transform.angle, transform.scale, transformed);
+
+                var minX = int.MaxValue;
+                var maxX = int.MinValue;
+                var minY = int.MaxValue;
+                var maxY = int.MinValue;
+                for (var i = 0; i < transformed.Length; i++)
+                {
+                    var p = transformed[i];
+                    if (p.OffsetX < minX) minX = p.OffsetX;
+                    if (p.OffsetX > maxX) maxX = p.OffsetX;
+                    if (p.OffsetY < minY) minY = p.OffsetY;
+                    if (p.OffsetY > maxY) maxY = p.OffsetY;
+                }
+
+                var tw = maxX - minX + 1;
+                var th = maxY - minY + 1;
+                if (tw <= 0 || th <= 0 || tw >= topField.Width || th >= topField.Height)
+                {
+                    return;
+                }
+
+                var txData = new float[tw * th];
+                var tyData = new float[tw * th];
+                for (var i = 0; i < transformed.Length; i++)
+                {
+                    var p = transformed[i];
+                    var idx = ((p.OffsetY - minY) * tw) + (p.OffsetX - minX);
+                    txData[idx] += p.Ux * invK;
+                    tyData[idx] += p.Uy * invK;
+                }
+
+                using var txMat = CreateFloatMatFromArray(th, tw, txData);
+                using var tyMat = CreateFloatMatFromArray(th, tw, tyData);
+                using var resX = new Mat();
+                using var resY = new Mat();
+                using var scoreMap = new Mat();
+
+                Cv2.MatchTemplate(gxMat, txMat, resX, TemplateMatchModes.CCorr);
+                Cv2.MatchTemplate(gyMat, tyMat, resY, TemplateMatchModes.CCorr);
+                Cv2.Add(resX, resY, scoreMap);
+
+                if (ignorePolarity)
+                {
+                    using var absScore = new Mat();
+                    Cv2.Absdiff(scoreMap, Scalar.All(0), absScore);
+                    absScore.CopyTo(scoreMap);
+                }
+
+                var localHits = new List<SparseMatchCandidate>(peaksPerPose);
+                var supRadius = Math.Max(3, Math.Min(tw, th) / 4);
+                for (var k = 0; k < peaksPerPose; k++)
+                {
+                    Cv2.MinMaxLoc(scoreMap, out _, out var maxVal, out _, out var maxLoc);
+                    if (double.IsNaN(maxVal) || double.IsInfinity(maxVal) || maxVal < coarseMinScore)
+                    {
+                        break;
+                    }
+
+                    localHits.Add(new SparseMatchCandidate
+                    {
+                        CenterX = maxLoc.X - minX,
+                        CenterY = maxLoc.Y - minY,
+                        Angle = transform.angle,
+                        Scale = transform.scale,
+                        Score = maxVal
+                    });
+
+                    var sx0 = Math.Max(0, maxLoc.X - supRadius);
+                    var sy0 = Math.Max(0, maxLoc.Y - supRadius);
+                    var sx1 = Math.Min(scoreMap.Width, maxLoc.X + supRadius + 1);
+                    var sy1 = Math.Min(scoreMap.Height, maxLoc.Y + supRadius + 1);
+                    using var supRoi = new Mat(scoreMap, new Rect(sx0, sy0, sx1 - sx0, sy1 - sy0));
+                    supRoi.SetTo(-1f);
+                }
+
+                if (localHits.Count > 0)
+                {
+                    lock (locker)
+                    {
+                        raw.AddRange(localHits);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Sparse gradient coarse search failed at angle {Angle}, scale {Scale}.", transform.angle, transform.scale);
+            }
+        });
+
+        return raw;
+    }
+
+    private static UnitGradientField BuildUnitGradientField(Mat gray)
+    {
+        using var blurred = new Mat();
+        using var gx = new Mat();
+        using var gy = new Mat();
+        Cv2.GaussianBlur(gray, blurred, new Size(3, 3), 0.7);
+        Cv2.Sobel(blurred, gx, MatType.CV_32FC1, 1, 0, ksize: 3);
+        Cv2.Sobel(blurred, gy, MatType.CV_32FC1, 0, 1, ksize: 3);
+
+        var gxArr = CopyFloatMatToArray(gx);
+        var gyArr = CopyFloatMatToArray(gy);
+        return SparseGradientShapeEngine.BuildUnitGradientFieldFromSobel(gxArr, gyArr, gray.Width, gray.Height);
+    }
+
+    private static SparseEdgeModel ExtractSparseEdgeModel(Mat tmplGray, int maxPoints)
+    {
+        using var blurred = new Mat();
+        using var gx = new Mat();
+        using var gy = new Mat();
+        Cv2.GaussianBlur(tmplGray, blurred, new Size(3, 3), 0.7);
+        Cv2.Sobel(blurred, gx, MatType.CV_32FC1, 1, 0, ksize: 3);
+        Cv2.Sobel(blurred, gy, MatType.CV_32FC1, 0, 1, ksize: 3);
+
+        var gxArr = CopyFloatMatToArray(gx);
+        var gyArr = CopyFloatMatToArray(gy);
+        return SparseGradientShapeEngine.ExtractSparseModelFromSobel(
+            gxArr,
+            gyArr,
+            ReadOnlySpan<byte>.Empty,
+            tmplGray.Width,
+            tmplGray.Height,
+            maxPoints: maxPoints);
+    }
+
+    private static Mat CreateFloatMatFromArray(int rows, int cols, float[] data)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cols);
+        var mat = new Mat(rows, cols, MatType.CV_32FC1);
+        System.Runtime.InteropServices.Marshal.Copy(data, 0, mat.Data, Math.Min(data.Length, rows * cols));
+        return mat;
+    }
+
+    private static float[] CopyFloatMatToArray(Mat mat)
+    {
+        if (mat.IsContinuous())
+        {
+            var buffer = new float[mat.Rows * mat.Cols];
+            System.Runtime.InteropServices.Marshal.Copy(mat.Data, buffer, 0, buffer.Length);
+            return buffer;
+        }
+
+        using var contiguous = mat.Clone();
+        var clonedBuffer = new float[contiguous.Rows * contiguous.Cols];
+        System.Runtime.InteropServices.Marshal.Copy(contiguous.Data, clonedBuffer, 0, clonedBuffer.Length);
+        return clonedBuffer;
+    }
+
+    private static Rect? BuildNextLevelSearchRoi(
+        IReadOnlyCollection<MatchResult> prevLevelMatches,
+        Size nextSrcSize,
+        Size nextTmplSize,
+        double scaleMax,
+        int maxMatches)
+    {
+        if (prevLevelMatches.Count == 0)
+        {
+            return null;
+        }
+
+        var top = prevLevelMatches.OrderByDescending(m => m.Score).Take(Math.Max(8, maxMatches * 2)).ToList();
+        var maxDim = (int)Math.Ceiling(Math.Sqrt((nextTmplSize.Width * nextTmplSize.Width) + (nextTmplSize.Height * nextTmplSize.Height)) * scaleMax);
+        var pad = Math.Max(16, maxDim / 2 + 12);
+
+        var minX = int.MaxValue;
+        var minY = int.MaxValue;
+        var maxX = int.MinValue;
+        var maxY = int.MinValue;
+
+        foreach (var m in top)
+        {
+            var cx = (int)Math.Round((m.SubpixelX + m.CenterOffsetX) * 2.0);
+            var cy = (int)Math.Round((m.SubpixelY + m.CenterOffsetY) * 2.0);
+            minX = Math.Min(minX, cx - pad);
+            minY = Math.Min(minY, cy - pad);
+            maxX = Math.Max(maxX, cx + pad);
+            maxY = Math.Max(maxY, cy + pad);
+        }
+
+        minX = Math.Clamp(minX, 0, Math.Max(0, nextSrcSize.Width - 1));
+        minY = Math.Clamp(minY, 0, Math.Max(0, nextSrcSize.Height - 1));
+        maxX = Math.Clamp(maxX, minX + 1, nextSrcSize.Width);
+        maxY = Math.Clamp(maxY, minY + 1, nextSrcSize.Height);
+
+        var roi = new Rect(minX, minY, maxX - minX, maxY - minY);
+        var fullArea = (long)nextSrcSize.Width * nextSrcSize.Height;
+        var roiArea = (long)roi.Width * roi.Height;
+        if (roi.Width <= nextTmplSize.Width || roi.Height <= nextTmplSize.Height || roiArea >= fullArea * 0.65)
+        {
+            return null;
+        }
+
+        return roi;
+    }
+
+    private static List<MatchResult> OffsetMatches(List<MatchResult> matches, int offsetX, int offsetY)
+    {
+        if (offsetX == 0 && offsetY == 0)
+        {
+            return matches;
+        }
+
+        return matches.Select(m => new MatchResult
+        {
+            X = m.X + offsetX,
+            Y = m.Y + offsetY,
+            SubpixelX = m.SubpixelX + offsetX,
+            SubpixelY = m.SubpixelY + offsetY,
+            Angle = m.Angle,
+            Scale = m.Scale,
+            Score = m.Score,
+            Width = m.Width,
+            Height = m.Height,
+            CenterOffsetX = m.CenterOffsetX,
+            CenterOffsetY = m.CenterOffsetY,
+            ReferenceOffsetX = m.ReferenceOffsetX,
+            ReferenceOffsetY = m.ReferenceOffsetY
+        }).ToList();
     }
 
     private static Mat ToGray(Mat src)
@@ -429,7 +906,8 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         IReadOnlyCollection<double> scales,
         double minScore,
         int candidateLimit,
-        Position origin)
+        Position origin,
+        CancellationToken cancellationToken)
     {
         var matches = new List<MatchResult>();
         var locker = new object();
@@ -437,7 +915,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         using var templateMask = new Mat(tmplGray.Size(), MatType.CV_8UC1, Scalar.All(255));
 
         var transforms = angles.SelectMany(angle => scales.Select(scale => (angle, scale))).ToList();
-        Parallel.ForEach(transforms, transform =>
+        Parallel.ForEach(transforms, new ParallelOptions { CancellationToken = cancellationToken }, transform =>
         {
             try
             {
@@ -1224,6 +1702,19 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         if (numLevels < 1 || numLevels > 6)
         {
             return ValidationResult.Invalid("NumLevels must be between 1 and 6.");
+        }
+
+        var matchMode = GetStringParam(@operator, "MatchMode", "GrayTemplate").Trim();
+        if (!string.Equals(matchMode, "GrayTemplate", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(matchMode, "SparseGradient", StringComparison.OrdinalIgnoreCase))
+        {
+            return ValidationResult.Invalid("MatchMode must be GrayTemplate or SparseGradient.");
+        }
+
+        var maxModelPoints = GetIntParam(@operator, "MaxModelPoints", 260);
+        if (maxModelPoints < 40 || maxModelPoints > 2000)
+        {
+            return ValidationResult.Invalid("MaxModelPoints must be between 40 and 2000.");
         }
 
         return ValidationResult.Valid();
