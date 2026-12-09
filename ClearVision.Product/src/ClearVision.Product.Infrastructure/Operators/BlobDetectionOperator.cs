@@ -158,17 +158,18 @@ public class BlobDetectionOperator : OperatorBase
             if (!sourceMat.Empty())
             {
                 graySource = new Mat();
-                ConvertToGray8U(sourceMat, graySource);
+                ConvertToGrayPreserveDepth(sourceMat, graySource);
             }
 
             using var gray = new Mat();
-            ConvertToGray8U(src, gray);
+            ConvertToGrayPreserveDepth(src, gray);
 
             var detectDarkObjects = color.Equals("Black", StringComparison.OrdinalIgnoreCase);
             using var binary = new Mat();
             if (segmentationMode.Equals("DynamicLocal", StringComparison.OrdinalIgnoreCase))
             {
-                var grayBytes = CopyMatToFlatByteArray(gray);
+                using var gray8U = EnsureGray8U(gray);
+                var grayBytes = CopyMatToFlatByteArray(gray8U);
                 var segmented = BlobAnalysisEngine.SegmentDynamicLocal(
                     grayBytes,
                     gray.Cols,
@@ -181,7 +182,8 @@ public class BlobDetectionOperator : OperatorBase
             }
             else if (segmentationMode.Equals("DirectBinary", StringComparison.OrdinalIgnoreCase))
             {
-                var grayBytes = CopyMatToFlatByteArray(gray);
+                using var gray8U = EnsureGray8U(gray);
+                var grayBytes = CopyMatToFlatByteArray(gray8U);
                 var segmented = BlobAnalysisEngine.SegmentDirectBinary(
                     grayBytes,
                     gray.Cols,
@@ -584,7 +586,7 @@ public class BlobDetectionOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static void ConvertToGray8U(Mat src, Mat dst)
+    private static void ConvertToGrayPreserveDepth(Mat src, Mat dst)
     {
         if (src.Channels() == 4)
         {
@@ -598,11 +600,29 @@ public class BlobDetectionOperator : OperatorBase
         {
             src.CopyTo(dst);
         }
+    }
 
-        if (dst.Depth() != MatType.CV_8U)
+    private static Mat EnsureGray8U(Mat gray)
+    {
+        if (gray.Depth() == MatType.CV_8U)
         {
-            dst.ConvertTo(dst, MatType.CV_8U);
+            return gray.Clone();
         }
+
+        Cv2.MinMaxLoc(gray, out double min, out double max);
+        var dst = new Mat();
+        if (max > min && (min < 0.0 || max > 255.0))
+        {
+            var alpha = 255.0 / (max - min);
+            var beta = -min * alpha;
+            gray.ConvertTo(dst, MatType.CV_8U, alpha, beta);
+        }
+        else
+        {
+            gray.ConvertTo(dst, MatType.CV_8U);
+        }
+
+        return dst;
     }
 
     private static byte[] CopyMatToFlatByteArray(Mat mat)

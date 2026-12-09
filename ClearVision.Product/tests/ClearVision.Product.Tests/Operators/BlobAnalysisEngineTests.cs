@@ -146,6 +146,42 @@ public sealed class BlobAnalysisEngineTests
     }
 
     [Fact]
+    public void SplitTouchingBlobsWatershed_WithEqualHeightClosePeaks_ShouldHonorMinPeakDistance()
+    {
+        // 复现两个半径 6、圆心仅相距 10 px 的等高重叠圆盘：(20, 22) 与 (30, 22)
+        const int width = 55;
+        const int height = 45;
+        var binary = new byte[width * height];
+
+        (int Cx, int Cy, int R)[] disks = [(20, 22, 6), (30, 22, 6)];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                foreach (var (cx, cy, r) in disks)
+                {
+                    if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= r * r)
+                    {
+                        binary[(y * width) + x] = 255;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 当 minPeakDistance = 15 或 31（> 10 px）时，必须抑制近邻等高次峰，保持 1 个合并目标不过分割
+        var (_, mergedCount15) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(binary, width, height, minPeakDistance: 15, minDistRatio: 0.45);
+        mergedCount15.Should().Be(1);
+
+        var (_, mergedCount31) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(binary, width, height, minPeakDistance: 31, minDistRatio: 0.45);
+        mergedCount31.Should().Be(1);
+
+        // 当 minPeakDistance = 7（<= 10 px）时，允许正常拆分为 2 个目标
+        var (_, splitCount7) = BlobAnalysisEngine.SplitTouchingBlobsWatershed(binary, width, height, minPeakDistance: 7, minDistRatio: 0.45);
+        splitCount7.Should().Be(2);
+    }
+
+    [Fact]
     public void SplitTouchingBlobsWatershed_WithMixedLargeAndSmallBlobs_ShouldPreserveSmallComponent()
     {
         const int width = 140;

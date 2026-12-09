@@ -153,8 +153,10 @@ public static class BlobAnalysisEngine
             }
         }
 
-        // 3. 在滑窗半径 peakRadius 内提取严格局部极大值平台，连通平台合并为单一前景种子
-        var peakRadius = Math.Max(1, Math.Clamp(minPeakDistance, 3, 255) / 2);
+        // 3. 在滑窗内提取候选峰值平台，并对候选种子质心执行严格欧氏最小峰距非极大值抑制（NMS）：
+        // 避免两个等高邻近峰同时等于滑窗局部最大值（dist == localMax）而绕过 minPeakDistance 产生过分割
+        var clampedMinPeakDist = Math.Clamp(minPeakDistance, 3, 255);
+        var peakRadius = Math.Max(1, clampedMinPeakDist / 2);
         var ratio = Math.Clamp(double.IsFinite(minDistRatio) ? minDistRatio : 0.45, 0.05, 0.95);
         var localMax = ComputeLocalMaximum2D(smoothDist, width, height, peakRadius, cancellationToken);
 
@@ -175,7 +177,14 @@ public static class BlobAnalysisEngine
             }
         }
 
-        var (seedLabels, seedCount) = LabelConnectedComponents8(peakMask, width, height, cancellationToken);
+        var (rawSeedLabels, rawSeedCount) = LabelConnectedComponents8(peakMask, width, height, cancellationToken);
+        var (seedLabels, seedCount) = SuppressCloseSeedComponents(
+            rawSeedLabels,
+            rawSeedCount,
+            ccLabels,
+            smoothDist,
+            width,
+            clampedMinPeakDist);
 
         // 对极细长或未能产生种子的连通域，回退赋予单个连通种子以确保永不丢失原有前景
         var ccHasSeed = new bool[ccCount + 1];
@@ -578,6 +587,100 @@ public static class BlobAnalysisEngine
             var diff = (double)q - v[k];
             d[q] = (diff * diff) + f[v[k]];
         }
+    }
+
+    private static (int[] SeedLabels, int SeedCount) SuppressCloseSeedComponents(
+        int[] rawSeedLabels,
+        int rawSeedCount,
+        int[] ccLabels,
+        float[] smoothDist,
+        int width,
+        int minPeakDistance)
+    {
+        if (rawSeedCount <= 1)
+        {
+            return (rawSeedLabels, rawSeedCount);
+        }
+
+        var sumX = new double[rawSeedCount + 1];
+        var sumY = new double[rawSeedCount + 1];
+        var count = new int[rawSeedCount + 1];
+        var peakVal = new float[rawSeedCount + 1];
+        var parentCc = new int[rawSeedCount + 1];
+
+        for (var i = 0; i < rawSeedLabels.Length; i++)
+        {
+            var s = rawSeedLabels[i];
+            if (s <= 0)
+            {
+                continue;
+            }
+
+            sumX[s] += i % width;
+            sumY[s] += i / width;
+            count[s]++;
+            parentCc[s] = ccLabels[i];
+            if (smoothDist[i] > peakVal[s])
+            {
+                peakVal[s] = smoothDist[i];
+            }
+        }
+
+        var order = Enumerable.Range(1, rawSeedCount)
+            .Where(s => count[s] > 0)
+            .OrderByDescending(s => peakVal[s])
+            .ThenByDescending(s => count[s])
+            .ThenBy(s => s)
+            .ToArray();
+
+        var minDistSq = (double)minPeakDistance * minPeakDistance;
+        var remap = new int[rawSeedCount + 1];
+        var accepted = new List<(int NewId, int Cc, double Cx, double Cy)>(order.Length);
+        var nextSeedId = 0;
+
+        foreach (var s in order)
+        {
+            var cx = sumX[s] / count[s];
+            var cy = sumY[s] / count[s];
+            var cc = parentCc[s];
+            var suppressed = false;
+
+            for (var j = 0; j < accepted.Count; j++)
+            {
+                var acc = accepted[j];
+                if (acc.Cc != cc)
+                {
+                    continue;
+                }
+
+                var dx = cx - acc.Cx;
+                var dy = cy - acc.Cy;
+                if ((dx * dx) + (dy * dy) < minDistSq)
+                {
+                    suppressed = true;
+                    break;
+                }
+            }
+
+            if (!suppressed)
+            {
+                var id = ++nextSeedId;
+                remap[s] = id;
+                accepted.Add((id, cc, cx, cy));
+            }
+        }
+
+        var filtered = new int[rawSeedLabels.Length];
+        for (var i = 0; i < rawSeedLabels.Length; i++)
+        {
+            var s = rawSeedLabels[i];
+            if (s > 0 && remap[s] > 0)
+            {
+                filtered[i] = remap[s];
+            }
+        }
+
+        return (filtered, nextSeedId);
     }
 
     private static float[] SmoothDistanceField3x3(float[] dist, ReadOnlySpan<byte> binary, int width, int height)
