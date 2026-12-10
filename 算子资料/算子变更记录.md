@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-10 06:33:33 +00:00`
+> 生成时间 / Generated At: `2026-12-10 07:35:27 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -88,7 +88,7 @@
 | `OperatorType.SurfaceDefectDetection` | 表面缺陷检测 | `DefectDetection` | 缺陷检测 | `Experimental` | `2.0.1` |
 | `OperatorType.AngleMeasurement` | 角度测量 | `Measurement` | 测量 | `Stable` | `1.0.0` |
 | `OperatorType.ArcCaliper` | 圆弧卡尺 | `Measurement` | 测量 | `Stable` | `1.0.1` |
-| `OperatorType.CaliperTool` | 卡尺工具 | `Measurement` | 测量 | `Stable` | `1.2.1` |
+| `OperatorType.CaliperTool` | 卡尺工具 | `Measurement` | 测量 | `Stable` | `1.3.0` |
 | `OperatorType.CircleMeasurement` | 圆测量 | `Measurement` | 测量 | `Stable` | `1.2.0` |
 | `OperatorType.ColorMeasurement` | 颜色测量 | `Measurement` | 测量 | `Stable` | `2.0.0` |
 | `OperatorType.ContourMeasurement` | 轮廓测量 | `Measurement` | 测量 | `Stable` | `1.0.0` |
@@ -441,6 +441,7 @@
 ### OperatorType.CaliperTool / 卡尺工具
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-10T07:35:27.0419461+00:00` | `192CB4BF45C8` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.1` | `2026-07-16T01:07:27.7681703+08:00` | `A85552FEF127` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-07-16T01:06:46.0334378+08:00` | `2DDE27AAF7B3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-07-16T00:58:49.9337226+08:00` | `97B7649A3E5C` | `operator-runtime-metadata-v2:image-contract-v2.1` |

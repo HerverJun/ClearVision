@@ -171,6 +171,43 @@ public class CaliperToolOperatorTests
     }
 
     [Fact]
+    public void ValidateParameters_WithInvalidIndustrialOptions_ShouldReturnInvalid()
+    {
+        var invalidWidthRange = CreateOperator(new Dictionary<string, object>
+        {
+            { "MinWidth", 80.0 },
+            { "MaxWidth", 40.0 }
+        });
+        _operator.ValidateParameters(invalidWidthRange).IsValid.Should().BeFalse();
+
+        var invalidPairSelect = CreateOperator(new Dictionary<string, object>
+        {
+            { "PairSelect", "UnknownMode" }
+        });
+        _operator.ValidateParameters(invalidPairSelect).IsValid.Should().BeFalse();
+
+        var invalidEdgeSelect = CreateOperator(new Dictionary<string, object>
+        {
+            { "MeasureMode", "single_edge" },
+            { "EdgeSelect", "UnknownMode" }
+        });
+        _operator.ValidateParameters(invalidEdgeSelect).IsValid.Should().BeFalse();
+
+        var invalidSigma = CreateOperator(new Dictionary<string, object>
+        {
+            { "SubPixelMode", "gaussian_derivative" },
+            { "SigmaPx", 0.1 }
+        });
+        _operator.ValidateParameters(invalidSigma).IsValid.Should().BeFalse();
+
+        var invalidTrim = CreateOperator(new Dictionary<string, object>
+        {
+            { "ProjectionTrimRatio", 0.5 }
+        });
+        _operator.ValidateParameters(invalidTrim).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WithIndustrialSubpixelStripe_ShouldMeetIndustrialTolerance()
     {
         const double expectedWidth = 40.0;
@@ -237,6 +274,107 @@ public class CaliperToolOperatorTests
         Convert.ToDouble(result.OutputData["UncertaintyPx"]).Should().BeLessThan(1.0);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithGaussianDerivativeAtDefaultThreshold18_ShouldRecoverSubpixelWidth()
+    {
+        const double expectedWidth = 60.0;
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "Polarity", "Both" },
+            { "PairDirection", "positive_to_negative" },
+            { "EdgeThreshold", 18.0 },
+            { "ExpectedCount", 1 },
+            { "SubpixelAccuracy", true },
+            { "SubPixelMode", "gaussian_derivative" },
+            { "SigmaPx", 1.5 },
+            { "PairSelect", "BestScore" }
+        });
+
+        using var image = IndustrialMeasurementSceneFactory.CreateFilledVerticalStripeImage(
+            width: 240,
+            height: 120,
+            leftX: 88.25,
+            rightX: 148.25,
+            topY: 10,
+            bottomY: 110,
+            supersample: 16);
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["SearchRegion"] = new Rect(40, 16, 160, 88);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["EdgeModel"].Should().Be("GaussianDerivative");
+        Convert.ToDouble(result.OutputData["Width"]).Should().BeApproximately(expectedWidth, 0.15);
+        double.IsFinite(Convert.ToDouble(result.OutputData["FitResidual"])).Should().BeTrue();
+        var evidence = result.OutputData["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.Provenance.Should().Be(MeasurementEvidenceProvenance.StatisticalModel);
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithGlareAndInternalScratch_UsingTrimmedProjectionAndBestScore_ShouldRecoverTrueWidth()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "Polarity", "Both" },
+            { "PairDirection", "positive_to_negative" },
+            { "EdgeThreshold", 18.0 },
+            { "ExpectedCount", 1 },
+            { "SubpixelAccuracy", true },
+            { "SubPixelMode", "gaussian_derivative" },
+            { "SigmaPx", 1.5 },
+            { "ProjectionTrimRatio", 0.2 },
+            { "PairSelect", "BestScore" },
+            { "ExpectedWidth", 60.0 },
+            { "MinWidth", 30.0 },
+            { "MaxWidth", 90.0 }
+        });
+
+        using var image = CreateGlareAndScratchStripeImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["SearchRegion"] = new Rect(40, 16, 160, 88);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["PairCount"]).Should().Be(1);
+        Convert.ToDouble(result.OutputData["Width"]).Should().BeApproximately(60.0, 0.6);
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSingleEdgeMode_ShouldReturnPrimaryEdgePosition()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "Polarity", "DarkToLight" },
+            { "MeasureMode", "single_edge" },
+            { "EdgeSelect", "First" },
+            { "EdgeThreshold", 18.0 },
+            { "ExpectedCount", 1 },
+            { "SubpixelAccuracy", true },
+            { "SubPixelMode", "gaussian_derivative" },
+            { "SigmaPx", 1.2 }
+        });
+
+        using var image = CreateCaliperImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["SearchRegion"] = new Rect(40, 20, 140, 80);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["PairCount"]).Should().Be(0);
+        Convert.ToInt32(result.OutputData["DetectedEdgeCount"]).Should().Be(1);
+        // Stripe starts at x=90, ROI starts at x=40 => physical position along scan is ~50 px
+        Convert.ToDouble(result.OutputData["EdgePosition"]).Should().BeApproximately(50.0, 1.0);
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("Caliper", OperatorType.CaliperTool, 0, 0);
@@ -256,6 +394,19 @@ public class CaliperToolOperatorTests
     {
         var mat = new Mat(120, 220, MatType.CV_8UC3, Scalar.Black);
         Cv2.Rectangle(mat, new Rect(90, 10, 40, 100), Scalar.White, -1);
+        return new ImageWrapper(mat);
+    }
+
+    private static ImageWrapper CreateGlareAndScratchStripeImage()
+    {
+        var mat = new Mat(120, 240, MatType.CV_8UC1, Scalar.All(55));
+        // True stripe from x=88 to x=148 (width = 60)
+        Cv2.Rectangle(mat, new Rect(88, 10, 60, 100), Scalar.All(165), -1);
+        // Full-height internal dark scratch at x=112..115
+        Cv2.Rectangle(mat, new Rect(112, 10, 3, 100), Scalar.All(85), -1);
+        // Localized intense specular glare patch spanning ~25% of ROI height
+        Cv2.Rectangle(mat, new Rect(60, 46, 42, 22), Scalar.All(252), -1);
+        Cv2.GaussianBlur(mat, mat, new Size(3, 3), 0.7);
         return new ImageWrapper(mat);
     }
 

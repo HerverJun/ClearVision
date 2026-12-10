@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-10 06:33:33 +00:00`
+> 生成时间 / Generated At: `2026-12-10 07:35:27 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -139,7 +139,7 @@
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AngleMeasurement` | 角度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 3 | 7 | `1.0.0` | 该算子用于通过三点或两线计算角度，兼容亚像素级输入。运行时从声明输入端口读取数据，按… | [AngleMeasurement](./operators/AngleMeasurement.md) |
 | `OperatorType.ArcCaliper` | 圆弧卡尺 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 7 | 2 | 0 | `1.0.1` | Radial band-profile arc edge scan | [ArcCaliper](./operators/ArcCaliper.md) |
-| `OperatorType.CaliperTool` | 卡尺工具 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 2 | 9 | 9 | `1.2.1` | 该算子用于沿扫描线检测边缘对并输出宽度。运行时从声明输入端口读取数据，按参数表解析配… | [CaliperTool](./operators/CaliperTool.md) |
+| `OperatorType.CaliperTool` | 卡尺工具 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 2 | 10 | 17 | `1.3.0` | 该算子用于沿扫描带检测单边缘或边缘对并输出亚像素位置与宽度，支持物理空间 Stege… | [CaliperTool](./operators/CaliperTool.md) |
 | `OperatorType.CircleMeasurement` | 圆测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 14 | 26 | `1.2.0` | 该算子用于霍夫变换检测圆形并测量半径与圆心坐标，适用于孔径检测和圆形定位。运行时从声… | [CircleMeasurement](./operators/CircleMeasurement.md) |
 | `OperatorType.ColorMeasurement` | 颜色测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 8 | 9 | `2.0.0` | 该算子用于在选定 ROI 内统计 Lab 色差或 HSV 颜色特征。运行时从声明输入… | [ColorMeasurement](./operators/ColorMeasurement.md) |
 | `OperatorType.ContourMeasurement` | 轮廓测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 4 | `1.0.0` | 该算子用于计算轮廓面积、周长和质心，并支持按灰度权重估算面积。运行时从声明输入端口读… | [ContourMeasurement](./operators/ContourMeasurement.md) |
