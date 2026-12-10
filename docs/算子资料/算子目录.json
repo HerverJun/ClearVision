@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T03:13:14.5557008+00:00",
-  "generationFingerprint": "3E7704B02642DD9F2BCB37EC9E057898AF17ABF63E2DC6E9308C9BE02406B6E5",
+  "generatedAt": "2026-12-10T04:11:50.2901611+00:00",
+  "generationFingerprint": "FE591525CE39F48F6F2F80CF6D462CFA60620FC833F9572DA23A432B81A3362E",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -33,6 +33,7 @@
       "DistanceTransform",
       "EdgeDetection",
       "FisheyeUndistort",
+      "GeometricFitting",
       "GeometricTolerance",
       "GradientShapeMatch",
       "HttpRequest",
@@ -28247,7 +28248,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "几何拟合",
-      "description": "根据轮廓点拟合直线、圆或椭圆。",
+      "description": "根据二值轮廓、Devernay 亚像素边缘或输入点集鲁棒拟合直线、圆或椭圆。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -28266,13 +28267,16 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.2.0",
       "keywords": [
         "circle fit",
         "ellipse fit",
         "fit",
         "line fit",
-        "ransac"
+        "ransac",
+        "subpixel",
+        "taubin",
+        "tukey"
       ],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -28284,13 +28288,19 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于根据轮廓点拟合直线、圆或椭圆。运行时从声明输入端口读取数据，按参数表解析配…",
+      "algorithm": "该算子用于根据二值轮廓、Devernay 亚像素边缘或输入点集鲁棒拟合直线、圆或椭圆…",
       "inputPorts": [
         {
           "name": "Image",
           "displayName": "Input Image",
           "dataType": "Image",
           "isRequired": true
+        },
+        {
+          "name": "Points",
+          "displayName": "Input Points",
+          "dataType": "PointList",
+          "isRequired": false
         }
       ],
       "outputPorts": [
@@ -28333,6 +28343,30 @@
           ]
         },
         {
+          "name": "PointSource",
+          "displayName": "Point Source",
+          "dataType": "enum",
+          "description": "ThresholdContour 保持默认 4x 二值轮廓兼容路径；SubpixelEdges 采用 1x 原分辨率 Devernay 连续高斯导数提取亚像素边缘链；InputPoints 直接拟合上游输入点集。",
+          "defaultValue": "ThresholdContour",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "ThresholdContour",
+              "label": "Threshold Contour (兼容二值轮廓)"
+            },
+            {
+              "value": "SubpixelEdges",
+              "label": "Subpixel Edges (1x Devernay亚像素边缘)"
+            },
+            {
+              "value": "InputPoints",
+              "label": "Input Points (上游点集直通)"
+            }
+          ]
+        },
+        {
           "name": "Threshold",
           "displayName": "二值阈值",
           "dataType": "double",
@@ -28351,6 +28385,39 @@
           "defaultValue": "100",
           "min": "0",
           "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EdgeSigma",
+          "displayName": "Subpixel Edge Sigma",
+          "dataType": "double",
+          "description": "SubpixelEdges 模式下 Devernay 高斯一阶导数平滑尺度。",
+          "defaultValue": "1.2",
+          "min": "0.2",
+          "max": "10",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EdgeLowThreshold",
+          "displayName": "Edge Low Threshold",
+          "dataType": "double",
+          "description": "SubpixelEdges 模式下滞后阈值低门限（Sobel 等效梯度量纲）。",
+          "defaultValue": "25",
+          "min": "1",
+          "max": "255",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EdgeHighThreshold",
+          "displayName": "Edge High Threshold",
+          "dataType": "double",
+          "description": "SubpixelEdges 模式下滞后阈值高门限（Sobel 等效梯度量纲）。",
+          "defaultValue": "60",
+          "min": "1",
+          "max": "255",
           "isRequired": true,
           "options": null
         },
@@ -28382,6 +28449,10 @@
             {
               "value": "BestResidual",
               "label": "Best Residual"
+            },
+            {
+              "value": "AllContours",
+              "label": "全部轮廓"
             }
           ]
         },
@@ -28402,6 +28473,18 @@
             {
               "value": "Ransac",
               "label": "Ransac"
+            },
+            {
+              "value": "GeoHuber",
+              "label": "GeoHuber (几何正交Huber)"
+            },
+            {
+              "value": "GeoTukey",
+              "label": "GeoTukey (几何正交Tukey)"
+            },
+            {
+              "value": "RansacGeoTukey",
+              "label": "RansacGeoTukey (RANSAC+几何Tukey)"
             }
           ]
         },
@@ -28428,7 +28511,272 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "ContourSelection",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "equals",
+                "value": "InputPoints"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GEOFIT_CONTOUR_SELECTION_NOT_USED_FOR_INPUT_POINTS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "equals",
+                "value": "InputPoints"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "equals",
+                "value": "InputPoints"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EdgeHighThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GEOFIT_EDGE_HIGH_ONLY_IN_SUBPIXEL_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EdgeLowThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GEOFIT_EDGE_LOW_ONLY_IN_SUBPIXEL_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EdgeSigma",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GEOFIT_EDGE_SIGMA_ONLY_IN_SUBPIXEL_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "SubpixelEdges"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinArea",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "ThresholdContour"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GEOFIT_MINAREA_ONLY_IN_CONTOUR_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "ThresholdContour"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "ThresholdContour"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Threshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "ThresholdContour"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GEOFIT_THRESHOLD_ONLY_IN_CONTOUR_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "ThresholdContour"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PointSource",
+                "comparison": "not-equals",
+                "value": "ThresholdContour"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -28504,8 +28852,11 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "B460CD780BA28D006122CBEB9B5118DF1DEBFAF7AA1A0782F111113741E51D15",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine"
+      ],
+      "generationFingerprint": "4D916E77F9ADF3CD5DB9564F699228CB5C98E871B0F7489B23208BEED9C0FF94",
       "docPath": "算子资料/算子名片/GeometricFitting.md"
     },
     {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T03:13:14.5557008\u002B00:00",
+  "generatedAt": "2026-12-10T04:11:50.2901611\u002B00:00",
   "operators": [
     {
       "id": "AdaptiveThreshold",
@@ -5098,6 +5098,12 @@
           "sourceHash": "B460CD780BA28D006122CBEB9B5118DF1DEBFAF7AA1A0782F111113741E51D15",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-07-15T11:26:25.6098568\u002B08:00"
+        },
+        {
+          "version": "1.2.0",
+          "sourceHash": "4D916E77F9ADF3CD5DB9564F699228CB5C98E871B0F7489B23208BEED9C0FF94",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-10T04:11:50.2901611\u002B00:00"
         }
       ]
     },
