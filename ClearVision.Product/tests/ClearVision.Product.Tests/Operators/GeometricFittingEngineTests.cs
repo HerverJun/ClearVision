@@ -282,6 +282,38 @@ public sealed class GeometricFittingEngineTests
         }
     }
 
+
+    [Fact]
+    public void DevernayPlusFitCircle_OnUnevenLightingBlurredDisk_ShouldAchieveSubpixelAccuracy()
+    {
+        const int width = 320;
+        const int height = 240;
+        const double gtCx = 162.35;
+        const double gtCy = 118.65;
+        const double gtR = 56.40;
+
+        var gray = new double[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var dist = Math.Sqrt(((x - gtCx) * (x - gtCx)) + ((y - gtCy) * (y - gtCy)));
+                var edgeCoverage = 1.0 / (1.0 + Math.Exp((dist - gtR) / 0.75));
+                var scale = 0.45 + (0.75 * x / (width - 1.0));
+                gray[(y * width) + x] = Math.Clamp(Math.Round((38.0 + (165.0 * edgeCoverage)) * scale), 0, 255);
+            }
+        }
+
+        var edges = DevernaySubpixelEdgeEngine.DetectFromGrayBuffer(gray, width, height, sigma: 1.3, lowThreshold: 22.0, highThreshold: 50.0, minContourLength: 10);
+        var pts = edges.Points.Select(p => new GeoPoint2D(p.X, p.Y)).ToArray();
+        var fit = GeometricFittingEngine.FitCircle(pts, GeoRobustEstimator.Tukey);
+
+        fit.Success.Should().BeTrue(fit.FailureReason);
+        fit.CenterX.Should().BeApproximately(gtCx, 0.08);
+        fit.CenterY.Should().BeApproximately(gtCy, 0.08);
+        fit.Radius.Should().BeApproximately(gtR, 0.08);
+    }
+
     private static GeoPoint2D SampleEllipsePoint(
         double cx,
         double cy,

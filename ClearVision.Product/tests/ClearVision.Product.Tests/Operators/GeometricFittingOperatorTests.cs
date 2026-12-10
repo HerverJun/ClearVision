@@ -393,28 +393,20 @@ public class GeometricFittingOperatorTests
         const double gtCy = 118.65;
         const double gtR = 56.40;
 
-        using var baseImg = IndustrialMeasurementSceneFactory.CreateFilledCircleImage(
-            width,
-            height,
-            new Point2d(gtCx, gtCy),
-            gtR,
-            supersample: 16);
-        using var mat = baseImg.GetMat().Clone();
-        using var gray = new Mat();
-        Cv2.CvtColor(mat, gray, ColorConversionCodes.BGR2GRAY);
-
-        // 施加明显左右斜射光照渐变与光学高斯模糊（模拟真实产线渐晕与离焦）
+        // 按精确像素中心坐标系 (x, y) 合成带光学边缘扩散与强左右斜射光照梯度的工业圆盘图像
+        using var gray = new Mat(height, width, MatType.CV_8UC1);
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
             {
+                var dist = Math.Sqrt(((x - gtCx) * (x - gtCx)) + ((y - gtCy) * (y - gtCy)));
+                var edgeCoverage = 1.0 / (1.0 + Math.Exp((dist - gtR) / 0.75));
                 var scale = 0.45 + (0.75 * x / (width - 1.0));
-                var v = Math.Clamp((int)Math.Round((35.0 + (gray.At<byte>(y, x) * 0.65)) * scale), 0, 255);
+                var v = Math.Clamp((int)Math.Round((38.0 + (165.0 * edgeCoverage)) * scale), 0, 255);
                 gray.Set(y, x, (byte)v);
             }
         }
 
-        Cv2.GaussianBlur(gray, gray, new Size(0, 0), 1.3);
         using var unevenWrapper = new ImageWrapper(gray.Clone());
 
         var op = new Operator("GeoFitUnevenSubpixel", OperatorType.GeometricFitting, 0, 0);
