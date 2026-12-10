@@ -131,31 +131,44 @@ public class CaliperToolOperator : OperatorBase
         }
 
         var isGaussianDerivative = subPixelMode.Equals("gaussian_derivative", StringComparison.OrdinalIgnoreCase);
+        var useBoundedProjection = isGaussianDerivative || projectionWidth > 0.0 || projectionTrimRatio > 1e-9;
         var roi = ParseSearchRect(inputs, gray.Width, gray.Height);
-        var scan = BuildScanLine(roi, direction, angleDeg);
+        var scan = useBoundedProjection
+            ? BuildBoundedScanLine(roi, direction, angleDeg)
+            : BuildScanLine(roi, direction, angleDeg);
         var sampleCount = isGaussianDerivative
             ? Math.Clamp((int)Math.Round(Math.Max(scan.Length, 1.0)) + 1, 8, 4096)
             : ResolveProfileSampleCount(scan.Length, subpixel);
         var samplePitchPx = scan.Length / Math.Max(sampleCount - 1, 1);
 
-        var maxPerpExtent = ResolveMaxPerpendicularExtent(roi, direction);
-        double averagingThickness;
-        if (projectionWidth > 0.0)
+        double[] profile;
+        if (useBoundedProjection)
         {
-            averagingThickness = Math.Clamp(projectionWidth, 1.0, maxPerpExtent);
-        }
-        else if (isGaussianDerivative)
-        {
-            averagingThickness = Math.Clamp(maxPerpExtent, 1.0, 2000.0);
+            var maxPerpSpan = ResolveMaxPerpendicularSpan(roi, direction);
+            var effectiveSpan = projectionWidth > 0.0
+                ? Math.Clamp(projectionWidth - 1.0, 0.0, maxPerpSpan)
+                : Math.Clamp(maxPerpSpan, 0.0, 2000.0);
+            profile = SampleBoundedBandProfile(
+                gray,
+                roi,
+                scan.Start,
+                scan.End,
+                effectiveSpan,
+                sampleCount,
+                projectionTrimRatio,
+                cancellationToken);
         }
         else
         {
-            averagingThickness = Math.Clamp(Math.Min(roi.Width, roi.Height) / 6.0, 3.0, 9.0);
+            var averagingThickness = Math.Clamp(Math.Min(roi.Width, roi.Height) / 6.0, 3.0, 9.0);
+            profile = IndustrialCaliperKernel.SampleBandProfile(
+                gray,
+                scan.Start,
+                scan.End,
+                averagingThickness,
+                sampleCount,
+                cancellationToken);
         }
-
-        var profile = projectionTrimRatio > 1e-9
-            ? SampleRobustBandProfile(gray, scan.Start, scan.End, averagingThickness, sampleCount, projectionTrimRatio, cancellationToken)
-            : IndustrialCaliperKernel.SampleBandProfile(gray, scan.Start, scan.End, averagingThickness, sampleCount, cancellationToken);
 
         var detectedEdges = new List<DetectedEdge>();
         var engineEdges = new List<CaliperDetectedEdge>();
@@ -617,36 +630,48 @@ public class CaliperToolOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static double ResolveMaxPerpendicularExtent(Rect roi, string direction)
+    private static double ResolveMaxPerpendicularSpan(Rect roi, string direction)
     {
         if (direction.Equals("Vertical", StringComparison.OrdinalIgnoreCase))
         {
-            return Math.Max(1.0, roi.Width);
+            return Math.Max(0.0, roi.Width - 1.0);
         }
 
         if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase))
         {
-            return Math.Max(1.0, Math.Min(roi.Width, roi.Height));
+            return Math.Max(0.0, Math.Min(roi.Width, roi.Height) - 1.0);
         }
 
-        return Math.Max(1.0, roi.Height);
+        return Math.Max(0.0, roi.Height - 1.0);
     }
 
-    private static double[] SampleRobustBandProfile(
+    private static double[] SampleBoundedBandProfile(
         Mat gray,
+        Rect roi,
         Point2d start,
         Point2d end,
-        double averagingThickness,
+        double perpendicularSpan,
         int sampleCount,
         double trimRatio,
         CancellationToken cancellationToken)
     {
         var profile = new double[Math.Max(sampleCount, 2)];
+        var minX = (double)roi.Left;
+        var maxX = (double)(roi.Right - 1);
+        var minY = (double)roi.Top;
+        var maxY = (double)(roi.Bottom - 1);
+        const double boundaryEps = 1e-9;
+
         var dx = end.X - start.X;
         var dy = end.Y - start.Y;
         var length = Math.Sqrt((dx * dx) + (dy * dy));
         if (length <= 1e-9)
         {
+            var singleValue = SampleGrayBilinear(
+                gray,
+                Math.Clamp(start.X, minX, maxX),
+                Math.Clamp(start.Y, minY, maxY));
+            Array.Fill(profile, singleValue);
             return profile;
         }
 
@@ -655,8 +680,9 @@ public class CaliperToolOperator : OperatorBase
         var normalX = -dirY;
         var normalY = dirX;
 
-        var acrossCount = Math.Max(1, (int)Math.Ceiling(Math.Max(1.0, averagingThickness)));
-        var halfThickness = averagingThickness / 2.0;
+        var safeSpan = Math.Max(0.0, perpendicularSpan);
+        var acrossCount = safeSpan <= 1e-9 ? 1 : (int)Math.Ceiling(safeSpan) + 1;
+        var halfSpan = safeSpan * 0.5;
         var acrossSamples = new double[acrossCount];
         var scratch = new double[acrossCount];
 
@@ -667,15 +693,53 @@ public class CaliperToolOperator : OperatorBase
             var centerX = start.X + ((end.X - start.X) * t);
             var centerY = start.Y + ((end.Y - start.Y) * t);
 
+            var validCount = 0;
             for (var j = 0; j < acrossCount; j++)
             {
-                var offset = acrossCount == 1
-                    ? 0.0
-                    : -halfThickness + (averagingThickness * j / (acrossCount - 1));
-                acrossSamples[j] = SampleGrayBilinear(gray, centerX + (normalX * offset), centerY + (normalY * offset));
+                double offset;
+                if (acrossCount == 1)
+                {
+                    offset = 0.0;
+                }
+                else if (j == 0)
+                {
+                    offset = -halfSpan;
+                }
+                else if (j == acrossCount - 1)
+                {
+                    offset = halfSpan;
+                }
+                else
+                {
+                    offset = -halfSpan + (safeSpan * j / (acrossCount - 1));
+                }
+
+                var sampleX = centerX + (normalX * offset);
+                var sampleY = centerY + (normalY * offset);
+                if (sampleX < minX - boundaryEps || sampleX > maxX + boundaryEps ||
+                    sampleY < minY - boundaryEps || sampleY > maxY + boundaryEps)
+                {
+                    continue;
+                }
+
+                acrossSamples[validCount++] = SampleGrayBilinear(
+                    gray,
+                    Math.Clamp(sampleX, minX, maxX),
+                    Math.Clamp(sampleY, minY, maxY));
             }
 
-            profile[i] = CaliperMeasurementEngine.ComputeTrimmedMean(acrossSamples, trimRatio, scratch);
+            if (validCount == 0)
+            {
+                acrossSamples[validCount++] = SampleGrayBilinear(
+                    gray,
+                    Math.Clamp(centerX, minX, maxX),
+                    Math.Clamp(centerY, minY, maxY));
+            }
+
+            profile[i] = CaliperMeasurementEngine.ComputeTrimmedMean(
+                acrossSamples.AsSpan(0, validCount),
+                trimRatio,
+                scratch);
         }
 
         return profile;
@@ -729,6 +793,59 @@ public class CaliperToolOperator : OperatorBase
         var w = Math.Clamp(rect.Width, 1, width - x);
         var h = Math.Clamp(rect.Height, 1, height - y);
         return new Rect(x, y, w, h);
+    }
+
+    private static (Point2d Start, Point2d End, double Length) BuildBoundedScanLine(Rect roi, string direction, double angleDeg)
+    {
+        var minX = (double)roi.Left;
+        var maxX = (double)(roi.Right - 1);
+        var minY = (double)roi.Top;
+        var maxY = (double)(roi.Bottom - 1);
+        var cx = (minX + maxX) * 0.5;
+        var cy = (minY + maxY) * 0.5;
+
+        Point2d start;
+        Point2d end;
+
+        if (direction.Equals("Vertical", StringComparison.OrdinalIgnoreCase))
+        {
+            start = new Point2d(cx, minY);
+            end = new Point2d(cx, maxY);
+        }
+        else if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+        {
+            var rad = angleDeg * Math.PI / 180.0;
+            var dirX = Math.Cos(rad);
+            var dirY = Math.Sin(rad);
+            var halfX = (maxX - minX) * 0.5;
+            var halfY = (maxY - minY) * 0.5;
+            var tMax = double.PositiveInfinity;
+            if (Math.Abs(dirX) > 1e-12)
+            {
+                tMax = Math.Min(tMax, halfX / Math.Abs(dirX));
+            }
+
+            if (Math.Abs(dirY) > 1e-12)
+            {
+                tMax = Math.Min(tMax, halfY / Math.Abs(dirY));
+            }
+
+            if (!double.IsFinite(tMax))
+            {
+                tMax = 0.0;
+            }
+
+            start = new Point2d(Math.Clamp(cx - (dirX * tMax), minX, maxX), Math.Clamp(cy - (dirY * tMax), minY, maxY));
+            end = new Point2d(Math.Clamp(cx + (dirX * tMax), minX, maxX), Math.Clamp(cy + (dirY * tMax), minY, maxY));
+        }
+        else
+        {
+            start = new Point2d(minX, cy);
+            end = new Point2d(maxX, cy);
+        }
+
+        var length = Math.Sqrt(((end.X - start.X) * (end.X - start.X)) + ((end.Y - start.Y) * (end.Y - start.Y)));
+        return (start, end, length);
     }
 
     private static (Point2d Start, Point2d End, double Length) BuildScanLine(Rect roi, string direction, double angleDeg)

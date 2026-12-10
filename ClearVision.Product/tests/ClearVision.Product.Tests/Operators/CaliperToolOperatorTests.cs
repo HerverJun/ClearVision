@@ -375,6 +375,78 @@ public class CaliperToolOperatorTests
         (result.OutputData["Image"] as ImageWrapper)?.Dispose();
     }
 
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.0, 0.2)]
+    [InlineData(10.0, 0.0)]
+    public async Task ExecuteAsync_HorizontalFullWidthProjection_ShouldNotSampleOutsideRoiBottom(
+        double projectionWidth,
+        double trimRatio)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "Polarity", "Both" },
+            { "EdgeThreshold", 18.0 },
+            { "ExpectedCount", 1 },
+            { "SubpixelAccuracy", true },
+            { "SubPixelMode", "gaussian_derivative" },
+            { "ProjectionWidth", projectionWidth },
+            { "ProjectionTrimRatio", trimRatio }
+        });
+
+        // Uniform gray 40 inside ROI (10, 10, 100, 10), bright stripe 240 immediately outside at y = 20 (roi.Bottom)
+        using var mat = new Mat(40, 140, MatType.CV_8UC1, Scalar.All(40));
+        Cv2.Rectangle(mat, new Rect(40, 20, 30, 1), Scalar.All(240), -1);
+        using var image = new ImageWrapper(mat.Clone());
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["SearchRegion"] = new Rect(10, 10, 100, 10);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["StatusCode"].Should().Be("NoFeature");
+        Convert.ToInt32(result.OutputData["DetectedEdgeCount"]).Should().Be(0);
+        Convert.ToInt32(result.OutputData["PairCount"]).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.0, 0.2)]
+    [InlineData(10.0, 0.0)]
+    public async Task ExecuteAsync_VerticalFullWidthProjection_ShouldNotSampleOutsideRoiRight(
+        double projectionWidth,
+        double trimRatio)
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Vertical" },
+            { "Polarity", "Both" },
+            { "EdgeThreshold", 18.0 },
+            { "ExpectedCount", 1 },
+            { "SubpixelAccuracy", true },
+            { "SubPixelMode", "gaussian_derivative" },
+            { "ProjectionWidth", projectionWidth },
+            { "ProjectionTrimRatio", trimRatio }
+        });
+
+        // Uniform gray 40 inside ROI (10, 10, 10, 100), bright stripe 240 immediately outside at x = 20 (roi.Right)
+        using var mat = new Mat(140, 40, MatType.CV_8UC1, Scalar.All(40));
+        Cv2.Rectangle(mat, new Rect(20, 40, 1, 30), Scalar.All(240), -1);
+        using var image = new ImageWrapper(mat.Clone());
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["SearchRegion"] = new Rect(10, 10, 10, 100);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["StatusCode"].Should().Be("NoFeature");
+        Convert.ToInt32(result.OutputData["DetectedEdgeCount"]).Should().Be(0);
+        Convert.ToInt32(result.OutputData["PairCount"]).Should().Be(0);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("Caliper", OperatorType.CaliperTool, 0, 0);
