@@ -1,32 +1,32 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-09 10:30:15 +00:00`
-> 算子总数 / Total Operators: **158**
+> 生成时间 / Generated At: `2026-12-10 03:02:30 +00:00`
+> 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
 | 分类 ID | 分类 (Category) | 数量 (Count) | 占比 (Ratio) |
 |------|------|------:|------:|
 | `Acquisition` | 采集 | 1 | 0.6% |
-| `ImagePreprocessing` | 图像预处理 | 28 | 17.7% |
+| `ImagePreprocessing` | 图像预处理 | 28 | 17.8% |
 | `SegmentationAndRegion` | 分割与区域 | 17 | 10.8% |
-| `FeatureExtraction` | 特征提取 | 13 | 8.2% |
+| `FeatureExtraction` | 特征提取 | 13 | 8.3% |
 | `MatchingAndLocalization` | 匹配与定位 | 17 | 10.8% |
 | `DefectDetection` | 缺陷检测 | 4 | 2.5% |
 | `Measurement` | 测量 | 17 | 10.8% |
 | `CalibrationAndCoordinates` | 标定与坐标 | 12 | 7.6% |
 | `AiInference` | AI推理 | 4 | 2.5% |
 | `PointCloud3D` | 3D点云 | 6 | 3.8% |
-| `DataProcessing` | 数据处理 | 18 | 11.4% |
+| `DataProcessing` | 数据处理 | 18 | 11.5% |
 | `FlowControl` | 流程控制 | 8 | 5.1% |
-| `Communication` | 通信 | 8 | 5.1% |
+| `Communication` | 通信 | 7 | 4.5% |
 | `OutputAndAuxiliary` | 输出与辅助 | 5 | 3.2% |
 
 ## 四轴质量状态 / Four-Axis Quality State
 > 四个轴必须独立解释；生命周期、测试数量或历史 A/B 分数均不能代表整体成熟度。合成或公开数据证据不会自动提升 ProductionReadiness 或 FieldValidation。
-- Execution: Implemented=158
-- AlgorithmQuality: PublicDatasetEvidence=1, SyntheticBenchmarkEvidence=3, Unknown=154
-- ProductionReadiness: CompatibilityOnly=1, Experimental=5, Reference=2, Unknown=150
-- FieldValidation: NotValidated=158
+- Execution: Implemented=157
+- AlgorithmQuality: PublicDatasetEvidence=1, SyntheticBenchmarkEvidence=3, Unknown=153
+- ProductionReadiness: CompatibilityOnly=1, Experimental=5, Reference=1, Unknown=150
+- FieldValidation: NotValidated=157
 
 ## 分类索引 / Grouped Index
 
@@ -223,13 +223,12 @@
 | `OperatorType.TriggerModule` | 触发模块 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.1` | 该算子用于生成软件、定时或外部触发信号。运行时从声明输入端口读取数据，按参数表解析配… | [TriggerModule](./TriggerModule.md) |
 | `OperatorType.TryCatch` | Try分支透传 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 3 | `1.0.0` | 该算子用于将输入透传到 Try 分支并输出空 Catch/无错误状态；本算子不捕获下… | [TryCatch](./TryCatch.md) |
 
-### 通信 / `Communication` (8)
+### 通信 / `Communication` (7)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.HttpRequest` | HTTP 请求 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `1.0.1` | 该算子用于调用外部 REST API。运行时从声明输入端口读取数据，按参数表解析配置… | [HttpRequest](./HttpRequest.md) |
 | `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.1.0` | 该算子用于三菱 MC 协议 PLC 读写通信。运行时从声明输入端口读取数据，按参数表… | [MitsubishiMcCommunication](./MitsubishiMcCommunication.md) |
 | `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 6 | `1.1.1` | 该算子用于通过受服务器 PLC 配置约束的 Modbus TCP 读写线圈和保持寄存… | [ModbusCommunication](./ModbusCommunication.md) |
-| `OperatorType.MqttPublish` | MQTT 发布 | `Implemented` | `Unknown` | `Reference` | `NotValidated` | 2 | 1 | 6 | `0.1.0` | 该算子用于在启用可选 MQTT 集成时发布检测数据。运行时从声明输入端口读取数据，按… | [MqttPublish](./MqttPublish.md) |
 | `OperatorType.OmronFinsCommunication` | 欧姆龙FINS通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.1.0` | 该算子用于欧姆龙FINS/TCP协议PLC读写通信（CP1H/CJ2M/NJ/NX）… | [OmronFinsCommunication](./OmronFinsCommunication.md) |
 | `OperatorType.SerialCommunication` | 串口通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 12 | `1.1.0` | 该算子用于RS-232/485 串口数据收发。运行时从声明输入端口读取数据，按参数表… | [SerialCommunication](./SerialCommunication.md) |
 | `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 9 | `1.1.0` | 该算子用于西门子S7系列PLC读写通信（S7-200/300/400/1200/15… | [SiemensS7Communication](./SiemensS7Communication.md) |

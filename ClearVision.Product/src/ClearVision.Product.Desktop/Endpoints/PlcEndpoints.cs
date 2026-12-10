@@ -3,7 +3,9 @@ using ClearVision.PlcComm;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Desktop.Middleware;
+using ClearVision.Product.Infrastructure.Operators;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -84,6 +86,11 @@ public static class PlcEndpoints
                 return AppConfigEndpointResults.MutationFailure(mutation);
             }
 
+            if (!mutation.IsNoOp)
+            {
+                await PlcCommunicationOperatorBase.ResetRuntimeConfigurationAsync();
+            }
+
             return Results.Ok(new
             {
                 success = true,
@@ -114,8 +121,7 @@ public static class PlcEndpoints
             }
 
             var profileId = (request.ProfileId ?? string.Empty).Trim();
-            if (!TryNormalizeSupportedProtocol(profileId, out var protocol) ||
-                !profileId.Equals(protocol, StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(profileId))
             {
                 return Results.BadRequest(new
                 {
@@ -133,15 +139,72 @@ public static class PlcEndpoints
 
             var config = read.Config;
             config.Normalize();
-            var profile = config.Communication.GetProfile(protocol);
-            if (!TryBuildPlcCommConnectionString(protocol, profile, out var connectionString, out var badRequestMessage))
+
+            var isExplicitCompatId =
+                profileId.Equals(ExecutionResourceCompatibilityProfileIds.CommunicationS7, StringComparison.OrdinalIgnoreCase) ||
+                profileId.Equals(ExecutionResourceCompatibilityProfileIds.CommunicationMc, StringComparison.OrdinalIgnoreCase) ||
+                profileId.Equals(ExecutionResourceCompatibilityProfileIds.CommunicationFins, StringComparison.OrdinalIgnoreCase);
+
+            string protocol;
+            string? connectionString;
+            string? badRequestMessage;
+
+            var customProfile = !isExplicitCompatId
+                ? config.ExecutionResources?.PlcProfiles?.FirstOrDefault(p =>
+                    string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            if (customProfile != null)
             {
-                return Results.BadRequest(new
+                if (!customProfile.Enabled)
                 {
-                    success = false,
-                    errorCode = "PLC_PROFILE_INVALID",
-                    message = badRequestMessage
-                });
+                    return Results.BadRequest(new
+                    {
+                        success = false,
+                        errorCode = "PLC_PROFILE_DISABLED",
+                        message = $"PLC Profile '{customProfile.Id}' 未启用。"
+                    });
+                }
+
+                if (!TryBuildCustomExecutionProfileConnectionString(customProfile, out protocol, out connectionString, out badRequestMessage))
+                {
+                    return Results.BadRequest(new
+                    {
+                        success = false,
+                        errorCode = "PLC_PROFILE_INVALID",
+                        message = badRequestMessage
+                    });
+                }
+            }
+            else
+            {
+                var normalizedTargetId = profileId.ToLowerInvariant() switch
+                {
+                    ExecutionResourceCompatibilityProfileIds.CommunicationS7 => "S7",
+                    ExecutionResourceCompatibilityProfileIds.CommunicationMc => "MC",
+                    ExecutionResourceCompatibilityProfileIds.CommunicationFins => "FINS",
+                    _ => profileId
+                };
+                if (!TryNormalizeSupportedProtocol(normalizedTargetId, out protocol) ||
+                    !normalizedTargetId.Equals(protocol, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Results.BadRequest(new
+                    {
+                        success = false,
+                        errorCode = "PLC_PROFILE_NOT_FOUND",
+                        message = "PLC ProfileId 不存在或不受支持。"
+                    });
+                }
+
+                var profile = config.Communication.GetProfile(protocol);
+                if (!TryBuildPlcCommConnectionString(protocol, profile, out connectionString, out badRequestMessage))
+                {
+                    return Results.BadRequest(new
+                    {
+                        success = false,
+                        errorCode = "PLC_PROFILE_INVALID",
+                        message = badRequestMessage
+                    });
+                }
             }
 
             try
@@ -224,6 +287,11 @@ public static class PlcEndpoints
                 return AppConfigEndpointResults.MutationFailure(mutation);
             }
 
+            if (!mutation.IsNoOp)
+            {
+                await PlcCommunicationOperatorBase.ResetRuntimeConfigurationAsync();
+            }
+
             return Results.Ok(new
             {
                 success = true,
@@ -247,6 +315,58 @@ public static class PlcEndpoints
         var clone = System.Text.Json.JsonSerializer.Deserialize<CommunicationConfig>(json) ?? new CommunicationConfig();
         clone.Normalize();
         return clone;
+    }
+
+    private static bool TryBuildCustomExecutionProfileConnectionString(
+        PlcExecutionResourceProfile customProfile,
+        out string protocol,
+        out string connectionString,
+        out string errorMessage)
+    {
+        protocol = string.Empty;
+        connectionString = string.Empty;
+        errorMessage = string.Empty;
+
+        if (!TryNormalizeSupportedProtocol(customProfile.Protocol, out protocol))
+        {
+            errorMessage = "当前连接测试仅支持 S7、MC、FINS 协议 Profile。";
+            return false;
+        }
+
+        var ip = (customProfile.Host ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(ip))
+        {
+            errorMessage = "已保存的 PLC Profile 缺少主机地址。";
+            return false;
+        }
+
+        if (customProfile.Port is < 1 or > 65535)
+        {
+            errorMessage = "已保存的 PLC Profile 端口必须在 1-65535 之间。";
+            return false;
+        }
+
+        if (protocol == CommunicationConfig.ProtocolS7)
+        {
+            if (customProfile.Rack is < 0 or > 15)
+            {
+                errorMessage = "Rack 必须在 0-15 之间。";
+                return false;
+            }
+
+            if (customProfile.Slot is < 0 or > 15)
+            {
+                errorMessage = "Slot 必须在 0-15 之间。";
+                return false;
+            }
+
+            var cpu = string.IsNullOrWhiteSpace(customProfile.CpuType) ? "S71200" : customProfile.CpuType.Trim();
+            connectionString = $"S7://{ip}:{customProfile.Port}?cpu={Uri.EscapeDataString(cpu)}&rack={customProfile.Rack}&slot={customProfile.Slot}";
+            return true;
+        }
+
+        connectionString = $"{protocol}://{ip}:{customProfile.Port}";
+        return true;
     }
 
     private static bool TryBuildPlcCommConnectionString(

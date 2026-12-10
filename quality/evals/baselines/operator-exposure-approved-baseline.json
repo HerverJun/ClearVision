@@ -3,7 +3,7 @@
   "approvalStatus": "approved-as-code",
   "approvalAuthority": "CV-AUDIT-004 acceptance contract",
   "approvalDate": "2026-09-01",
-  "populationFingerprint": "sha256:4cd53973dd918e3669dc06e2ae1e901b440810e9021ac974fcce1038b719896a",
+  "populationFingerprint": "sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484",
   "entries": [
     {
       "operatorType": "ImageAcquisition",
@@ -330,8 +330,8 @@
     {
       "operatorType": "ModbusRtuCommunication",
       "numericValue": 70,
-      "exposureClassification": "legacy-alias",
-      "reason": "Compatibility alias; resolve to its canonical operator type.",
+      "exposureClassification": "disabled",
+      "reason": "Retired compatibility sentinel retained only for fail-closed historical rejection (MODBUS_RTU_UNSUPPORTED).",
       "evidenceFingerprint": ""
     },
     {
@@ -535,7 +535,7 @@
       "numericValue": 114,
       "exposureClassification": "disabled",
       "reason": "Placeholder executor retained only for historical flow fail-closed execution (MQTT_PUBLISH_DISABLED).",
-      "evidenceFingerprint": "4F56C778A447E277256FA20DD36262B3AFFEFB829B8116D892D0A5F2E5590B61"
+      "evidenceFingerprint": ""
     },
     {
       "operatorType": "StringFormat",

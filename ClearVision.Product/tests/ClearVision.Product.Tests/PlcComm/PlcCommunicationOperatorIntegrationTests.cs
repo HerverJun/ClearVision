@@ -5,6 +5,7 @@ using ClearVision.PlcComm.Interfaces;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
@@ -60,6 +61,7 @@ public class PlcCommunicationOperatorIntegrationTests : IDisposable
         result.OutputData!["Status"].Should().Be(true);
         result.OutputData["DataType"].Should().Be("Word");
         result.OutputData["Value"].Should().Be((ushort)0x3412);
+        result.OutputData["Response"].Should().Be(((ushort)0x3412).ToString());
 
         await serverTask;
     }
@@ -255,8 +257,125 @@ public class PlcCommunicationOperatorIntegrationTests : IDisposable
         result.OutputData.Should().NotBeNull();
         result.OutputData!["Status"].Should().Be(true);
         result.OutputData["Value"].Should().Be("4660");
+        result.OutputData["Response"].Should().Be("4660");
         requestFrame[^2].Should().Be(0x12);
         requestFrame[^1].Should().Be(0x34);
+    }
+
+    [Fact]
+    public async Task OmronFinsCommunicationOperator_ReadFloatWithDefaultLength_ShouldDecodeCdabAndExposeResponse()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // Omron CDAB encoding for 12.5f (IEEE754 0x41480000 -> low word 0000, high word 4148)
+        var serverTask = ServeFinsReadAsync(listener, cts.Token, 0x00, 0x00, 0x41, 0x48);
+        var sut = new OmronFinsCommunicationOperator(
+            NullLogger<OmronFinsCommunicationOperator>.Instance,
+            CreatePlcResolver(FinsProfileId, ExecutionPlcProtocols.OmronFins, port, "DM200", dataType: "Float"));
+        var @operator = CreateOperator(
+            "FINS Float Read",
+            OperatorType.OmronFinsCommunication,
+            ("ProfileId", FinsProfileId, "string"),
+            ("Address", "DM200", "string"),
+            ("Length", 1, "int"),
+            ("Operation", "Read", "string"));
+
+        var result = await sut.ExecuteAsync(@operator, cancellationToken: cts.Token);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Value"].Should().BeOfType<float>().Which.Should().BeApproximately(12.5f, 0.0001f);
+        result.OutputData["Response"].Should().Be("12.5");
+
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task MitsubishiMcCommunicationOperator_ReadFloatWithDefaultLength_ShouldAutoExpandToTwoWords()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // Little-endian DCBA encoding for 12.5f (0x41480000 -> 00 00 48 41)
+        var serverTask = ServeMcReadAsync(listener, cts.Token, 0x00, 0x00, 0x48, 0x41);
+        var sut = new MitsubishiMcCommunicationOperator(
+            NullLogger<MitsubishiMcCommunicationOperator>.Instance,
+            CreatePlcResolver(McProfileId, ExecutionPlcProtocols.MitsubishiMc, port, "D200", dataType: "Float"));
+        var @operator = CreateOperator(
+            "MC Float Read",
+            OperatorType.MitsubishiMcCommunication,
+            ("ProfileId", McProfileId, "string"),
+            ("Address", "D200", "string"),
+            ("Length", 1, "int"),
+            ("Operation", "Read", "string"));
+
+        var result = await sut.ExecuteAsync(@operator, cancellationToken: cts.Token);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Value"].Should().BeOfType<float>().Which.Should().BeApproximately(12.5f, 0.0001f);
+        result.OutputData["Response"].Should().Be("12.5");
+
+        await serverTask;
+    }
+
+    [Fact]
+    public async Task PlcFlowConnection_FromResponsePortToDownstreamOperator_ShouldDeliverPlcReadValue()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serverTask = ServeMcReadAsync(listener, cts.Token, 0x2A, 0x00); // 42 little-endian
+
+        var mcExecutor = new MitsubishiMcCommunicationOperator(
+            NullLogger<MitsubishiMcCommunicationOperator>.Instance,
+            CreatePlcResolver(McProfileId, ExecutionPlcProtocols.MitsubishiMc, port, "D100", dataType: "Int16"));
+        var formatExecutor = new StringFormatOperator(NullLogger<StringFormatOperator>.Instance);
+        var flowService = new FlowExecutionService(
+            new IOperatorExecutor[] { mcExecutor, formatExecutor },
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("PLC Response Wiring");
+        var plcNode = CreateOperator(
+            "MC Read",
+            OperatorType.MitsubishiMcCommunication,
+            ("ProfileId", McProfileId, "string"),
+            ("Address", "D100", "string"),
+            ("Length", 1, "int"),
+            ("Operation", "Read", "string"));
+        plcNode.AddOutputPort("Response", PortDataType.String);
+        plcNode.AddOutputPort("Status", PortDataType.Boolean);
+
+        var formatNode = CreateOperator(
+            "Format PLC Value",
+            OperatorType.StringFormat,
+            ("Mode", "Template", "string"),
+            ("Template", "PLC={0}", "string"));
+        formatNode.AddInputPort("Arg1", PortDataType.Any, false);
+        formatNode.AddOutputPort("Result", PortDataType.String);
+
+        flow.AddOperator(plcNode);
+        flow.AddOperator(formatNode);
+        flow.AddConnection(new OperatorConnection(
+            plcNode.Id,
+            plcNode.OutputPorts.Single(p => p.Name == "Response").Id,
+            formatNode.Id,
+            formatNode.InputPorts.Single(p => p.Name == "Arg1").Id));
+
+        var flowResult = await flowService.ExecuteFlowAsync(flow, cancellationToken: cts.Token);
+
+        flowResult.IsSuccess.Should().BeTrue(flowResult.ErrorMessage);
+        var formatResult = flowResult.OperatorResults.Single(r => r.OperatorId == formatNode.Id);
+        formatResult.IsSuccess.Should().BeTrue(formatResult.ErrorMessage);
+        formatResult.OutputData!["Result"].Should().Be("PLC=42");
+
+        await serverTask;
     }
 
     private static Operator CreateOperator(
@@ -277,7 +396,8 @@ public class PlcCommunicationOperatorIntegrationTests : IDisposable
         string profileId,
         string protocol,
         int port,
-        string address)
+        string address,
+        string dataType = "Word")
     {
         var configurationService = Substitute.For<IConfigurationService>();
         configurationService.GetCurrent().Returns(new AppConfig
@@ -302,7 +422,7 @@ public class PlcCommunicationOperatorIntegrationTests : IDisposable
                             new PlcExecutionResourceBinding
                             {
                                 Address = address,
-                                DataType = "Word",
+                                DataType = dataType,
                                 CanRead = true,
                                 CanWrite = true,
                                 MaxElementCount = 999,
@@ -513,8 +633,8 @@ public class PlcCommunicationOperatorIntegrationTests : IDisposable
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(4, 4), 16u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(8, 4), 1u);
         BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(12, 4), 0u);
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(16, 4), serverNode);
-        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(20, 4), clientNode);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(16, 4), clientNode);
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(20, 4), serverNode);
         return response;
     }
 

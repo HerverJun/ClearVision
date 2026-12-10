@@ -1,14 +1,14 @@
 {
   "schemaVersion": "2026-07-15.operator-quality-four-axis.v1",
-  "generatedAtUtc": "2026-12-09T10:30:15.8804888+00:00",
+  "generatedAtUtc": "2026-12-10T03:02:30.0079914+00:00",
   "claimBoundary": "Four independent evidence axes. Unknown, compatibility-only and synthetic/public-dataset evidence never imply Release Ready or Field Verified.",
   "summary": {
-    "total": 158,
+    "total": 157,
     "execution": {
-      "Implemented": 158
+      "Implemented": 157
     },
     "algorithmQuality": {
-      "Unknown": 154,
+      "Unknown": 153,
       "PublicDatasetEvidence": 1,
       "SyntheticBenchmarkEvidence": 3
     },
@@ -16,10 +16,10 @@
       "Unknown": 150,
       "Experimental": 5,
       "CompatibilityOnly": 1,
-      "Reference": 2
+      "Reference": 1
     },
     "fieldValidation": {
-      "NotValidated": 158
+      "NotValidated": 157
     }
   },
   "operators": [
@@ -1327,19 +1327,6 @@
       "Execution": "Implemented",
       "AlgorithmQuality": "Unknown",
       "ProductionReadiness": "CompatibilityOnly",
-      "FieldValidation": "NotValidated",
-      "EvidenceScope": "Operator",
-      "EvidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
-      "evidenceRefs": [],
-      "modeEvidence": []
-    },
-    {
-      "operatorType": "MqttPublish",
-      "DisplayName": "MQTT 发布",
-      "Lifecycle": "Reference",
-      "Execution": "Implemented",
-      "AlgorithmQuality": "Unknown",
-      "ProductionReadiness": "Reference",
       "FieldValidation": "NotValidated",
       "EvidenceScope": "Operator",
       "EvidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",

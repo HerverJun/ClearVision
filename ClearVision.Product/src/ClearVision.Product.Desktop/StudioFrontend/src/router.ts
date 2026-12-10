@@ -4,6 +4,7 @@ import { useAiModelsStore } from '@/stores/aiModels';
 import { useAuthStore } from '@/stores/auth';
 import { useCameraStore } from '@/stores/camera';
 import { useDatabaseMaintenanceStore } from '@/stores/databaseMaintenance';
+import { useExecutionResourcesStore } from '@/stores/executionResources';
 import { useGeneralSettingsStore } from '@/stores/generalSettings';
 import { useInspectionStore } from '@/stores/inspection';
 import { usePlcStore } from '@/stores/plc';
@@ -47,6 +48,7 @@ export function installAuthSessionHooks(targetRouter = router): void {
   const generalSettings = useGeneralSettingsStore();
   const users = useUsersStore();
   const databaseMaintenance = useDatabaseMaintenanceStore();
+  const executionResources = useExecutionResourcesStore();
   const aiModels = useAiModelsStore();
   const aiAgent = useAiAgentStore();
 
@@ -65,6 +67,7 @@ export function installAuthSessionHooks(targetRouter = router): void {
       generalSettings.reset();
       users.reset();
       databaseMaintenance.reset();
+      executionResources.reset();
       aiModels.reset();
       aiAgent.reset();
       return result;

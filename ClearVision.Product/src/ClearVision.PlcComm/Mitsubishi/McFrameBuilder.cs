@@ -1,5 +1,5 @@
 // McFrameBuilder.cs
-// 获取下一个序列号(用于4E帧)
+// 三菱 MC 协议 3E Binary 帧构造与响应解析器
 // 作者：蘅芜君
 
 using System.Buffers.Binary;
@@ -7,156 +7,142 @@ using System.Buffers.Binary;
 namespace ClearVision.PlcComm.Mitsubishi;
 
 /// <summary>
-/// 三菱MC协议3E帧构造器
-/// 负责构建请求帧和解析响应帧
+/// 三菱 MC 协议 3E Binary 帧构造器
+/// 严格遵循 MELSEC Q/L/iQ-R 3E Binary 规范：
+/// 请求头固定 9 字节（Subheader[2] + Network[1] + PC[1] + ModuleIO[2] + Station[1] + DataLength[2]）
+/// 批量读/写请求数据部分 = 12 字节命令头 + 写入载荷。
 /// </summary>
 public class McFrameBuilder
 {
-    // 副头部
-    private const ushort RequestSubHeader = 0x0050;  // 请求副头部
-    private const ushort ResponseSubHeader = 0x00D0; // 响应副头部
+    public const int HeaderLength = 9;
+    private const int MinResponseLength = 11;
 
-    // 网络号和PC号(默认值)
-    private const byte NetworkNumber = 0x00;
-    private const byte PcNumber = 0xFF;
+    private const ushort RequestSubHeader = 0x0050;
+    private const ushort ResponseSubHeader = 0x00D0;
 
-    // 模块IO号(0x03FF表示本站)
-    private const ushort ModuleIo = 0x03FF;
+    private const byte DefaultNetworkNumber = 0x00;
+    private const byte DefaultPcNumber = 0xFF;
+    private const ushort DefaultModuleIo = 0x03FF;
+    private const byte DefaultStationNumber = 0x00;
+    private const ushort DefaultMonitorTimer = 0x0010;
 
-    // 请求站号
-    private const byte StationNumber = 0x00;
+    private const ushort BatchReadCommand = 0x0401;
+    private const ushort BatchWriteCommand = 0x1401;
 
-    // 监视定时器(4秒 = 0x0010)
-    private const ushort MonitorTimer = 0x0010;
+    private const ushort WordAccess = 0x0000;
+    private const ushort BitAccess = 0x0001;
 
-    // 命令代码
-    private const ushort BatchReadCommand = 0x0401;  // 批量读取
-    private const ushort BatchWriteCommand = 0x1401; // 批量写入
+    private byte _sequenceNumber;
 
-    // 子命令
-    private const ushort WordAccess = 0x0000; // 字访问
-    private const ushort BitAccess = 0x0001;  // 位访问
-
-    private byte _sequenceNumber = 0;
+    public byte NetworkNumber { get; set; } = DefaultNetworkNumber;
+    public byte PcNumber { get; set; } = DefaultPcNumber;
+    public ushort ModuleIo { get; set; } = DefaultModuleIo;
+    public byte StationNumber { get; set; } = DefaultStationNumber;
+    public ushort MonitorTimer { get; set; } = DefaultMonitorTimer;
 
     /// <summary>
-    /// 构建批量读取请求帧
+    /// 构建批量读取请求帧（总长精确 21 字节）
     /// </summary>
     public byte[] BuildReadRequest(byte deviceCode, int startAddress, ushort length, bool isBitAccess)
     {
-        // 计算数据长度(从监视定时器到末尾)
-        const int dataLength = 12; // 监视定时器(2) + 命令(2) + 子命令(2) + 起始地址(3) + 软元件代码(1) + 点数(2)
+        if (startAddress < 0 || startAddress > 0xFFFFFF)
+            throw new ArgumentOutOfRangeException(nameof(startAddress), startAddress, "MC 起始地址必须在 0..0xFFFFFF 之间");
+        if (length == 0)
+            throw new ArgumentOutOfRangeException(nameof(length), length, "MC 读取点数必须大于 0");
 
-        var frame = new byte[15 + dataLength]; // 副头部(2) + 网络号(1) + PC号(1) + 模块IO(2) + 站号(1) + 数据长度(2) + 数据(dataLength)
-        var offset = 0;
+        const ushort dataLength = 12;
+        var frame = new byte[HeaderLength + dataLength];
+        var offset = WriteRequestHeader(frame, dataLength);
+        WriteBatchCommandBody(frame, offset, BatchReadCommand, isBitAccess ? BitAccess : WordAccess, deviceCode, startAddress, length);
+        return frame;
+    }
 
-        // 副头部
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), RequestSubHeader);
-        offset += 2;
+    /// <summary>
+    /// 构建批量写入请求帧。
+    /// - 位访问：入参 <paramref name="data"/> 为每点 1 字节（0/非0），按 MC 3E Binary 规范每字节打包 2 点（高4位先、低4位后）。
+    /// - 字访问：入参 <paramref name="data"/> 字节长度必须为偶数且等于 <paramref name="length"/> * 2。
+    /// </summary>
+    public byte[] BuildWriteRequest(byte deviceCode, int startAddress, ushort length, byte[] data, bool isBitAccess)
+    {
+        if (startAddress < 0 || startAddress > 0xFFFFFF)
+            throw new ArgumentOutOfRangeException(nameof(startAddress), startAddress, "MC 起始地址必须在 0..0xFFFFFF 之间");
+        if (data == null || data.Length == 0)
+            throw new ArgumentException("写入数据不能为空", nameof(data));
+        if (length == 0)
+            throw new ArgumentOutOfRangeException(nameof(length), length, "MC 写入点数必须大于 0");
 
-        // 网络号
-        frame[offset++] = NetworkNumber;
+        byte[] wirePayload;
+        if (isBitAccess)
+        {
+            if (data.Length < length)
+                throw new ArgumentException($"MC 位写入数据长度({data.Length})小于请求点数({length})", nameof(data));
 
-        // PC号
-        frame[offset++] = PcNumber;
+            wirePayload = PackBitWritePayload(data, length);
+        }
+        else
+        {
+            if (data.Length % 2 != 0)
+                throw new ArgumentException("MC 字写入数据长度必须是 2 的倍数", nameof(data));
+            if (data.Length != length * 2)
+                throw new ArgumentException($"MC 字写入数据长度({data.Length})与字数({length})不匹配", nameof(data));
 
-        // 模块IO号
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), ModuleIo);
-        offset += 2;
+            wirePayload = data;
+        }
 
-        // 请求站号
-        frame[offset++] = StationNumber;
+        var dataLengthInt = 12 + wirePayload.Length;
+        if (dataLengthInt > ushort.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(data), "MC 写入请求超出 3E 帧最大长度限制");
 
-        // 数据长度
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), (ushort)dataLength);
-        offset += 2;
-
-        // 监视定时器
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), MonitorTimer);
-        offset += 2;
-
-        // 命令
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), BatchReadCommand);
-        offset += 2;
-
-        // 子命令
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), isBitAccess ? BitAccess : WordAccess);
-        offset += 2;
-
-        // 起始地址(3字节，小端序)
-        frame[offset++] = (byte)(startAddress & 0xFF);
-        frame[offset++] = (byte)((startAddress >> 8) & 0xFF);
-        frame[offset++] = (byte)((startAddress >> 16) & 0xFF);
-
-        // 软元件代码
-        frame[offset++] = deviceCode;
-
-        // 点数(2字节，小端序)
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), length);
+        var frame = new byte[HeaderLength + dataLengthInt];
+        var offset = WriteRequestHeader(frame, (ushort)dataLengthInt);
+        offset = WriteBatchCommandBody(frame, offset, BatchWriteCommand, isBitAccess ? BitAccess : WordAccess, deviceCode, startAddress, length);
+        Array.Copy(wirePayload, 0, frame, offset, wirePayload.Length);
 
         return frame;
     }
 
     /// <summary>
-    /// 构建批量写入请求帧
+    /// 将 MC 3E Binary 位读取响应的 nibble 压缩载荷解包为每点 1 字节（0x01 / 0x00）
     /// </summary>
-    public byte[] BuildWriteRequest(byte deviceCode, int startAddress, ushort length, byte[] data, bool isBitAccess)
+    public static byte[] UnpackBitReadPayload(byte[] packed, ushort bitCount)
     {
-        // 数据长度 = 固定部分(12) + 写入数据
-        var dataLength = 12 + data.Length;
+        if (bitCount == 0)
+            return Array.Empty<byte>();
 
-        var frame = new byte[15 + dataLength];
-        var offset = 0;
+        var expectedBytes = (bitCount + 1) / 2;
+        if (packed == null || packed.Length < expectedBytes)
+            throw new InvalidOperationException($"MC 位读取响应字节不足: 预期至少 {expectedBytes} 字节，实际 {packed?.Length ?? 0} 字节");
 
-        // 副头部
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), RequestSubHeader);
-        offset += 2;
+        var result = new byte[bitCount];
+        for (var i = 0; i < bitCount; i++)
+        {
+            var b = packed[i / 2];
+            var isSet = (i % 2 == 0) ? ((b & 0x10) != 0) : ((b & 0x01) != 0);
+            result[i] = isSet ? (byte)1 : (byte)0;
+        }
 
-        // 网络号
-        frame[offset++] = NetworkNumber;
+        return result;
+    }
 
-        // PC号
-        frame[offset++] = PcNumber;
+    /// <summary>
+    /// 将每点 1 字节的位数据打包为 MC 3E Binary nibble 格式
+    /// </summary>
+    public static byte[] PackBitWritePayload(byte[] bits, ushort bitCount)
+    {
+        var packedLength = (bitCount + 1) / 2;
+        var packed = new byte[packedLength];
+        for (var i = 0; i < bitCount; i++)
+        {
+            if (bits[i] == 0)
+                continue;
 
-        // 模块IO号
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), ModuleIo);
-        offset += 2;
+            if (i % 2 == 0)
+                packed[i / 2] |= 0x10;
+            else
+                packed[i / 2] |= 0x01;
+        }
 
-        // 请求站号
-        frame[offset++] = StationNumber;
-
-        // 数据长度
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), (ushort)dataLength);
-        offset += 2;
-
-        // 监视定时器
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), MonitorTimer);
-        offset += 2;
-
-        // 命令
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), BatchWriteCommand);
-        offset += 2;
-
-        // 子命令
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), isBitAccess ? BitAccess : WordAccess);
-        offset += 2;
-
-        // 起始地址(3字节，小端序)
-        frame[offset++] = (byte)(startAddress & 0xFF);
-        frame[offset++] = (byte)((startAddress >> 8) & 0xFF);
-        frame[offset++] = (byte)((startAddress >> 16) & 0xFF);
-
-        // 软元件代码
-        frame[offset++] = deviceCode;
-
-        // 点数(2字节，小端序)
-        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), length);
-        offset += 2;
-
-        // 写入数据
-        Array.Copy(data, 0, frame, offset, data.Length);
-
-        return frame;
+        return packed;
     }
 
     /// <summary>
@@ -164,40 +150,12 @@ public class McFrameBuilder
     /// </summary>
     public (bool success, byte[]? data, string? error) ParseReadResponse(byte[] response)
     {
-        if (response == null || response.Length < 11)
-            return (false, null, "响应帧太短");
+        var (ok, payloadOffset, error) = ValidateResponseHeader(response);
+        if (!ok)
+            return (false, null, error);
 
-        var offset = 0;
-
-        // 检查副头部
-        var subHeader = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(offset));
-        offset += 2;
-        if (subHeader != ResponseSubHeader)
-            return (false, null, $"无效的响应副头部: 0x{subHeader:X4}");
-
-        // 跳过网络号、PC号、模块IO号、站号
-        offset += 5;
-
-        // 数据长度
-        var dataLength = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(offset));
-        offset += 2;
-        if (dataLength < 2)
-            return (false, null, $"Invalid MC data length: {dataLength}");
-
-        if (response.Length != 9 + dataLength)
-            return (false, null, $"MC response length mismatch: declared {dataLength}, actual {response.Length - 9}");
-
-        // 结束代码
-        var endCode = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(offset));
-        offset += 2;
-
-        if (endCode != 0x0000)
-            return (false, null, $"PLC返回错误码: 0x{endCode:X4} - {GetErrorMessage(endCode)}");
-
-        // 读取数据
-        var data = new byte[response.Length - offset];
-        Array.Copy(response, offset, data, 0, data.Length);
-
+        var data = new byte[response.Length - payloadOffset];
+        Array.Copy(response, payloadOffset, data, 0, data.Length);
         return (true, data, null);
     }
 
@@ -206,42 +164,72 @@ public class McFrameBuilder
     /// </summary>
     public (bool success, string? error) ParseWriteResponse(byte[] response)
     {
-        if (response == null || response.Length < 11)
-            return (false, "响应帧太短");
-
-        var offset = 0;
-
-        // 检查副头部
-        var subHeader = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(offset));
-        offset += 2;
-        if (subHeader != ResponseSubHeader)
-            return (false, $"无效的响应副头部: 0x{subHeader:X4}");
-
-        // 跳过网络号、PC号、模块IO号、站号
-        offset += 5;
-
-        // 数据长度
-        var dataLength = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(offset));
-        offset += 2;
-        if (dataLength < 2)
-            return (false, $"Invalid MC data length: {dataLength}");
-
-        if (response.Length != 9 + dataLength)
-            return (false, $"MC response length mismatch: declared {dataLength}, actual {response.Length - 9}");
-
-        // 结束代码
-        var endCode = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(offset));
-        offset += 2;
-
-        if (endCode != 0x0000)
-            return (false, $"PLC返回错误码: 0x{endCode:X4} - {GetErrorMessage(endCode)}");
-
-        return (true, null);
+        var (ok, _, error) = ValidateResponseHeader(response);
+        return (ok, error);
     }
 
-    /// <summary>
-    /// 获取错误代码对应的错误信息
-    /// </summary>
+    private int WriteRequestHeader(byte[] frame, ushort dataLength)
+    {
+        var offset = 0;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), RequestSubHeader);
+        offset += 2;
+        frame[offset++] = NetworkNumber;
+        frame[offset++] = PcNumber;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), ModuleIo);
+        offset += 2;
+        frame[offset++] = StationNumber;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), dataLength);
+        offset += 2;
+        return offset;
+    }
+
+    private int WriteBatchCommandBody(
+        byte[] frame,
+        int offset,
+        ushort command,
+        ushort subCommand,
+        byte deviceCode,
+        int startAddress,
+        ushort length)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), MonitorTimer);
+        offset += 2;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), command);
+        offset += 2;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), subCommand);
+        offset += 2;
+        frame[offset++] = (byte)(startAddress & 0xFF);
+        frame[offset++] = (byte)((startAddress >> 8) & 0xFF);
+        frame[offset++] = (byte)((startAddress >> 16) & 0xFF);
+        frame[offset++] = deviceCode;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(offset), length);
+        offset += 2;
+        return offset;
+    }
+
+    private static (bool ok, int payloadOffset, string? error) ValidateResponseHeader(byte[]? response)
+    {
+        if (response == null || response.Length < MinResponseLength)
+            return (false, 0, "响应帧太短");
+
+        var subHeader = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(0, 2));
+        if (subHeader != ResponseSubHeader)
+            return (false, 0, $"无效的响应副头部: 0x{subHeader:X4}");
+
+        var dataLength = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(7, 2));
+        if (dataLength < 2)
+            return (false, 0, $"Invalid MC data length: {dataLength}");
+
+        if (response.Length != HeaderLength + dataLength)
+            return (false, 0, $"MC response length mismatch: declared {dataLength}, actual {response.Length - HeaderLength}");
+
+        var endCode = BinaryPrimitives.ReadUInt16LittleEndian(response.AsSpan(9, 2));
+        if (endCode != 0x0000)
+            return (false, 0, $"PLC返回错误码: 0x{endCode:X4} - {GetErrorMessage(endCode)}");
+
+        return (true, MinResponseLength, null);
+    }
+
     private static string GetErrorMessage(ushort endCode)
     {
         return endCode switch
@@ -258,11 +246,5 @@ public class McFrameBuilder
         };
     }
 
-    /// <summary>
-    /// 获取下一个序列号(用于4E帧)
-    /// </summary>
-    public byte GetNextSequenceNumber()
-    {
-        return _sequenceNumber++;
-    }
+    public byte GetNextSequenceNumber() => _sequenceNumber++;
 }

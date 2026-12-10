@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using ClearVision.PlcComm.Core;
 using ClearVision.PlcComm.Interfaces;
 
@@ -7,6 +6,8 @@ namespace ClearVision.PlcComm.Mitsubishi;
 
 public class McAddressParser : IAddressParser
 {
+    private const int MaxMcAddress = 0xFFFFFF;
+
     private sealed record DeviceInfo(byte Code, int NumberBase, PlcDataType DataType);
 
     private static readonly Dictionary<string, DeviceInfo> Devices = new(StringComparer.OrdinalIgnoreCase)
@@ -39,9 +40,11 @@ public class McAddressParser : IAddressParser
         ["DY"] = new(0xA3, 16, PlcDataType.Bit)
     };
 
-    private static readonly Regex AddressRegex = new(
-        @"^(?<prefix>[A-Z]+)(?<address>[0-9A-F]+)$",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // 按长度降序匹配已知软元件前缀，避免贪婪正则将十六进制地址字符（A-F）误吞入前缀
+    private static readonly string[] OrderedPrefixes = Devices.Keys
+        .OrderByDescending(key => key.Length)
+        .ThenBy(key => key, StringComparer.Ordinal)
+        .ToArray();
 
     public OperateResult<PlcAddress> Parse(string address)
     {
@@ -50,23 +53,27 @@ public class McAddressParser : IAddressParser
             return OperateResult<PlcAddress>.Failure("Address cannot be empty.");
         }
 
-        address = address.Trim().ToUpperInvariant();
-        var match = AddressRegex.Match(address);
-        if (!match.Success)
+        var normalized = address.Trim().ToUpperInvariant();
+        if (!TryMatchPrefix(normalized, out var prefix, out var numberText))
         {
-            return OperateResult<PlcAddress>.Failure($"Invalid MC address format: {address}");
+            return OperateResult<PlcAddress>.Failure($"Invalid or unsupported MC address format: {normalized}");
         }
 
-        var prefix = match.Groups["prefix"].Value;
-        var numberText = match.Groups["address"].Value;
-        if (!Devices.TryGetValue(prefix, out var device))
+        if (string.IsNullOrEmpty(numberText))
         {
-            return OperateResult<PlcAddress>.Failure($"Unsupported MC device type: {prefix}");
+            return OperateResult<PlcAddress>.Failure($"MC address is missing number part: {normalized}");
         }
 
+        var device = Devices[prefix];
         if (!TryParseAddress(numberText, device.NumberBase, out var startAddress))
         {
             return OperateResult<PlcAddress>.Failure($"Invalid MC address number for {prefix}: {numberText}");
+        }
+
+        if (startAddress < 0 || startAddress > MaxMcAddress)
+        {
+            return OperateResult<PlcAddress>.Failure(
+                $"MC address {normalized} exceeds valid range 0..0x{MaxMcAddress:X}.");
         }
 
         return OperateResult<PlcAddress>.Success(new PlcAddress
@@ -116,17 +123,54 @@ public class McAddressParser : IAddressParser
         return Devices.TryGetValue(prefix.ToUpperInvariant(), out var device) ? device.Code : (byte)0;
     }
 
+    private static bool TryMatchPrefix(string normalized, out string prefix, out string numberText)
+    {
+        foreach (var candidate in OrderedPrefixes)
+        {
+            if (!normalized.StartsWith(candidate, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var remainder = normalized[candidate.Length..];
+            if (remainder.Length == 0)
+            {
+                continue;
+            }
+
+            var device = Devices[candidate];
+            if (IsValidNumberCharacters(remainder, device.NumberBase))
+            {
+                prefix = candidate;
+                numberText = remainder;
+                return true;
+            }
+        }
+
+        prefix = string.Empty;
+        numberText = string.Empty;
+        return false;
+    }
+
+    private static bool IsValidNumberCharacters(string text, int numberBase)
+    {
+        foreach (var ch in text)
+        {
+            var valid = numberBase == 16
+                ? ch is (>= '0' and <= '9') or (>= 'A' and <= 'F')
+                : ch is >= '0' and <= '9';
+            if (!valid)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool TryParseAddress(string value, int numberBase, out int address)
     {
-        try
-        {
-            address = Convert.ToInt32(value, numberBase);
-            return true;
-        }
-        catch
-        {
-            address = 0;
-            return false;
-        }
+        var style = numberBase == 16 ? NumberStyles.AllowHexSpecifier : NumberStyles.None;
+        return int.TryParse(value, style, CultureInfo.InvariantCulture, out address) && address >= 0;
     }
 }

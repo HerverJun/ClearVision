@@ -37,6 +37,7 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `OperatorBase.Get*Param(...)`
+- `Math.Max`
 - `PlcClientFactory.CreateMitsubishiMc`
 - `Math.Min`
 
@@ -87,7 +88,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D9DAA52E3334A95828B46E9A466902AB7E19759BD18B4DA1A5396FC83CD484CC`
+- 组合指纹 (Generation Fingerprint)：`C5A53A68A2AA10F23FAA35F35C6AF6B0784A2AD5894989EF1C06D68C52177BE3`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -122,4 +123,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-09 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

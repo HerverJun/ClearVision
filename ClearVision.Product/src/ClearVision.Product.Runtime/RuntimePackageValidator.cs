@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Decisions;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Runtime.Abstractions;
 
@@ -74,6 +75,29 @@ public sealed partial class RuntimePackageValidator
         }
 
         var packageFlow = package.Flow.ToEntity();
+        foreach (var op in NestedExecutionFlowCatalog.EnumerateFlows(packageFlow).SelectMany(item => item.Operators))
+        {
+            if (OperatorExposureCatalog.IsDisabled(op.Type))
+            {
+                var entry = OperatorExposureCatalog.GetEntry(op.Type);
+                AddIssue(
+                    result,
+                    RuntimeIssueSeverity.Error,
+                    "OPERATOR_DISABLED_IN_PACKAGE",
+                    $"Operator '{op.Name}' ({op.Type}) is disabled and cannot be loaded in a runtime package: {entry.Reason}",
+                    manifest.EntryFlow);
+            }
+            else if (ExecutionResourceBindingManifest.UsesModbusRtuAuthority(op))
+            {
+                AddIssue(
+                    result,
+                    RuntimeIssueSeverity.Error,
+                    "OPERATOR_DISABLED_IN_PACKAGE",
+                    $"Operator '{op.Name}' ({op.Type}) uses retired Modbus RTU mode (MODBUS_RTU_UNSUPPORTED) and cannot be loaded in a runtime package.",
+                    manifest.EntryFlow);
+            }
+        }
+
         var decisionIssues = FinalDecisionResolver.Validate(packageFlow);
         foreach (var issue in decisionIssues)
         {

@@ -7,6 +7,8 @@ namespace ClearVision.PlcComm.Omron;
 
 public class FinsAddressParser : IAddressParser
 {
+    public const ushort CounterAddressOffset = 0x8000;
+
     private static readonly Dictionary<string, (byte wordCode, byte bitCode)> AreaCodes =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -20,11 +22,25 @@ public class FinsAddressParser : IAddressParser
             ["CNT"] = (0x89, 0x09)
         };
 
+    private static readonly Dictionary<string, int> MaxAddresses =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CIO"] = 6143,
+            ["WR"] = 511,
+            ["HR"] = 511,
+            ["AR"] = 959,
+            ["DM"] = 32767,
+            ["TIM"] = 4095,
+            ["CNT"] = 4095,
+            ["EM"] = 32767
+        };
+
     private const byte EmWordBase = 0xA0;
     private const byte EmBitBase = 0x20;
 
+    // 支持 EM0..EM15 / E0..E15（十进制）以及 EMA..EMF / EA..EF（欧姆龙十六进制 Bank 写法）
     private static readonly Regex AddressRegex = new(
-        @"^(?:(?<prefix>EM|E)(?<bank>\d+)(?:\s+|\.)(?<address>\d+)|(?<prefix>CIO|WR|HR|AR|DM|D|TIM|CNT)\s*(?<address>\d+))(?:\.(?<bit>\d+))?$",
+        @"^(?:(?<prefix>EM|E)(?<bank>[0-9A-F]+)(?:\s+|\.)(?<address>\d+)|(?<prefix>CIO|WR|HR|AR|DM|D|TIM|CNT)\s*(?<address>\d+))(?:\.(?<bit>\d+))?$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public OperateResult<PlcAddress> Parse(string address)
@@ -45,16 +61,20 @@ public class FinsAddressParser : IAddressParser
         var addressText = match.Groups["address"].Value;
         var bankText = match.Groups["bank"].Value;
         var hasBitOffset = match.Groups["bit"].Success;
-        var bitOffset = hasBitOffset ? int.Parse(match.Groups["bit"].Value) : -1;
+        var bitOffset = -1;
 
-        if (!int.TryParse(addressText, out var startAddress))
+        if (hasBitOffset)
         {
-            return OperateResult<PlcAddress>.Failure($"Invalid FINS address number: {addressText}");
+            if (!int.TryParse(match.Groups["bit"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out bitOffset) ||
+                bitOffset is < 0 or > 15)
+            {
+                return OperateResult<PlcAddress>.Failure("Bit offset must be between 0 and 15.");
+            }
         }
 
-        if (hasBitOffset && bitOffset > 15)
+        if (!int.TryParse(addressText, NumberStyles.None, CultureInfo.InvariantCulture, out var startAddress))
         {
-            return OperateResult<PlcAddress>.Failure("Bit offset must be between 0 and 15.");
+            return OperateResult<PlcAddress>.Failure($"Invalid FINS address number: {addressText}");
         }
 
         var normalizedPrefix = prefix.Equals("D", StringComparison.OrdinalIgnoreCase) ? "DM" : prefix;
@@ -65,10 +85,9 @@ public class FinsAddressParser : IAddressParser
         if (normalizedPrefix is "EM" or "E")
         {
             normalizedPrefix = "EM";
-            bank = int.Parse(bankText);
-            if (bank is < 0 or > 15)
+            if (!TryParseEmBank(bankText, out bank))
             {
-                return OperateResult<PlcAddress>.Failure("EM bank must be between 0 and 15.");
+                return OperateResult<PlcAddress>.Failure("EM bank must be between 0 and 15 (or hex 0..F).");
             }
 
             wordCode = (byte)(EmWordBase + bank);
@@ -129,11 +148,27 @@ public class FinsAddressParser : IAddressParser
         return Parse(address).IsSuccess;
     }
 
+    /// <summary>
+    /// 获取实际写入 FINS 协议帧的 16 位起始字地址（CNT 计数器须加 0x8000 偏移以区分 TIM）。
+    /// </summary>
+    public static ushort GetProtocolStartAddress(PlcAddress address)
+    {
+        var baseAddress = checked((ushort)address.StartAddress);
+        return address.AreaType.Equals("CNT", StringComparison.OrdinalIgnoreCase)
+            ? checked((ushort)(baseAddress + CounterAddressOffset))
+            : baseAddress;
+    }
+
     public static byte GetAreaCode(string prefix, bool isBitAccess, int bank = 0)
     {
         prefix = prefix.ToUpperInvariant();
         if (prefix is "EM" or "E")
         {
+            if (bank is < 0 or > 15)
+            {
+                throw new ArgumentOutOfRangeException(nameof(bank), bank, "EM bank must be between 0 and 15.");
+            }
+
             return isBitAccess ? (byte)(EmBitBase + bank) : (byte)(EmWordBase + bank);
         }
 
@@ -147,21 +182,29 @@ public class FinsAddressParser : IAddressParser
             : (byte)0;
     }
 
+    private static bool TryParseEmBank(string bankText, out int bank)
+    {
+        bank = 0;
+        if (string.IsNullOrWhiteSpace(bankText))
+        {
+            return false;
+        }
+
+        // 单字符 A..F 视为十六进制 Bank 10..15
+        if (bankText.Length == 1 && bankText[0] is >= 'A' and <= 'F')
+        {
+            bank = 10 + (bankText[0] - 'A');
+            return true;
+        }
+
+        // 其余按十进制 0..15 解析
+        return int.TryParse(bankText, NumberStyles.None, CultureInfo.InvariantCulture, out bank) &&
+               bank is >= 0 and <= 15;
+    }
+
     private static string? ValidateAddressRange(string prefix, int address)
     {
-        var maxAddresses = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["CIO"] = 6143,
-            ["WR"] = 511,
-            ["HR"] = 511,
-            ["AR"] = 959,
-            ["DM"] = 32767,
-            ["TIM"] = 4095,
-            ["CNT"] = 4095,
-            ["EM"] = 32767
-        };
-
-        return maxAddresses.TryGetValue(prefix, out var maxAddress) && address > maxAddress
+        return MaxAddresses.TryGetValue(prefix, out var maxAddress) && address > maxAddress
             ? $"{prefix} address exceeds maximum {maxAddress}."
             : null;
     }

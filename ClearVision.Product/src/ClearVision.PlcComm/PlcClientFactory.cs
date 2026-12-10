@@ -1,7 +1,8 @@
 // PlcClientFactory.cs
-// 从连接字符串创建客户端
+// PLC 客户端工厂
 // 作者：蘅芜君
 
+using System.Globalization;
 using ClearVision.PlcComm.Interfaces;
 using ClearVision.PlcComm.Mitsubishi;
 using ClearVision.PlcComm.Omron;
@@ -11,14 +12,11 @@ using Microsoft.Extensions.Logging;
 namespace ClearVision.PlcComm;
 
 /// <summary>
-/// PLC客户端工厂
-/// 用于根据配置创建对应的PLC客户端实例
+/// PLC 客户端工厂
+/// 用于根据配置创建对应的 PLC 客户端实例
 /// </summary>
 public static class PlcClientFactory
 {
-    /// <summary>
-    /// 创建西门子S7客户端
-    /// </summary>
     public static IPlcClient CreateSiemensS7(
         string ipAddress,
         SiemensCpuType cpuType = SiemensCpuType.S71200,
@@ -26,12 +24,10 @@ public static class PlcClientFactory
         int slot = 1,
         ILogger? logger = null)
     {
+        ValidateRackAndSlot(rack, slot);
         return new SiemensS7Client(ipAddress, cpuType, rack, slot, logger);
     }
 
-    /// <summary>
-    /// 创建三菱MC客户端
-    /// </summary>
     public static IPlcClient CreateMitsubishiMc(
         string ipAddress,
         ILogger? logger = null)
@@ -39,9 +35,6 @@ public static class PlcClientFactory
         return new MitsubishiMcClient(ipAddress, logger);
     }
 
-    /// <summary>
-    /// 创建欧姆龙FINS客户端
-    /// </summary>
     public static IPlcClient CreateOmronFins(
         string ipAddress,
         ILogger? logger = null)
@@ -75,74 +68,96 @@ public static class PlcClientFactory
         }
 
         var protocol = uri.Scheme.ToUpperInvariant();
-        var ipAddress = uri.Host;
-        var port = uri.Port;
-
-        // 解析查询参数
         var queryParams = System.Web.HttpUtility.ParseQueryString(uri.Query);
 
         return protocol switch
         {
             "S7" => CreateS7FromUri(uri, queryParams, logger),
-            "MC" => CreateMcFromUri(uri, queryParams, logger),
-            "FINS" => CreateFinsFromUri(uri, queryParams, logger),
+            "MC" => CreateMcFromUri(uri, logger),
+            "FINS" => CreateFinsFromUri(uri, logger),
             _ => throw new NotSupportedException($"不支持的协议类型: {protocol}")
         };
     }
 
-    private static IPlcClient CreateS7FromUri(Uri uri, System.Collections.Specialized.NameValueCollection queryParams, ILogger? logger)
+    private static IPlcClient CreateS7FromUri(
+        Uri uri,
+        System.Collections.Specialized.NameValueCollection queryParams,
+        ILogger? logger)
     {
         var ipAddress = uri.Host;
+        var cpuRaw = queryParams["cpu"];
+        var cpuType = ParseSiemensCpuType(cpuRaw);
 
-        // 解析CPU类型
-        var cpuTypeStr = queryParams["cpu"] ?? "S7-1200";
-        var cpuType = cpuTypeStr.ToUpper() switch
-        {
-            "S7-200" => SiemensCpuType.S7200,
-            "S7-200SMART" => SiemensCpuType.S7200Smart,
-            "S7-300" => SiemensCpuType.S7300,
-            "S7-400" => SiemensCpuType.S7400,
-            "S7-1200" => SiemensCpuType.S71200,
-            "S7-1500" => SiemensCpuType.S71500,
-            _ => SiemensCpuType.S71200
-        };
-
-        // 解析Rack和Slot
         var rackRaw = queryParams["rack"];
-        if (!string.IsNullOrWhiteSpace(rackRaw) && !int.TryParse(rackRaw, out _))
+        var rack = 0;
+        if (!string.IsNullOrWhiteSpace(rackRaw) &&
+            !int.TryParse(rackRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out rack))
+        {
             throw new ArgumentException($"S7连接字符串参数 rack 无效: '{rackRaw}'，必须为整数");
+        }
 
         var slotRaw = queryParams["slot"];
-        if (!string.IsNullOrWhiteSpace(slotRaw) && !int.TryParse(slotRaw, out _))
+        var slot = 1;
+        if (!string.IsNullOrWhiteSpace(slotRaw) &&
+            !int.TryParse(slotRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out slot))
+        {
             throw new ArgumentException($"S7连接字符串参数 slot 无效: '{slotRaw}'，必须为整数");
+        }
 
-        var rack = string.IsNullOrWhiteSpace(rackRaw) ? 0 : int.Parse(rackRaw);
-        var slot = string.IsNullOrWhiteSpace(slotRaw) ? 1 : int.Parse(slotRaw);
+        ValidateRackAndSlot(rack, slot);
 
         var client = new SiemensS7Client(ipAddress, cpuType, rack, slot, logger);
-
         if (uri.Port > 0)
             client.Port = uri.Port;
 
         return client;
     }
 
-    private static IPlcClient CreateMcFromUri(Uri uri, System.Collections.Specialized.NameValueCollection queryParams, ILogger? logger)
+    private static SiemensCpuType ParseSiemensCpuType(string? cpuRaw)
     {
-        var ipAddress = uri.Host;
-        var client = new MitsubishiMcClient(ipAddress, logger);
+        if (string.IsNullOrWhiteSpace(cpuRaw))
+        {
+            return SiemensCpuType.S71200;
+        }
 
+        var normalized = cpuRaw.Trim()
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace(" ", string.Empty, StringComparison.Ordinal)
+            .ToUpperInvariant();
+
+        return normalized switch
+        {
+            "S7200" => SiemensCpuType.S7200,
+            "S7200SMART" => SiemensCpuType.S7200Smart,
+            "S7300" => SiemensCpuType.S7300,
+            "S7400" => SiemensCpuType.S7400,
+            "S71200" => SiemensCpuType.S71200,
+            "S71500" => SiemensCpuType.S71500,
+            _ => throw new ArgumentException($"不支持的西门子 CPU 类型: '{cpuRaw}'")
+        };
+    }
+
+    private static void ValidateRackAndSlot(int rack, int slot)
+    {
+        if (rack is < 0 or > 15)
+            throw new ArgumentOutOfRangeException(nameof(rack), rack, "S7 Rack 必须在 0-15 之间");
+
+        if (slot is < 0 or > 15)
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "S7 Slot 必须在 0-15 之间");
+    }
+
+    private static IPlcClient CreateMcFromUri(Uri uri, ILogger? logger)
+    {
+        var client = new MitsubishiMcClient(uri.Host, logger);
         if (uri.Port > 0)
             client.Port = uri.Port;
 
         return client;
     }
 
-    private static IPlcClient CreateFinsFromUri(Uri uri, System.Collections.Specialized.NameValueCollection queryParams, ILogger? logger)
+    private static IPlcClient CreateFinsFromUri(Uri uri, ILogger? logger)
     {
-        var ipAddress = uri.Host;
-        var client = new OmronFinsClient(ipAddress, logger);
-
+        var client = new OmronFinsClient(uri.Host, logger);
         if (uri.Port > 0)
             client.Port = uri.Port;
 

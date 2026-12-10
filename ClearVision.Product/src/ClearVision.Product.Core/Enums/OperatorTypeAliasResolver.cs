@@ -7,8 +7,7 @@ public static class OperatorTypeAliasResolver
         {
             [OperatorType.Preprocessing] = OperatorType.Filtering,
             [OperatorType.GaussianBlur] = OperatorType.Filtering,
-            [OperatorType.OnnxInference] = OperatorType.DeepLearning,
-            [OperatorType.ModbusRtuCommunication] = OperatorType.ModbusCommunication
+            [OperatorType.OnnxInference] = OperatorType.DeepLearning
         };
 
     public static bool IsLegacyAlias(OperatorType type) =>

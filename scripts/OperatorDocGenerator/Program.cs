@@ -27,7 +27,7 @@ Directory.CreateDirectory(docsRoot);
 
 var operatorFactory = new OperatorFactory();
 var governedFormalTypes = OperatorExposureCatalog.Entries
-    .Where(entry => entry.Exposure != OperatorExposure.LegacyAlias)
+    .Where(entry => entry.Exposure is OperatorExposure.PackagePublic or OperatorExposure.PackageInternal)
     .Select(entry => entry.OperatorType)
     .ToHashSet();
 var runtimeMetadataByType = governedFormalTypes.ToDictionary(
@@ -45,7 +45,7 @@ var candidates = typeof(OperatorBase).Assembly
         Algo = type.GetCustomAttribute<AlgorithmInfoAttribute>(inherit: false),
         OperatorType = ResolveOperatorType(type)
     })
-    .Where(x => x.OperatorType != null)
+    .Where(x => x.OperatorType != null && !OperatorExposureCatalog.IsDisabled(x.OperatorType.Value))
     .Select(x => new OperatorDocModel(
         x.Type,
         x.Algo,
@@ -128,6 +128,11 @@ static (int generated, int skipped) GenerateOperatorDocuments(
 {
     var generated = 0;
     var skipped = 0;
+
+    if (onlyOperators.Count == 0)
+    {
+        RemoveDisabledOperatorDocuments(docsRoot);
+    }
 
     foreach (var item in candidates)
     {
@@ -594,6 +599,7 @@ static void SyncLegacyMirrorArtifacts(string activeDocsRoot, string activeCardsR
 
     var legacyCardsRoot = Path.Combine(legacyMirrorRoot, "算子名片");
     Directory.CreateDirectory(legacyCardsRoot);
+    RemoveDisabledOperatorDocuments(legacyCardsRoot);
 
     foreach (var cardPath in Directory.EnumerateFiles(activeCardsRoot, "*.md", SearchOption.TopDirectoryOnly))
     {
@@ -630,6 +636,7 @@ static void SyncLegacyOperatorsArtifacts(
     DateTimeOffset generatedAt)
 {
     Directory.CreateDirectory(legacyOperatorsRoot);
+    RemoveDisabledOperatorDocuments(legacyOperatorsRoot);
 
     foreach (var cardPath in Directory.EnumerateFiles(activeCardsRoot, "*.md", SearchOption.TopDirectoryOnly))
     {
@@ -655,6 +662,23 @@ static void SyncLegacyOperatorsArtifacts(
     if (File.Exists(changelogPath))
     {
         File.Copy(changelogPath, Path.Combine(repoRoot, "docs", "CHANGELOG.md"), overwrite: true);
+    }
+}
+
+static void RemoveDisabledOperatorDocuments(string directory)
+{
+    if (!Directory.Exists(directory))
+    {
+        return;
+    }
+
+    foreach (var entry in OperatorExposureCatalog.Entries.Where(item => item.Exposure == OperatorExposure.Disabled))
+    {
+        var path = Path.Combine(directory, $"{entry.OperatorType}.md");
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
     }
 }
 
