@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T06:23:11.6035817+00:00",
-  "generationFingerprint": "ABF7FBBA510FA43CDD82B8F800620DA6648D910967D4D82E945792A598FD1078",
+  "generatedAt": "2026-12-10T06:33:33.8071656+00:00",
+  "generationFingerprint": "5BD4D9C8EDAFA4BA5E1B3B543D449A4C364389C60077677A884662372F334F9F",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -28856,7 +28856,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine",
         "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine"
       ],
-      "generationFingerprint": "2500F8459E0B28C7E82E2F8C3B1BFE362B029975664CBB3F405C716E75594BEE",
+      "generationFingerprint": "7B3B065BC294FFBFD0DFB722B6BA9C3C3A85753A079B57F986F195AED7E2A64A",
       "docPath": "算子资料/算子名片/GeometricFitting.md"
     },
     {

@@ -1150,7 +1150,7 @@ public static class GeometricFittingEngine
 
         var cu = ((mxz * (myy - eta)) - (myz * mxy)) / (2.0 * denom);
         var cv = ((myz * (mxx - eta)) - (mxz * mxy)) / (2.0 * denom);
-        var rNormSq = (cu * cu) + (cv * cv) + mz + (2.0 * eta);
+        var rNormSq = (cu * cu) + (cv * cv) + mz;
         if (!double.IsFinite(rNormSq) || rNormSq <= 1e-14)
         {
             return false;

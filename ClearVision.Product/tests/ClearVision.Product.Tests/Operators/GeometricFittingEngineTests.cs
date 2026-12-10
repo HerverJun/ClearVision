@@ -471,6 +471,29 @@ public sealed class GeometricFittingEngineTests
         circleFit.Radius.Should().BeApproximately(50.0, 1e-4);
     }
 
+
+    [Fact]
+    public void TryFitWeightedCircleTaubin_WithAlternatingRadii_ShouldMatchExactTaubinMomentFormulaWithoutEigenvalueInflation()
+    {
+        var points = new GeoPoint2D[100];
+        var weights = new double[100];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var rad = 2.0 * Math.PI * i / points.Length;
+            var r = (i & 1) == 0 ? 40.0 : 60.0;
+            points[i] = new GeoPoint2D(80.0 + (r * Math.Cos(rad)), 65.0 + (r * Math.Sin(rad)));
+            weights[i] = 1.0;
+        }
+
+        var ok = GeometricFittingEngine.TryFitWeightedCircleTaubin(points, weights, maxAllowedRadius: 1e6, out var circle);
+
+        ok.Should().BeTrue();
+        circle.CenterX.Should().BeApproximately(80.0, 1e-6);
+        circle.CenterY.Should().BeApproximately(65.0, 1e-6);
+        // Taubin 在对称双半径环上的精确解析解为 sqrt((40^2 + 60^2) / 2) = sqrt(2600) ≈ 50.990195
+        circle.Radius.Should().BeApproximately(Math.Sqrt(2600.0), 1e-4);
+    }
+
     private static GeoPoint2D SampleEllipsePoint(
         double cx,
         double cy,
