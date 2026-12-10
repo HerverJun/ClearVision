@@ -7,6 +7,7 @@ using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OpenCvSharp;
 
 namespace ClearVision.Product.Tests.Operators;
 
@@ -86,6 +87,79 @@ public class SubpixelEdgeDetectionOperatorTests
         var diagnostics = ((IEnumerable<string>)result.OutputData["Diagnostics"]).ToArray();
         diagnostics.Should().Contain(message => message.Contains("non-industrial reference", StringComparison.OrdinalIgnoreCase));
         diagnostics.Should().Contain(message => message.Contains("must not be presented as a replacement", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ValidateParameters_WithDevernayMethod_ShouldReturnValid()
+    {
+        var op = new Operator("Subpixel", OperatorType.SubpixelEdgeDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "Devernay", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Sigma", 1.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("LowThreshold", 30.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("HighThreshold", 90.0, "double"));
+
+        var validation = _operator.ValidateParameters(op);
+        validation.IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDevernay_ShouldReturnSubpixelEdgesAndAccurateCircleContour()
+    {
+        var op = new Operator("Subpixel", OperatorType.SubpixelEdgeDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "Devernay", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Sigma", 1.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("LowThreshold", 30.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("HighThreshold", 90.0, "double"));
+
+        const int width = 128;
+        const int height = 128;
+        const double cx = 64.35;
+        const double cy = 64.62;
+        const double radius = 32.45;
+
+        using var mat = new Mat(height, width, MatType.CV_8UC1);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                double acc = 0.0;
+                for (var sy = 0; sy < 4; sy++)
+                {
+                    var py = y + ((sy + 0.5) * 0.25) - 0.5;
+                    for (var sx = 0; sx < 4; sx++)
+                    {
+                        var px = x + ((sx + 0.5) * 0.25) - 0.5;
+                        var inside = (((px - cx) * (px - cx)) + ((py - cy) * (py - cy))) <= (radius * radius);
+                        acc += inside ? 205.0 : 45.0;
+                    }
+                }
+
+                mat.Set(y, x, (byte)Math.Clamp(Math.Round(acc / 16.0), 0, 255));
+            }
+        }
+
+        using var image = new ImageWrapper(mat.Clone());
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["Method"].Should().Be("Devernay");
+        result.OutputData["AlgorithmClass"].Should().Be("DevernayGaussianSubpixel");
+        Convert.ToDouble(result.OutputData["SigmaUsed"]).Should().BeApproximately(1.2, 1e-9);
+        Convert.ToInt32(result.OutputData["ContourCount"]).Should().Be(1);
+
+        var edges = (IReadOnlyCollection<Dictionary<string, object>>)result.OutputData["Edges"];
+        edges.Count.Should().BeGreaterThan(150);
+
+        var radialRmse = Math.Sqrt(edges.Average(e =>
+        {
+            var x = Convert.ToDouble(e["X"]);
+            var y = Convert.ToDouble(e["Y"]);
+            var err = Math.Sqrt(((x - cx) * (x - cx)) + ((y - cy) * (y - cy))) - radius;
+            return err * err;
+        }));
+
+        radialRmse.Should().BeLessThan(0.05);
     }
 
     [Fact]

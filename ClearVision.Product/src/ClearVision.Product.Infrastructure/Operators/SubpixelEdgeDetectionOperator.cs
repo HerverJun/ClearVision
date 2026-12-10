@@ -2,6 +2,7 @@
 // 亚像素边缘检测算子
 // 提供亚像素级边缘定位与结果输出
 // 作者：蘅芜君
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -27,7 +28,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("LowThreshold", "Low Threshold", "double", DefaultValue = 50.0, Min = 0.0, Max = 255.0)]
 [OperatorParam("HighThreshold", "High Threshold", "double", DefaultValue = 150.0, Min = 0.0, Max = 255.0)]
 [OperatorParam("Sigma", "Gaussian Sigma", "double", DefaultValue = 1.0, Min = 0.1, Max = 10.0)]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "GradientInterp", Options = new[] { "Steger|Steger", "GradientInterp|GradientInterp", "GaussianFit|GaussianFit" })]
+[OperatorParam("Method", "Method", "enum", DefaultValue = "GradientInterp", Options = new[] { "Steger|Steger", "GradientInterp|GradientInterp", "GaussianFit|GaussianFit", "Devernay|Devernay" })]
 [OperatorParam("EdgeThreshold", "Steger Edge Threshold", "double", DefaultValue = 10.0, Min = 0.0, Max = 1000.0)]
 public class SubpixelEdgeDetectionOperator : OperatorBase
 {
@@ -63,6 +64,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         {
             var resultImage = src.Clone();
             var isSteger = method.Equals("Steger", StringComparison.OrdinalIgnoreCase);
+            var isDevernay = method.Equals("Devernay", StringComparison.OrdinalIgnoreCase);
 
             List<SubpixelEdgePoint> edgePoints;
             int contourCount;
@@ -78,6 +80,10 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
                 edgePoints = detector.DetectEdges(src, lowThreshold, highThreshold);
                 contourCount = edgePoints.Count > 0 ? 1 : 0;
             }
+            else if (isDevernay)
+            {
+                (edgePoints, contourCount) = DetectEdgesDevernay(src, lowThreshold, highThreshold, sigma, cancellationToken);
+            }
             else
             {
                 (edgePoints, contourCount) = DetectEdgesTraditional(src, lowThreshold, highThreshold, sigma, method);
@@ -85,10 +91,12 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
 
             foreach (var point in edgePoints)
             {
-                Cv2.Circle(resultImage, new Point((int)point.X, (int)point.Y), 1, new Scalar(0, 255, 0), -1);
-                var endX = (int)(point.X + point.NormalX * 5);
-                var endY = (int)(point.Y + point.NormalY * 5);
-                Cv2.Line(resultImage, new Point((int)point.X, (int)point.Y), new Point(endX, endY), new Scalar(255, 0, 0), 1);
+                var px = (int)Math.Round(point.X);
+                var py = (int)Math.Round(point.Y);
+                Cv2.Circle(resultImage, new Point(px, py), 1, new Scalar(0, 255, 0), -1);
+                var endX = (int)Math.Round(point.X + (point.NormalX * 5));
+                var endY = (int)Math.Round(point.Y + (point.NormalY * 5));
+                Cv2.Line(resultImage, new Point(px, py), new Point(endX, endY), new Scalar(255, 0, 0), 1);
             }
 
             Cv2.PutText(
@@ -109,6 +117,36 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
                 { "Strength", p.Strength }
             }).ToList();
 
+            var algorithmClass = isSteger
+                ? "HessianRidgeSubpixel"
+                : isDevernay
+                    ? "DevernayGaussianSubpixel"
+                    : "GradientInterpolationRefinement";
+
+            var methodDisclosure = isSteger
+                ? "Steger Hessian-ridge detector"
+                : isDevernay
+                    ? "Devernay continuous Gaussian-derivative subpixel NMS with hysteresis chaining"
+                    : "Gradient/interpolation refinement";
+
+            var diagnostics = isSteger
+                ? new[]
+                {
+                    "Steger mode follows a Hessian-ridge subpixel detector but is shipped as a non-industrial reference implementation.",
+                    "It must not be presented as a replacement for a validated industrial subpixel metrology model without golden data, calibration, repeatability, and GR&R evidence."
+                }
+                : isDevernay
+                    ? new[]
+                    {
+                        "Devernay mode computes separable continuous Gaussian first derivatives with axis-aligned 1D subpixel non-maxima suppression and hysteresis contour chaining.",
+                        "Application-level calibration, repeatability, and GR&R verification are still required before metrology sign-off."
+                    }
+                    : new[]
+                    {
+                        "GradientInterp/GaussianFit are lightweight gradient/interpolation refinements on top of binary edge candidates.",
+                        "They are not Zernike moments and must not be presented as a replacement for a validated industrial subpixel metrology model."
+                    };
+
             // Keep the diagnostics conservative so lightweight refinements are not presented as a metrology guarantee.
             var additionalData = new Dictionary<string, object>
             {
@@ -117,27 +155,105 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
                 { "ContourCount", contourCount },
                 { "Method", method },
                 { "SigmaUsed", sigma },
-                { "AlgorithmClass", isSteger ? "HessianRidgeSubpixel" : "GradientInterpolationRefinement" },
-                { "MethodDisclosure", isSteger ? "Steger Hessian-ridge detector" : "Gradient/interpolation refinement" },
+                { "AlgorithmClass", algorithmClass },
+                { "MethodDisclosure", methodDisclosure },
                 { "CapabilityLevel", "NonIndustrialReference" },
                 { "IndustrialGradeModel", false },
                 { "NotIndustrialMetrologyModel", true },
                 { "RequiresApplicationValidation", true },
-                { "Diagnostics", isSteger
-                    ? new[]
-                    {
-                        "Steger mode follows a Hessian-ridge subpixel detector but is shipped as a non-industrial reference implementation.",
-                        "It must not be presented as a replacement for a validated industrial subpixel metrology model without golden data, calibration, repeatability, and GR&R evidence."
-                    }
-                    : new[]
-                    {
-                        "GradientInterp/GaussianFit are lightweight gradient/interpolation refinements on top of binary edge candidates.",
-                        "They are not Zernike moments and must not be presented as a replacement for a validated industrial subpixel metrology model."
-                    } }
+                { "Diagnostics", diagnostics }
             };
 
             return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData));
         }, cancellationToken);
+    }
+
+    private static (List<SubpixelEdgePoint> points, int contourCount) DetectEdgesDevernay(
+        Mat src,
+        double lowThreshold,
+        double highThreshold,
+        double sigma,
+        CancellationToken cancellationToken)
+    {
+        if (src.Cols < 3 || src.Rows < 3)
+        {
+            return (new List<SubpixelEdgePoint>(), 0);
+        }
+
+        using var gray = new Mat();
+        if (src.Channels() == 4)
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
+        }
+        else if (src.Channels() > 1)
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+        }
+        else
+        {
+            src.CopyTo(gray);
+        }
+
+        using var gray64F = new Mat();
+        gray.ConvertTo(gray64F, MatType.CV_64F);
+
+        var (smoothKernel, derivKernel, _) = DevernaySubpixelEdgeEngine.CreateGaussianKernels(sigma);
+        using var smoothKernelMat = Mat.FromArray(smoothKernel);
+        using var derivKernelMat = Mat.FromArray(derivKernel);
+        using var gradXMat = new Mat();
+        using var gradYMat = new Mat();
+
+        Cv2.SepFilter2D(gray64F, gradXMat, MatType.CV_64F, derivKernelMat, smoothKernelMat, borderType: BorderTypes.Replicate);
+        Cv2.SepFilter2D(gray64F, gradYMat, MatType.CV_64F, smoothKernelMat, derivKernelMat, borderType: BorderTypes.Replicate);
+
+        var gradX = CopyMatToFlatDoubleArray(gradXMat);
+        var gradY = CopyMatToFlatDoubleArray(gradYMat);
+
+        var result = DevernaySubpixelEdgeEngine.DetectFromGradients(
+            gradX,
+            gradY,
+            src.Cols,
+            src.Rows,
+            lowThreshold,
+            highThreshold,
+            cancellationToken: cancellationToken);
+
+        var edgePoints = new List<SubpixelEdgePoint>(result.Points.Count);
+        for (var i = 0; i < result.Points.Count; i++)
+        {
+            var pt = result.Points[i];
+            edgePoints.Add(new SubpixelEdgePoint
+            {
+                X = pt.X,
+                Y = pt.Y,
+                NormalX = pt.NormalX,
+                NormalY = pt.NormalY,
+                Strength = pt.Strength
+            });
+        }
+
+        return (edgePoints, result.ContourCount);
+    }
+
+    private static double[] CopyMatToFlatDoubleArray(Mat mat)
+    {
+        var width = mat.Cols;
+        var height = mat.Rows;
+        var buffer = new double[width * height];
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(mat.Data, buffer, 0, buffer.Length);
+            return buffer;
+        }
+
+        var stepBytes = mat.Step();
+        for (var y = 0; y < height; y++)
+        {
+            var rowPtr = IntPtr.Add(mat.Data, (int)(y * stepBytes));
+            Marshal.Copy(rowPtr, buffer, y * width, width);
+        }
+
+        return buffer;
     }
 
     private (List<SubpixelEdgePoint> points, int contourCount) DetectEdgesTraditional(
@@ -333,7 +449,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
         }
 
         var method = GetStringParam(@operator, "Method", "GradientInterp");
-        var validMethods = new[] { "Steger", "GradientInterp", "GaussianFit" };
+        var validMethods = new[] { "Steger", "GradientInterp", "GaussianFit", "Devernay" };
         if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid($"Method must be one of: {string.Join(", ", validMethods)}");
