@@ -411,6 +411,66 @@ public sealed class GeometricFittingEngineTests
         result.MinorAxis.Should().BeApproximately(100.0, 0.15);
     }
 
+
+    [Fact]
+    public void FitLineAndCircle_WithParallelAndLeverageBiasedL2Seeds_GeoTukeyShouldRecenterAndConvergeToExactInliers()
+    {
+        // 1. 平行偏移离群点：80 个精确共线内点 (i, 0) + 20 个平行偏移离群点 (1.5 + 4*i, 10)，初始 L2 直线在 y=2
+        var parallelPoints = new List<GeoPoint2D>(100);
+        for (var i = 0; i < 80; i++)
+        {
+            parallelPoints.Add(new GeoPoint2D(i, 0.0));
+        }
+
+        for (var i = 0; i < 20; i++)
+        {
+            parallelPoints.Add(new GeoPoint2D(1.5 + (4.0 * i), 10.0));
+        }
+
+        var parallelFit = GeometricFittingEngine.FitLine(parallelPoints.ToArray(), GeoRobustEstimator.Tukey);
+        parallelFit.Success.Should().BeTrue(parallelFit.FailureReason);
+        parallelFit.InlierCount.Should().Be(80);
+        parallelFit.Y0.Should().BeApproximately(0.0, 1e-6);
+        NormalizeLineAngleDiff(parallelFit.AngleDegrees, 0.0).Should().BeLessThan(1e-5);
+        parallelFit.SegmentLength.Should().BeApproximately(79.0, 1e-5);
+
+        // 2. 末端高杠杆斜率拉偏离群点：80 个精确共线内点 (i, 0) + 18 个集中在末端的离群点 (70 + 0.5*i, 22)
+        var leveragePoints = new List<GeoPoint2D>(98);
+        for (var i = 0; i < 80; i++)
+        {
+            leveragePoints.Add(new GeoPoint2D(i, 0.0));
+        }
+
+        for (var i = 0; i < 18; i++)
+        {
+            leveragePoints.Add(new GeoPoint2D(70.0 + (0.5 * i), 22.0));
+        }
+
+        var leverageFit = GeometricFittingEngine.FitLine(leveragePoints.ToArray(), GeoRobustEstimator.Tukey);
+        leverageFit.Success.Should().BeTrue(leverageFit.FailureReason);
+        leverageFit.InlierCount.Should().Be(80);
+        NormalizeLineAngleDiff(leverageFit.AngleDegrees, 0.0).Should().BeLessThan(1e-4);
+
+        // 3. 非 RANSAC GeoTukey 圆拟合带单侧偏置离群点：80 个精确圆点 + 16 个外侧偏置点
+        var circlePoints = new List<GeoPoint2D>(96);
+        for (var i = 0; i < 80; i++)
+        {
+            var rad = 2.0 * Math.PI * i / 80.0;
+            circlePoints.Add(new GeoPoint2D(100.0 + (50.0 * Math.Cos(rad)), 100.0 + (50.0 * Math.Sin(rad))));
+        }
+
+        for (var i = 0; i < 16; i++)
+        {
+            var rad = 2.0 * Math.PI * i / 16.0;
+            circlePoints.Add(new GeoPoint2D(100.0 + (62.0 * Math.Cos(rad)), 100.0 + (62.0 * Math.Sin(rad))));
+        }
+
+        var circleFit = GeometricFittingEngine.FitCircle(circlePoints.ToArray(), GeoRobustEstimator.Tukey);
+        circleFit.Success.Should().BeTrue(circleFit.FailureReason);
+        circleFit.InlierCount.Should().Be(80);
+        circleFit.Radius.Should().BeApproximately(50.0, 1e-4);
+    }
+
     private static GeoPoint2D SampleEllipsePoint(
         double cx,
         double cy,

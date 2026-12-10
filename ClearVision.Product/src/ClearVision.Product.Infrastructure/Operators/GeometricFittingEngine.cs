@@ -252,11 +252,24 @@ public static class GeometricFittingEngine
         var iterations = 0;
         var residuals = new double[points.Length];
         ComputeSignedLineResiduals(points, model, residuals);
+
+        if (usesIrls && !usesRansac)
+        {
+            // 非 RANSAC 初值来自全体 L2 TLS，可能被离群点平移拉偏截距；先按有符号残差中位数重对齐法向截距
+            var medianShift = ComputeMedianCopy(residuals);
+            if (double.IsFinite(medianShift) && Math.Abs(medianShift) > 0.0)
+            {
+                model = new LineSeed(model.Vx, model.Vy, model.X0 - (medianShift * model.Vy), model.Y0 + (medianShift * model.Vx));
+                ComputeSignedLineResiduals(points, model, residuals);
+            }
+        }
+
         var robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 2);
 
         if (usesIrls)
         {
             var maxIters = Math.Clamp(maxIrlsIterations, 1, 100);
+            var warmStartIters = (!usesRansac && isTukey && maxIters > 1) ? Math.Min(2, maxIters - 1) : 0;
             for (var iter = 0; iter < maxIters; iter++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -264,7 +277,8 @@ public static class GeometricFittingEngine
 
                 ComputeSignedLineResiduals(points, model, residuals);
                 robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 2);
-                UpdateMWeights(residuals, robustScale, isTukey, weights);
+                var useTukeyNow = isTukey && iter >= warmStartIters;
+                UpdateMWeights(residuals, robustScale, useTukeyNow, weights);
 
                 if (CountPositiveWeights(weights, InlierWeightCutoff) < 2 || !TryFitWeightedLineTls(points, weights, out var next))
                 {
@@ -281,7 +295,7 @@ public static class GeometricFittingEngine
                 var offsetStep = Math.Abs((-next.Vy * (next.X0 - model.X0)) + (next.Vx * (next.Y0 - model.Y0)));
                 model = next;
 
-                if (angleStep < 1e-7 && offsetStep < 1e-7)
+                if (iter >= warmStartIters && angleStep < 1e-7 && offsetStep < 1e-7)
                 {
                     converged = true;
                     break;
@@ -452,6 +466,18 @@ public static class GeometricFittingEngine
         var residuals = new double[points.Length];
         var trialResiduals = new double[points.Length];
         ComputeSignedCircleResiduals(points, model, residuals);
+
+        if (usesIrls && !usesRansac)
+        {
+            var medianRadialShift = ComputeMedianCopy(residuals);
+            var recenteredRadius = model.Radius + medianRadialShift;
+            if (double.IsFinite(recenteredRadius) && recenteredRadius > 1e-7 && recenteredRadius <= maxAllowedRadius)
+            {
+                model = new CircleSeed(model.Cx, model.Cy, recenteredRadius);
+                ComputeSignedCircleResiduals(points, model, residuals);
+            }
+        }
+
         var robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 3);
         var converged = !usesIrls;
         var iterations = 0;
@@ -460,6 +486,7 @@ public static class GeometricFittingEngine
         {
             var lambda = 1e-3;
             var maxIters = Math.Clamp(maxIrlsIterations, 1, 100);
+            var warmStartIters = (!usesRansac && isTukey && maxIters > 1) ? Math.Min(2, maxIters - 1) : 0;
 
             for (var iter = 0; iter < maxIters; iter++)
             {
@@ -468,14 +495,15 @@ public static class GeometricFittingEngine
 
                 ComputeSignedCircleResiduals(points, model, residuals);
                 robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 3);
-                UpdateMWeights(residuals, robustScale, isTukey, weights);
+                var useTukeyNow = isTukey && iter >= warmStartIters;
+                UpdateMWeights(residuals, robustScale, useTukeyNow, weights);
 
                 if (CountPositiveWeights(weights, InlierWeightCutoff) < 3)
                 {
                     break;
                 }
 
-                var currentLoss = EvaluateRobustObjective(residuals, robustScale, isTukey);
+                var currentLoss = EvaluateRobustObjective(residuals, robustScale, useTukeyNow);
                 var normal = new double[3, 3];
                 var rhs = new double[3];
                 var validJacobians = 0;
@@ -553,7 +581,7 @@ public static class GeometricFittingEngine
                     }
 
                     ComputeSignedCircleResiduals(points, candidate, trialResiduals);
-                    var trialLoss = EvaluateRobustObjective(trialResiduals, robustScale, isTukey);
+                    var trialLoss = EvaluateRobustObjective(trialResiduals, robustScale, useTukeyNow);
                     if (trialLoss <= currentLoss + 1e-10)
                     {
                         model = candidate;
@@ -566,9 +594,9 @@ public static class GeometricFittingEngine
                     lambda = Math.Min(1e6, lambda * 10.0);
                 }
 
-                if (!accepted || stepNorm < 1e-6)
+                if (iter >= warmStartIters && (!accepted || stepNorm < 1e-6))
                 {
-                    converged = true;
+                    converged = accepted && stepNorm < 1e-6;
                     break;
                 }
             }
@@ -759,6 +787,7 @@ public static class GeometricFittingEngine
         if (usesIrls)
         {
             var maxIters = Math.Clamp(maxIrlsIterations, 1, 80);
+            var warmStartIters = (!usesRansac && isTukey && maxIters > 1) ? Math.Min(2, maxIters - 1) : 0;
             for (var iter = 0; iter < maxIters; iter++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -766,7 +795,8 @@ public static class GeometricFittingEngine
 
                 ComputeSampsonEllipseResiduals(points, model, residuals);
                 robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 5);
-                UpdateMWeights(residuals, robustScale, isTukey, weights);
+                var useTukeyNow = isTukey && iter >= warmStartIters;
+                UpdateMWeights(residuals, robustScale, useTukeyNow, weights);
 
                 if (CountPositiveWeights(weights, InlierWeightCutoff) < 5)
                 {
@@ -783,7 +813,7 @@ public static class GeometricFittingEngine
                                  + Math.Abs(next.MajorAxis - model.MajorAxis)
                                  + Math.Abs(next.MinorAxis - model.MinorAxis);
                 model = next;
-                if (deltaParam < 1e-4)
+                if (iter >= warmStartIters && deltaParam < 1e-4)
                 {
                     converged = true;
                     break;
@@ -1944,16 +1974,28 @@ public static class GeometricFittingEngine
             return floor;
         }
 
-        var median = ComputeMedianInPlace(subset);
+        // M 估计权重围绕当前模型零残差 (r = 0) 截断，必须采用关于 0 的绝对残差中位数 MAD_0 = 1.4826 * median(|r_i|)，
+        // 避免初值存在平移/倾斜偏置时中心化 MAD 塌缩为 0 而导致全体内点被红降权重误杀
         for (var i = 0; i < subset.Length; i++)
         {
-            subset[i] = Math.Abs(subset[i] - median);
+            subset[i] = Math.Abs(subset[i]);
         }
 
         var mad = ComputeMedianInPlace(subset) * MadToGaussianSigma;
         return maxAbsBand.HasValue
             ? Math.Clamp(mad, floor, Math.Max(floor, maxAbsBand.Value))
             : Math.Max(floor, mad);
+    }
+
+    private static double ComputeMedianCopy(double[] values)
+    {
+        if (values.Length == 0)
+        {
+            return 0.0;
+        }
+
+        var copy = (double[])values.Clone();
+        return ComputeMedianInPlace(copy);
     }
 
     private static double ComputeMedianInPlace(double[] values)
