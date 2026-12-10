@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T09:28:08.5804070+00:00",
-  "generationFingerprint": "F742ECDCC4FECDD1EB54B9602D937F824739342AC360A1A8094963DF9DA34C55",
+  "generatedAt": "2026-12-10T11:03:01.1118868+00:00",
+  "generationFingerprint": "04CED7DED870B891B48747AC0F1316DFEB7C01ED6BAE34DE2F21730375DA3DDF",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -23,6 +23,7 @@
       "BlobAnalysis",
       "BlobLabeling",
       "CaliperTool",
+      "CameraCalibration",
       "CodeRecognition",
       "ColorDetection",
       "ColorMeasurement",
@@ -32256,7 +32257,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "相机标定",
-      "description": "根据棋盘格或圆点阵图像标定相机内参。",
+      "description": "根据棋盘格或圆点阵图像标定相机内参与畸变，支持 SB 扇区检测、迭代 MAD 离群剔除与覆盖率健康度诊断。",
       "categoryId": "CalibrationAndCoordinates",
       "categoryOrder": 8,
       "category": "标定与坐标",
@@ -32275,12 +32276,15 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "Calibration",
         "Chessboard",
+        "CircleGrid",
         "Distortion",
-        "Intrinsic"
+        "Intrinsic",
+        "MAD",
+        "SB"
       ],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -32292,7 +32296,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于根据棋盘格或圆点阵图像标定相机内参。运行时从声明输入端口读取数据，按参数表…",
+      "algorithm": "该算子用于根据棋盘格或圆点阵图像标定相机内参与畸变，支持 SB 扇区检测、迭代 MA…",
       "inputPorts": [
         {
           "name": "Image",
@@ -32351,6 +32355,10 @@
             {
               "value": "CircleGrid",
               "label": "圆点阵"
+            },
+            {
+              "value": "AsymmetricCircleGrid",
+              "label": "AsymmetricCircleGrid"
             }
           ]
         },
@@ -32406,6 +32414,89 @@
               "label": "目录标定"
             }
           ]
+        },
+        {
+          "name": "DetectorMode",
+          "displayName": "Detector Mode",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "Auto",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Auto",
+              "label": "自动"
+            },
+            {
+              "value": "SectorBasedSB",
+              "label": "SectorBasedSB"
+            },
+            {
+              "value": "Classic",
+              "label": "Classic"
+            }
+          ]
+        },
+        {
+          "name": "DistortionProfile",
+          "displayName": "Distortion Profile",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "Auto",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Auto",
+              "label": "自动"
+            },
+            {
+              "value": "Standard4_FixK3",
+              "label": "Standard4_FixK3"
+            },
+            {
+              "value": "Standard5",
+              "label": "Standard5"
+            },
+            {
+              "value": "Rational8",
+              "label": "Rational8"
+            }
+          ]
+        },
+        {
+          "name": "OutlierRejectionMode",
+          "displayName": "Outlier Rejection",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "IterativeMad",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "IterativeMad",
+              "label": "IterativeMad"
+            },
+            {
+              "value": "SinglePassLegacy",
+              "label": "SinglePassLegacy"
+            }
+          ]
+        },
+        {
+          "name": "EnableHealthGate",
+          "displayName": "Enable Health Gate",
+          "dataType": "bool",
+          "description": "",
+          "defaultValue": "false",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
         },
         {
           "name": "ImageFolder",
@@ -32507,7 +32598,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "E7B65D9393046CF5B79094998145B6D54DCE29C24C872035F85310D7BC10A859",
+      "generationFingerprint": "117BAAC4C8B2D6AED09CEF8F1C94C5EA9CD79A1CFC9C1302F6845CE7D434B05D",
       "docPath": "算子资料/算子名片/CameraCalibration.md"
     },
     {

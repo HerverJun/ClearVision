@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Infrastructure.Calibration;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -33,6 +34,25 @@ public class CameraCalibrationOperatorTests
         result.IsSuccess.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("PatternType", "InvalidBoard")]
+    [InlineData("Mode", "UnknownMode")]
+    [InlineData("DetectorMode", "UnknownDetector")]
+    [InlineData("DistortionProfile", "Fisheye16")]
+    [InlineData("OutlierRejectionMode", "RansacMagic")]
+    public async Task ExecuteAsync_WithInvalidEnumOption_ShouldFailParameterValidationBeforeExecution(
+        string paramName,
+        string invalidValue)
+    {
+        var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter(paramName, invalidValue, "string"));
+
+        var result = await _operator.ExecuteAsync(op, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(paramName);
+    }
+
     [Fact]
     public async Task ExecuteAsync_SingleImage_ShouldOutputCalibrationData()
     {
@@ -44,6 +64,7 @@ public class CameraCalibrationOperatorTests
 
         result.IsSuccess.Should().BeTrue();
         result.OutputData.Should().ContainKey("CalibrationData");
+        result.OutputData.Should().ContainKey("DetectorUsed");
 
         var calibrationJson = result.OutputData!["CalibrationData"].ToString();
         calibrationJson.Should().NotBeNullOrWhiteSpace();
@@ -57,6 +78,26 @@ public class CameraCalibrationOperatorTests
         CalibrationAssetCandidateAssertions.ShouldMatchGovernedSavePayload(
             result.OutputData!,
             "camera-calibration-asset");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SingleImage_AsymmetricCircleGrid_ShouldDetectPattern()
+    {
+        var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("PatternType", "AsymmetricCircleGrid", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("BoardWidth", 4, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("BoardHeight", 11, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("SquareSize", 20.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Mode", "SingleImage", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("CalibrationAssetId", "camera-calibration-asset", "string"));
+
+        using var circleBoard = CreateAsymmetricCircleGridImage(cols: 4, rows: 11, stepPx: 36, radiusPx: 11);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(circleBoard));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Found"].Should().Be(true);
+        Convert.ToInt32(result.OutputData["CornerCount"]).Should().Be(44);
+        result.OutputData["DetectorUsed"].Should().Be("AsymmetricCircleGrid");
     }
 
     [Fact]
@@ -81,6 +122,10 @@ public class CameraCalibrationOperatorTests
             Convert.ToDouble(result.OutputData["MaxReprojectionError"]).Should().BeLessThanOrEqualTo(0.60);
             Convert.ToInt32(result.OutputData["ImageCount"]).Should().BeGreaterOrEqualTo(12);
             Assert.IsType<double[]>(result.OutputData["PerViewErrors"]).Length.Should().BeGreaterOrEqualTo(12);
+            result.OutputData.Should().ContainKey("CoverageRatio");
+            result.OutputData.Should().ContainKey("CornersCovered");
+            result.OutputData.Should().ContainKey("MaxTiltDeg");
+            result.OutputData.Should().ContainKey("EffectiveDistortionProfile");
             File.Exists(outputPath).Should().BeFalse("calibration operators must not persist raw client paths");
             CalibrationAssetCandidateAssertions.ShouldMatchGovernedSavePayload(
                 result.OutputData!,
@@ -103,9 +148,190 @@ public class CameraCalibrationOperatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithMultiTierWarpedOutliers_IterativeMadShouldOutperformLegacy()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"camera-calib-mad-{Guid.NewGuid():N}");
+        var imageFolder = Path.Combine(tempRoot, "images");
+        Directory.CreateDirectory(imageFolder);
+
+        try
+        {
+            // 14 张正常视图 + 2 张双阶卷帘快门畸变脏图（~2.85 px 与 ~0.79 px）：
+            // SinglePassLegacy 因极端值拉高均值产生掩蔽效应，漏放第二张脏图导致验收失败；
+            // IterativeMad 基于中位数绝对偏差能完整剔除全部 2 张脏图并通过质量门禁。
+            CreateSyntheticCalibrationDataset(imageFolder, boardWidth: 9, boardHeight: 6, squareSizeMm: 25.0);
+            WriteRollingShutterWarpedOutlierBoard(
+                Path.Combine(imageFolder, "view_015_outlier_severe.png"),
+                boardWidth: 9,
+                boardHeight: 6,
+                squareSizeMm: 25.0,
+                rotation: new Vec3d(0.05, -0.05, 0.01),
+                translation: new Vec3d(-100, -50, 1240),
+                waveAmplitudePx: 7.5f);
+            WriteRollingShutterWarpedOutlierBoard(
+                Path.Combine(imageFolder, "view_016_outlier_masked.png"),
+                boardWidth: 9,
+                boardHeight: 6,
+                squareSizeMm: 25.0,
+                rotation: new Vec3d(-0.06, 0.04, -0.02),
+                translation: new Vec3d(90, 50, 1260),
+                waveAmplitudePx: 2.0f);
+
+            var legacyOp = CreateFolderCalibrationOperator(imageFolder, Path.Combine(tempRoot, "ignored_legacy.json"));
+            legacyOp.AddParameter(TestHelpers.CreateParameter("OutlierRejectionMode", "SinglePassLegacy", "string"));
+            var legacyResult = await _operator.ExecuteAsync(legacyOp, null);
+
+            legacyResult.IsSuccess.Should().BeTrue(legacyResult.ErrorMessage);
+            Convert.ToInt32(legacyResult.OutputData!["RejectedOutlierCount"]).Should().Be(1);
+            legacyResult.OutputData["Accepted"].Should().Be(false);
+
+            var madOp = CreateFolderCalibrationOperator(imageFolder, Path.Combine(tempRoot, "ignored_mad.json"));
+            madOp.AddParameter(TestHelpers.CreateParameter("OutlierRejectionMode", "IterativeMad", "string"));
+            var madResult = await _operator.ExecuteAsync(madOp, null);
+
+            madResult.IsSuccess.Should().BeTrue(madResult.ErrorMessage);
+            Convert.ToInt32(madResult.OutputData!["RejectedOutlierCount"]).Should().Be(2);
+            madResult.OutputData["Accepted"].Should().Be(true);
+            Convert.ToDouble(madResult.OutputData["MaxReprojectionError"]).Should().BeLessThanOrEqualTo(0.60);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithEnableHealthGate_ShouldRejectPoorCoverageDataset()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"camera-calib-health-{Guid.NewGuid():N}");
+        var imageFolder = Path.Combine(tempRoot, "images");
+        Directory.CreateDirectory(imageFolder);
+
+        try
+        {
+            // 现有合成数据集倾角仅 2-7 度且四角未覆盖，开启健康度门禁应拦截“假绿灯”
+            CreateSyntheticCalibrationDataset(imageFolder, boardWidth: 9, boardHeight: 6, squareSizeMm: 25.0);
+            var op = CreateFolderCalibrationOperator(imageFolder, Path.Combine(tempRoot, "ignored.json"));
+            op.AddParameter(TestHelpers.CreateParameter("EnableHealthGate", true, "bool"));
+            op.AddParameter(TestHelpers.CreateParameter("DistortionProfile", "Auto", "string"));
+
+            var result = await _operator.ExecuteAsync(op, null);
+
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            result.OutputData!["Accepted"].Should().Be(false);
+            result.OutputData["HealthPassed"].Should().Be(false);
+            result.OutputData["EffectiveDistortionProfile"].Should().Be("Standard4_FixK3");
+            Convert.ToDouble(result.OutputData["ReprojectionError"]).Should().BeLessThanOrEqualTo(0.35);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithRational8Profile_ShouldProduceRuntimeCompatibleBundle()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"camera-calib-rat8-{Guid.NewGuid():N}");
+        var imageFolder = Path.Combine(tempRoot, "images");
+        Directory.CreateDirectory(imageFolder);
+
+        try
+        {
+            CreateSyntheticCalibrationDataset(imageFolder, boardWidth: 9, boardHeight: 6, squareSizeMm: 25.0);
+            var op = CreateFolderCalibrationOperator(imageFolder, Path.Combine(tempRoot, "ignored.json"));
+            op.AddParameter(TestHelpers.CreateParameter("DistortionProfile", "Rational8", "string"));
+            op.AddParameter(TestHelpers.CreateParameter("OutlierRejectionMode", "IterativeMad", "string"));
+
+            var result = await _operator.ExecuteAsync(op, null);
+
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            result.OutputData!["EffectiveDistortionProfile"].Should().Be("Rational8");
+            var calibrationJson = result.OutputData["CalibrationData"].ToString()!;
+            using var doc = JsonDocument.Parse(calibrationJson);
+            doc.RootElement.GetProperty("distortion").GetProperty("coefficients").GetArrayLength().Should().Be(8);
+
+            // 验证下游 IntrinsicsCalibrationRuntimeFactory 能无损加载 8 参数畸变束
+            var loaded = IntrinsicsCalibrationRuntimeFactory.TryCreate(
+                calibrationJson,
+                CalibrationKindV2.CameraIntrinsics,
+                new[] { DistortionModelV2.BrownConrady },
+                out var runtime,
+                out var error);
+            using (runtime)
+            {
+                loaded.Should().BeTrue(error);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void ValidateParameters_Default_ShouldBeValid()
     {
         var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("PatternType", "InvalidBoard")]
+    [InlineData("Mode", "UnknownMode")]
+    [InlineData("DetectorMode", "UnknownDetector")]
+    [InlineData("DistortionProfile", "Fisheye16")]
+    [InlineData("OutlierRejectionMode", "RansacMagic")]
+    public void ValidateParameters_WithInvalidEnumOption_ShouldReturnInvalid(string paramName, string invalidValue)
+    {
+        var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter(paramName, invalidValue, "string"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-5.0)]
+    [InlineData(1000.1)]
+    public void ValidateParameters_WithInvalidSquareSize_ShouldReturnInvalid(double invalidSquareSize)
+    {
+        var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SquareSize", invalidSquareSize, "double"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    public void ValidateParameters_WithStringifiedNonFiniteSquareSize_ShouldReturnInvalid(string nonFiniteText)
+    {
+        var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SquareSize", nonFiniteText, "string"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ValidateParameters_WithNewSupportedOptions_ShouldBeValid()
+    {
+        var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("PatternType", "AsymmetricCircleGrid", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("DetectorMode", "SectorBasedSB", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("DistortionProfile", "Rational8", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("OutlierRejectionMode", "IterativeMad", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("EnableHealthGate", true, "bool"));
+
         _operator.ValidateParameters(op).IsValid.Should().BeTrue();
     }
 
@@ -158,6 +384,26 @@ public class CameraCalibrationOperatorTests
         return new ImageWrapper(mat);
     }
 
+    private static ImageWrapper CreateAsymmetricCircleGridImage(int cols, int rows, int stepPx, int radiusPx)
+    {
+        var margin = stepPx * 2;
+        var width = margin * 2 + (cols * 2 - 1) * stepPx;
+        var height = margin * 2 + (rows - 1) * stepPx;
+        var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.White);
+
+        for (var r = 0; r < rows; r++)
+        {
+            for (var c = 0; c < cols; c++)
+            {
+                var cx = margin + (2 * c + (r & 1)) * stepPx;
+                var cy = margin + r * stepPx;
+                Cv2.Circle(mat, new Point(cx, cy), radiusPx, Scalar.Black, -1, LineTypes.AntiAlias);
+            }
+        }
+
+        return new ImageWrapper(mat);
+    }
+
     private static void CreateSyntheticCalibrationDataset(
         string folder,
         int boardWidth,
@@ -203,6 +449,51 @@ public class CameraCalibrationOperatorTests
                 poses[i].Rotation,
                 poses[i].Translation);
         }
+    }
+
+    private static void WriteRollingShutterWarpedOutlierBoard(
+        string path,
+        int boardWidth,
+        int boardHeight,
+        double squareSizeMm,
+        Vec3d rotation,
+        Vec3d translation,
+        float waveAmplitudePx)
+    {
+        const int imageWidth = 1280;
+        const int imageHeight = 960;
+        using var boardTemplate = CreateCanonicalBoard(boardWidth, boardHeight, squarePixels: 80);
+        using var cameraMatrix = CreateCameraMatrix(920.0, 915.0, 646.0, 474.0);
+        using var distCoeffs = new Mat(1, 5, MatType.CV_64FC1, Scalar.All(0));
+
+        WriteProjectedBoard(
+            path,
+            boardTemplate,
+            boardWidth,
+            boardHeight,
+            squareSizeMm,
+            new Size(imageWidth, imageHeight),
+            cameraMatrix,
+            distCoeffs,
+            rotation,
+            translation);
+
+        using var baseImg = Cv2.ImRead(path, ImreadModes.Grayscale);
+        using var mapX = new Mat(imageHeight, imageWidth, MatType.CV_32FC1);
+        using var mapY = new Mat(imageHeight, imageWidth, MatType.CV_32FC1);
+        for (var y = 0; y < imageHeight; y++)
+        {
+            var dx = (float)(waveAmplitudePx * Math.Sin(y * 0.035));
+            for (var x = 0; x < imageWidth; x++)
+            {
+                mapX.Set(y, x, x + dx);
+                mapY.Set(y, x, (float)y);
+            }
+        }
+
+        using var remapped = new Mat();
+        Cv2.Remap(baseImg, remapped, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, new Scalar(180));
+        Cv2.ImWrite(path, remapped);
     }
 
     private static Mat CreateCanonicalBoard(int boardWidth, int boardHeight, int squarePixels)
