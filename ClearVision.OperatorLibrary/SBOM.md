@@ -14,7 +14,6 @@ This is a human-readable SBOM baseline for release review. `SBOM.spdx.json` is t
 
 | Component | Version |
 | --- | ---: |
-| HslCommunication | 12.7.0 |
 | Microsoft.Data.SqlClient | 5.2.2 |
 | Microsoft.Data.Sqlite | 8.0.0 |
 | Microsoft.Extensions.DependencyInjection.Abstractions | 8.0.2 |

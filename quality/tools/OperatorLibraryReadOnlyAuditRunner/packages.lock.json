@@ -82,15 +82,6 @@
         "resolved": "3.30.2",
         "contentHash": "Y2aOVLIt75yeeEWigg9V9YnjsEm53sADtLGq0gLhwaXpk3iu8tYSoauolyhenagA2sWno2TQ2WujI0HQd6s1Vw=="
       },
-      "HslCommunication": {
-        "type": "Transitive",
-        "resolved": "12.7.0",
-        "contentHash": "P7MbSCFW2462j8UiqU5H9oAsGkKgc2jkqMAqqaydHG3mpxdBIaW/6Ds7nCZ5qRnIhgpz3u73hPGvJotvNrGvrQ==",
-        "dependencies": {
-          "Newtonsoft.Json": "13.0.1",
-          "System.IO.Ports": "6.0.0"
-        }
-      },
       "Humanizer.Core": {
         "type": "Transitive",
         "resolved": "2.14.1",
@@ -665,11 +656,6 @@
           "Microsoft.Extensions.Logging.Abstractions": "8.0.2"
         }
       },
-      "Newtonsoft.Json": {
-        "type": "Transitive",
-        "resolved": "13.0.3",
-        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
-      },
       "NModbus": {
         "type": "Transitive",
         "resolved": "3.0.81",
@@ -749,6 +735,11 @@
         "type": "Transitive",
         "resolved": "8.0.0",
         "contentHash": "IcfB4jKtM9pkzP9OpYelEcUX1MiDt0IJPBh3XYYdEISFF+6Mc+T8WWi0dr9wVh1gtcdVjubVEIBgB8BHESlGfQ=="
+      },
+      "S7netplus": {
+        "type": "Transitive",
+        "resolved": "0.20.0",
+        "contentHash": "XAubZ076bhWHQZlnBkzwQO4WxqF5ofwhrkDxfBhGbeD1JC1jBDn3EbWIqMLW6+G0RsxzxirSjLERCQZPfjwGdw=="
       },
       "Serilog": {
         "type": "Transitive",
@@ -1071,10 +1062,8 @@
       "clearvision.plccomm": {
         "type": "Project",
         "dependencies": {
-          "HslCommunication": "[12.7.0, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.13, )",
-          "Newtonsoft.Json": "[13.0.3, )",
-          "System.IO.Ports": "[8.0.0, )"
+          "S7NetPlus": "[0.20.0, )"
         }
       },
       "clearvision.product.application": {

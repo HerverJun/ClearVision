@@ -108,7 +108,6 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" />
-    <PackageReference Include="HslCommunication" />
     <PackageReference Include="MySqlConnector" />
     <PackageReference Include="NModbus" />
     <PackageReference Include="OpenCvSharp4" />

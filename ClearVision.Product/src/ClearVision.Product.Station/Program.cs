@@ -30,6 +30,8 @@ internal static class Program
             .ConfigureServices((context, services) =>
             {
                 services.AddVisionRuntimeCoreServices();
+                services.Configure<HttpResourceBrokerOptions>(
+                    context.Configuration.GetSection(HttpResourceBrokerOptions.ConfigurationSection));
                 services.AddSingleton<RuntimePackageValidator>();
                 services.AddSingleton<RuntimePackageLoader>();
                 services.AddSingleton<RuntimeResultNormalizer>();

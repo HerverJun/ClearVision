@@ -155,6 +155,14 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
             var port = resource.Port;
             var address = resource.Address;
             var dataType = resource.DataType;
+            var effectiveReadLength = ResolveEffectiveReadLength(address, dataType, (ushort)length);
+            if (operation.Equals("Read", StringComparison.OrdinalIgnoreCase) &&
+                effectiveReadLength > resource.MaxElementCount)
+            {
+                return CreateFailureOutput(
+                    $"RESOURCE_PLC_COUNT_NOT_AUTHORIZED: Reading {dataType} at '{address}' requires at least {effectiveReadLength} word(s), exceeding profile limit {resource.MaxElementCount}.");
+            }
+
             logIp = ipAddress;
             logPort = port;
 
@@ -175,7 +183,7 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
                             client,
                             address,
                             dataType,
-                            (ushort)length,
+                            effectiveReadLength,
                             pollingCondition,
                             pollingValue,
                             pollingTimeout,
@@ -188,7 +196,7 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
 
                 var readOutput = await ExecuteWithConnectionOperationLockAsync(
                     connectionKey,
-                    () => ExecuteReadAsync(client, address, dataType, (ushort)length, cancellationToken),
+                    () => ExecuteReadAsync(client, address, dataType, effectiveReadLength, cancellationToken),
                     cancellationToken);
                 AttachConnectionAuditInfo(readOutput, "ServerProfile");
                 return readOutput;
@@ -200,6 +208,10 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
                 cancellationToken);
             AttachConnectionAuditInfo(writeOutput, "ServerProfile");
             return writeOutput;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -312,6 +324,17 @@ public sealed class MitsubishiMcCommunicationOperator : PlcCommunicationOperator
         }
 
         return ValidationResult.Valid();
+    }
+
+    private static ushort ResolveEffectiveReadLength(string address, string dataType, ushort requestedLength)
+    {
+        var parsed = new McAddressParser().Parse(address);
+        if (parsed.IsSuccess && parsed.Content?.DataType == ClearVision.PlcComm.Core.PlcDataType.Bit)
+        {
+            return requestedLength;
+        }
+
+        return Math.Max(requestedLength, GetMinimumWordCountForDataType(dataType));
     }
 
     private static IPlcClient CreateClient(string ipAddress, int port)

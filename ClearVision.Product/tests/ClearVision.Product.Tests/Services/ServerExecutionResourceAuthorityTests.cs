@@ -239,7 +239,7 @@ public sealed class ServerExecutionResourceAuthorityTests
         var afterClone = ExecutionResourceBindingManifest.Build(capturedFlow, "StoredProject", seed);
 
         capturedFlow.Operators.Should().ContainSingle()
-            .Which.Type.Should().Be(OperatorType.ModbusCommunication);
+            .Which.Type.Should().Be(OperatorType.ModbusRtuCommunication);
         afterClone.Should().BeEquivalentTo(beforeClone);
     }
 
@@ -275,7 +275,7 @@ public sealed class ServerExecutionResourceAuthorityTests
         var result = CreateAuthority(CreateConfiguredAppConfig()).Validate(snapshot);
 
         capturedFlow.Operators.Should().ContainSingle()
-            .Which.Type.Should().Be(OperatorType.ModbusCommunication);
+            .Which.Type.Should().Be(OperatorType.ModbusRtuCommunication);
         afterClone.Should().BeEquivalentTo(beforeClone);
         result.Allowed.Should().BeFalse();
         result.Code.Should().Be("MODBUS_RTU_UNSUPPORTED");
@@ -314,7 +314,7 @@ public sealed class ServerExecutionResourceAuthorityTests
             CreateStoredSnapshot(SingleOperatorFlow(@operator)));
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("RESOURCE_MODBUS_RTU_BINDING_INVALID");
+        result.ErrorMessage.Should().Contain("RESOURCE_PLC_PROFILE_NOT_FOUND");
         engine.DidNotReceive().ValidateFlow(Arg.Any<OperatorFlow>());
         await engine.DidNotReceive().ExecuteFlowAsync(
             Arg.Any<OperatorFlow>(),

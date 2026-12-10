@@ -860,10 +860,8 @@
       "clearvision.plccomm": {
         "type": "Project",
         "dependencies": {
-          "HslCommunication": "[12.7.0, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.13, )",
-          "Newtonsoft.Json": "[13.0.3, )",
-          "System.IO.Ports": "[8.0.0, )"
+          "S7NetPlus": "[0.20.0, )"
         }
       },
       "clearvision.product.application": {
@@ -995,16 +993,6 @@
         "dependencies": {
           "FluentValidation": "11.9.0",
           "Microsoft.Extensions.Dependencyinjection.Abstractions": "2.1.0"
-        }
-      },
-      "HslCommunication": {
-        "type": "CentralTransitive",
-        "requested": "[12.7.0, )",
-        "resolved": "12.7.0",
-        "contentHash": "P7MbSCFW2462j8UiqU5H9oAsGkKgc2jkqMAqqaydHG3mpxdBIaW/6Ds7nCZ5qRnIhgpz3u73hPGvJotvNrGvrQ==",
-        "dependencies": {
-          "Newtonsoft.Json": "13.0.1",
-          "System.IO.Ports": "6.0.0"
         }
       },
       "MediatR": {
@@ -1401,6 +1389,12 @@
           "Paddle.Runtime.win_x64": "2.6.1.1",
           "System.Drawing.Common": "8.0.7"
         }
+      },
+      "S7netplus": {
+        "type": "CentralTransitive",
+        "requested": "[0.20.0, )",
+        "resolved": "0.20.0",
+        "contentHash": "XAubZ076bhWHQZlnBkzwQO4WxqF5ofwhrkDxfBhGbeD1JC1jBDn3EbWIqMLW6+G0RsxzxirSjLERCQZPfjwGdw=="
       },
       "Serilog": {
         "type": "CentralTransitive",

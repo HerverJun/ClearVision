@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   Bot,
+  Cable,
   Camera,
   Cpu,
   Database,
@@ -19,6 +20,7 @@ import GeneralSettingsTab from '@/components/settings/GeneralSettingsTab.vue';
 const AiSettingsTab = defineAsyncComponent(() => import('@/components/settings/AiSettingsTab.vue'));
 const CameraSettingsTab = defineAsyncComponent(() => import('@/components/settings/CameraSettingsTab.vue'));
 const DatabaseMaintenanceTab = defineAsyncComponent(() => import('@/components/settings/DatabaseMaintenanceTab.vue'));
+const ExecutionResourcesTab = defineAsyncComponent(() => import('@/components/settings/ExecutionResourcesTab.vue'));
 const PlcSettingsTab = defineAsyncComponent(() => import('@/components/settings/PlcSettingsTab.vue'));
 const RuntimeSettingsTab = defineAsyncComponent(() => import('@/components/settings/RuntimeSettingsTab.vue'));
 const StationCommunicationTab = defineAsyncComponent(() => import('@/components/settings/StationCommunicationTab.vue'));
@@ -31,6 +33,7 @@ type SettingsTabId =
   | 'camera'
   | 'plc'
   | 'tcp'
+  | 'resources'
   | 'station'
   | 'runtime'
   | 'storage'
@@ -69,6 +72,12 @@ const SETTINGS_TABS: readonly SettingsNavItem[] = [
     label: 'TCP 通讯',
     description: '服务端 / 客户端配置与在线收发调试',
     icon: Network,
+  },
+  {
+    id: 'resources',
+    label: '设备资源 Profile',
+    description: 'Modbus / 通用 PLC 白名单与串口 Profile',
+    icon: Cable,
   },
   {
     id: 'station',
@@ -189,6 +198,9 @@ function selectTab(tab: SettingsTabId): void {
         <PlcSettingsTab />
       </div>
       <TcpSettingsTab v-else-if="activeTab === 'tcp'" />
+      <div v-else-if="activeTab === 'resources'" class="h-full overflow-y-auto p-4">
+        <ExecutionResourcesTab />
+      </div>
       <StationCommunicationTab v-else-if="activeTab === 'station'" />
       <div v-else-if="activeTab === 'runtime'" class="h-full overflow-y-auto p-4">
         <RuntimeSettingsTab />

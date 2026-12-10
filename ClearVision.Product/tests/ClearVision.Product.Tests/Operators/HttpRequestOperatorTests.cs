@@ -54,6 +54,27 @@ public class HttpRequestOperatorTests
     }
 
     [Fact]
+    public void ValidateParameters_WithDefaultEmptyUrl_ShouldReturnInvalid()
+    {
+        var executor = CreateWithoutTransport();
+        var op = new Operator("test", OperatorType.HttpRequest, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Url", "", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Method", "GET", "string"));
+
+        var validation = executor.ValidateParameters(op);
+        validation.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void OperatorFactory_DefaultHttpRequestUrl_ShouldBeEmptyInsteadOfLocalhostPlaceholder()
+    {
+        var factory = new OperatorFactory();
+        var op = factory.CreateOperator(OperatorType.HttpRequest, "http", 0, 0);
+
+        op.Parameters.Single(p => p.Name == "Url").Value.Should().Be(string.Empty);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WithBrokerTransport_ShouldExposeResponseCompatibilityKeys()
     {
         CapturedRequest? captured = null;

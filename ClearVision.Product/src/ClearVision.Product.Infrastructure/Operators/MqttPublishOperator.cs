@@ -52,7 +52,7 @@ public class MqttPublishOperator : OperatorBase
         var broker = GetStringParam(@operator, "Broker", "localhost");
         var port = GetIntParam(@operator, "Port", 1883, 1, 65535);
         var topic = GetStringParam(@operator, "Topic", "");
-        var qos = GetQosParam(@operator, 0);
+        var qos = GetQosParam(@operator, 1);
         var retain = GetBoolParam(@operator, "Retain", false);
         var timeoutMs = GetIntParam(@operator, "TimeoutMs", 5000, 1000, 30000);
 
@@ -135,11 +135,11 @@ public class MqttPublishOperator : OperatorBase
 
         try
         {
-            return Math.Clamp(Convert.ToInt32(param.GetValue()), 0, 2);
+            return Convert.ToInt32(param.GetValue(), System.Globalization.CultureInfo.InvariantCulture);
         }
         catch
         {
-            return defaultValue;
+            return -1;
         }
     }
 
@@ -147,7 +147,7 @@ public class MqttPublishOperator : OperatorBase
     {
         var broker = GetStringParam(@operator, "Broker", "");
         var topic = GetStringParam(@operator, "Topic", "");
-        var qos = GetQosParam(@operator, 0);
+        var qos = GetQosParam(@operator, 1);
 
         if (string.IsNullOrWhiteSpace(broker))
         {

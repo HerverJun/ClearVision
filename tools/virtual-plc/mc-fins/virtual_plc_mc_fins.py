@@ -144,7 +144,6 @@ class MitsubishiMcHandler(socketserver.BaseRequestHandler):
                 header = read_exact(self.request, 9)
                 data_length = int.from_bytes(header[7:9], "little")
                 payload = read_exact(self.request, data_length)
-                try_drain_zero_padding(self.request)
                 response = handle_mc_request(memory, header, payload)
                 self.request.sendall(response)
             except (ConnectionError, OSError, socket.timeout):
@@ -169,7 +168,11 @@ def handle_mc_request(memory: VirtualMcMemory, header: bytes, payload: bytes) ->
     if command == MC_BATCH_READ:
         if is_bit_access:
             bits = memory.read_bits(device_code, start_address, count)
-            data = bytes(1 if bit else 0 for bit in bits)
+            packed = bytearray((len(bits) + 1) // 2)
+            for idx, bit in enumerate(bits):
+                if bit:
+                    packed[idx // 2] |= 0x10 if idx % 2 == 0 else 0x01
+            data = bytes(packed)
         else:
             data = b"".join(value.to_bytes(2, "little") for value in memory.read_words(device_code, start_address, count))
         print(f"MC read: device=0x{device_code:02X}, address={start_address}, count={count}", flush=True)
@@ -178,10 +181,19 @@ def handle_mc_request(memory: VirtualMcMemory, header: bytes, payload: bytes) ->
     if command == MC_BATCH_WRITE:
         write_data = payload[12:]
         if is_bit_access:
-            memory.write_bits(device_code, start_address, [byte != 0 for byte in write_data[:count]])
+            expected_bytes = (count + 1) // 2
+            if len(write_data) < expected_bytes:
+                return build_mc_response(header, b"", MC_END_BAD_REQUEST)
+            bits = [
+                bool(write_data[idx // 2] & (0x10 if idx % 2 == 0 else 0x01))
+                for idx in range(count)
+            ]
+            memory.write_bits(device_code, start_address, bits)
         else:
+            if len(write_data) % 2 != 0:
+                return build_mc_response(header, b"", MC_END_BAD_REQUEST)
             values = [
-                int.from_bytes(write_data[index : index + 2].ljust(2, b"\x00"), "little")
+                int.from_bytes(write_data[index : index + 2], "little")
                 for index in range(0, min(len(write_data), count * 2), 2)
             ]
             memory.write_words(device_code, start_address, values)
@@ -244,8 +256,9 @@ def build_fins_node_response(server_node: int, client_node: int) -> bytes:
     response += (16).to_bytes(4, "big")
     response += FINS_NODE_ADDRESS_RESPONSE.to_bytes(4, "big")
     response += FINS_ERROR_OK.to_bytes(4, "big")
-    response += server_node.to_bytes(4, "big")
+    # W421: offset 16..19 = Client Node (SA1), offset 20..23 = Server Node (DA1)
     response += client_node.to_bytes(4, "big")
+    response += server_node.to_bytes(4, "big")
     return bytes(response)
 
 
@@ -298,7 +311,7 @@ def resolve_fins_payload_length(length: int) -> int:
 
 
 def is_fins_bit_area(area_code: int) -> bool:
-    return area_code in {0x02, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33}
+    return area_code in {0x02, 0x09, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33}
 
 
 def build_fins_response(

@@ -1,6 +1,6 @@
 # Quality Flywheel Governed-Population Quasi-Industrial Audit
 
-GeneratedAtUtc: `2026-09-01T05:30:59+00:00`
+GeneratedAtUtc: `2026-12-09T13:16:20+00:00`
 Passed: `Yes`
 
 ## Summary
@@ -15,9 +15,9 @@ Passed: `Yes`
 | Check | Status | Details |
 |---|---|---|
 | registry_exists | Pass | quality/evals/reports/QualityFlywheel_155_quasi_industrial_registry.json |
-| registry_operator_count_matches_governed_population | Pass | registry=158 formalTotal=158 |
-| registry_population_identity | Pass | sha256:4cd53973dd918e3669dc06e2ae1e901b440810e9021ac974fcce1038b719896a |
-| registry_operator_identities_match_governed_catalog | Pass | registry=158 governed=158 |
+| registry_operator_count_matches_governed_population | Pass | registry=157 formalTotal=157 |
+| registry_population_identity | Pass | sha256:6ac15fb0b95e5821521ad82e76510da447f66327051b6044447cb91f9a1ef484 |
+| registry_operator_identities_match_governed_catalog | Pass | registry=157 governed=157 |
 | registry_real_field_zero | Pass | 0 |
 | registry_core20_count | Pass | 20 |
 | registry_proof_levels_allowed | Pass |  |
@@ -29,7 +29,7 @@ Passed: `Yes`
 | public_dataset_cards_exists | Pass | quality/datasets/public_benchmark_dataset_cards.json |
 | public_dataset_cards_present | Pass | 6 |
 | public_dataset_license_source_present | Pass |  |
-| public_dataset_planned_items_explicit | Pass | planned=kolektorsdd2,bsds500,opencv_calibration_samples,coco2017,hpatches; invalid= |
+| public_dataset_planned_items_explicit | Pass | planned=; invalid= |
 | public_dataset_cards_no_raw_path | Pass | dataset card raw path scan |
 | public_benchmark_proof_exists | Pass | quality/evals/reports/QualityFlywheel_public_benchmark_proof_baseline.summary.json |
 | public_benchmark_proof_retained_summary | Pass | raw-json-removed-from-git |
