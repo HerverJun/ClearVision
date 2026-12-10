@@ -314,6 +314,80 @@ public sealed class GeometricFittingEngineTests
         fit.Radius.Should().BeApproximately(gtR, 0.08);
     }
 
+
+    [Fact]
+    public void RansacTukey_With60PercentDispersedOutliers_ShouldPreserveConsensusScaleAndNeverReadmitOutliers()
+    {
+        // 复现 >50% 离群占比场景：40 个精确水平线内点 (x in [20, 137], y = 50) + 60 个广泛分散离群点 (残差 10..600，且 x 延伸至 500)
+        var linePoints = new List<GeoPoint2D>(100);
+        for (var i = 0; i < 40; i++)
+        {
+            linePoints.Add(new GeoPoint2D(20.0 + (i * 3.0), 50.0));
+        }
+
+        for (var i = 1; i <= 60; i++)
+        {
+            linePoints.Add(new GeoPoint2D(20.0 + ((i * 37) % 117), 50.0 + (i * 10.0)));
+        }
+
+        var lineFit = GeometricFittingEngine.FitLine(
+            linePoints.ToArray(),
+            GeoRobustEstimator.RansacTukey,
+            ransacIterations: 400,
+            ransacInlierThreshold: 2.0);
+
+        lineFit.Success.Should().BeTrue(lineFit.FailureReason);
+        lineFit.InlierCount.Should().Be(40);
+        NormalizeLineAngleDiff(lineFit.AngleDegrees, 0.0).Should().BeLessThan(1e-4);
+        lineFit.SegmentLength.Should().BeApproximately(117.0, 1e-4);
+
+        // 圆拟合同样验证 40 内点 + 60 大残差离群点（60% 离群率）
+        var circlePoints = new List<GeoPoint2D>(100);
+        for (var i = 0; i < 40; i++)
+        {
+            var rad = 2.0 * Math.PI * i / 40.0;
+            circlePoints.Add(new GeoPoint2D(100.0 + (45.0 * Math.Cos(rad)), 100.0 + (45.0 * Math.Sin(rad))));
+        }
+
+        for (var i = 1; i <= 60; i++)
+        {
+            circlePoints.Add(new GeoPoint2D(180.0 + (i * 7.0), 180.0 + ((i % 11) * 19.0)));
+        }
+
+        var circleFit = GeometricFittingEngine.FitCircle(
+            circlePoints.ToArray(),
+            GeoRobustEstimator.RansacTukey,
+            ransacIterations: 500,
+            ransacInlierThreshold: 1.5);
+
+        circleFit.Success.Should().BeTrue(circleFit.FailureReason);
+        circleFit.InlierCount.Should().Be(40);
+        circleFit.Radius.Should().BeApproximately(45.0, 1e-3);
+
+        // 椭圆拟合验证 45 内点 + 55 大残差离群点（55% 离群率）
+        var ellipsePoints = new List<GeoPoint2D>(100);
+        for (var i = 0; i < 45; i++)
+        {
+            ellipsePoints.Add(SampleEllipsePoint(120.0, 110.0, 110.0, 60.0, 25.0, i * 8.0));
+        }
+
+        for (var i = 1; i <= 55; i++)
+        {
+            ellipsePoints.Add(new GeoPoint2D(240.0 + (i * 8.0), 220.0 + ((i % 9) * 23.0)));
+        }
+
+        var ellipseFit = GeometricFittingEngine.FitEllipse(
+            ellipsePoints.ToArray(),
+            GeoRobustEstimator.RansacTukey,
+            ransacIterations: 800,
+            ransacInlierThreshold: 2.0);
+
+        ellipseFit.Success.Should().BeTrue(ellipseFit.FailureReason);
+        ellipseFit.InlierCount.Should().Be(45);
+        ellipseFit.MajorAxis.Should().BeApproximately(110.0, 0.05);
+        ellipseFit.MinorAxis.Should().BeApproximately(60.0, 0.05);
+    }
+
     private static GeoPoint2D SampleEllipsePoint(
         double cx,
         double cy,

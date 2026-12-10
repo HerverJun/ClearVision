@@ -247,11 +247,12 @@ public static class GeometricFittingEngine
             }
         }
 
+        var consensusBand = usesRansac ? effectiveThreshold * 1.5 : (double?)null;
         var converged = !usesIrls;
         var iterations = 0;
         var residuals = new double[points.Length];
         ComputeSignedLineResiduals(points, model, residuals);
-        var robustScale = EstimateConsensusScale(residuals, usesRansac ? effectiveThreshold * 1.5 : null, scaleFloor);
+        var robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 2);
 
         if (usesIrls)
         {
@@ -262,8 +263,7 @@ public static class GeometricFittingEngine
                 iterations = iter + 1;
 
                 ComputeSignedLineResiduals(points, model, residuals);
-                var band = (usesRansac && iter == 0) ? effectiveThreshold * 1.5 : (double?)null;
-                robustScale = EstimateConsensusScale(residuals, band, scaleFloor);
+                robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 2);
                 UpdateMWeights(residuals, robustScale, isTukey, weights);
 
                 if (CountPositiveWeights(weights, InlierWeightCutoff) < 2 || !TryFitWeightedLineTls(points, weights, out var next))
@@ -289,7 +289,7 @@ public static class GeometricFittingEngine
             }
 
             ComputeSignedLineResiduals(points, model, residuals);
-            robustScale = EstimateConsensusScale(residuals, null, scaleFloor);
+            robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 2);
             UpdateMWeights(residuals, robustScale, isTukey, weights);
         }
         else if (estimator == GeoRobustEstimator.Ransac)
@@ -448,10 +448,11 @@ public static class GeometricFittingEngine
             }
         }
 
+        var consensusBand = usesRansac ? effectiveThreshold * 1.5 : (double?)null;
         var residuals = new double[points.Length];
         var trialResiduals = new double[points.Length];
         ComputeSignedCircleResiduals(points, model, residuals);
-        var robustScale = EstimateConsensusScale(residuals, usesRansac ? effectiveThreshold * 1.5 : null, scaleFloor);
+        var robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 3);
         var converged = !usesIrls;
         var iterations = 0;
 
@@ -466,8 +467,7 @@ public static class GeometricFittingEngine
                 iterations = iter + 1;
 
                 ComputeSignedCircleResiduals(points, model, residuals);
-                var band = (usesRansac && iter == 0) ? effectiveThreshold * 1.5 : (double?)null;
-                robustScale = EstimateConsensusScale(residuals, band, scaleFloor);
+                robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 3);
                 UpdateMWeights(residuals, robustScale, isTukey, weights);
 
                 if (CountPositiveWeights(weights, InlierWeightCutoff) < 3)
@@ -574,7 +574,7 @@ public static class GeometricFittingEngine
             }
 
             ComputeSignedCircleResiduals(points, model, residuals);
-            robustScale = EstimateConsensusScale(residuals, null, scaleFloor);
+            robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 3);
             UpdateMWeights(residuals, robustScale, isTukey, weights);
         }
         else if (estimator == GeoRobustEstimator.Ransac)
@@ -749,9 +749,10 @@ public static class GeometricFittingEngine
             }
         }
 
+        var consensusBand = usesRansac ? effectiveThreshold * 1.5 : (double?)null;
         var residuals = new double[points.Length];
         ComputeSampsonEllipseResiduals(points, model, residuals);
-        var robustScale = EstimateConsensusScale(residuals, usesRansac ? effectiveThreshold * 1.5 : null, scaleFloor);
+        var robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 5);
         var converged = !usesIrls;
         var iterations = 0;
 
@@ -764,8 +765,7 @@ public static class GeometricFittingEngine
                 iterations = iter + 1;
 
                 ComputeSampsonEllipseResiduals(points, model, residuals);
-                var band = (usesRansac && iter == 0) ? effectiveThreshold * 1.5 : (double?)null;
-                robustScale = EstimateConsensusScale(residuals, band, scaleFloor);
+                robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 5);
                 UpdateMWeights(residuals, robustScale, isTukey, weights);
 
                 if (CountPositiveWeights(weights, InlierWeightCutoff) < 5)
@@ -791,7 +791,7 @@ public static class GeometricFittingEngine
             }
 
             ComputeSampsonEllipseResiduals(points, model, residuals);
-            robustScale = EstimateConsensusScale(residuals, null, scaleFloor);
+            robustScale = EstimateConsensusScale(residuals, consensusBand, scaleFloor, minConsensusCount: 5);
             UpdateMWeights(residuals, robustScale, isTukey, weights);
         }
         else if (estimator == GeoRobustEstimator.Ransac)
@@ -1906,7 +1906,7 @@ public static class GeometricFittingEngine
         return gradNorm > 1e-9 ? Math.Abs(f) / gradNorm : Math.Min(a, b);
     }
 
-    private static double EstimateConsensusScale(double[] residuals, double? maxAbsBand, double floor)
+    private static double EstimateConsensusScale(double[] residuals, double? maxAbsBand, double floor, int minConsensusCount)
     {
         double[] subset;
         if (maxAbsBand.HasValue)
@@ -1921,7 +1921,13 @@ public static class GeometricFittingEngine
                 }
             }
 
-            subset = filtered.Count >= 3 ? filtered.ToArray() : (double[])residuals.Clone();
+            if (filtered.Count < minConsensusCount)
+            {
+                // 保持在 RANSAC 一致集邻域尺度内，绝不回退至会被 >50% 离群点炸毁的全量无界 MAD
+                return Math.Max(floor, band / TukeyTuningConstant);
+            }
+
+            subset = filtered.ToArray();
         }
         else
         {
@@ -1940,7 +1946,9 @@ public static class GeometricFittingEngine
         }
 
         var mad = ComputeMedianInPlace(subset) * MadToGaussianSigma;
-        return Math.Max(floor, mad);
+        return maxAbsBand.HasValue
+            ? Math.Clamp(mad, floor, Math.Max(floor, maxAbsBand.Value))
+            : Math.Max(floor, mad);
     }
 
     private static double ComputeMedianInPlace(double[] values)
