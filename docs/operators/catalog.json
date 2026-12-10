@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T06:33:33.8071656+00:00",
-  "generationFingerprint": "5BD4D9C8EDAFA4BA5E1B3B543D449A4C364389C60077677A884662372F334F9F",
+  "generatedAt": "2026-12-10T09:28:08.5804070+00:00",
+  "generationFingerprint": "F742ECDCC4FECDD1EB54B9602D937F824739342AC360A1A8094963DF9DA34C55",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -22,6 +22,7 @@
       "ArrayIndexer",
       "BlobAnalysis",
       "BlobLabeling",
+      "CaliperTool",
       "CodeRecognition",
       "ColorDetection",
       "ColorMeasurement",
@@ -26275,7 +26276,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "卡尺工具",
-      "description": "沿扫描线检测边缘对并输出宽度。",
+      "description": "沿扫描带检测单边缘或边缘对并输出亚像素位置与宽度，支持物理空间 Steger 高斯导数、截尾鲁棒投影与宽度评分非相邻配对。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -26322,12 +26323,15 @@
           }
         ]
       },
-      "version": "1.2.1",
+      "version": "1.3.0",
       "keywords": [
         "caliper",
         "distance",
         "edge",
         "edge pair",
+        "gaussian derivative",
+        "single edge",
+        "steger",
         "width"
       ],
       "tags": [
@@ -26340,7 +26344,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于沿扫描线检测边缘对并输出宽度。运行时从声明输入端口读取数据，按参数表解析配…",
+      "algorithm": "该算子用于沿扫描带检测单边缘或边缘对并输出亚像素位置与宽度，支持物理空间 Stege…",
       "inputPorts": [
         {
           "name": "Image",
@@ -26365,6 +26369,12 @@
         {
           "name": "Width",
           "displayName": "宽度",
+          "dataType": "Float",
+          "isRequired": false
+        },
+        {
+          "name": "EdgePosition",
+          "displayName": "Edge Position",
           "dataType": "Float",
           "isRequired": false
         },
@@ -26506,6 +26516,10 @@
             {
               "value": "edge_pairs",
               "label": "边缘对"
+            },
+            {
+              "value": "single_edge",
+              "label": "单边缘"
             }
           ]
         },
@@ -26532,6 +26546,103 @@
               "label": "任意"
             }
           ]
+        },
+        {
+          "name": "PairSelect",
+          "displayName": "Pair Select",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "First",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "First",
+              "label": "First"
+            },
+            {
+              "value": "Last",
+              "label": "Last"
+            },
+            {
+              "value": "Strongest",
+              "label": "Strongest"
+            },
+            {
+              "value": "BestScore",
+              "label": "BestScore"
+            },
+            {
+              "value": "ClosestToCenter",
+              "label": "ClosestToCenter"
+            }
+          ]
+        },
+        {
+          "name": "EdgeSelect",
+          "displayName": "Edge Select",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "First",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "First",
+              "label": "First"
+            },
+            {
+              "value": "Last",
+              "label": "Last"
+            },
+            {
+              "value": "Strongest",
+              "label": "Strongest"
+            },
+            {
+              "value": "ClosestToCenter",
+              "label": "ClosestToCenter"
+            },
+            {
+              "value": "All",
+              "label": "全部"
+            }
+          ]
+        },
+        {
+          "name": "ExpectedWidth",
+          "displayName": "Expected Width (px)",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "10000",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MinWidth",
+          "displayName": "Min Width (px)",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "10000",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "MaxWidth",
+          "displayName": "Max Width (px)",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "10000",
+          "isRequired": true,
+          "options": null
         },
         {
           "name": "SubpixelAccuracy",
@@ -26563,13 +26674,403 @@
               "label": "gradient_moment"
             },
             {
+              "value": "gaussian_derivative",
+              "label": "gaussian_derivative (Steger 1D)"
+            },
+            {
               "value": "zernike",
               "label": "zernike (legacy alias)"
             }
           ]
+        },
+        {
+          "name": "SigmaPx",
+          "displayName": "Gaussian Sigma (px)",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "1.2",
+          "min": "0.5",
+          "max": "10",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "ProjectionWidth",
+          "displayName": "Projection Width (px)",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "2000",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "ProjectionTrimRatio",
+          "displayName": "Projection Trim Ratio",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "0.45",
+          "isRequired": true,
+          "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "Angle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Direction",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_ANGLE_ONLY_IN_CUSTOM_DIRECTION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Direction",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Direction",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EdgeSelect",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "single_edge"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_EDGE_SELECT_ONLY_IN_SINGLE_EDGE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "single_edge"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "single_edge"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ExpectedWidth",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MaxWidth",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinWidth",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "PairDirection",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "PairSelect",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasureMode",
+                "comparison": "not-equals",
+                "value": "edge_pairs"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SigmaPx",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "SubPixelMode",
+                "comparison": "not-equals",
+                "value": "gaussian_derivative"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CALIPER_SIGMA_ONLY_IN_GAUSSIAN_DERIVATIVE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "SubPixelMode",
+                "comparison": "not-equals",
+                "value": "gaussian_derivative"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "SubPixelMode",
+                "comparison": "not-equals",
+                "value": "gaussian_derivative"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -26646,7 +27147,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "A85552FEF127ADFAAB69D0F3E1222CD6061474CD11195B14FCEDFAA66D61E0F5",
+      "generationFingerprint": "386F5288DE7CBFC28105CB819F0ED71853A6A5DCAF6434C7AE96D442E03D750F",
       "docPath": "算子资料/算子名片/CaliperTool.md"
     },
     {

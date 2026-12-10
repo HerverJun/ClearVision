@@ -1,6 +1,6 @@
 // CaliperToolOperator.cs
 // 卡尺测量算子
-// 基于边缘搜索执行宽度与位置测量
+// 基于边缘搜索执行宽度与位置测量，支持 Steger 1D 高斯导数亚像素模型、截尾鲁棒投影与宽度评分非相邻配对
 // 作者：蘅芜君
 using System.Collections;
 using ClearVision.Product.Core.Attributes;
@@ -11,23 +11,27 @@ using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.ImageProcessing;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 /// <summary>
-/// Industrial caliper-like edge pair detector over a single scan line.
+/// Industrial caliper edge and edge-pair detector over a 1D scan band.
+/// Supports legacy gradient centroid/moment modes as well as physical-space Steger 1D Gaussian-derivative,
+/// alpha-trimmed robust band projection, single-edge localization, and Cognex/Halcon width-scored pairing.
 /// </summary>
 [OperatorMeta(
     DisplayName = "卡尺工具",
-    Description = "沿扫描线检测边缘对并输出宽度。",
+    Description = "沿扫描带检测单边缘或边缘对并输出亚像素位置与宽度，支持物理空间 Steger 高斯导数、截尾鲁棒投影与宽度评分非相邻配对。",
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "caliper",
-    Keywords = new[] { "caliper", "edge pair", "width", "distance", "edge" },
-    Version = "1.2.1"
+    Keywords = new[] { "caliper", "edge pair", "single edge", "width", "distance", "edge", "steger", "gaussian derivative" },
+    Version = "1.3.0"
 )]
 [InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
 [InputPort("SearchRegion", "Search Region", PortDataType.Rectangle, IsRequired = false)]
 [OutputPort("Image", "Image", PortDataType.Image)]
 [OutputPort("Width", "Width", PortDataType.Float)]
+[OutputPort("EdgePosition", "Edge Position", PortDataType.Float)]
 [OutputPort("EdgePairs", "Edge Pairs", PortDataType.PointList)]
 [OutputPort("PairCount", "Pair Count", PortDataType.Integer)]
 [OutputPort("PairDistances", "Pair Distances", PortDataType.Any)]
@@ -40,10 +44,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("Polarity", "Polarity", "enum", DefaultValue = "Both", Options = new[] { "DarkToLight|DarkToLight", "LightToDark|LightToDark", "Both|Both" })]
 [OperatorParam("EdgeThreshold", "Edge Threshold", "double", DefaultValue = 18.0, Min = 1.0, Max = 255.0)]
 [OperatorParam("ExpectedCount", "Expected Count", "int", DefaultValue = 1, Min = 1, Max = 100)]
-[OperatorParam("MeasureMode", "Measure Mode", "enum", DefaultValue = "edge_pairs", Options = new[] { "edge_pairs|edge_pairs" })]
+[OperatorParam("MeasureMode", "Measure Mode", "enum", DefaultValue = "edge_pairs", Options = new[] { "edge_pairs|edge_pairs", "single_edge|single_edge" })]
 [OperatorParam("PairDirection", "Pair Direction", "enum", DefaultValue = "any", Options = new[] { "positive_to_negative|positive_to_negative", "negative_to_positive|negative_to_positive", "any|any" })]
+[OperatorParam("PairSelect", "Pair Select", "enum", DefaultValue = "First", Options = new[] { "First|First", "Last|Last", "Strongest|Strongest", "BestScore|BestScore", "ClosestToCenter|ClosestToCenter" })]
+[OperatorParam("EdgeSelect", "Edge Select", "enum", DefaultValue = "First", Options = new[] { "First|First", "Last|Last", "Strongest|Strongest", "ClosestToCenter|ClosestToCenter", "All|All" })]
+[OperatorParam("ExpectedWidth", "Expected Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
+[OperatorParam("MinWidth", "Min Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
+[OperatorParam("MaxWidth", "Max Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
 [OperatorParam("SubpixelAccuracy", "Subpixel Accuracy", "bool", DefaultValue = false)]
-[OperatorParam("SubPixelMode", "Sub Pixel Mode", "enum", DefaultValue = "gradient_centroid", Options = new[] { "gradient_centroid|gradient_centroid", "gradient_moment|gradient_moment", "zernike|zernike (legacy alias)" })]
+[OperatorParam("SubPixelMode", "Sub Pixel Mode", "enum", DefaultValue = "gradient_centroid", Options = new[] { "gradient_centroid|gradient_centroid", "gradient_moment|gradient_moment", "gaussian_derivative|gaussian_derivative (Steger 1D)", "zernike|zernike (legacy alias)" })]
+[OperatorParam("SigmaPx", "Gaussian Sigma (px)", "double", DefaultValue = 1.2, Min = 0.5, Max = 10.0)]
+[OperatorParam("ProjectionWidth", "Projection Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 2000.0)]
+[OperatorParam("ProjectionTrimRatio", "Projection Trim Ratio", "double", DefaultValue = 0.0, Min = 0.0, Max = 0.45)]
+[OperatorParameterRule("Angle", DisabledWhenAll = new[] { "Direction!=Custom" }, HiddenWhenAll = new[] { "Direction!=Custom" }, IgnoredWhenAll = new[] { "Direction!=Custom" }, ReasonCode = "CALIPER_ANGLE_ONLY_IN_CUSTOM_DIRECTION")]
+[OperatorParameterRule("SigmaPx", DisabledWhenAll = new[] { "SubPixelMode!=gaussian_derivative" }, HiddenWhenAll = new[] { "SubPixelMode!=gaussian_derivative" }, IgnoredWhenAll = new[] { "SubPixelMode!=gaussian_derivative" }, ReasonCode = "CALIPER_SIGMA_ONLY_IN_GAUSSIAN_DERIVATIVE")]
+[OperatorParameterRule("PairDirection", DisabledWhenAll = new[] { "MeasureMode!=edge_pairs" }, HiddenWhenAll = new[] { "MeasureMode!=edge_pairs" }, IgnoredWhenAll = new[] { "MeasureMode!=edge_pairs" }, ReasonCode = "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS")]
+[OperatorParameterRule("PairSelect", DisabledWhenAll = new[] { "MeasureMode!=edge_pairs" }, HiddenWhenAll = new[] { "MeasureMode!=edge_pairs" }, IgnoredWhenAll = new[] { "MeasureMode!=edge_pairs" }, ReasonCode = "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS")]
+[OperatorParameterRule("ExpectedWidth", DisabledWhenAll = new[] { "MeasureMode!=edge_pairs" }, HiddenWhenAll = new[] { "MeasureMode!=edge_pairs" }, IgnoredWhenAll = new[] { "MeasureMode!=edge_pairs" }, ReasonCode = "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS")]
+[OperatorParameterRule("MinWidth", DisabledWhenAll = new[] { "MeasureMode!=edge_pairs" }, HiddenWhenAll = new[] { "MeasureMode!=edge_pairs" }, IgnoredWhenAll = new[] { "MeasureMode!=edge_pairs" }, ReasonCode = "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS")]
+[OperatorParameterRule("MaxWidth", DisabledWhenAll = new[] { "MeasureMode!=edge_pairs" }, HiddenWhenAll = new[] { "MeasureMode!=edge_pairs" }, IgnoredWhenAll = new[] { "MeasureMode!=edge_pairs" }, ReasonCode = "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS")]
+[OperatorParameterRule("EdgeSelect", DisabledWhenAll = new[] { "MeasureMode!=single_edge" }, HiddenWhenAll = new[] { "MeasureMode!=single_edge" }, IgnoredWhenAll = new[] { "MeasureMode!=single_edge" }, ReasonCode = "CALIPER_EDGE_SELECT_ONLY_IN_SINGLE_EDGE")]
 public class CaliperToolOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CaliperTool;
@@ -57,6 +77,8 @@ public class CaliperToolOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
@@ -75,12 +97,27 @@ public class CaliperToolOperator : OperatorBase
         var expectedCount = GetIntParam(@operator, "ExpectedCount", 1, 1, 100);
         var measureMode = GetStringParam(@operator, "MeasureMode", "edge_pairs");
         var pairDirection = GetStringParam(@operator, "PairDirection", "any");
+        var pairSelect = GetStringParam(@operator, "PairSelect", "First");
+        var edgeSelect = GetStringParam(@operator, "EdgeSelect", "First");
+        var expectedWidth = GetDoubleParam(@operator, "ExpectedWidth", 0.0, 0.0, 10000.0);
+        var minWidth = GetDoubleParam(@operator, "MinWidth", 0.0, 0.0, 10000.0);
+        var maxWidth = GetDoubleParam(@operator, "MaxWidth", 0.0, 0.0, 10000.0);
         var subpixel = GetBoolParam(@operator, "SubpixelAccuracy", false);
         var requestedSubPixelMode = GetStringParam(@operator, "SubPixelMode", "gradient_centroid");
         var subPixelMode = NormalizeSubPixelMode(requestedSubPixelMode);
-        if (!measureMode.Equals("edge_pairs", StringComparison.OrdinalIgnoreCase))
+        var sigmaPx = GetDoubleParam(@operator, "SigmaPx", 1.2, 0.5, 10.0);
+        var projectionWidth = GetDoubleParam(@operator, "ProjectionWidth", 0.0, 0.0, 2000.0);
+        var projectionTrimRatio = GetDoubleParam(@operator, "ProjectionTrimRatio", 0.0, 0.0, 0.45);
+
+        var isSingleEdgeMode = measureMode.Equals("single_edge", StringComparison.OrdinalIgnoreCase);
+        if (!isSingleEdgeMode && !measureMode.Equals("edge_pairs", StringComparison.OrdinalIgnoreCase))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("MeasureMode must be edge_pairs"));
+            return Task.FromResult(OperatorExecutionOutput.Failure("MeasureMode must be edge_pairs or single_edge"));
+        }
+
+        if (minWidth > 0.0 && maxWidth > 0.0 && minWidth > maxWidth)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("MinWidth cannot be greater than MaxWidth"));
         }
 
         using var gray = new Mat();
@@ -93,53 +130,211 @@ public class CaliperToolOperator : OperatorBase
             Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
         }
 
+        var isGaussianDerivative = subPixelMode.Equals("gaussian_derivative", StringComparison.OrdinalIgnoreCase);
+        var useBoundedProjection = isGaussianDerivative || projectionWidth > 0.0 || projectionTrimRatio > 1e-9;
         var roi = ParseSearchRect(inputs, gray.Width, gray.Height);
-        var scan = BuildScanLine(roi, direction, angleDeg);
-        var sampleCount = ResolveProfileSampleCount(scan.Length, subpixel);
-        var averagingThickness = Math.Clamp(Math.Min(roi.Width, roi.Height) / 6.0, 3.0, 9.0);
-        var profile = IndustrialCaliperKernel.SampleBandProfile(gray, scan.Start, scan.End, averagingThickness, sampleCount);
-        var adaptiveThreshold = Math.Max(edgeThreshold, IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 3.0));
-        var kernelEdges = IndustrialCaliperKernel.DetectEdges(profile, adaptiveThreshold, polarity);
-        var detectedEdges = new List<DetectedEdge>(kernelEdges.Count);
-        var subPixelDetector = subpixel ? new SubPixelEdgeDetector() : null;
+        var scan = useBoundedProjection
+            ? BuildBoundedScanLine(roi, direction, angleDeg)
+            : BuildScanLine(roi, direction, angleDeg);
+        var sampleCount = isGaussianDerivative
+            ? Math.Clamp((int)Math.Round(Math.Max(scan.Length, 1.0)) + 1, 8, 4096)
+            : ResolveProfileSampleCount(scan.Length, subpixel);
+        var samplePitchPx = scan.Length / Math.Max(sampleCount - 1, 1);
 
-        foreach (var edge in kernelEdges)
+        double[] profile;
+        if (useBoundedProjection)
         {
-            var profilePosition = edge.Position;
-            if (subpixel)
-            {
-                var polarityName = edge.Polarity == IndustrialCaliperPolarity.DarkToLight
-                    ? "DarkToLight"
-                    : "LightToDark";
-                var refinedT = RefineSubpixel(
-                    profile,
-                    (int)Math.Round(edge.Position),
-                    edge.Position / Math.Max(sampleCount - 1, 1),
-                    sampleCount,
-                    adaptiveThreshold,
-                    polarityName,
-                    subPixelMode,
-                    subPixelDetector);
-                profilePosition = refinedT * Math.Max(sampleCount - 1, 1);
-            }
-            else
-            {
-                profilePosition = Math.Round(profilePosition);
-            }
-
-            var point = IndustrialCaliperKernel.InterpolatePosition(scan.Start, scan.End, profilePosition, sampleCount);
-            var localizationSigmaPx = EstimateLocalizationSigmaPx(profile, profilePosition, sampleCount, scan.Length);
-            detectedEdges.Add(new DetectedEdge(
-                (int)Math.Round(profilePosition),
-                edge.Polarity == IndustrialCaliperPolarity.DarkToLight ? EdgePolarity.DarkToLight : EdgePolarity.LightToDark,
-                point,
-                localizationSigmaPx,
-                double.NaN,
-                false,
-                "Legacy"));
+            var maxPerpSpan = ResolveMaxPerpendicularSpan(roi, direction);
+            var effectiveSpan = projectionWidth > 0.0
+                ? Math.Clamp(projectionWidth - 1.0, 0.0, maxPerpSpan)
+                : Math.Clamp(maxPerpSpan, 0.0, 2000.0);
+            profile = SampleBoundedBandProfile(
+                gray,
+                roi,
+                scan.Start,
+                scan.End,
+                effectiveSpan,
+                sampleCount,
+                projectionTrimRatio,
+                cancellationToken);
+        }
+        else
+        {
+            var averagingThickness = Math.Clamp(Math.Min(roi.Width, roi.Height) / 6.0, 3.0, 9.0);
+            profile = IndustrialCaliperKernel.SampleBandProfile(
+                gray,
+                scan.Start,
+                scan.End,
+                averagingThickness,
+                sampleCount,
+                cancellationToken);
         }
 
-        var pairs = BuildEdgePairs(detectedEdges, pairDirection, expectedCount);
+        var detectedEdges = new List<DetectedEdge>();
+        var engineEdges = new List<CaliperDetectedEdge>();
+        var edgeModelName = isGaussianDerivative ? "GaussianDerivative" : "Legacy";
+
+        if (isGaussianDerivative)
+        {
+            var dogEdges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+                profile,
+                new CaliperGaussianDerivativeOptions(edgeThreshold, polarity, sigmaPx, samplePitchPx),
+                cancellationToken);
+
+            foreach (var edge in dogEdges)
+            {
+                var profilePosition = subpixel ? edge.SamplePosition : Math.Round(edge.SamplePosition);
+                var physPos = profilePosition * samplePitchPx;
+                var point = IndustrialCaliperKernel.InterpolatePosition(scan.Start, scan.End, profilePosition, sampleCount);
+                var mappedPolarity = edge.Polarity == CaliperEdgePolarity.DarkToLight
+                    ? EdgePolarity.DarkToLight
+                    : EdgePolarity.LightToDark;
+
+                engineEdges.Add(edge with { SamplePosition = profilePosition, PhysicalPositionPx = physPos });
+                detectedEdges.Add(new DetectedEdge(
+                    (int)Math.Round(profilePosition),
+                    mappedPolarity,
+                    point,
+                    edge.LocalizationSigmaPx,
+                    edge.ResidualRmse,
+                    edge.Ambiguous,
+                    edgeModelName,
+                    edge.Strength,
+                    physPos));
+            }
+        }
+        else
+        {
+            var adaptiveThreshold = Math.Max(edgeThreshold, IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 3.0));
+            var kernelEdges = IndustrialCaliperKernel.DetectEdges(profile, adaptiveThreshold, polarity);
+            var subPixelDetector = subpixel ? new SubPixelEdgeDetector() : null;
+
+            foreach (var edge in kernelEdges)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var profilePosition = edge.Position;
+                if (subpixel)
+                {
+                    var polarityName = edge.Polarity == IndustrialCaliperPolarity.DarkToLight
+                        ? "DarkToLight"
+                        : "LightToDark";
+                    var refinedT = RefineSubpixel(
+                        profile,
+                        (int)Math.Round(edge.Position),
+                        edge.Position / Math.Max(sampleCount - 1, 1),
+                        sampleCount,
+                        adaptiveThreshold,
+                        polarityName,
+                        subPixelMode,
+                        subPixelDetector);
+                    profilePosition = refinedT * Math.Max(sampleCount - 1, 1);
+                }
+                else
+                {
+                    profilePosition = Math.Round(profilePosition);
+                }
+
+                var point = IndustrialCaliperKernel.InterpolatePosition(scan.Start, scan.End, profilePosition, sampleCount);
+                var localizationSigmaPx = EstimateLocalizationSigmaPx(profile, profilePosition, sampleCount, scan.Length);
+                var physPos = profilePosition * samplePitchPx;
+                var mappedPolarity = edge.Polarity == IndustrialCaliperPolarity.DarkToLight
+                    ? EdgePolarity.DarkToLight
+                    : EdgePolarity.LightToDark;
+
+                engineEdges.Add(new CaliperDetectedEdge(
+                    profilePosition,
+                    physPos,
+                    edge.Strength,
+                    edge.Polarity == IndustrialCaliperPolarity.DarkToLight
+                        ? CaliperEdgePolarity.DarkToLight
+                        : CaliperEdgePolarity.LightToDark,
+                    double.NaN,
+                    localizationSigmaPx,
+                    false));
+
+                detectedEdges.Add(new DetectedEdge(
+                    (int)Math.Round(profilePosition),
+                    mappedPolarity,
+                    point,
+                    localizationSigmaPx,
+                    double.NaN,
+                    false,
+                    edgeModelName,
+                    edge.Strength,
+                    physPos));
+            }
+        }
+
+        var finiteModelResiduals = detectedEdges.Where(edge => double.IsFinite(edge.ModelResidual)).Select(edge => edge.ModelResidual).ToArray();
+        var fitResidual = finiteModelResiduals.Length > 0 ? Math.Sqrt(finiteModelResiduals.Average(value => value * value)) : double.NaN;
+        var ambiguityCount = detectedEdges.Count(edge => edge.Ambiguous);
+        var edgeDiagnostics = detectedEdges.Select(edge => new Dictionary<string, object>
+        {
+            ["Index"] = edge.Index,
+            ["Model"] = edge.Model,
+            ["ResidualRmse"] = edge.ModelResidual,
+            ["LocalizationSigmaPx"] = edge.LocalizationSigmaPx,
+            ["Strength"] = edge.Strength,
+            ["PhysicalPositionPx"] = edge.PhysicalPositionPx,
+            ["Ambiguous"] = edge.Ambiguous,
+            ["Polarity"] = edge.Polarity.ToString()
+        }).ToArray();
+
+        if (isSingleEdgeMode)
+        {
+            return Task.FromResult(ExecuteSingleEdgeOutput(
+                @operator,
+                src,
+                scan,
+                sampleCount,
+                samplePitchPx,
+                expectedCount,
+                edgeSelect,
+                requestedSubPixelMode,
+                subPixelMode,
+                edgeModelName,
+                isGaussianDerivative,
+                engineEdges,
+                detectedEdges,
+                fitResidual,
+                ambiguityCount,
+                edgeDiagnostics));
+        }
+
+        var useScoredPairing = isGaussianDerivative
+            || !pairSelect.Equals("First", StringComparison.OrdinalIgnoreCase)
+            || expectedWidth > 0.0
+            || minWidth > 0.0
+            || maxWidth > 0.0;
+
+        var pairs = new List<(int First, int Second)>();
+        var pairScores = new List<double>();
+        if (useScoredPairing)
+        {
+            var scoredPairs = CaliperMeasurementEngine.BuildScoredPairs(
+                engineEdges,
+                new CaliperPairSelectionOptions(
+                    pairDirection,
+                    pairSelect,
+                    expectedCount,
+                    expectedWidth,
+                    minWidth,
+                    maxWidth,
+                    scan.Length * 0.5));
+            foreach (var sp in scoredPairs)
+            {
+                pairs.Add((sp.FirstIndex, sp.SecondIndex));
+                pairScores.Add(sp.Score);
+            }
+        }
+        else
+        {
+            pairs = BuildEdgePairs(detectedEdges, pairDirection, expectedCount);
+            foreach (var (first, second) in pairs)
+            {
+                pairScores.Add(0.5 * (detectedEdges[first].Strength + detectedEdges[second].Strength));
+            }
+        }
 
         var pairDistances = new List<double>(pairs.Count);
         var pairUncertainties = new List<double>(pairs.Count);
@@ -166,37 +361,22 @@ public class CaliperToolOperator : OperatorBase
         var pairUncertainty = pairUncertainties.Count > 0 ? pairUncertainties.Average() : double.NaN;
         var pairCount = pairDistances.Count;
         var widthValue = averageDistance;
-        var samplePitchPx = scan.Length / Math.Max(sampleCount - 1, 1);
+        var firstEdgePosition = pairs.Count > 0 ? detectedEdges[pairs[0].First].PhysicalPositionPx : 0.0;
         var reportedUncertaintyPx = pairCount > 0
             ? Math.Max(distanceStdDev, pairUncertainty)
             : double.NaN;
-        var finiteModelResiduals = detectedEdges.Where(edge => double.IsFinite(edge.ModelResidual)).Select(edge => edge.ModelResidual).ToArray();
-        var fitResidual = finiteModelResiduals.Length > 0 ? Math.Sqrt(finiteModelResiduals.Average(value => value * value)) : double.NaN;
-        var ambiguityCount = detectedEdges.Count(edge => edge.Ambiguous);
-        var edgeDiagnostics = detectedEdges.Select(edge => new Dictionary<string, object>
-        {
-            ["Index"] = edge.Index,
-            ["Model"] = edge.Model,
-            ["ResidualRmse"] = edge.ModelResidual,
-            ["LocalizationSigmaPx"] = edge.LocalizationSigmaPx,
-            ["Ambiguous"] = edge.Ambiguous,
-            ["Polarity"] = edge.Polarity.ToString()
-        }).ToArray();
 
         var resultImage = src.Clone();
         var drawEdges = BuildDrawEdgeList(detectedEdges, pairs, pairedEdgePoints, measureMode);
         DrawScanAndEdges(resultImage, scan, drawEdges, pairCount, widthValue);
 
-        var edgePairsOutput = measureMode.Equals("edge_pairs", StringComparison.OrdinalIgnoreCase)
-            ? pairedEdgePoints
-            : detectedEdges.Select(e => e.Point).ToList();
-
         if (pairCount < expectedCount)
         {
+            resultImage.Dispose();
             var failure = OperatorExecutionOutput.Failure($"[NoFeature] Expected at least {expectedCount} edge pair(s), got {pairCount}");
             failure.OutputData = new Dictionary<string, object>
             {
-                ["EdgeModel"] = "Legacy",
+                ["EdgeModel"] = edgeModelName,
                 ["FitResidual"] = fitResidual,
                 ["UncertaintyPx"] = reportedUncertaintyPx,
                 ["AmbiguityCount"] = ambiguityCount,
@@ -212,12 +392,15 @@ public class CaliperToolOperator : OperatorBase
         var output = CreateImageOutput(resultImage, new Dictionary<string, object>
         {
             { "Width", widthValue },
-            { "EdgePairs", edgePairsOutput },
+            { "EdgePosition", firstEdgePosition },
+            { "EdgePairs", pairedEdgePoints },
             { "PairCount", pairCount },
             { "PairDistances", pairDistances },
+            { "PairScores", pairScores },
             { "AverageDistance", averageDistance },
             { "DistanceStdDev", distanceStdDev },
             { "PairUncertainties", pairUncertainties },
+            { "DetectedEdgeCount", detectedEdges.Count },
             { "SamplePitchPx", samplePitchPx },
             { "ProfileSampleCount", sampleCount },
             { "StatusCode", pairCount > 0 ? "OK" : "NoFeature" },
@@ -227,25 +410,146 @@ public class CaliperToolOperator : OperatorBase
         });
         output["RequestedSubPixelMode"] = requestedSubPixelMode;
         output["SubPixelMode"] = subPixelMode;
-        output["EdgeModel"] = "Legacy";
+        output["EdgeModel"] = edgeModelName;
         output["FitResidual"] = fitResidual;
         output["AmbiguityCount"] = ambiguityCount;
         output["AmbiguityRate"] = detectedEdges.Count > 0 ? ambiguityCount / (double)detectedEdges.Count : 0.0;
         output["EdgeDiagnostics"] = edgeDiagnostics;
-        output["MeasurementEvidence"] = MeasurementEvidenceFactory.Create(
+        output["MeasurementEvidence"] = BuildMeasurementEvidence(
             @operator,
             widthValue,
-            "px",
-            "ImagePixel",
             reportedUncertaintyPx,
-            null,
-            MeasurementEvidenceProvenance.Heuristic,
-            $"Legacy/{subPixelMode}",
-            new[] { "HeuristicUncertainty", "LegacyCompatibility" }.Concat(ambiguityCount > 0 ? new[] { "Ambiguous" } : Array.Empty<string>()));
+            isGaussianDerivative,
+            edgeModelName,
+            subPixelMode,
+            ambiguityCount);
         // Override image width key with measured width to match operator output contract.
         output["Width"] = widthValue;
 
         return Task.FromResult(OperatorExecutionOutput.Success(output));
+    }
+
+    private OperatorExecutionOutput ExecuteSingleEdgeOutput(
+        Operator @operator,
+        Mat src,
+        (Point2d Start, Point2d End, double Length) scan,
+        int sampleCount,
+        double samplePitchPx,
+        int expectedCount,
+        string edgeSelect,
+        string requestedSubPixelMode,
+        string subPixelMode,
+        string edgeModelName,
+        bool isGaussianDerivative,
+        IReadOnlyList<CaliperDetectedEdge> engineEdges,
+        IReadOnlyList<DetectedEdge> detectedEdges,
+        double fitResidual,
+        int ambiguityCount,
+        Dictionary<string, object>[] edgeDiagnostics)
+    {
+        var selected = CaliperMeasurementEngine.SelectSingleEdges(engineEdges, edgeSelect, expectedCount, scan.Length * 0.5);
+        var selectedPoints = selected
+            .Select(e => IndustrialCaliperKernel.InterpolatePosition(scan.Start, scan.End, e.SamplePosition, sampleCount))
+            .ToList();
+        var primaryPosition = selected.Count > 0 ? selected[0].PhysicalPositionPx : 0.0;
+        var reportedUncertaintyPx = selected.Count > 0
+            ? selected.Average(static e => e.LocalizationSigmaPx)
+            : double.NaN;
+
+        if (selected.Count < expectedCount)
+        {
+            var failure = OperatorExecutionOutput.Failure($"[NoFeature] Expected at least {expectedCount} edge(s), got {selected.Count}");
+            failure.OutputData = new Dictionary<string, object>
+            {
+                ["EdgeModel"] = edgeModelName,
+                ["FitResidual"] = fitResidual,
+                ["UncertaintyPx"] = reportedUncertaintyPx,
+                ["AmbiguityCount"] = ambiguityCount,
+                ["AmbiguityRate"] = detectedEdges.Count > 0 ? ambiguityCount / (double)detectedEdges.Count : 0.0,
+                ["EdgeDiagnostics"] = edgeDiagnostics,
+                ["DetectedEdgeCount"] = detectedEdges.Count,
+                ["PairCount"] = 0,
+                ["StatusCode"] = "NoFeature"
+            };
+            return failure;
+        }
+
+        var resultImage = src.Clone();
+        DrawScanAndSingleEdges(resultImage, scan, selectedPoints, primaryPosition);
+
+        var output = CreateImageOutput(resultImage, new Dictionary<string, object>
+        {
+            { "Width", 0.0 },
+            { "EdgePosition", primaryPosition },
+            { "EdgePairs", selectedPoints },
+            { "PairCount", 0 },
+            { "PairDistances", new List<double>() },
+            { "PairScores", new List<double>() },
+            { "AverageDistance", 0.0 },
+            { "DistanceStdDev", 0.0 },
+            { "PairUncertainties", new List<double>() },
+            { "DetectedEdgeCount", selected.Count },
+            { "SamplePitchPx", samplePitchPx },
+            { "ProfileSampleCount", sampleCount },
+            { "StatusCode", "OK" },
+            { "StatusMessage", "Success" },
+            { "Confidence", 1.0 },
+            { "UncertaintyPx", reportedUncertaintyPx }
+        });
+        output["RequestedSubPixelMode"] = requestedSubPixelMode;
+        output["SubPixelMode"] = subPixelMode;
+        output["EdgeModel"] = edgeModelName;
+        output["FitResidual"] = fitResidual;
+        output["AmbiguityCount"] = ambiguityCount;
+        output["AmbiguityRate"] = detectedEdges.Count > 0 ? ambiguityCount / (double)detectedEdges.Count : 0.0;
+        output["EdgeDiagnostics"] = edgeDiagnostics;
+        output["MeasurementEvidence"] = BuildMeasurementEvidence(
+            @operator,
+            primaryPosition,
+            reportedUncertaintyPx,
+            isGaussianDerivative,
+            edgeModelName,
+            subPixelMode,
+            ambiguityCount);
+        output["Width"] = 0.0;
+
+        return OperatorExecutionOutput.Success(output);
+    }
+
+    private static MeasurementEvidence BuildMeasurementEvidence(
+        Operator @operator,
+        double value,
+        double uncertaintyPx,
+        bool isGaussianDerivative,
+        string edgeModelName,
+        string subPixelMode,
+        int ambiguityCount)
+    {
+        if (isGaussianDerivative)
+        {
+            var flags = ambiguityCount > 0 ? new[] { "Ambiguous" } : Array.Empty<string>();
+            return MeasurementEvidenceFactory.Create(
+                @operator,
+                value,
+                "px",
+                "ImagePixel",
+                uncertaintyPx,
+                null,
+                MeasurementEvidenceProvenance.StatisticalModel,
+                $"{edgeModelName}/{subPixelMode}",
+                flags);
+        }
+
+        return MeasurementEvidenceFactory.Create(
+            @operator,
+            value,
+            "px",
+            "ImagePixel",
+            uncertaintyPx,
+            null,
+            MeasurementEvidenceProvenance.Heuristic,
+            $"Legacy/{subPixelMode}",
+            new[] { "HeuristicUncertainty", "LegacyCompatibility" }.Concat(ambiguityCount > 0 ? new[] { "Ambiguous" } : Array.Empty<string>()));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
@@ -265,9 +569,10 @@ public class CaliperToolOperator : OperatorBase
         }
 
         var measureMode = GetStringParam(@operator, "MeasureMode", "edge_pairs");
-        if (!measureMode.Equals("edge_pairs", StringComparison.OrdinalIgnoreCase))
+        var validMeasureModes = new[] { "edge_pairs", "single_edge" };
+        if (!validMeasureModes.Contains(measureMode, StringComparer.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("MeasureMode must be edge_pairs");
+            return ValidationResult.Invalid("MeasureMode must be edge_pairs or single_edge");
         }
 
         var pairDirection = GetStringParam(@operator, "PairDirection", "any");
@@ -277,14 +582,167 @@ public class CaliperToolOperator : OperatorBase
             return ValidationResult.Invalid("PairDirection must be positive_to_negative, negative_to_positive or any");
         }
 
+        var pairSelect = GetStringParam(@operator, "PairSelect", "First");
+        var validPairSelect = new[] { "First", "Last", "Strongest", "BestScore", "ClosestToCenter" };
+        if (!validPairSelect.Contains(pairSelect, StringComparer.OrdinalIgnoreCase))
+        {
+            return ValidationResult.Invalid("PairSelect must be First, Last, Strongest, BestScore or ClosestToCenter");
+        }
+
+        var edgeSelect = GetStringParam(@operator, "EdgeSelect", "First");
+        var validEdgeSelect = new[] { "First", "Last", "Strongest", "ClosestToCenter", "All" };
+        if (!validEdgeSelect.Contains(edgeSelect, StringComparer.OrdinalIgnoreCase))
+        {
+            return ValidationResult.Invalid("EdgeSelect must be First, Last, Strongest, ClosestToCenter or All");
+        }
+
         var subPixelMode = NormalizeSubPixelMode(GetStringParam(@operator, "SubPixelMode", "gradient_centroid"));
-        var validModes = new[] { "gradient_centroid", "gradient_moment" };
+        var validModes = new[] { "gradient_centroid", "gradient_moment", "gaussian_derivative" };
         if (!validModes.Contains(subPixelMode, StringComparer.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("SubPixelMode must be gradient_centroid, gradient_moment, or legacy zernike");
+            return ValidationResult.Invalid("SubPixelMode must be gradient_centroid, gradient_moment, gaussian_derivative, or legacy zernike");
+        }
+
+        var sigmaPx = GetDoubleParam(@operator, "SigmaPx", 1.2);
+        if (!double.IsFinite(sigmaPx) || sigmaPx < 0.5 || sigmaPx > 10.0)
+        {
+            return ValidationResult.Invalid("SigmaPx must be between 0.5 and 10.0");
+        }
+
+        var trimRatio = GetDoubleParam(@operator, "ProjectionTrimRatio", 0.0);
+        if (!double.IsFinite(trimRatio) || trimRatio < 0.0 || trimRatio > 0.45)
+        {
+            return ValidationResult.Invalid("ProjectionTrimRatio must be between 0.0 and 0.45");
+        }
+
+        var minWidth = GetDoubleParam(@operator, "MinWidth", 0.0);
+        var maxWidth = GetDoubleParam(@operator, "MaxWidth", 0.0);
+        if (minWidth < 0.0 || maxWidth < 0.0)
+        {
+            return ValidationResult.Invalid("MinWidth and MaxWidth must be non-negative");
+        }
+
+        if (minWidth > 0.0 && maxWidth > 0.0 && minWidth > maxWidth)
+        {
+            return ValidationResult.Invalid("MinWidth cannot be greater than MaxWidth");
         }
 
         return ValidationResult.Valid();
+    }
+
+    private static double ResolveMaxPerpendicularSpan(Rect roi, string direction)
+    {
+        if (direction.Equals("Vertical", StringComparison.OrdinalIgnoreCase))
+        {
+            return Math.Max(0.0, roi.Width - 1.0);
+        }
+
+        if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+        {
+            return Math.Max(0.0, Math.Min(roi.Width, roi.Height) - 1.0);
+        }
+
+        return Math.Max(0.0, roi.Height - 1.0);
+    }
+
+    private static double[] SampleBoundedBandProfile(
+        Mat gray,
+        Rect roi,
+        Point2d start,
+        Point2d end,
+        double perpendicularSpan,
+        int sampleCount,
+        double trimRatio,
+        CancellationToken cancellationToken)
+    {
+        var profile = new double[Math.Max(sampleCount, 2)];
+        var minX = (double)roi.Left;
+        var maxX = (double)(roi.Right - 1);
+        var minY = (double)roi.Top;
+        var maxY = (double)(roi.Bottom - 1);
+        const double boundaryEps = 1e-9;
+
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+        var length = Math.Sqrt((dx * dx) + (dy * dy));
+        if (length <= 1e-9)
+        {
+            var singleValue = SampleGrayBilinear(
+                gray,
+                Math.Clamp(start.X, minX, maxX),
+                Math.Clamp(start.Y, minY, maxY));
+            Array.Fill(profile, singleValue);
+            return profile;
+        }
+
+        var dirX = dx / length;
+        var dirY = dy / length;
+        var normalX = -dirY;
+        var normalY = dirX;
+
+        var safeSpan = Math.Max(0.0, perpendicularSpan);
+        var acrossCount = safeSpan <= 1e-9 ? 1 : (int)Math.Ceiling(safeSpan) + 1;
+        var halfSpan = safeSpan * 0.5;
+        var acrossSamples = new double[acrossCount];
+        var scratch = new double[acrossCount];
+
+        for (var i = 0; i < profile.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var t = profile.Length <= 1 ? 0.0 : (double)i / (profile.Length - 1);
+            var centerX = start.X + ((end.X - start.X) * t);
+            var centerY = start.Y + ((end.Y - start.Y) * t);
+
+            var validCount = 0;
+            for (var j = 0; j < acrossCount; j++)
+            {
+                double offset;
+                if (acrossCount == 1)
+                {
+                    offset = 0.0;
+                }
+                else if (j == 0)
+                {
+                    offset = -halfSpan;
+                }
+                else if (j == acrossCount - 1)
+                {
+                    offset = halfSpan;
+                }
+                else
+                {
+                    offset = -halfSpan + (safeSpan * j / (acrossCount - 1));
+                }
+
+                var sampleX = centerX + (normalX * offset);
+                var sampleY = centerY + (normalY * offset);
+                if (sampleX < minX - boundaryEps || sampleX > maxX + boundaryEps ||
+                    sampleY < minY - boundaryEps || sampleY > maxY + boundaryEps)
+                {
+                    continue;
+                }
+
+                acrossSamples[validCount++] = SampleGrayBilinear(
+                    gray,
+                    Math.Clamp(sampleX, minX, maxX),
+                    Math.Clamp(sampleY, minY, maxY));
+            }
+
+            if (validCount == 0)
+            {
+                acrossSamples[validCount++] = SampleGrayBilinear(
+                    gray,
+                    Math.Clamp(centerX, minX, maxX),
+                    Math.Clamp(centerY, minY, maxY));
+            }
+
+            profile[i] = CaliperMeasurementEngine.ComputeTrimmedMean(
+                acrossSamples.AsSpan(0, validCount),
+                trimRatio,
+                scratch);
+        }
+
+        return profile;
     }
 
     private static Rect ParseSearchRect(Dictionary<string, object>? inputs, int width, int height)
@@ -337,6 +795,59 @@ public class CaliperToolOperator : OperatorBase
         return new Rect(x, y, w, h);
     }
 
+    private static (Point2d Start, Point2d End, double Length) BuildBoundedScanLine(Rect roi, string direction, double angleDeg)
+    {
+        var minX = (double)roi.Left;
+        var maxX = (double)(roi.Right - 1);
+        var minY = (double)roi.Top;
+        var maxY = (double)(roi.Bottom - 1);
+        var cx = (minX + maxX) * 0.5;
+        var cy = (minY + maxY) * 0.5;
+
+        Point2d start;
+        Point2d end;
+
+        if (direction.Equals("Vertical", StringComparison.OrdinalIgnoreCase))
+        {
+            start = new Point2d(cx, minY);
+            end = new Point2d(cx, maxY);
+        }
+        else if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+        {
+            var rad = angleDeg * Math.PI / 180.0;
+            var dirX = Math.Cos(rad);
+            var dirY = Math.Sin(rad);
+            var halfX = (maxX - minX) * 0.5;
+            var halfY = (maxY - minY) * 0.5;
+            var tMax = double.PositiveInfinity;
+            if (Math.Abs(dirX) > 1e-12)
+            {
+                tMax = Math.Min(tMax, halfX / Math.Abs(dirX));
+            }
+
+            if (Math.Abs(dirY) > 1e-12)
+            {
+                tMax = Math.Min(tMax, halfY / Math.Abs(dirY));
+            }
+
+            if (!double.IsFinite(tMax))
+            {
+                tMax = 0.0;
+            }
+
+            start = new Point2d(Math.Clamp(cx - (dirX * tMax), minX, maxX), Math.Clamp(cy - (dirY * tMax), minY, maxY));
+            end = new Point2d(Math.Clamp(cx + (dirX * tMax), minX, maxX), Math.Clamp(cy + (dirY * tMax), minY, maxY));
+        }
+        else
+        {
+            start = new Point2d(minX, cy);
+            end = new Point2d(maxX, cy);
+        }
+
+        var length = Math.Sqrt(((end.X - start.X) * (end.X - start.X)) + ((end.Y - start.Y) * (end.Y - start.Y)));
+        return (start, end, length);
+    }
+
     private static (Point2d Start, Point2d End, double Length) BuildScanLine(Rect roi, string direction, double angleDeg)
     {
         var cx = roi.X + roi.Width / 2.0;
@@ -369,20 +880,6 @@ public class CaliperToolOperator : OperatorBase
         return (start, end, length);
     }
 
-    private static List<double> SampleIntensity(Mat gray, Point2d start, Point2d end, int count)
-    {
-        var samples = new List<double>(count);
-        for (var i = 0; i < count; i++)
-        {
-            var t = count <= 1 ? 0.0 : (double)i / (count - 1);
-            var x = start.X + (end.X - start.X) * t;
-            var y = start.Y + (end.Y - start.Y) * t;
-            samples.Add(SampleGrayBilinear(gray, x, y));
-        }
-
-        return samples;
-    }
-
     private static double SampleGrayBilinear(Mat gray, double x, double y)
     {
         var clampedX = Math.Clamp(x, 0.0, gray.Width - 1.0);
@@ -410,8 +907,6 @@ public class CaliperToolOperator : OperatorBase
         LightToDark
     }
 
-    private readonly record struct EdgeCandidate(int Index, EdgePolarity Polarity);
-
     private readonly record struct DetectedEdge(
         int Index,
         EdgePolarity Polarity,
@@ -419,7 +914,9 @@ public class CaliperToolOperator : OperatorBase
         double LocalizationSigmaPx,
         double ModelResidual,
         bool Ambiguous,
-        string Model);
+        string Model,
+        double Strength,
+        double PhysicalPositionPx);
 
     private static int ResolveProfileSampleCount(double scanLength, bool subpixel)
     {
@@ -482,35 +979,6 @@ public class CaliperToolOperator : OperatorBase
         return median * 1.4826;
     }
 
-    private static List<EdgeCandidate> DetectEdgesSigned(IReadOnlyList<double> samples, double threshold, string polarity)
-    {
-        var edges = new List<EdgeCandidate>();
-
-        for (var i = 1; i < samples.Count; i++)
-        {
-            var grad = samples[i] - samples[i - 1];
-
-            if (grad >= threshold)
-            {
-                if (!polarity.Equals("LightToDark", StringComparison.OrdinalIgnoreCase))
-                {
-                    edges.Add(new EdgeCandidate(i, EdgePolarity.DarkToLight));
-                }
-                continue;
-            }
-
-            if (grad <= -threshold)
-            {
-                if (!polarity.Equals("DarkToLight", StringComparison.OrdinalIgnoreCase))
-                {
-                    edges.Add(new EdgeCandidate(i, EdgePolarity.LightToDark));
-                }
-            }
-        }
-
-        return edges;
-    }
-
     private static List<(int First, int Second)> BuildEdgePairs(
         IReadOnlyList<DetectedEdge> edges,
         string pairDirection,
@@ -567,6 +1035,9 @@ public class CaliperToolOperator : OperatorBase
             "gradient_moment" => "gradient_moment",
             "gradient_centroid" => "gradient_centroid",
             "gradientcentroid" => "gradient_centroid",
+            "gaussianderivative" => "gaussian_derivative",
+            "gaussian_derivative" => "gaussian_derivative",
+            "steger" => "gaussian_derivative",
             _ => normalized
         };
     }
@@ -788,6 +1259,29 @@ public class CaliperToolOperator : OperatorBase
             2);
     }
 
+    private static void DrawScanAndSingleEdges(Mat image, (Point2d Start, Point2d End, double Length) scan, IReadOnlyList<Position> edges, double primaryPosition)
+    {
+        Cv2.Line(image,
+            new Point((int)Math.Round(scan.Start.X), (int)Math.Round(scan.Start.Y)),
+            new Point((int)Math.Round(scan.End.X), (int)Math.Round(scan.End.Y)),
+            new Scalar(0, 255, 255),
+            1);
+
+        foreach (var p in edges)
+        {
+            Cv2.Circle(image, new Point((int)Math.Round(p.X), (int)Math.Round(p.Y)), 3, new Scalar(0, 255, 0), -1);
+        }
+
+        Cv2.PutText(
+            image,
+            $"Caliper Edge: {primaryPosition:F2}px | Count: {edges.Count}",
+            new Point(8, 24),
+            HersheyFonts.HersheySimplex,
+            0.6,
+            new Scalar(255, 255, 255),
+            2);
+    }
+
     private static bool TryGetInt(IDictionary<string, object> dict, string key, out int value)
     {
         value = 0;
@@ -806,5 +1300,3 @@ public class CaliperToolOperator : OperatorBase
         };
     }
 }
-
-
