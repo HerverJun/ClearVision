@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-10 03:13:14 +00:00`
+> 生成时间 / Generated At: `2026-12-10 06:33:33 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -145,7 +145,7 @@
 | `OperatorType.ContourMeasurement` | 轮廓测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 4 | `1.0.0` | 该算子用于计算轮廓面积、周长和质心，并支持按灰度权重估算面积。运行时从声明输入端口读… | [ContourMeasurement](./operators/ContourMeasurement.md) |
 | `OperatorType.GapMeasurement` | 间隙测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 8 | `1.0.0` | 该算子用于通过点或图像投影方式测量间距。运行时从声明输入端口读取数据，按参数表解析配… | [GapMeasurement](./operators/GapMeasurement.md) |
 | `OperatorType.GeoMeasurement` | 几何测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.0.0` | 该算子用于对点、线、圆等几何元素进行通用几何测量。运行时从声明输入端口读取数据，按参… | [GeoMeasurement](./operators/GeoMeasurement.md) |
-| `OperatorType.GeometricFitting` | 几何拟合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 8 | `1.0.0` | 该算子用于根据轮廓点拟合直线、圆或椭圆。运行时从声明输入端口读取数据，按参数表解析配… | [GeometricFitting](./operators/GeometricFitting.md) |
+| `OperatorType.GeometricFitting` | 几何拟合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 12 | `1.2.0` | 该算子用于根据二值轮廓、Devernay 亚像素边缘或输入点集鲁棒拟合直线、圆或椭圆… | [GeometricFitting](./operators/GeometricFitting.md) |
 | `OperatorType.GeometricTolerance` | 二维几何公差判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 7 | 5 | `1.0.1` | 该算子用于基于特征与基准评估平行度、垂直度、位置度、同心度等受限二维公差带并输出判定… | [GeometricTolerance](./operators/GeometricTolerance.md) |
 | `OperatorType.LineLineDistance` | 线线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.0.0` | 该算子用于计算两条直线或线段之间的距离与夹角。运行时从声明输入端口读取数据，按参数表… | [LineLineDistance](./operators/LineLineDistance.md) |
 | `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 5 | `1.2.1` | 该算子用于检测直线特征，输出方向、跨度和拟合质量诊断。运行时从声明输入端口读取数据，… | [LineMeasurement](./operators/LineMeasurement.md) |

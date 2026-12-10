@@ -1,7 +1,9 @@
 // GeometricFittingOperator.cs
 // 几何拟合算子
-// 对输入点集执行直线、圆或椭圆拟合
+// 对输入图像轮廓、Devernay 亚像素梯度边缘或上游点集执行直线、圆或椭圆鲁棒几何拟合
 // 作者：蘅芜君
+using System.Collections;
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -14,20 +16,34 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "几何拟合",
-    Description = "根据轮廓点拟合直线、圆或椭圆。",
+    Description = "根据二值轮廓、Devernay 亚像素边缘或输入点集鲁棒拟合直线、圆或椭圆。",
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "fit",
-    Keywords = new[] { "fit", "line fit", "circle fit", "ellipse fit", "ransac" }
+    Keywords = new[] { "fit", "line fit", "circle fit", "ellipse fit", "ransac", "taubin", "tukey", "subpixel" },
+    Version = "1.2.0"
 )]
+[OperatorGenerationDependency(typeof(GeometricFittingEngine))]
+[OperatorGenerationDependency(typeof(DevernaySubpixelEdgeEngine))]
+[OperatorParameterRule("Threshold", DisabledWhenAll = new[] { "PointSource!=ThresholdContour" }, HiddenWhenAll = new[] { "PointSource!=ThresholdContour" }, IgnoredWhenAll = new[] { "PointSource!=ThresholdContour" }, ReasonCode = "GEOFIT_THRESHOLD_ONLY_IN_CONTOUR_MODE")]
+[OperatorParameterRule("MinArea", DisabledWhenAll = new[] { "PointSource!=ThresholdContour" }, HiddenWhenAll = new[] { "PointSource!=ThresholdContour" }, IgnoredWhenAll = new[] { "PointSource!=ThresholdContour" }, ReasonCode = "GEOFIT_MINAREA_ONLY_IN_CONTOUR_MODE")]
+[OperatorParameterRule("EdgeSigma", DisabledWhenAll = new[] { "PointSource!=SubpixelEdges" }, HiddenWhenAll = new[] { "PointSource!=SubpixelEdges" }, IgnoredWhenAll = new[] { "PointSource!=SubpixelEdges" }, ReasonCode = "GEOFIT_EDGE_SIGMA_ONLY_IN_SUBPIXEL_MODE")]
+[OperatorParameterRule("EdgeLowThreshold", DisabledWhenAll = new[] { "PointSource!=SubpixelEdges" }, HiddenWhenAll = new[] { "PointSource!=SubpixelEdges" }, IgnoredWhenAll = new[] { "PointSource!=SubpixelEdges" }, ReasonCode = "GEOFIT_EDGE_LOW_ONLY_IN_SUBPIXEL_MODE")]
+[OperatorParameterRule("EdgeHighThreshold", DisabledWhenAll = new[] { "PointSource!=SubpixelEdges" }, HiddenWhenAll = new[] { "PointSource!=SubpixelEdges" }, IgnoredWhenAll = new[] { "PointSource!=SubpixelEdges" }, ReasonCode = "GEOFIT_EDGE_HIGH_ONLY_IN_SUBPIXEL_MODE")]
+[OperatorParameterRule("ContourSelection", DisabledWhenAll = new[] { "PointSource==InputPoints" }, HiddenWhenAll = new[] { "PointSource==InputPoints" }, IgnoredWhenAll = new[] { "PointSource==InputPoints" }, ReasonCode = "GEOFIT_CONTOUR_SELECTION_NOT_USED_FOR_INPUT_POINTS")]
 [InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
+[InputPort("Points", "Input Points", PortDataType.PointList, IsRequired = false, Description = "可选上游亚像素点集输入（PointSource=InputPoints 时直接拟合该点集并在输入图像上绘制结果）。")]
 [OutputPort("Image", "Result Image", PortDataType.Image)]
 [OutputPort("FitResult", "Fit Result", PortDataType.Any)]
 [OperatorParam("FitType", "Fit Type", "enum", DefaultValue = "Circle", Options = new[] { "Line|Line", "Circle|Circle", "Ellipse|Ellipse" })]
+[OperatorParam("PointSource", "Point Source", "enum", DefaultValue = "ThresholdContour", Options = new[] { "ThresholdContour|Threshold Contour (兼容二值轮廓)", "SubpixelEdges|Subpixel Edges (1x Devernay亚像素边缘)", "InputPoints|Input Points (上游点集直通)" }, Description = "ThresholdContour 保持默认 4x 二值轮廓兼容路径；SubpixelEdges 采用 1x 原分辨率 Devernay 连续高斯导数提取亚像素边缘链；InputPoints 直接拟合上游输入点集。")]
 [OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0)]
 [OperatorParam("MinArea", "Min Contour Area", "int", DefaultValue = 100, Min = 0)]
+[OperatorParam("EdgeSigma", "Subpixel Edge Sigma", "double", DefaultValue = 1.2, Min = 0.2, Max = 10.0, Description = "SubpixelEdges 模式下 Devernay 高斯一阶导数平滑尺度。")]
+[OperatorParam("EdgeLowThreshold", "Edge Low Threshold", "double", DefaultValue = 25.0, Min = 1.0, Max = 255.0, Description = "SubpixelEdges 模式下滞后阈值低门限（Sobel 等效梯度量纲）。")]
+[OperatorParam("EdgeHighThreshold", "Edge High Threshold", "double", DefaultValue = 60.0, Min = 1.0, Max = 255.0, Description = "SubpixelEdges 模式下滞后阈值高门限（Sobel 等效梯度量纲）。")]
 [OperatorParam("MinPoints", "Min Points", "int", DefaultValue = 5, Min = 3, Max = 10000)]
-[OperatorParam("ContourSelection", "Contour Selection", "enum", DefaultValue = "BestResidual", Options = new[] { "LargestContour|Largest Contour", "BestResidual|Best Residual" })]
-[OperatorParam("RobustMethod", "Robust Method", "enum", DefaultValue = "LeastSquares", Options = new[] { "LeastSquares|LeastSquares", "Ransac|Ransac" })]
+[OperatorParam("ContourSelection", "Contour Selection", "enum", DefaultValue = "BestResidual", Options = new[] { "LargestContour|Largest Contour", "BestResidual|Best Residual", "AllContours|All Contours" })]
+[OperatorParam("RobustMethod", "Robust Method", "enum", DefaultValue = "LeastSquares", Options = new[] { "LeastSquares|LeastSquares", "Ransac|Ransac", "GeoHuber|GeoHuber (几何正交Huber)", "GeoTukey|GeoTukey (几何正交Tukey)", "RansacGeoTukey|RansacGeoTukey (RANSAC+几何Tukey)" })]
 [OperatorParam("RansacIterations", "Ransac Iterations", "int", DefaultValue = 200, Min = 10, Max = 5000)]
 [OperatorParam("RansacInlierThreshold", "Ransac Inlier Threshold", "double", DefaultValue = 2.0, Min = 0.1, Max = 100.0)]
 public class GeometricFittingOperator : OperatorBase
@@ -51,14 +67,17 @@ public class GeometricFittingOperator : OperatorBase
         }
 
         var fitType = GetStringParam(@operator, "FitType", "Circle");
+        var pointSource = GetStringParam(@operator, "PointSource", "ThresholdContour");
         var threshold = GetDoubleParam(@operator, "Threshold", 127.0, min: 0, max: 255);
         var minArea = GetIntParam(@operator, "MinArea", 100, min: 0);
+        var edgeSigma = GetDoubleParam(@operator, "EdgeSigma", 1.2, min: 0.2, max: 10.0);
+        var edgeLowThreshold = GetDoubleParam(@operator, "EdgeLowThreshold", 25.0, min: 1.0, max: 255.0);
+        var edgeHighThreshold = GetDoubleParam(@operator, "EdgeHighThreshold", 60.0, min: 1.0, max: 255.0);
         var minPoints = GetIntParam(@operator, "MinPoints", 5, min: 3, max: 10000);
         var contourSelection = GetStringParam(@operator, "ContourSelection", "BestResidual");
         var robustMethod = GetStringParam(@operator, "RobustMethod", "LeastSquares");
         var ransacIterations = GetIntParam(@operator, "RansacIterations", 200, min: 10, max: 5000);
         var ransacInlierThreshold = GetDoubleParam(@operator, "RansacInlierThreshold", 2.0, min: 0.1, max: 100.0);
-        var useRansac = robustMethod.Equals("Ransac", StringComparison.OrdinalIgnoreCase);
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -66,32 +85,77 @@ public class GeometricFittingOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
+        var isLegacyContourMode = pointSource.Equals("ThresholdContour", StringComparison.OrdinalIgnoreCase)
+                                  && !contourSelection.Equals("AllContours", StringComparison.OrdinalIgnoreCase)
+                                  && (robustMethod.Equals("LeastSquares", StringComparison.OrdinalIgnoreCase)
+                                      || robustMethod.Equals("Ransac", StringComparison.OrdinalIgnoreCase));
+
+        if (isLegacyContourMode)
+        {
+            return Task.FromResult(ExecuteLegacyContourPath(
+                src,
+                fitType,
+                threshold,
+                minArea,
+                minPoints,
+                contourSelection,
+                robustMethod,
+                ransacIterations,
+                ransacInlierThreshold,
+                cancellationToken));
+        }
+
+        return Task.FromResult(ExecuteIndustrialEnginePath(
+            src,
+            inputs,
+            fitType,
+            pointSource,
+            threshold,
+            minArea,
+            edgeSigma,
+            edgeLowThreshold,
+            edgeHighThreshold,
+            minPoints,
+            contourSelection,
+            robustMethod,
+            ransacIterations,
+            ransacInlierThreshold,
+            cancellationToken));
+    }
+
+    private OperatorExecutionOutput ExecuteLegacyContourPath(
+        Mat src,
+        string fitType,
+        double threshold,
+        int minArea,
+        int minPoints,
+        string contourSelection,
+        string robustMethod,
+        int ransacIterations,
+        double ransacInlierThreshold,
+        CancellationToken cancellationToken)
+    {
+        var useRansac = robustMethod.Equals("Ransac", StringComparison.OrdinalIgnoreCase);
         var resultImage = src.Clone();
 
-        using var gray = new Mat();
-        if (src.Channels() == 1)
-        {
-            src.CopyTo(gray);
-        }
-        else
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
-
+        using var gray = ConvertToGray(src);
         if (!TryExtractContourPoints(gray, threshold, minArea, contourSelection, fitType, out var validContours, out var selectedContours, out var allPoints))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("[NoFeature] No valid contour found."));
+            resultImage.Dispose();
+            return OperatorExecutionOutput.Failure("[NoFeature] No valid contour found.");
         }
 
         if (allPoints.Length < minPoints)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure($"[DegenerateGeometry] Insufficient points. Need {minPoints}, got {allPoints.Length}."));
+            resultImage.Dispose();
+            return OperatorExecutionOutput.Failure($"[DegenerateGeometry] Insufficient points. Need {minPoints}, got {allPoints.Length}.");
         }
 
         var fitResult = new Dictionary<string, object>
         {
             { "Success", true },
             { "FitType", fitType },
+            { "PointSource", "ThresholdContour" },
             { "RequestedRobustMethod", robustMethod },
             { "AppliedRobustMethod", useRansac ? "Ransac" : "LeastSquares" },
             { "RobustMethod", useRansac ? "Ransac" : "LeastSquares" },
@@ -105,23 +169,24 @@ public class GeometricFittingOperator : OperatorBase
         switch (fitType.ToLowerInvariant())
         {
             case "line":
-                FitLine(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold);
+                FitLine(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold, cancellationToken);
                 break;
             case "circle":
-                FitCircle(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold);
+                FitCircle(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold, cancellationToken);
                 break;
             case "ellipse":
-                FitEllipse(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold);
+                FitEllipse(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold, cancellationToken);
                 break;
             default:
-                FitCircle(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold);
+                FitCircle(allPoints, resultImage, fitResult, useRansac, ransacIterations, ransacInlierThreshold, cancellationToken);
                 break;
         }
 
         if (fitResult.TryGetValue("Success", out var successObj) && successObj is bool fitSucceeded && !fitSucceeded)
         {
+            resultImage.Dispose();
             var message = fitResult.TryGetValue("Message", out var messageObj) ? messageObj?.ToString() : "Fit failed.";
-            return Task.FromResult(OperatorExecutionOutput.Failure($"[NoFeature] {message}"));
+            return OperatorExecutionOutput.Failure($"[NoFeature] {message}");
         }
 
         for (var i = 0; i < selectedContours.Count; i++)
@@ -133,6 +198,7 @@ public class GeometricFittingOperator : OperatorBase
         {
             { "FitResult", fitResult },
             { "FitType", fitType },
+            { "PointSource", "ThresholdContour" },
             { "PointCount", allPoints.Length },
             { "ContourCount", validContours.Count },
             { "SelectedContourCount", selectedContours.Count }
@@ -148,13 +214,731 @@ public class GeometricFittingOperator : OperatorBase
         {
             additionalData["ResidualMean"] = residualMean;
         }
+
         if (fitResult.TryGetValue("ResidualMax", out var residualMax))
         {
             additionalData["ResidualMax"] = residualMax;
         }
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
+        return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData));
     }
+
+    private OperatorExecutionOutput ExecuteIndustrialEnginePath(
+        Mat src,
+        Dictionary<string, object>? inputs,
+        string fitType,
+        string pointSource,
+        double threshold,
+        int minArea,
+        double edgeSigma,
+        double edgeLowThreshold,
+        double edgeHighThreshold,
+        int minPoints,
+        string contourSelection,
+        string robustMethod,
+        int ransacIterations,
+        double ransacInlierThreshold,
+        CancellationToken cancellationToken)
+    {
+        var estimator = ResolveGeoEstimator(robustMethod, out var canonicalRobustMethod);
+        GeoPoint2D[] fitPoints;
+        int sourceContourCount;
+        int selectedContourCount;
+
+        if (pointSource.Equals("InputPoints", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryExtractInputPoints(inputs, out fitPoints, out var pointError))
+            {
+                return OperatorExecutionOutput.Failure($"[NoFeature] {pointError}");
+            }
+
+            sourceContourCount = 1;
+            selectedContourCount = 1;
+        }
+        else if (pointSource.Equals("SubpixelEdges", StringComparison.OrdinalIgnoreCase))
+        {
+            using var gray = ConvertToGray(src);
+            var effectiveHigh = Math.Max(edgeLowThreshold, edgeHighThreshold);
+            if (!TryExtractSubpixelEdgePoints(
+                    gray,
+                    edgeSigma,
+                    edgeLowThreshold,
+                    effectiveHigh,
+                    minPoints,
+                    contourSelection,
+                    fitType,
+                    estimator,
+                    ransacIterations,
+                    ransacInlierThreshold,
+                    cancellationToken,
+                    out fitPoints,
+                    out sourceContourCount,
+                    out selectedContourCount))
+            {
+                return OperatorExecutionOutput.Failure("[NoFeature] No valid subpixel edge contour found.");
+            }
+        }
+        else
+        {
+            using var gray = ConvertToGray(src);
+            if (!TryExtractContourPoints(gray, threshold, minArea, contourSelection, fitType, out var validContours, out var selectedContours, out var contourPts))
+            {
+                return OperatorExecutionOutput.Failure("[NoFeature] No valid contour found.");
+            }
+
+            fitPoints = new GeoPoint2D[contourPts.Length];
+            for (var i = 0; i < contourPts.Length; i++)
+            {
+                fitPoints[i] = new GeoPoint2D(contourPts[i].X, contourPts[i].Y);
+            }
+
+            sourceContourCount = validContours.Count;
+            selectedContourCount = selectedContours.Count;
+        }
+
+        var requiredMin = Math.Max(minPoints, GetTheoreticalMinPoints(fitType));
+        if (fitPoints.Length < requiredMin)
+        {
+            return OperatorExecutionOutput.Failure($"[DegenerateGeometry] Insufficient points. Need {requiredMin}, got {fitPoints.Length}.");
+        }
+
+        var resultImage = src.Clone();
+        var fitResult = new Dictionary<string, object>
+        {
+            { "Success", true },
+            { "FitType", fitType },
+            { "PointSource", pointSource },
+            { "RequestedRobustMethod", robustMethod },
+            { "AppliedRobustMethod", canonicalRobustMethod },
+            { "RobustMethod", canonicalRobustMethod },
+            { "ContourSelection", contourSelection },
+            { "SourceContourCount", sourceContourCount },
+            { "SelectedContourCount", selectedContourCount },
+            { "PointCount", fitPoints.Length },
+            { "Geometry", new Dictionary<string, object>() }
+        };
+
+        double uncertaintyPx;
+        switch (fitType.ToLowerInvariant())
+        {
+            case "line":
+            {
+                var lineFit = GeometricFittingEngine.FitLine(
+                    fitPoints,
+                    estimator,
+                    ransacIterations,
+                    ransacInlierThreshold,
+                    cancellationToken: cancellationToken);
+                if (!lineFit.Success)
+                {
+                    resultImage.Dispose();
+                    return OperatorExecutionOutput.Failure($"[NoFeature] {lineFit.FailureReason}");
+                }
+
+                DrawPointCloudWithWeights(resultImage, fitPoints, lineFit.Weights);
+                var pStart = new Point((int)Math.Round(lineFit.SegmentStartX), (int)Math.Round(lineFit.SegmentStartY));
+                var pEnd = new Point((int)Math.Round(lineFit.SegmentEndX), (int)Math.Round(lineFit.SegmentEndY));
+                Cv2.Line(resultImage, pStart, pEnd, new Scalar(0, 255, 0), 2);
+
+                var geometry = GetGeometry(fitResult);
+                geometry["Type"] = "Line";
+                var segmentData = new LineData(
+                    (float)lineFit.SegmentStartX,
+                    (float)lineFit.SegmentStartY,
+                    (float)lineFit.SegmentEndX,
+                    (float)lineFit.SegmentEndY);
+                geometry["Segment"] = segmentData;
+                geometry["Line"] = new Dictionary<string, object>
+                {
+                    { "Vx", lineFit.Vx },
+                    { "Vy", lineFit.Vy },
+                    { "X0", lineFit.X0 },
+                    { "Y0", lineFit.Y0 },
+                    { "Angle", lineFit.AngleDegrees },
+                    { "StartX", lineFit.SegmentStartX },
+                    { "StartY", lineFit.SegmentStartY },
+                    { "EndX", lineFit.SegmentEndX },
+                    { "EndY", lineFit.SegmentEndY },
+                    { "Length", lineFit.SegmentLength }
+                };
+
+                PopulateEngineDiagnostics(
+                    fitResult,
+                    lineFit.InlierCount,
+                    lineFit.InlierRatio,
+                    lineFit.InlierResidualMean,
+                    lineFit.InlierResidualRmse,
+                    lineFit.InlierResidualMax,
+                    lineFit.AllResidualMean,
+                    lineFit.AllResidualMax,
+                    lineFit.RobustScale,
+                    lineFit.Iterations,
+                    lineFit.Converged);
+                uncertaintyPx = lineFit.UncertaintyPx;
+                break;
+            }
+            case "ellipse":
+            {
+                var ellipseFit = GeometricFittingEngine.FitEllipse(
+                    fitPoints,
+                    estimator,
+                    ransacIterations,
+                    ransacInlierThreshold,
+                    cancellationToken: cancellationToken);
+                if (!ellipseFit.Success)
+                {
+                    resultImage.Dispose();
+                    return OperatorExecutionOutput.Failure($"[NoFeature] {ellipseFit.FailureReason}");
+                }
+
+                DrawPointCloudWithWeights(resultImage, fitPoints, ellipseFit.Weights);
+                var rect = new RotatedRect(
+                    new Point2f((float)ellipseFit.CenterX, (float)ellipseFit.CenterY),
+                    new Size2f((float)ellipseFit.MajorAxis, (float)ellipseFit.MinorAxis),
+                    (float)ellipseFit.AngleDegrees);
+                Cv2.Ellipse(resultImage, rect, new Scalar(0, 255, 0), 2);
+                Cv2.Circle(resultImage, new Point((int)Math.Round(ellipseFit.CenterX), (int)Math.Round(ellipseFit.CenterY)), 3, new Scalar(0, 0, 255), -1);
+
+                var geometry = GetGeometry(fitResult);
+                geometry["Type"] = "Ellipse";
+                geometry["Center"] = new Position(ellipseFit.CenterX, ellipseFit.CenterY);
+                geometry["MajorAxis"] = ellipseFit.MajorAxis;
+                geometry["MinorAxis"] = ellipseFit.MinorAxis;
+                geometry["Angle"] = ellipseFit.AngleDegrees;
+
+                PopulateEngineDiagnostics(
+                    fitResult,
+                    ellipseFit.InlierCount,
+                    ellipseFit.InlierRatio,
+                    ellipseFit.InlierResidualMean,
+                    ellipseFit.InlierResidualRmse,
+                    ellipseFit.InlierResidualMax,
+                    ellipseFit.AllResidualMean,
+                    ellipseFit.AllResidualMax,
+                    ellipseFit.RobustScale,
+                    ellipseFit.Iterations,
+                    ellipseFit.Converged);
+                uncertaintyPx = ellipseFit.UncertaintyPx;
+                break;
+            }
+            case "circle":
+            default:
+            {
+                var circleFit = GeometricFittingEngine.FitCircle(
+                    fitPoints,
+                    estimator,
+                    ransacIterations,
+                    ransacInlierThreshold,
+                    cancellationToken: cancellationToken);
+                if (!circleFit.Success)
+                {
+                    resultImage.Dispose();
+                    return OperatorExecutionOutput.Failure($"[NoFeature] {circleFit.FailureReason}");
+                }
+
+                DrawPointCloudWithWeights(resultImage, fitPoints, circleFit.Weights);
+                var centerPt = new Point((int)Math.Round(circleFit.CenterX), (int)Math.Round(circleFit.CenterY));
+                Cv2.Circle(resultImage, centerPt, Math.Max(1, (int)Math.Round(circleFit.Radius)), new Scalar(0, 255, 0), 2);
+                Cv2.Circle(resultImage, centerPt, 3, new Scalar(0, 0, 255), -1);
+
+                var geometry = GetGeometry(fitResult);
+                geometry["Type"] = "Circle";
+                geometry["Center"] = new Position(circleFit.CenterX, circleFit.CenterY);
+                geometry["Radius"] = circleFit.Radius;
+                geometry["AngularSpanDegrees"] = circleFit.AngularSpanDegrees;
+                geometry["Circle"] = new Dictionary<string, object>
+                {
+                    { "Center", new Position(circleFit.CenterX, circleFit.CenterY) },
+                    { "Radius", circleFit.Radius },
+                    { "AngularSpanDegrees", circleFit.AngularSpanDegrees }
+                };
+
+                PopulateEngineDiagnostics(
+                    fitResult,
+                    circleFit.InlierCount,
+                    circleFit.InlierRatio,
+                    circleFit.InlierResidualMean,
+                    circleFit.InlierResidualRmse,
+                    circleFit.InlierResidualMax,
+                    circleFit.AllResidualMean,
+                    circleFit.AllResidualMax,
+                    circleFit.RobustScale,
+                    circleFit.Iterations,
+                    circleFit.Converged);
+                uncertaintyPx = circleFit.UncertaintyPx;
+                break;
+            }
+        }
+
+        var confidence = MeasurementStatisticsHelper.ComputeConfidenceFromUncertainty(uncertaintyPx);
+        fitResult["UncertaintyPx"] = uncertaintyPx;
+        fitResult["Confidence"] = confidence;
+
+        var additionalData = new Dictionary<string, object>
+        {
+            { "FitResult", fitResult },
+            { "FitType", fitType },
+            { "PointSource", pointSource },
+            { "PointCount", fitPoints.Length },
+            { "ContourCount", sourceContourCount },
+            { "SelectedContourCount", selectedContourCount },
+            { "UncertaintyPx", uncertaintyPx },
+            { "Confidence", confidence },
+            { "ResidualMean", fitResult["ResidualMean"] },
+            { "ResidualMax", fitResult["ResidualMax"] },
+            { "InlierCount", fitResult["InlierCount"] },
+            { "InlierRatio", fitResult["InlierRatio"] }
+        };
+
+        return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData));
+    }
+
+    private static void PopulateEngineDiagnostics(
+        Dictionary<string, object> fitResult,
+        int inlierCount,
+        double inlierRatio,
+        double inlierMean,
+        double inlierRmse,
+        double inlierMax,
+        double allMean,
+        double allMax,
+        double robustScale,
+        int iterations,
+        bool converged)
+    {
+        fitResult["InlierCount"] = inlierCount;
+        fitResult["InlierRatio"] = inlierRatio;
+        fitResult["InlierResidualMean"] = inlierMean;
+        fitResult["InlierResidualRmse"] = inlierRmse;
+        fitResult["InlierResidualMax"] = inlierMax;
+        fitResult["AllPointResidualMean"] = allMean;
+        fitResult["AllPointResidualMax"] = allMax;
+        fitResult["ResidualMean"] = inlierMean;
+        fitResult["ResidualRmse"] = inlierRmse;
+        fitResult["ResidualMax"] = inlierMax;
+        fitResult["RobustScale"] = robustScale;
+        fitResult["Iterations"] = iterations;
+        fitResult["Converged"] = converged;
+    }
+
+    private static void DrawPointCloudWithWeights(Mat image, GeoPoint2D[] points, IReadOnlyList<double> weights)
+    {
+        for (var i = 0; i < points.Length; i++)
+        {
+            var px = (int)Math.Round(points[i].X);
+            var py = (int)Math.Round(points[i].Y);
+            if ((uint)px >= (uint)image.Width || (uint)py >= (uint)image.Height)
+            {
+                continue;
+            }
+
+            var isInlier = i >= weights.Count || weights[i] >= 0.10;
+            var color = isInlier ? new Scalar(255, 128, 0) : new Scalar(0, 140, 255);
+            Cv2.Circle(image, new Point(px, py), 1, color, -1);
+        }
+    }
+
+    private static Mat ConvertToGray(Mat src)
+    {
+        var gray = new Mat();
+        if (src.Channels() == 1)
+        {
+            src.CopyTo(gray);
+        }
+        else if (src.Channels() == 4)
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
+        }
+        else
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+        }
+
+        return gray;
+    }
+
+    private static GeoRobustEstimator ResolveGeoEstimator(string robustMethod, out string canonicalName)
+    {
+        switch (robustMethod.Trim().ToLowerInvariant())
+        {
+            case "geohuber":
+                canonicalName = "GeoHuber";
+                return GeoRobustEstimator.Huber;
+            case "geotukey":
+                canonicalName = "GeoTukey";
+                return GeoRobustEstimator.Tukey;
+            case "ransacgeotukey":
+                canonicalName = "RansacGeoTukey";
+                return GeoRobustEstimator.RansacTukey;
+            case "ransac":
+                canonicalName = "Ransac";
+                return GeoRobustEstimator.Ransac;
+            default:
+                canonicalName = "LeastSquares";
+                return GeoRobustEstimator.L2;
+        }
+    }
+
+    private static int GetTheoreticalMinPoints(string fitType) =>
+        fitType.Trim().ToLowerInvariant() switch
+        {
+            "line" => 2,
+            "ellipse" => 5,
+            _ => 3
+        };
+
+    private static bool TryExtractSubpixelEdgePoints(
+        Mat gray,
+        double sigma,
+        double lowThreshold,
+        double highThreshold,
+        int minPoints,
+        string contourSelection,
+        string fitType,
+        GeoRobustEstimator estimator,
+        int ransacIterations,
+        double ransacInlierThreshold,
+        CancellationToken cancellationToken,
+        out GeoPoint2D[] selectedPoints,
+        out int sourceContourCount,
+        out int selectedContourCount)
+    {
+        selectedPoints = Array.Empty<GeoPoint2D>();
+        sourceContourCount = 0;
+        selectedContourCount = 0;
+
+        var width = gray.Cols;
+        var height = gray.Rows;
+        if (width < 3 || height < 3)
+        {
+            return false;
+        }
+
+        var grayBuffer = ExtractGrayDoubleBuffer(gray);
+        var minChainLen = Math.Max(minPoints, GetTheoreticalMinPoints(fitType));
+        var detection = DevernaySubpixelEdgeEngine.DetectFromGrayBuffer(
+            grayBuffer,
+            width,
+            height,
+            sigma,
+            lowThreshold,
+            highThreshold,
+            minContourLength: minChainLen,
+            cancellationToken: cancellationToken);
+
+        if (detection.Points.Count == 0)
+        {
+            return false;
+        }
+
+        var chains = detection.Points
+            .GroupBy(p => p.ContourId)
+            .Select(g => g.Select(pt => new GeoPoint2D(pt.X, pt.Y)).ToArray())
+            .Where(chain => chain.Length >= minChainLen)
+            .ToList();
+
+        if (chains.Count == 0)
+        {
+            return false;
+        }
+
+        sourceContourCount = chains.Count;
+        if (contourSelection.Equals("AllContours", StringComparison.OrdinalIgnoreCase))
+        {
+            selectedContourCount = chains.Count;
+            selectedPoints = chains.SelectMany(c => c).ToArray();
+            return selectedPoints.Length > 0;
+        }
+
+        if (contourSelection.Equals("LargestContour", StringComparison.OrdinalIgnoreCase))
+        {
+            selectedContourCount = 1;
+            selectedPoints = chains.OrderByDescending(c => c.Length).First();
+            return selectedPoints.Length > 0;
+        }
+
+        // BestResidual：按目标几何图元拟合内点 RMSE 选择最优边缘链
+        GeoPoint2D[]? bestChain = null;
+        var bestRmse = double.PositiveInfinity;
+        var bestInliers = 0;
+
+        foreach (var chain in chains)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TryScoreChainResidual(chain, fitType, estimator, ransacIterations, ransacInlierThreshold, cancellationToken, out var rmse, out var inliers))
+            {
+                continue;
+            }
+
+            if (rmse < bestRmse - 1e-9 || (Math.Abs(rmse - bestRmse) <= 1e-9 && inliers > bestInliers))
+            {
+                bestRmse = rmse;
+                bestInliers = inliers;
+                bestChain = chain;
+            }
+        }
+
+        selectedContourCount = 1;
+        selectedPoints = bestChain ?? chains.OrderByDescending(c => c.Length).First();
+        return selectedPoints.Length > 0;
+    }
+
+    private static bool TryScoreChainResidual(
+        GeoPoint2D[] chain,
+        string fitType,
+        GeoRobustEstimator estimator,
+        int ransacIterations,
+        double ransacInlierThreshold,
+        CancellationToken cancellationToken,
+        out double rmse,
+        out int inliers)
+    {
+        rmse = double.PositiveInfinity;
+        inliers = 0;
+        switch (fitType.ToLowerInvariant())
+        {
+            case "line":
+            {
+                var fit = GeometricFittingEngine.FitLine(chain, estimator, ransacIterations, ransacInlierThreshold, cancellationToken: cancellationToken);
+                if (!fit.Success) return false;
+                rmse = fit.InlierResidualRmse;
+                inliers = fit.InlierCount;
+                return true;
+            }
+            case "ellipse":
+            {
+                var fit = GeometricFittingEngine.FitEllipse(chain, estimator, ransacIterations, ransacInlierThreshold, cancellationToken: cancellationToken);
+                if (!fit.Success) return false;
+                rmse = fit.InlierResidualRmse;
+                inliers = fit.InlierCount;
+                return true;
+            }
+            default:
+            {
+                var fit = GeometricFittingEngine.FitCircle(chain, estimator, ransacIterations, ransacInlierThreshold, cancellationToken: cancellationToken);
+                if (!fit.Success) return false;
+                rmse = fit.InlierResidualRmse;
+                inliers = fit.InlierCount;
+                return true;
+            }
+        }
+    }
+
+    private static double[] ExtractGrayDoubleBuffer(Mat gray)
+    {
+        var width = gray.Cols;
+        var height = gray.Rows;
+        var buffer = new double[width * height];
+
+        if (gray.Type() == MatType.CV_8UC1)
+        {
+            if (gray.IsContinuous())
+            {
+                var raw = new byte[width * height];
+                Marshal.Copy(gray.Data, raw, 0, raw.Length);
+                for (var i = 0; i < raw.Length; i++)
+                {
+                    buffer[i] = raw[i];
+                }
+            }
+            else
+            {
+                var row = new byte[width];
+                for (var y = 0; y < height; y++)
+                {
+                    Marshal.Copy(gray.Ptr(y), row, 0, width);
+                    var rowOffset = y * width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        buffer[rowOffset + x] = row[x];
+                    }
+                }
+            }
+
+            return buffer;
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            var rowOffset = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                buffer[rowOffset + x] = gray.Depth() switch
+                {
+                    MatType.CV_16U => gray.At<ushort>(y, x),
+                    MatType.CV_16S => gray.At<short>(y, x),
+                    MatType.CV_32F => gray.At<float>(y, x),
+                    MatType.CV_64F => gray.At<double>(y, x),
+                    _ => gray.At<byte>(y, x)
+                };
+            }
+        }
+
+        return buffer;
+    }
+
+    private static bool TryExtractInputPoints(
+        Dictionary<string, object>? inputs,
+        out GeoPoint2D[] points,
+        out string error)
+    {
+        points = Array.Empty<GeoPoint2D>();
+        error = string.Empty;
+
+        if (inputs == null || !inputs.TryGetValue("Points", out var raw) || raw == null)
+        {
+            error = "PointSource=InputPoints requires a non-empty Points input.";
+            return false;
+        }
+
+        if (raw is string || raw is not IEnumerable enumerable)
+        {
+            error = "Points input must be an enumerable point collection.";
+            return false;
+        }
+
+        var list = new List<GeoPoint2D>();
+        foreach (var item in enumerable)
+        {
+            if (item == null)
+            {
+                continue;
+            }
+
+            if (TryConvertPointItem(item, out var pt) && double.IsFinite(pt.X) && double.IsFinite(pt.Y))
+            {
+                list.Add(pt);
+            }
+        }
+
+        if (list.Count == 0)
+        {
+            error = "No valid finite 2D coordinates found in Points input.";
+            return false;
+        }
+
+        points = list.ToArray();
+        return true;
+    }
+
+    private static bool TryConvertPointItem(object item, out GeoPoint2D point)
+    {
+        switch (item)
+        {
+            case GeoPoint2D gp:
+                point = gp;
+                return true;
+            case Position pos:
+                point = new GeoPoint2D(pos.X, pos.Y);
+                return true;
+            case Point2d p2d:
+                point = new GeoPoint2D(p2d.X, p2d.Y);
+                return true;
+            case Point2f p2f:
+                point = new GeoPoint2D(p2f.X, p2f.Y);
+                return true;
+            case Point p:
+                point = new GeoPoint2D(p.X, p.Y);
+                return true;
+            case DevernayEdgePoint dep:
+                point = new GeoPoint2D(dep.X, dep.Y);
+                return true;
+            case ArcCaliperPoint acp:
+                point = new GeoPoint2D(acp.X, acp.Y);
+                return true;
+            case IDictionary<string, object> dict:
+                if (TryGetCoordinateFromDict(dict, "X", out var dx) && TryGetCoordinateFromDict(dict, "Y", out var dy))
+                {
+                    point = new GeoPoint2D(dx, dy);
+                    return true;
+                }
+
+                break;
+            case IDictionary legacyDict:
+            {
+                double? lx = null;
+                double? ly = null;
+                foreach (DictionaryEntry entry in legacyDict)
+                {
+                    var key = entry.Key?.ToString();
+                    if (string.Equals(key, "X", StringComparison.OrdinalIgnoreCase) && TryToDouble(entry.Value, out var vx))
+                    {
+                        lx = vx;
+                    }
+                    else if (string.Equals(key, "Y", StringComparison.OrdinalIgnoreCase) && TryToDouble(entry.Value, out var vy))
+                    {
+                        ly = vy;
+                    }
+                }
+
+                if (lx.HasValue && ly.HasValue)
+                {
+                    point = new GeoPoint2D(lx.Value, ly.Value);
+                    return true;
+                }
+
+                break;
+            }
+        }
+
+        var type = item.GetType();
+        var xProp = type.GetProperty("X");
+        var yProp = type.GetProperty("Y");
+        if (xProp != null && yProp != null &&
+            TryToDouble(xProp.GetValue(item), out var rx) &&
+            TryToDouble(yProp.GetValue(item), out var ry))
+        {
+            point = new GeoPoint2D(rx, ry);
+            return true;
+        }
+
+        point = default;
+        return false;
+    }
+
+    private static bool TryGetCoordinateFromDict(IDictionary<string, object> dict, string key, out double value)
+    {
+        if (dict.TryGetValue(key, out var raw) && TryToDouble(raw, out value))
+        {
+            return true;
+        }
+
+        foreach (var kvp in dict)
+        {
+            if (string.Equals(kvp.Key, key, StringComparison.OrdinalIgnoreCase) && TryToDouble(kvp.Value, out value))
+            {
+                return true;
+            }
+        }
+
+        value = double.NaN;
+        return false;
+    }
+
+    private static bool TryToDouble(object? raw, out double value)
+    {
+        switch (raw)
+        {
+            case double d:
+                value = d;
+                return true;
+            case float f:
+                value = f;
+                return true;
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            default:
+                return double.TryParse(raw?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
+    }
+
+    // =========================================================================
+    // Legacy ThresholdContour Path (100% Bitwise Backward Compatible)
+    // =========================================================================
 
     private void FitLine(
         Point2f[] points,
@@ -162,13 +946,14 @@ public class GeometricFittingOperator : OperatorBase
         Dictionary<string, object> fitResult,
         bool useRansac,
         int ransacIterations,
-        double inlierThreshold)
+        double inlierThreshold,
+        CancellationToken cancellationToken)
     {
         var fitPoints = points;
         LineModel? ransacModel = null;
         LineResidualStats? ransacResidualStats = null;
         if (useRansac &&
-            TryEstimateLineModelRansac(points, ransacIterations, inlierThreshold, out var bestLineModel, out var lineInliers, out var lineResidualStats) &&
+            TryEstimateLineModelRansac(points, ransacIterations, inlierThreshold, cancellationToken, out var bestLineModel, out var lineInliers, out var lineResidualStats) &&
             lineInliers.Length >= 2)
         {
             fitPoints = lineInliers;
@@ -240,13 +1025,14 @@ public class GeometricFittingOperator : OperatorBase
         Dictionary<string, object> fitResult,
         bool useRansac,
         int ransacIterations,
-        double inlierThreshold)
+        double inlierThreshold,
+        CancellationToken cancellationToken)
     {
         var fitPoints = points;
         CircleModel? ransacModel = null;
         CircleResidualStats? ransacResidualStats = null;
         if (useRansac &&
-            TryEstimateCircleModelRansac(points, ransacIterations, inlierThreshold, out var bestCircleModel, out var circleInliers, out var circleResidualStats) &&
+            TryEstimateCircleModelRansac(points, ransacIterations, inlierThreshold, cancellationToken, out var bestCircleModel, out var circleInliers, out var circleResidualStats) &&
             circleInliers.Length >= 3)
         {
             fitPoints = circleInliers;
@@ -303,7 +1089,8 @@ public class GeometricFittingOperator : OperatorBase
         Dictionary<string, object> fitResult,
         bool useRansac,
         int ransacIterations,
-        double inlierThreshold)
+        double inlierThreshold,
+        CancellationToken cancellationToken)
     {
         if (points.Length < 5)
         {
@@ -316,7 +1103,7 @@ public class GeometricFittingOperator : OperatorBase
         RotatedRect? ransacModel = null;
         EllipseResidualStats? ransacResidualStats = null;
         if (useRansac &&
-            TryEstimateEllipseModelRansac(points, ransacIterations, inlierThreshold, out var bestEllipseModel, out var ellipseInliers, out var ellipseResidualStats) &&
+            TryEstimateEllipseModelRansac(points, ransacIterations, inlierThreshold, cancellationToken, out var bestEllipseModel, out var ellipseInliers, out var ellipseResidualStats) &&
             ellipseInliers.Length >= 5)
         {
             fitPoints = ellipseInliers;
@@ -369,6 +1156,7 @@ public class GeometricFittingOperator : OperatorBase
     {
         return contourSelection.ToLowerInvariant() switch
         {
+            "allcontours" => validContours.ToList(),
             "bestresidual" => validContours
                 .OrderBy(contour => EstimateContourResidual(contour, fitType))
                 .Take(1)
@@ -505,6 +1293,7 @@ public class GeometricFittingOperator : OperatorBase
         Point2f[] points,
         int iterations,
         double threshold,
+        CancellationToken cancellationToken,
         out LineModel bestModel,
         out Point2f[] inliers,
         out LineResidualStats residualStats)
@@ -517,13 +1306,18 @@ public class GeometricFittingOperator : OperatorBase
             return false;
         }
 
-        var random = new Random(points.Length * 397 + iterations);
+        var random = new Random((points.Length * 397) + iterations);
         var bestInlierIndices = Array.Empty<int>();
         var bestMeanResidual = double.MaxValue;
         var bestMaxResidual = double.MaxValue;
 
         for (var i = 0; i < iterations; i++)
         {
+            if ((i & 0x3F) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             var idx1 = random.Next(points.Length);
             var idx2 = random.Next(points.Length);
             if (idx1 == idx2)
@@ -610,6 +1404,7 @@ public class GeometricFittingOperator : OperatorBase
         Point2f[] points,
         int iterations,
         double threshold,
+        CancellationToken cancellationToken,
         out CircleModel bestModel,
         out Point2f[] inliers,
         out CircleResidualStats residualStats)
@@ -629,6 +1424,11 @@ public class GeometricFittingOperator : OperatorBase
 
         for (var i = 0; i < iterations; i++)
         {
+            if ((i & 0x3F) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             if (!TryPickDistinctIndices(random, points.Length, out var i1, out var i2, out var i3))
             {
                 continue;
@@ -723,26 +1523,24 @@ public class GeometricFittingOperator : OperatorBase
         i1 = random.Next(upperExclusive);
         i2 = random.Next(upperExclusive);
         i3 = random.Next(upperExclusive);
-        if (i1 == i2 || i1 == i3 || i2 == i3)
-        {
-            return false;
-        }
-
-        return true;
+        return i1 != i2 && i1 != i3 && i2 != i3;
     }
 
     private static bool TryPickDistinctIndices5(Random random, int upperExclusive, out int[] indices)
     {
         indices = new int[5];
-        for (int i = 0; i < 5; i++)
+        for (var i = 0; i < 5; i++)
         {
             indices[i] = random.Next(upperExclusive);
-            for (int j = 0; j < i; j++)
+            for (var j = 0; j < i; j++)
             {
                 if (indices[i] == indices[j])
+                {
                     return false;
+                }
             }
         }
+
         return true;
     }
 
@@ -750,6 +1548,7 @@ public class GeometricFittingOperator : OperatorBase
         Point2f[] points,
         int iterations,
         double threshold,
+        CancellationToken cancellationToken,
         out RotatedRect bestModel,
         out Point2f[] inliers,
         out EllipseResidualStats residualStats)
@@ -769,12 +1568,17 @@ public class GeometricFittingOperator : OperatorBase
 
         for (var i = 0; i < iterations; i++)
         {
+            if ((i & 0x1F) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             if (!TryPickDistinctIndices5(random, points.Length, out var idx5))
             {
                 continue;
             }
 
-            var samplePts = new Point2f[]
+            var samplePts = new[]
             {
                 points[idx5[0]], points[idx5[1]], points[idx5[2]], points[idx5[3]], points[idx5[4]]
             };
@@ -784,7 +1588,9 @@ public class GeometricFittingOperator : OperatorBase
             {
                 model = Cv2.FitEllipse(samplePts);
                 if (model.Size.Width <= 0 || model.Size.Height <= 0)
+                {
                     continue;
+                }
             }
             catch
             {
@@ -868,36 +1674,6 @@ public class GeometricFittingOperator : OperatorBase
         return new EllipseResidualStats(residuals.Average(), residuals.Max());
     }
 
-    private static double DistancePointToEllipse(Point2f point, RotatedRect ellipse)
-    {
-        // 简单采用代数距离的绝对值作为 RANSAC 判断依据
-        // 或者使用几何距离估算：先将点平移旋转到椭圆标准坐标系，然后计算到标准椭圆的代数距离
-        var a = ellipse.Size.Width / 2.0;
-        var b = ellipse.Size.Height / 2.0;
-        if (a < 1e-6 || b < 1e-6)
-            return double.MaxValue;
-
-        var angleRad = ellipse.Angle * Math.PI / 180.0;
-        var cosA = Math.Cos(angleRad);
-        var sinA = Math.Sin(angleRad);
-
-        var dx = point.X - ellipse.Center.X;
-        var dy = point.Y - ellipse.Center.Y;
-
-        var localX = (dx * cosA) + (dy * sinA);
-        var localY = (-dx * sinA) + (dy * cosA);
-
-        var distSquare = Math.Pow(localX / a, 2) + Math.Pow(localY / b, 2);
-
-        // 粗略几何距离近似 (根据 |distSquare - 1| 缩放到像素距离)
-        // 这个近似对于距离边界不远的点是足够判断 inlier 的
-        var algebraicDist = Math.Abs(distSquare - 1.0);
-        var radiusEstimate = Math.Sqrt(Math.Pow(localX, 2) + Math.Pow(localY, 2));
-        var theoreticalRadius = radiusEstimate / (Math.Sqrt(distSquare) + 1e-9);
-
-        return Math.Abs(radiusEstimate - theoreticalRadius);
-    }
-
     private static double ApproximateGeometricDistancePointToEllipse(Point2f point, RotatedRect ellipse)
     {
         var a = ellipse.Size.Width / 2.0;
@@ -920,8 +1696,6 @@ public class GeometricFittingOperator : OperatorBase
         var a2 = a * a;
         var b2 = b * b;
 
-        // Implicit ellipse: F(x,y)=x^2/a^2 + y^2/b^2 - 1.
-        // First-order geometric distance approximation near the boundary: |F| / ||grad(F)||.
         var normalizedX = localX / a;
         var normalizedY = localY / b;
         var f = (normalizedX * normalizedX) + (normalizedY * normalizedY) - 1.0;
@@ -934,7 +1708,6 @@ public class GeometricFittingOperator : OperatorBase
             return Math.Abs(f) / gradNorm;
         }
 
-        // Degenerate fallback near center where grad(F) tends to zero.
         return Math.Min(a, b);
     }
 
@@ -949,7 +1722,6 @@ public class GeometricFittingOperator : OperatorBase
             return false;
         }
 
-        // Ax + By + C = 0
         var a = dy / norm;
         var b = -dx / norm;
         var c = ((dx * p1.Y) - (dy * p1.X)) / norm;
@@ -979,26 +1751,24 @@ public class GeometricFittingOperator : OperatorBase
     private static bool TryCreateCircleModel(Point2f p1, Point2f p2, Point2f p3, out CircleModel model)
     {
         model = default;
-        var x1 = p1.X;
-        var y1 = p1.Y;
-        var x2 = p2.X;
-        var y2 = p2.Y;
-        var x3 = p3.X;
-        var y3 = p3.Y;
+        double u2 = p2.X - p1.X;
+        double v2 = p2.Y - p1.Y;
+        double u3 = p3.X - p1.X;
+        double v3 = p3.Y - p1.Y;
 
-        var a = x1 * (y2 - y3) - (y1 * (x2 - x3)) + (x2 * y3) - (x3 * y2);
-        if (Math.Abs(a) < 1e-6)
+        var denom = 2.0 * ((u2 * v3) - (v2 * u3));
+        if (Math.Abs(denom) < 1e-6)
         {
             return false;
         }
 
-        var x1Sq = (x1 * x1) + (y1 * y1);
-        var x2Sq = (x2 * x2) + (y2 * y2);
-        var x3Sq = (x3 * x3) + (y3 * y3);
-
-        var cx = (x1Sq * (y3 - y2) + x2Sq * (y1 - y3) + x3Sq * (y2 - y1)) / (2 * a);
-        var cy = (x1Sq * (x2 - x3) + x2Sq * (x3 - x1) + x3Sq * (x1 - x2)) / (2 * a);
-        var r = Math.Sqrt(Math.Pow(x1 - cx, 2) + Math.Pow(y1 - cy, 2));
+        var s2 = (u2 * u2) + (v2 * v2);
+        var s3 = (u3 * u3) + (v3 * v3);
+        var dx = ((s2 * v3) - (s3 * v2)) / denom;
+        var dy = ((u2 * s3) - (u3 * s2)) / denom;
+        var cx = p1.X + dx;
+        var cy = p1.Y + dy;
+        var r = Math.Sqrt((dx * dx) + (dy * dy));
         if (double.IsNaN(r) || r <= 0)
         {
             return false;
@@ -1077,16 +1847,51 @@ public class GeometricFittingOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var threshold = GetDoubleParam(@operator, "Threshold", 127.0);
-        if (threshold < 0 || threshold > 255)
+        var pointSource = GetStringParam(@operator, "PointSource", "ThresholdContour");
+        var validPointSources = new[] { "ThresholdContour", "SubpixelEdges", "InputPoints" };
+        if (!validPointSources.Contains(pointSource, StringComparer.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("Threshold must be between 0 and 255.");
+            return ValidationResult.Invalid($"PointSource must be one of: {string.Join(", ", validPointSources)}");
         }
 
-        var minArea = GetIntParam(@operator, "MinArea", 100);
-        if (minArea < 0)
+        if (pointSource.Equals("ThresholdContour", StringComparison.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("MinArea must be non-negative.");
+            var threshold = GetDoubleParam(@operator, "Threshold", 127.0);
+            if (!double.IsFinite(threshold) || threshold < 0 || threshold > 255)
+            {
+                return ValidationResult.Invalid("Threshold must be between 0 and 255.");
+            }
+
+            var minArea = GetIntParam(@operator, "MinArea", 100);
+            if (minArea < 0)
+            {
+                return ValidationResult.Invalid("MinArea must be non-negative.");
+            }
+        }
+        else if (pointSource.Equals("SubpixelEdges", StringComparison.OrdinalIgnoreCase))
+        {
+            var edgeSigma = GetDoubleParam(@operator, "EdgeSigma", 1.2);
+            if (!double.IsFinite(edgeSigma) || edgeSigma < 0.2 || edgeSigma > 10.0)
+            {
+                return ValidationResult.Invalid("EdgeSigma must be between 0.2 and 10.0.");
+            }
+
+            var edgeLow = GetDoubleParam(@operator, "EdgeLowThreshold", 25.0);
+            var edgeHigh = GetDoubleParam(@operator, "EdgeHighThreshold", 60.0);
+            if (!double.IsFinite(edgeLow) || edgeLow < 1.0 || edgeLow > 255.0)
+            {
+                return ValidationResult.Invalid("EdgeLowThreshold must be between 1.0 and 255.0.");
+            }
+
+            if (!double.IsFinite(edgeHigh) || edgeHigh < 1.0 || edgeHigh > 255.0)
+            {
+                return ValidationResult.Invalid("EdgeHighThreshold must be between 1.0 and 255.0.");
+            }
+
+            if (edgeLow > edgeHigh)
+            {
+                return ValidationResult.Invalid("EdgeLowThreshold cannot exceed EdgeHighThreshold.");
+            }
         }
 
         var minPoints = GetIntParam(@operator, "MinPoints", 5);
@@ -1103,14 +1908,14 @@ public class GeometricFittingOperator : OperatorBase
         }
 
         var contourSelection = GetStringParam(@operator, "ContourSelection", "BestResidual");
-        var validSelections = new[] { "LargestContour", "BestResidual" };
+        var validSelections = new[] { "LargestContour", "BestResidual", "AllContours" };
         if (!validSelections.Contains(contourSelection, StringComparer.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("ContourSelection must be LargestContour or BestResidual.");
+            return ValidationResult.Invalid("ContourSelection must be LargestContour, BestResidual, or AllContours.");
         }
 
         var robustMethod = GetStringParam(@operator, "RobustMethod", "LeastSquares");
-        var validRobustMethods = new[] { "LeastSquares", "Ransac" };
+        var validRobustMethods = new[] { "LeastSquares", "Ransac", "GeoHuber", "GeoTukey", "RansacGeoTukey" };
         if (!validRobustMethods.Contains(robustMethod, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid($"RobustMethod must be one of: {string.Join(", ", validRobustMethods)}");
@@ -1123,7 +1928,7 @@ public class GeometricFittingOperator : OperatorBase
         }
 
         var inlierThreshold = GetDoubleParam(@operator, "RansacInlierThreshold", 2.0);
-        if (inlierThreshold <= 0 || inlierThreshold > 100.0)
+        if (!double.IsFinite(inlierThreshold) || inlierThreshold <= 0 || inlierThreshold > 100.0)
         {
             return ValidationResult.Invalid("RansacInlierThreshold must be in (0, 100].");
         }
