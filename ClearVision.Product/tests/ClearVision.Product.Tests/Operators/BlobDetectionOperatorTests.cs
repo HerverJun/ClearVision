@@ -605,6 +605,155 @@ public class BlobDetectionOperatorTests
         outputImage.Channels.Should().Be(3);
     }
 
+    [Theory]
+    [InlineData("DynamicLocal")]
+    [InlineData("DirectBinary")]
+    [InlineData("Otsu")]
+    public void ValidateParameters_WithValidSegmentationModesAndNewFields_ShouldBeValid(string mode)
+    {
+        var op = new Operator("test", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", mode, "string"));
+        op.AddParameter(TestHelpers.CreateParameter("BgKernelSize", 51, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("DynamicOffset", 18.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MorphOpenSize", 3, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("EnableWatershedSplit", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("WatershedMinPeakDistance", 17, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("WatershedDistRatio", 0.45, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MinOrientedRectangularity", 0.85, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("FeatureFilter", "OrientedRectangularity >= 0.8 && AspectRatio >= 1.0", "string"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ValidateParameters_WithInvalidSegmentationModeOrSyntax_ShouldBeInvalid()
+    {
+        var badModeOp = new Operator("bad-mode", OperatorType.BlobAnalysis, 0, 0);
+        badModeOp.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "InvalidMode", "string"));
+        _operator.ValidateParameters(badModeOp).IsValid.Should().BeFalse();
+
+        var badFilterOp = new Operator("bad-filter", OperatorType.BlobAnalysis, 0, 0);
+        badFilterOp.AddParameter(TestHelpers.CreateParameter("FeatureFilter", "OrientedRectangularity >=", "string"));
+        _operator.ValidateParameters(badFilterOp).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDynamicLocalSegmentation_ShouldDetectSmallDefectsUnderIlluminationGradientAndRejectGoodPart()
+    {
+        var op = new Operator("dyn-local", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DynamicLocal", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Color", "Black", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("BgKernelSize", 45, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("DynamicOffset", 18.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MorphOpenSize", 3, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 20, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 2000, "int"));
+
+        using var defectMat = new Mat(180, 240, MatType.CV_8UC1);
+        using var goodMat = new Mat(180, 240, MatType.CV_8UC1);
+        for (var y = 0; y < 180; y++)
+        {
+            for (var x = 0; x < 240; x++)
+            {
+                var bg = (byte)Math.Clamp(Math.Round(70.0 + (135.0 * x / 239.0)), 0, 255);
+                defectMat.Set(y, x, bg);
+                goodMat.Set(y, x, bg);
+            }
+        }
+
+        Cv2.Circle(defectMat, new Point(55, 60), 5, new Scalar(55), -1);
+        Cv2.Circle(defectMat, new Point(120, 120), 6, new Scalar(90), -1);
+        Cv2.Circle(defectMat, new Point(190, 75), 5, new Scalar(130), -1);
+
+        var defectRes = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(defectMat.Clone())));
+        defectRes.IsSuccess.Should().BeTrue(defectRes.ErrorMessage);
+        Convert.ToInt32(defectRes.OutputData!["BlobCount"]).Should().Be(3);
+
+        var goodRes = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(goodMat.Clone())));
+        goodRes.IsSuccess.Should().BeTrue(goodRes.ErrorMessage);
+        Convert.ToInt32(goodRes.OutputData!["BlobCount"]).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithWatershedSplitEnabled_ShouldSeparateTouchingCircularBlobs()
+    {
+        var op = new Operator("ws-split", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("EnableWatershedSplit", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("WatershedMinPeakDistance", 19, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("WatershedDistRatio", 0.45, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 300, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 50000, "int"));
+
+        using var mat = new Mat(140, 220, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Circle(mat, new Point(65, 70), 24, Scalar.White, -1);
+        Cv2.Circle(mat, new Point(103, 70), 24, Scalar.White, -1);
+        Cv2.Circle(mat, new Point(172, 70), 20, Scalar.White, -1);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(mat.Clone())));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithRotatedRectangleAndExcludeBorder_ShouldFilterByOrientedRectangularityAndDropBorderBlob()
+    {
+        var op = new Operator("obb-border", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("ExcludeBorderBlobs", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("MinOrientedRectangularity", 0.88, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("FeatureFilter", "OrientedRectangularity >= 0.88 && AspectRatio > 1.8", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 50000, "int"));
+
+        using var mat = new Mat(220, 240, MatType.CV_8UC1, Scalar.Black);
+        // 1. 中心 45 度旋转矩形（传统 AABB Rectangularity 约 0.49，而 OrientedRectangularity > 0.92）
+        var rRect = new RotatedRect(new Point2f(120, 110), new Size2f(70, 28), 45f);
+        var pts = rRect.Points().Select(p => new Point((int)Math.Round(p.X), (int)Math.Round(p.Y))).ToArray();
+        Cv2.FillConvexPoly(mat, pts, Scalar.White);
+
+        // 2. 触碰左边界的截断矩形（应被 ExcludeBorderBlobs 剔除）
+        Cv2.Rectangle(mat, new Rect(0, 40, 35, 16), Scalar.White, -1);
+
+        // 3. 内部圆形（AspectRatio ~ 1.0 且 OrientedRectangularity ~ pi/4 = 0.785，应被 OBB 矩形度过滤掉）
+        Cv2.Circle(mat, new Point(185, 175), 18, Scalar.White, -1);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(mat.Clone())));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(1);
+        var blob = ((List<Dictionary<string, object>>)result.OutputData["Blobs"]).Single();
+        Convert.ToDouble(blob["OrientedRectangularity"]).Should().BeGreaterThan(0.88);
+        Convert.ToDouble(blob["Rectangularity"]).Should().BeLessThan(0.65);
+        Convert.ToDouble(blob["AspectRatio"]).Should().BeGreaterThan(2.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDirectBinaryMaskAndGraySourceImage_ShouldMeasureExactReferenceMeanGray()
+    {
+        var op = new Operator("ref-gray", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 10, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 10000, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("FeatureFilter", "MeanGray >= 183.5 && MeanGray <= 184.5", "string"));
+
+        using var mask = new Mat(64, 64, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(mask, new Rect(16, 16, 20, 20), Scalar.White, -1);
+        using var source8U = new Mat(64, 64, MatType.CV_8UC1, new Scalar(184));
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(mask.Clone()),
+            ["SourceImage"] = new ImageWrapper(source8U.Clone())
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(1);
+        var blob = ((List<Dictionary<string, object>>)result.OutputData["Blobs"]).Single();
+        Convert.ToDouble(blob["MeanGray"]).Should().BeApproximately(184.0, 1e-6);
+    }
+
     private static ImageWrapper CreateTwoAreaBlobImage()
     {
         var image = new Mat(100, 120, MatType.CV_8UC1, Scalar.Black);

@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-10 03:02:30 +00:00`
+> 生成时间 / Generated At: `2026-12-10 03:13:14 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -37,7 +37,7 @@
 | `OperatorType.ShadingCorrection` | 光照校正 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.2` |
 | `OperatorType.AdaptiveThreshold` | 自适应阈值 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.0` |
 | `OperatorType.BinaryImageToRegion` | 二值图转区域 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
-| `OperatorType.BlobAnalysis` | Blob分析 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.2.1` |
+| `OperatorType.BlobAnalysis` | Blob分析 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.3.0` |
 | `OperatorType.DistanceTransform` | 距离变换 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.1` |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.0` |
 | `OperatorType.Morphology` | 形态学（旧版） | `SegmentationAndRegion` | 分割与区域 | `Legacy` | `1.0.0` |
@@ -340,6 +340,7 @@
 ### OperatorType.BlobAnalysis / Blob分析
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-10T03:13:14.5557008+00:00` | `C2693175543E` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.1` | `2026-12-03T20:18:34.8665094+08:00` | `8723559D7A6C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.1` | `2026-07-15T11:26:25.6098568+08:00` | `896918CF9B07` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.1` | `2026-07-14T15:07:23.3198726+08:00` | `493209900B69` | `operator-runtime-metadata-v2` |
