@@ -388,6 +388,29 @@ public sealed class GeometricFittingEngineTests
         ellipseFit.MinorAxis.Should().BeApproximately(60.0, 0.05);
     }
 
+
+    [Fact]
+    public void FitEllipse_WithAlternatingBimodalRadialNoise_GeoTukeyShouldPreserveSignedMadAndRetainAllInliers()
+    {
+        // 100 个在半径 49 与 51 之间交替采样的圆/椭圆轮廓点：无符号残差恒为 ~1.0，若未保留符号会导致中心化 MAD 塌缩为 0 并误杀全部内点
+        var points = new GeoPoint2D[100];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var rad = 2.0 * Math.PI * i / points.Length;
+            var r = (i & 1) == 0 ? 49.0 : 51.0;
+            points[i] = new GeoPoint2D(120.0 + (r * Math.Cos(rad)), 95.0 + (r * Math.Sin(rad)));
+        }
+
+        var result = GeometricFittingEngine.FitEllipse(points, GeoRobustEstimator.Tukey);
+
+        result.Success.Should().BeTrue(result.FailureReason);
+        result.InlierCount.Should().Be(100);
+        result.CenterX.Should().BeApproximately(120.0, 0.05);
+        result.CenterY.Should().BeApproximately(95.0, 0.05);
+        result.MajorAxis.Should().BeApproximately(100.0, 0.15);
+        result.MinorAxis.Should().BeApproximately(100.0, 0.15);
+    }
+
     private static GeoPoint2D SampleEllipsePoint(
         double cx,
         double cy,

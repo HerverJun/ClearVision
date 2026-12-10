@@ -799,7 +799,7 @@ public static class GeometricFittingEngine
             ComputeSampsonEllipseResiduals(points, model, residuals);
             for (var i = 0; i < points.Length; i++)
             {
-                weights[i] = residuals[i] <= effectiveThreshold ? 1.0 : 0.0;
+                weights[i] = Math.Abs(residuals[i]) <= effectiveThreshold ? 1.0 : 0.0;
             }
         }
 
@@ -1863,7 +1863,7 @@ public static class GeometricFittingEngine
     {
         for (var i = 0; i < points.Length; i++)
         {
-            residuals[i] = ComputeSampsonPointDistance(points[i], model);
+            residuals[i] = ComputeSignedSampsonPointResidual(points[i], model);
         }
     }
 
@@ -1879,6 +1879,11 @@ public static class GeometricFittingEngine
     }
 
     private static double ComputeSampsonPointDistance(GeoPoint2D point, EllipseSeed ellipse)
+    {
+        return Math.Abs(ComputeSignedSampsonPointResidual(point, ellipse));
+    }
+
+    private static double ComputeSignedSampsonPointResidual(GeoPoint2D point, EllipseSeed ellipse)
     {
         var a = ellipse.MajorAxis * 0.5;
         var b = ellipse.MinorAxis * 0.5;
@@ -1903,7 +1908,7 @@ public static class GeometricFittingEngine
         var gx = (2.0 * localX) / (a * a);
         var gy = (2.0 * localY) / (b * b);
         var gradNorm = Math.Sqrt((gx * gx) + (gy * gy));
-        return gradNorm > 1e-9 ? Math.Abs(f) / gradNorm : Math.Min(a, b);
+        return gradNorm > 1e-9 ? f / gradNorm : -Math.Min(a, b);
     }
 
     private static double EstimateConsensusScale(double[] residuals, double? maxAbsBand, double floor, int minConsensusCount)
