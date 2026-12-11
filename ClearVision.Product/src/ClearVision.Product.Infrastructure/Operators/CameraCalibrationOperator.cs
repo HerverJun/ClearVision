@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -120,9 +122,6 @@ public class CameraCalibrationOperator : OperatorBase
     public override ValidationResult ValidateParameters(Operator @operator)
     {
         var patternType = GetStringParam(@operator, "PatternType", "Chessboard");
-        var boardWidth = GetIntParam(@operator, "BoardWidth", 9);
-        var boardHeight = GetIntParam(@operator, "BoardHeight", 6);
-        var squareSize = GetDoubleParam(@operator, "SquareSize", 25.0);
         var mode = GetStringParam(@operator, "Mode", "SingleImage");
         var detectorMode = GetStringParam(@operator, "DetectorMode", "Auto");
         var distortionProfile = GetStringParam(@operator, "DistortionProfile", "Auto");
@@ -133,17 +132,17 @@ public class CameraCalibrationOperator : OperatorBase
             return ValidationResult.Invalid("PatternType must be Chessboard, CircleGrid, or AsymmetricCircleGrid.");
         }
 
-        if (boardWidth < 2 || boardWidth > 30)
+        if (!TryReadIntParam(@operator, "BoardWidth", 9, out var boardWidth) || boardWidth < 2 || boardWidth > 30)
         {
             return ValidationResult.Invalid("BoardWidth must be between 2 and 30.");
         }
 
-        if (boardHeight < 2 || boardHeight > 30)
+        if (!TryReadIntParam(@operator, "BoardHeight", 6, out var boardHeight) || boardHeight < 2 || boardHeight > 30)
         {
             return ValidationResult.Invalid("BoardHeight must be between 2 and 30.");
         }
 
-        if (!double.IsFinite(squareSize) || squareSize <= 0 || squareSize > 1000)
+        if (!TryReadFiniteDoubleParam(@operator, "SquareSize", 25.0, out var squareSize) || squareSize <= 0 || squareSize > 1000)
         {
             return ValidationResult.Invalid("SquareSize must be between 0 and 1000 mm.");
         }
@@ -1010,6 +1009,97 @@ public class CameraCalibrationOperator : OperatorBase
         }
 
         return points;
+    }
+
+    private static bool TryReadIntParam(Operator @operator, string paramName, int defaultValue, out int value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value;
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case int i:
+                value = i;
+                return true;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                value = (int)l;
+                return true;
+            case string s when int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
+                value = parsed;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out var ji):
+                value = ji;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.String &&
+                                     int.TryParse(je.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsi):
+                value = jsi;
+                return true;
+            default:
+                value = default;
+                return false;
+        }
+    }
+
+    private static bool TryReadFiniteDoubleParam(Operator @operator, string paramName, double defaultValue, out double value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value;
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return float.IsFinite(f);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal dec:
+                value = (double)dec;
+                return true;
+            case string s:
+                if (double.TryParse(s, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    value = parsed;
+                    return double.IsFinite(parsed);
+                }
+
+                value = default;
+                return false;
+            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd):
+                value = jd;
+                return double.IsFinite(jd);
+            case JsonElement je when je.ValueKind == JsonValueKind.String &&
+                                     double.TryParse(je.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd):
+                value = jsd;
+                return double.IsFinite(jsd);
+            default:
+                try
+                {
+                    value = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+                    return double.IsFinite(value);
+                }
+                catch
+                {
+                    value = default;
+                    return false;
+                }
+        }
     }
 
     private static void DisposeMatList(IEnumerable<Mat> mats)

@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-10 11:03:01 +00:00`
+> 生成时间 / Generated At: `2026-12-11 01:44:29 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -472,7 +472,7 @@
 ### OperatorType.CameraCalibration / 相机标定
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
-| `1.2.0` | `2026-12-10T11:03:01.1118868+00:00` | `117BAAC4C8B2` | `operator-runtime-metadata-v2:image-contract-v2.1` |
+| `1.2.0` | `2026-12-11T01:44:29.4946821+00:00` | `604AD9A76F0F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.0` | `2026-08-31T19:13:00.8983064+08:00` | `E7B65D939304` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-08-31T19:06:29.2575855+08:00` | `C88C81D737D7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-15T11:26:25.6098568+08:00` | `C4EF240DCDB5` | `operator-runtime-metadata-v2:image-contract-v2.1` |

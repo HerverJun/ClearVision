@@ -314,6 +314,8 @@ public class CameraCalibrationOperatorTests
     [Theory]
     [InlineData("NaN")]
     [InlineData("Infinity")]
+    [InlineData("-Infinity")]
+    [InlineData("not-a-number")]
     public void ValidateParameters_WithStringifiedNonFiniteSquareSize_ShouldReturnInvalid(string nonFiniteText)
     {
         var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);
