@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T02:29:19.4169563+00:00",
-  "generationFingerprint": "5B286E0A51E007F84B213DDAEA7D507F435DAC5C463713A64C10D63EDA0F14E4",
+  "generatedAt": "2026-12-11T09:02:54.3575363+00:00",
+  "generationFingerprint": "84C06BB822C18DA6EA4EB4DD2A73FE41CCC6C6B85784A589046F1B466BDD49F4",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -52,6 +52,7 @@
       "ScriptOperator",
       "SemanticSegmentation",
       "SerialCommunication",
+      "ShadingCorrection",
       "ShapeMatching",
       "SharpnessEvaluation",
       "SiemensS7Communication",
@@ -8168,7 +8169,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "光照校正",
-      "description": "通过背景法或模型法校正光照不均。",
+      "description": "通过白板平场、鲁棒 2D 多项式照度曲面、降采样形态学背景包络或高斯/顶帽模型校正光照不均与镜头暗角。",
       "categoryId": "ImagePreprocessing",
       "categoryOrder": 2,
       "category": "图像预处理",
@@ -8187,12 +8188,14 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.1.0",
       "keywords": [
         "background",
         "flat field",
         "illumination",
-        "shading"
+        "polynomial",
+        "shading",
+        "vignetting"
       ],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -8204,7 +8207,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于通过背景法或模型法校正光照不均。运行时从声明输入端口读取数据，按参数表解析…",
+      "algorithm": "该算子用于通过白板平场、鲁棒 2D 多项式照度曲面、降采样形态学背景包络或高斯/顶帽…",
       "inputPorts": [
         {
           "name": "Image",
@@ -8249,6 +8252,14 @@
             {
               "value": "MorphologicalTopHat",
               "label": "形态学顶帽"
+            },
+            {
+              "value": "PolynomialSurface",
+              "label": "PolynomialSurface"
+            },
+            {
+              "value": "MorphologicalBackground",
+              "label": "MorphologicalBackground"
             }
           ]
         },
@@ -8282,9 +8293,519 @@
               "label": "PerChannel"
             }
           ]
+        },
+        {
+          "name": "PolynomialOrder",
+          "displayName": "Polynomial Order",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "2",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "2",
+              "label": "2阶曲面"
+            },
+            {
+              "value": "3",
+              "label": "3阶曲面"
+            }
+          ]
+        },
+        {
+          "name": "ForegroundPolarity",
+          "displayName": "Foreground Polarity",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "DarkForeground",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "DarkForeground",
+              "label": "暗目标(亮背景)"
+            },
+            {
+              "value": "BrightForeground",
+              "label": "亮目标(暗背景)"
+            },
+            {
+              "value": "Auto",
+              "label": "自动双侧"
+            }
+          ]
+        },
+        {
+          "name": "MaxGain",
+          "displayName": "Max Gain",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "4",
+          "min": "1",
+          "max": "20",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "DarkOffset",
+          "displayName": "Dark Offset",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "0",
+          "min": "0",
+          "max": "65535",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "TargetLevelMode",
+          "displayName": "Target Level Mode",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "BackgroundMedian",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "BackgroundMedian",
+              "label": "背景中位数"
+            },
+            {
+              "value": "BackgroundMean",
+              "label": "背景均值"
+            },
+            {
+              "value": "Fixed",
+              "label": "固定电平"
+            }
+          ]
+        },
+        {
+          "name": "TargetLevel",
+          "displayName": "Target Level",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "180",
+          "min": "1E-06",
+          "max": "65535",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "DownsampleFactor",
+          "displayName": "Downsample Factor",
+          "dataType": "int",
+          "description": "",
+          "defaultValue": "4",
+          "min": "1",
+          "max": "16",
+          "isRequired": true,
+          "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "DarkOffset",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_FLATFIELD_PARAMS_IGNORED_IN_TOPHAT",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DownsampleFactor",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "MorphologicalBackground"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_DOWNSAMPLE_ONLY_FOR_MORPH_BG",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "MorphologicalBackground"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "MorphologicalBackground"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ForegroundPolarity",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "PolynomialSurface"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "MorphologicalBackground"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_POLARITY_ONLY_FOR_ROBUST_BG",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "PolynomialSurface"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "MorphologicalBackground"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "PolynomialSurface"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "MorphologicalBackground"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "KernelSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "DivideByBackground"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "PolynomialSurface"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_KERNEL_ONLY_FOR_LOCAL_METHODS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "DivideByBackground"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "PolynomialSurface"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "DivideByBackground"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "PolynomialSurface"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MaxGain",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_FLATFIELD_PARAMS_IGNORED_IN_TOPHAT",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "PolynomialOrder",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "PolynomialSurface"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_POLY_ORDER_ONLY_FOR_POLYNOMIAL",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "PolynomialSurface"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "PolynomialSurface"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "TargetLevel",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              },
+              {
+                "parameter": "TargetLevelMode",
+                "comparison": "not-equals",
+                "value": "Fixed"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_TARGET_LEVEL_ONLY_FOR_FIXED_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              },
+              {
+                "parameter": "TargetLevelMode",
+                "comparison": "not-equals",
+                "value": "Fixed"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              },
+              {
+                "parameter": "TargetLevelMode",
+                "comparison": "not-equals",
+                "value": "Fixed"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "TargetLevelMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHADING_FLATFIELD_PARAMS_IGNORED_IN_TOPHAT",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "MorphologicalTopHat"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -8294,7 +8815,7 @@
           "verifiedSupportVariantCount": 12,
           "verifiedConversionVariantCount": 4,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 32,
+          "verifiedRejectionVariantCount": 64,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -8445,6 +8966,50 @@
               "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
+              "mode": "MorphologicalBackground:LumaOnly",
+              "condition": "Background is not consumed when Method=MorphologicalBackground.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_64FC1",
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_BACKGROUND_MODE_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:PerChannel",
+              "condition": "Background is not consumed when Method=MorphologicalBackground.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_64FC1",
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_BACKGROUND_MODE_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
               "mode": "MorphologicalTopHat:LumaOnly",
               "condition": "Background is not consumed when Method=MorphologicalTopHat.",
               "admission": "Rejected",
@@ -8469,6 +9034,50 @@
             {
               "mode": "MorphologicalTopHat:PerChannel",
               "condition": "Background is not consumed when Method=MorphologicalTopHat.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_64FC1",
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_BACKGROUND_MODE_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:LumaOnly",
+              "condition": "Background is not consumed when Method=PolynomialSurface.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_64FC1",
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_BACKGROUND_MODE_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:PerChannel",
+              "condition": "Background is not consumed when Method=PolynomialSurface.",
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
@@ -8493,11 +9102,11 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 45,
-          "verifiedSupportVariantCount": 36,
-          "verifiedConversionVariantCount": 9,
+          "allowedVariantCount": 75,
+          "verifiedSupportVariantCount": 60,
+          "verifiedConversionVariantCount": 15,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 3,
+          "verifiedRejectionVariantCount": 5,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -8732,6 +9341,120 @@
               "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
+              "mode": "MorphologicalBackground:LumaOnly",
+              "condition": "Method=MorphologicalBackground; ColorMode=LumaOnly; single-channel input bypasses color conversion.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve input depth; output C1.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:LumaOnly",
+              "condition": "Method=MorphologicalBackground; ColorMode=LumaOnly; single-channel input bypasses color conversion.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_64FC1"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve input depth; output C1.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:LumaOnly",
+              "condition": "Method=MorphologicalBackground; ColorMode=LumaOnly; the installed BGR/YUV path admits 8U, 16U and 32F color images.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "BGR -> YUV, correct Y, then YUV -> BGR without depth scaling.",
+              "outputDepthPolicy": "Preserve admitted input depth; output C3.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:LumaOnly",
+              "condition": "Method=MorphologicalBackground; ColorMode=LumaOnly; the installed BGR/YUV path admits 8U, 16U and 32F color images.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "BGR -> YUV, correct Y, then YUV -> BGR without depth scaling.",
+              "outputDepthPolicy": "Preserve admitted input depth; output C3.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:LumaOnly",
+              "condition": "The installed OpenCV color-conversion path does not admit CV_64FC3; reject before the first native color call.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_MODE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:PerChannel",
+              "condition": "Method=MorphologicalBackground; ColorMode=PerChannel; C3 is split, corrected per channel and merged.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_16UC1",
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C3 split/merge only; no depth scaling. C1 is corrected directly.",
+              "outputDepthPolicy": "Preserve input depth and channel count, including CV_64F.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "MorphologicalBackground:PerChannel",
+              "condition": "Method=MorphologicalBackground; ColorMode=PerChannel; C3 is split, corrected per channel and merged.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_64FC1",
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "C3 split/merge only; no depth scaling. C1 is corrected directly.",
+              "outputDepthPolicy": "Preserve input depth and channel count, including CV_64F.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
               "mode": "MorphologicalTopHat:LumaOnly",
               "condition": "Method=MorphologicalTopHat; ColorMode=LumaOnly; single-channel input bypasses color conversion.",
               "admission": "Allowed",
@@ -8844,15 +9567,130 @@
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NONFINITE_INPUT",
               "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:LumaOnly",
+              "condition": "Method=PolynomialSurface; ColorMode=LumaOnly; single-channel input bypasses color conversion.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve input depth; output C1.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:LumaOnly",
+              "condition": "Method=PolynomialSurface; ColorMode=LumaOnly; single-channel input bypasses color conversion.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_64FC1"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve input depth; output C1.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:LumaOnly",
+              "condition": "Method=PolynomialSurface; ColorMode=LumaOnly; the installed BGR/YUV path admits 8U, 16U and 32F color images.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "BGR -> YUV, correct Y, then YUV -> BGR without depth scaling.",
+              "outputDepthPolicy": "Preserve admitted input depth; output C3.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:LumaOnly",
+              "condition": "Method=PolynomialSurface; ColorMode=LumaOnly; the installed BGR/YUV path admits 8U, 16U and 32F color images.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "BGR -> YUV, correct Y, then YUV -> BGR without depth scaling.",
+              "outputDepthPolicy": "Preserve admitted input depth; output C3.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:LumaOnly",
+              "condition": "The installed OpenCV color-conversion path does not admit CV_64FC3; reject before the first native color call.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_MODE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:PerChannel",
+              "condition": "Method=PolynomialSurface; ColorMode=PerChannel; C3 is split, corrected per channel and merged.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_16UC1",
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C3 split/merge only; no depth scaling. C1 is corrected directly.",
+              "outputDepthPolicy": "Preserve input depth and channel count, including CV_64F.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "PolynomialSurface:PerChannel",
+              "condition": "Method=PolynomialSurface; ColorMode=PerChannel; C3 is split, corrected per channel and merged.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_64FC1",
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "C3 split/merge only; no depth scaling. C1 is corrected directly.",
+              "outputDepthPolicy": "Preserve input depth and channel count, including CV_64F.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ShadingCorrectionEngine",
         "type:ClearVision.Product.Infrastructure.Operators.ShadingCorrectionExactImageContractProvider"
       ],
-      "generationFingerprint": "5011419F487D053A8ADF0A5E858AA8B2F6F271432D7853270C6BF6BBBF341C38",
+      "generationFingerprint": "928E13AD0C0BAF351E73F62D509294D68598978AC1505421B1A27901DDE62726",
       "docPath": "算子资料/算子名片/ShadingCorrection.md"
     },
     {

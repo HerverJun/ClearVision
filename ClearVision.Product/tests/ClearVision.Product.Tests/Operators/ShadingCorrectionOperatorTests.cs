@@ -9,7 +9,7 @@ using Xunit;
 
 namespace ClearVision.Product.Tests.Operators;
 
-[TestClassification(TestDomain.Preprocessing, TestPurpose.Regression, TestLane.Nightly, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Medium, TestFlakyPolicy.Blocking, "operator-quality")]
+[TestClassification(TestDomain.Preprocessing, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Medium, TestFlakyPolicy.Blocking, "operator-quality")]
 [Trait("Category", "Sprint5_Phase2")]
 public class ShadingCorrectionOperatorTests
 {
@@ -309,6 +309,265 @@ public class ShadingCorrectionOperatorTests
         var validation = sut.ValidateParameters(op);
 
         Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPolynomialSurface_ShouldFlattenLargeDarkPartVignettingAndOutputDiagnostics()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "PolynomialSurface",
+            ["PolynomialOrder"] = "3",
+            ["ForegroundPolarity"] = "DarkForeground",
+            ["MaxGain"] = 4.0,
+            ["TargetLevelMode"] = "BackgroundMedian"
+        });
+
+        using var mat = new Mat(160, 200, MatType.CV_8UC1);
+        for (var y = 0; y < mat.Rows; y++)
+        {
+            var ny = -1.0 + (2.0 * y) / (mat.Rows - 1);
+            for (var x = 0; x < mat.Cols; x++)
+            {
+                var nx = -1.0 + (2.0 * x) / (mat.Cols - 1);
+                var illum = Math.Clamp(0.95 - 0.30 * (nx * nx + ny * ny) - 0.20 * nx, 0.30, 1.0);
+                var isPart = x is >= 35 and <= 100 && y is >= 45 and <= 115;
+                var albedo = isPart ? 65.0 : 215.0;
+                mat.Set(y, x, (byte)Math.Clamp(Math.Round(albedo * illum), 0, 255));
+            }
+        }
+
+        using var input = new ImageWrapper(mat.Clone());
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(input));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.NotNull(result.OutputData);
+        using var output = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        var outMat = output.GetMat();
+        Assert.Equal(MatType.CV_8UC1, outMat.Type());
+        Assert.True(result.OutputData.ContainsKey("BackgroundMin"));
+        Assert.True(result.OutputData.ContainsKey("BackgroundMax"));
+        Assert.True(result.OutputData.ContainsKey("BackgroundMean"));
+        Assert.True(result.OutputData.ContainsKey("AppliedTargetLevel"));
+        Assert.True(result.OutputData.ContainsKey("ClampedPixelRatio"));
+
+        // 验证大块暗目标内部仍保持明显暗于背景（无 Gaussian 式对比度坍塌）
+        var partCenter = outMat.At<byte>(80, 65);
+        var bgCorner = outMat.At<byte>(15, 180);
+        Assert.True(bgCorner - partCenter > 80, $"Expected preserved contrast > 80, bg={bgCorner}, part={partCenter}");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithMorphologicalBackground_ShouldSucceedAndRejectUnusedBackgroundPort()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "MorphologicalBackground",
+            ["KernelSize"] = 51,
+            ["DownsampleFactor"] = 4,
+            ["ForegroundPolarity"] = "DarkForeground",
+            ["MaxGain"] = 4.0
+        });
+
+        using var image = CreateGradientImage();
+        var okResult = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+        Assert.True(okResult.IsSuccess, okResult.ErrorMessage);
+        using var outImg = Assert.IsType<ImageWrapper>(okResult.OutputData!["Image"]);
+        Assert.Equal(MatType.CV_8UC3, outImg.GetMat().Type());
+
+        using var extraBg = CreateGradientImage();
+        var rejected = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = image,
+            ["Background"] = extraBg
+        });
+        Assert.False(rejected.IsSuccess);
+        Assert.StartsWith("IMAGE_BACKGROUND_MODE_UNSUPPORTED", rejected.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DivideByBackgroundOnFloat01Image_ShouldFlattenAccuratelyWithoutPlusOneDistortion()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "DivideByBackground",
+            ["MaxGain"] = 6.0,
+            ["TargetLevelMode"] = "BackgroundMedian"
+        });
+
+        using var srcMat = new Mat(64, 96, MatType.CV_32FC1);
+        using var bgMat = new Mat(64, 96, MatType.CV_32FC1);
+        for (var y = 0; y < srcMat.Rows; y++)
+        {
+            for (var x = 0; x < srcMat.Cols; x++)
+            {
+                var illum = 0.25f + 0.65f * x / (srcMat.Cols - 1);
+                bgMat.Set(y, x, illum);
+                srcMat.Set(y, x, 0.80f * illum);
+            }
+        }
+
+        using var srcImg = new ImageWrapper(srcMat.Clone());
+        using var bgImg = new ImageWrapper(bgMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = srcImg,
+            ["Background"] = bgImg
+        });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var outImg = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        var outMat = outImg.GetMat();
+        Assert.Equal(MatType.CV_32FC1, outMat.Type());
+        Cv2.MeanStdDev(outMat, out var mean, out var std);
+        Assert.True(std.Val0 < 0.005, $"Expected flat [0,1] output std < 0.005, actual={std.Val0:F6}, mean={mean.Val0:F4}");
+    }
+
+    [Theory]
+    [InlineData("PolynomialSurface", "BackgroundMedian", "PolynomialOrder", "4")]
+    [InlineData("PolynomialSurface", "BackgroundMedian", "ForegroundPolarity", "Sideways")]
+    [InlineData("GaussianModel", "BackgroundMedian", "MaxGain", "0.5")]
+    [InlineData("GaussianModel", "BackgroundMedian", "MaxGain", "Infinity")]
+    [InlineData("GaussianModel", "BackgroundMedian", "MaxGain", "∞")]
+    [InlineData("GaussianModel", "BackgroundMedian", "DarkOffset", "-1")]
+    [InlineData("GaussianModel", "BackgroundMedian", "TargetLevelMode", "Unknown")]
+    [InlineData("GaussianModel", "Fixed", "TargetLevel", "0")]
+    [InlineData("MorphologicalBackground", "BackgroundMedian", "DownsampleFactor", "0")]
+    public void ValidateParameters_WithInvalidActiveParameters_ShouldReturnInvalid(
+        string method,
+        string targetLevelMode,
+        string paramName,
+        string paramValue)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = method,
+            ["TargetLevelMode"] = targetLevelMode,
+            [paramName] = paramValue
+        });
+
+        var validation = sut.ValidateParameters(op);
+
+        Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public void ValidateParameters_WhenFixedTargetLevelNotGreaterThanDarkOffset_ShouldReturnInvalid()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "DivideByBackground",
+            ["DarkOffset"] = 40.0,
+            ["TargetLevelMode"] = "Fixed",
+            ["TargetLevel"] = 40.0
+        });
+
+        Assert.False(sut.ValidateParameters(op).IsValid);
+    }
+
+    [Fact]
+    public void ValidateParameters_WhenInactiveIgnoredParametersContainStaleValues_ShouldRemainValid()
+    {
+        var sut = CreateSut();
+        var polyOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "PolynomialSurface",
+            ["KernelSize"] = 0, // ignored in PolynomialSurface
+            ["DownsampleFactor"] = 99, // ignored in PolynomialSurface
+            ["TargetLevelMode"] = "BackgroundMedian",
+            ["TargetLevel"] = -5.0 // ignored when TargetLevelMode != Fixed
+        });
+        Assert.True(sut.ValidateParameters(polyOp).IsValid);
+
+        var topHatOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "MorphologicalTopHat",
+            ["KernelSize"] = 31,
+            ["MaxGain"] = "invalid", // ignored in MorphologicalTopHat
+            ["DarkOffset"] = -10.0, // ignored in MorphologicalTopHat
+            ["TargetLevelMode"] = "Fixed",
+            ["TargetLevel"] = 0.0 // ignored in MorphologicalTopHat
+        });
+        Assert.True(sut.ValidateParameters(topHatOp).IsValid);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatInputOrBackground_ShouldFailClosed()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Method"] = "PolynomialSurface" });
+        using var nanMat = new Mat(16, 16, MatType.CV_32FC1, Scalar.All(0.5));
+        nanMat.Set(4, 4, float.NaN);
+        using var nanImg = new ImageWrapper(nanMat.Clone());
+
+        var nanResult = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(nanImg));
+        Assert.False(nanResult.IsSuccess);
+        Assert.StartsWith("IMAGE_VALUE_NON_FINITE", nanResult.ErrorMessage, StringComparison.Ordinal);
+
+        var divOp = CreateOperator(new Dictionary<string, object> { ["Method"] = "DivideByBackground" });
+        using var okImg = new ImageWrapper(new Mat(16, 16, MatType.CV_64FC1, Scalar.All(0.5)));
+        using var infBgMat = new Mat(16, 16, MatType.CV_64FC1, Scalar.All(0.5));
+        infBgMat.Set(2, 2, double.PositiveInfinity);
+        using var infBg = new ImageWrapper(infBgMat.Clone());
+
+        var infBgResult = await sut.ExecuteAsync(divOp, new Dictionary<string, object>
+        {
+            ["Image"] = okImg,
+            ["Background"] = infBg
+        });
+        Assert.False(infBgResult.IsSuccess);
+        Assert.StartsWith("IMAGE_BACKGROUND_VALUE_NON_FINITE", infBgResult.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLargeDoubleDomainBeyondFloatMax_ShouldPreserveFinite64BitPrecision()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "DivideByBackground",
+            ["MaxGain"] = 6.0
+        });
+
+        using var srcMat = new Mat(16, 24, MatType.CV_64FC1);
+        using var bgMat = new Mat(16, 24, MatType.CV_64FC1);
+        for (var y = 0; y < srcMat.Rows; y++)
+        {
+            for (var x = 0; x < srcMat.Cols; x++)
+            {
+                var bg = (1.0 + (double)x / (srcMat.Cols - 1)) * 1e45;
+                bgMat.Set(y, x, bg);
+                srcMat.Set(y, x, 0.5 * bg);
+            }
+        }
+
+        using var srcImg = new ImageWrapper(srcMat.Clone());
+        using var bgImg = new ImageWrapper(bgMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = srcImg,
+            ["Background"] = bgImg
+        });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var outImg = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        var outMat = outImg.GetMat();
+        Assert.Equal(MatType.CV_64FC1, outMat.Type());
+        var expectedVal = 0.5 * Convert.ToDouble(result.OutputData["AppliedTargetLevel"]);
+        for (var y = 0; y < outMat.Rows; y++)
+        {
+            for (var x = 0; x < outMat.Cols; x++)
+            {
+                var actual = outMat.At<double>(y, x);
+                Assert.True(double.IsFinite(actual));
+                Assert.InRange(actual, expectedVal * 0.999999, expectedVal * 1.000001);
+            }
+        }
     }
 
     private static ShadingCorrectionOperator CreateSut()
