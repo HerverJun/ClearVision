@@ -22,6 +22,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "edge-subpixel",
     Tags = new[] { "experimental", "non-industrial-reference", "subpixel-edge" }
 )]
+[OperatorGenerationDependency(typeof(DevernaySubpixelEdgeEngine))]
 [InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
 [OutputPort("Image", "Result Image", PortDataType.Image)]
 [OutputPort("Edges", "Edge Points", PortDataType.Any)]

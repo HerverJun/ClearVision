@@ -23,6 +23,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.2.0"
 )]
 [OperatorGenerationDependency(typeof(GeometricFittingEngine))]
+[OperatorGenerationDependency(typeof(GeometricFittingMath))]
+[OperatorGenerationDependency(typeof(GeometricFittingLineSolver))]
+[OperatorGenerationDependency(typeof(GeometricFittingCircleSolver))]
+[OperatorGenerationDependency(typeof(GeometricFittingEllipseSolver))]
 [OperatorGenerationDependency(typeof(DevernaySubpixelEdgeEngine))]
 [OperatorParameterRule("Threshold", DisabledWhenAll = new[] { "PointSource!=ThresholdContour" }, HiddenWhenAll = new[] { "PointSource!=ThresholdContour" }, IgnoredWhenAll = new[] { "PointSource!=ThresholdContour" }, ReasonCode = "GEOFIT_THRESHOLD_ONLY_IN_CONTOUR_MODE")]
 [OperatorParameterRule("MinArea", DisabledWhenAll = new[] { "PointSource!=ThresholdContour" }, HiddenWhenAll = new[] { "PointSource!=ThresholdContour" }, IgnoredWhenAll = new[] { "PointSource!=ThresholdContour" }, ReasonCode = "GEOFIT_MINAREA_ONLY_IN_CONTOUR_MODE")]

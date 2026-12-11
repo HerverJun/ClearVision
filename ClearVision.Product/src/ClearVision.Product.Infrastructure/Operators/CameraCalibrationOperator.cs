@@ -18,6 +18,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "Calibration", "Chessboard", "CircleGrid", "Intrinsic", "Distortion", "SB", "MAD" },
     Version = "1.2.0"
 )]
+[OperatorGenerationDependency(typeof(CameraCalibrationHealthEvaluator))]
 [InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
 [OutputPort("Image", "Result Image", PortDataType.Image)]
 [OutputPort("CalibrationData", "Calibration Data", PortDataType.String)]
@@ -35,6 +36,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("EnableHealthGate", "Enable Health Gate", "bool", DefaultValue = false)]
 [OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "")]
 [OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "")]
+[OperatorParameterRule("DetectorMode", DisabledWhenAll = new[] { "PatternType!=Chessboard" }, HiddenWhenAll = new[] { "PatternType!=Chessboard" }, IgnoredWhenAll = new[] { "PatternType!=Chessboard" }, ReasonCode = "CAMERA_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD")]
+[OperatorParameterRule("DistortionProfile", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("OutlierRejectionMode", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("EnableHealthGate", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("ImageFolder", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE")]
 public class CameraCalibrationOperator : OperatorBase
 {
     private const int MinValidFolderSamples = 12;
