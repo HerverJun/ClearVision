@@ -377,10 +377,11 @@ public class ShadingCorrectionOperatorTests
         using var outImg = Assert.IsType<ImageWrapper>(okResult.OutputData!["Image"]);
         Assert.Equal(MatType.CV_8UC3, outImg.GetMat().Type());
 
+        using var imageForReject = CreateGradientImage();
         using var extraBg = CreateGradientImage();
         var rejected = await sut.ExecuteAsync(op, new Dictionary<string, object>
         {
-            ["Image"] = image,
+            ["Image"] = imageForReject,
             ["Background"] = extraBg
         });
         Assert.False(rejected.IsSuccess);
@@ -507,7 +508,7 @@ public class ShadingCorrectionOperatorTests
 
         var nanResult = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(nanImg));
         Assert.False(nanResult.IsSuccess);
-        Assert.StartsWith("IMAGE_VALUE_NON_FINITE", nanResult.ErrorMessage, StringComparison.Ordinal);
+        Assert.StartsWith("IMAGE_NONFINITE_INPUT", nanResult.ErrorMessage, StringComparison.Ordinal);
 
         var divOp = CreateOperator(new Dictionary<string, object> { ["Method"] = "DivideByBackground" });
         using var okImg = new ImageWrapper(new Mat(16, 16, MatType.CV_64FC1, Scalar.All(0.5)));
@@ -521,7 +522,7 @@ public class ShadingCorrectionOperatorTests
             ["Background"] = infBg
         });
         Assert.False(infBgResult.IsSuccess);
-        Assert.StartsWith("IMAGE_BACKGROUND_VALUE_NON_FINITE", infBgResult.ErrorMessage, StringComparison.Ordinal);
+        Assert.StartsWith("IMAGE_NONFINITE_INPUT", infBgResult.ErrorMessage, StringComparison.Ordinal);
     }
 
     [Fact]

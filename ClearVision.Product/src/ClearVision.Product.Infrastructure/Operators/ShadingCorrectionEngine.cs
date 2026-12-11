@@ -52,6 +52,7 @@ internal static class ShadingCorrectionEngine
     private const double TukeySymmetricC = 4.685;
     private const double TukeyForegroundC = 2.0;
     private const int MaxQuantileSamples = 16384;
+    private const double GoldenRatioConjugate = 0.6180339887498949;
 
     /// <summary>
     /// 计算像素索引在 [-1, 1] 上的几何中心归一化坐标（与 INTER_AREA 区域降采样网格中心严格无偏对齐）。
@@ -601,10 +602,6 @@ internal static class ShadingCorrectionEngine
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
         var mean = 0.0;
-        var step = Math.Max(1, count / MaxQuantileSamples);
-        var sampleCapacity = (count + step - 1) / step;
-        var samples = new double[sampleCapacity];
-        var sampleIndex = 0;
 
         for (var i = 0; i < count; i++)
         {
@@ -612,15 +609,17 @@ internal static class ShadingCorrectionEngine
             if (v < min) min = v;
             if (v > max) max = v;
             mean += (v - mean) / (i + 1);
-
-            if (i % step == 0 && sampleIndex < sampleCapacity)
-            {
-                samples[sampleIndex++] = v;
-            }
         }
 
-        Array.Sort(samples, 0, sampleIndex);
-        var median = GetSortedQuantile(samples, sampleIndex, 0.50);
+        var sampleCount = Math.Min(count, MaxQuantileSamples);
+        var samples = new double[sampleCount];
+        for (var k = 0; k < sampleCount; k++)
+        {
+            samples[k] = data[GetStratifiedSampleIndex(k, sampleCount, count)];
+        }
+
+        Array.Sort(samples, 0, sampleCount);
+        var median = GetSortedQuantile(samples, sampleCount, 0.50);
         return new ShadingCorrectionStats(min, max, mean, median, mean, 0.0);
     }
 
@@ -635,10 +634,6 @@ internal static class ShadingCorrectionEngine
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
         var mean = 0.0;
-        var step = Math.Max(1, count / MaxQuantileSamples);
-        var sampleCapacity = (count + step - 1) / step;
-        var samples = new double[sampleCapacity];
-        var sampleIndex = 0;
 
         for (var i = 0; i < count; i++)
         {
@@ -646,16 +641,39 @@ internal static class ShadingCorrectionEngine
             if (v < min) min = v;
             if (v > max) max = v;
             mean += (v - mean) / (i + 1);
-
-            if (i % step == 0 && sampleIndex < sampleCapacity)
-            {
-                samples[sampleIndex++] = v;
-            }
         }
 
-        Array.Sort(samples, 0, sampleIndex);
-        var median = GetSortedQuantile(samples, sampleIndex, 0.50);
+        var sampleCount = Math.Min(count, MaxQuantileSamples);
+        var samples = new double[sampleCount];
+        for (var k = 0; k < sampleCount; k++)
+        {
+            samples[k] = data[GetStratifiedSampleIndex(k, sampleCount, count)];
+        }
+
+        Array.Sort(samples, 0, sampleCount);
+        var median = GetSortedQuantile(samples, sampleCount, 0.50);
         return new ShadingCorrectionStats(min, max, mean, median, mean, 0.0);
+    }
+
+    private static int GetStratifiedSampleIndex(int sampleIdx, int sampleCount, int totalCount)
+    {
+        if (sampleCount >= totalCount)
+        {
+            return sampleIdx;
+        }
+
+        var bucketStart = (long)sampleIdx * totalCount / sampleCount;
+        var bucketEnd = (long)(sampleIdx + 1) * totalCount / sampleCount;
+        var bucketLen = Math.Max(1L, bucketEnd - bucketStart);
+        // 桶内采用黄金比例低差异相位偏移，避免线性等步长与图像行宽产生周期混叠
+        var phase = ((sampleIdx + 0.5) * GoldenRatioConjugate) % 1.0;
+        var offset = (long)(phase * bucketLen);
+        if (offset >= bucketLen)
+        {
+            offset = bucketLen - 1;
+        }
+
+        return (int)(bucketStart + offset);
     }
 
     private static (
@@ -678,12 +696,6 @@ internal static class ShadingCorrectionEngine
         var rawBgMean = 0.0;
         var adjBgMean = 0.0;
 
-        var step = Math.Max(1, count / MaxQuantileSamples);
-        var sampleCapacity = (count + step - 1) / step;
-        var adjSamples = new double[sampleCapacity];
-        var rawSamples = new double[sampleCapacity];
-        var sampleIndex = 0;
-
         for (var i = 0; i < count; i++)
         {
             var bRaw = (double)bg[i];
@@ -693,16 +705,19 @@ internal static class ShadingCorrectionEngine
 
             var bAdj = bRaw > darkOffset ? bRaw - darkOffset : 0.0;
             adjBgMean += (bAdj - adjBgMean) / (i + 1);
-
-            if (i % step == 0 && sampleIndex < sampleCapacity)
-            {
-                rawSamples[sampleIndex] = bRaw;
-                adjSamples[sampleIndex] = bAdj;
-                sampleIndex++;
-            }
         }
 
-        return FinalizeGainPlan(rawBgMin, rawBgMax, rawBgMean, adjBgMean, rawSamples, adjSamples, sampleIndex, darkOffset, minGain, maxGain, options);
+        var sampleCount = Math.Min(count, MaxQuantileSamples);
+        var adjSamples = new double[sampleCount];
+        var rawSamples = new double[sampleCount];
+        for (var k = 0; k < sampleCount; k++)
+        {
+            var bRaw = (double)bg[GetStratifiedSampleIndex(k, sampleCount, count)];
+            rawSamples[k] = bRaw;
+            adjSamples[k] = bRaw > darkOffset ? bRaw - darkOffset : 0.0;
+        }
+
+        return FinalizeGainPlan(rawBgMin, rawBgMax, rawBgMean, adjBgMean, rawSamples, adjSamples, sampleCount, darkOffset, minGain, maxGain, options);
     }
 
     private static (
@@ -725,12 +740,6 @@ internal static class ShadingCorrectionEngine
         var rawBgMean = 0.0;
         var adjBgMean = 0.0;
 
-        var step = Math.Max(1, count / MaxQuantileSamples);
-        var sampleCapacity = (count + step - 1) / step;
-        var adjSamples = new double[sampleCapacity];
-        var rawSamples = new double[sampleCapacity];
-        var sampleIndex = 0;
-
         for (var i = 0; i < count; i++)
         {
             var bRaw = bg[i];
@@ -740,16 +749,19 @@ internal static class ShadingCorrectionEngine
 
             var bAdj = bRaw > darkOffset ? bRaw - darkOffset : 0.0;
             adjBgMean += (bAdj - adjBgMean) / (i + 1);
-
-            if (i % step == 0 && sampleIndex < sampleCapacity)
-            {
-                rawSamples[sampleIndex] = bRaw;
-                adjSamples[sampleIndex] = bAdj;
-                sampleIndex++;
-            }
         }
 
-        return FinalizeGainPlan(rawBgMin, rawBgMax, rawBgMean, adjBgMean, rawSamples, adjSamples, sampleIndex, darkOffset, minGain, maxGain, options);
+        var sampleCount = Math.Min(count, MaxQuantileSamples);
+        var adjSamples = new double[sampleCount];
+        var rawSamples = new double[sampleCount];
+        for (var k = 0; k < sampleCount; k++)
+        {
+            var bRaw = bg[GetStratifiedSampleIndex(k, sampleCount, count)];
+            rawSamples[k] = bRaw;
+            adjSamples[k] = bRaw > darkOffset ? bRaw - darkOffset : 0.0;
+        }
+
+        return FinalizeGainPlan(rawBgMin, rawBgMax, rawBgMean, adjBgMean, rawSamples, adjSamples, sampleCount, darkOffset, minGain, maxGain, options);
     }
 
     private static (

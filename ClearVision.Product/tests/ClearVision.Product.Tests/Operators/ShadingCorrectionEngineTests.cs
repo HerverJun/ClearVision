@@ -316,4 +316,61 @@ public class ShadingCorrectionEngineTests
         Assert.True(tophatStates["TargetLevelMode"].EffectiveIgnored);
         Assert.True(tophatStates["TargetLevel"].EffectiveIgnored);
     }
+
+    [Fact]
+    public void ApplySafeFlatFieldDivision_PowerOfTwoLargeHorizontalRamp_ShouldAvoidSpatialAliasingInMedian()
+    {
+        // 4096x4096 图像在固定线性步长 1024 下每行仅采到 0/1024/2048/3072 列（中位数偏低至 137.5）；
+        // 黄金比例分层采样应在 float 与 double 重载下均准确收敛到 150.0
+        const int wFloat = 4096;
+        const int hFloat = 4096;
+        var bgFloat = new float[wFloat * hFloat];
+        var dstFloat = new float[wFloat * hFloat];
+        for (var x = 0; x < wFloat; x++)
+        {
+            bgFloat[x] = 100f + 100f * x / (wFloat - 1);
+        }
+
+        for (var y = 1; y < hFloat; y++)
+        {
+            Array.Copy(bgFloat, 0, bgFloat, y * wFloat, wFloat);
+        }
+
+        var floatStats = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(
+            bgFloat,
+            bgFloat,
+            dstFloat,
+            new ShadingFlatFieldOptions(MaxGain: 4.0, DarkOffset: 0.0, TargetLevelMode: ShadingTargetLevelMode.BackgroundMedian, FixedTargetLevel: 128.0));
+
+        Assert.InRange(floatStats.BackgroundMedian, 149.5, 150.5);
+        Assert.InRange(floatStats.AppliedTargetLevel, 149.5, 150.5);
+        Assert.InRange(dstFloat[wFloat * 2048 + 2048], 149.5f, 150.5f);
+
+        const int wDouble = 2048;
+        const int hDouble = 2048;
+        var bgDouble = new double[wDouble * hDouble];
+        var dstDouble = new double[wDouble * hDouble];
+        for (var x = 0; x < wDouble; x++)
+        {
+            bgDouble[x] = 100.0 + 100.0 * x / (wDouble - 1);
+        }
+
+        for (var y = 1; y < hDouble; y++)
+        {
+            Array.Copy(bgDouble, 0, bgDouble, y * wDouble, wDouble);
+        }
+
+        var doubleStats = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(
+            bgDouble,
+            bgDouble,
+            dstDouble,
+            new ShadingFlatFieldOptions(MaxGain: 4.0, DarkOffset: 0.0, TargetLevelMode: ShadingTargetLevelMode.BackgroundMedian, FixedTargetLevel: 128.0));
+
+        Assert.InRange(doubleStats.BackgroundMedian, 149.5, 150.5);
+        Assert.InRange(doubleStats.AppliedTargetLevel, 149.5, 150.5);
+        Assert.InRange(dstDouble[wDouble * 1024 + 1024], 149.5, 150.5);
+
+        var basicStats = ShadingCorrectionEngine.ComputeBasicStats(bgDouble);
+        Assert.InRange(basicStats.BackgroundMedian, 149.5, 150.5);
+    }
 }
