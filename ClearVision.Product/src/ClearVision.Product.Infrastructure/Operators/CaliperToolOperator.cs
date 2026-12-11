@@ -27,6 +27,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "caliper", "edge pair", "single edge", "width", "distance", "edge", "steger", "gaussian derivative" },
     Version = "1.3.0"
 )]
+[OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
 [InputPort("SearchRegion", "Search Region", PortDataType.Rectangle, IsRequired = false)]
 [OutputPort("Image", "Image", PortDataType.Image)]

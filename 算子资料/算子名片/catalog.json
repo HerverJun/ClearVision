@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T01:44:29.4946821+00:00",
-  "generationFingerprint": "2EB7248F8E624A6E7491314BC4907320AA5C4210F9C776F193FCE90DF1BF1F23",
+  "generatedAt": "2026-12-11T02:29:19.4169563+00:00",
+  "generationFingerprint": "5B286E0A51E007F84B213DDAEA7D507F435DAC5C463713A64C10D63EDA0F14E4",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -18402,8 +18402,10 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "E012AC660518A24C632828F0509F5078C23BF2C6F73DB6B11218598F5E7563A2",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine"
+      ],
+      "generationFingerprint": "0162B95F638C2CD07BBE4C0F0502F060AFAB66E969B5B0ED1770C24582619C23",
       "docPath": "算子资料/算子名片/SubpixelEdgeDetection.md"
     },
     {
@@ -23082,8 +23084,10 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "F6D5ED454CD89AE3EF9FDBAFA5AF5797118FB3BD49A77B9743C7C07475E8C55F",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.SparseGradientShapeEngine"
+      ],
+      "generationFingerprint": "EADF5D7D1381C61165400F77D134F1D0B7236FA2AA08B940D71B007A21F157E8",
       "docPath": "算子资料/算子名片/ShapeMatching.md"
     },
     {
@@ -27147,8 +27151,10 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "386F5288DE7CBFC28105CB819F0ED71853A6A5DCAF6434C7AE96D442E03D750F",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine"
+      ],
+      "generationFingerprint": "59AA3CBC43F344752CE5CF2C1887F342731158C8736335679A178D2AC1C5E507",
       "docPath": "算子资料/算子名片/CaliperTool.md"
     },
     {
@@ -29356,9 +29362,13 @@
       "resourceRequirements": [],
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine",
-        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine"
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCircleSolver",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEllipseSolver",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingLineSolver",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingMath"
       ],
-      "generationFingerprint": "7B3B065BC294FFBFD0DFB722B6BA9C3C3A85753A079B57F986F195AED7E2A64A",
+      "generationFingerprint": "A6FF325C3E8DEEFD66F77E1C3CC5C24D0767E04B02703E3159102B1E6AEF93A4",
       "docPath": "算子资料/算子名片/GeometricFitting.md"
     },
     {
@@ -32521,7 +32531,228 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "DetectorMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PatternType",
+                "comparison": "not-equals",
+                "value": "Chessboard"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PatternType",
+                "comparison": "not-equals",
+                "value": "Chessboard"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PatternType",
+                "comparison": "not-equals",
+                "value": "Chessboard"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DistortionProfile",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EnableHealthGate",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ImageFolder",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "OutlierRejectionMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -32597,8 +32828,10 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "604AD9A76F0F646D9815CD2538302A0337B91DCD0C68D71C43A022907536FA9A",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator"
+      ],
+      "generationFingerprint": "4B67A91BB940F6A7144FF1C93A4EBC391A4495A7D68F61572A0E0F9205734900",
       "docPath": "算子资料/算子名片/CameraCalibration.md"
     },
     {

@@ -20,6 +20,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "shape-match",
     Version = "1.3.0"
 )]
+[OperatorGenerationDependency(typeof(SparseGradientShapeEngine))]
 [OperatorParameterRule("IgnorePolarity", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [OperatorParameterRule("MaxModelPoints", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [InputPort("Image", "Search Image", PortDataType.Image, IsRequired = true)]
