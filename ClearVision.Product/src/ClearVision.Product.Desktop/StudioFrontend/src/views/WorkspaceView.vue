@@ -320,6 +320,7 @@ async function handleExportCurrent(): Promise<void> {
 }
 
 async function handleSave(): Promise<void> {
+  if (workspace.saving) return;
   if (isReadOnly.value) {
     pushToast('当前账号为只读模式，保存工程需要工程师或管理员权限', 'warning');
     return;
@@ -341,7 +342,7 @@ async function handleSave(): Promise<void> {
 function handleKeyDown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault();
-    void handleSave();
+    if (!event.repeat) void handleSave();
   }
 }
 

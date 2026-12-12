@@ -90,7 +90,10 @@ function readRouteProjectId(): string | null {
   return null;
 }
 
+let viewDisposed = false;
+
 async function activateProject(nextProjectId: string | null): Promise<void> {
+  if (viewDisposed) return;
   const normalized = nextProjectId && nextProjectId.trim() ? nextProjectId.trim() : null;
   selectedProjectId.value = normalized;
   inspectionStore.switchProject(normalized);
@@ -102,12 +105,12 @@ async function activateProject(nextProjectId: string | null): Promise<void> {
   if (workspaceStore.currentProject?.id !== normalized) {
     try {
       const detail = await apiClient.get<ProjectDetail>(`/projects/${encodeURIComponent(normalized)}`);
-      if (selectedProjectId.value === normalized) {
+      if (!viewDisposed && selectedProjectId.value === normalized) {
         loadedProjectDetail.value = detail;
         projectsStore.upsertProjectSummary(detail);
       }
     } catch (error) {
-      if (!isStaleSessionError(error)) {
+      if (!viewDisposed && !isStaleSessionError(error)) {
         pushToast(describeApiError(error, '加载工程详情失败'), 'error');
       }
     }
@@ -115,17 +118,17 @@ async function activateProject(nextProjectId: string | null): Promise<void> {
     loadedProjectDetail.value = workspaceStore.currentProject;
   }
 
-  if (selectedProjectId.value !== normalized) return;
+  if (viewDisposed || selectedProjectId.value !== normalized) return;
 
   try {
     await inspectionStore.loadState(normalized);
   } catch (error) {
-    if (!isStaleSessionError(error)) {
+    if (!viewDisposed && !isStaleSessionError(error)) {
       pushToast(describeApiError(error, '加载实时检测状态失败'), 'error');
     }
   }
 
-  if (selectedProjectId.value !== normalized) return;
+  if (viewDisposed || selectedProjectId.value !== normalized) return;
   inspectionStore.connectEvents(normalized);
   if (inspectionStore.latestResult?.id && !inspectionStore.resultImageUrl) {
     inspectionStore.selectRecentResult(inspectionStore.latestResult.id);
@@ -282,6 +285,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  viewDisposed = true;
   inspectionStore.stopStream();
   inspectionStore.clearResultImage();
 });

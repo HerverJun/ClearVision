@@ -441,7 +441,15 @@ function handleWindowKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') { closeContextMenu(); return; }
   const el = event.target as HTMLElement | null;
   const tag = el?.tagName?.toLowerCase();
-  if (props.readOnly || tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
+  if (
+    props.readOnly ||
+    tag === 'input' ||
+    tag === 'textarea' ||
+    tag === 'select' ||
+    el?.isContentEditable ||
+    el?.closest('[role="dialog"], [aria-modal="true"]') ||
+    document.querySelector('[role="dialog"], [aria-modal="true"]')
+  ) return;
 
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
