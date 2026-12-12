@@ -38,23 +38,47 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Tags = new[] { "experimental", "industrial-remediation", "sequence-judge" },
     Version = "1.0.1")]
-[InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true)]
-[InputPort("SlotPoints", "槽位点", PortDataType.PointList, IsRequired = false)]
-[InputPort("PerspectiveSrcPoints", "透视源点", PortDataType.PointList, IsRequired = false)]
-[InputPort("PerspectiveDstPoints", "透视目标点", PortDataType.PointList, IsRequired = false)]
-[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean)]
-[OutputPort("ActualOrder", "实际顺序", PortDataType.Any)]
-[OutputPort("Count", "数量", PortDataType.Integer)]
-[OutputPort("MissingLabels", "缺失标签", PortDataType.Any)]
-[OutputPort("DuplicateLabels", "重复标签", PortDataType.Any)]
-[OutputPort("SortedDetections", "排序后检测", PortDataType.DetectionList)]
-[OutputPort("Assignment", "分配结果", PortDataType.Any)]
-[OutputPort("UnassignedDetections", "未分配检测", PortDataType.DetectionList)]
-[OutputPort("SlotDistances", "槽位距离", PortDataType.Any)]
-[OutputPort("RowCount", "行数", PortDataType.Integer)]
-[OutputPort("PerspectiveApplied", "已应用透视", PortDataType.Boolean)]
-[OutputPort("Diagnostics", "诊断信息", PortDataType.Any)]
-[OutputPort("Message", "消息", PortDataType.String)]
+[AlgorithmInfo(
+    Name = "多目标空间排序、槽位分配与标签序列判定",
+    CoreApi = "DetectionOutputInspector 解析 -> 可选 Cv2.GetPerspectiveTransform 透视校正 -> 单行/行聚类/槽位分配排序 -> 序列一致性校验",
+    ImplementationStrategy = "对上游检测框列表按 MinConfidence 过滤后，可选应用 4 点透视变换将检测中心与槽位点投影到标准平面；根据 GroupingMode 执行单行属性排序、自适应 Y 容差多行聚类展平或最近邻槽位容差匹配分配，再比对期望标签序列 ExpectedLabels 与期望数量，输出缺失/重复标签与完整诊断信息。",
+    TimeComplexity = "SingleRow/RowCluster 约为 O(N log N)；SlotAssignment 约为 O(N * S log(N * S))，其中 N 为有效检测框数，S 为槽位数",
+    TypicalLatency = "< 0.5 ms（几十至上百个检测目标规模）",
+    SpaceComplexity = "O(N + S)（克隆检测记录、槽位序列与分配结果列表）",
+    SuitableUseCases = new[]
+    {
+        "线束端子颜色线序核对、连接器插针防错、按键/字符/元器件排列顺序一致性判定。",
+        "存在多排布局（RowCluster）或固定物理工位坐标（SlotAssignment）及轻微相机斜视（4 点透视校正）的装配防错。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "直接对原始图像做目标识别（本算子为后处理规则算子，须前置深度学习或传统目标检测算子提供 Detections）。",
+        "严重三维高低落差或非平面弯曲排布且单应性透视矩阵无法展平的空间序列。"
+    },
+    KnownLimitations = new[]
+    {
+        "当 GroupingMode 解析为 SlotAssignment 但未提供任何槽位点时，会自动回退至 SingleRow 并记录告警原因导致 IsMatch=false。",
+        "标签字符串比对采用不区分大小写匹配；空标签检测框参与数量计数但不计入 ActualOrder 标签序列。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true, Description = "上游目标检测输出的候选框列表（含类别标签 Label、置信度 Confidence 与包围盒坐标）。")]
+[InputPort("SlotPoints", "槽位点", PortDataType.PointList, IsRequired = false, Description = "可选物理槽位中心点坐标列表；提供后优先于 ExpectedSlots 参数用于 SlotAssignment 槽位分配。")]
+[InputPort("PerspectiveSrcPoints", "透视源点", PortDataType.PointList, IsRequired = false, Description = "可选 4 个图像平面透视源角点列表，与 PerspectiveDstPoints 配对校正相机倾斜视角。")]
+[InputPort("PerspectiveDstPoints", "透视目标点", PortDataType.PointList, IsRequired = false, Description = "可选 4 个标准正视平面透视目标角点列表，需与透视源点一一对应。")]
+[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "检测数量、缺失/重复约束及排列顺序是否全部满足期望标签序列要求。")]
+[OutputPort("ActualOrder", "实际顺序", PortDataType.Any, Description = "按分组与排序规则整理后的实际非空检测类别标签字符串列表（List<string>）。")]
+[OutputPort("Count", "数量", PortDataType.Integer, Description = "经过置信度过滤并参与最终序列排序或成功分配槽位的有效检测目标数量。")]
+[OutputPort("MissingLabels", "缺失标签", PortDataType.Any, Description = "在 ExpectedLabels 中声明但实际序列中缺少的类别标签列表（List<string>）。")]
+[OutputPort("DuplicateLabels", "重复标签", PortDataType.Any, Description = "在实际序列中出现次数超过 1 次的类别标签去重列表（List<string>）。")]
+[OutputPort("SortedDetections", "排序后检测", PortDataType.DetectionList, Description = "按最终空间顺序或槽位顺序重排后的 DetectionResult 检测对象列表。")]
+[OutputPort("Assignment", "分配结果", PortDataType.Any, Description = "SlotAssignment 模式下各槽位与检测框的配对明细字典列表（含槽位索引、期望/实际标签、距离与状态）。")]
+[OutputPort("UnassignedDetections", "未分配检测", PortDataType.DetectionList, Description = "SlotAssignment 模式下超出槽位距离容差或未被任何槽位选中的多余检测框列表。")]
+[OutputPort("SlotDistances", "槽位距离", PortDataType.Any, Description = "SlotAssignment 模式下已成功分配检测框中心到对应槽位中心的欧氏距离列表（单位：px）。")]
+[OutputPort("RowCount", "行数", PortDataType.Integer, Description = "行聚类或槽位行统计识别出的有效排布行数（单行模式固定为 1）。")]
+[OutputPort("PerspectiveApplied", "已应用透视", PortDataType.Boolean, Description = "本次判定前是否成功构建并应用了 4 点单应性透视坐标变换。")]
+[OutputPort("Diagnostics", "诊断信息", PortDataType.Any, Description = "汇总输入/过滤计数、实际生效分组模式、自动容差数值及失败原因列表的诊断字典。")]
+[OutputPort("Message", "消息", PortDataType.String, Description = "人类可读的序列匹配成功摘要或具体的缺失、重复、数量与顺序不匹配原因说明。")]
 [OperatorParam(
     "ExpectedLabels",
     "期望标签序列",
@@ -129,7 +153,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
         "SingleRow|单行",
         "RowCluster|行聚类",
         "SlotAssignment|槽位分配",
-        "Auto|Auto"
+        "Auto|自动"
     })]
 [OperatorParam(
     "ExpectedSlots",

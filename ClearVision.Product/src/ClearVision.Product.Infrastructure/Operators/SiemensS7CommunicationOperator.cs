@@ -24,6 +24,17 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "s7",
     Version = "1.1.0"
 )]
+[AlgorithmInfo(
+    Name = "基于自研 PlcComm 协议栈与连接池租约的西门子 S7 ISO-on-TCP 受控通信",
+    CoreApi = "IExecutionResourceProfileResolver.ResolvePlc + PlcClientFactory.CreateSiemensS7 + S7AddressParser + 连接池租约锁",
+    ImplementationStrategy = "拒绝携带裸 IP/Port/CpuType/Rack/Slot/DataType 参数，强制由服务端 ProfileId 授权解析 CPU 型号（S7-200/200Smart/300/400/1200/1500）、机架/插槽、DB 块地址及目标数据类型，经 S7AddressParser 自动换算读取字节/元素长度；依托基类引用计数连接池租约与操作互斥锁执行单次读写或轮询等待。",
+    TimeComplexity = "单次读写 O(1)（按目标类型定长读取）；轮询等待模式 O(K)，K 为超时内轮询次数",
+    TypicalLatency = "局域网连接复用后单次读写通常 2~12 ms",
+    SpaceComplexity = "O(1) 单变量报文缓冲，共享基类上限 32 的长连接池",
+    SuitableUseCases = new[] { "与西门子 S7-1200/1500/300/400/200Smart PLC 读写非优化 DB 块（如 DB1.DBW100、DB1.DBD0、DB1.DBX0.0）及 M/I/Q 区。", "配合 WaitForValue 轮询等待 PLC 握手标志位就绪后触发检测并回写 OK/NG 与坐标补偿。" },
+    UnsuitableUseCases = new[] { "未在 TIA Portal 中关闭“优化的块访问”或未勾选“允许来自远程对象的 PUT/GET 通信访问”的 S7-1200/1500 DB 块。", "未在服务端注册 PLC Profile 授权的大块任意原始字节数组批量转储。" },
+    KnownLimitations = new[] { "S7-1200/1500 目标 DB 块必须取消“优化的块访问”并在 CPU 防护与安全中开启 PUT/GET 访问权限。", "节点严禁直接传入 IpAddress、CpuType、Rack、Slot 等裸连接参数，否则触发 PLC_RAW_TARGET_FORBIDDEN。" }
+)]
 [OperatorParameterRule("ProfileId", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcProfile, ReasonCode = "SIEMENS_PLC_PROFILE_REQUIRED")]
 [OperatorParameterRule("Address", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcAddress, ReasonCode = "SIEMENS_PLC_ADDRESS_REQUIRED")]
 [OperatorParameterRule("Operation", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "SIEMENS_PLC_OPERATION_REQUIRED")]
@@ -33,13 +44,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("PollingValue", EnabledWhenAll = new[] { "Operation==Read", "PollingMode==WaitForValue" }, HiddenWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, IgnoredWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, ReasonCode = "SIEMENS_POLLING_VALUE_ONLY_WHEN_WAITING")]
 [OperatorParameterRule("PollingTimeout", EnabledWhenAll = new[] { "Operation==Read", "PollingMode==WaitForValue" }, HiddenWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, IgnoredWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, ReasonCode = "SIEMENS_POLLING_TIMEOUT_ONLY_WHEN_WAITING")]
 [OperatorParameterRule("PollingInterval", EnabledWhenAll = new[] { "Operation==Read", "PollingMode==WaitForValue" }, HiddenWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, IgnoredWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, ReasonCode = "SIEMENS_POLLING_INTERVAL_ONLY_WHEN_WAITING")]
-[InputPort("Data", "数据", PortDataType.Any, IsRequired = false)]
-[OutputPort("Response", "响应", PortDataType.String)]
-[OutputPort("Status", "状态", PortDataType.Boolean)]
-[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "")]
-[OperatorParam("Address", "PLC地址", "string", DefaultValue = "DB1.DBW100")]
-[OperatorParam("Operation", "操作", "enum", DefaultValue = "Read", Options = new[] { "Read|读取", "Write|写入" })]
-[OperatorParam("WriteValue", "写入值", "string", DefaultValue = "")]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写操作时可选的上游动态写入值（按 JudgmentValue > Value > Data 优先级读取并覆盖静态写入值）。")]
+[OutputPort("Response", "响应", PortDataType.String, Description = "从西门子 S7 PLC 读取并按授权类型转换后的数值/布尔/字符串，或写入成功的回显值。")]
+[OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次西门子 S7 读写或轮询条件等待操作是否成功完成。")]
+[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的西门子 S7 PLC Profile 标识（必填，统一管控 IP、CPU 型号、机架槽号与地址权限）。")]
+[OperatorParam("Address", "PLC地址", "string", DefaultValue = "DB1.DBW100", Description = "西门子 S7 软元件或 DB 块地址（如 DB1.DBW100、DB1.DBD104、DB1.DBX0.0、M10.0），须在白名单内。")]
+[OperatorParam("Operation", "操作", "enum", DefaultValue = "Read", Options = new[] { "Read|读取", "Write|写入" }, Description = "S7 通信操作模式：Read 读取指定地址，Write 向指定地址写入数据。")]
+[OperatorParam("WriteValue", "写入值", "string", DefaultValue = "", Description = "Write 模式下当上游未提供非空动态数据时写入 PLC 的静态值文本。")]
 [OperatorParam("PollingMode", "轮询模式", "enum", Description = "读取时是否启用轮询等待", DefaultValue = "None", Options = new[] { "None|不等待", "WaitForValue|等待指定值" })]
 [OperatorParam("PollingCondition", "等待条件", "enum", Description = "等待的条件类型", DefaultValue = "Equal", Options = new[] { "Equal|等于", "NotEqual|不等于", "GreaterThan|大于", "LessThan|小于", "GreaterOrEqual|大于等于", "LessOrEqual|小于等于" })]
 [OperatorParam("PollingValue", "等待值", "string", Description = "等待的目标值（如触发信号值）", DefaultValue = "1")]

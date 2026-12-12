@@ -32,12 +32,23 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "loop",
     Version = "1.0.1"
 )]
-[InputPort("Items", "集合", PortDataType.Any, IsRequired = true)]
-[OutputPort("Results", "结果列表", PortDataType.Any)]
-[OperatorParam("IoMode", "执行模式", "enum", DefaultValue = "Parallel", Options = new[] { "Parallel|并行(纯计算)", "Sequential|串行(含通信)" })]
-[OperatorParam("MaxParallelism", "最大并行度", "int", DefaultValue = 8, Min = 1, Max = 64)]
-[OperatorParam("Timeout", "超时(ms)", "int", DefaultValue = 30000)]
-[OperatorParam("FailFast", "遇错即停", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "受控权限快照绑定的集合迭代子图并行/串行调度",
+    CoreApi = "NestedExecutionFlowCatalog + ExecutionAuthorityMatrix + Parallel.ForEachAsync / IFlowExecutionService.ExecuteWithSnapshotAsync",
+    ImplementationStrategy = "校验外层不可变执行快照、子图哈希绑定与副作用能力清单（ExecutionCapabilityManifest），为每个迭代项注入 CurrentItem/CurrentIndex/TotalCount 独立作用域快照；Parallel 模式通过 Parallel.ForEachAsync 并发调度纯计算子图，Sequential 模式逐项串行调度含外部 I/O 子图，最终按原始顺序聚合各子图的 Result 输出与通过率。",
+    TimeComplexity = "串行 O(N * T_sub)；并行理想 O((N / P) * T_sub)，N 为元素数，P 为最大并行度",
+    TypicalLatency = "取决于集合规模 N、并行度及子图单次执行耗时",
+    SpaceComplexity = "O(N + P * S_sub)，每并发迭代创建独立 DI Scope 与不可变子快照",
+    SuitableUseCases = new[] { "多目标或多 ROI 检测后，对每个候选区域并行执行独立的几何测量或二次分类纯计算子图。", "在 Sequential 串行模式下对批量条码或缺陷记录逐条调用 HTTP/MES/PLC 通信子图，防止连接争用与报文交错。" },
+    UnsuitableUseCases = new[] { "在未捕获受控外层执行快照（ExecutionAuthorityContext）的裸单算子直调环境中运行。", "子图包含未在外层流程能力清单中声明的越权外部副作用。" },
+    KnownLimitations = new[] { "Items 必须是非 string 的可枚举集合；传入空集合时直接跳过子图加载并返回空结果列表与 AllPass=true。", "Parallel 模式总超时按 Timeout * Items.Count 计算，而 Sequential 模式按单次迭代 Timeout 独立计时；子图需输出名为 Result 的键才会被采集入 Results 列表（缺失时默认记为 false）。" }
+)]
+[InputPort("Items", "集合", PortDataType.Any, IsRequired = true, Description = "待遍历的输入集合（支持除 string 外的任意 IEnumerable），每个元素将作为 CurrentItem 注入子图。")]
+[OutputPort("Results", "结果列表", PortDataType.Any, Description = "按迭代顺序收集的各子图输出 Result 字段列表（List<object>，子图未产出 Result 或失败时对应项为 false）。")]
+[OperatorParam("IoMode", "执行模式", "enum", DefaultValue = "Parallel", Options = new[] { "Parallel|并行(纯计算)", "Sequential|串行(含通信)" }, Description = "子图调度策略：纯图像/数值计算选 Parallel 并发加速；子图内含 PLC/串口/HTTP/数据库等外部 I/O 时必选 Sequential 串行保护连接。")]
+[OperatorParam("MaxParallelism", "最大并行度", "int", DefaultValue = 8, Min = 1, Max = 64, Description = "Parallel 并行模式下同时执行子图的最大并发度上限（1~64）；Sequential 模式下忽略此参数。")]
+[OperatorParam("Timeout", "超时(ms)", "int", DefaultValue = 30000, Description = "单次迭代基准超时时间（毫秒，有效校验范围 1000~300000）；串行模式作用于单次迭代，并行模式乘以元素数作为批次总超时。")]
+[OperatorParam("FailFast", "遇错即停", "bool", DefaultValue = true, Description = "为 true 时任一元素子图执行失败或抛异常即刻取消/中断后续尚未执行的迭代项。")]
 public class ForEachOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ForEach;

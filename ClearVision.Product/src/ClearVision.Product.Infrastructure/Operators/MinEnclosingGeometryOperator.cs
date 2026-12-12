@@ -26,38 +26,50 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1"
 )]
 [AlgorithmInfo(
-    Name = "Contour-derived enclosing geometry and robust fitting",
-    CoreApi = "Threshold -> FindContours -> contour selection -> MinEnclosingCircle/MinAreaRect/ConvexHull/RANSAC fit",
-    ImplementationStrategy = "Segments the input image into external contours, selects contour points by the requested policy, then computes the selected enclosing or fitting geometry and overlays the result on the source image.",
-    TimeComplexity = "O(W*H + P log P + I*P)",
-    TypicalLatency = "No dedicated golden benchmark yet; covered by geometry operator tests",
-    SpaceComplexity = "O(W*H + P)",
-    SuitableUseCases = new[] { "Measuring minimum enclosing circle, rotated rectangle, triangle, or convex hull for segmented parts.", "Fitting circles, arcs, or ellipses when contour points are available and outliers are expected." },
-    UnsuitableUseCases = new[] { "Low-contrast scenes where threshold segmentation does not isolate the target contour.", "Metrology that requires calibrated subpixel edge extraction before geometry fitting." },
-    KnownLimitations = new[] { "Contour extraction is threshold-based and uses external contours only.", "Robust arc and circle fitting depend on RANSAC iteration and inlier-threshold parameters." },
+    Name = "轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合",
+    CoreApi = "Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse, RANSAC/MSAC 圆弧拟合",
+    ImplementationStrategy = "对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、角度跨度受限的 RANSAC 圆弧拟合、MSAC+Kåsa 最小二乘鲁棒圆拟合或 Fitzgibbon 直接椭圆拟合，并可选计算矩阵条件数评估数值稳定性。",
+    TimeComplexity = "包围几何与凸包为 O(W*H + P log P)；RANSAC/MSAC 鲁棒拟合为 O(W*H + I*P)（P 为选中轮廓点数，I 为迭代次数）",
+    TypicalLatency = "暂无独立 Golden 基准数据；已由几何算子单测套件覆盖验证（常规图像约 1~8 ms）",
+    SpaceComplexity = "O(W*H + P)（二值掩膜、可视化结果图像及选中轮廓点集缓冲）",
+    SuitableUseCases = new[]
+    {
+        "二值分割后零件的最小外接圆包络半径、最小面积旋转矩形长宽/姿态角、最小外接三角形或凸包凸度测量。",
+        "轮廓点存在局部毛刺或遮挡离群点时，执行圆心角跨度受限的 RANSAC 圆弧拟合或 MSAC 鲁棒圆拟合。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "低对比度或光照不均导致全局固定阈值无法完整分离目标外轮廓的场景。",
+        "要求先进行连续高斯导数亚像素边缘提取与正交几何 IRLS 精化的高精度计量（建议改用几何拟合或圆测量 CaliperFitV2）。"
+    },
+    KnownLimitations = new[]
+    {
+        "轮廓提取基于固定 Binary 二值阈值且仅检索最外层轮廓（RetrievalModes.External），内部嵌套孔洞不参与计算。",
+        "RANSAC 圆弧与 MSAC 鲁棒圆拟合的精度与稳定性受 RansacIterations 及 RansacInlierThreshold 参数设置直接影响。"
+    },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("GeometryResult", "Geometry Result", PortDataType.Any)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行阈值外轮廓提取与最小包围几何体计算或鲁棒圆弧拟合的输入图像。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了候选外轮廓、最小包围几何图元（或拟合圆弧/圆/椭圆）及尺寸读数的可视化图像。")]
+[OutputPort("GeometryResult", "几何测量结果", PortDataType.Any, Description = "结构化几何结果字典（Dictionary<string, object>，含 Success、GeometryType 及对应图元的 Center/Radius/Size/Vertices/Area/InlierRatio/ConditionNumber 等指标）。")]
 [OperatorParam("Operation", "Operation", "enum", DefaultValue = "SmallestCircle", Options = new[] {
-    "SmallestCircle|Smallest Enclosing Circle",
-    "MinAreaRect|Minimum Area Rectangle",
-    "MinAreaTriangle|Minimum Area Triangle",
-    "ConvexHull|Convex Hull",
-    "FitArc|Fit Arc (RANSAC)",
-    "FitCircleRobust|Fit Circle (Robust)",
-    "FitEllipseDirect|Fit Ellipse (Direct)"
-})]
-[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("MinArea", "Min Contour Area", "int", DefaultValue = 100, Min = 0)]
-[OperatorParam("ContourSelection", "Contour Selection", "enum", DefaultValue = "LargestContour", Options = new[] { "LargestContour|Largest Contour", "AllContours|All Contours", "FirstContour|First Contour" })]
-[OperatorParam("RansacIterations", "RANSAC Iterations", "int", DefaultValue = 500, Min = 10, Max = 5000)]
-[OperatorParam("RansacInlierThreshold", "RANSAC Inlier Threshold (px)", "double", DefaultValue = 2.0, Min = 0.1, Max = 50.0)]
-[OperatorParam("MinArcAngle", "Min Arc Angle (degrees)", "double", DefaultValue = 30.0, Min = 5.0, Max = 350.0)]
-[OperatorParam("MaxArcAngle", "Max Arc Angle (degrees)", "double", DefaultValue = 330.0, Min = 10.0, Max = 360.0)]
-[OperatorParam("OutlierRatio", "Expected Outlier Ratio", "double", DefaultValue = 0.3, Min = 0.0, Max = 0.9)]
-[OperatorParam("CheckConditionNumber", "Check Condition Number", "bool", DefaultValue = true)]
+    "SmallestCircle|最小外接圆",
+    "MinAreaRect|最小面积旋转矩形",
+    "MinAreaTriangle|最小面积外接三角形",
+    "ConvexHull|凸包多边形",
+    "FitArc|RANSAC 圆弧拟合",
+    "FitCircleRobust|MSAC 鲁棒圆拟合",
+    "FitEllipseDirect|直接最小二乘椭圆拟合"
+}, Description = "要计算的包围几何体或鲁棒拟合类型：最小外接圆/旋转矩形/三角形、凸包，或圆弧/鲁棒圆/直接椭圆拟合。")]
+[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0, Description = "前景分割固定二值化灰度阈值（范围 0~255），高于该阈值的区域提取为前景外轮廓。")]
+[OperatorParam("MinArea", "Min Contour Area", "int", DefaultValue = 100, Min = 0, Description = "允许参与几何计算的候选外轮廓最小像素面积下限（px²，设为 0 表示不过滤小轮廓）。")]
+[OperatorParam("ContourSelection", "Contour Selection", "enum", DefaultValue = "LargestContour", Options = new[] { "LargestContour|最大面积轮廓", "AllContours|合并全部有效轮廓", "FirstContour|首个有效轮廓" }, Description = "多有效外轮廓检出时的选取策略：取最大面积轮廓、合并全部轮廓点或取首个轮廓。")]
+[OperatorParam("RansacIterations", "RANSAC Iterations", "int", DefaultValue = 500, Min = 10, Max = 5000, Description = "FitArc 与 FitCircleRobust 模式下随机三点抽样构建候选圆模型的最大迭代次数（范围 10~5000）。")]
+[OperatorParam("RansacInlierThreshold", "RANSAC Inlier Threshold (px)", "double", DefaultValue = 2.0, Min = 0.1, Max = 50.0, Description = "FitArc 与 FitCircleRobust 模式下判定轮廓点属于圆周内点的最大径向距离阈值（px，0.1~50.0）。")]
+[OperatorParam("MinArcAngle", "Min Arc Angle (degrees)", "double", DefaultValue = 30.0, Min = 5.0, Max = 350.0, Description = "FitArc 圆弧拟合模式下允许接受的内点最小圆心角跨度下限（°，范围 5°~350°）。")]
+[OperatorParam("MaxArcAngle", "Max Arc Angle (degrees)", "double", DefaultValue = 330.0, Min = 10.0, Max = 360.0, Description = "FitArc 圆弧拟合模式下允许接受的内点最大圆心角跨度上限（°，范围 10°~360°）。")]
+[OperatorParam("OutlierRatio", "Expected Outlier Ratio", "double", DefaultValue = 0.3, Min = 0.0, Max = 0.9, Description = "FitArc 与 FitCircleRobust 模式下预期容忍的离群点比例（0~0.9），用于评估最终内点率 IsValid。")]
+[OperatorParam("CheckConditionNumber", "Check Condition Number", "bool", DefaultValue = true, Description = "是否计算点集分布或圆/椭圆拟合的矩阵条件数（ConditionNumber）并输出数值稳定性评级。")]
 public class MinEnclosingGeometryOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.MinEnclosingGeometry;

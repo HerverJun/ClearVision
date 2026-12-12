@@ -20,24 +20,37 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [OperatorImageContractProvider(typeof(PhaseClosureImageContractProvider))]
 [AlgorithmInfo(
-    Name = "Itoh/quality-guided phase unwrapping",
-    CoreApi = "ImageWrapper -> wrapped CV_32F phase -> Itoh/quality/floodfill unwrap -> discontinuity map",
-    ImplementationStrategy = "Normalizes phase input to a wrapped float map, unwraps adjacent phase differences with Itoh, quality-guided, or flood-fill traversal, and emits the unwrapped phase plus discontinuity visualization.",
-    TimeComplexity = "O(W*H log(W*H)) for quality-guided mode, O(W*H) for Itoh/floodfill",
-    TypicalLatency = "Avg 1.429 ms, max 4.590 ms over 22 synthetic golden cases",
-    SpaceComplexity = "O(W*H)",
-    SuitableUseCases = new[] { "Smooth wrapped phase maps whose adjacent phase step stays within the unwrap assumptions.", "Interferometry-style inspection where a discontinuity map and quality metric are needed with the unwrapped phase." },
-    UnsuitableUseCases = new[] { "Severely noisy phase maps without masking or preprocessing.", "Topology-heavy phase fields that require branch-cut optimization or domain-specific residue handling." },
-    KnownLimitations = new[] { "Quality-guided mode uses a local gradient-derived quality map when no external map is provided.", "The current output quality is a stability heuristic, not a calibrated metrology uncertainty." }
+    Name = "Itoh 行列积分与质量图优先引导二维相位解缠绕",
+    CoreApi = "PrepareWrappedPhaseInput(CV_32FC1 包裹相位归一化) -> ItohUnwrap / QualityGuidedUnwrap(PriorityQueue) / FloodFillUnwrap -> DetectDiscontinuities, Cv2.Sobel/ApplyColorMap",
+    ImplementationStrategy = "将输入图像归一化并折叠至 (-π, π] 单精度包裹相位图，按配置执行 Itoh 先行后列一维包裹相位差分积分、基于 Sobel 梯度倒数（或外部质量图）的优先队列质量引导扩展、或四邻域广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场，并同步输出 2π 跳变不连续掩膜与三联伪彩可视化图像。",
+    TimeComplexity = "质量引导模式（quality）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H)",
+    TypicalLatency = "22 个合成 Golden 基准用例实测平均 1.429 ms，最大 4.590 ms",
+    SpaceComplexity = "O(W*H)（32 位浮点包裹/解缠相位矩阵、访问标记、优先队列与三联可视化缓冲）",
+    SuitableUseCases = new[]
+    {
+        "相邻像素真实相位步长满足平滑采样条件（|Δφ| < π）的连续二维包裹相位图解缠绕。",
+        "光学干涉或条纹投影形貌检测中需同步输出解缠相位（或纳米光程位移）、不连续跳变掩膜与质量评分的场景。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "含高密度散斑噪声且未做前置滤波或无效区掩膜隔离的强残差点包裹相位图（局部相位误差会沿积分路径扩散）。",
+        "存在超过 π 的真实陡峭台阶断层或复杂拓扑奇点、必须依赖枝切法（Branch-Cut）或全局最小范数优化的相位场。"
+    },
+    KnownLimitations = new[]
+    {
+        "quality 模式在未提供外部 QualityMap 时使用包裹相位局部 Sobel 梯度幅值倒数作为内置质量图。",
+        "输出的 Quality 为基于解缠后梯度标准差的平滑稳定性启发式评分，并非经计量标定的相位物理不确定度。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("PhaseImage", "Wrapped Phase Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Wavelength", "Wavelength (nm)", PortDataType.Float, IsRequired = false)]
-[InputPort("UnwrapMethod", "Unwrapping Method", PortDataType.String, IsRequired = false)]
-[InputPort("QualityMap", "Quality Map (optional)", PortDataType.Image, IsRequired = false)]
-[OutputPort("UnwrappedPhase", "Unwrapped Phase", PortDataType.Image)]
-[OutputPort("Discontinuities", "Phase Discontinuities", PortDataType.Image)]
-[OutputPort("Quality", "Quality Metric", PortDataType.Float)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
+[InputPort("PhaseImage", "包裹相位图", PortDataType.Image, IsRequired = true, Description = "输入的二维包裹相位图像（8U/16U 自动按 [0, 2π] 线性缩放后折叠至 (-π, π]，32F/64F 直接按弧度折叠至 (-π, π]）。")]
+[InputPort("Wavelength", "波长", PortDataType.Float, IsRequired = false, Description = "干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。")]
+[InputPort("UnwrapMethod", "解缠绕方法", PortDataType.String, IsRequired = false, Description = "解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）或 floodfill（四邻域洪泛解缠）。")]
+[InputPort("QualityMap", "质量图", PortDataType.Image, IsRequired = false, Description = "可选外部像素质量权重图（分辨率须与 PhaseImage 完全一致，值越大优先级越高）；未提供时按局部梯度倒数自动生成。")]
+[OutputPort("UnwrappedPhase", "解缠绕相位图", PortDataType.Image, Description = "连续解缠后的单通道 32 位浮点相位图像（CV_32FC1，Wavelength>0 时量纲为 nm，否则为 rad）。")]
+[OutputPort("Discontinuities", "相位不连续图", PortDataType.Image, Description = "包裹相位相邻像素跳变幅度超过 0.9π 的条纹不连续边界二值掩膜图（CV_8UC1）。")]
+[OutputPort("Quality", "质量评分", PortDataType.Float, Description = "基于解缠相位场 Sobel 梯度幅值标准差计算的平滑稳定性评分（范围 0~1，越接近 1 表示场越平滑）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "横向三联拼接伪彩色可视化图像（依次显示包裹相位 Wrapped、解缠相位 Unwrapped 及不连续掩膜叠加图）。")]
 public class PhaseClosureOperator : OperatorBase
 {
     private const double TwoPi = 2.0 * Math.PI;

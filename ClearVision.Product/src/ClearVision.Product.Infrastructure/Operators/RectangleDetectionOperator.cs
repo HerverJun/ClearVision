@@ -17,21 +17,46 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "rectangle",
     Keywords = new[] { "rectangle", "quadrilateral", "box", "locate" }
 )]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Rectangles", "Rectangles", PortDataType.Any)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OutputPort("Center", "Center", PortDataType.Point)]
-[OutputPort("Angle", "Angle", PortDataType.Float)]
-[OutputPort("Width", "Width", PortDataType.Float)]
-[OutputPort("Height", "Height", PortDataType.Float)]
-[OutputPort("NormalizedAngle", "Normalized Angle", PortDataType.Float)]
-[OutputPort("LongSide", "Long Side", PortDataType.Float)]
-[OutputPort("ShortSide", "Short Side", PortDataType.Float)]
-[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 100, Min = 0, Max = 100000000)]
-[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 10000000, Min = 0, Max = 100000000)]
-[OperatorParam("AngleTolerance", "Angle Tolerance", "double", DefaultValue = 15.0, Min = 0.0, Max = 90.0)]
-[OperatorParam("ApproxEpsilon", "Approx Epsilon", "double", DefaultValue = 0.02, Min = 0.0001, Max = 1000.0)]
+[AlgorithmInfo(
+    Name = "直角约束轮廓矩形检测",
+    CoreApi = "OpenCvSharp.Canny + FindContours + ApproxPolyDP + CornerSubPix + 内角直角容差校验 + MinAreaRect",
+    ImplementationStrategy = "在 Canny 与闭运算闭合边缘上提取外轮廓，筛选面积与凸四顶点逼近轮廓，执行 CornerSubPix 亚像素角点细化并校验四个内角相对 90° 的偏差不超过 AngleTolerance，最后拟合最小外接旋转矩形并规范化长短边与 [-90°, 90°) 主方向角。",
+    TimeComplexity = "O(W*H + C*P + R)，其中 W*H 为图像像素数，C*P 为轮廓点数，R 为检出矩形角点细化开销",
+    TypicalLatency = "通常 1~8 ms（取决于图像尺寸与外轮廓数量）",
+    SpaceComplexity = "O(W*H + C)（边缘中间图与外轮廓集合）",
+    SuitableUseCases = new[]
+    {
+        "盒体、芯片封装、极片、PCB 板框等近似直角矩形工件的位置、长短边与旋转角检测。",
+        "同视野多个矩形目标同时检出并按面积降序获取结构化 Rectangles 列表。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "严重透视倾斜导致四角偏离 90° 超过 AngleTolerance 的梯形目标（应改用四边形查找算子）。",
+        "倒圆角较大或边缘局部缺损导致外轮廓不闭合、多边形顶点数不等于 4 的工件。"
+    },
+    KnownLimitations = new[]
+    {
+        "仅检索外部轮廓（RetrievalModes.External），嵌套内框不参与检测；内部 Canny 阈值固定为 60/180。",
+        "标量端口 Center、Angle、Width、Height、NormalizedAngle、LongSide、ShortSide 仅对应面积最大的首个矩形。",
+        "原始 Angle/Width/Height 直接遵循 OpenCvSharp MinAreaRect 约定，跨象限旋转建议优先使用 NormalizedAngle 与 LongSide/ShortSide。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检测矩形目标的输入图像，支持灰度图或彩色图。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了所有检出矩形绿色边框与红色中心圆点的可视化图像。")]
+[OutputPort("Rectangles", "矩形列表", PortDataType.Any, Description = "按面积降序排列的矩形字典列表，每项包含 CenterX/Y、Width/Height、Angle、NormalizedAngle、LongSide、ShortSide、Area 与 Points。")]
+[OutputPort("Count", "矩形数量", PortDataType.Integer, Description = "通过面积、凸四顶点与直角容差校验的有效矩形总数量。")]
+[OutputPort("Center", "中心坐标", PortDataType.Point, Description = "面积最大主矩形的中心像素坐标 Position(X, Y)；未检出时为 (0, 0)。")]
+[OutputPort("Angle", "Angle", PortDataType.Float, Description = "面积最大主矩形由 OpenCvSharp MinAreaRect 输出的原始旋转角（单位：°）；未检出时为 0。")]
+[OutputPort("Width", "Width", PortDataType.Float, Description = "面积最大主矩形由 MinAreaRect 输出的原始宽度（单位：px）；未检出时为 0。")]
+[OutputPort("Height", "Height", PortDataType.Float, Description = "面积最大主矩形由 MinAreaRect 输出的原始高度（单位：px）；未检出时为 0。")]
+[OutputPort("NormalizedAngle", "规范化角度", PortDataType.Float, Description = "面积最大主矩形沿长边方向折算至 [-90°, 90°) 区间的规范化旋转角度（单位：°）。")]
+[OutputPort("LongSide", "长边长度", PortDataType.Float, Description = "面积最大主矩形的长边像素长度（单位：px）；未检出时为 0。")]
+[OutputPort("ShortSide", "短边长度", PortDataType.Float, Description = "面积最大主矩形的短边像素长度（单位：px）；未检出时为 0。")]
+[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 100, Min = 0, Max = 100000000, Description = "候选轮廓参与矩形筛选所需的最小像素面积下限（单位：px²，须不大于 MaxArea）。")]
+[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 10000000, Min = 0, Max = 100000000, Description = "候选轮廓允许的最大像素面积上限（单位：px²，须大于 0 且不小于 MinArea）。")]
+[OperatorParam("AngleTolerance", "Angle Tolerance", "double", DefaultValue = 15.0, Min = 0.0, Max = 90.0, Description = "四边形每个内角相对于标准直角 90° 允许的最大角度偏差容差（0.0~90.0°）。")]
+[OperatorParam("ApproxEpsilon", "Approx Epsilon", "double", DefaultValue = 0.02, Min = 0.0001, Max = 1000.0, Description = "轮廓多边形逼近容差：<= 1.0 时为轮廓周长的比例系数，> 1.0 时为绝对像素距离（px）。")]
 public class RectangleDetectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RectangleDetection;

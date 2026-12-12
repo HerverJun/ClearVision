@@ -16,6 +16,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "直线", "线段", "角度", "霍夫", "Line", "Hough", "FitLine", "GaussianDerivative", "Steger" },
     Version = "1.3.0"
 )]
+[AlgorithmInfo(
+    Name = "霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量",
+    CoreApi = "LineMeasurementCore（多截面高斯导数重采样）, GeometryRefinementKernel.RefineLine（正交 IRLS 精化）, IndustrialCaliperKernel.SampleBandProfile, MeasurementEvidenceFactory, Cv2.Canny / HoughLines / HoughLinesP / FitLine",
+    ImplementationStrategy = "先经 Canny 与霍夫/概率霍夫提取候选种子线段，再沿种子线均布 16~128 个法向正交截面条带重采样一维灰度剖面，采用物理空间 1D Steger 高斯导数（或传统条纹中心）精定位亚像素边缘点；最后通过 Cv2.FitLine(L2) 或 GeometryRefinementKernel 正交距离 Huber/Welsch IRLS 拟合直线，输出方向角、跨度、残差诊断及角度不确定度测量证据。",
+    TimeComplexity = "O(W*H + L_cand * K * S)（Canny/Hough 为 O(W*H)，L_cand 为候选线数，K 为法向截面数 16~128，S 为单截面采样数）",
+    TypicalLatency = "2MP 图像常规单主线或少量候选直线精修约 2~8 ms",
+    SpaceComplexity = "O(W*H + K*S)（单通道灰度/边缘/彩色结果图像及多截面一维采样缓冲）",
+    SuitableUseCases = new[]
+    {
+        "PCB 板边、机加工零件基准边、导轨边缘或激光条纹的亚像素方向角与跨度精密计量。",
+        "边缘局部存在毛刺、缺口或焊点干扰，需依赖 GaussianDerivative 多截面重采样与 Huber/Welsch 正交抗差拟合抑制离群点的场景。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "长度短于 12 px 的极短微线段精修（不足以布置法向卡尺重采样截面）。",
+        "对比度极弱导致固定 Canny(50, 150) 边缘图无法形成有效霍夫投票种子的场景（建议改用卡尺工具提取点集后接几何拟合）。"
+    },
+    KnownLimitations = new[]
+    {
+        "经法向卡尺重采样精修后的直线会按图像边界裁剪为贯穿线段（ImageSpan），因此精修后输出的 Length 表示该直线贯穿画幅的有效跨度而非局部断续边缘长度。",
+        "当 FitLoss 设为 Huber 或 Welsch 时严格执行无旧版 L2 静默回退策略，若所有候选线正交精化均退化则直接返回 NoFeature 失败。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(LineMeasurementCore))]
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
@@ -23,21 +47,21 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(MeasurementGeometryHelper))]
 [OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Angle", "角度", PortDataType.Float)]
-[OutputPort("Length", "长度", PortDataType.Float)]
-[OutputPort("Line", "直线数据", PortDataType.LineData)]
-[OutputPort("LineCount", "直线数量", PortDataType.Integer)]
-[OutputPort("MeasurementEvidence", "测量证据", PortDataType.Any)]
-[OperatorParam("Method", "检测方法", "enum", DefaultValue = "ProbabilisticHough", Options = new[] { "HoughLines|霍夫直线", "ProbabilisticHough|概率霍夫直线", "FitLine|拟合直线" })]
-[OperatorParam("Threshold", "累加阈值", "int", DefaultValue = 100, Min = 1)]
-[OperatorParam("MinLength", "最小长度", "double", DefaultValue = 50.0, Min = 0.0)]
-[OperatorParam("MaxGap", "最大间隙", "double", DefaultValue = 10.0, Min = 0.0)]
-[OperatorParam("FitLoss", "拟合损失", "enum", DefaultValue = "L2", Options = new[] { "L2|L2 兼容", "Huber|Huber", "Welsch|Welsch" })]
-[OperatorParam("EdgeModel", "边缘精修模型", "enum", DefaultValue = "Legacy", Options = new[] { "Legacy|传统条纹(兼容)", "GaussianDerivative|物理空间高斯导数(Steger 1D)" })]
-[OperatorParam("SigmaPx", "高斯导数 Sigma(px)", "double", DefaultValue = 1.2, Min = 0.5, Max = 10.0)]
-[OperatorParam("EdgeThreshold", "高斯导数边缘阈值", "double", DefaultValue = 18.0, Min = 1.0, Max = 255.0)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检测与精修直线特征的输入图像（支持单通道或多通道图像，内部自动规范化为单通道灰度处理）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了全部检出并精修后的绿色直线段的可视化彩色图像。")]
+[OutputPort("Angle", "角度", PortDataType.Float, Description = "最优候选直线的归一化方向角（deg，多线检出时按残差均值升序与长度降序取首位）。")]
+[OutputPort("Length", "长度", PortDataType.Float, Description = "最优候选直线段在图像内的欧氏像素跨度长度（px）。")]
+[OutputPort("Line", "直线数据", PortDataType.LineData, Description = "最优候选直线的结构化几何对象（LineData，含首尾端点像素坐标 StartX/StartY/EndX/EndY）。")]
+[OutputPort("LineCount", "直线数量", PortDataType.Integer, Description = "检出并通过拟合质量门禁的有效直线总数量。")]
+[OutputPort("MeasurementEvidence", "测量证据", PortDataType.Any, Description = "标准化角度测量证据对象（MeasurementEvidence，主值为直线方向角 deg，含角度标准差 SigmaAngleDegrees、协方差及质量标记）。")]
+[OperatorParam("Method", "检测方法", "enum", DefaultValue = "ProbabilisticHough", Options = new[] { "HoughLines|霍夫直线", "ProbabilisticHough|概率霍夫直线", "FitLine|拟合直线" }, Description = "直线种子检测算法：HoughLines 全域标准霍夫直线，ProbabilisticHough 概率霍夫线段，FitLine 最优单主线拟合。")]
+[OperatorParam("Threshold", "累加阈值", "int", DefaultValue = 100, Min = 1, Description = "霍夫变换累加器投票阈值（≥1，整数），值越大要求共线边缘点越多、抗杂散误检越强。")]
+[OperatorParam("MinLength", "最小长度", "double", DefaultValue = 50.0, Min = 0.0, Description = "允许保留的最小线段像素长度下限（px，≥0，仅在 ProbabilisticHough 与 FitLine 模式下生效）。")]
+[OperatorParam("MaxGap", "最大间隙", "double", DefaultValue = 10.0, Min = 0.0, Description = "共线边缘段之间允许桥接合并的最大断裂像素间隙（px，≥0，HoughLines 模式下不生效）。")]
+[OperatorParam("FitLoss", "拟合损失", "enum", DefaultValue = "L2", Options = new[] { "L2|L2 最小二乘兼容", "Huber|Huber 正交抗差损失", "Welsch|Welsch 强抗差正交损失" }, Description = "直线重拟合损失函数；选用 Huber 或 Welsch 时启用无静默回退的正交几何距离 IRLS 抗差精化。")]
+[OperatorParam("EdgeModel", "边缘精修模型", "enum", DefaultValue = "Legacy", Options = new[] { "Legacy|传统条纹(兼容)", "GaussianDerivative|物理空间高斯导数(Steger 1D)" }, Description = "沿种子线法向多截面卡尺重采样的边缘模型：Legacy 传统条纹中心兼容模式，或物理空间 1D Steger 高斯导数模型。")]
+[OperatorParam("SigmaPx", "高斯导数 Sigma(px)", "double", DefaultValue = 1.2, Min = 0.5, Max = 10.0, Description = "GaussianDerivative 边缘精修模式下法向剖面一维高斯导数平滑核标准差 σ（px，范围 0.5~10.0）。")]
+[OperatorParam("EdgeThreshold", "高斯导数边缘阈值", "double", DefaultValue = 18.0, Min = 1.0, Max = 255.0, Description = "GaussianDerivative 边缘精修模式下法向剖面边缘响应梯度对比度阈值（范围 1.0~255.0）。")]
 [OperatorParameterRule("MinLength", DisabledWhenAll = new[] { "Method==HoughLines" }, HiddenWhenAll = new[] { "Method==HoughLines" }, IgnoredWhenAll = new[] { "Method==HoughLines" }, ReasonCode = "LINE_MIN_LENGTH_UNUSED_IN_HOUGH_LINES")]
 [OperatorParameterRule("MaxGap", DisabledWhenAll = new[] { "Method==HoughLines" }, HiddenWhenAll = new[] { "Method==HoughLines" }, IgnoredWhenAll = new[] { "Method==HoughLines" }, ReasonCode = "LINE_MAX_GAP_UNUSED_IN_HOUGH_LINES")]
 [OperatorParameterRule("SigmaPx", DisabledWhenAll = new[] { "EdgeModel!=GaussianDerivative" }, HiddenWhenAll = new[] { "EdgeModel!=GaussianDerivative" }, IgnoredWhenAll = new[] { "EdgeModel!=GaussianDerivative" }, ReasonCode = "LINE_SIGMA_ONLY_IN_GAUSSIAN_DERIVATIVE")]

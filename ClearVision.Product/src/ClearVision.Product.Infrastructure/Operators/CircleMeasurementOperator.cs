@@ -24,52 +24,76 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "圆", "半径", "圆心", "霍夫", "孔", "圆检测", "Circle", "Radius", "Hough", "CaliperFitV2" },
     Version = "1.2.0"
 )]
+[AlgorithmInfo(
+    Name = "多模式圆形检测与径向卡尺鲁棒几何圆计量",
+    CoreApi = "CircleCaliperFitV2Kernel.Fit（V2 径向卡尺圆拟合）, GeometryRefinementKernel, IndustrialCaliperKernel, MeasurementStatisticsHelper, MeasurementEvidenceFactory, Cv2.HoughCircles/FitEllipse",
+    ImplementationStrategy = "支持三条圆测量路径：HoughCircle 执行高斯滤波与霍夫梯度圆搜索，并叠加环形径向卡尺亚像素重采样与单轮径向残差 MAD 离群剔除最小二乘精化；FitEllipse 基于双极性 Otsu 阈值轮廓拟合椭圆并剔除全画幅伪轮廓；CaliperFitV2 围绕种子圆心布置径向条带卡尺阵列，结合极性自适应、MAD/Huber 迭代离群剔除、有效卡尺与圆周角覆盖门禁及 Huber/Welsch 正交几何距离精化输出高精度圆参数与剖面证据。",
+    TimeComplexity = "CaliperFitV2 为 O(C*S*T + I*C)（C 为卡尺数，S 为剖面采样数，T 为平均厚度，I 为精化迭代轮数）；HoughCircle/FitEllipse 为 O(W*H)",
+    TypicalLatency = "CaliperFitV2（96 卡尺 × 129 采样）约 1.5~5 ms；HoughCircle 视分辨率与半径范围约 5~25 ms",
+    SpaceComplexity = "O(W*H + C*S)（灰度/结果可视化图像缓冲及径向卡尺剖面证据缓冲）",
+    SuitableUseCases = new[]
+    {
+        "精密机加工孔径、圆形法兰、定位销与环形台阶的亚像素圆心坐标及半径计量（推荐 CaliperFitV2 模式）。",
+        "视野内位置未知的单个或多个圆形目标全局初定位与半径筛查（推荐 HoughCircle 模式）。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "有效圆弧角跨度极小（如小于 60°）且伴随强噪声干扰的无约束圆半径测量（圆心与半径强耦合易发散）。",
+        "相机大倾角透视成像呈显著椭圆且需高精度三维真实圆参数的场景（CaliperFitV2 拟合二维正圆模型）。"
+    },
+    KnownLimitations = new[]
+    {
+        "CaliperFitV2 要求种子搜索圆心位于目标圆内部且真实圆边缘落在 [MinRadius, MaxRadius] 环形搜索带内，偏心较大时需由上游定位引导。",
+        "FitEllipse 模式依赖全局双极性 Otsu 二值化，在强非均匀光照或目标与背景粘连时轮廓易失真。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(CircleCaliperFitV2Kernel))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(GeometryRefinementKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Radius", "半径", PortDataType.Float)]
-[OutputPort("Center", "圆心", PortDataType.Point)]
-[OutputPort("Circle", "圆数据", PortDataType.CircleData)]
-[OutputPort("CircleCount", "圆数量", PortDataType.Integer)]
-[OutputPort("Circularity", "圆度", PortDataType.Float)]
-[OutputPort("CircleDataList", "圆数据列表", PortDataType.Any)]
-[OutputPort("CaliperFitV2Result", "卡尺圆拟合 V2 结果", PortDataType.Any)]
-[OutputPort("EdgePoints", "V2 边缘点", PortDataType.PointList)]
-[OutputPort("InlierPoints", "V2 内点", PortDataType.PointList)]
-[OutputPort("OutlierPoints", "V2 离群点", PortDataType.PointList)]
-[OutputPort("CaliperDiagnostics", "V2 诊断", PortDataType.Any)]
-[OutputPort("CaliperProfileEvidence", "V2 profile evidence", PortDataType.Any)]
-[OutputPort("MeasurementEvidence", "测量证据", PortDataType.Any)]
-[OperatorParam("Method", "检测方法", "enum", DefaultValue = "HoughCircle", Options = new[] { "HoughCircle|霍夫圆", "FitEllipse|拟合椭圆", "CaliperFitV2|卡尺圆拟合 V2" })]
-[OperatorParam("MinRadius", "最小半径", "int", DefaultValue = 10, Min = 0)]
-[OperatorParam("MaxRadius", "最大半径", "int", DefaultValue = 200, Min = 0)]
-[OperatorParam("Dp", "分辨率比", "double", DefaultValue = 1.0, Min = 0.5, Max = 4.0)]
-[OperatorParam("MinDist", "最小圆距", "double", DefaultValue = 50.0, Min = 1.0)]
-[OperatorParam("Param1", "Canny阈值", "double", DefaultValue = 100.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("Param2", "累加器阈值", "double", DefaultValue = 30.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("SearchCenterMode", "V2 搜索中心模式", "enum", DefaultValue = "ImageCenter", Options = new[] { "ImageCenter|图像中心", "Explicit|显式中心" })]
-[OperatorParam("SearchCenterX", "V2 搜索中心 X", "double", DefaultValue = 0.0)]
-[OperatorParam("SearchCenterY", "V2 搜索中心 Y", "double", DefaultValue = 0.0)]
-[OperatorParam("NominalRadius", "V2 标称半径", "double", DefaultValue = 100.0, Min = 1.0)]
-[OperatorParam("CaliperCount", "V2 卡尺数量", "int", DefaultValue = 96, Min = 3, Max = CircleCaliperFitV2Request.MaxCaliperCountLimit)]
-[OperatorParam("AveragingThickness", "V2 平均厚度", "double", DefaultValue = 5.0, Min = 1.0, Max = 128.0)]
-[OperatorParam("ProfileSampleCount", "V2 轮廓采样数", "int", DefaultValue = 129, Min = 16, Max = CircleCaliperFitV2Request.MaxProfileSampleCountLimit)]
-[OperatorParam("GaussianSigma", "V2 高斯 Sigma", "double", DefaultValue = 1.2, Min = 0.0, Max = 12.0)]
-[OperatorParam("EdgePolarity", "V2 边缘极性", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动", "DarkToLight|暗到亮", "LightToDark|亮到暗" })]
-[OperatorParam("EdgeThreshold", "V2 边缘阈值", "double", DefaultValue = 0.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("MinEdgeStrength", "V2 最小边缘强度", "double", DefaultValue = 4.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("MinValidCalipers", "V2 最小有效卡尺", "int", DefaultValue = 24, Min = 3, Max = CircleCaliperFitV2Request.MaxCaliperCountLimit)]
-[OperatorParam("MinCoverageRatio", "V2 最小覆盖率", "double", DefaultValue = 0.35, Min = 0.0, Max = 1.0)]
-[OperatorParam("MinAngularCoverageDegrees", "V2 最小角覆盖", "double", DefaultValue = 180.0, Min = 0.0, Max = 360.0)]
-[OperatorParam("OutlierMode", "V2 离群模式", "enum", DefaultValue = "Mad", Options = new[] { "None|关闭", "Mad|MAD", "Huber|Huber" })]
-[OperatorParam("RefinementLoss", "V2 正交精化损失", "enum", DefaultValue = "Legacy", Options = new[] { "Legacy|兼容路径", "Huber|Huber", "Welsch|Welsch" })]
-[OperatorParam("OutlierThreshold", "V2 离群阈值", "double", DefaultValue = 3.5, Min = 0.1, Max = 20.0)]
-[OperatorParam("MaxOutlierIterations", "V2 最大离群迭代", "int", DefaultValue = 3, Min = 0, Max = 20)]
-[OperatorParam("MaxResidualRmse", "V2 最大残差 RMSE", "double", DefaultValue = 2.0, Min = 0.01, Max = 128.0)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检测与测量圆形特征的输入图像（支持单通道灰度图及 BGR/BGRA 彩色图像）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了拟合圆周、圆心及 V2 卡尺内点/离群点诊断标记的可视化图像。")]
+[OutputPort("Radius", "半径", PortDataType.Float, Description = "最优候选圆的像素半径（px）；多圆检出时按残差 RMSE 升序与圆度降序取首位。")]
+[OutputPort("Center", "圆心", PortDataType.Point, Description = "最优候选圆的圆心亚像素图像坐标（Position，单位 px）。")]
+[OutputPort("Circle", "圆数据", PortDataType.CircleData, Description = "最优候选圆的结构化圆几何对象（CircleData，含圆心 X/Y 与半径 px）。")]
+[OutputPort("CircleCount", "圆数量", PortDataType.Integer, Description = "满足半径范围与质量门禁的有效检出圆数量。")]
+[OutputPort("Circularity", "圆度", PortDataType.Float, Description = "最优候选圆的圆度指标（范围 0~1，越接近 1 表示轮廓越接近理想正圆）。")]
+[OutputPort("CircleDataList", "圆数据列表", PortDataType.Any, Description = "按拟合质量排序的全部有效候选圆列表（List<CircleData>，单位 px）。")]
+[OutputPort("CaliperFitV2Result", "卡尺圆拟合 V2 结果", PortDataType.Any, Description = "CaliperFitV2 模式的结构化拟合结果对象（CircleCaliperFitV2Result，含圆心、半径、RMSE、覆盖率、有效卡尺数及失败码）。")]
+[OutputPort("EdgePoints", "V2 边缘点", PortDataType.PointList, Description = "CaliperFitV2 各有效径向卡尺检出的全部候选亚像素边缘点坐标列表（List<Position>，px）。")]
+[OutputPort("InlierPoints", "V2 内点", PortDataType.PointList, Description = "CaliperFitV2 经鲁棒离群剔除后参与最终圆拟合的内点坐标列表（List<Position>，px）。")]
+[OutputPort("OutlierPoints", "V2 离群点", PortDataType.PointList, Description = "CaliperFitV2 被鲁棒离群门禁剔除的异常边缘点坐标列表（List<Position>，px）。")]
+[OutputPort("CaliperDiagnostics", "V2 诊断", PortDataType.Any, Description = "CaliperFitV2 诊断条目集合（IReadOnlyList<CircleCaliperFitV2Diagnostic>，含诊断码 Code、说明 Message 与数值 Value）。")]
+[OutputPort("CaliperProfileEvidence", "V2 剖面证据", PortDataType.Any, Description = "CaliperFitV2 抽样径向卡尺的一维灰度剖面证据集合（IReadOnlyList<CircleCaliperFitV2ProfileEvidence>，含扫描起止坐标、阈值、选中边缘位置及采样值）。")]
+[OutputPort("MeasurementEvidence", "测量证据", PortDataType.Any, Description = "标准化测量证据对象（MeasurementEvidence，记录半径测量值 px、不确定度 UncertaintyPx、精化协方差与质量标记）。")]
+[OperatorParam("Method", "检测方法", "enum", DefaultValue = "HoughCircle", Options = new[] { "HoughCircle|霍夫圆", "FitEllipse|拟合椭圆", "CaliperFitV2|卡尺圆拟合 V2" }, Description = "圆测量算法：HoughCircle 全局多圆搜索，FitEllipse 二值轮廓椭圆拟合，CaliperFitV2 径向卡尺高精度圆计量。")]
+[OperatorParam("MinRadius", "最小半径", "int", DefaultValue = 10, Min = 0, Description = "允许检出或径向卡尺搜索的内界最小圆半径（px，0 表示不限制下界，CaliperFitV2 中定义径向扫描起点）。")]
+[OperatorParam("MaxRadius", "最大半径", "int", DefaultValue = 200, Min = 0, Description = "允许检出或径向卡尺搜索的外界最大圆半径（px，须大于 MinRadius，CaliperFitV2 中定义径向扫描终点）。")]
+[OperatorParam("Dp", "分辨率比", "double", DefaultValue = 1.0, Min = 0.5, Max = 4.0, Description = "HoughCircle 累加器分辨率与原图分辨率的反比（1.0 表示同分辨率，2.0 表示累加器宽高减半）。")]
+[OperatorParam("MinDist", "最小圆距", "double", DefaultValue = 50.0, Min = 1.0, Description = "HoughCircle 模式下相邻检出圆圆心之间的最小像素距离（px），过小易产生同心重复检出。")]
+[OperatorParam("Param1", "Canny阈值", "double", DefaultValue = 100.0, Min = 0.0, Max = 255.0, Description = "HoughCircle 内部 Canny 边缘检测的高阈值（灰度梯度 0~255），低阈值自动取其一半。")]
+[OperatorParam("Param2", "累加器阈值", "double", DefaultValue = 30.0, Min = 0.0, Max = 255.0, Description = "HoughCircle 圆心累加器投票阈值，越小越易检出弱圆但误检增加，越大要求圆周边缘越完整。")]
+[OperatorParam("SearchCenterMode", "V2 搜索中心模式", "enum", DefaultValue = "ImageCenter", Options = new[] { "ImageCenter|图像中心", "Explicit|显式中心" }, Description = "CaliperFitV2 径向扫描种子圆心来源：ImageCenter 取图像中心，Explicit 使用显式指定坐标。")]
+[OperatorParam("SearchCenterX", "V2 搜索中心 X", "double", DefaultValue = 0.0, Description = "SearchCenterMode 为 Explicit 时径向卡尺阵列的种子搜索圆心 X 像素坐标（px）。")]
+[OperatorParam("SearchCenterY", "V2 搜索中心 Y", "double", DefaultValue = 0.0, Description = "SearchCenterMode 为 Explicit 时径向卡尺阵列的种子搜索圆心 Y 像素坐标（px）。")]
+[OperatorParam("NominalRadius", "V2 标称半径", "double", DefaultValue = 100.0, Min = 1.0, Description = "CaliperFitV2 期望标称圆半径（px，须位于 MinRadius 与 MaxRadius 之间），用于引导候选边缘优选。")]
+[OperatorParam("CaliperCount", "V2 卡尺数量", "int", DefaultValue = 96, Min = 3, Max = CircleCaliperFitV2Request.MaxCaliperCountLimit, Description = "CaliperFitV2 沿 360° 圆周均匀布置的径向卡尺数量（3~720），数量越多抗局部缺口能力越强。")]
+[OperatorParam("AveragingThickness", "V2 平均厚度", "double", DefaultValue = 5.0, Min = 1.0, Max = 128.0, Description = "单把径向卡尺沿圆周切向的平均投影条带厚度（px，1~128），增大可抑制图像随机噪声。")]
+[OperatorParam("ProfileSampleCount", "V2 轮廓采样数", "int", DefaultValue = 129, Min = 16, Max = CircleCaliperFitV2Request.MaxProfileSampleCountLimit, Description = "单把径向卡尺在 [MinRadius, MaxRadius] 区间内的一维灰度剖面采样点数（16~4096）。")]
+[OperatorParam("GaussianSigma", "V2 高斯 Sigma", "double", DefaultValue = 1.2, Min = 0.0, Max = 12.0, Description = "CaliperFitV2 径向一维剖面高斯导数平滑核标准差 σ（px，设为 0 时使用内核默认最小平滑）。")]
+[OperatorParam("EdgePolarity", "V2 边缘极性", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动", "DarkToLight|暗到亮", "LightToDark|亮到暗" }, Description = "沿径向由圆心向外扫描的目标边缘灰度极性；Auto 会自动评估两种极性并择优拟合。")]
+[OperatorParam("EdgeThreshold", "V2 边缘阈值", "double", DefaultValue = 0.0, Min = 0.0, Max = 255.0, Description = "CaliperFitV2 径向边缘梯度阈值（0~255）；设为 0 表示按每条剖面噪声水平自适应估计阈值。")]
+[OperatorParam("MinEdgeStrength", "V2 最小边缘强度", "double", DefaultValue = 4.0, Min = 0.0, Max = 255.0, Description = "有效卡尺边缘必须达到的最小梯度对比度强度下限（0~255），用于过滤低对比度伪响应。")]
+[OperatorParam("MinValidCalipers", "V2 最小有效卡尺", "int", DefaultValue = 24, Min = 3, Max = CircleCaliperFitV2Request.MaxCaliperCountLimit, Description = "CaliperFitV2 判定拟合有效所需的最少内点卡尺数量（至少为 3），低于此值返回 InsufficientEdges。")]
+[OperatorParam("MinCoverageRatio", "V2 最小覆盖率", "double", DefaultValue = 0.35, Min = 0.0, Max = 1.0, Description = "有效卡尺数占总卡尺数 CaliperCount 的最小比例门禁（0~1），不足时因覆盖率过低拒绝拟合。")]
+[OperatorParam("MinAngularCoverageDegrees", "V2 最小角覆盖", "double", DefaultValue = 180.0, Min = 0.0, Max = 360.0, Description = "有效内点沿圆周张开的最小角度覆盖跨度（°，0°~360°），防止仅凭短弧外推导致圆心漂移。")]
+[OperatorParam("OutlierMode", "V2 离群模式", "enum", DefaultValue = "Mad", Options = new[] { "None|关闭", "Mad|MAD 中位数绝对偏差", "Huber|Huber 鲁棒权重" }, Description = "CaliperFitV2 径向残差离群点剔除策略：None 不剔除，Mad 按中位数绝对偏差裁剪，Huber 按鲁棒权重抑制。")]
+[OperatorParam("RefinementLoss", "V2 正交精化损失", "enum", DefaultValue = "Legacy", Options = new[] { "Legacy|传统代数精化", "Huber|Huber 正交几何损失", "Welsch|Welsch 强抗差正交损失" }, Description = "CaliperFitV2 最终几何圆精化损失函数：Legacy 传统路径，Huber 或 Welsch 执行正交几何距离 IRLS 精化。")]
+[OperatorParam("OutlierThreshold", "V2 离群阈值", "double", DefaultValue = 3.5, Min = 0.1, Max = 20.0, Description = "离群点判定的鲁棒标准差倍数阈值（σ 倍数，默认 3.5，仅在 OutlierMode 非 None 时生效）。")]
+[OperatorParam("MaxOutlierIterations", "V2 最大离群迭代", "int", DefaultValue = 3, Min = 0, Max = 20, Description = "鲁棒离群剔除与正交几何 IRLS 精化的最大迭代轮数（0~20，设为 0 时跳过迭代剔除）。")]
+[OperatorParam("MaxResidualRmse", "V2 最大残差 RMSE", "double", DefaultValue = 2.0, Min = 0.01, Max = 128.0, Description = "允许通过质量门禁的最大径向拟合残差均方根误差上限（px），超限时返回 ResidualTooHigh 失败。")]
 [OperatorParameterRule("Dp", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]
 [OperatorParameterRule("MinDist", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]
 [OperatorParameterRule("Param1", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]

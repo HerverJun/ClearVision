@@ -13,13 +13,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "clahe"
 )]
-[InputPort("Image", "图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "增强图像", PortDataType.Image)]
-[OperatorParam("ClipLimit", "裁剪限制", "double", Description = "Limits local contrast amplification to avoid excessive noise boosting.", DefaultValue = 2.0, Min = 0, Max = 40)]
-[OperatorParam("TileWidth", "网格宽度", "int", DefaultValue = 8, Min = 2, Max = 64)]
-[OperatorParam("TileHeight", "网格高度", "int", DefaultValue = 8, Min = 2, Max = 64)]
-[OperatorParam("ColorSpace", "颜色空间", "enum", DefaultValue = "Lab", Options = new[] { "Lab|Lab - L通道", "HSV|HSV - V通道", "Gray|灰度", "All|所有通道" })]
-[OperatorParam("Channel", "目标通道", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动", "L|L通道", "V|V通道", "Y|Y通道", "All|所有通道" }, Description = "Auto follows ColorSpace. L/V/Y/All explicitly choose the processing branch.")]
+[AlgorithmInfo(
+    Name = "限制对比度自适应直方图均衡化（CLAHE）",
+    CoreApi = "Cv2.CreateCLAHE / CLAHE.Apply / Cv2.CvtColor / Cv2.Split / Cv2.Merge",
+    ImplementationStrategy = "将图像划分为 TileWidth×TileHeight 局部网格，在指定颜色空间的亮度通道（Lab-L、HSV-V、YCrCb-Y）、灰度图或全通道上对局部直方图做 ClipLimit 限幅裁剪与重分布，再经双线性插值消除网格块边界。",
+    TimeComplexity = "O(W×H×C)",
+    TypicalLatency = "百万像素级单通道或亮度通道增强通常在数毫秒内完成，彩色图含色彩空间往返转换开销",
+    SpaceComplexity = "O(W×H×C)",
+    SuitableUseCases = new[] { "背光不均、反光或阴影遮挡场景下的工件表面低对比度划痕、字符与纹理细节增强", "内窥或暗场照明图像的局部动态范围拉伸且避免全局直方图均衡导致的过曝噪声" },
+    UnsuitableUseCases = new[] { "依赖绝对灰度值进行光度立体或辐射定标测量的定量灰度分析任务", "大面积纯色极低信噪比背景（ClipLimit 偏大时仍会将传感器底噪放大为伪纹理）" },
+    KnownLimitations = new[] { "底层 OpenCV CLAHE 仅支持 8 位无符号（CV_8U）和 16 位无符号（CV_16U）图像，不支持浮点型 Mat", "当彩色图像选择 ColorSpace=Gray（且 Channel=Auto）时，输出将转换为单通道灰度图像而非三通道彩色图像" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待增强局部对比度的输入图像，支持 CV_8U 或 CV_16U 位深的单通道灰度图或三通道 BGR 彩色图。")]
+[OutputPort("Image", "增强图像", PortDataType.Image, Description = "完成局部自适应对比度增强后的输出图像；除 Gray 模式输出单通道灰度图外，其余模式保持原通道数。")]
+[OperatorParam("ClipLimit", "裁剪限制", "double", Description = "局部直方图对比度放大限幅阈值（范围 0~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。", DefaultValue = 2.0, Min = 0, Max = 40)]
+[OperatorParam("TileWidth", "网格宽度", "int", Description = "水平方向划分的局部上下文网格列数（范围 2~64），决定单个均衡化子块的水平尺寸。", DefaultValue = 8, Min = 2, Max = 64)]
+[OperatorParam("TileHeight", "网格高度", "int", Description = "垂直方向划分的局部上下文网格行数（范围 2~64），决定单个均衡化子块的垂直尺寸。", DefaultValue = 8, Min = 2, Max = 64)]
+[OperatorParam("ColorSpace", "颜色空间", "enum", Description = "Channel 设为 Auto 时彩色图像的转换空间：Lab/HSV 仅增强亮度分量以保持色调，Gray 转灰度增强，All 逐通道增强。", DefaultValue = "Lab", Options = new[] { "Lab|Lab - L通道", "HSV|HSV - V通道", "Gray|灰度", "All|所有通道" })]
+[OperatorParam("Channel", "目标通道", "enum", Options = new[] { "Auto|自动", "L|L通道", "V|V通道", "Y|Y通道", "All|所有通道" }, DefaultValue = "Auto", Description = "指定均衡化处理分支：Auto 遵循颜色空间参数，L/V/Y 分别强制在 Lab/HSV/YCrCb 亮度通道处理，All 对 BGR 全通道独立处理。")]
 public class ClaheEnhancementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ClaheEnhancement;

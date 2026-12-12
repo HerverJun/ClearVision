@@ -23,6 +23,17 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "fins",
     Version = "1.1.0"
 )]
+[AlgorithmInfo(
+    Name = "基于自研 PlcComm 协议栈与连接池租约的欧姆龙 FINS/TCP 受控通信",
+    CoreApi = "IExecutionResourceProfileResolver.ResolvePlc + PlcClientFactory.CreateOmronFins + FinsAddressParser + 连接池租约锁",
+    ImplementationStrategy = "拦截裸 IP/Port/DataType 参数，经服务端 ProfileId 授权解析 FINS/TCP 目标地址、数据类型与字数上限，通过 FinsAddressParser 推导有效字宽；利用基类引用计数连接池租约与连接级操作锁串行调度 OmronFinsClient 单次读写或带 Stopwatch 精确剩余超时预算的轮询等待读取。",
+    TimeComplexity = "单次读写 O(N)，N 为读取通道字/位数；轮询模式 O(K * N)",
+    TypicalLatency = "局域网单次读写通常 2~15 ms（FINS 握手复用后）",
+    SpaceComplexity = "O(N) 报文缓冲，共享基类上限 32 的长连接池",
+    SuitableUseCases = new[] { "与欧姆龙 CP1H、CJ2M、CS1、NJ/NX 系列 PLC 通过 FINS/TCP 读写 DM/CIO/WR/HR/EM 等存储区。", "在读操作下启用轮询等待模式同步监听欧姆龙 PLC 拍照请求寄存器。" },
+    UnsuitableUseCases = new[] { "欧姆龙 FINS/UDP 无连接广播或未在服务端配置 Profile 授权白名单的裸端点访问。", "EtherNet/IP CIP 标签名原生符号寻址（本算子按 FINS 存储区地址寻址）。" },
+    KnownLimitations = new[] { "禁止在节点参数中携带 IpAddress、Port、UseGlobalFallback 或 DataType，否则触发 PLC_RAW_TARGET_FORBIDDEN。", "轮询超时超过 PollingTimeout 时将直接返回 FINS_POLLING_TIMEOUT 失败状态。" }
+)]
 [OperatorParameterRule("ProfileId", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcProfile, ReasonCode = "OMRON_PLC_PROFILE_REQUIRED")]
 [OperatorParameterRule("Address", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcAddress, ReasonCode = "OMRON_PLC_ADDRESS_REQUIRED")]
 [OperatorParameterRule("Operation", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "OMRON_PLC_OPERATION_REQUIRED")]
@@ -33,14 +44,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("PollingValue", EnabledWhenAll = new[] { "Operation==Read", "PollingMode==WaitForValue" }, HiddenWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, IgnoredWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, ReasonCode = "OMRON_POLLING_VALUE_ONLY_WHEN_WAITING")]
 [OperatorParameterRule("PollingTimeout", EnabledWhenAll = new[] { "Operation==Read", "PollingMode==WaitForValue" }, HiddenWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, IgnoredWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, ReasonCode = "OMRON_POLLING_TIMEOUT_ONLY_WHEN_WAITING")]
 [OperatorParameterRule("PollingInterval", EnabledWhenAll = new[] { "Operation==Read", "PollingMode==WaitForValue" }, HiddenWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, IgnoredWhenAny = new[] { "Operation!=Read", "PollingMode!=WaitForValue" }, ReasonCode = "OMRON_POLLING_INTERVAL_ONLY_WHEN_WAITING")]
-[InputPort("Data", "数据", PortDataType.Any, IsRequired = false)]
-[OutputPort("Response", "响应", PortDataType.String)]
-[OutputPort("Status", "状态", PortDataType.Boolean)]
-[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "")]
-[OperatorParam("Address", "PLC地址", "string", DefaultValue = "DM100")]
-[OperatorParam("Length", "读取长度", "int", DefaultValue = 1, Min = 1, Max = 999)]
-[OperatorParam("Operation", "操作", "enum", DefaultValue = "Read", Options = new[] { "Read|读取", "Write|写入" })]
-[OperatorParam("WriteValue", "写入值", "string", DefaultValue = "")]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写操作时可选的上游动态数据输入（按 JudgmentValue > Value > Data 优先级覆盖静态写入值）。")]
+[OutputPort("Response", "响应", PortDataType.String, Description = "从欧姆龙 PLC 读取并按授权类型解码后的值文本，或写入成功回显的文本值。")]
+[OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次欧姆龙 FINS/TCP 读写或轮询等待是否成功完成。")]
+[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的欧姆龙 FINS PLC Profile 标识（必填，决定连接参数、节点地址与数据类型绑定）。")]
+[OperatorParam("Address", "PLC地址", "string", DefaultValue = "DM100", Description = "欧姆龙 FINS 存储区地址（如 DM100、CIO10.00、WR20、HR0），须在 Profile 白名单内。")]
+[OperatorParam("Length", "读取长度", "int", DefaultValue = 1, Min = 1, Max = 999, Description = "Read 模式下连续读取的字或位元素长度（范围 1~999，受服务端 Profile 最大元素配额限制）。")]
+[OperatorParam("Operation", "操作", "enum", DefaultValue = "Read", Options = new[] { "Read|读取", "Write|写入" }, Description = "FINS 通信操作类型：Read 读取存储区数据，Write 向存储区写入数据。")]
+[OperatorParam("WriteValue", "写入值", "string", DefaultValue = "", Description = "Write 模式下当无上游动态输入时使用的静态待写入值文本（不可为空白）。")]
 [OperatorParam("PollingMode", "轮询模式", "enum", Description = "读取时是否启用轮询等待", DefaultValue = "None", Options = new[] { "None|不等待", "WaitForValue|等待指定值" })]
 [OperatorParam("PollingCondition", "等待条件", "enum", Description = "等待的条件类型", DefaultValue = "Equal", Options = new[] { "Equal|等于", "NotEqual|不等于", "GreaterThan|大于", "LessThan|小于", "GreaterOrEqual|大于等于", "LessOrEqual|小于等于" })]
 [OperatorParam("PollingValue", "等待值", "string", Description = "等待的目标值（如触发信号值）", DefaultValue = "1")]

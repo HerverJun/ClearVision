@@ -21,23 +21,35 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "pixel", "world", "coordinate", "transform", "calibration", "ray-plane" },
     Version = "1.0.1"
 )]
-[InputPort("Image", "Input Image (Optional)", PortDataType.Image, IsRequired = false)]
-[InputPort("Points", "Input Points", PortDataType.PointList, IsRequired = false)]
-[InputPort("CalibrationData", "Calibration Bundle V2 JSON", PortDataType.String, IsRequired = false)]
-[OutputPort("Image", "Visualization Image", PortDataType.Image)]
-[OutputPort("TransformedPoints", "Transformed Points", PortDataType.PointList)]
-[OutputPort("TransformResult", "Transform Result Details", PortDataType.Any)]
-[OperatorParam("TransformMode", "Transform Mode", "enum", DefaultValue = "PixelToWorld", Options = new[] { "PixelToWorld|Pixel to World", "WorldToPixel|World to Pixel" })]
-[OperatorParam("InputFrame", "Input Frame", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "ImageFull|Image Full", "RoiLocal|ROI Local", "Undistorted|Undistorted", "World2D|World 2D" })]
-[OperatorParam("OutputFrame", "Output Frame", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "ImageFull|Image Full", "RoiLocal|ROI Local", "Undistorted|Undistorted", "World2D|World 2D" })]
-[OperatorParam("WorldPlaneZ", "World Plane Z (mm)", "double", DefaultValue = 0.0)]
-[OperatorParam("UnitScale", "Unit Scale (mm per unit)", "double", DefaultValue = 1.0, Min = 0.0001, Max = 10000.0)]
-[OperatorParam("InputPointX", "Input Point X (Single Point Mode)", "double", DefaultValue = 0.0)]
-[OperatorParam("InputPointY", "Input Point Y (Single Point Mode)", "double", DefaultValue = 0.0)]
-[OperatorParam("CalibrationAssetId", "Runtime Calibration Asset Id", "string", DefaultValue = "")]
-[OperatorParam("CalibrationBundleId", "Runtime Calibration Bundle Id", "string", DefaultValue = "")]
-[OperatorParam("UseDistortion", "Use Distortion Model", "bool", DefaultValue = true)]
-[OperatorParam("GenerateReport", "Generate Accuracy Report", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "多坐标系双向像素-世界映射（支持二维平面变换与三维相机射线-平面求交）",
+    CoreApi = "SpatialCalibrationTransformService.TryTransformPlanar / Ray-Plane Intersection + BrownConrady/KannalaBrandt Undistort",
+    ImplementationStrategy = "支持内联标定包或运行时标定资产解析；若标定包携带 Transform2D 则走二维平面正逆变换，若携带相机内参/外参则走三维相机视线去畸变（兼容 Brown-Conrady 与 Kannala-Brandt）与指定高度 Z 世界平面求交（或反向投影加畸变）；自动感知并传递 ROI/整图 SpatialContextV1 坐标系链、量纲换算与往返精度验证报告。",
+    TimeComplexity = "O(M)（M 为待转换点数量，迭代反向去畸变每点固定常数次收敛）；含可视化绘制时附加 O(W*H)",
+    TypicalLatency = "< 1 ms（百点以内纯坐标映射与精度自检）；约 1~3 ms（含可视化图像渲染）",
+    SpaceComplexity = "O(M + W*H)（始终生成或基于输入图像克隆输出可视化图像）",
+    SuitableUseCases = new[] { "批量特征点在整图像素、ROI 局部像素、去畸变像素与二维世界平面（指定 Z 高度）之间的双向坐标转换。", "串联在 ROI 裁剪算子之后，自动利用 SpatialContextV1 补偿 ROI 偏移量并输出世界物理坐标。" },
+    UnsuitableUseCases = new[] { "未知目标表面高度 Z 的任意三维曲面单目深度恢复（单目射线求交必须已知目标所在平面 WorldPlaneZ）。", "视线方向与目标世界平面近似平行（掠射角接近 0°）的极端几何构型。" },
+    KnownLimitations = new[] { "仅接受 Quality.Accepted 为 true 的 CalibrationBundleV2 标定包或已发布运行时标定资产。", "未提供输入图像时默认生成 640x480 黑色背景可视化预览图。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选背景图像；提供时在其上绘制输入点与转换结果可视化，并读取其关联的图像空间上下文（SpatialContext）。")]
+[InputPort("Points", "输入点集", PortDataType.PointList, IsRequired = false, Description = "待转换的二维或三维点列表；未连接时自动回退使用参数 InputPointX 与 InputPointY 构成单点输入。")]
+[InputPort("CalibrationData", "标定数据", PortDataType.String, IsRequired = false, Description = "通过质量门禁的 CalibrationBundleV2 JSON 字符串；未连接时可通过运行时标定资产 ID 或内联参数解析。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "绘制了输入坐标点与转换后坐标映射标注的可视化结果图像。")]
+[OutputPort("TransformedPoints", "转换后点集", PortDataType.PointList, Description = "转换至目标坐标系后的输出点列表（Position 列表），同时附带更新后的 TransformedPointsSpatialContext 侧车数据。")]
+[OutputPort("TransformResult", "变换详情", PortDataType.Any, Description = "包含实际生效的输入/输出坐标系、量纲单位、变换路径链、标定资产版本与诊断日志的结构化字典。")]
+[OperatorParam("TransformMode", "Transform Mode", "enum", DefaultValue = "PixelToWorld", Options = new[] { "PixelToWorld|像素到世界坐标", "WorldToPixel|世界到像素坐标" }, Description = "映射方向：PixelToWorld 将图像/ROI 像素坐标映射至世界物理坐标；WorldToPixel 将世界物理坐标反向投影回像素坐标。")]
+[OperatorParam("InputFrame", "Input Frame", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动推断", "ImageFull|整图像素坐标系", "RoiLocal|ROI局部坐标系", "Undistorted|去畸变像素坐标系", "World2D|二维世界坐标系" }, Description = "输入点所属参考坐标系：Auto 会优先根据上游点集的 SpatialContextV1 自动识别整图或 ROI 局部坐标并自动补偿偏移。")]
+[OperatorParam("OutputFrame", "Output Frame", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动推断", "ImageFull|整图像素坐标系", "RoiLocal|ROI局部坐标系", "Undistorted|去畸变像素坐标系", "World2D|二维世界坐标系" }, Description = "期望输出的目标参考坐标系：Auto 在正向模式下默认输出 World2D，反向模式下默认输出 ImageFull 整图像素系。")]
+[OperatorParam("WorldPlaneZ", "World Plane Z (mm)", "double", DefaultValue = 0.0, Description = "相机射线-平面求交路径下目标工作平面在世界坐标系中的 Z 轴高度（单位：mm，默认 0.0 即标定板基准面）。")]
+[OperatorParam("UnitScale", "Unit Scale (mm per unit)", "double", DefaultValue = 1.0, Min = 0.0001, Max = 10000.0, Description = "每个标定世界坐标单位对应的毫米换算系数（mm/unit，范围 0.0001~10000.0，标定单位为 mm 时保持 1.0）。")]
+[OperatorParam("InputPointX", "Input Point X (Single Point Mode)", "double", DefaultValue = 0.0, Description = "未连接 Points 点集输入端口时，单点转换模式下使用的输入点 X 坐标（像素 px 或世界物理单位）。")]
+[OperatorParam("InputPointY", "Input Point Y (Single Point Mode)", "double", DefaultValue = 0.0, Description = "未连接 Points 点集输入端口时，单点转换模式下使用的输入点 Y 坐标（像素 px 或世界物理单位）。")]
+[OperatorParam("CalibrationAssetId", "Runtime Calibration Asset Id", "string", DefaultValue = "", Description = "未直接传入 CalibrationData 时，从工程运行时资产库检索标定包的标定资产 ID。")]
+[OperatorParam("CalibrationBundleId", "Runtime Calibration Bundle Id", "string", DefaultValue = "", Description = "未直接传入 CalibrationData 时，按指定标定包唯一 BundleId 精确绑定运行时标定数据。")]
+[OperatorParam("UseDistortion", "Use Distortion Model", "bool", DefaultValue = true, Description = "在三维相机射线投影/反投影路径中是否启用标定包内的镜头畸变模型（Brown-Conrady 或鱼眼 Kannala-Brandt）。")]
+[OperatorParam("GenerateReport", "Generate Accuracy Report", "bool", DefaultValue = true, Description = "是否对转换点执行正逆往返重投影自检并生成包含最大/平均往返残差的 AccuracyReport 精度报告。")]
 public class PixelToWorldTransformOperator : OperatorBase
 {
     private const double Epsilon = 1e-12;

@@ -20,25 +20,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1"
 )]
 [AlgorithmInfo(
-    Name = "Radial band-profile arc edge scan",
-    CoreApi = "arc sampling -> IndustrialCaliperKernel.SampleBandProfile -> DetectEdges -> InterpolatePosition",
-    ImplementationStrategy = "Samples one radial band profile per arc angle, applies polarity-aware edge detection on the profile, and converts the strongest edge position back to subpixel image coordinates.",
-    TimeComplexity = "O(A*S)",
-    TypicalLatency = "Avg 4.169 ms, max 5.747 ms over 31 synthetic golden cases",
-    SpaceComplexity = "O(S+P)",
-    SuitableUseCases = new[] { "Measuring circular or annular edges when center, radius, and angular search span are already constrained." },
-    UnsuitableUseCases = new[] { "Discovering unknown circles without a prior center/radius estimate.", "Low-texture arcs where no edge response should be treated as a low-confidence measurement." },
-    KnownLimitations = new[] { "The current scan step is fixed at one degree, so very short arcs may need a tighter dedicated measurement operator.", "The output reports detected points and count, but does not yet expose per-point uncertainty or an explicit no-edge failure status." }
+    Name = "径向条带剖面圆弧边缘亚像素扫描",
+    CoreApi = "圆弧角度采样 -> IndustrialCaliperKernel.SampleBandProfile -> EstimateEdgeThreshold -> DetectEdges -> InterpolatePosition, Cv2.CvtColor/Ellipse",
+    ImplementationStrategy = "按 1° 固定角度步长沿给定圆弧生成径向法线扫描线（半长 ±6 px、条带平均厚度 5 px、采样数 33），调用 IndustrialCaliperKernel 提取径向灰度剖面并做高斯平滑与极性感知边缘检测，选取最强响应插值还原为图像亚像素坐标。",
+    TimeComplexity = "O(A*S)（A 为圆弧角度采样步数，S 为单条径向剖面采样规模）",
+    TypicalLatency = "31 个合成 Golden 基准用例实测平均 4.169 ms，最大 5.747 ms",
+    SpaceComplexity = "O(W*H + S + P)（灰度/可视化图像缓冲、单剖面数组 S 及检出边缘点集 P）",
+    SuitableUseCases = new[] { "圆心、半径及角度搜索跨度已由上游定位约束的圆弧或环形零件边缘点集亚像素采集。" },
+    UnsuitableUseCases = new[] { "无先验圆心与半径估计的未知圆全局搜索（应改用圆测量算子）。", "低纹理弱对比度圆弧且下游要求对无边缘响应返回显式低置信度失败的场景。" },
+    KnownLimitations = new[] { "当前角度扫描步长固定为 1°、径向搜索半长固定为 ±6 px，极短圆弧或大偏心目标建议改用圆测量 CaliperFitV2 模式。", "距图像边界 6 px 以内的采样点会被跳过；输出包含检出边缘点列表与数量，但尚未逐点暴露定位不确定度或显式无边缘失败状态码。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[InputPort("CenterX", "Arc Center X", PortDataType.Integer, IsRequired = true)]
-[InputPort("CenterY", "Arc Center Y", PortDataType.Integer, IsRequired = true)]
-[InputPort("Radius", "Arc Radius", PortDataType.Integer, IsRequired = true)]
-[InputPort("StartAngle", "Start Angle (deg)", PortDataType.Float, IsRequired = false)]
-[InputPort("EndAngle", "End Angle (deg)", PortDataType.Float, IsRequired = false)]
-[InputPort("Transition", "Transition Type", PortDataType.String, IsRequired = false)]
-[OutputPort("Points", "Detected Edge Points", PortDataType.Any)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待沿圆弧路径扫描边缘的输入图像（支持单通道灰度图或三通道 BGR 图像）。")]
+[InputPort("CenterX", "圆弧中心 X", PortDataType.Integer, IsRequired = true, Description = "圆弧扫描路径的圆心 X 像素坐标（px），未提供有效整数时回退取图像宽度中心。")]
+[InputPort("CenterY", "圆弧中心 Y", PortDataType.Integer, IsRequired = true, Description = "圆弧扫描路径的圆心 Y 像素坐标（px），未提供有效整数时回退取图像高度中心。")]
+[InputPort("Radius", "圆弧半径", PortDataType.Integer, IsRequired = true, Description = "圆弧扫描路径的标称半径（px，须大于 0），径向搜索区间为该半径内外 ±6 px。")]
+[InputPort("StartAngle", "起始角度", PortDataType.Float, IsRequired = false, Description = "圆弧扫描起始角度（deg，默认 0°），内部自动归一化至 [0°, 360°)。")]
+[InputPort("EndAngle", "终止角度", PortDataType.Float, IsRequired = false, Description = "圆弧扫描终止角度（deg，默认 360°），与起始角度构成正方向圆弧扫描跨度。")]
+[InputPort("Transition", "极性过渡", PortDataType.String, IsRequired = false, Description = "沿径向由圆心向外的边缘灰度过渡类型：positive（暗到亮）、negative（亮到暗）或 all（双向，默认）。")]
+[OutputPort("Points", "边缘点列表", PortDataType.Any, Description = "检出的圆弧亚像素边缘点列表（List<ArcCaliperPoint>，每项含像素坐标 X/Y(px)、角度 Angle(deg)、标称半径 Radius(px) 与梯度对比度 Contrast）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了圆弧路径、圆心标记与检出边缘点的可视化图像。")]
 public class ArcCaliperOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ArcCaliper;

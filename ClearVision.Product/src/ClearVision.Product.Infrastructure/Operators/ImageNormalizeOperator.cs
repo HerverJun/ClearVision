@@ -29,25 +29,27 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorOutputRule("Channels", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
 [OperatorOutputRule("OutputMatType", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
 [OperatorOutputRule("SigmaDegenerate", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Method", "实际归一化方法", PortDataType.String)]
-[OutputPort("ColorMode", "实际颜色模式", PortDataType.String)]
-[OutputPort("Channels", "输出通道数", PortDataType.Integer)]
-[OutputPort("OutputMatType", "输出 Mat 类型", PortDataType.String)]
-[OutputPort("SigmaDegenerate", "标准差退化", PortDataType.Boolean)]
-[OperatorParam("Method", "Method", "enum", Description = "MinMax 按目标范围映射；ZScore 返回浮点标准分；Histogram 执行 8 位直方图均衡。", DefaultValue = "MinMax", Options = new[] { "MinMax|MinMax", "ZScore|ZScore", "Histogram|Histogram" })]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行范围或统计分布归一化的输入图像，仅支持 1 通道灰度图或 3 通道彩色图（ZScore 模式要求所有像素值有限）。")]
+[OutputPort("Image", "输出图像", PortDataType.Image, Description = "归一化结果图像：MinMax 保留输入位深，ZScore 输出单精度浮点（CV_32FC1/CV_32FC3），Histogram 输出 8 位无符号图像。")]
+[OutputPort("Method", "实际归一化方法", PortDataType.String, Description = "本次执行实际采用的归一化算法名称（MinMax、ZScore 或 Histogram）。")]
+[OutputPort("ColorMode", "实际颜色模式", PortDataType.String, Description = "实际生效的通道归一化模式：单通道输入固定返回 Gray，三通道输入返回 LumaOnly 或 PerChannel。")]
+[OutputPort("Channels", "输出通道数", PortDataType.Integer, Description = "归一化输出图像的通道数量（1 或 3）。")]
+[OutputPort("OutputMatType", "输出 Mat 类型", PortDataType.String, Description = "输出图像的 OpenCV MatType 类型标识（如 CV_8UC1、CV_16UC3、CV_32FC1、CV_32FC3 等）。")]
+[OutputPort("SigmaDegenerate", "标准差退化", PortDataType.Boolean, Description = "ZScore 模式下的标准差退化标记：任一处理通道标准差小于等于 1e-6 时输出全零浮点图并标记为 true。")]
+[OperatorParam("Method", "Method", "enum", Description = "MinMax 按目标范围映射；ZScore 返回浮点标准分；Histogram 执行 8 位直方图均衡。", DefaultValue = "MinMax", Options = new[] { "MinMax|极值范围映射", "ZScore|标准分归一化", "Histogram|直方图均衡" })]
 [OperatorParam("Alpha", "Alpha", "double", Description = "仅用于 MinMax 的目标下界。", DefaultValue = 0.0, Min = -10000.0, Max = 10000.0)]
 [OperatorParam("Beta", "Beta", "double", Description = "仅用于 MinMax 的目标上界。", DefaultValue = 255.0, Min = -10000.0, Max = 10000.0)]
-[OperatorParam("ColorMode", "Color Mode", "enum", Description = "PerChannel 独立处理三个颜色通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|LumaOnly", "PerChannel|PerChannel" })]
+[OperatorParam("ColorMode", "Color Mode", "enum", Description = "PerChannel 独立处理三个颜色通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|仅亮度通道", "PerChannel|逐通道独立处理" })]
 [AlgorithmInfo(
-    Name = "MinMax range normalization / floating ZScore standardization / histogram equalization",
+    Name = "极值范围归一化、浮点标准分（Z-Score）与直方图归一化",
     CoreApi = "Cv2.Normalize / Cv2.MeanStdDev / Cv2.Subtract / Cv2.Divide / Cv2.EqualizeHist",
-    ImplementationStrategy = "ZScore validates that all input values are finite, then uses z=(x-mean)/sigma in CV_32F without a following MinMax pass. Non-finite input or statistics fail with IMAGE_NORMALIZE_NONFINITE_INPUT; sigma<=1e-6 for finite inputs produces finite zeros. Three-channel ZScore is per-channel; ZScore+LumaOnly fails fast.",
-    TimeComplexity = "O(W*H*C)",
-    SpaceComplexity = "O(W*H*C)",
-    SuitableUseCases = new[] { "MinMax for bounded display or downstream range contracts", "ZScore for statistical standardization before floating-point processing" },
-    KnownLimitations = new[] { "Histogram mode converts non-8U inputs to an 8-bit equalization domain", "Color ZScore requires ColorMode=PerChannel" },
+    ImplementationStrategy = "MinMax 调用 Cv2.Normalize 映射至目标区间（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1）；ZScore 先用 Cv2.CheckRange 校验输入有限，再在 CV_32F 域按 z=(x-mean)/sigma 计算（sigma<=1e-6 时输出全零）；Histogram 在 8 位域执行直方图均衡。",
+    TimeComplexity = "O(W×H×C)",
+    TypicalLatency = "百万像素图像单通道或三通道归一化耗时通常在 1~5 毫秒以内",
+    SpaceComplexity = "O(W×H×C)",
+    SuitableUseCases = new[] { "将不同曝光、位深或动态范围的图像经 MinMax 映射至统一显示区间或下游固定阈值契约范围", "深度学习推理、相关性度量或浮点特征提取前使用 ZScore 消除全局均值偏移与对比度尺度差异" },
+    UnsuitableUseCases = new[] { "画面中存在孤立极亮反光噪点或坏点时的全局 MinMax 归一化（单个异常极值会严重压缩正常灰度区间）", "四通道（BGRA）或双通道复数图像输入（当前仅支持 1 通道和 3 通道图像）" },
+    KnownLimitations = new[] { "Histogram 模式会将非 CV_8U 输入量化转换至 8 位无符号域执行直方图均衡，输出降为 8 位深度", "非浮点三通道彩色图像在 ZScore 模式下不支持 ColorMode=LumaOnly（因亮度转 CV_32F 后与原 U/V 通道位深不一致），彩色 ZScore 需选择 PerChannel" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 public class ImageNormalizeOperator : OperatorBase

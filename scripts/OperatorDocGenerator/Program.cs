@@ -145,19 +145,27 @@ static (int generated, int skipped) GenerateOperatorDocuments(
         }
 
         var filePath = Path.Combine(docsRoot, fileName);
+        var changelogDate = operatorChangelogDates[item.OperatorType];
+        var content = BuildDocument(item, qualityContext, changelogDate);
         if (File.Exists(filePath) && !overwrite)
         {
-            skipped++;
-            continue;
+            var existingContent = File.ReadAllText(filePath);
+            if (string.Equals(NormalizeLineEndings(existingContent), NormalizeLineEndings(content), StringComparison.Ordinal))
+            {
+                skipped++;
+                continue;
+            }
         }
 
-        var changelogDate = operatorChangelogDates[item.OperatorType];
-        File.WriteAllText(filePath, BuildDocument(item, qualityContext, changelogDate), new UTF8Encoding(false));
+        File.WriteAllText(filePath, content, new UTF8Encoding(false));
         generated++;
     }
 
     return (generated, skipped);
 }
+
+static string NormalizeLineEndings(string text) =>
+    text.Replace("\r\n", "\n", StringComparison.Ordinal);
 
 static HashSet<string> ParseOnlyOperators(string[] args)
 {
@@ -443,13 +451,15 @@ static IReadOnlyDictionary<OperatorType, DateTimeOffset> ResolveOperatorChangelo
 
     foreach (var op in operators)
     {
+        var expectedSchemeVersion = OperatorGenerationFingerprintBuilder.GetHistorySchemeVersion(
+            op.ImageInputContracts.Count > 0);
         var recordedAt = historyById.TryGetValue(op.Id, out var entry)
             ? entry.Records.FirstOrDefault(record =>
                 string.Equals(record.Version, op.Version, StringComparison.Ordinal) &&
                 string.Equals(record.SourceHash, op.GenerationFingerprint, StringComparison.Ordinal) &&
                 string.Equals(
                     record.FingerprintVersion,
-                    OperatorGenerationFingerprintBuilder.SchemeVersion,
+                    expectedSchemeVersion,
                     StringComparison.Ordinal))?.RecordedAt
             : null;
         dates[Enum.Parse<OperatorType>(op.Id)] = DateTimeOffset.TryParse(
@@ -733,7 +743,7 @@ static string BuildDocument(
         : className;
     var category = metadata.Category;
     var facts = AnalyzeOperatorSource(item, qualityContext);
-    var tags = BuildOperatorTags(item);
+    var tags = BuildOperatorTags(item, facts.UsesOpenCv);
     var generationFingerprint = ComputeOperatorGenerationFingerprint(item, qualityContext);
 
     sb.AppendLine($"# {metadata.DisplayName} / {englishName}");
@@ -1065,6 +1075,11 @@ static List<string> BuildAlgorithmPrinciple(OperatorDocModel item, string catego
 static List<string> BuildImplementationStrategy(OperatorDocModel item, OperatorSourceFacts facts)
 {
     var lines = new List<string>();
+    if (!string.IsNullOrWhiteSpace(item.Algo?.ImplementationStrategy))
+    {
+        lines.Add($"- 核心实现策略：{TrimSentence(item.Algo.ImplementationStrategy)}。");
+    }
+
     var requiredInputs = item.Metadata.InputPorts.Where(port => port.IsRequired).Select(port => $"`{port.Name}`").ToList();
     var optionalInputs = item.Metadata.InputPorts.Where(port => !port.IsRequired).Select(port => $"`{port.Name}`").ToList();
 
@@ -1144,7 +1159,8 @@ static List<string> ExtractCoreApiCalls(string sourceText)
         @"\b(Cv2)\.([A-Za-z_][A-Za-z0-9_]*)",
         @"\b(File|Directory|Path)\.([A-Za-z_][A-Za-z0-9_]*)",
         @"\b(JsonSerializer|JsonDocument|JsonElement)\.([A-Za-z_][A-Za-z0-9_]*)",
-        @"\b(PlcClientFactory|Math|Convert|Enumerable)\.([A-Za-z_][A-Za-z0-9_]*)",
+        @"\b(PlcClientFactory)\.([A-Za-z_][A-Za-z0-9_]*)",
+        @"\b([A-Z][A-Za-z0-9_]*(?:Kernel|Engine|Helper|Matcher|Detector|Calibrator|Solver|Validator))\.([A-Za-z_][A-Za-z0-9_]*)",
         @"\b(HttpClient|HttpRequestMessage|InferenceSession|ImageWrapper)\b"
     };
 
@@ -1235,20 +1251,23 @@ static List<RuntimeOutputField> ExtractRuntimeAdditionalOutputs(OperatorDocModel
 
     foreach (Match match in Regex.Matches(
         sourceText,
-        @"\[\s*""([A-Za-z_][A-Za-z0-9_]{1,63})""\s*\]\s*=",
-        RegexOptions.CultureInvariant))
+        @"\b(?:output|outputs|outputData|result|resultData|data|additionalOutputs|extraOutputs)\s*\[\s*""([A-Za-z_][A-Za-z0-9_]{1,63})""\s*\]\s*=",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
     {
-        Add(match.Groups[1].Value, "源码通过输出字典索引赋值写入。");
+        Add(match.Groups[1].Value, "源码通过顶层输出字典索引赋值写入。");
     }
 
-    foreach (var dictionaryBody in ExtractObjectDictionaryInitializerBodies(sourceText))
+    foreach (var dictionaryBody in ExtractTopLevelOutputDictionaryBodies(sourceText))
     {
         foreach (Match match in Regex.Matches(
             dictionaryBody,
-            @"\{\s*""([A-Za-z_][A-Za-z0-9_]{1,63})""\s*,",
+            @"\{\s*""([A-Za-z_][A-Za-z0-9_]{1,63})""\s*,|\[\s*""([A-Za-z_][A-Za-z0-9_]{1,63})""\s*\]\s*=",
             RegexOptions.CultureInvariant))
         {
-            Add(match.Groups[1].Value, "源码输出字典初始化中可见字段。");
+            var key = !string.IsNullOrWhiteSpace(match.Groups[1].Value)
+                ? match.Groups[1].Value
+                : match.Groups[2].Value;
+            Add(key, "源码顶层输出字典初始化中可见字段。");
         }
     }
 
@@ -1258,25 +1277,29 @@ static List<RuntimeOutputField> ExtractRuntimeAdditionalOutputs(OperatorDocModel
         .ToList();
 }
 
-static IEnumerable<string> ExtractObjectDictionaryInitializerBodies(string sourceText)
+static IEnumerable<string> ExtractTopLevelOutputDictionaryBodies(string sourceText)
 {
-    const string marker = "new Dictionary<string, object";
-    var searchIndex = 0;
+    var headerRegex = new Regex(
+        @"(?:OperatorExecutionOutput\.Success|CreateImageOutput|CreateSharedImageOutput|\b(?:output|outputs|outputData|result|resultData|additionalOutputs|extraOutputs)\s*=)[^{;]*?new\s+Dictionary<string,\s*object\??>",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
-    while (searchIndex < sourceText.Length)
+    foreach (Match headerMatch in headerRegex.Matches(sourceText))
     {
-        var markerIndex = sourceText.IndexOf(marker, searchIndex, StringComparison.Ordinal);
-        if (markerIndex < 0)
-        {
-            yield break;
-        }
-
-        var braceIndex = sourceText.IndexOf('{', markerIndex);
+        var markerEnd = headerMatch.Index + headerMatch.Length;
+        var braceIndex = sourceText.IndexOf('{', markerEnd);
         if (braceIndex < 0)
         {
-            yield break;
+            continue;
         }
 
+        // Skip constructor call arguments like new Dictionary<string, object>(StringComparer.Ordinal) { ... }
+        var between = sourceText[markerEnd..braceIndex];
+        if (between.Contains(';', StringComparison.Ordinal))
+        {
+            continue;
+        }
+
+        var topLevelBuilder = new StringBuilder();
         var depth = 0;
         var inString = false;
         var escape = false;
@@ -1285,6 +1308,11 @@ static IEnumerable<string> ExtractObjectDictionaryInitializerBodies(string sourc
             var ch = sourceText[index];
             if (inString)
             {
+                if (depth <= 2)
+                {
+                    topLevelBuilder.Append(ch);
+                }
+
                 if (escape)
                 {
                     escape = false;
@@ -1304,27 +1332,39 @@ static IEnumerable<string> ExtractObjectDictionaryInitializerBodies(string sourc
             if (ch == '"')
             {
                 inString = true;
+                if (depth <= 2)
+                {
+                    topLevelBuilder.Append(ch);
+                }
+
                 continue;
             }
 
             if (ch == '{')
             {
                 depth++;
+                if (depth <= 2)
+                {
+                    topLevelBuilder.Append(ch);
+                }
             }
             else if (ch == '}')
             {
+                if (depth <= 2)
+                {
+                    topLevelBuilder.Append(ch);
+                }
+
                 depth--;
                 if (depth == 0)
                 {
-                    yield return sourceText[(braceIndex + 1)..index];
-                    searchIndex = index + 1;
+                    yield return topLevelBuilder.ToString();
                     break;
                 }
             }
-
-            if (index == sourceText.Length - 1)
+            else if (depth <= 2)
             {
-                searchIndex = sourceText.Length;
+                topLevelBuilder.Append(ch);
             }
         }
     }
@@ -1396,12 +1436,19 @@ static string InferRuntimeOutputType(string key)
 
     if (key.Contains("Score", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Ratio", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Rate", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Distance", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Angle", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Mean", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Min", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Max", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Std", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Sigma", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Residual", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Rmse", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Uncertainty", StringComparison.OrdinalIgnoreCase) ||
+        key.EndsWith("Px", StringComparison.OrdinalIgnoreCase) ||
+        key.EndsWith("Mm", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Delta", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Confidence", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Tolerance", StringComparison.OrdinalIgnoreCase))
@@ -1412,6 +1459,8 @@ static string InferRuntimeOutputType(string key)
     if (key.Contains("Path", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Reason", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Message", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
+        key.EndsWith("Code", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Source", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Mode", StringComparison.OrdinalIgnoreCase) ||
         key.Contains("Type", StringComparison.OrdinalIgnoreCase) ||
@@ -1704,13 +1753,15 @@ static CatalogOperator ToCatalogOperator(OperatorDocModel item, QualityContext q
     var metadata = item.Metadata;
     var id = item.OperatorType.ToString();
 
+    var sourceFacts = AnalyzeOperatorSource(item, qualityContext);
     var inputPorts = metadata.InputPorts
         .Select(port => new CatalogPort
         {
             Name = port.Name,
             DisplayName = port.DisplayName,
             DataType = port.DataType.ToString(),
-            IsRequired = port.IsRequired
+            IsRequired = port.IsRequired,
+            Description = string.IsNullOrWhiteSpace(port.Description) ? null : port.Description
         })
         .ToList();
 
@@ -1720,7 +1771,8 @@ static CatalogOperator ToCatalogOperator(OperatorDocModel item, QualityContext q
             Name = port.Name,
             DisplayName = port.DisplayName,
             DataType = port.DataType.ToString(),
-            IsRequired = port.IsRequired
+            IsRequired = port.IsRequired,
+            Description = string.IsNullOrWhiteSpace(port.Description) ? null : port.Description
         })
         .ToList();
 
@@ -1772,8 +1824,8 @@ static CatalogOperator ToCatalogOperator(OperatorDocModel item, QualityContext q
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(item => item, StringComparer.OrdinalIgnoreCase)
             .ToList(),
-        Tags = BuildOperatorTags(item),
-        Algorithm = ResolveCatalogAlgorithm(item, qualityContext),
+        Tags = BuildOperatorTags(item, sourceFacts.UsesOpenCv),
+        Algorithm = ResolveCatalogAlgorithm(item, sourceFacts),
         InputPorts = inputPorts,
         OutputPorts = outputPorts,
         Parameters = parameters,
@@ -1810,14 +1862,13 @@ static CatalogOperator ToCatalogOperator(OperatorDocModel item, QualityContext q
     };
 }
 
-static string? ResolveCatalogAlgorithm(OperatorDocModel item, QualityContext qualityContext)
+static string? ResolveCatalogAlgorithm(OperatorDocModel item, OperatorSourceFacts facts)
 {
     if (!string.IsNullOrWhiteSpace(item.Algo?.Name))
     {
         return item.Algo!.Name.Trim();
     }
 
-    var facts = AnalyzeOperatorSource(item, qualityContext);
     var summary = BuildAlgorithmPrinciple(item, item.Metadata.Category, facts)
         .Select(line => line.Trim())
         .FirstOrDefault(line =>
@@ -1840,7 +1891,7 @@ static string? ResolveCatalogAlgorithm(OperatorDocModel item, QualityContext qua
         : summary[..42] + "…";
 }
 
-static List<string> BuildOperatorTags(OperatorDocModel item)
+static List<string> BuildOperatorTags(OperatorDocModel item, bool usesOpenCv = false)
 {
     var tags = new HashSet<string>(StringComparer.Ordinal);
     var metadata = item.Metadata;
@@ -1863,14 +1914,14 @@ static List<string> BuildOperatorTags(OperatorDocModel item)
     tags.Add($"AlgorithmQuality:{metadata.QualityState.AlgorithmQuality}");
     tags.Add($"ProductionReadiness:{metadata.QualityState.ProductionReadiness}");
     tags.Add($"FieldValidation:{metadata.QualityState.FieldValidation}");
-    tags.Add($"算法类型:{ResolveAlgorithmTag(item)}");
+    tags.Add($"算法类型:{ResolveAlgorithmTag(item, usesOpenCv)}");
 
     return tags
         .OrderBy(tag => tag, StringComparer.Ordinal)
         .ToList();
 }
 
-static string ResolveAlgorithmTag(OperatorDocModel item)
+static string ResolveAlgorithmTag(OperatorDocModel item, bool usesOpenCv)
 {
     if (item.Algo?.Dependencies != null && item.Algo.Dependencies.Length > 0)
     {
@@ -1883,8 +1934,9 @@ static string ResolveAlgorithmTag(OperatorDocModel item)
         return "第三方SDK";
     }
 
-    if (item.Metadata.Keywords != null && item.Metadata.Keywords.Any(keyword =>
-            keyword.Contains("OpenCV", StringComparison.OrdinalIgnoreCase)))
+    if (usesOpenCv ||
+        (item.Metadata.Keywords != null && item.Metadata.Keywords.Any(keyword =>
+            keyword.Contains("OpenCV", StringComparison.OrdinalIgnoreCase))))
     {
         return "基于OpenCV";
     }
@@ -1917,8 +1969,9 @@ static VersionTrackingResult GenerateVersionTrackingArtifacts(
     var changelogPath = Path.Combine(docsRoot, "CHANGELOG.md");
 
     var historyDocument = LoadVersionHistory(historyPath);
+    var activeOperatorIds = operators.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
     var historyById = historyDocument.Operators
-        .Where(item => !string.IsNullOrWhiteSpace(item.Id))
+        .Where(item => !string.IsNullOrWhiteSpace(item.Id) && activeOperatorIds.Contains(item.Id))
         .ToDictionary(item => item.Id, item => item, StringComparer.Ordinal);
 
     var violations = new List<VersionBumpViolation>();
@@ -2580,6 +2633,8 @@ internal sealed class CatalogPort
     public string DataType { get; set; } = string.Empty;
 
     public bool? IsRequired { get; set; }
+
+    public string? Description { get; set; }
 }
 
 internal sealed class CatalogParameter

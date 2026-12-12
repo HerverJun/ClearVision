@@ -33,18 +33,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.OutputAndAuxiliary,
     IconName = "save"
 )]
+[AlgorithmInfo(
+    Name = "带路径防穿越校验与重名序号防覆盖保护的异步图像编码落盘",
+    CoreApi = "OpenCvSharp.Cv2.ImEncode + File.WriteAllBytesAsync + 时间戳/GUID 模板渲染",
+    ImplementationStrategy = "展开文件名中的时间戳与 GUID 占位符，严格拦截含目录分隔符或 .. 的非法路径穿越文件名，从模板扩展名推导 PNG/JPEG/BMP 编码格式（默认不覆盖同名文件而是自动递增追加 _001 序号），先在内存完成 OpenCV 图像编码再异步写入磁盘。",
+    TimeComplexity = "O(W * H * C)，与图像像素总数和通道数呈线性关系，受编解码压缩与磁盘写入吞吐约束",
+    TypicalLatency = "1080p JPEG 编码落盘通常 5~25 ms；无损 PNG 通常 15~60 ms",
+    SpaceComplexity = "O(W * H * C) 编码字节缓冲区",
+    SuitableUseCases = new[] { "条件分支判定为 NG 后自动归档现场缺陷原图或带标注框的复判证据图。", "调试采图或算法验证阶段按时间戳与唯一 GUID 批量留存测试样本集。" },
+    UnsuitableUseCases = new[] { "无节流全帧率连续同步保存高分辨率无损大图（易打满磁盘 IOPS 并拖慢主检测节拍）。", "需要保留 16 位/32 位浮点原始科学图像深度但模板后缀设为 .jpg 的场景（JPEG 仅支持 8 位有损压缩）。" },
+    KnownLimitations = new[] { "FileNameTemplate 严格只允许纯文件名（不得包含子目录分隔符 /、\\、盘符或 ..），目录层级必须配置在 Directory 参数中。", "Quality 质量参数仅在最终保存格式为 .jpg / .jpeg 时生效，对 .png 与 .bmp 格式无影响。" },
+    Dependencies = new[] { "OpenCvSharp4" }
+)]
 [OperatorParameterRule("Directory", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.OutputFile, ReasonCode = "IMAGE_SAVE_DIRECTORY_REQUIRED")]
 [OperatorParameterRule("FileNameTemplate", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "IMAGE_SAVE_FILE_NAME_REQUIRED")]
 [OperatorParameterRule("Quality", ReasonCode = "IMAGE_SAVE_QUALITY")]
 [OperatorParameterRule("FolderPath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, AliasFor = "Directory", Deprecated = true, ResourceKind = OperatorResourceKind.OutputFile, ReasonCode = "IMAGE_SAVE_DIRECTORY_LEGACY_ALIAS")]
 [OperatorParameterRule("FileName", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, AliasFor = "FileNameTemplate", Deprecated = true, ReasonCode = "IMAGE_SAVE_FILE_NAME_LEGACY_ALIAS")]
 [OperatorParameterRule("JpegQuality", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, AliasFor = "Quality", Deprecated = true, ReasonCode = "IMAGE_SAVE_QUALITY_LEGACY_ALIAS")]
-[InputPort("Image", "图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("FilePath", "保存路径", PortDataType.String)]
-[OutputPort("IsSuccess", "是否成功", PortDataType.Boolean)]
-[OperatorParam("Directory", "目录", "string", DefaultValue = "C:\\ClearVision\\NG_Images")]
-[OperatorParam("FileNameTemplate", "命名规则", "string", DefaultValue = "NG_{yyyyMMdd_HHmmss}_{Guid}.jpg")]
-[OperatorParam("Quality", "质量", "int", DefaultValue = 90, Min = 1, Max = 100)]
+[InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待编码保存到本地磁盘的输入图像（支持原图或叠加检测框后的结果图）。")]
+[OutputPort("FilePath", "保存路径", PortDataType.String, Description = "图像写入成功后的本地磁盘完整绝对文件路径（含重名防冲突自动递增序号后的实际文件名）。")]
+[OutputPort("IsSuccess", "是否成功", PortDataType.Boolean, Description = "图像完成编码并成功写入目标文件时输出 true。")]
+[OperatorParam("Directory", "目录", "string", DefaultValue = "C:\\ClearVision\\NG_Images", Description = "图像落盘保存的目标文件夹路径（必填，目录不存在时默认自动递归创建）。")]
+[OperatorParam("FileNameTemplate", "命名规则", "string", DefaultValue = "NG_{yyyyMMdd_HHmmss}_{Guid}.jpg", Description = "纯文件名模板（严禁含目录分隔符），支持 {yyyyMMdd_HHmmss}、{date}、{time}、{Guid} 占位符及 .jpg/.png/.bmp 扩展名。")]
+[OperatorParam("Quality", "质量", "int", DefaultValue = 90, Min = 1, Max = 100, Description = "JPEG 有损压缩编码质量（范围 1~100，数值越高画质越清晰且文件越大；仅对 jpg/jpeg 扩展名生效）。")]
 public class ImageSaveOperator : OperatorBase
 {
     private const string MetadataDefaultFileNameTemplate = "NG_{yyyyMMdd_HHmmss}_{Guid}.jpg";

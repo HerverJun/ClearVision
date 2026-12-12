@@ -46,20 +46,32 @@ internal interface IModbusConnectionResource : IDisposable
     Keywords = new[] { "Modbus", "PLC", "Communication", "Register", "TCP", "Industrial", "Modbus通信", "Modbus Communication" },
     Version = "1.1.1"
 )]
+[AlgorithmInfo(
+    Name = "受服务端 Profile 管控与引用计数连接池保护的 Modbus TCP 主站通信",
+    CoreApi = "IExecutionResourceProfileResolver.ResolvePlc + NModbus.ModbusFactory.CreateMaster + 引用计数 TCP 连接池租约",
+    ImplementationStrategy = "拦截裸 IpAddress/Port/SlaveId 越权参数，通过服务端 ProfileId 授权解析主机、端口、从站 UnitId 与功能码配额；基于带容量上限（默认 32）、10 分钟空闲淘汰与异常自动退役的引用计数连接池及操作信号量串行执行 01/03/06/16 功能码读写。",
+    TimeComplexity = "O(N)，N 为读写线圈或 16 位保持寄存器数量（1~125）",
+    TypicalLatency = "局域网连接复用后通常 1~10 ms",
+    SpaceComplexity = "O(N) 帧载荷，连接池最多驻留 32 条活跃 TCP 连接",
+    SuitableUseCases = new[] { "与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈与 16 位保持寄存器。", "通过上游 Data/JudgmentValue 连线动态回写视觉检测状态字或多寄存器测量数据。" },
+    UnsuitableUseCases = new[] { "串口 RS-485 Modbus RTU 通信（本算子显式拒绝 RTU 协议并返回 MODBUS_RTU_UNSUPPORTED）。", "直接读写跨多寄存器拼接的 IEEE754 浮点数或高低字节序重排（写操作仅接收无符号 16 位整数 ushort 序列）。" },
+    KnownLimitations = new[] { "单次读取寄存器上限为 125 个；WriteSingle 与 WriteMultiple 仅接受 0~65535 无符号 16 位十进制整数（多寄存器用英文逗号分隔）。", "发生超时或 Socket/IO 异常时会自动退役并销毁当前池化连接，下次调用时重新建连。" },
+    Dependencies = new[] { "NModbus" }
+)]
 [OperatorParameterRule("ProfileId", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcProfile, ReasonCode = "MODBUS_PLC_PROFILE_REQUIRED")]
 [OperatorParameterRule("RegisterAddress", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.PlcAddress, ReasonCode = "MODBUS_REGISTER_ADDRESS_REQUIRED")]
 [OperatorParameterRule("FunctionCode", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "MODBUS_FUNCTION_CODE_REQUIRED")]
 [OperatorParameterRule("RegisterCount", EnabledWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadHolding" }, HiddenWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, IgnoredWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, ReasonCode = "MODBUS_REGISTER_COUNT_ONLY_FOR_READ")]
 [OperatorParameterRule("WriteValue", RequiredWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, EnabledWhenAny = new[] { "FunctionCode==WriteSingle", "FunctionCode==WriteMultiple" }, HiddenWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadHolding" }, IgnoredWhenAny = new[] { "FunctionCode==ReadCoils", "FunctionCode==ReadHolding" }, ReasonCode = "MODBUS_WRITE_VALUE_ONLY_FOR_WRITE")]
-[InputPort("Data", "Data", PortDataType.Any, IsRequired = false)]
-[OutputPort("Response", "Response", PortDataType.String)]
-[OutputPort("Status", "Status", PortDataType.Boolean)]
-[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "")]
-[OperatorParam("RegisterAddress", "Register Address", "int", DefaultValue = 0)]
-[OperatorParam("RegisterCount", "Register Count", "int", DefaultValue = 1, Min = 1, Max = 125)]
-[OperatorParam("FunctionCode", "Function Code", "enum", DefaultValue = "ReadHolding", Options = new[] { "ReadCoils|Read Coils", "ReadHolding|Read Holding Registers", "WriteSingle|Write Single Register", "WriteMultiple|Write Multiple Registers" })]
-[OperatorParam("WriteValue", "Write Value", "string", DefaultValue = "")]
-[OperatorParam("TimeoutMs", "Timeout (ms)", "int", DefaultValue = 5000, Min = 100, Max = 60000)]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "写功能码下可选的上游动态写入值（按 Data > JudgmentValue > Value 顺序读取，非空时覆盖静态 WriteValue）。")]
+[OutputPort("Response", "响应", PortDataType.String, Description = "读取功能码返回的逗号分隔线圈布尔值或无符号 16 位寄存器十进制序列，或写入成功摘要文本。")]
+[OutputPort("Status", "状态", PortDataType.Boolean, Description = "本次 Modbus TCP 事务执行成功时输出 true（失败时算子直接返回失败状态）。")]
+[OperatorParam("ProfileId", "PLC Profile", "string", DefaultValue = "", Description = "服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号及寄存器权限）。")]
+[OperatorParam("RegisterAddress", "Register Address", "int", DefaultValue = 0, Description = "零基起始线圈或保持寄存器偏移地址（如 0、100），须在所选 Profile 授权范围内。")]
+[OperatorParam("RegisterCount", "Register Count", "int", DefaultValue = 1, Min = 1, Max = 125, Description = "读线圈（ReadCoils）或读保持寄存器（ReadHolding）时连续读取的元素数量（范围 1~125）。")]
+[OperatorParam("FunctionCode", "Function Code", "enum", DefaultValue = "ReadHolding", Options = new[] { "ReadCoils|读线圈(01)", "ReadHolding|读保持寄存器(03)", "WriteSingle|写单个寄存器(06)", "WriteMultiple|写多个寄存器(16)" }, Description = "Modbus 功能码操作类型：支持 01 读线圈、03 读保持寄存器、06 写单寄存器与 16 写多寄存器。")]
+[OperatorParam("WriteValue", "Write Value", "string", DefaultValue = "", Description = "写寄存器时的静态无符号 16 位整数值（0~65535）；写多个寄存器时以英文逗号分隔（如 10,20,30）。")]
+[OperatorParam("TimeoutMs", "Timeout (ms)", "int", DefaultValue = 5000, Min = 100, Max = 60000, Description = "TCP 建连与单次 Modbus 事务读写的超时时间（毫秒，范围 100~60000）。")]
 public class ModbusCommunicationOperator : OperatorBase
 {
     private const int DefaultOperationTimeoutMs = 5000;

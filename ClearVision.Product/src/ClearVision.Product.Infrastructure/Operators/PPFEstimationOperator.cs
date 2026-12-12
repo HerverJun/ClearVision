@@ -16,13 +16,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "PointCloud", "PPF", "Feature", "3D" },
     Version = "1.0.0"
 )]
-[InputPort("PointCloud", "Point Cloud", PortDataType.Any, IsRequired = true)]
-[OutputPort("PPFMap", "PPF Map", PortDataType.Any)]
-[OutputPort("PointCloudWithNormals", "Point Cloud With Normals", PortDataType.Any)]
-[OutputPort("PointCount", "Point Count", PortDataType.Integer)]
-[OperatorParam("NormalRadius", "Normal Radius", "double", DefaultValue = 0.03, Min = 1e-6)]
-[OperatorParam("FeatureRadius", "Feature Radius", "double", DefaultValue = 0.05, Min = 1e-6)]
-[OperatorParam("UseExistingNormals", "Use Existing Normals", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "三维点云法线估计与规范化四维点对特征（PPF）提取",
+    CoreApi = "PPFEstimation.ComputePointCloudWithNormals -> SpatialHashGrid -> PPFEstimation.ComputeModel",
+    ImplementationStrategy = "首先复用已有法线或基于 NormalRadius 邻域估计点云表面法线并深拷贝生成带法线点云，随后构建步长为 FeatureRadius 的三维空间哈希网格（SpatialHashGrid），为每个参考点及其半径邻域配对点计算对联合法线翻转稳健的四维无 alpha 点对特征（距离及法线/连线夹角）列表。",
+    TimeComplexity = "O(N * (K_norm + K_feat))（N 为点数，K_norm 与 K_feat 分别为法线半径与特征半径内的平均邻域点数）",
+    TypicalLatency = "约 5~40 ms（数千点下采样后的目标模型点云特征提取）",
+    SpaceComplexity = "O(N * K_feat)（逐参考点存储邻域 PPFFeature 列表）",
+    SuitableUseCases = new[] { "在三维刚体表面匹配或局部几何描述前，预计算目标点云的表面法线与逐点四维点对特征字典。", "检验不同法线估计半径与特征邻域半径对点云局部几何描述覆盖度的影响。" },
+    UnsuitableUseCases = new[] { "未经体素下采样（VoxelDownsample）的数十万点高密度原始点云直接提取（邻域点对呈平方级膨胀导致高内存占用）。" },
+    KnownLimitations = new[] { "输出的 PPFMap 为不含局部旋转角 alpha_m 的规范化四维特征字典（Dictionary<int, List<PPFFeature>>），并非完整六自由度霍夫投票表。", "输入必须为非空 PointCloud 实例（Points 为 Nx3 CV_32FC1）。" },
+    Dependencies = new[] { "OpenCvSharp", "System.Numerics", "ClearVision.Product.Infrastructure.PointCloud" }
+)]
+[InputPort("PointCloud", "输入点云", PortDataType.Any, IsRequired = true, Description = "待提取点对特征的非空三维点云对象（PointCloud，支持自带 Nx3 float32 法线或由算子自动估计）。")]
+[OutputPort("PPFMap", "PPF特征字典", PortDataType.Any, Description = "以参考点索引为键、局部邻域四维点对特征列表为值的映射字典（Dictionary<int, List<PPFFeature>>）。")]
+[OutputPort("PointCloudWithNormals", "带法线点云", PortDataType.Any, Description = "附带 Nx3 float32 单位法线矩阵的新建深拷贝 PointCloud 实例。")]
+[OutputPort("PointCount", "点数量", PortDataType.Integer, Description = "输出带法线点云中包含的总点数。")]
+[OperatorParam("NormalRadius", "Normal Radius", "double", DefaultValue = 0.03, Min = 1e-6, Description = "表面法线局部邻域拟合的搜索半径（单位与点云坐标一致，如 m，默认 0.03，须大于 0）。")]
+[OperatorParam("FeatureRadius", "Feature Radius", "double", DefaultValue = 0.05, Min = 1e-6, Description = "构建参考点与邻域点对特征（PPF）的最大配对搜索半径（单位同点云坐标，默认 0.05，须大于 0）。")]
+[OperatorParam("UseExistingNormals", "Use Existing Normals", "bool", DefaultValue = true, Description = "当输入点云已包含 Normals 法线矩阵时是否直接复用；设为 false 时强制按 NormalRadius 重新计算法线。")]
 public sealed class PPFEstimationOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PPFEstimation;

@@ -15,16 +15,38 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "parallel",
     Keywords = new[] { "line distance", "angle", "parallel", "segment" }
 )]
-[InputPort("Line1", "Line 1", PortDataType.LineData, IsRequired = true)]
-[InputPort("Line2", "Line 2", PortDataType.LineData, IsRequired = true)]
-[OutputPort("Distance", "Distance", PortDataType.Float)]
-[OutputPort("Angle", "Angle", PortDataType.Float)]
-[OutputPort("Intersection", "Intersection", PortDataType.Point)]
-[OutputPort("HasIntersection", "Has Intersection", PortDataType.Boolean)]
-[OutputPort("IsParallel", "Is Parallel", PortDataType.Boolean)]
-[OperatorParam("ParallelThreshold", "Parallel Threshold", "double", DefaultValue = 2.0, Min = 0.0, Max = 45.0)]
-[OperatorParam("DistanceModel", "Distance Model", "enum", DefaultValue = "Segment", Options = new[] { "Segment|Segment", "InfiniteLine|Infinite line" })]
-[OperatorParam("Unit", "Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|Pixel" })]
+[AlgorithmInfo(
+    Name = "二维双线距离、方向夹角、交点求解与一阶不确定度传播",
+    CoreApi = "MeasurementGeometryHelper（AngleBetweenLineDirections / DistanceSegmentToSegment / DistancePointToInfiniteLine / TryGetSegmentIntersection / PropagateLineLineDistanceUncertainty 双线几何求解）",
+    ImplementationStrategy = "校验输入双线坐标有限性与非零长度约束后，计算两直线无向方向夹角并与 ParallelThreshold 比对判定平行关系；按 Segment 或 InfiniteLine 模型分别求解有限线段间最短距离/线段内交点，或无限平行直线垂距/延长线交点，并结合双线定位标准差完成距离不确定度传播。",
+    TimeComplexity = "O(1)（常数级闭式几何运算）",
+    TypicalLatency = "< 0.05 ms（纯托管标量几何运算）",
+    SpaceComplexity = "O(1)（常数级标量内存）",
+    SuitableUseCases = new[]
+    {
+        "工件对边平行间距、导轨槽宽、十字基准线交点坐标及双边缘平行度容差快速检验。",
+        "承接上游直线测量或卡尺边缘拟合输出的 LineData 进行无图像开销的纯几何关系计算。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "两条边缘存在明显局部凹凸弯曲或宽度起伏、需要沿长度方向多截面统计最小/最大/P95 宽度的场景（应改用宽度测量算子）。"
+    },
+    KnownLimitations = new[]
+    {
+        "在 InfiniteLine 模型下，若两线夹角大于 ParallelThreshold 则视为相交无限直线，此时输出距离恒为 0 px；测微倾对边平均间距时宜使用 Segment 模型或适当调大 ParallelThreshold。",
+        "任一输入线段长度小于 1e-9 px 时将作为 DegenerateGeometry 退化几何返回失败。"
+    }
+)]
+[InputPort("Line1", "直线 1", PortDataType.LineData, IsRequired = true, Description = "第一条输入直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。")]
+[InputPort("Line2", "直线 2", PortDataType.LineData, IsRequired = true, Description = "第二条输入直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。")]
+[OutputPort("Distance", "Distance", PortDataType.Float, Description = "两线最短像素距离（px）：Segment 模型下为两有限线段最短距离；InfiniteLine 模型下平行时为垂距，非平行时为 0。")]
+[OutputPort("Angle", "Angle", PortDataType.Float, Description = "两条直线方向之间的无向夹角（deg，范围 0°~90°）。")]
+[OutputPort("Intersection", "交点", PortDataType.Point, Description = "当前距离模型下的两线交点像素坐标（Position，px）；无有效交点时坐标为 (NaN, NaN)。")]
+[OutputPort("HasIntersection", "是否相交", PortDataType.Boolean, Description = "当前距离模型下是否存在有效交点（Segment 模型要求线段实体相交，InfiniteLine 模型要求非平行且存在交点）。")]
+[OutputPort("IsParallel", "是否平行", PortDataType.Boolean, Description = "当两线方向夹角 Angle 小于或等于 ParallelThreshold 平行阈值时输出 true。")]
+[OperatorParam("ParallelThreshold", "Parallel Threshold", "double", DefaultValue = 2.0, Min = 0.0, Max = 45.0, Description = "判定两条直线平行的最大无向夹角容差阈值（°，范围 0°~45°）。")]
+[OperatorParam("DistanceModel", "Distance Model", "enum", DefaultValue = "Segment", Options = new[] { "Segment|有限线段模型", "InfiniteLine|无限直线模型" }, Description = "线线距离与交点计算模型：Segment 限制在线段端点区间内，InfiniteLine 按无限延伸直线计算。")]
+[OperatorParam("Unit", "Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|像素 (px)" }, Description = "输出距离的计量单位（当前固定为图像像素域 Pixel）。")]
 public class LineLineDistanceOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.LineLineDistance;

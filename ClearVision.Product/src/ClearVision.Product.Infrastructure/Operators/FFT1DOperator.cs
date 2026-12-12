@@ -19,12 +19,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "fft-1d",
     Keywords = new[] { "FFT", "Fourier", "Frequency", "Spectrum", "DFT", "一维FFT", "FFT 1D" }
 )]
-[InputPort("Input", "Input Signal or Image", PortDataType.Any, IsRequired = true)]
-[InputPort("Axis", "Transform Axis (legacy parameter for signal/image profiles)", PortDataType.Integer, IsRequired = false)]
-[OutputPort("Spectrum", "Frequency Spectrum", PortDataType.Any)]
-[OutputPort("Magnitude", "Magnitude Spectrum", PortDataType.Any)]
-[OutputPort("Phase", "Phase Spectrum", PortDataType.Any)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
+[AlgorithmInfo(
+    Name = "一维信号与二维图像离散傅里叶变换（DFT）",
+    CoreApi = "Cv2.Dft / Cv2.Magnitude / Cv2.Phase / Cv2.ApplyColorMap",
+    ImplementationStrategy = "自动识别输入类型：一维数值数组封装为 N×1 的 CV_32FC2 复数矩阵调用 Cv2.Dft；图像输入先转为单通道 CV_32FC1 灰度后执行二维复数 DFT，分离实部与虚部计算幅度谱、相位谱及对数中心化伪彩预览图。",
+    TimeComplexity = "一维信号 O(N log N)，二维图像 O(W×H×log(W×H))",
+    TypicalLatency = "耗时取决于样本点数或图像尺寸是否为 DFT 最优分解尺寸，常规 1024×1024 图像约十余毫秒（含象限移位可视化循环）",
+    SpaceComplexity = "一维信号 O(N)，二维图像 O(W×H)",
+    SuitableUseCases = new[] { "织物、晶圆、显示屏或印刷网点等周期性背景纹理的频域特征提取与频域陷波/带阻滤波前置变换", "一维灰度剖面信号或传感器采样序列的主频成分与相位分析" },
+    UnsuitableUseCases = new[] { "需要逐颜色通道保留独立色彩频谱的多通道彩色频域重建（图像输入会统一转为单通道灰度）", "非平稳瞬态局部突变信号的时频联合定位（仅提供全局频谱，不具备短时傅里叶或小波的局部空间分辨率）" },
+    KnownLimitations = new[] { "输出的复数频谱 Spectrum 未做象限中心化移位（IsShifted=false，零频在左上角），仅可视化预览图做了中心化对数拉伸", "Axis 输入端口仅为历史配置兼容保留，当前图像输入固定执行完整二维 DFT 而不按单轴逐行/逐列变换" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Input", "输入信号或图像", PortDataType.Any, IsRequired = true, Description = "待变换的时域一维数组（double[]、float[] 或 int[]）或空域图像（多通道图像会自动转为单通道 CV_32FC1 灰度计算）。")]
+[InputPort("Axis", "变换轴", PortDataType.Integer, IsRequired = false, Description = "历史兼容保留的变换轴输入端口；当前运行时自动按输入数据类型分派一维或完整二维 DFT，不消费该轴索引。")]
+[OutputPort("Spectrum", "复数频谱", PortDataType.Any, Description = "未中心化移位（零频位于索引 0 或左上角）的复数频谱：一维输入输出 Complex[] 数组，图像输入输出 CV_32FC2 的 ImageWrapper。")]
+[OutputPort("Magnitude", "幅度谱", PortDataType.Any, Description = "未对数压缩的线性频谱幅度：一维输入输出 double[] 数组，图像输入输出单通道 CV_32FC1 的 ImageWrapper。")]
+[OutputPort("Phase", "相位谱", PortDataType.Any, Description = "频谱相位角分布（弧度制）：一维输入输出 double[] 数组，图像输入输出单通道 CV_32FC1 的 ImageWrapper。")]
+[OutputPort("Image", "频谱可视化图像", PortDataType.Image, Description = "频谱预览图像（CV_8UC3）：一维信号绘制幅度与相位曲线图，二维图像输出中心化移位与对数归一化后的 Jet 伪彩色幅度谱图。")]
 public class FFT1DOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.FFT1D;

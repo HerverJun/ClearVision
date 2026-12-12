@@ -30,26 +30,37 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "TCP", "网络", "Socket", "通信", "发送", "接收", "IP", "Communication" },
     Version = "1.1.0"
 )]
-[InputPort("Data", "数据", PortDataType.Any, IsRequired = false)]
-[OutputPort("Response", "响应", PortDataType.String)]
-[OutputPort("Status", "状态", PortDataType.Boolean)]
-[OutputPort("NormalizedResponse", "Normalized Response", PortDataType.String)]
-[OperatorParam("ProfileId", "全局Profile", "string", DefaultValue = "")]
-[OperatorParam("SendData", "发送数据", "string", DefaultValue = "")]
-[OperatorParam("UseFixedSendData", "固定发送数据", "bool", DefaultValue = false)]
-[OperatorParam("PayloadTemplate", "报文模板", "string", DefaultValue = "")]
+[AlgorithmInfo(
+    Name = "基于全局 TCP 设备管理器的模板报文渲染、多模式结构化响应解析与判定",
+    CoreApi = "ITcpDeviceManager.SendAsync + 占位符 PayloadTemplate 渲染 + NormalizeResponse + 6 模式结构化解析与期望/拒绝匹配",
+    ImplementationStrategy = "禁止节点直填裸 IP/Port/Mode，强制引用服务端权威 TCP/机器人通讯 Profile；支持 {Field.SubField} 模板渲染或上游动态/静态负载拼装（可选解码 \\r/\\n/\\xHH 转义），经 ITcpDeviceManager 发送并等待响应后，依次执行起止帧标记裁剪、JSONPath/键值对/正则/分隔符/定宽结构化提取、必需字段核验及期望/拒绝规则判定。",
+    TimeComplexity = "O(L_req + L_resp)，结构化解析与正则匹配与响应报文长度呈线性或模式相关关系",
+    TypicalLatency = "局域网长连接单次问答通常 1~20 ms（受下位机处理延迟与 ResponseTimeoutMs 约束）",
+    SpaceComplexity = "O(L_req + L_resp + F)，F 为解析出的结构化字段数量",
+    SuitableUseCases = new[] { "与工业机器人（如发那科、安川、ABB、汇川、埃斯顿）通过自定义 ASCII/分隔符/键值对 TCP 报文交互引导坐标与握手状态。", "对接扫码器、激光打标机或上位机自定义 TCP 协议并在单节点内闭环完成报文拼装、起止帧提取与响应校验。" },
+    UnsuitableUseCases = new[] { "未在全局设备管理器注册 TCP Profile 的任意裸 IP:Port 临时套接字直连（会触发 TCP_RAW_ENDPOINT_FORBIDDEN）。", "标准二进制工业寄存器协议（如西门子 S7、三菱 MC、欧姆龙 FINS、Modbus TCP 应使用各自专用协议算子）。" },
+    KnownLimitations = new[] { "显式传入旧版 Mode、IpAddress、Port、Timeout 或 Encoding 裸参数将被参数校验直接拒绝。", "当 FailOnParseError 或 FailOnUnexpectedResponse 为 false（默认）时，解析失败或响应未命中期望不会抛算子失败，需下游检查 Status、ParseSuccess 或 ResponseAccepted 端口。" }
+)]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "可选的上游输入载荷；用于直接作为发送文本（未启用固定发送数据时），或为 PayloadTemplate 提供 {Data} 及子字段占位符数据源。")]
+[OutputPort("Response", "响应", PortDataType.String, Description = "从 TCP 设备接收到的未经裁剪的原始响应字符串（不等待响应时为空）。")]
+[OutputPort("Status", "状态", PortDataType.Boolean, Description = "综合通信状态：底层收发成功、满足解析策略且响应判定通过（ResponseAccepted=true）时为 true。")]
+[OutputPort("NormalizedResponse", "Normalized Response", PortDataType.String, Description = "经可选空白裁剪与 ResponseStartMarker/ResponseEndMarker 帧起止标记截取后的归一化响应文本。")]
+[OperatorParam("ProfileId", "全局Profile", "string", DefaultValue = "", Description = "全局 TCP/机器人设备管理器中预配置的权威连接 Profile 标识（必填，禁止直填裸 IP 与端口）。")]
+[OperatorParam("SendData", "发送数据", "string", DefaultValue = "", Description = "未配置 PayloadTemplate 时使用的静态发送报文（启用 UseFixedSendData 或无上游 Data 输入时生效）。")]
+[OperatorParam("UseFixedSendData", "固定发送数据", "bool", DefaultValue = false, Description = "未配置报文模板时，设为 true 强制发送静态 SendData 而忽略上游 Data 端口输入。")]
+[OperatorParam("PayloadTemplate", "报文模板", "string", DefaultValue = "", Description = "支持 {Data}、{Field.SubField} 占位符的动态请求报文模板；非空时优先于 SendData 掌控发送内容生成。")]
 [OperatorParam("DecodeEscapeSequences", "Decode Escape Sequences", "bool", Description = "启用后解析发送报文、分隔符和匹配条件中的 \\r、\\n、\\xHH 等转义序列。", DefaultValue = false)]
-[OperatorParam("WaitResponse", "等待响应", "bool", DefaultValue = true)]
-[OperatorParam("ResponseTimeoutMs", "响应超时(ms)", "int", DefaultValue = 5000, Min = 100, Max = 600000)]
-[OutputPort("RequestPayload", "Request Payload", PortDataType.String)]
-[OutputPort("ParseSuccess", "Parse Success", PortDataType.Boolean)]
-[OutputPort("ParsedValue", "Parsed Value", PortDataType.Any)]
-[OutputPort("ParsedFields", "Parsed Fields", PortDataType.Any)]
-[OutputPort("ParseError", "Parse Error", PortDataType.String)]
-[OutputPort("MissingResponseFields", "Missing Response Fields", PortDataType.Any)]
-[OutputPort("ResponseAccepted", "Response Accepted", PortDataType.Boolean)]
-[OutputPort("ResponseMatchError", "Response Match Error", PortDataType.String)]
-[OutputPort("ResponseMatchValue", "Response Match Value", PortDataType.String)]
+[OperatorParam("WaitResponse", "等待响应", "bool", DefaultValue = true, Description = "发送报文后是否阻塞等待对端返回响应帧；关闭时仅执行单向发送并跳过后续响应解析与匹配。")]
+[OperatorParam("ResponseTimeoutMs", "响应超时(ms)", "int", DefaultValue = 5000, Min = 100, Max = 600000, Description = "启用 WaitResponse 时等待对端返回响应帧的最大超时时间（毫秒，范围 100~600000）。")]
+[OutputPort("RequestPayload", "Request Payload", PortDataType.String, Description = "经模板渲染与可选转义序列解码后实际发往对端的最终请求报文字符串。")]
+[OutputPort("ParseSuccess", "Parse Success", PortDataType.Boolean, Description = "按配置的 ResponseParseMode 解析响应且所有 RequiredResponseFields 均存在时为 true。")]
+[OutputPort("ParsedValue", "Parsed Value", PortDataType.Any, Description = "结构化响应解析提取出的主目标字段值（不解析模式下等于归一化响应文本）。")]
+[OutputPort("ParsedFields", "Parsed Fields", PortDataType.Any, Description = "结构化响应解析提取出的全部命名字段字典（Dictionary<string, object>，忽略键名大小写）。")]
+[OutputPort("ParseError", "Parse Error", PortDataType.String, Description = "响应结构化解析失败或缺少必需响应字段时的错误诊断文本；成功时为空字符串。")]
+[OutputPort("MissingResponseFields", "Missing Response Fields", PortDataType.Any, Description = "在 RequiredResponseFields 中声明但实际响应解析结果中缺失的字段名列表。")]
+[OutputPort("ResponseAccepted", "Response Accepted", PortDataType.Boolean, Description = "响应内容是否同时满足 ExpectedResponse 期望匹配且未命中 RejectedResponse 拒绝匹配。")]
+[OutputPort("ResponseMatchError", "Response Match Error", PortDataType.String, Description = "响应未满足期望条件、命中拒绝条件或匹配正则异常时的诊断说明；通过时为空字符串。")]
+[OutputPort("ResponseMatchValue", "Response Match Value", PortDataType.String, Description = "按 ResponseMatchSource 选定并实际参与期望/拒绝规则比对的源文本值。")]
 [OperatorParam("FailOnUnresolvedPayloadPlaceholder", "Fail On Unresolved Payload Placeholder", "bool", Description = "启用后，请求报文模板中存在未解析占位符时执行失败。", DefaultValue = true)]
 [OperatorParam("FailOnParseError", "Fail On Parse Error", "bool", Description = "启用后，响应解析失败时执行失败。", DefaultValue = false)]
 [OperatorParam("FailOnUnexpectedResponse", "Fail On Unexpected Response", "bool", Description = "启用后，响应未满足期望或命中拒绝条件时执行失败。", DefaultValue = false)]

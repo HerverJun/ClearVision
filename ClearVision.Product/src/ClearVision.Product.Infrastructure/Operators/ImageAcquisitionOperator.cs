@@ -26,6 +26,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "采集", "相机", "拍照", "取图", "摄像头", "图像输入", "Acquire", "Camera", "Capture" },
     Version = "1.0.1"
 )]
+[AlgorithmInfo(
+    Name = "多源图像采集与帧流解码",
+    CoreApi = "File.ReadAllBytesAsync / ICameraFrameStreamCoordinator.AcquireFrameAsync / ICamera.AcquireSingleFrameAsync / Cv2.ImDecode",
+    ImplementationStrategy = "优先消费运行时注入的 FrameEnvelope 或 Image 输入；否则按 SourceType 从本地文件异步读取并调用 Cv2.ImDecode(Unchanged) 解码，或通过相机绑定租约/共享帧流协调器完成曝光增益下发、可选光电触发等待与单帧采集解码。",
+    TimeComplexity = "O(W×H)",
+    TypicalLatency = "耗时主要取决于磁盘 I/O、相机曝光/触发等待及图像编解码开销（常规百万像素级文件解码约数毫秒）",
+    SpaceComplexity = "O(W×H×C)",
+    SuitableUseCases = new[] { "产线工业相机（软件触发、连续帧流、光电/串口光电触发）在线实时取图", "离线算法调优或回归测试时从本地图像文件或运行时注入帧加载原始位深图像" },
+    UnsuitableUseCases = new[] { "未经相机绑定管理配置的多相机硬件级严格微秒同步采图", "直接拉取 RTSP/HTTP 网络视频流（需先接入相机流服务）" },
+    KnownLimitations = new[] { "运行时权威采集源与文件路径以算子参数为准，FilePath 输入端口不覆盖静态资源快照", "相机源模式下实际曝光、增益与触发模式优先读取已启用 CameraBindingConfig 中的配置值" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorParameterRule("SourceType", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "IMAGE_SOURCE_TYPE_REQUIRED")]
 [OperatorParameterRule("FilePath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     RequiredWhenAll = new[] { "SourceType==File" }, DisabledWhenAll = new[] { "SourceType==Camera" },
@@ -43,15 +55,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("TriggerMode", DisabledWhenAll = new[] { "SourceType==File" }, HiddenWhenAll = new[] { "SourceType==File" }, IgnoredWhenAll = new[] { "SourceType==File" }, ReasonCode = "IMAGE_CAMERA_SETTING_DISABLED_FOR_FILE_SOURCE")]
 [OperatorParameterRule("sourceType", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, AliasFor = "SourceType", Deprecated = true, ReasonCode = "IMAGE_SOURCE_TYPE_LEGACY_ALIAS")]
 [OperatorParameterRule("cameraId", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, AliasFor = "CameraId", Deprecated = true, ReasonCode = "IMAGE_CAMERA_ID_LEGACY_ALIAS")]
-[InputPort("Image", "Runtime supplied image", PortDataType.Image, IsRequired = false)]
-[InputPort("FilePath", "文件路径输入", PortDataType.String, IsRequired = false)]
-[OutputPort("Image", "图像", PortDataType.Image)]
-[OperatorParam("SourceType", "采集源", "enum", DefaultValue = "File", Options = new[] { "File|文件", "Camera|相机" })]
-[OperatorParam("FilePath", "文件路径", "file", DefaultValue = "")]
-[OperatorParam("CameraId", "相机", "cameraBinding", DefaultValue = "")]
-[OperatorParam("ExposureTime", "曝光时间(us)", "double", DefaultValue = 5000.0, Min = 1.0)]
-[OperatorParam("Gain", "增益(dB)", "double", DefaultValue = 1.0, Min = 0.0)]
-[OperatorParam("TriggerMode", "触发模式", "enum", DefaultValue = "Software", Options = new[] { "Software|软件触发", "External|外部触发", "Continuous|连续采集" })]
+[InputPort("Image", "运行时输入图像", PortDataType.Image, IsRequired = false, Description = "可选的运行时注入图像（支持 ImageWrapper、编码字节流或 Mat），在相机源或未显式配置本地文件路径时可直接作为采集结果输出。")]
+[InputPort("FilePath", "文件路径输入", PortDataType.String, IsRequired = false, Description = "历史兼容保留的文件路径输入端口；当前运行时资源权威以静态参数 FilePath 为准，不动态覆盖已校验的资源路径。")]
+[OutputPort("Image", "图像", PortDataType.Image, Description = "采集并解码后的输出图像，文件与相机编码帧均按 ImreadModes.Unchanged 保留原始通道与位深，原始帧信封支持 Mono8/BGR8/RGB8。")]
+[OperatorParam("SourceType", "采集源", "enum", Description = "指定图像获取来源，支持 File（本地图像文件）或 Camera（已绑定的工业相机实例）。", DefaultValue = "File", Options = new[] { "File|文件", "Camera|相机" })]
+[OperatorParam("FilePath", "文件路径", "file", Description = "采集源为文件时的本地图像完整路径，支持 PNG、BMP、TIFF、JPEG 等 OpenCV 可解码格式。", DefaultValue = "")]
+[OperatorParam("CameraId", "相机", "cameraBinding", Description = "采集源为相机时引用的已启用相机绑定 ID，用于获取硬件相机租约或订阅共享帧流。", DefaultValue = "")]
+[OperatorParam("ExposureTime", "曝光时间(us)", "double", Description = "相机传感器曝光时间（单位 μs，最小值 1.0）；相机源实际运行时应用相机绑定配置中的曝光时间。", DefaultValue = 5000.0, Min = 1.0)]
+[OperatorParam("Gain", "增益(dB)", "double", Description = "相机图像信号增益（单位 dB，最小值 0.0）；相机源实际运行时应用相机绑定配置中的增益参数。", DefaultValue = 1.0, Min = 0.0)]
+[OperatorParam("TriggerMode", "触发模式", "enum", Description = "相机采集触发方式配置；相机源运行时依据相机绑定配置执行软件单帧采集、连续帧流获取或光电触发等待。", DefaultValue = "Software", Options = new[] { "Software|软件触发", "External|外部触发", "Continuous|连续采集" })]
 public class ImageAcquisitionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageAcquisition;

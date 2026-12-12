@@ -1,7 +1,7 @@
 # TemplateMatch 技术笔记
 
-> **对应算子**: `TemplateMatchOperator`
-> **OperatorType**: `OperatorType.TemplateMatching`
+> **对应算子**: `TemplateMatchOperator` / 现行正式枚举 `OperatorType.TemplateMatching`
+> **正式算子名片**: [`../算子名片/TemplateMatching.md`](../算子名片/TemplateMatching.md)
 > **代码依据**: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/TemplateMatchOperator.cs`
 > **相关算子**: [ShapeMatching](./14-ShapeMatching-技术笔记.md)、[CaliperTool](./15-CaliperTool-技术笔记.md)、[ColorConversion](./08-ColorConversion-技术笔记.md)
 > **阅读前置**: 本文从零开始讲解，无需任何背景知识

@@ -16,12 +16,35 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "distance",
     Keywords = new[] { "point", "line", "distance", "perpendicular", "segment" }
 )]
-[InputPort("Point", "Point", PortDataType.Point, IsRequired = true)]
-[InputPort("Line", "Line", PortDataType.LineData, IsRequired = true)]
-[OutputPort("Distance", "Distance", PortDataType.Float)]
-[OutputPort("FootPoint", "Foot Point", PortDataType.Point)]
-[OperatorParam("DistanceModel", "Distance Model", "enum", DefaultValue = "Segment", Options = new[] { "Segment|Segment", "InfiniteLine|Infinite line" })]
-[OperatorParam("Unit", "Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|Pixel" })]
+[AlgorithmInfo(
+    Name = "二维点到线段/无限直线正交投影距离与不确定度传播",
+    CoreApi = "MeasurementGeometryHelper（ProjectPointToSegment / ProjectPointToInfiniteLine / DistancePointToSegment / DistancePointToInfiniteLine / PropagatePointLineDistanceUncertainty 点线正交投影）",
+    ImplementationStrategy = "解析多格式输入点与直线并校验坐标有限性及非零长度约束；按 Segment 或 InfiniteLine 模型将待测点正交投影至有限线段（投影比例钳位至 [0,1]）或无限延伸直线，闭式计算垂足坐标与最短欧氏距离，并结合点与直线的定位标准差完成一阶距离不确定度传播。",
+    TimeComplexity = "O(1)（常数级闭式几何投影）",
+    TypicalLatency = "< 0.05 ms（纯标量解析几何计算）",
+    SpaceComplexity = "O(1)（常数级标量内存）",
+    SuitableUseCases = new[]
+    {
+        "圆心、焊点、角点或特征质心到零件基准边缘直线的最短垂距与投影垂足坐标精确求解。",
+        "配合上游卡尺、圆测量与直线测量算子构建零图像拷贝的轻量化二维尺寸链计算。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "点到圆弧、椭圆、自由样条曲线或多段折线轮廓的最短距离计算。"
+    },
+    KnownLimitations = new[]
+    {
+        "输出距离为无符号非负欧氏像素距离（px），不区分待测点位于有向直线的哪一侧。",
+        "输入直线段长度小于 1e-9 px 时将作为 DegenerateGeometry 退化几何拒绝计算。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Point", "Point", PortDataType.Point, IsRequired = true, Description = "待测二维特征点（支持 Position、OpenCvSharp Point/Point2f/Point2d、含 X/Y 的字典或逗号分隔坐标文本，单位 px）。")]
+[InputPort("Line", "Line", PortDataType.LineData, IsRequired = true, Description = "目标参考直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。")]
+[OutputPort("Distance", "Distance", PortDataType.Float, Description = "待测点到目标有限线段或无限延长直线的最短欧氏像素距离（px）。")]
+[OutputPort("FootPoint", "垂足", PortDataType.Point, Description = "待测点在目标直线上的正交投影垂足像素坐标（Position，px；Segment 模型下超出线段区间时钳位至最近端点）。")]
+[OperatorParam("DistanceModel", "Distance Model", "enum", DefaultValue = "Segment", Options = new[] { "Segment|有限线段模型", "InfiniteLine|无限直线模型" }, Description = "直线边界模型：Segment 限制在有限线段端点区间内求最近距离与投影点，InfiniteLine 按无限直线求正交垂距。")]
+[OperatorParam("Unit", "Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|像素 (px)" }, Description = "输出距离的计量单位（当前固定为图像像素域 Pixel）。")]
 public class PointLineDistanceOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PointLineDistance;

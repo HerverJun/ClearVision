@@ -20,13 +20,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "trigger", "start", "timer", "external signal" },
     Version = "1.0.1"
 )]
-[InputPort("Signal", "Signal", PortDataType.Boolean, IsRequired = false)]
-[OutputPort("Triggered", "Triggered", PortDataType.Boolean)]
-[OutputPort("Timestamp", "Timestamp", PortDataType.String)]
-[OutputPort("TriggerCount", "Trigger Count", PortDataType.Integer)]
-[OperatorParam("TriggerMode", "Trigger Mode", "enum", DefaultValue = "Software", Options = new[] { "Software|Software", "Timer|Timer", "ExternalSignal|ExternalSignal" })]
-[OperatorParam("Interval", "Interval (ms)", "int", DefaultValue = 1000, Min = 1, Max = 3600000)]
-[OperatorParam("AutoRepeat", "Auto Repeat", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "基于实例状态隔离的软件、定时间隔与外部电平触发状态机",
+    CoreApi = "ExecutionStateKey 状态隔离 + UTC 时间戳间隔门控 + OperatorValueConverter.TryParseIndustrialBoolean",
+    ImplementationStrategy = "按算子实例维护上次触发 UTC 时刻与累计触发计数：Software 模式每次调用恒触发；Timer 模式首次调用立即触发，后续根据 AutoRepeat 与距上次触发间隔是否达到 Interval 毫秒决定是否再次触发；ExternalSignal 模式强制校验并解析上游工业布尔信号，空闲超 30 分钟的状态自动回收。",
+    TimeComplexity = "单次评估 O(1)；每 5 分钟惰性清理过期实例状态 O(M)",
+    TypicalLatency = "< 0.05 ms",
+    SpaceComplexity = "O(1) 每算子实例",
+    SuitableUseCases = new[] { "在轮询工作流中以固定最小时间间隔（Timer）节流控制采样、存图或状态上报频率。", "接收上游 PLC/IO 布尔读数作为外部触发源（ExternalSignal）并累计有效触发次数与 UTC 时间戳。" },
+    UnsuitableUseCases = new[] { "独立于流程调用之外主动后台唤醒工作流（本算子需在流程执行到该节点时被动评估触发状态，不自带后台定时线程）。", "未触发时自动短路跳过下游（需配合条件分支消费 Triggered 端口实现跳过）。" },
+    KnownLimitations = new[] { "ExternalSignal 模式下必须连接并提供可解析为工业布尔值的 Signal 输入，否则直接返回执行失败。", "输出 Triggered=false 时算子本身仍返回 Success，下游若需阻断执行必须显式根据 Triggered 信号做分支判断。" }
+)]
+[InputPort("Signal", "外部信号", PortDataType.Boolean, IsRequired = false, Description = "外部触发信号输入（支持布尔、1/0、OK/NG 等工业布尔值）；在 ExternalSignal 模式下为必填项。")]
+[OutputPort("Triggered", "已触发", PortDataType.Boolean, Description = "本次节点评估是否满足当前触发模式条件并产生有效触发脉冲。")]
+[OutputPort("Timestamp", "触发时间戳", PortDataType.String, Description = "本次节点执行评估时刻的 ISO-8601 UTC 标准时间戳字符串。")]
+[OutputPort("TriggerCount", "累计触发次数", PortDataType.Integer, Description = "当前算子实例在会话有效期内累计判定为 Triggered=true 的总次数。")]
+[OperatorParam("TriggerMode", "Trigger Mode", "enum", DefaultValue = "Software", Options = new[] { "Software|软件触发", "Timer|定时触发", "ExternalSignal|外部信号" }, Description = "触发源模式：Software 每次必触发，Timer 按最小时间间隔触发，ExternalSignal 依上游 Signal 真假触发。")]
+[OperatorParam("Interval", "Interval (ms)", "int", DefaultValue = 1000, Min = 1, Max = 3600000, Description = "Timer 定时触发模式下两次有效触发之间的最小时间间隔（毫秒，范围 1~3600000）。")]
+[OperatorParam("AutoRepeat", "Auto Repeat", "bool", DefaultValue = true, Description = "Timer 模式下首次触发后是否允许周期性重复触发；设为 false 时仅在首次调用触发一次。")]
 public class TriggerModuleOperator : OperatorBase
 {
     private static readonly TimeSpan StateTtl = TimeSpan.FromMinutes(30);

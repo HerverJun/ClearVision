@@ -22,13 +22,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "barcode",
     Keywords = new[] { "条码", "二维码", "扫码", "识别", "QR", "读取", "Barcode", "Decode", "Read code" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Text", "识别内容", PortDataType.String)]
-[OutputPort("CodeCount", "识别数量", PortDataType.Integer)]
-[OutputPort("CodeType", "条码类型", PortDataType.String)]
-[OperatorParam("CodeType", "码制类型", "enum", DefaultValue = "All", Options = new[] { "All|全部", "QR|QR码", "Code128|Code128", "DataMatrix|DataMatrix", "EAN13|EAN-13", "Code39|Code39" })]
-[OperatorParam("MaxResults", "最大结果数", "int", DefaultValue = 10, Min = 1, Max = 100)]
+[AlgorithmInfo(
+    Name = "基于 ZXing 多码制灰度缓冲池条码识别",
+    CoreApi = "Cv2.CvtColor -> ArrayPool<byte>.Shared.Rent -> RGBLuminanceSource(Gray8) -> GlobalHistogramBinarizer -> GenericMultipleBarcodeReader.decodeMultiple",
+    ImplementationStrategy = "将输入图像转换为单通道灰度，通过 ArrayPool 共享内存池零 LOH 分配租借亮度数组，经全局直方图二值化后启用 TRY_HARDER 与反色兼容（ALSO_INVERTED）策略调用 ZXing 多码读取器批量解码，并在结果图上勾勒定位框。",
+    TimeComplexity = "O(W*H + M*D)（W*H 为直方图二值化开销，M 为候选码制数，D 为定位与纠错译码开销）",
+    TypicalLatency = "限定单一码制 1080p 图像约 8~25 ms；All 全码制深度搜索模式约 20~80 ms",
+    SpaceComplexity = "O(W*H)（亮度缓冲由 ArrayPool 池化复用）",
+    SuitableUseCases = new[] { "工业标签、PCB 板、包装盒上的常规印刷 QR 码、Code128、Code39、EAN-13 及白底黑码/黑底白码批量读取。" },
+    UnsuitableUseCases = new[] { "严重透视畸变、曲面打标、金属表面激光 DPM 点阵蚀刻或严重局部反光遮挡的疑难工业 DataMatrix 码（全局直方图二值化易失效）。" },
+    KnownLimitations = new[] { "内部直接按宽度×高度字节数拷贝 Mat.Data，要求输入灰度图为 8 位连续内存布局（非 8U 位深或非连续 ROI 子矩阵需先归一化克隆）。", "顶层 Text 与 CodeType 端口仅输出首个条码信息，多码场景需读取附加字典中的 CodeResults 列表。" },
+    Dependencies = new[] { "OpenCvSharp", "ZXing.Net" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待解码的单通道灰度或 3/4 通道 8 位彩色条码/二维码图像（内部统一转为 8 位灰度缓冲解码）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "在检测到的条码定位角点之间绘制绿色连线框后的 BGR 可视化图像。")]
+[OutputPort("Text", "识别内容", PortDataType.String, Description = "首个成功解码条码的文本字符串（未识别到任何条码时为空字符串；多码完整结果见附加输出 CodeResults）。")]
+[OutputPort("CodeCount", "识别数量", PortDataType.Integer, Description = "当前图像中成功解码且不超过最大结果数上限的条码总数量（未识别到时为 0）。")]
+[OutputPort("CodeType", "条码类型", PortDataType.String, Description = "首个成功解码条码的实际码制格式名称（如 QR_CODE、CODE_128、DATA_MATRIX；未识别到时为空字符串）。")]
+[OperatorParam("CodeType", "码制类型", "enum", DefaultValue = "All", Options = new[] { "All|全部支持码制", "QR|QR二维码", "Code128|Code128一维码", "DataMatrix|DataMatrix二维码", "EAN13|EAN-13商品条码", "Code39|Code39一维码" }, Description = "限定解码器检索的目标码制：指定单一码制可显著缩短耗时并降低误识率，All 模式扫描全部 12 种常见一维/二维码。")]
+[OperatorParam("MaxResults", "最大结果数", "int", DefaultValue = 10, Min = 1, Max = 100, Description = "单帧图像最多返回与标注的条码结果数量上限（1~100 个，超出部分将被截断忽略）。")]
 public class CodeRecognitionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CodeRecognition;

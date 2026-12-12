@@ -15,18 +15,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
 /// </summary>
 [OperatorMeta(
     DisplayName = "图像旋转",
-    Description = "任意角度旋转",
+    Description = "支持绕图像中心或指定锚点进行任意角度旋转、缩放与画布自适应扩充。",
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "rotate",
     Keywords = new[] { "旋转", "角度", "翻转", "校正", "Rotate", "Angle", "Flip" }
 )]
-[InputPort("Image", "图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "图像", PortDataType.Image)]
-[OperatorParam("Angle", "旋转角度", "double", DefaultValue = 0.0, Min = -360.0, Max = 360.0)]
-[OperatorParam("CenterX", "中心X", "int", DefaultValue = -1)]
-[OperatorParam("CenterY", "中心Y", "int", DefaultValue = -1)]
-[OperatorParam("Scale", "缩放比例", "double", DefaultValue = 1.0, Min = 0.1, Max = 10.0)]
-[OperatorParam("AutoResize", "自动调整尺寸", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "二维图像任意角度旋转与外接画布自适应重采样",
+    CoreApi = "Cv2.GetRotationMatrix2D / Cv2.WarpAffine",
+    ImplementationStrategy = "解析旋转中心（负数时自动取图像几何中心）并调用 Cv2.GetRotationMatrix2D 生成 2×3 旋转缩放矩阵；若开启 AutoResize 则按旋转角余弦与正弦重算外接矩形宽高并补偿中心平移量，最后以双线性插值和全黑常量边界执行 Cv2.WarpAffine。",
+    TimeComplexity = "O(W_out×H_out×C)",
+    TypicalLatency = "常规百万像素图像任意角度双线性旋转耗时约 1~4 毫秒（开启 AutoResize 后画布增大时耗时随输出面积略增）",
+    SpaceComplexity = "O(W_out×H_out×C)",
+    SuitableUseCases = new[] { "OCR 字符识别、条码读取或尺寸卡尺测量前根据定位角度将倾斜工件摆正至水平或垂直方向", "相机安装角度偏差的固定角度纠偏且需保留完整四角不裁切（开启 AutoResize）" },
+    UnsuitableUseCases = new[] { "仅需 90°/180°/270° 无插值严格无损整像素翻转且不允许任何双线性插值平滑的精密位图处理", "三维空间俯仰或偏航倾斜引起的透视变形（平面旋转无法消除透视梯形畸变）" },
+    KnownLimitations = new[] { "AutoResize 外接画布尺寸按原图宽高与旋转角三角函数计算（未乘 Scale 因子且假设绕中心对称），当 Scale>1 或自定义偏心旋转中心时边缘仍可能被裁切", "固定采用双线性插值（InterpolationFlags.Linear）及纯黑（Scalar(0,0,0)）边界填充，四角新增三角形空白区域均为黑色" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待执行平面角度旋转的源图像，支持单通道灰度或多通道彩色图像。")]
+[OutputPort("Image", "图像", PortDataType.Image, Description = "旋转重采样后的输出图像，保留输入通道数与位深，旋转露出的空白边角以黑色填充。")]
+[OperatorParam("Angle", "旋转角度", "double", Description = "绕旋转中心逆时针旋转的角度值（单位 °，范围 -360.0~360.0，负值表示顺时针旋转）。", DefaultValue = 0.0, Min = -360.0, Max = 360.0)]
+[OperatorParam("CenterX", "中心X", "int", Description = "旋转锚点的水平像素列坐标（单位 px）；设为负数（默认 -1）时自动取输入图像水平中心 Width/2。", DefaultValue = -1)]
+[OperatorParam("CenterY", "中心Y", "int", Description = "旋转锚点的垂直像素行坐标（单位 px）；设为负数（默认 -1）时自动取输入图像垂直中心 Height/2。", DefaultValue = -1)]
+[OperatorParam("Scale", "缩放比例", "double", Description = "旋转同时施加的等比例缩放系数（范围 0.1~10.0，1.0 表示保持原始比例大小）。", DefaultValue = 1.0, Min = 0.1, Max = 10.0)]
+[OperatorParam("AutoResize", "自动调整尺寸", "bool", Description = "是否自适应扩大输出画布宽高以容纳旋转后的原图四角：true 自动扩充外接尺寸，false 保持输入原始宽高并裁切越界边角。", DefaultValue = true)]
 public class ImageRotateOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageRotate;

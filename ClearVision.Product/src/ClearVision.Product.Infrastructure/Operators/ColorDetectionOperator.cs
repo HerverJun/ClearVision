@@ -19,37 +19,49 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Tags = new[] { "experimental", "industrial-remediation", "color-inspection" },
     Version = "2.0.1"
 )]
+[AlgorithmInfo(
+    Name = "多色彩空间统计、K-Means主色与CIEDE2000色差分析",
+    CoreApi = "Cv2.CvtColor(BGR2HSV/BGR2Lab) -> Cv2.Mean / Cv2.Kmeans(64x64) / Cv2.InRange / CieLabConverter.ComputeMeanLabBgr8U -> ColorDifference.DeltaE00",
+    ImplementationStrategy = "裁剪有效 ROI 后按所选分析模式分派：Average 计算 HSV/Lab 空间均值；Dominant 将 ROI 降采样至 64×64 后执行 3 次尝试的 K-Means 聚类提取主色比例；Range/HsvInspection 支持跨 0° 色相环绕掩膜统计覆盖率；LabDeltaE 基于精确 sRGB->CIE Lab 转换计算 ROI 平均色与参考色的 CIE76 或 CIEDE2000 色差，并全程附带灰世界白平衡偏差诊断。",
+    TimeComplexity = "Average/Range/HsvInspection/LabDeltaE 为 O(W_roi*H_roi)；Dominant 降采样后固定为 O(4096*K*Iter)",
+    TypicalLatency = "1080p ROI 常规均值/区间/色差模式约 1~5 ms；Dominant 主色聚类约 2~6 ms",
+    SpaceComplexity = "O(W*H)",
+    SuitableUseCases = new[] { "注塑件、印刷品、药片、线序或指示灯的颜色混料防错（HSV 覆盖率）与涂装批次色差量化检验（Lab CIEDE2000）。", "包装或组件表面的主色调占比提取与现场光源偏色（白平衡状态）快速自检。" },
+    UnsuitableUseCases = new[] { "未经标定光源与固定白平衡锁定的相机环境下的跨机台高精度绝对色度计量。", "纯色测试目标（灰世界白平衡假设会将高饱和纯色目标的正常通道极差误判为 Suspect）。" },
+    KnownLimitations = new[] { "Dominant 模式采用 KMeansFlags.RandomCenters 随机初始化，相邻两次执行在近似等比色块上的排序或中心值可能存在轻微随机波动。", "Average 与 Range 模式的 Lab 转换调用 OpenCV 8 位量化 BGR2Lab（L/a/b 缩放至 0~255），而 LabDeltaE 模式使用标准 CIE Lab 浮点量纲（L*∈[0,100]），二者数值不可直接混用。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorImageContractProvider(typeof(ColorDetectionImageContractProvider))]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[InputPort("ReferenceColor", "Reference Color", PortDataType.Any, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("ColorInfo", "颜色信息", PortDataType.Any)]
-[OutputPort("AnalysisMode", "分析模式", PortDataType.String)]
-[OutputPort("ColorSpace", "颜色空间", PortDataType.String)]
-[OutputPort("DeltaE", "DeltaE", PortDataType.Float)]
-[OutputPort("Coverage", "Coverage", PortDataType.Float)]
-[OutputPort("WhiteBalanceStatus", "White Balance Status", PortDataType.String)]
-[OutputPort("MeanColor", "Mean Color", PortDataType.Any)]
-[OutputPort("DominantColors", "Dominant Colors", PortDataType.Any)]
-[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any)]
-[OperatorParam("ColorSpace", "颜色空间", "enum", DefaultValue = "HSV", Options = new[] { "HSV|HSV", "Lab|Lab" })]
-[OperatorParam("AnalysisMode", "分析模式", "enum", DefaultValue = "Average", Options = new[] { "Average|Legacy Average", "Dominant|Legacy Dominant", "Range|Legacy Range", "HsvInspection|HSV Inspection", "LabDeltaE|Lab DeltaE" })]
-[OperatorParam("HueLow", "H下限", "int", DefaultValue = 0, Min = 0, Max = 180)]
-[OperatorParam("HueHigh", "H上限", "int", DefaultValue = 180, Min = 0, Max = 180)]
-[OperatorParam("SatLow", "S下限", "int", DefaultValue = 50, Min = 0, Max = 255)]
-[OperatorParam("SatHigh", "S上限", "int", DefaultValue = 255, Min = 0, Max = 255)]
-[OperatorParam("ValLow", "V下限", "int", DefaultValue = 50, Min = 0, Max = 255)]
-[OperatorParam("ValHigh", "V上限", "int", DefaultValue = 255, Min = 0, Max = 255)]
-[OperatorParam("DominantK", "主色数量K", "int", DefaultValue = 3, Min = 1, Max = 10)]
-[OperatorParam("DeltaEMethod", "DeltaE Method", "enum", DefaultValue = "CIEDE2000", Options = new[] { "CIE76|CIE76", "CIEDE2000|CIEDE2000" })]
-[OperatorParam("RefL", "Ref L", "double", DefaultValue = 0.0)]
-[OperatorParam("RefA", "Ref A", "double", DefaultValue = 0.0)]
-[OperatorParam("RefB", "Ref B", "double", DefaultValue = 0.0)]
-[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0)]
-[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0)]
-[OperatorParam("RoiW", "ROI W", "int", DefaultValue = 0)]
-[OperatorParam("RoiH", "ROI H", "int", DefaultValue = 0)]
-[OperatorParam("WhiteBalanceTolerance", "White Balance Tolerance", "double", DefaultValue = 12.0, Min = 0.0, Max = 255.0)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待分析的 8 位彩色或灰度图像（单通道或 BGRA 内部统一转换为 3 通道 BGR 处理）。")]
+[InputPort("ReferenceColor", "Reference Color", PortDataType.Any, IsRequired = false, Description = "可选的 Lab 参考标准色输入（仅在 LabDeltaE 模式下优先于 RefL/RefA/RefB 参数生效，支持长度为 3 的 double[]/float[] 或含 L/A/B 键的字典）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了黄色 ROI 边框及均值/主色比例条/覆盖率/DeltaE 标注文本的可视化 BGR 图像。")]
+[OutputPort("ColorInfo", "颜色信息", PortDataType.Any, Description = "汇总当前模式核心结果的字典对象（包含 Mode、AnalysisMode、ColorSpace、PrimaryData、WhiteBalanceStatus 等键值）。")]
+[OutputPort("AnalysisMode", "分析模式", PortDataType.String, Description = "实际归一化的颜色分析模式名称字符串（Average、Dominant、Range、HsvInspection 或 LabDeltaE）。")]
+[OutputPort("ColorSpace", "颜色空间", PortDataType.String, Description = "本次分析实际采用的颜色空间标识字符串（HSV、Lab 或主色聚类模式下的 BGR）。")]
+[OutputPort("DeltaE", "色差值DeltaE", PortDataType.Float, Description = "LabDeltaE 模式下 ROI 平均 Lab 色与参考标准色之间的感知色差值（其余模式下固定输出 0.0）。")]
+[OutputPort("Coverage", "Coverage", PortDataType.Float, Description = "Range 或 HsvInspection 模式下落入目标颜色区间内的像素占比（0~1；其余全区域统计模式固定输出 1.0）。")]
+[OutputPort("WhiteBalanceStatus", "White Balance Status", PortDataType.String, Description = "基于灰度世界假设的 ROI 通道均衡状态评估结果（通道均值极差 <= 容差时为 Balanced，否则为 Suspect）。")]
+[OutputPort("MeanColor", "Mean Color", PortDataType.Any, Description = "ROI（或区间掩膜内）的平均颜色分量字典（依模式包含 Hue/Saturation/Value、L/a/b、Channel1~3，主色模式下为占比第一的主色字典）。")]
+[OutputPort("DominantColors", "Dominant Colors", PortDataType.Any, Description = "Dominant 模式下按像素占比降序排列的 K 个主色字典列表（含 Rank、Percentage、B、G、R、Hex；其余模式下为空数组）。")]
+[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any, Description = "颜色分析诊断元数据字典（包含裁剪后 ROI 坐标尺寸、灰世界通道极差、BGR 三通道均值及 LabDeltaE 参考色详情）。")]
+[OperatorParam("ColorSpace", "颜色空间", "enum", DefaultValue = "HSV", Options = new[] { "HSV|HSV圆柱色彩空间", "Lab|CIE Lab均匀感知色空间" }, Description = "Average 与 Range 模式使用的目标色彩空间（HsvInspection 固定用 HSV，Dominant 固定用 BGR，LabDeltaE 固定用 CIE Lab）。")]
+[OperatorParam("AnalysisMode", "分析模式", "enum", DefaultValue = "Average", Options = new[] { "Average|平均颜色统计（兼容）", "Dominant|K-Means主色提取（兼容）", "Range|颜色区间占比（兼容）", "HsvInspection|HSV色相环绕区间检测", "LabDeltaE|CIE Lab色差检验" }, Description = "颜色分析工作模式：支持均值统计、K-Means 主色聚类、HSV 环绕区间覆盖率检验或相对于参考色的 Lab DeltaE 色差计算。")]
+[OperatorParam("HueLow", "H下限", "int", DefaultValue = 0, Min = 0, Max = 180, Description = "HSV 模式下色相 H（0~180）或 Lab Range 模式下第一通道的下限；HSV 模式下若大于 H 上限则自动启用跨 0° 红色环绕匹配。")]
+[OperatorParam("HueHigh", "H上限", "int", DefaultValue = 180, Min = 0, Max = 180, Description = "HSV 模式下色相 H（0~180）或 Lab Range 模式下第一通道的上限。")]
+[OperatorParam("SatLow", "S下限", "int", DefaultValue = 50, Min = 0, Max = 255, Description = "HSV 模式下饱和度 S（0~255）或 Lab Range 模式下第二通道的下限。")]
+[OperatorParam("SatHigh", "S上限", "int", DefaultValue = 255, Min = 0, Max = 255, Description = "HSV 模式下饱和度 S（0~255）或 Lab Range 模式下第二通道的上限。")]
+[OperatorParam("ValLow", "V下限", "int", DefaultValue = 50, Min = 0, Max = 255, Description = "HSV 模式下明度 V（0~255）或 Lab Range 模式下第三通道的下限。")]
+[OperatorParam("ValHigh", "V上限", "int", DefaultValue = 255, Min = 0, Max = 255, Description = "HSV 模式下明度 V（0~255）或 Lab Range 模式下第三通道的上限。")]
+[OperatorParam("DominantK", "主色数量K", "int", DefaultValue = 3, Min = 1, Max = 10, Description = "Dominant 主色提取模式下 K-Means 聚类的主色簇数量 K（1~10 个，可视化最多绘制前 5 名色条）。")]
+[OperatorParam("DeltaEMethod", "DeltaE Method", "enum", DefaultValue = "CIEDE2000", Options = new[] { "CIE76|CIE76欧氏色差", "CIEDE2000|CIEDE2000工业感知色差" }, Description = "LabDeltaE 模式下的色差度量公式：CIEDE2000 修正了人眼色度非均匀性，更贴合工业印刷与表面涂装质检标准。")]
+[OperatorParam("RefL", "Ref L", "double", DefaultValue = 0.0, Description = "LabDeltaE 模式下的标准参考色明度分量 L*（通常 0~100；未连接 ReferenceColor 端口时需同时提供 RefL/RefA/RefB）。")]
+[OperatorParam("RefA", "Ref A", "double", DefaultValue = 0.0, Description = "LabDeltaE 模式下的标准参考色红绿轴色度分量 a*（正值偏红，负值偏绿）。")]
+[OperatorParam("RefB", "Ref B", "double", DefaultValue = 0.0, Description = "LabDeltaE 模式下的标准参考色黄蓝轴色度分量 b*（正值偏黄，负值偏蓝）。")]
+[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Description = "颜色分析感兴趣区域左上角水平坐标（px，超出图像边界部分会自动裁剪）。")]
+[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Description = "颜色分析感兴趣区域左上角垂直坐标（px，超出图像边界部分会自动裁剪）。")]
+[OperatorParam("RoiW", "ROI W", "int", DefaultValue = 0, Description = "颜色分析感兴趣区域宽度（px，设为 0 时配合 RoiH=0 自动使用全图范围）。")]
+[OperatorParam("RoiH", "ROI H", "int", DefaultValue = 0, Description = "颜色分析感兴趣区域高度（px，设为 0 时配合 RoiW=0 自动使用全图范围）。")]
+[OperatorParam("WhiteBalanceTolerance", "White Balance Tolerance", "double", DefaultValue = 12.0, Min = 0.0, Max = 255.0, Description = "灰世界白平衡诊断的 BGR 三通道均值最大极差容差（0~255 灰度级，超过该容差则标记白平衡状态为 Suspect）。")]
 public class ColorDetectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ColorDetection;

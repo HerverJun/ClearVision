@@ -1,4 +1,16 @@
+---
+title: "ClearVision 视觉算子科学性与稳定性分析报告"
+doc_type: "audit"
+status: "snapshot"
+topic: "视觉算子数学科学性与数值稳定性审查"
+created: "2026-12-06"
+updated: "2026-12-12"
+---
+
 # ClearVision 视觉算子科学性与稳定性分析报告
+
+> [!NOTE]
+> **归档与闭环状态说明（2026-12-12）**：本报告已从仓库根目录迁入 `docs/审计资料/算子审计/` 统一纳管。报告中的多项高优整改建议已在近期主线迭代中落地闭环（例如 `GeometricFitting` 的 Taubin/Halir-Flusser 几何正交 IRLS、`CaliperTool` 物理空间 Steger 高斯导数与截尾鲁棒投影、`CameraCalibration`/`FisheyeCalibration` 迭代 MAD 剔除与健康度门禁、`ShadingCorrection` 鲁棒多项式曲面与增益限幅等），现行算子契约请以 `docs/算子资料/` 为准。
 
 ## 1. 摘要
 

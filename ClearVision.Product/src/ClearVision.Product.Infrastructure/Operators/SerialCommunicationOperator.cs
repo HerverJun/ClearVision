@@ -24,20 +24,32 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "serial",
     Version = "1.1.0"
 )]
-[InputPort("Data", "发送数据", PortDataType.Any, IsRequired = false)]
-[OutputPort("Response", "接收数据", PortDataType.Any)]
-[OperatorParam("ProfileId", "串口Profile", "string", DefaultValue = "")]
-[OperatorParam("PortName", "串口号", "string", DefaultValue = "COM1")]
-[OperatorParam("BaudRate", "波特率", "enum", DefaultValue = "9600", Options = new[] { "9600|9600", "19200|19200", "38400|38400", "57600|57600", "115200|115200" })]
-[OperatorParam("DataBits", "数据位", "int", DefaultValue = 8, Min = 5, Max = 8)]
-[OperatorParam("StopBits", "停止位", "enum", DefaultValue = "One", Options = new[] { "One|1", "OnePointFive|1.5", "Two|2" })]
-[OperatorParam("Parity", "校验位", "enum", DefaultValue = "None", Options = new[] { "None|无", "Odd|奇校验", "Even|偶校验" })]
-[OperatorParam("SendData", "发送内容", "string", DefaultValue = "")]
-[OperatorParam("Encoding", "编码", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8", "ASCII|ASCII", "HEX|HEX" })]
-[OperatorParam("TimeoutMs", "超时(毫秒)", "int", DefaultValue = 3000, Min = 100, Max = 30000)]
-[OperatorParam("ResponseWaitMs", "响应等待(毫秒)", "int", DefaultValue = 100, Min = 0, Max = 30000)]
-[OperatorParam("FrameDelimiter", "帧尾定界符", "string", DefaultValue = "")]
-[OperatorParam("InterCharacterTimeoutMs", "字节间超时(毫秒)", "int", DefaultValue = 15, Min = 0, Max = 1000)]
+[AlgorithmInfo(
+    Name = "基于共享串口池租约与定界符/字节间静默防截断拼包的 RS-232/485 通信",
+    CoreApi = "IExecutionResourceProfileResolver.ResolveSerial + SharedPortPool(System.IO.Ports.SerialPort) + ReadCompleteResponseAsync",
+    ImplementationStrategy = "通过服务端 ProfileId 解析权威物理串口参数（串口号、波特率、数据位、停止位、校验位），从引用计数与独占信号量保护的 SharedPortPool 获取长驻打开的串口租约，发送前清空残留接收缓冲，再结合首包等待（ResponseWaitMs）、帧尾定界符（FrameDelimiter）与字节间静默窗口（InterCharacterTimeoutMs）循环拼包直至完整帧收齐或总超时。",
+    TimeComplexity = "O(B)，B 为收发报文总字节数，延迟主要由串口波特率传输时间与设备响应延迟决定",
+    TypicalLatency = "通常 10~200 ms（取决于波特率、ResponseWaitMs 及字节间静默等待）",
+    SpaceComplexity = "O(B) MemoryStream 拼包缓冲，每物理端口在共享池中仅维持单一实例",
+    SuitableUseCases = new[] { "与光源控制器、扫码枪、电子秤、单片机下位机或激光测距仪进行 ASCII/UTF-8 指令或 HEX 二进制帧问答通信。", "分片到达的低速 RS-232/485 串口设备完整响应帧可靠拼包（避免首字节到达即半包截断）。" },
+    UnsuitableUseCases = new[] { "标准 Modbus RTU 寄存器字典映射访问（需手动构造并校验 CRC16 HEX 报文，或改用以太网网关走 Modbus TCP）。", "无主从问答节拍、由外部设备全双工高频异步主动推送的无界连续字节流监听。" },
+    KnownLimitations = new[] { "运行时物理串口号、波特率、数据位、停止位和校验位均以服务端授权的 ProfileId 配置为唯一权威来源，忽略节点本地同名静态字段。", "在 HEX 编码模式下，因原始字节流不可按文本编码解析，FrameDelimiter 帧尾定界符不生效，将自动依赖 InterCharacterTimeoutMs 字节间静默超时收齐报文。" },
+    Dependencies = new[] { "System.IO.Ports" }
+)]
+[InputPort("Data", "发送数据", PortDataType.Any, IsRequired = false, Description = "可选的上游动态发送内容（按 Data > JudgmentValue > Value 优先级读取，非空时覆盖静态 SendData）。")]
+[OutputPort("Response", "接收数据", PortDataType.Any, Description = "解码后的串口响应字符串（HEX 模式下输出以空格分隔的大写十六进制字节串，无回包时为空字符串）。")]
+[OperatorParam("ProfileId", "串口Profile", "string", DefaultValue = "", Description = "服务端预授权的串口资源 Profile 标识（必填，运行时以此配置的物理端口与串口通信参数为准）。")]
+[OperatorParam("PortName", "串口号", "string", DefaultValue = "COM1", Description = "串口设备名称（如 Windows 下 COM1 或 Linux 下 /dev/ttyUSB0，受服务端串口 Profile 绑定管控）。")]
+[OperatorParam("BaudRate", "波特率", "enum", DefaultValue = "9600", Options = new[] { "9600|9600波特", "19200|19200波特", "38400|38400波特", "57600|57600波特", "115200|115200波特" }, Description = "串口通信每秒传输符号速率（bps，需与下位机硬件设置一致，运行时由所选 Profile 权威决定）。")]
+[OperatorParam("DataBits", "数据位", "int", DefaultValue = 8, Min = 5, Max = 8, Description = "每个串口字符帧包含的数据位长度（范围 5~8 位，常规工业设备为 8 位）。")]
+[OperatorParam("StopBits", "停止位", "enum", DefaultValue = "One", Options = new[] { "One|1", "OnePointFive|1.5", "Two|2" }, Description = "串口帧尾停止位位数（1 位、1.5 位或 2 位，运行时由所选串口 Profile 权威决定）。")]
+[OperatorParam("Parity", "校验位", "enum", DefaultValue = "None", Options = new[] { "None|无", "Odd|奇校验", "Even|偶校验" }, Description = "串口单字节奇偶校验方式（无校验、奇校验或偶校验，运行时由所选串口 Profile 权威决定）。")]
+[OperatorParam("SendData", "发送内容", "string", DefaultValue = "", Description = "未提供上游动态输入时发送的静态报文（HEX 模式下填偶数位十六进制字节串，支持空格或连字符分隔）。")]
+[OperatorParam("Encoding", "编码", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8编码", "ASCII|ASCII编码", "HEX|十六进制(HEX)" }, Description = "收发报文的字节编解码格式：UTF-8 文本、ASCII 文本或原始十六进制（HEX）字节流。")]
+[OperatorParam("TimeoutMs", "超时(毫秒)", "int", DefaultValue = 3000, Min = 100, Max = 30000, Description = "串口底层读写及单次完整响应帧拼包的最大总超时上限（毫秒，范围 100~30000）。")]
+[OperatorParam("ResponseWaitMs", "响应等待(毫秒)", "int", DefaultValue = 100, Min = 0, Max = 30000, Description = "发送完成后等待下位机返回首个响应字节的最长等待时间（毫秒，0~30000，运行时自动钳制不超过 TimeoutMs）。")]
+[OperatorParam("FrameDelimiter", "帧尾定界符", "string", DefaultValue = "", Description = "文本编码模式下的完整响应帧结束标记（支持 \\r、\\n、\\t 转义），命中后缀即刻结束读取返回；HEX 模式下无效。")]
+[OperatorParam("InterCharacterTimeoutMs", "字节间超时(毫秒)", "int", DefaultValue = 15, Min = 0, Max = 1000, Description = "未配置帧尾定界符（或处于 HEX 模式）时判定分片报文收齐的字节间最大静默间隔（毫秒，范围 0~1000）。")]
 public class SerialCommunicationOperator : OperatorBase
 {
     internal const string InvalidStopBitsCode = "SERIAL_STOP_BITS_INVALID";

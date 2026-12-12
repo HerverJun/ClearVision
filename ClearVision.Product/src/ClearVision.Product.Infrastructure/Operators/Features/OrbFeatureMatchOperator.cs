@@ -14,62 +14,62 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "orb-match"
 )]
-[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Position", "匹配位置", PortDataType.Point)]
-[OutputPort("MatchPoint", "代表匹配点", PortDataType.Point)]
-[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean)]
-[OutputPort("Score", "匹配分数", PortDataType.Float)]
-[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "")]
-[OperatorParam("MaxFeatures", "最大特征点", "int", DefaultValue = 500, Min = 100, Max = 2000)]
-[OperatorParam("ScaleFactor", "尺度因子", "double", DefaultValue = 1.2, Min = 1.0, Max = 2.0)]
-[OperatorParam("NLevels", "金字塔层数", "int", DefaultValue = 8, Min = 1, Max = 12)]
-[OperatorParam("EdgeThreshold", "边缘阈值", "int", DefaultValue = 31, Min = 3, Max = 100)]
-[OperatorParam("EnableSymmetryTest", "对称测试", "bool", DefaultValue = true)]
-[OperatorParam("MinMatchCount", "最小匹配数", "int", DefaultValue = 10, Min = 3, Max = 100)]
-[OperatorParam("EnableCandidateProfile", "Enable Candidate Profile", "bool", DefaultValue = false)]
-[OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|Default", "replay_safe_dense_strict|ORB replay_safe_dense_strict" })]
-[OutputPort("InlierRatio", "Inlier Ratio", PortDataType.Float)]
-[OutputPort("MeanReprojectionError", "Mean Reprojection Error", PortDataType.Float)]
-[OutputPort("MaxReprojectionError", "Max Reprojection Error", PortDataType.Float)]
-[OutputPort("AreaRatio", "Projected Area Ratio", PortDataType.Float)]
-[OutputPort("CornersInsideCount", "Projected Corners Inside", PortDataType.Integer)]
-[OutputPort("ProjectedCenterInside", "Projected Center Inside", PortDataType.Boolean)]
-[OutputPort("Corners", "Projected Corners", PortDataType.PointList)]
-[OutputPort("HomographyFailureReason", "Homography Failure Reason", PortDataType.String)]
-[OperatorParam("MatchRatio", "Match Ratio (Lowe's)", "double", DefaultValue = 0.75, Min = 0.5, Max = 0.95)]
-[OperatorParam("RansacThreshold", "RANSAC Threshold (px)", "double", DefaultValue = 5.0, Min = 0.5, Max = 10.0)]
-[OperatorParam("MinInlierRatio", "Min Inlier Ratio", "double", DefaultValue = 0.25, Min = 0.1, Max = 1.0)]
-[OperatorParam("AllowCenterOnlyProjection", "Allow Center-Only Projection", "bool", DefaultValue = false)]
-[OperatorParam("FastThreshold", "ORB FAST Threshold", "int", DefaultValue = 20, Min = 1, Max = 100)]
-[OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|Center", "TopLeft|TopLeft", "Custom|Custom" })]
-[OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0)]
-[OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持单通道灰度图或多通道彩色图（内部自动转灰度提取 ORB 特征）。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数提取模板 ORB 描述子。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了透视投影四边形、代表匹配点及 OK/NG 内点统计叠加文本的可视化图像。")]
+[OutputPort("Position", "匹配位置", PortDataType.Point, Description = "按 OriginMode 计算并经单应矩阵投影到场景图像中的目标参考点像素坐标 (X, Y)。")]
+[OutputPort("MatchPoint", "代表匹配点", PortDataType.Point, Description = "最优特征匹配对在场景图像中的关键点像素坐标；无匹配时回退为图像中心。")]
+[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "单应性矩阵几何与内点校验是否通过，true 表示定位成功，false 表示业务级 NG。")]
+[OutputPort("Score", "匹配分数", PortDataType.Float, Description = "基于内点比例与重投影误差计算的单应性几何验证分数（0~1）。")]
+[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", Description = "离线模板图像文件路径；仅在未连接 Template 输入端口时生效，内部按文件指纹缓存特征。")]
+[OperatorParam("MaxFeatures", "最大特征点", "int", DefaultValue = 500, Min = 100, Max = 2000, Description = "ORB 检测器在单幅图像中提取并保留的最大特征点数量上限（100~2000）。")]
+[OperatorParam("ScaleFactor", "尺度因子", "double", DefaultValue = 1.2, Min = 1.0, Max = 2.0, Description = "ORB 图像金字塔相邻层之间的降采样尺度倍率（1.0~2.0，默认 1.2）。")]
+[OperatorParam("NLevels", "金字塔层数", "int", DefaultValue = 8, Min = 1, Max = 12, Description = "ORB 多尺度特征提取构建的图像金字塔总层数（1~12 层）。")]
+[OperatorParam("EdgeThreshold", "边缘阈值", "int", DefaultValue = 31, Min = 3, Max = 100, Description = "图像边界周围不提取 ORB 特征点的安全留边像素宽度（3~100 px，需匹配描述子块大小）。")]
+[OperatorParam("EnableSymmetryTest", "对称测试", "bool", DefaultValue = true, Description = "是否启用模板与场景双向互为最优匹配的对称性过滤，开启后可有效降低误匹配率。")]
+[OperatorParam("MinMatchCount", "最小匹配数", "int", DefaultValue = 10, Min = 3, Max = 100, Description = "通过单应性校验所需的最小有效匹配对与最小内点数量阈值（3~100）。")]
+[OperatorParam("EnableCandidateProfile", "Enable Candidate Profile", "bool", DefaultValue = false, Description = "是否启用预设候选参数配置覆盖当前手动设置的 ORB 提取与校验阈值。")]
+[OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|默认配置", "replay_safe_dense_strict|ORB高密严格回放配置" }, Description = "预设候选参数配置方案；选为 replay_safe_dense_strict 且启用时套用高密特征与严格比值阈值。")]
+[OutputPort("InlierRatio", "内点比例", PortDataType.Float, Description = "RANSAC 单应性拟合内点数占有效候选匹配总数的比例（0~1）。")]
+[OutputPort("MeanReprojectionError", "平均重投影误差", PortDataType.Float, Description = "单应性内点投影坐标与场景匹配点之间的平均欧氏距离误差（单位：px）。")]
+[OutputPort("MaxReprojectionError", "最大重投影误差", PortDataType.Float, Description = "单应性内点集合中的最大单点重投影距离误差（单位：px）。")]
+[OutputPort("AreaRatio", "投影面积比", PortDataType.Float, Description = "模板四角投影四边形面积与原始模板图像面积的比值，用于检测退化或尺度异常。")]
+[OutputPort("CornersInsideCount", "视场内角点数", PortDataType.Integer, Description = "模板四个角点经单应矩阵投影后落在场景图像边界内的角点个数（0~4）。")]
+[OutputPort("ProjectedCenterInside", "投影中心在视场内", PortDataType.Boolean, Description = "模板中心经单应矩阵投影后是否位于场景图像有效范围内。")]
+[OutputPort("Corners", "投影角点", PortDataType.PointList, Description = "模板图像四个角点按序投影到场景图像后的像素坐标列表（4 个 Position 点）。")]
+[OutputPort("HomographyFailureReason", "单应性失败原因", PortDataType.String, Description = "单应性估计或几何校验未通过时的诊断原因说明，匹配成功时为空字符串。")]
+[OperatorParam("MatchRatio", "Match Ratio (Lowe's)", "double", DefaultValue = 0.75, Min = 0.5, Max = 0.95, Description = "Lowe 次近邻距离比值阈值（0.5~0.95），仅保留最近邻汉明距离小于该比值乘以次近邻距离的匹配。")]
+[OperatorParam("RansacThreshold", "RANSAC Threshold (px)", "double", DefaultValue = 5.0, Min = 0.5, Max = 10.0, Description = "RANSAC 单应性估计判定内点的最大允许重投影误差阈值（0.5~10.0 px）。")]
+[OperatorParam("MinInlierRatio", "Min Inlier Ratio", "double", DefaultValue = 0.25, Min = 0.1, Max = 1.0, Description = "单应性几何校验通过所需的最小内点比例阈值（0.1~1.0）。")]
+[OperatorParam("AllowCenterOnlyProjection", "Allow Center-Only Projection", "bool", DefaultValue = false, Description = "当目标部分出界导致角点落在图像外时，是否允许仅凭投影中心在视场内判定校验通过。")]
+[OperatorParam("FastThreshold", "ORB FAST Threshold", "int", DefaultValue = 20, Min = 1, Max = 100, Description = "ORB 内部 FAST 角点检测像素亮度差阈值（1~100），越小对弱对比角点越敏感。")]
+[OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|中心", "TopLeft|左上角", "Custom|自定义" }, Description = "输出 Position 参考点在模板坐标系中的基准位置模式（中心、左上角或自定义坐标）。")]
+[OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考原点在模板图像中的 X 像素坐标（单位：px）。")]
+[OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考原点在模板图像中的 Y 像素坐标（单位：px）。")]
 [AlgorithmInfo(
-    Name = "ORB Homography Feature Match",
-    CoreApi = "OpenCvSharp.ORB + BFMatcher(Hamming) + FindHomography(RANSAC)",
-    ImplementationStrategy = "Extract ORB descriptors from the scene and template, filter candidate matches with ratio and optional symmetry tests, verify geometry with a RANSAC homography, then emit Position, MatchPoint, Score, and NG diagnostics.",
-    TimeComplexity = "O(P + T*S) where P is image pixels and T/S are retained template and scene descriptors",
-    TypicalLatency = "FeatureMatchContractRunner baseline: 22 cases passed, avg runtime about 7.6 ms on synthetic contract images.",
-    SpaceComplexity = "O(P + T + S) plus bounded static template cache entries for TemplatePath mode.",
+    Name = "ORB 单应性局部特征匹配",
+    CoreApi = "OpenCvSharp.ORB 特征提取 + BFMatcher(Hamming) 汉明匹配 + FindHomography(RANSAC) 单应性拟合",
+    ImplementationStrategy = "从场景图与模板图提取带方向多尺度 ORB 二进制描述子，经 Lowe 距离比值与可选双向对称测试筛选候选匹配对，再通过 RANSAC 估计单应性矩阵并执行几何合法性验证，输出 Position、MatchPoint、Score 及 NG 诊断指标。",
+    TimeComplexity = "O(P + T*S)，其中 P 为图像像素数，T 与 S 分别为保留的模板与场景描述子数量",
+    TypicalLatency = "FeatureMatchContractRunner 基准：合成契约图像 22 个用例全部通过，平均耗时约 7.6 ms。",
+    SpaceComplexity = "O(P + T + S)，另加 TemplatePath 模式下容量受限的进程内静态模板特征缓存。",
     SuitableUseCases = new[]
     {
-        "Realtime feature-based localization when the template has enough repeatable ORB corners.",
-        "Moderate rotation and small scale changes where a homography can explain the target pose.",
-        "Contract-driven pipelines that use IsMatch and FailureReason rather than execution status alone."
+        "模板包含充足可重复 FAST/Harris 角点时的快速实时特征定位。",
+        "目标存在任意平面旋转与一定尺度/轻微透视变化的平面位姿估计。",
+        "依赖 IsMatch 与 FailureReason 进行业务判定的契约式视觉流水线。"
     },
     UnsuitableUseCases = new[]
     {
-        "Low-texture or repetitive-pattern templates that produce unstable descriptor matches.",
-        "Precision measurement workflows that require a calibrated target center or subpixel edge result.",
-        "Scenes where a large number of background features should be searched without ROI or threshold tuning."
+        "弱纹理、光滑曲面或强重复网格图案模板（二进制描述子易产生歧义匹配）。",
+        "要求标定物理中心或亚像素边缘拟合精度的精密几何计量任务。",
+        "背景纹理极度密集且未配置 ROI 或未调优阈值的大图全帧搜索。"
     },
     KnownLimitations = new[]
     {
-        "Score is a homography verification score based on inlier evidence, not a descriptor distance.",
-        "MatchRatio, RANSAC threshold, MinMatchCount, MinInlierRatio, and ORB FAST threshold are configurable and should be validated with replay evidence.",
-        "TemplatePath mode uses a bounded in-process cache keyed by file fingerprint and detector configuration."
+        "Score 为基于单应性内点证据计算的几何验证得分，而非描述子汉明距离。",
+        "MatchRatio、RansacThreshold、MinMatchCount、MinInlierRatio 与 FastThreshold 建议通过回放数据验证调优。",
+        "TemplatePath 模式采用按文件指纹与 ORB 参数配置索引的容量受限进程内缓存。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]

@@ -7,7 +7,7 @@
 
 ## 本次实现
 
-- 当前生成口径：158 张算子知识卡、1963 条图谱边、86 条 `USED_IN_TEMPLATE` 关系；模板来源为当前 `FlowTemplateService` 的 17 个内置模板，其中包含 9 个传统视觉/测量/匹配模板。
+- 当前正式算子基线：对齐 `IOperatorFactory.GetAllMetadata()` 的 **157 张正式算子知识卡**（156 个 `package-public` + 1 个 `package-internal`）；图谱边与 `USED_IN_TEMPLATE` 关系随 `FlowTemplateService` 内置模板与算子端口契约动态生成（算子元数据变更后请运行下方 `OperatorKnowledgeGraphRunner` 重刷 JSON 产物）。
 - 新增结构模型：
   - `OperatorKnowledgeCard`
   - `OperatorKnowledgeEdge`
