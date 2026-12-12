@@ -762,6 +762,16 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
             builder.Services.AddSingleton<AgentV2SessionManager>();
 
             var app = builder.Build();
+            app.Use(async (context, next) =>
+            {
+                context.Items["CurrentUser"] = new ClearVision.Product.Desktop.Middleware.UserSession
+                {
+                    UserId = "test-engineer",
+                    Username = "engineer",
+                    Role = "Engineer"
+                };
+                await next();
+            });
             app.MapVisionAgentV2Endpoints();
             await app.StartAsync();
 

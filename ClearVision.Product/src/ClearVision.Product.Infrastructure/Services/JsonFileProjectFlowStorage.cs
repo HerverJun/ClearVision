@@ -159,8 +159,16 @@ public sealed class JsonFileProjectFlowStorage : IProjectFlowStorage
             flowHash = ComputeSha256(flowJson),
             savedAtUtc = DateTimeOffset.UtcNow
         };
-        var json = JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(GetMetadataPath(projectId), json, new UTF8Encoding(false));
+        var metadataPath = GetMetadataPath(projectId);
+        var tempPath = metadataPath + ".tmp";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(metadata, new JsonSerializerOptions { WriteIndented = true });
+        await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            await stream.WriteAsync(bytes);
+            stream.Flush(flushToDisk: true);
+        }
+
+        File.Move(tempPath, metadataPath, overwrite: true);
     }
 
     private string GetFilePath(Guid projectId)

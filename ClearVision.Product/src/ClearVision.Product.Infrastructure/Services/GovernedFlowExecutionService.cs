@@ -230,6 +230,14 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
             return null;
         }
 
+        if (ProjectSaveCoordinator.IsProjectAccessHeldInCurrentScope(snapshot.ProjectId) ||
+            (ExecutionAuthorityContext.Current is { } activeScope &&
+             activeScope.Snapshot.ProjectId == snapshot.ProjectId &&
+             activeScope.Snapshot.Source != ExecutionSnapshotSource.RuntimePackage))
+        {
+            return null;
+        }
+
         return await _projectSaveCoordinator.AcquireProjectAccessAsync(
             snapshot.ProjectId,
             cancellationToken);

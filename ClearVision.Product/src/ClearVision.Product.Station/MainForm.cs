@@ -1936,7 +1936,7 @@ public sealed class MainForm : Form
     private void SetPreviewImage(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes);
-        var image = Image.FromStream(stream);
+        using var image = Image.FromStream(stream);
         var previous = _previewBox.Image;
         _previewBox.Image = (Image)image.Clone();
         previous?.Dispose();

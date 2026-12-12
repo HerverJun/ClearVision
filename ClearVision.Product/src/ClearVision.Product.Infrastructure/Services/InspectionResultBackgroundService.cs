@@ -324,7 +324,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
                 _spoolFilePath,
                 Volatile.Read(ref _spooledResultCount));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             await TryAppendDeadLetterBatchAsync(results, ex, cancellationToken);
         }
@@ -348,7 +348,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
                 _deadLetterFilePath,
                 Volatile.Read(ref _deadLetterResultCount));
         }
-        catch (Exception deadLetterException)
+        catch (Exception deadLetterException) when (deadLetterException is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             Interlocked.Add(ref _deadLetterResultCount, results.Count);
             _logger.LogCritical(
@@ -387,7 +387,10 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
-                        throw;
+                        _logger.LogInformation(
+                            "Evidence manifest capture cancelled during shutdown after InspectionResult batch was already persisted. ResultId={ResultId}",
+                            result.Id);
+                        break;
                     }
                     catch (Exception ex)
                     {
@@ -401,7 +404,7 @@ public sealed class InspectionResultBackgroundService : BackgroundService, IInsp
 
             return true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Inspection result batch save failed. Count={Count}", results.Count);
             return false;

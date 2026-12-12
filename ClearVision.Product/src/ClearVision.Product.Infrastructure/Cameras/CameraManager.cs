@@ -671,6 +671,7 @@ public class CameraProviderAdapter : IIndustrialCamera
     private string _currentHardwareTriggerSource = CameraHardwareTriggerSourceExtensions.DefaultHardwareTriggerSource;
     private bool _providerTriggerModeKnown;
     private int _disposed;
+    private int _providerDisposed;
 
     public string CameraId => _cameraId;
     public string Name => _provider.CurrentDevice?.UserDefinedName ?? _cameraId;
@@ -840,6 +841,24 @@ public class CameraProviderAdapter : IIndustrialCamera
             finally
             {
                 _isAcquiring = false;
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    if (_providerGate.Wait(TimeSpan.FromSeconds(2)))
+                    {
+                        try
+                        {
+                            DisposeProviderOnce();
+                        }
+                        finally
+                        {
+                            _providerGate.Release();
+                        }
+                    }
+                    else
+                    {
+                        DisposeProviderOnce();
+                    }
+                }
             }
         }, token);
 
@@ -1017,8 +1036,29 @@ public class CameraProviderAdapter : IIndustrialCamera
         }
         finally
         {
+            if (_providerGate.Wait(TimeSpan.FromSeconds(2)))
+            {
+                try
+                {
+                    DisposeProviderOnce();
+                }
+                finally
+                {
+                    _providerGate.Release();
+                }
+            }
+            else
+            {
+                _logger.LogWarning("[CameraProviderAdapter] 释放相机时等待 SDK 门锁超时，延后至采集线程退出后释放。CameraId={CameraId}", _cameraId);
+            }
+        }
+    }
+
+    private void DisposeProviderOnce()
+    {
+        if (Interlocked.Exchange(ref _providerDisposed, 1) == 0)
+        {
             _provider.Dispose();
-            _providerGate.Dispose();
         }
     }
 
