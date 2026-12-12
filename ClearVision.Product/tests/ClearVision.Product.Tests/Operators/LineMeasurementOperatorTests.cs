@@ -80,6 +80,23 @@ public class LineMeasurementOperatorTests
         return new ImageWrapper(mat);
     }
 
+    private static ImageWrapper CreateStepEdgeImage(int width, int height, double yIntercept, double slope)
+    {
+        var mat = new Mat(height, width, MatType.CV_8UC1, Scalar.Black);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var edgeY = yIntercept + (slope * x);
+                var signedDist = y - edgeY;
+                var intensity = Math.Clamp(128.0 + (signedDist * 110.0), 20.0, 235.0);
+                mat.Set(y, x, (byte)Math.Round(intensity));
+            }
+        }
+
+        return new ImageWrapper(mat);
+    }
+
     [Fact]
     public async Task ExecuteAsync_WithIndustrialLineScene_ShouldMeetIndustrialTolerance()
     {
@@ -107,5 +124,129 @@ public class LineMeasurementOperatorTests
         Convert.ToDouble(result.OutputData["ResidualMax"]).Should().BeLessThan(0.20);
         Convert.ToDouble(result.OutputData["UncertaintyPx"]).Should().BeLessThan(0.20);
         line.Length.Should().BeGreaterOrEqualTo(200.0f);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDefaultEdgeModel_ShouldPreserveLegacyContract()
+    {
+        var op = new Operator("line-legacy-default", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 60, "int"));
+
+        using var image = CreateHorizontalLineImage();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["EdgeModel"].Should().Be("Legacy");
+        var evidence = result.OutputData["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.SourceAlgorithm.Should().Be("ProbabilisticHough/L2");
+        evidence.QualityFlags.Should().Contain("LegacyCompatibility");
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithGaussianDerivativeOnStripe_ShouldAchieveSubpixelAccuracyAndEmitDiagnostics()
+    {
+        var op = new Operator("line-gauss-stripe", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 160.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 70, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("FitLoss", "Huber", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("SigmaPx", 1.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeThreshold", 18.0, "double"));
+
+        var expectedStart = new Point2d(20.0, 92.5);
+        var expectedEnd = new Point2d(220.0, 118.5);
+        using var image = IndustrialMeasurementSceneFactory.CreateLineImage(
+            width: 240,
+            height: 220,
+            start: expectedStart,
+            end: expectedEnd,
+            thicknessPx: 3.0);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var expectedAngle = Math.Atan2(expectedEnd.Y - expectedStart.Y, expectedEnd.X - expectedStart.X) * 180.0 / Math.PI;
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(expectedAngle, 0.15);
+        Convert.ToDouble(result.OutputData["ResidualMean"]).Should().BeLessThan(0.25);
+        result.OutputData["EdgeModel"].Should().Be("GaussianDerivative");
+        Convert.ToInt32(result.OutputData["StripeSectionCount"]).Should().BeGreaterThan(0);
+        Convert.ToDouble(result.OutputData["MeanEdgeLocalizationSigmaPx"]).Should().BeGreaterThan(0.0);
+        var evidence = result.OutputData["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.SourceAlgorithm.Should().Be("ProbabilisticHough/Huber/GaussianDerivative");
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithGaussianDerivativeOnSingleStepEdge_ShouldRefineWithWelsch()
+    {
+        // 单台阶物体边界（半黑半白）：旧版仅支持条纹中心，无法在此场景下使用 Welsch 完成卡尺精修；
+        // 启用 opt-in 物理空间高斯导数模型后，可直接沿单台阶边界完成亚像素卡尺精修。
+        var op = new Operator("line-gauss-step", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 60, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("FitLoss", "Welsch", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("SigmaPx", 1.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeThreshold", 20.0, "double"));
+
+        const double slope = 0.12;
+        using var image = CreateStepEdgeImage(width: 240, height: 200, yIntercept: 80.0, slope: slope);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var expectedAngle = Math.Atan2(slope, 1.0) * 180.0 / Math.PI;
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(expectedAngle, 0.25);
+        Convert.ToDouble(result.OutputData["ResidualMean"]).Should().BeLessThan(0.25);
+        Convert.ToInt32(result.OutputData["SingleEdgeSectionCount"]).Should().BeGreaterThan(0);
+        result.OutputData["RefineAlgorithm"].ToString().Should().Contain("Welsch");
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithBlankImage_ShouldFailCleanlyWithNoFeatureDiagnostics()
+    {
+        var op = new Operator("line-blank", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
+
+        using var blank = new ImageWrapper(new Mat(120, 120, MatType.CV_8UC1, Scalar.Black));
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(blank));
+
+        result.IsSuccess.Should().BeFalse();
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["StatusCode"].Should().Be("NoFeature");
+        result.OutputData["EdgeModel"].Should().Be("GaussianDerivative");
+        result.OutputData["DiagnosticsAvailable"].Should().Be(true);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidEdgeModel_ShouldReturnFailure()
+    {
+        var op = new Operator("line-bad-model", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "InvalidModel", "enum"));
+
+        using var image = CreateHorizontalLineImage();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("EdgeModel");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCancelled_ShouldThrowOperationCanceledException()
+    {
+        var op = new Operator("line-cancel", OperatorType.LineMeasurement, 0, 0);
+        using var image = CreateHorizontalLineImage();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
     }
 }
