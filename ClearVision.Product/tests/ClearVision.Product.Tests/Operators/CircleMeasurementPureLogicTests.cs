@@ -1,0 +1,340 @@
+using System.Reflection;
+using ClearVision.Product.Core.Attributes;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Services;
+using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Operators;
+using ClearVision.Product.Infrastructure.Services;
+using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+using OpenCvSharp;
+
+namespace ClearVision.Product.Tests.Operators;
+
+[TestClassification(TestDomain.Measurement, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "operator-quality")]
+public class CircleMeasurementPureLogicTests
+{
+    private static readonly string[] HoughOnlyParams = ["Dp", "MinDist", "Param1", "Param2"];
+
+    private static readonly string[] CaliperV2GeneralParams =
+    [
+        "SearchCenterMode",
+        "NominalRadius",
+        "CaliperCount",
+        "AveragingThickness",
+        "ProfileSampleCount",
+        "GaussianSigma",
+        "EdgePolarity",
+        "EdgeThreshold",
+        "MinEdgeStrength",
+        "MinValidCalipers",
+        "MinCoverageRatio",
+        "MinAngularCoverageDegrees",
+        "OutlierMode",
+        "RefinementLoss",
+        "MaxResidualRmse"
+    ];
+
+    private static readonly string[] CaliperV2AllConditionalParams =
+    [
+        .. CaliperV2GeneralParams,
+        "SearchCenterX",
+        "SearchCenterY",
+        "OutlierThreshold",
+        "MaxOutlierIterations"
+    ];
+
+    [Fact]
+    public void GenerationDependencies_ShouldDeclareAllExternalKernelsAndHelpers()
+    {
+        var dependencyTypes = typeof(CircleMeasurementOperator)
+            .GetCustomAttributes<OperatorGenerationDependencyAttribute>(inherit: false)
+            .Select(attribute => attribute.DependencyType)
+            .Where(type => type != null)
+            .ToArray();
+
+        dependencyTypes.Should().BeEquivalentTo(new[]
+        {
+            typeof(CircleCaliperFitV2Kernel),
+            typeof(IndustrialCaliperKernel),
+            typeof(GeometryRefinementKernel),
+            typeof(MeasurementStatisticsHelper),
+            typeof(MeasurementEvidenceFactory)
+        });
+    }
+
+    [Fact]
+    public void ParameterRules_InHoughCircleMode_ShouldEnableHoughAndDisableV2Params()
+    {
+        var states = ResolveParameterStates(new Dictionary<string, object?>
+        {
+            ["Method"] = "HoughCircle"
+        });
+
+        foreach (var param in HoughOnlyParams)
+        {
+            states[param].EffectiveDisabled.Should().BeFalse(param);
+            states[param].EffectiveVisible.Should().BeTrue(param);
+            states[param].EffectiveIgnored.Should().BeFalse(param);
+        }
+
+        foreach (var param in CaliperV2AllConditionalParams)
+        {
+            states[param].EffectiveDisabled.Should().BeTrue(param);
+            states[param].EffectiveVisible.Should().BeFalse(param);
+            states[param].EffectiveIgnored.Should().BeTrue(param);
+        }
+    }
+
+    [Fact]
+    public void ParameterRules_InFitEllipseMode_ShouldDisableBothHoughAndV2Params()
+    {
+        var states = ResolveParameterStates(new Dictionary<string, object?>
+        {
+            ["Method"] = "FitEllipse"
+        });
+
+        foreach (var param in HoughOnlyParams.Concat(CaliperV2AllConditionalParams))
+        {
+            states[param].EffectiveDisabled.Should().BeTrue(param);
+            states[param].EffectiveVisible.Should().BeFalse(param);
+            states[param].EffectiveIgnored.Should().BeTrue(param);
+        }
+    }
+
+    [Fact]
+    public void ParameterRules_InCaliperFitV2_ShouldToggleSearchCenterAndOutlierSubModes()
+    {
+        var imageCenterMad = ResolveParameterStates(new Dictionary<string, object?>
+        {
+            ["Method"] = "CaliperFitV2",
+            ["SearchCenterMode"] = "ImageCenter",
+            ["OutlierMode"] = "Mad",
+            ["RefinementLoss"] = "Legacy"
+        });
+
+        foreach (var param in HoughOnlyParams)
+        {
+            imageCenterMad[param].EffectiveDisabled.Should().BeTrue(param);
+            imageCenterMad[param].EffectiveVisible.Should().BeFalse(param);
+            imageCenterMad[param].EffectiveIgnored.Should().BeTrue(param);
+        }
+
+        foreach (var param in CaliperV2GeneralParams)
+        {
+            imageCenterMad[param].EffectiveDisabled.Should().BeFalse(param);
+            imageCenterMad[param].EffectiveVisible.Should().BeTrue(param);
+            imageCenterMad[param].EffectiveIgnored.Should().BeFalse(param);
+        }
+
+        imageCenterMad["SearchCenterX"].EffectiveDisabled.Should().BeTrue();
+        imageCenterMad["SearchCenterX"].EffectiveVisible.Should().BeFalse();
+        imageCenterMad["SearchCenterY"].EffectiveDisabled.Should().BeTrue();
+        imageCenterMad["SearchCenterY"].EffectiveVisible.Should().BeFalse();
+        imageCenterMad["OutlierThreshold"].EffectiveDisabled.Should().BeFalse();
+        imageCenterMad["OutlierThreshold"].EffectiveVisible.Should().BeTrue();
+        imageCenterMad["MaxOutlierIterations"].EffectiveDisabled.Should().BeFalse();
+        imageCenterMad["MaxOutlierIterations"].EffectiveVisible.Should().BeTrue();
+
+        var explicitNoneLegacy = ResolveParameterStates(new Dictionary<string, object?>
+        {
+            ["Method"] = "CaliperFitV2",
+            ["SearchCenterMode"] = "Explicit",
+            ["OutlierMode"] = "None",
+            ["RefinementLoss"] = "Legacy"
+        });
+
+        explicitNoneLegacy["SearchCenterX"].EffectiveDisabled.Should().BeFalse();
+        explicitNoneLegacy["SearchCenterX"].EffectiveVisible.Should().BeTrue();
+        explicitNoneLegacy["SearchCenterY"].EffectiveDisabled.Should().BeFalse();
+        explicitNoneLegacy["SearchCenterY"].EffectiveVisible.Should().BeTrue();
+        explicitNoneLegacy["OutlierThreshold"].EffectiveDisabled.Should().BeTrue();
+        explicitNoneLegacy["OutlierThreshold"].EffectiveVisible.Should().BeFalse();
+        explicitNoneLegacy["OutlierThreshold"].EffectiveIgnored.Should().BeTrue();
+        explicitNoneLegacy["MaxOutlierIterations"].EffectiveDisabled.Should().BeTrue();
+        explicitNoneLegacy["MaxOutlierIterations"].EffectiveVisible.Should().BeFalse();
+
+        var noneWithHuberRefinement = ResolveParameterStates(new Dictionary<string, object?>
+        {
+            ["Method"] = "CaliperFitV2",
+            ["SearchCenterMode"] = "ImageCenter",
+            ["OutlierMode"] = "None",
+            ["RefinementLoss"] = "Huber"
+        });
+
+        noneWithHuberRefinement["OutlierThreshold"].EffectiveDisabled.Should().BeTrue();
+        noneWithHuberRefinement["OutlierThreshold"].EffectiveVisible.Should().BeFalse();
+        noneWithHuberRefinement["MaxOutlierIterations"].EffectiveDisabled.Should().BeFalse();
+        noneWithHuberRefinement["MaxOutlierIterations"].EffectiveVisible.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ValidateParameters_CaliperFitV2_ShouldRejectZeroMinRadiusAndRespectSearchCenterMode()
+    {
+        var sut = new CircleMeasurementOperator(Substitute.For<ILogger<CircleMeasurementOperator>>());
+
+        var zeroMinRadius = CreateV2Operator(minRadius: 0, maxRadius: 100, nominalRadius: 50);
+        sut.ValidateParameters(zeroMinRadius).IsValid.Should().BeFalse();
+
+        var trimmedMode = CreateV2Operator(minRadius: 10, maxRadius: 100, nominalRadius: 50);
+        trimmedMode.AddParameter(TestHelpers.CreateParameter("SearchCenterMode", " ImageCenter ", "enum"));
+        trimmedMode.AddParameter(TestHelpers.CreateParameter("SearchCenterX", "NaN", "double"));
+        trimmedMode.AddParameter(TestHelpers.CreateParameter("SearchCenterY", "Infinity", "double"));
+        sut.ValidateParameters(trimmedMode).IsValid.Should().BeTrue();
+
+        var explicitNonFinite = CreateV2Operator(minRadius: 10, maxRadius: 100, nominalRadius: 50);
+        explicitNonFinite.AddParameter(TestHelpers.CreateParameter("SearchCenterMode", "Explicit", "enum"));
+        explicitNonFinite.AddParameter(TestHelpers.CreateParameter("SearchCenterX", "NaN", "double"));
+        sut.ValidateParameters(explicitNonFinite).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ResolveNonV2UncertaintyPx_ShouldFallbackToDefaultWhenResidualRmseIsNaN()
+    {
+        var unrefinedHough = new List<Dictionary<string, object>>
+        {
+            new() { ["ResidualRmse"] = double.NaN }
+        };
+        var refinedHough = new List<Dictionary<string, object>>
+        {
+            new() { ["ResidualRmse"] = 0.23 }
+        };
+        var fitEllipse = new List<Dictionary<string, object>>
+        {
+            new() { ["Circularity"] = 0.96 }
+        };
+
+        CircleMeasurementOperator.ResolveNonV2UncertaintyPx(true, unrefinedHough).Should().Be(0.5);
+        CircleMeasurementOperator.ResolveNonV2UncertaintyPx(true, refinedHough).Should().BeApproximately(0.23, 1e-12);
+        CircleMeasurementOperator.ResolveNonV2UncertaintyPx(true, fitEllipse).Should().Be(0.5);
+        double.IsNaN(CircleMeasurementOperator.ResolveNonV2UncertaintyPx(false, unrefinedHough)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void BuildMeasurementQualityFlags_ShouldOnlyAttachLegacyCompatibilityForCaliperFitV2()
+    {
+        var nonV2Flags = CircleMeasurementOperator.BuildMeasurementQualityFlags(null, Array.Empty<double>(), "Legacy");
+        nonV2Flags.Should().Contain("HeuristicUncertainty");
+        nonV2Flags.Should().NotContain("LegacyCompatibility");
+        nonV2Flags.Should().NotContain("UncalibratedCovariance");
+        nonV2Flags.Should().NotContain("OutliersPresent");
+
+        var v2Result = new CircleCaliperFitV2Result
+        {
+            Success = true,
+            OutlierPoints = [new CircleCaliperFitV2Point(1, 2, 0, 0, 10, 5, "DarkToLight")]
+        };
+        var v2LegacyFlags = CircleMeasurementOperator.BuildMeasurementQualityFlags(v2Result, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], "Legacy");
+        v2LegacyFlags.Should().Contain(["HeuristicUncertainty", "UncalibratedCovariance", "OutliersPresent", "LegacyCompatibility"]);
+
+        var v2HuberFlags = CircleMeasurementOperator.BuildMeasurementQualityFlags(v2Result, Array.Empty<double>(), "Huber");
+        v2HuberFlags.Should().NotContain("LegacyCompatibility");
+        v2HuberFlags.Should().Contain("OutliersPresent");
+    }
+
+    [Fact]
+    public void TryComputeCircularityRoi_ShouldClipLeftAndTopEdgesWithoutOverExtending()
+    {
+        var imageSize = new Size(200, 150);
+
+        CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(100, 75), 30, out var interior).Should().BeTrue();
+        interior.Should().Be(new OpenCvSharp.Rect(70, 45, 60, 60));
+
+        // Circle partially clipped on left & top: center=(20, 15), r=50 -> [0..70] x [0..65], not 100x100
+        CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(20, 15), 50, out var clipped).Should().BeTrue();
+        clipped.Should().Be(new OpenCvSharp.Rect(0, 0, 70, 65));
+
+        // Completely outside image or non-positive radius
+        CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(-60, 50), 50, out _).Should().BeFalse();
+        CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(50, 50), 0, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsValidFittedEllipse_And_IsFrameSizedContour_ShouldEnforceGeometryGuards()
+    {
+        CircleMeasurementOperator.IsValidFittedEllipse(new RotatedRect(new Point2f(50, 50), new Size2f(40, 40), 0)).Should().BeTrue();
+        CircleMeasurementOperator.IsValidFittedEllipse(new RotatedRect(new Point2f(50, 50), new Size2f(0, 40), 0)).Should().BeFalse();
+        CircleMeasurementOperator.IsValidFittedEllipse(new RotatedRect(new Point2f(50, 50), new Size2f(-5, 40), 0)).Should().BeFalse();
+        CircleMeasurementOperator.IsValidFittedEllipse(new RotatedRect(new Point2f(float.NaN, 50), new Size2f(40, 40), 0)).Should().BeFalse();
+
+        CircleMeasurementOperator.IsFrameSizedContour(new OpenCvSharp.Rect(0, 0, 200, 200), new Size(200, 200)).Should().BeTrue();
+        CircleMeasurementOperator.IsFrameSizedContour(new OpenCvSharp.Rect(40, 40, 80, 80), new Size(200, 200)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void SortCircleCandidates_And_LeastSquaresFit_ShouldMaintainOrderAndAccuracy()
+    {
+        var results = new List<Dictionary<string, object>>
+        {
+            new() { ["ResidualRmse"] = double.NaN, ["Circularity"] = 0.99 },
+            new() { ["ResidualRmse"] = 0.80, ["Circularity"] = 0.85 },
+            new() { ["ResidualRmse"] = 0.25, ["Circularity"] = 0.90 }
+        };
+        var dataList = new List<CircleData>
+        {
+            new(10f, 10f, 10f),
+            new(20f, 20f, 20f),
+            new(30f, 30f, 30f)
+        };
+
+        CircleMeasurementOperator.SortCircleCandidates(results, dataList);
+
+        dataList.Select(circle => circle.Radius).Should().ContainInOrder(30f, 20f, 10f);
+
+        var points = Enumerable.Range(0, 36)
+            .Select(index =>
+            {
+                var angle = index * (2.0 * Math.PI / 36.0);
+                return new Point2f(
+                    (float)(120.5 + (42.25 * Math.Cos(angle))),
+                    (float)(88.75 + (42.25 * Math.Sin(angle))));
+            })
+            .ToArray();
+
+        var (cx, cy, r) = CircleMeasurementOperator.FitCircleLeastSquares(points);
+        cx.Should().BeApproximately(120.5, 1e-4);
+        cy.Should().BeApproximately(88.75, 1e-4);
+        r.Should().BeApproximately(42.25, 1e-4);
+        CircleMeasurementOperator.ComputeCircleRmse(points, cx, cy, r).Should().BeLessThan(1e-4);
+
+        var collinear = new[] { new Point2f(0, 0), new Point2f(10, 0), new Point2f(20, 0) };
+        var degenerate = CircleMeasurementOperator.FitCircleLeastSquares(collinear);
+        double.IsNaN(degenerate.r).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ExtractRefinementCovariance_ShouldOrderByIndex()
+    {
+        var diagnostics = new List<CircleCaliperFitV2Diagnostic>
+        {
+            new("refinement.covariance.2", "c2", 2.0),
+            new("fit.radius", "r", 50.0),
+            new("refinement.covariance.0", "c0", 0.5),
+            new("refinement.covariance.1", "c1", 1.0)
+        };
+
+        CircleMeasurementOperator.ExtractRefinementCovariance(diagnostics)
+            .Should().ContainInOrder(0.5, 1.0, 2.0);
+    }
+
+    private static Dictionary<string, OperatorParameterConstraintState> ResolveParameterStates(
+        IReadOnlyDictionary<string, object?> values)
+    {
+        var metadata = new OperatorMetadataScanner().Scan()
+            .Single(item => item.Type == OperatorType.CircleMeasurement);
+        return OperatorParameterConstraintEvaluator.ResolveStates(metadata, values)
+            .ToDictionary(state => state.Constraint.Parameter, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static Operator CreateV2Operator(int minRadius, int maxRadius, double nominalRadius)
+    {
+        var op = new Operator("circle-v2-pure", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CaliperFitV2", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinRadius", minRadius, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxRadius", maxRadius, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("NominalRadius", nominalRadius, "double"));
+        return op;
+    }
+}

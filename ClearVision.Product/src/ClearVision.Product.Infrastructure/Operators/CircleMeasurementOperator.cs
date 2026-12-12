@@ -22,6 +22,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "圆", "半径", "圆心", "霍夫", "孔", "圆检测", "Circle", "Radius", "Hough", "CaliperFitV2" },
     Version = "1.2.0"
 )]
+[OperatorGenerationDependency(typeof(CircleCaliperFitV2Kernel))]
+[OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
+[OperatorGenerationDependency(typeof(GeometryRefinementKernel))]
+[OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
+[OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
 [OutputPort("Image", "结果图像", PortDataType.Image)]
 [OutputPort("Radius", "半径", PortDataType.Float)]
@@ -63,6 +68,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("OutlierThreshold", "V2 离群阈值", "double", DefaultValue = 3.5, Min = 0.1, Max = 20.0)]
 [OperatorParam("MaxOutlierIterations", "V2 最大离群迭代", "int", DefaultValue = 3, Min = 0, Max = 20)]
 [OperatorParam("MaxResidualRmse", "V2 最大残差 RMSE", "double", DefaultValue = 2.0, Min = 0.01, Max = 128.0)]
+[OperatorParameterRule("Dp", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]
+[OperatorParameterRule("MinDist", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]
+[OperatorParameterRule("Param1", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]
+[OperatorParameterRule("Param2", DisabledWhenAll = new[] { "Method!=HoughCircle" }, HiddenWhenAll = new[] { "Method!=HoughCircle" }, IgnoredWhenAll = new[] { "Method!=HoughCircle" }, ReasonCode = "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE")]
+[OperatorParameterRule("SearchCenterMode", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("SearchCenterX", DisabledWhenAny = new[] { "Method!=CaliperFitV2", "SearchCenterMode!=Explicit" }, HiddenWhenAny = new[] { "Method!=CaliperFitV2", "SearchCenterMode!=Explicit" }, IgnoredWhenAny = new[] { "Method!=CaliperFitV2", "SearchCenterMode!=Explicit" }, ReasonCode = "CIRCLE_SEARCH_CENTER_COORDS_ONLY_IN_EXPLICIT_V2_MODE")]
+[OperatorParameterRule("SearchCenterY", DisabledWhenAny = new[] { "Method!=CaliperFitV2", "SearchCenterMode!=Explicit" }, HiddenWhenAny = new[] { "Method!=CaliperFitV2", "SearchCenterMode!=Explicit" }, IgnoredWhenAny = new[] { "Method!=CaliperFitV2", "SearchCenterMode!=Explicit" }, ReasonCode = "CIRCLE_SEARCH_CENTER_COORDS_ONLY_IN_EXPLICIT_V2_MODE")]
+[OperatorParameterRule("NominalRadius", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("CaliperCount", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("AveragingThickness", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("ProfileSampleCount", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("GaussianSigma", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("EdgePolarity", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("EdgeThreshold", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("MinEdgeStrength", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("MinValidCalipers", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("MinCoverageRatio", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("MinAngularCoverageDegrees", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("OutlierMode", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("RefinementLoss", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
+[OperatorParameterRule("OutlierThreshold", DisabledWhenAny = new[] { "Method!=CaliperFitV2", "OutlierMode==None" }, HiddenWhenAny = new[] { "Method!=CaliperFitV2", "OutlierMode==None" }, IgnoredWhenAny = new[] { "Method!=CaliperFitV2", "OutlierMode==None" }, ReasonCode = "CIRCLE_OUTLIER_THRESHOLD_ONLY_WHEN_OUTLIER_ENABLED")]
+[OperatorParameterRule("MaxOutlierIterations", EnabledWhenAll = new[] { "Method==CaliperFitV2" }, EnabledWhenAny = new[] { "OutlierMode!=None", "RefinementLoss!=Legacy" }, VisibleWhenAll = new[] { "Method==CaliperFitV2" }, VisibleWhenAny = new[] { "OutlierMode!=None", "RefinementLoss!=Legacy" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_OUTLIER_ITERATIONS_ONLY_WHEN_ITERATIVE_V2_ENABLED")]
+[OperatorParameterRule("MaxResidualRmse", DisabledWhenAll = new[] { "Method!=CaliperFitV2" }, HiddenWhenAll = new[] { "Method!=CaliperFitV2" }, IgnoredWhenAll = new[] { "Method!=CaliperFitV2" }, ReasonCode = "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE")]
 public class CircleMeasurementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CircleMeasurement;
@@ -82,9 +110,19 @@ public class CircleMeasurementOperator : OperatorBase
         }
 
         // 获取参数
-        var method = GetStringParam(@operator, "Method", "HoughCircle");
-        var minRadius = GetIntParam(@operator, "MinRadius", 10, min: 0);
-        var maxRadius = GetIntParam(@operator, "MaxRadius", 200, min: minRadius + 1);
+        var normalizedMethod = GetStringParam(@operator, "Method", "HoughCircle").Trim();
+        var isFitEllipse = normalizedMethod.Equals("FitEllipse", StringComparison.OrdinalIgnoreCase);
+        var isHoughCircle = normalizedMethod.Equals("HoughCircle", StringComparison.OrdinalIgnoreCase);
+        var isCaliperFitV2 = normalizedMethod.Equals("CaliperFitV2", StringComparison.OrdinalIgnoreCase);
+        if (!isFitEllipse && !isHoughCircle && !isCaliperFitV2)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("[InvalidParameter] Method must be HoughCircle, FitEllipse or CaliperFitV2"));
+        }
+
+        var rawMinRadius = GetIntParam(@operator, "MinRadius", 10);
+        var rawMaxRadius = GetIntParam(@operator, "MaxRadius", 200);
+        var minRadius = Math.Max(0, rawMinRadius);
+        var maxRadius = Math.Max(minRadius + 1, rawMaxRadius);
         var dp = GetDoubleParam(@operator, "Dp", 1.0, min: 0.5, max: 4.0);
         var minDist = GetDoubleParam(@operator, "MinDist", 50.0, min: 1);
         var param1 = GetDoubleParam(@operator, "Param1", 100.0, min: 0, max: 255);
@@ -102,155 +140,155 @@ public class CircleMeasurementOperator : OperatorBase
         {
             src.CopyTo(gray);
         }
+        else if (src.Channels() == 4)
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
+        }
         else
         {
             Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
         }
 
-        var resultImage = src.Clone();
-        var normalizedMethod = method.Trim();
-        var circleResults = new List<Dictionary<string, object>>();
-        var circleDataList = new List<CircleData>();
-        CircleCaliperFitV2Result? caliperFitV2Result = null;
-
-        if (normalizedMethod.Equals("FitEllipse", StringComparison.OrdinalIgnoreCase))
+        Mat? resultImage = src.Clone();
+        try
         {
-            if (!TryDetectByEllipse(gray, resultImage, minRadius, maxRadius, circleResults, circleDataList, out var failureReason))
+            var circleResults = new List<Dictionary<string, object>>();
+            var circleDataList = new List<CircleData>();
+            CircleCaliperFitV2Result? caliperFitV2Result = null;
+
+            if (isFitEllipse)
             {
-                return Task.FromResult(OperatorExecutionOutput.Failure($"[NoFeature] FitEllipse: {failureReason}"));
-            }
-        }
-        else if (normalizedMethod.Equals("HoughCircle", StringComparison.OrdinalIgnoreCase))
-        {
-            TryDetectByHough(gray, resultImage, minRadius, maxRadius, dp, minDist, param1, param2, circleResults, circleDataList);
-        }
-        else if (normalizedMethod.Equals("CaliperFitV2", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!TryBuildCaliperFitV2Request(@operator, gray.Size(), minRadius, maxRadius, out var request, out var failureReason))
-            {
-                return Task.FromResult(CreateCaliperFitV2FailureOutput(
-                    resultImage,
-                    CircleCaliperFitV2FailureCode.InvalidInput,
-                    failureReason,
-                    normalizedMethod,
-                    null));
-            }
-
-            caliperFitV2Result = CircleCaliperFitV2Kernel.Fit(gray, request, cancellationToken);
-            DrawCaliperFitV2Overlay(resultImage, request, caliperFitV2Result);
-            if (!caliperFitV2Result.Success)
-            {
-                return Task.FromResult(CreateCaliperFitV2FailureOutput(
-                    resultImage,
-                    caliperFitV2Result.FailureCode,
-                    caliperFitV2Result.FailureMessage,
-                    normalizedMethod,
-                    caliperFitV2Result));
-            }
-
-            MapCaliperFitV2Success(caliperFitV2Result, circleResults, circleDataList);
-        }
-        else
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("[InvalidParameter] Method must be HoughCircle, FitEllipse or CaliperFitV2"));
-        }
-
-        SortCircleCandidates(circleResults, circleDataList);
-
-        // P0: 使用ImageWrapper实现零拷贝输出
-        // Sprint 1 Task 1.2: 添加 CircleData 输出端口
-        var additionalData = new Dictionary<string, object>
-        {
-            { "Circles", circleResults },
-            { "CircleCount", circleResults.Count },
-            { "CircleDataList", circleDataList },
-            { "Method", normalizedMethod }
-        };
-
-        if (caliperFitV2Result != null)
-        {
-            additionalData["CaliperFitV2Result"] = caliperFitV2Result;
-            additionalData["EdgePoints"] = ToPositions(caliperFitV2Result.EdgePoints);
-            additionalData["InlierPoints"] = ToPositions(caliperFitV2Result.InlierPoints);
-            additionalData["OutlierPoints"] = ToPositions(caliperFitV2Result.OutlierPoints);
-            additionalData["CaliperDiagnostics"] = caliperFitV2Result.Diagnostics;
-            additionalData["CaliperProfileEvidence"] = caliperFitV2Result.ProfileEvidence;
-        }
-
-        if (circleResults.Count > 0)
-        {
-            var firstCircle = circleResults.FirstOrDefault();
-            var firstCircleData = circleDataList.FirstOrDefault();
-            if (firstCircle != null)
-            {
-                // 使用统一的 Center 对象，不再输出 CenterX/CenterY 散落字段
-                additionalData["Center"] = firstCircle["Center"];
-                additionalData["Radius"] = firstCircle["Radius"];
-                additionalData["Circularity"] = firstCircle["Circularity"];
-                if (firstCircle.TryGetValue("ResidualRmse", out var residualRmse))
+                if (!TryDetectByEllipse(gray, resultImage, minRadius, maxRadius, circleResults, circleDataList, out var failureReason))
                 {
-                    additionalData["ResidualRmse"] = residualRmse;
-                }
-
-                // Sprint 1 Task 1.2: 添加单个 CircleData 输出
-                if (firstCircleData != null)
-                {
-                    additionalData["Circle"] = firstCircleData;
+                    return Task.FromResult(OperatorExecutionOutput.Failure($"[NoFeature] FitEllipse: {failureReason}"));
                 }
             }
-        }
-
-        var hasFeature = circleResults.Count > 0;
-        if (caliperFitV2Result != null)
-        {
-            additionalData["StatusCode"] = "OK";
-            additionalData["StatusMessage"] = "CaliperFitV2 success";
-            additionalData["Confidence"] = caliperFitV2Result.Confidence;
-            additionalData["UncertaintyPx"] = caliperFitV2Result.UncertaintyPx;
-        }
-        else
-        {
-            additionalData["StatusCode"] = hasFeature ? "OK" : "NoFeature";
-            additionalData["StatusMessage"] = hasFeature ? "Success" : "No circle found";
-            additionalData["Confidence"] = hasFeature ? 1.0 : 0.0;
-            additionalData["UncertaintyPx"] = hasFeature && circleResults[0].TryGetValue("ResidualRmse", out var rmse)
-                ? Convert.ToDouble(rmse)
-                : (hasFeature ? 0.5 : double.NaN);
-        }
-
-        if (hasFeature)
-        {
-            var radius = Convert.ToDouble(additionalData["Radius"]);
-            var sigma = Convert.ToDouble(additionalData["UncertaintyPx"]);
-            var covariance = caliperFitV2Result != null ? ExtractRefinementCovariance(caliperFitV2Result.Diagnostics) : Array.Empty<double>();
-            var refinementLoss = GetStringParam(@operator, "RefinementLoss", "Legacy");
-            var qualityFlags = new List<string> { "HeuristicUncertainty" };
-            if (covariance.Length > 0)
+            else if (isHoughCircle)
             {
-                qualityFlags.Add("UncalibratedCovariance");
+                TryDetectByHough(gray, resultImage, minRadius, maxRadius, dp, minDist, param1, param2, circleResults, circleDataList, cancellationToken);
             }
-            if (caliperFitV2Result?.OutlierPoints.Count > 0)
+            else
             {
-                qualityFlags.Add("OutliersPresent");
-            }
-            if (refinementLoss.Equals("Legacy", StringComparison.OrdinalIgnoreCase))
-            {
-                qualityFlags.Add("LegacyCompatibility");
+                if (!TryBuildCaliperFitV2Request(@operator, gray.Size(), rawMinRadius, rawMaxRadius, out var request, out var failureReason))
+                {
+                    var invalidOutput = CreateCaliperFitV2FailureOutput(
+                        resultImage,
+                        CircleCaliperFitV2FailureCode.InvalidInput,
+                        failureReason,
+                        normalizedMethod,
+                        null);
+                    resultImage = null;
+                    return Task.FromResult(invalidOutput);
+                }
+
+                caliperFitV2Result = CircleCaliperFitV2Kernel.Fit(gray, request, cancellationToken);
+                DrawCaliperFitV2Overlay(resultImage, request, caliperFitV2Result);
+                if (!caliperFitV2Result.Success)
+                {
+                    var failureOutput = CreateCaliperFitV2FailureOutput(
+                        resultImage,
+                        caliperFitV2Result.FailureCode,
+                        caliperFitV2Result.FailureMessage,
+                        normalizedMethod,
+                        caliperFitV2Result);
+                    resultImage = null;
+                    return Task.FromResult(failureOutput);
+                }
+
+                MapCaliperFitV2Success(caliperFitV2Result, circleResults, circleDataList);
             }
 
-            additionalData["MeasurementEvidence"] = MeasurementEvidenceFactory.Create(
-                @operator,
-                radius,
-                "px",
-                "ImagePixel",
-                sigma,
-                covariance,
-                MeasurementEvidenceProvenance.Heuristic,
-                caliperFitV2Result != null ? $"CaliperFitV2/{refinementLoss}" : normalizedMethod,
-                qualityFlags);
-        }
+            SortCircleCandidates(circleResults, circleDataList);
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
+            // P0: 使用ImageWrapper实现零拷贝输出
+            // Sprint 1 Task 1.2: 添加 CircleData 输出端口
+            var additionalData = new Dictionary<string, object>
+            {
+                { "Circles", circleResults },
+                { "CircleCount", circleResults.Count },
+                { "CircleDataList", circleDataList },
+                { "Method", normalizedMethod }
+            };
+
+            if (caliperFitV2Result != null)
+            {
+                additionalData["CaliperFitV2Result"] = caliperFitV2Result;
+                additionalData["EdgePoints"] = ToPositions(caliperFitV2Result.EdgePoints);
+                additionalData["InlierPoints"] = ToPositions(caliperFitV2Result.InlierPoints);
+                additionalData["OutlierPoints"] = ToPositions(caliperFitV2Result.OutlierPoints);
+                additionalData["CaliperDiagnostics"] = caliperFitV2Result.Diagnostics;
+                additionalData["CaliperProfileEvidence"] = caliperFitV2Result.ProfileEvidence;
+            }
+
+            if (circleResults.Count > 0)
+            {
+                var firstCircle = circleResults.FirstOrDefault();
+                var firstCircleData = circleDataList.FirstOrDefault();
+                if (firstCircle != null)
+                {
+                    // 使用统一的 Center 对象，不再输出 CenterX/CenterY 散落字段
+                    additionalData["Center"] = firstCircle["Center"];
+                    additionalData["Radius"] = firstCircle["Radius"];
+                    additionalData["Circularity"] = firstCircle["Circularity"];
+                    if (firstCircle.TryGetValue("ResidualRmse", out var residualRmse))
+                    {
+                        additionalData["ResidualRmse"] = residualRmse;
+                    }
+
+                    // Sprint 1 Task 1.2: 添加单个 CircleData 输出
+                    if (firstCircleData != null)
+                    {
+                        additionalData["Circle"] = firstCircleData;
+                    }
+                }
+            }
+
+            var hasFeature = circleResults.Count > 0;
+            if (caliperFitV2Result != null)
+            {
+                additionalData["StatusCode"] = "OK";
+                additionalData["StatusMessage"] = "CaliperFitV2 success";
+                additionalData["Confidence"] = caliperFitV2Result.Confidence;
+                additionalData["UncertaintyPx"] = caliperFitV2Result.UncertaintyPx;
+            }
+            else
+            {
+                additionalData["StatusCode"] = hasFeature ? "OK" : "NoFeature";
+                additionalData["StatusMessage"] = hasFeature ? "Success" : "No circle found";
+                additionalData["Confidence"] = hasFeature ? 1.0 : 0.0;
+                additionalData["UncertaintyPx"] = ResolveNonV2UncertaintyPx(hasFeature, circleResults);
+            }
+
+            if (hasFeature)
+            {
+                var radius = Convert.ToDouble(additionalData["Radius"]);
+                var sigma = Convert.ToDouble(additionalData["UncertaintyPx"]);
+                var covariance = caliperFitV2Result != null ? ExtractRefinementCovariance(caliperFitV2Result.Diagnostics) : Array.Empty<double>();
+                var refinementLoss = caliperFitV2Result != null
+                    ? GetStringParam(@operator, "RefinementLoss", "Legacy").Trim()
+                    : string.Empty;
+                var qualityFlags = BuildMeasurementQualityFlags(caliperFitV2Result, covariance, refinementLoss);
+
+                additionalData["MeasurementEvidence"] = MeasurementEvidenceFactory.Create(
+                    @operator,
+                    radius,
+                    "px",
+                    "ImagePixel",
+                    sigma,
+                    covariance,
+                    MeasurementEvidenceProvenance.Heuristic,
+                    caliperFitV2Result != null ? $"CaliperFitV2/{refinementLoss}" : normalizedMethod,
+                    qualityFlags);
+            }
+
+            var output = CreateImageOutput(resultImage, additionalData);
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        finally
+        {
+            resultImage?.Dispose();
+        }
     }
 
     private bool TryBuildCaliperFitV2Request(
@@ -482,7 +520,53 @@ public class CircleMeasurementOperator : OperatorBase
         return points.Select(static point => new Position(point.X, point.Y)).ToList();
     }
 
-    private static void SortCircleCandidates(
+    internal static double ResolveNonV2UncertaintyPx(bool hasFeature, IReadOnlyList<Dictionary<string, object>> circleResults)
+    {
+        if (!hasFeature || circleResults.Count == 0)
+        {
+            return double.NaN;
+        }
+
+        if (circleResults[0].TryGetValue("ResidualRmse", out var rmse) && rmse != null)
+        {
+            var value = Convert.ToDouble(rmse);
+            if (double.IsFinite(value) && value >= 0.0)
+            {
+                return value;
+            }
+        }
+
+        return 0.5;
+    }
+
+    internal static List<string> BuildMeasurementQualityFlags(
+        CircleCaliperFitV2Result? caliperFitV2Result,
+        IReadOnlyList<double> covariance,
+        string refinementLoss)
+    {
+        var qualityFlags = new List<string> { "HeuristicUncertainty" };
+        if (covariance.Count > 0)
+        {
+            qualityFlags.Add("UncalibratedCovariance");
+        }
+
+        if (caliperFitV2Result != null)
+        {
+            if (caliperFitV2Result.OutlierPoints.Count > 0)
+            {
+                qualityFlags.Add("OutliersPresent");
+            }
+
+            if (refinementLoss.Equals("Legacy", StringComparison.OrdinalIgnoreCase))
+            {
+                qualityFlags.Add("LegacyCompatibility");
+            }
+        }
+
+        return qualityFlags;
+    }
+
+    internal static void SortCircleCandidates(
         List<Dictionary<string, object>> circleResults,
         List<CircleData> circleDataList)
     {
@@ -531,7 +615,8 @@ public class CircleMeasurementOperator : OperatorBase
         double param1,
         double param2,
         List<Dictionary<string, object>> circleResults,
-        List<CircleData> circleDataList)
+        List<CircleData> circleDataList,
+        CancellationToken cancellationToken)
     {
         using var blurred = new Mat();
         Cv2.GaussianBlur(gray, blurred, new Size(9, 9), 2);
@@ -543,11 +628,12 @@ public class CircleMeasurementOperator : OperatorBase
 
         foreach (var circle in circles)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var refinedCenter = new Position(circle.Center.X, circle.Center.Y);
             double refinedRadius = circle.Radius;
             var residualRmse = double.NaN;
             var refinedEdgePointCount = 0;
-            if (TryRefineCircleByCaliper(gray, circle.Center.X, circle.Center.Y, circle.Radius, out var centerFromCaliper, out var radiusFromCaliper, out residualRmse, out refinedEdgePointCount))
+            if (TryRefineCircleByCaliper(gray, circle.Center.X, circle.Center.Y, circle.Radius, out var centerFromCaliper, out var radiusFromCaliper, out residualRmse, out refinedEdgePointCount, cancellationToken))
             {
                 refinedCenter = centerFromCaliper;
                 refinedRadius = radiusFromCaliper;
@@ -555,7 +641,10 @@ public class CircleMeasurementOperator : OperatorBase
 
             var center = new Point((int)Math.Round(refinedCenter.X), (int)Math.Round(refinedCenter.Y));
             var radius = (int)Math.Round(refinedRadius);
-            Cv2.Circle(resultImage, center, radius, new Scalar(0, 255, 0), 2);
+            if (radius > 0)
+            {
+                Cv2.Circle(resultImage, center, radius, new Scalar(0, 255, 0), 2);
+            }
             Cv2.Circle(resultImage, center, 3, new Scalar(0, 0, 255), -1);
 
             var circularity = CalculateCircularity(gray, center, radius);
@@ -598,12 +687,18 @@ public class CircleMeasurementOperator : OperatorBase
                     Contour = c,
                     Bounds = Cv2.BoundingRect(c),
                     Area = Cv2.ContourArea(c),
-                    Perimeter = Cv2.ArcLength(c, true),
-                    Ellipse = Cv2.FitEllipse(c)
+                    Perimeter = Cv2.ArcLength(c, true)
                 })
                 .Where(x => x.Area > 1.0 && x.Perimeter > 1.0)
                 .Where(x => !IsFrameSizedContour(x.Bounds, gray.Size()))
                 .OrderByDescending(x => x.Area)
+                .Select(x => new
+                {
+                    x.Area,
+                    x.Perimeter,
+                    Ellipse = Cv2.FitEllipse(x.Contour)
+                })
+                .Where(x => IsValidFittedEllipse(x.Ellipse))
                 .ToList();
             triedCandidateCount += candidates.Count;
 
@@ -644,7 +739,7 @@ public class CircleMeasurementOperator : OperatorBase
         return true;
     }
 
-    private static bool IsFrameSizedContour(Rect bounds, Size imageSize)
+    internal static bool IsFrameSizedContour(Rect bounds, Size imageSize)
     {
         var touchesFrame = bounds.X <= 1 &&
             bounds.Y <= 1 &&
@@ -655,23 +750,49 @@ public class CircleMeasurementOperator : OperatorBase
         return touchesFrame && coversMostOfFrame;
     }
 
+    internal static bool IsValidFittedEllipse(RotatedRect ellipse)
+    {
+        return float.IsFinite(ellipse.Center.X) &&
+               float.IsFinite(ellipse.Center.Y) &&
+               float.IsFinite(ellipse.Size.Width) &&
+               float.IsFinite(ellipse.Size.Height) &&
+               ellipse.Size.Width > 0f &&
+               ellipse.Size.Height > 0f;
+    }
+
+    internal static bool TryComputeCircularityRoi(Size imageSize, Point center, int radius, out Rect roi)
+    {
+        roi = default;
+        if (radius <= 0 || imageSize.Width <= 0 || imageSize.Height <= 0)
+        {
+            return false;
+        }
+
+        var left = Math.Max(0, center.X - radius);
+        var top = Math.Max(0, center.Y - radius);
+        var right = Math.Min(imageSize.Width, center.X + radius);
+        var bottom = Math.Min(imageSize.Height, center.Y + radius);
+        var width = right - left;
+        var height = bottom - top;
+        if (width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        roi = new Rect(left, top, width, height);
+        return true;
+    }
+
     private double CalculateCircularity(Mat grayImage, Point center, int radius)
     {
         try
         {
             // 【修复】在原始灰度图的 ROI 上做边缘检测，计算真实圆度
-            // 1. 以检测到的圆为 ROI 提取区域（添加边界检查）
-            var roiX = Math.Max(0, center.X - radius);
-            var roiY = Math.Max(0, center.Y - radius);
-            var roiWidth = Math.Min(radius * 2, grayImage.Width - roiX);
-            var roiHeight = Math.Min(radius * 2, grayImage.Height - roiY);
-
-            if (roiWidth <= 0 || roiHeight <= 0)
+            // 1. 以检测到的圆为 ROI 提取区域（精确裁剪到图像边界）
+            if (!TryComputeCircularityRoi(grayImage.Size(), center, radius, out var roi))
             {
                 return 0.0;
             }
-
-            var roi = new Rect(roiX, roiY, roiWidth, roiHeight);
 
             // 2. 在 ROI 上做边缘检测
             using var roiMat = new Mat(grayImage, roi);
@@ -715,7 +836,8 @@ public class CircleMeasurementOperator : OperatorBase
         out Position refinedCenter,
         out double refinedRadius,
         out double rmse,
-        out int pointCount)
+        out int pointCount,
+        CancellationToken cancellationToken = default)
     {
         refinedCenter = new Position(seedCenterX, seedCenterY);
         refinedRadius = seedRadius;
@@ -746,7 +868,7 @@ public class CircleMeasurementOperator : OperatorBase
                 seedCenterX + ((seedRadius + searchHalfWidth) * dirX),
                 seedCenterY + ((seedRadius + searchHalfWidth) * dirY));
 
-            var profile = IndustrialCaliperKernel.SampleBandProfile(gray, start, end, averagingThickness, sampleCount);
+            var profile = IndustrialCaliperKernel.SampleBandProfile(gray, start, end, averagingThickness, sampleCount, cancellationToken);
             var threshold = IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 4.0);
             var edges = IndustrialCaliperKernel.DetectEdges(profile, threshold, "Both", sigma: 1.2);
             if (edges.Count == 0)
@@ -781,7 +903,7 @@ public class CircleMeasurementOperator : OperatorBase
         return true;
     }
 
-    private static (double cx, double cy, double r) FitCircleLeastSquares(Point2f[] points)
+    internal static (double cx, double cy, double r) FitCircleLeastSquares(Point2f[] points)
     {
         var n = points.Length;
         if (n < 3)
@@ -848,7 +970,7 @@ public class CircleMeasurementOperator : OperatorBase
         return (cx, cy, radius);
     }
 
-    private static double ComputeCircleRmse(IEnumerable<Point2f> points, double cx, double cy, double radius)
+    internal static double ComputeCircleRmse(IEnumerable<Point2f> points, double cx, double cy, double radius)
     {
         var errors = points
             .Select(point => Math.Sqrt(Math.Pow(point.X - cx, 2) + Math.Pow(point.Y - cy, 2)) - radius)
@@ -913,9 +1035,15 @@ public class CircleMeasurementOperator : OperatorBase
             return ValidationResult.Invalid("Method must be HoughCircle, FitEllipse or CaliperFitV2");
         }
 
-        var searchCenterMode = GetStringParam(@operator, "SearchCenterMode", "ImageCenter");
+        if (minRadius < 1)
+        {
+            return ValidationResult.Invalid("CaliperFitV2 最小半径必须大于等于 1");
+        }
+
+        var searchCenterMode = GetStringParam(@operator, "SearchCenterMode", "ImageCenter").Trim();
+        var isExplicitSearchCenter = searchCenterMode.Equals("Explicit", StringComparison.OrdinalIgnoreCase);
         if (!searchCenterMode.Equals("ImageCenter", StringComparison.OrdinalIgnoreCase) &&
-            !searchCenterMode.Equals("Explicit", StringComparison.OrdinalIgnoreCase))
+            !isExplicitSearchCenter)
         {
             return ValidationResult.Invalid("SearchCenterMode must be ImageCenter or Explicit");
         }
@@ -928,8 +1056,6 @@ public class CircleMeasurementOperator : OperatorBase
         }
 
         var nominalRadius = GetDoubleParam(@operator, "NominalRadius", 100.0);
-        var searchCenterX = GetDoubleParam(@operator, "SearchCenterX", 0.0);
-        var searchCenterY = GetDoubleParam(@operator, "SearchCenterY", 0.0);
         var averagingThickness = GetDoubleParam(@operator, "AveragingThickness", 5.0);
         var gaussianSigma = GetDoubleParam(@operator, "GaussianSigma", 1.2);
         var edgeThreshold = GetDoubleParam(@operator, "EdgeThreshold", 0.0);
@@ -938,11 +1064,9 @@ public class CircleMeasurementOperator : OperatorBase
         var minAngularCoverage = GetDoubleParam(@operator, "MinAngularCoverageDegrees", 180.0);
         var outlierThreshold = GetDoubleParam(@operator, "OutlierThreshold", 3.5);
         var maxResidualRmse = GetDoubleParam(@operator, "MaxResidualRmse", 2.0);
-        var finiteValues = new[]
+        var finiteValues = new List<double>
         {
             nominalRadius,
-            searchCenterX,
-            searchCenterY,
             averagingThickness,
             gaussianSigma,
             edgeThreshold,
@@ -952,6 +1076,12 @@ public class CircleMeasurementOperator : OperatorBase
             outlierThreshold,
             maxResidualRmse
         };
+        if (isExplicitSearchCenter)
+        {
+            finiteValues.Add(GetDoubleParam(@operator, "SearchCenterX", 0.0));
+            finiteValues.Add(GetDoubleParam(@operator, "SearchCenterY", 0.0));
+        }
+
         if (finiteValues.Any(static value => !double.IsFinite(value)))
         {
             return ValidationResult.Invalid("CaliperFitV2 numeric parameters must be finite");
@@ -1003,7 +1133,7 @@ public class CircleMeasurementOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static double[] ExtractRefinementCovariance(IReadOnlyList<CircleCaliperFitV2Diagnostic> diagnostics)
+    internal static double[] ExtractRefinementCovariance(IReadOnlyList<CircleCaliperFitV2Diagnostic> diagnostics)
     {
         return diagnostics
             .Where(diagnostic => diagnostic.Code.StartsWith("refinement.covariance.", StringComparison.Ordinal) && diagnostic.Value.HasValue)

@@ -125,4 +125,83 @@ public class CircleMeasurementOperatorTests
         center.Y.Should().BeApproximately(78.0, 0.75);
         radius.Should().BeApproximately(42.0, 0.75);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidMethod_ShouldReturnInvalidParameterFailure()
+    {
+        var op = new Operator("circle-invalid-method", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "UnknownMethod", "enum"));
+
+        using var image = TestHelpers.CreateGrayTestImage(120, 120, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("[InvalidParameter]");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithBgraFourChannelImage_ShouldConvertAndMeasure()
+    {
+        var op = new Operator("circle-bgra", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "FitEllipse", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinRadius", 30, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxRadius", 60, "int"));
+
+        using var mat = new Mat(200, 200, MatType.CV_8UC4, new Scalar(0, 0, 0, 255));
+        Cv2.Circle(mat, new Point(100, 96), 44, new Scalar(255, 255, 255, 255), -1, LineTypes.AntiAlias);
+        using var image = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var center = result.OutputData!["Center"].Should().BeOfType<Position>().Subject;
+        center.X.Should().BeApproximately(100.0, 0.75);
+        center.Y.Should().BeApproximately(96.0, 0.75);
+        Convert.ToDouble(result.OutputData["Radius"]).Should().BeApproximately(44.0, 0.75);
+        var evidence = result.OutputData["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.QualityFlags.Should().NotContain("LegacyCompatibility");
+        evidence.Sigma.Should().Be(0.5);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithHoughCircle_ShouldNotEmitLegacyCompatibilityQualityFlag()
+    {
+        var op = new Operator("circle-hough-evidence", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "HoughCircle", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinRadius", 52, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxRadius", 68, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("Param2", 20.0, "double"));
+
+        using var image = TestHelpers.CreateGrayShapeTestImage();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var evidence = result.OutputData!["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.QualityFlags.Should().NotContain("LegacyCompatibility");
+        evidence.QualityFlags.Should().NotContain("InvalidSigma");
+        evidence.Sigma.Should().NotBeNull();
+        double.IsFinite(Convert.ToDouble(result.OutputData["UncertaintyPx"])).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithFitEllipseAndCollinearThinLine_ShouldSkipDegenerateContourAndMeasureCircle()
+    {
+        var op = new Operator("circle-ellipse-thin-line", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "FitEllipse", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinRadius", 28, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxRadius", 52, "int"));
+
+        using var mat = new Mat(220, 220, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Line(mat, new Point(10, 12), new Point(90, 12), Scalar.White, 1);
+        Cv2.Circle(mat, new Point(120, 115), 40, Scalar.White, -1, LineTypes.AntiAlias);
+        using var image = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var center = result.OutputData!["Center"].Should().BeOfType<Position>().Subject;
+        center.X.Should().BeApproximately(120.0, 0.75);
+        center.Y.Should().BeApproximately(115.0, 0.75);
+        Convert.ToDouble(result.OutputData["Radius"]).Should().BeApproximately(40.0, 0.75);
+    }
 }

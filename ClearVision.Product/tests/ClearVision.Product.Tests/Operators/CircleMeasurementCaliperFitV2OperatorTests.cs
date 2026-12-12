@@ -404,4 +404,37 @@ public class CircleMeasurementCaliperFitV2OperatorTests
 
         Cv2.FillConvexPoly(gray, points, new Scalar(color), LineTypes.AntiAlias);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaliperFitV2AndInvertedRadiusRange_ShouldReturnInvalidInputInsteadOfClamping()
+    {
+        var sut = new CircleMeasurementOperator(Substitute.For<ILogger<CircleMeasurementOperator>>());
+        var op = CreateV2Operator(centerX: 160, centerY: 120, radius: 55);
+        op.Parameters.First(parameter => parameter.Name == "MinRadius").SetValue(70);
+        op.Parameters.First(parameter => parameter.Name == "MaxRadius").SetValue(40);
+
+        using var image = TestHelpers.CreateGrayTestImage(320, 240, 0);
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().StartWith("[InvalidInput] CaliperFitV2:");
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["StatusCode"].Should().Be("InvalidInput");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaliperFitV2AndZeroMinRadius_ShouldReturnInvalidInput()
+    {
+        var sut = new CircleMeasurementOperator(Substitute.For<ILogger<CircleMeasurementOperator>>());
+        var op = CreateV2Operator(centerX: 160, centerY: 120, radius: 55);
+        op.Parameters.First(parameter => parameter.Name == "MinRadius").SetValue(0);
+
+        using var image = TestHelpers.CreateGrayTestImage(320, 240, 0);
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().StartWith("[InvalidInput] CaliperFitV2:");
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["StatusCode"].Should().Be("InvalidInput");
+    }
 }
