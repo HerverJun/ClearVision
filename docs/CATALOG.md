@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-11 02:29:19 +00:00`
+> 生成时间 / Generated At: `2026-12-12 12:44:49 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -148,12 +148,12 @@
 | `OperatorType.GeometricFitting` | 几何拟合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 12 | `1.2.0` | 该算子用于根据二值轮廓、Devernay 亚像素边缘或输入点集鲁棒拟合直线、圆或椭圆… | [GeometricFitting](./operators/GeometricFitting.md) |
 | `OperatorType.GeometricTolerance` | 二维几何公差判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 7 | 5 | `1.0.1` | 该算子用于基于特征与基准评估平行度、垂直度、位置度、同心度等受限二维公差带并输出判定… | [GeometricTolerance](./operators/GeometricTolerance.md) |
 | `OperatorType.LineLineDistance` | 线线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.0.0` | 该算子用于计算两条直线或线段之间的距离与夹角。运行时从声明输入端口读取数据，按参数表… | [LineLineDistance](./operators/LineLineDistance.md) |
-| `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 5 | `1.2.1` | 该算子用于检测直线特征，输出方向、跨度和拟合质量诊断。运行时从声明输入端口读取数据，… | [LineMeasurement](./operators/LineMeasurement.md) |
+| `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 8 | `1.3.0` | 该算子用于检测直线特征，输出方向、跨度和拟合质量诊断，支持可选物理空间 Steger… | [LineMeasurement](./operators/LineMeasurement.md) |
 | `OperatorType.Measurement` | 测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 17 | 8 | `1.1.0` | 该算子用于统一基础二维几何测量入口，支持点点距离、点线距离、线线距离/夹角和三点角度… | [Measurement](./operators/Measurement.md) |
 | `OperatorType.MinEnclosingGeometry` | 最小外接几何体 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.0.1` | Contour-derived enclosing geometry and robust fitting | [MinEnclosingGeometry](./operators/MinEnclosingGeometry.md) |
 | `OperatorType.PhaseClosure` | 相位解缠绕 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 4 | 0 | `1.0.1` | Itoh/quality-guided phase unwrapping | [PhaseClosure](./operators/PhaseClosure.md) |
 | `OperatorType.PointLineDistance` | 点线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 2 | `1.0.0` | 该算子用于计算点到直线或线段的最短距离。运行时从声明输入端口读取数据，按参数表解析配… | [PointLineDistance](./operators/PointLineDistance.md) |
-| `OperatorType.WidthMeasurement` | 宽度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 8 | `1.0.0` | 该算子用于测量平行边缘或直线之间的宽度。运行时从声明输入端口读取数据，按参数表解析配… | [WidthMeasurement](./operators/WidthMeasurement.md) |
+| `OperatorType.WidthMeasurement` | 宽度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 8 | `1.0.0` | 该算子用于沿平行边缘或参考直线执行多扫描亚像素卡尺测宽，并支持 MAD 鲁棒离群剔除… | [WidthMeasurement](./operators/WidthMeasurement.md) |
 
 ### 标定与坐标 / `CalibrationAndCoordinates` (12)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
@@ -161,7 +161,7 @@
 | `OperatorType.CalibrationLoader` | 标定加载 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 3 | 1 | `1.0.0` | 该算子用于从 CalibrationBundleV2 JSON 文件加载标定数据并输… | [CalibrationLoader](./operators/CalibrationLoader.md) |
 | `OperatorType.CameraCalibration` | 相机标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 11 | `1.2.0` | 该算子用于根据棋盘格或圆点阵图像标定相机内参与畸变，支持 SB 扇区检测、迭代 MA… | [CameraCalibration](./operators/CameraCalibration.md) |
 | `OperatorType.CoordinateTransform` | 像素到物理坐标（单点） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 2 | `1.0.0` | 该算子用于使用 CalibrationBundleV2 的二维标定变换，将单个像素坐… | [CoordinateTransform](./operators/CoordinateTransform.md) |
-| `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 9 | `1.1.0` | 该算子用于使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数。运行时从声明输入端口读取… | [FisheyeCalibration](./operators/FisheyeCalibration.md) |
+| `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.2.0` | 该算子用于使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数，支持 SB 扇区检测、非… | [FisheyeCalibration](./operators/FisheyeCalibration.md) |
 | `OperatorType.FisheyeUndistort` | 鱼眼去畸变 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.0.0` | 该算子用于使用标定数据校正鱼眼镜头畸变，并支持 LUT 加速。运行时从声明输入端口读… | [FisheyeUndistort](./operators/FisheyeUndistort.md) |
 | `OperatorType.HandEyeCalibration` | 手眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 10 | 5 | `1.1.0` | OpenCV Hand-Eye Calibration | [HandEyeCalibration](./operators/HandEyeCalibration.md) |
 | `OperatorType.HandEyeCalibrationValidator` | 手眼标定验证 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 1 | `1.0.1` | Hand-Eye Consistency Validation | [HandEyeCalibrationValidator](./operators/HandEyeCalibrationValidator.md) |
