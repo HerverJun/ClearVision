@@ -806,7 +806,13 @@ internal static class ShadingCorrectionEngine
             return (zeroStats, darkOffset, MinFloorEpsilon, 0.0, minGain, maxGain, true);
         }
 
-        var bgScale = Math.Max(Math.Max(adjBgP95, maxAdjBg), MinFloorEpsilon);
+        // 优先使用鲁棒背景尺度（P95 -> Median -> Mean），仅当鲁棒统计均退化时才回退到全局最大值，避免孤立高亮坏点抬高 eps 与目标亮度
+        var robustBgScale = adjBgP95 > MinFloorEpsilon
+            ? adjBgP95
+            : (adjBgMedian > MinFloorEpsilon
+                ? adjBgMedian
+                : (adjBgMean > MinFloorEpsilon ? adjBgMean : maxAdjBg));
+        var bgScale = Math.Max(robustBgScale, MinFloorEpsilon);
         var eps = Math.Max(MinFloorEpsilon, bgScale * RelativeEpsilonFactor);
 
         double targetAdj = options.TargetLevelMode switch

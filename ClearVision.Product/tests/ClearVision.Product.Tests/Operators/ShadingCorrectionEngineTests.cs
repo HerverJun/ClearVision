@@ -373,4 +373,27 @@ public class ShadingCorrectionEngineTests
         var basicStats = ShadingCorrectionEngine.ComputeBasicStats(bgDouble);
         Assert.InRange(basicStats.BackgroundMedian, 149.5, 150.5);
     }
+
+    [Fact]
+    public void ApplySafeFlatFieldDivision_IsolatedHotPixelOnDarkBackground_ShouldNotInflateGainFloorOrTarget()
+    {
+        // 1024x1024 暗背景（值=5）含单个 65535 饱和坏点时，P95 仍为 5，不应被全局最大值拉高 eps 与目标电平
+        const int count = 1024 * 1024;
+        var bg = new float[count];
+        Array.Fill(bg, 5f);
+        bg[12345] = 65535f;
+        var dst = new float[count];
+
+        var stats = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(
+            bg,
+            bg,
+            dst,
+            new ShadingFlatFieldOptions(MaxGain: 4.0, DarkOffset: 0.0, TargetLevelMode: ShadingTargetLevelMode.BackgroundMedian, FixedTargetLevel: 128.0));
+
+        Assert.InRange(stats.BackgroundMedian, 4.9, 5.1);
+        Assert.InRange(stats.AppliedTargetLevel, 4.9, 5.1);
+        Assert.InRange(dst[0], 4.95f, 5.05f);
+        Assert.InRange(dst[count - 1], 4.95f, 5.05f);
+        Assert.True(stats.ClampedPixelRatio < 0.001, $"Expected near-zero clamped ratio, actual={stats.ClampedPixelRatio:F6}");
+    }
 }

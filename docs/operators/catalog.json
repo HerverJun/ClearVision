@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T10:43:00.1896910+00:00",
-  "generationFingerprint": "400A9FDF374C5287D1EF3F9694EAB60E6FA099EA694305751B080F75219958A4",
+  "generatedAt": "2026-12-12T11:33:16.9631719+00:00",
+  "generationFingerprint": "00942BDF0DDE53B03F7ACDB7CB0BDDDD6B87F4390C285F95C4BD17897E4B6E7D",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -9690,7 +9690,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ShadingCorrectionEngine",
         "type:ClearVision.Product.Infrastructure.Operators.ShadingCorrectionExactImageContractProvider"
       ],
-      "generationFingerprint": "21A4F70D51C03E39CB3C49CC16B030E04BD83AFB9D10D6D0C413909C1AC644DB",
+      "generationFingerprint": "81E9B5414668A812EFE610394AD9DD65EF50C574C0A228D626FA72783AF1BA9D",
       "docPath": "算子资料/算子名片/ShadingCorrection.md"
     },
     {
