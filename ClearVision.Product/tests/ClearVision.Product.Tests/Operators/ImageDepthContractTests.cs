@@ -145,7 +145,11 @@ public sealed class ImageDepthContractTests
             "GaussianModel:LumaOnly",
             "GaussianModel:PerChannel",
             "MorphologicalTopHat:LumaOnly",
-            "MorphologicalTopHat:PerChannel");
+            "MorphologicalTopHat:PerChannel",
+            "PolynomialSurface:LumaOnly",
+            "PolynomialSurface:PerChannel",
+            "MorphologicalBackground:LumaOnly",
+            "MorphologicalBackground:PerChannel");
         image.Variants.Should().ContainSingle(variant =>
             variant.Mode == "GaussianModel:LumaOnly" &&
             variant.Depth == "CV_64F" &&

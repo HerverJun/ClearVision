@@ -1,32 +1,84 @@
 // ShadingCorrectionOperator.cs
 // 光照校正算子
-// 对不均匀光照造成的阴影进行补偿校正
+// 对不均匀光照造成的阴影进行补偿校正（支持白板平场、高斯模型、顶帽、鲁棒多项式曲面与降采样形态学背景包络）
 // 作者：蘅芜君
+using System.Globalization;
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "光照校正",
-    Description = "通过背景法或模型法校正光照不均。",
+    Description = "通过白板平场、鲁棒 2D 多项式照度曲面、降采样形态学背景包络或高斯/顶帽模型校正光照不均与镜头暗角。",
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "shading",
-    Keywords = new[] { "shading", "flat field", "illumination", "background" },
-    Version = "1.0.2"
+    Keywords = new[] { "shading", "flat field", "illumination", "background", "polynomial", "vignetting" },
+    Version = "1.1.0"
 )]
+[OperatorGenerationDependency(typeof(ShadingCorrectionEngine))]
 [OperatorImageContractProvider(typeof(ShadingCorrectionExactImageContractProvider))]
 [InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
 [InputPort("Background", "Background", PortDataType.Image, IsRequired = false)]
 [OutputPort("Image", "Image", PortDataType.Image)]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "GaussianModel", Options = new[] { "DivideByBackground|DivideByBackground", "GaussianModel|GaussianModel", "MorphologicalTopHat|MorphologicalTopHat" })]
+[OperatorParam("Method", "Method", "enum", DefaultValue = "GaussianModel", Options = new[]
+{
+    "DivideByBackground|DivideByBackground",
+    "GaussianModel|GaussianModel",
+    "MorphologicalTopHat|MorphologicalTopHat",
+    "PolynomialSurface|PolynomialSurface",
+    "MorphologicalBackground|MorphologicalBackground"
+})]
 [OperatorParam("KernelSize", "Kernel Size", "int", DefaultValue = 51, Min = 3, Max = 501)]
 [OperatorParam("ColorMode", "Color Mode", "enum", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|LumaOnly", "PerChannel|PerChannel" })]
+[OperatorParam("PolynomialOrder", "Polynomial Order", "enum", DefaultValue = "2", Options = new[] { "2|2阶曲面", "3|3阶曲面" })]
+[OperatorParam("ForegroundPolarity", "Foreground Polarity", "enum", DefaultValue = "DarkForeground", Options = new[]
+{
+    "DarkForeground|暗目标(亮背景)",
+    "BrightForeground|亮目标(暗背景)",
+    "Auto|自动双侧"
+})]
+[OperatorParam("MaxGain", "Max Gain", "double", DefaultValue = 4.0, Min = 1.0, Max = 20.0)]
+[OperatorParam("DarkOffset", "Dark Offset", "double", DefaultValue = 0.0, Min = 0.0, Max = 65535.0)]
+[OperatorParam("TargetLevelMode", "Target Level Mode", "enum", DefaultValue = "BackgroundMedian", Options = new[]
+{
+    "BackgroundMedian|背景中位数",
+    "BackgroundMean|背景均值",
+    "Fixed|固定电平"
+})]
+[OperatorParam("TargetLevel", "Target Level", "double", DefaultValue = 180.0, Min = 0.000001, Max = 65535.0)]
+[OperatorParam("DownsampleFactor", "Downsample Factor", "int", DefaultValue = 4, Min = 1, Max = 16)]
+[OperatorParameterRule("KernelSize", DisabledWhenAny = new[] { "Method==DivideByBackground", "Method==PolynomialSurface" }, HiddenWhenAny = new[] { "Method==DivideByBackground", "Method==PolynomialSurface" }, IgnoredWhenAny = new[] { "Method==DivideByBackground", "Method==PolynomialSurface" }, ReasonCode = "SHADING_KERNEL_ONLY_FOR_LOCAL_METHODS")]
+[OperatorParameterRule("PolynomialOrder", DisabledWhenAll = new[] { "Method!=PolynomialSurface" }, HiddenWhenAll = new[] { "Method!=PolynomialSurface" }, IgnoredWhenAll = new[] { "Method!=PolynomialSurface" }, ReasonCode = "SHADING_POLY_ORDER_ONLY_FOR_POLYNOMIAL")]
+[OperatorParameterRule("ForegroundPolarity", DisabledWhenAll = new[] { "Method!=PolynomialSurface", "Method!=MorphologicalBackground" }, HiddenWhenAll = new[] { "Method!=PolynomialSurface", "Method!=MorphologicalBackground" }, IgnoredWhenAll = new[] { "Method!=PolynomialSurface", "Method!=MorphologicalBackground" }, ReasonCode = "SHADING_POLARITY_ONLY_FOR_ROBUST_BG")]
+[OperatorParameterRule("DownsampleFactor", DisabledWhenAll = new[] { "Method!=MorphologicalBackground" }, HiddenWhenAll = new[] { "Method!=MorphologicalBackground" }, IgnoredWhenAll = new[] { "Method!=MorphologicalBackground" }, ReasonCode = "SHADING_DOWNSAMPLE_ONLY_FOR_MORPH_BG")]
+[OperatorParameterRule("MaxGain", DisabledWhenAll = new[] { "Method==MorphologicalTopHat" }, HiddenWhenAll = new[] { "Method==MorphologicalTopHat" }, IgnoredWhenAll = new[] { "Method==MorphologicalTopHat" }, ReasonCode = "SHADING_FLATFIELD_PARAMS_IGNORED_IN_TOPHAT")]
+[OperatorParameterRule("DarkOffset", DisabledWhenAll = new[] { "Method==MorphologicalTopHat" }, HiddenWhenAll = new[] { "Method==MorphologicalTopHat" }, IgnoredWhenAll = new[] { "Method==MorphologicalTopHat" }, ReasonCode = "SHADING_FLATFIELD_PARAMS_IGNORED_IN_TOPHAT")]
+[OperatorParameterRule("TargetLevelMode", DisabledWhenAll = new[] { "Method==MorphologicalTopHat" }, HiddenWhenAll = new[] { "Method==MorphologicalTopHat" }, IgnoredWhenAll = new[] { "Method==MorphologicalTopHat" }, ReasonCode = "SHADING_FLATFIELD_PARAMS_IGNORED_IN_TOPHAT")]
+[OperatorParameterRule("TargetLevel", DisabledWhenAny = new[] { "Method==MorphologicalTopHat", "TargetLevelMode!=Fixed" }, HiddenWhenAny = new[] { "Method==MorphologicalTopHat", "TargetLevelMode!=Fixed" }, IgnoredWhenAny = new[] { "Method==MorphologicalTopHat", "TargetLevelMode!=Fixed" }, ReasonCode = "SHADING_TARGET_LEVEL_ONLY_FOR_FIXED_MODE")]
 public class ShadingCorrectionOperator : OperatorBase
 {
+    private const int PolynomialGridMaxDim = 64;
+    private const int PolynomialMaxIterations = 6;
+
+    private static readonly string[] ValidMethods =
+    [
+        "DivideByBackground",
+        "GaussianModel",
+        "MorphologicalTopHat",
+        "PolynomialSurface",
+        "MorphologicalBackground"
+    ];
+
+    private static readonly string[] ValidColorModes = ["LumaOnly", "PerChannel"];
+    private static readonly string[] ValidPolarities = ["DarkForeground", "BrightForeground", "Auto"];
+    private static readonly string[] ValidTargetLevelModes = ["BackgroundMedian", "BackgroundMean", "Fixed"];
+
     public override OperatorType OperatorType => OperatorType.ShadingCorrection;
 
     public ShadingCorrectionOperator(ILogger<ShadingCorrectionOperator> logger) : base(logger)
@@ -43,9 +95,10 @@ public class ShadingCorrectionOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
         }
 
-        var method = GetStringParam(@operator, "Method", "GaussianModel");
-        var kernelSize = ToOdd(GetIntParam(@operator, "KernelSize", 51, 3, 501));
-        var colorMode = GetStringParam(@operator, "ColorMode", "LumaOnly");
+        if (!TryParseParameters(@operator, out var config, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -60,19 +113,25 @@ public class ShadingCorrectionOperator : OperatorBase
 
         if (src.Channels() == 3 &&
             src.Depth() == MatType.CV_64F &&
-            colorMode.Equals("LumaOnly", StringComparison.OrdinalIgnoreCase))
+            config.ColorMode.Equals("LumaOnly", StringComparison.OrdinalIgnoreCase))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(
                 "IMAGE_MODE_DEPTH_UNSUPPORTED: CV_64FC3 is not supported in LumaOnly mode; use PerChannel or an admitted color depth."));
         }
 
-        var requiresBackground = method.Equals("DivideByBackground", StringComparison.OrdinalIgnoreCase);
+        if (IsFloatingDepth(src.Depth()) && !HasOnlyFiniteValues(src))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                "IMAGE_VALUE_NON_FINITE: Input image contains NaN or Infinity."));
+        }
+
+        var requiresBackground = config.Method.Equals("DivideByBackground", StringComparison.OrdinalIgnoreCase);
         Mat? background = null;
         var hasBackground = TryGetInputImage(inputs, "Background", out var backgroundWrapper) && backgroundWrapper != null;
         if (!requiresBackground && hasBackground)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(
-                $"IMAGE_BACKGROUND_MODE_UNSUPPORTED: Background is not consumed when Method={method}."));
+                $"IMAGE_BACKGROUND_MODE_UNSUPPORTED: Background is not consumed when Method={config.Method}."));
         }
 
         if (requiresBackground)
@@ -88,42 +147,53 @@ public class ShadingCorrectionOperator : OperatorBase
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure("IMAGE_BACKGROUND_INVALID: Background image is empty."));
             }
+
             if (background.Size() != src.Size())
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure(
                     $"IMAGE_BACKGROUND_SIZE_MISMATCH: Image={src.Width}x{src.Height}; Background={background.Width}x{background.Height}."));
             }
+
             if (background.Depth() != src.Depth())
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure(
                     $"IMAGE_BACKGROUND_DEPTH_MISMATCH: Image={src.Depth()}; Background={background.Depth()}."));
             }
+
             if (src.Channels() == 1 && background.Channels() != 1)
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure(
                     $"IMAGE_BACKGROUND_CHANNEL_MISMATCH: C1 Image requires C1 Background; received C{background.Channels()}."));
             }
+
             if (src.Channels() == 3 && background.Channels() is not 1 and not 3)
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure(
                     $"IMAGE_BACKGROUND_CHANNEL_MISMATCH: C3 Image accepts C1 or C3 Background; received C{background.Channels()}."));
             }
+
+            if (IsFloatingDepth(background.Depth()) && !HasOnlyFiniteValues(background))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    "IMAGE_BACKGROUND_VALUE_NON_FINITE: Background image contains NaN or Infinity."));
+            }
         }
 
         Mat result;
+        ShadingCorrectionStats stats;
         if (src.Channels() == 1)
         {
-            result = CorrectSingleChannel(src, method, kernelSize, background);
+            (result, stats) = CorrectSingleChannel(src, config, background);
         }
-        else if (colorMode.Equals("PerChannel", StringComparison.OrdinalIgnoreCase))
+        else if (config.ColorMode.Equals("PerChannel", StringComparison.OrdinalIgnoreCase))
         {
-            result = ApplyPerChannel(src, background, (channel, backgroundChannel) =>
-                CorrectSingleChannel(channel, method, kernelSize, backgroundChannel));
+            (result, stats) = ApplyPerChannel(src, background, (channel, backgroundChannel) =>
+                CorrectSingleChannel(channel, config, backgroundChannel));
         }
-        else if (colorMode.Equals("LumaOnly", StringComparison.OrdinalIgnoreCase))
+        else if (config.ColorMode.Equals("LumaOnly", StringComparison.OrdinalIgnoreCase))
         {
-            result = ApplyLumaChannel(src, background, (channel, backgroundChannel) =>
-                CorrectSingleChannel(channel, method, kernelSize, backgroundChannel));
+            (result, stats) = ApplyLumaChannel(src, background, (channel, backgroundChannel) =>
+                CorrectSingleChannel(channel, config, backgroundChannel));
         }
         else
         {
@@ -132,62 +202,297 @@ public class ShadingCorrectionOperator : OperatorBase
 
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(result, new Dictionary<string, object>
         {
-            { "Method", method },
-            { "ColorMode", src.Channels() == 1 ? "Gray" : colorMode },
-            { "Channels", result.Channels() }
+            { "Method", config.Method },
+            { "ColorMode", src.Channels() == 1 ? "Gray" : config.ColorMode },
+            { "Channels", result.Channels() },
+            { "BackgroundMin", stats.BackgroundMin },
+            { "BackgroundMax", stats.BackgroundMax },
+            { "BackgroundMean", stats.BackgroundMean },
+            { "AppliedTargetLevel", stats.AppliedTargetLevel },
+            { "ClampedPixelRatio", stats.ClampedPixelRatio }
         })));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var method = GetStringParam(@operator, "Method", "GaussianModel");
-        var validMethods = new[] { "DivideByBackground", "GaussianModel", "MorphologicalTopHat" };
-        if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Method must be DivideByBackground, GaussianModel or MorphologicalTopHat");
-        }
-
-        var kernel = GetIntParam(@operator, "KernelSize", 51);
-        if (kernel < 3 || kernel > 501)
-        {
-            return ValidationResult.Invalid("KernelSize must be between 3 and 501");
-        }
-
-        var colorMode = GetStringParam(@operator, "ColorMode", "LumaOnly");
-        var validColorModes = new[] { "LumaOnly", "PerChannel" };
-        if (!validColorModes.Contains(colorMode, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("ColorMode must be LumaOnly or PerChannel");
-        }
-
-        return ValidationResult.Valid();
+        return TryParseParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 
-    private static Mat CorrectSingleChannel(Mat src, string method, int kernelSize, Mat? background)
+    private static bool TryParseParameters(Operator @operator, out ResolvedConfig config, out string error)
     {
-        return method.ToLowerInvariant() switch
+        config = default;
+        error = string.Empty;
+
+        var rawMethod = GetRawString(@operator, "Method", "GaussianModel");
+        var method = ValidMethods.FirstOrDefault(m => m.Equals(rawMethod, StringComparison.OrdinalIgnoreCase));
+        if (method == null)
         {
-            "dividebybackground" when background != null => CorrectByBackground(src, background),
+            error = "Method must be DivideByBackground, GaussianModel, MorphologicalTopHat, PolynomialSurface or MorphologicalBackground";
+            return false;
+        }
+
+        var rawColorMode = GetRawString(@operator, "ColorMode", "LumaOnly");
+        var colorMode = ValidColorModes.FirstOrDefault(c => c.Equals(rawColorMode, StringComparison.OrdinalIgnoreCase));
+        if (colorMode == null)
+        {
+            error = "ColorMode must be LumaOnly or PerChannel";
+            return false;
+        }
+
+        var isTopHat = method.Equals("MorphologicalTopHat", StringComparison.OrdinalIgnoreCase);
+        var isPolynomial = method.Equals("PolynomialSurface", StringComparison.OrdinalIgnoreCase);
+        var isMorphBg = method.Equals("MorphologicalBackground", StringComparison.OrdinalIgnoreCase);
+        var usesKernel = !method.Equals("DivideByBackground", StringComparison.OrdinalIgnoreCase) && !isPolynomial;
+
+        var kernel = 51;
+        if (usesKernel)
+        {
+            if (!TryParseStrictInt(@operator, "KernelSize", 51, out kernel) || kernel < 3 || kernel > 501)
+            {
+                error = "KernelSize must be between 3 and 501";
+                return false;
+            }
+        }
+
+        var polyOrder = 2;
+        if (isPolynomial)
+        {
+            if (!TryParseStrictInt(@operator, "PolynomialOrder", 2, out polyOrder) || (polyOrder != 2 && polyOrder != 3))
+            {
+                error = "PolynomialOrder must be 2 or 3";
+                return false;
+            }
+        }
+
+        var polarity = ShadingForegroundPolarity.DarkForeground;
+        if (isPolynomial || isMorphBg)
+        {
+            var rawPolarity = GetRawString(@operator, "ForegroundPolarity", "DarkForeground");
+            var polarityName = ValidPolarities.FirstOrDefault(p => p.Equals(rawPolarity, StringComparison.OrdinalIgnoreCase));
+            if (polarityName == null)
+            {
+                error = "ForegroundPolarity must be DarkForeground, BrightForeground or Auto";
+                return false;
+            }
+
+            polarity = polarityName switch
+            {
+                "BrightForeground" => ShadingForegroundPolarity.BrightForeground,
+                "Auto" => ShadingForegroundPolarity.Auto,
+                _ => ShadingForegroundPolarity.DarkForeground
+            };
+        }
+
+        var downsampleFactor = 4;
+        if (isMorphBg)
+        {
+            if (!TryParseStrictInt(@operator, "DownsampleFactor", 4, out downsampleFactor) || downsampleFactor < 1 || downsampleFactor > 16)
+            {
+                error = "DownsampleFactor must be between 1 and 16";
+                return false;
+            }
+        }
+
+        var maxGain = 4.0;
+        var darkOffset = 0.0;
+        var targetLevelMode = ShadingTargetLevelMode.BackgroundMedian;
+        var targetLevel = 180.0;
+
+        if (!isTopHat)
+        {
+            if (!TryParseStrictFiniteDouble(@operator, "MaxGain", 4.0, out maxGain) || maxGain < 1.0 || maxGain > 20.0)
+            {
+                error = "MaxGain must be a finite number between 1.0 and 20.0";
+                return false;
+            }
+
+            if (!TryParseStrictFiniteDouble(@operator, "DarkOffset", 0.0, out darkOffset) || darkOffset < 0.0 || darkOffset > 65535.0)
+            {
+                error = "DarkOffset must be a finite number between 0.0 and 65535.0";
+                return false;
+            }
+
+            var rawTargetMode = GetRawString(@operator, "TargetLevelMode", "BackgroundMedian");
+            var targetModeName = ValidTargetLevelModes.FirstOrDefault(m => m.Equals(rawTargetMode, StringComparison.OrdinalIgnoreCase));
+            if (targetModeName == null)
+            {
+                error = "TargetLevelMode must be BackgroundMedian, BackgroundMean or Fixed";
+                return false;
+            }
+
+            targetLevelMode = targetModeName switch
+            {
+                "BackgroundMean" => ShadingTargetLevelMode.BackgroundMean,
+                "Fixed" => ShadingTargetLevelMode.Fixed,
+                _ => ShadingTargetLevelMode.BackgroundMedian
+            };
+
+            if (targetLevelMode == ShadingTargetLevelMode.Fixed)
+            {
+                if (!TryParseStrictFiniteDouble(@operator, "TargetLevel", 180.0, out targetLevel) ||
+                    targetLevel < 0.000001 ||
+                    targetLevel > 65535.0)
+                {
+                    error = "TargetLevel must be a finite number between 0.000001 and 65535.0";
+                    return false;
+                }
+
+                if (targetLevel <= darkOffset)
+                {
+                    error = "TargetLevel must be greater than DarkOffset when TargetLevelMode is Fixed";
+                    return false;
+                }
+            }
+        }
+
+        config = new ResolvedConfig(
+            method,
+            ToOdd(kernel),
+            colorMode,
+            polyOrder,
+            polarity,
+            new ShadingFlatFieldOptions(maxGain, darkOffset, targetLevelMode, targetLevel),
+            downsampleFactor);
+        return true;
+    }
+
+    private static bool IsFloatingDepth(int depth) => depth == MatType.CV_32F || depth == MatType.CV_64F;
+
+    private static string GetRawString(Operator @operator, string name, string defaultValue)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.GetValue();
+        if (raw == null)
+        {
+            return defaultValue;
+        }
+
+        var text = Convert.ToString(raw, CultureInfo.InvariantCulture)?.Trim();
+        return string.IsNullOrEmpty(text) ? defaultValue : text;
+    }
+
+    private static bool TryParseStrictInt(Operator @operator, string name, int defaultValue, out int value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.GetValue();
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        if (raw is int i)
+        {
+            value = i;
+            return true;
+        }
+
+        if (raw is long l && l >= int.MinValue && l <= int.MaxValue)
+        {
+            value = (int)l;
+            return true;
+        }
+
+        var text = Convert.ToString(raw, CultureInfo.InvariantCulture)?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool TryParseStrictFiniteDouble(Operator @operator, string name, double defaultValue, out double value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.GetValue();
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        if (raw is double d)
+        {
+            value = d;
+            return double.IsFinite(d);
+        }
+
+        if (raw is float f)
+        {
+            value = f;
+            return float.IsFinite(f);
+        }
+
+        if (raw is int i)
+        {
+            value = i;
+            return true;
+        }
+
+        if (raw is long l)
+        {
+            value = l;
+            return true;
+        }
+
+        if (raw is decimal dec)
+        {
+            value = (double)dec;
+            return double.IsFinite(value);
+        }
+
+        var text = Convert.ToString(raw, CultureInfo.InvariantCulture)?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+            && double.IsFinite(value);
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) CorrectSingleChannel(
+        Mat src,
+        ResolvedConfig config,
+        Mat? background)
+    {
+        return config.Method.ToLowerInvariant() switch
+        {
+            "dividebybackground" when background != null => CorrectByBackground(src, background, config.FlatFieldOptions),
             "dividebybackground" => throw new InvalidOperationException("Background input is required for DivideByBackground mode"),
-            "gaussianmodel" => CorrectByGaussianModel(src, kernelSize),
-            "morphologicaltophat" => CorrectByTopHat(src, kernelSize),
+            "gaussianmodel" => CorrectByGaussianModel(src, config.KernelSize, config.FlatFieldOptions),
+            "morphologicaltophat" => CorrectByTopHat(src, config.KernelSize),
+            "polynomialsurface" => CorrectByPolynomialSurface(src, config),
+            "morphologicalbackground" => CorrectByMorphologicalBackground(src, config),
             _ => throw new InvalidOperationException("Unsupported shading correction method")
         };
     }
 
-    private static Mat CorrectByBackground(Mat gray, Mat background)
+    private static (Mat Result, ShadingCorrectionStats Stats) CorrectByBackground(
+        Mat gray,
+        Mat background,
+        ShadingFlatFieldOptions options)
     {
         using var extractedBackground = background.Channels() == 1 ? null : ExtractGray(background);
         var backgroundChannel = extractedBackground ?? background;
-        return DivideByIlluminationModel(gray, backgroundChannel);
+        return DivideByIlluminationModel(gray, backgroundChannel, options);
     }
 
-    private static Mat ApplyPerChannel(Mat src, Mat? background, Func<Mat, Mat?, Mat> processor)
+    private static (Mat Result, ShadingCorrectionStats Stats) ApplyPerChannel(
+        Mat src,
+        Mat? background,
+        Func<Mat, Mat?, (Mat Result, ShadingCorrectionStats Stats)> processor)
     {
         Cv2.Split(src, out var srcChannels);
         Mat[]? backgroundChannels = null;
         Mat? sharedBackground = null;
         var processed = new Mat[srcChannels.Length];
+        var channelStats = new ShadingCorrectionStats[srcChannels.Length];
 
         try
         {
@@ -210,12 +515,12 @@ public class ShadingCorrectionOperator : OperatorBase
             for (var i = 0; i < srcChannels.Length; i++)
             {
                 var backgroundChannel = backgroundChannels != null ? backgroundChannels[i] : sharedBackground;
-                processed[i] = processor(srcChannels[i], backgroundChannel);
+                (processed[i], channelStats[i]) = processor(srcChannels[i], backgroundChannel);
             }
 
             var result = new Mat();
             Cv2.Merge(processed, result);
-            return result;
+            return (result, AggregateStats(channelStats));
         }
         finally
         {
@@ -241,12 +546,47 @@ public class ShadingCorrectionOperator : OperatorBase
         }
     }
 
-    private static Mat ApplyLumaChannel(Mat src, Mat? background, Func<Mat, Mat?, Mat> processor)
+    private static ShadingCorrectionStats AggregateStats(ShadingCorrectionStats[] stats)
+    {
+        if (stats.Length == 0)
+        {
+            return new ShadingCorrectionStats(0, 0, 0, 0, 0, 0);
+        }
+
+        var min = double.PositiveInfinity;
+        var max = double.NegativeInfinity;
+        var meanSum = 0.0;
+        var medianSum = 0.0;
+        var targetSum = 0.0;
+        var clampSum = 0.0;
+
+        foreach (var item in stats)
+        {
+            if (item.BackgroundMin < min) min = item.BackgroundMin;
+            if (item.BackgroundMax > max) max = item.BackgroundMax;
+            meanSum += item.BackgroundMean;
+            medianSum += item.BackgroundMedian;
+            targetSum += item.AppliedTargetLevel;
+            clampSum += item.ClampedPixelRatio;
+        }
+
+        var n = stats.Length;
+        return new ShadingCorrectionStats(min, max, meanSum / n, medianSum / n, targetSum / n, clampSum / n);
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) ApplyLumaChannel(
+        Mat src,
+        Mat? background,
+        Func<Mat, Mat?, (Mat Result, ShadingCorrectionStats Stats)> processor)
     {
         return ApplyLumaChannel(src, background, processor, allowByteFallback: true);
     }
 
-    private static Mat ApplyLumaChannel(Mat src, Mat? background, Func<Mat, Mat?, Mat> processor, bool allowByteFallback)
+    private static (Mat Result, ShadingCorrectionStats Stats) ApplyLumaChannel(
+        Mat src,
+        Mat? background,
+        Func<Mat, Mat?, (Mat Result, ShadingCorrectionStats Stats)> processor,
+        bool allowByteFallback)
     {
         using var yuv = new Mat();
         Cv2.CvtColor(src, yuv, ColorConversionCodes.BGR2YUV);
@@ -255,7 +595,7 @@ public class ShadingCorrectionOperator : OperatorBase
 
         try
         {
-            Mat? processedLuma = processor(channels[0], backgroundLuma);
+            var (processedLuma, stats) = processor(channels[0], backgroundLuma);
             try
             {
                 if (processedLuma.Type() != channels[0].Type())
@@ -286,14 +626,14 @@ public class ShadingCorrectionOperator : OperatorBase
 
                 channels[0].Dispose();
                 channels[0] = processedLuma;
-                processedLuma = null;
+                processedLuma = null!;
 
                 using var merged = new Mat();
                 Cv2.Merge(channels, merged);
 
                 var result = new Mat();
                 Cv2.CvtColor(merged, result, ColorConversionCodes.YUV2BGR);
-                return result;
+                return (result, stats);
             }
             finally
             {
@@ -386,9 +726,7 @@ public class ShadingCorrectionOperator : OperatorBase
     {
         if (src.Channels() == 1)
         {
-            double minValue;
-            double maxValue;
-            Cv2.MinMaxLoc(src, out minValue, out maxValue);
+            Cv2.MinMaxLoc(src, out double minValue, out double maxValue);
             return (minValue, maxValue);
         }
 
@@ -400,9 +738,7 @@ public class ShadingCorrectionOperator : OperatorBase
 
             foreach (var channel in channels)
             {
-                double channelMin;
-                double channelMax;
-                Cv2.MinMaxLoc(channel, out channelMin, out channelMax);
+                Cv2.MinMaxLoc(channel, out double channelMin, out double channelMax);
                 minValue = Math.Min(minValue, channelMin);
                 maxValue = Math.Max(maxValue, channelMax);
             }
@@ -418,36 +754,324 @@ public class ShadingCorrectionOperator : OperatorBase
         }
     }
 
-    private static Mat CorrectByGaussianModel(Mat gray, int kernelSize)
+    private static (Mat Result, ShadingCorrectionStats Stats) CorrectByGaussianModel(
+        Mat gray,
+        int kernelSize,
+        ShadingFlatFieldOptions options)
     {
         using var background = new Mat();
         Cv2.GaussianBlur(gray, background, new Size(kernelSize, kernelSize), 0);
-
-        return DivideByIlluminationModel(gray, background);
+        return DivideByIlluminationModel(gray, background, options);
     }
 
-    private static Mat DivideByIlluminationModel(Mat gray, Mat background)
+    private static (Mat Result, ShadingCorrectionStats Stats) CorrectByPolynomialSurface(
+        Mat gray,
+        ResolvedConfig config)
     {
+        var (gridW, gridH) = ShadingCorrectionEngine.ComputePolynomialGridSize(gray.Width, gray.Height, PolynomialGridMaxDim);
+        var polyOptions = new ShadingPolynomialOptions(config.PolynomialOrder, config.ForegroundPolarity, PolynomialMaxIterations);
+
+        if (gray.Depth() == MatType.CV_64F)
+        {
+            using var small64 = new Mat();
+            if (gridW == gray.Width && gridH == gray.Height)
+            {
+                gray.CopyTo(small64);
+            }
+            else
+            {
+                Cv2.Resize(gray, small64, new Size(gridW, gridH), 0, 0, InterpolationFlags.Area);
+            }
+
+            var fit64 = ShadingCorrectionEngine.FitRobustPolynomialBackground(
+                CopyMatToDoubleArray(small64),
+                gridW,
+                gridH,
+                polyOptions);
+
+            var srcBuf64 = CopyMatToDoubleArray(gray);
+            var bgBuf64 = new double[srcBuf64.Length];
+            var dstBuf64 = new double[srcBuf64.Length];
+            ShadingCorrectionEngine.EvaluatePolynomialSurface(fit64, gray.Width, gray.Height, bgBuf64);
+            var stats64 = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(srcBuf64, bgBuf64, dstBuf64, config.FlatFieldOptions);
+            return (CopyDoubleArrayToMat(dstBuf64, gray.Rows, gray.Cols), stats64);
+        }
+
+        using var src32 = new Mat();
+        gray.ConvertTo(src32, MatType.CV_32FC1);
+
+        using var small32 = new Mat();
+        if (gridW == src32.Width && gridH == src32.Height)
+        {
+            src32.CopyTo(small32);
+        }
+        else
+        {
+            Cv2.Resize(src32, small32, new Size(gridW, gridH), 0, 0, InterpolationFlags.Area);
+        }
+
+        var fit32 = ShadingCorrectionEngine.FitRobustPolynomialBackground(
+            CopyMatToFloatArray(small32),
+            gridW,
+            gridH,
+            polyOptions);
+
+        var srcBuf32 = CopyMatToFloatArray(src32);
+        var bgBuf32 = new float[srcBuf32.Length];
+        var dstBuf32 = new float[srcBuf32.Length];
+        ShadingCorrectionEngine.EvaluatePolynomialSurface(fit32, src32.Width, src32.Height, bgBuf32);
+        var stats32 = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(srcBuf32, bgBuf32, dstBuf32, config.FlatFieldOptions);
+        using var corrected32 = CopyFloatArrayToMat(dstBuf32, src32.Rows, src32.Cols);
+        return (ConvertBackToSourceDepth(corrected32, gray), stats32);
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) CorrectByMorphologicalBackground(
+        Mat gray,
+        ResolvedConfig config)
+    {
+        var (scaledW, scaledH, scaledKernelW, scaledKernelH, smoothKernelW, smoothKernelH) = ShadingCorrectionEngine.ComputeMorphologyDownsample(
+            gray.Width,
+            gray.Height,
+            config.KernelSize,
+            config.DownsampleFactor);
+
+        var workingType = gray.Depth() == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        using var working = new Mat();
+        if (gray.Type() == workingType)
+        {
+            gray.CopyTo(working);
+        }
+        else
+        {
+            gray.ConvertTo(working, workingType);
+        }
+
+        using var small = new Mat();
+        if (scaledW == working.Width && scaledH == working.Height)
+        {
+            working.CopyTo(small);
+        }
+        else
+        {
+            Cv2.Resize(working, small, new Size(scaledW, scaledH), 0, 0, InterpolationFlags.Area);
+        }
+
+        var morphType = ResolveMorphologyType(small, config.ForegroundPolarity);
+        using var se = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(scaledKernelW, scaledKernelH));
+        using var bgSmall = new Mat();
+        Cv2.MorphologyEx(small, bgSmall, morphType, se);
+        Cv2.GaussianBlur(bgSmall, bgSmall, new Size(smoothKernelW, smoothKernelH), 0);
+
+        using var bgFull = new Mat();
+        if (scaledW == working.Width && scaledH == working.Height)
+        {
+            bgSmall.CopyTo(bgFull);
+        }
+        else
+        {
+            Cv2.Resize(bgSmall, bgFull, working.Size(), 0, 0, InterpolationFlags.Linear);
+        }
+
+        if (gray.Depth() == MatType.CV_64F)
+        {
+            return DivideDoubleMatrices(working, bgFull, config.FlatFieldOptions);
+        }
+
+        return DivideFloatMatrices(working, bgFull, gray, config.FlatFieldOptions);
+    }
+
+    private static MorphTypes ResolveMorphologyType(Mat smallWorking, ShadingForegroundPolarity polarity)
+    {
+        if (polarity == ShadingForegroundPolarity.DarkForeground)
+        {
+            return MorphTypes.Close;
+        }
+
+        if (polarity == ShadingForegroundPolarity.BrightForeground)
+        {
+            return MorphTypes.Open;
+        }
+
+        // Auto：通过中位数与均值的偏度判断背景主导侧（中位数 >= 均值说明亮背景+暗目标，选用 Close）
+        var stats = smallWorking.Depth() == MatType.CV_64F
+            ? ShadingCorrectionEngine.ComputeBasicStats(CopyMatToDoubleArray(smallWorking))
+            : ShadingCorrectionEngine.ComputeBasicStats(CopyMatToFloatArray(smallWorking));
+        return stats.BackgroundMedian >= stats.BackgroundMean ? MorphTypes.Close : MorphTypes.Open;
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) DivideByIlluminationModel(
+        Mat gray,
+        Mat background,
+        ShadingFlatFieldOptions options)
+    {
+        if (gray.Depth() == MatType.CV_64F)
+        {
+            using var src64 = gray.Type() == MatType.CV_64FC1 ? CreateSharedImageHeader(gray) : ConvertSingleChannel(gray, MatType.CV_64FC1);
+            using var bg64 = background.Type() == MatType.CV_64FC1 ? CreateSharedImageHeader(background) : ConvertSingleChannel(background, MatType.CV_64FC1);
+            return DivideDoubleMatrices(src64, bg64, options);
+        }
+
         using var src32 = new Mat();
         using var bg32 = new Mat();
         gray.ConvertTo(src32, MatType.CV_32FC1);
         background.ConvertTo(bg32, MatType.CV_32FC1);
-
-        using var denom = new Mat();
-        Cv2.Add(bg32, Scalar.All(1.0), denom);
-
-        using var corrected32 = new Mat();
-        var targetLevel = Math.Max(1.0, Cv2.Mean(bg32).Val0);
-        Cv2.Divide(src32, denom, corrected32, targetLevel);
-        return ConvertBackToSourceDepth(corrected32, gray);
+        return DivideFloatMatrices(src32, bg32, gray, options);
     }
 
-    private static Mat CorrectByTopHat(Mat gray, int kernelSize)
+    private static Mat ConvertSingleChannel(Mat src, MatType targetType)
+    {
+        var converted = new Mat();
+        src.ConvertTo(converted, targetType);
+        return converted;
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) DivideFloatMatrices(
+        Mat src32,
+        Mat bg32,
+        Mat reference,
+        ShadingFlatFieldOptions options)
+    {
+        var srcBuf = CopyMatToFloatArray(src32);
+        var bgBuf = CopyMatToFloatArray(bg32);
+        var dstBuf = new float[srcBuf.Length];
+
+        var stats = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(srcBuf, bgBuf, dstBuf, options);
+        using var corrected32 = CopyFloatArrayToMat(dstBuf, src32.Rows, src32.Cols);
+        return (ConvertBackToSourceDepth(corrected32, reference), stats);
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) DivideDoubleMatrices(
+        Mat src64,
+        Mat bg64,
+        ShadingFlatFieldOptions options)
+    {
+        var srcBuf = CopyMatToDoubleArray(src64);
+        var bgBuf = CopyMatToDoubleArray(bg64);
+        var dstBuf = new double[srcBuf.Length];
+
+        var stats = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(srcBuf, bgBuf, dstBuf, options);
+        return (CopyDoubleArrayToMat(dstBuf, src64.Rows, src64.Cols), stats);
+    }
+
+    private static (Mat Result, ShadingCorrectionStats Stats) CorrectByTopHat(Mat gray, int kernelSize)
     {
         using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(kernelSize, kernelSize));
         var result = new Mat();
         Cv2.MorphologyEx(gray, result, MorphTypes.TopHat, kernel);
-        return result;
+
+        if (gray.Depth() == MatType.CV_64F)
+        {
+            var stats64 = ShadingCorrectionEngine.ComputeBasicStats(CopyMatToDoubleArray(gray));
+            return (result, stats64);
+        }
+
+        using var gray32 = new Mat();
+        gray.ConvertTo(gray32, MatType.CV_32FC1);
+        var stats32 = ShadingCorrectionEngine.ComputeBasicStats(CopyMatToFloatArray(gray32));
+        return (result, stats32);
+    }
+
+    private static bool HasOnlyFiniteValues(Mat mat)
+    {
+        if (mat.Depth() == MatType.CV_32F)
+        {
+            foreach (var value in CopyMatToFloatArray(mat))
+            {
+                if (!float.IsFinite(value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (mat.Depth() == MatType.CV_64F)
+        {
+            foreach (var value in CopyMatToDoubleArray(mat))
+            {
+                if (!double.IsFinite(value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return true;
+    }
+
+    private static float[] CopyMatToFloatArray(Mat mat32)
+    {
+        if (mat32.Depth() != MatType.CV_32F)
+        {
+            throw new InvalidOperationException($"Expected CV_32F matrix, received depth {mat32.Depth()}.");
+        }
+
+        var count = checked(mat32.Rows * mat32.Cols * mat32.Channels());
+        var buffer = new float[count];
+        if (count == 0)
+        {
+            return buffer;
+        }
+
+        if (mat32.IsContinuous())
+        {
+            Marshal.Copy(mat32.Data, buffer, 0, count);
+            return buffer;
+        }
+
+        using var contiguous = mat32.Clone();
+        Marshal.Copy(contiguous.Data, buffer, 0, count);
+        return buffer;
+    }
+
+    private static double[] CopyMatToDoubleArray(Mat mat64)
+    {
+        if (mat64.Depth() != MatType.CV_64F)
+        {
+            throw new InvalidOperationException($"Expected CV_64F matrix, received depth {mat64.Depth()}.");
+        }
+
+        var count = checked(mat64.Rows * mat64.Cols * mat64.Channels());
+        var buffer = new double[count];
+        if (count == 0)
+        {
+            return buffer;
+        }
+
+        if (mat64.IsContinuous())
+        {
+            Marshal.Copy(mat64.Data, buffer, 0, count);
+            return buffer;
+        }
+
+        using var contiguous = mat64.Clone();
+        Marshal.Copy(contiguous.Data, buffer, 0, count);
+        return buffer;
+    }
+
+    private static Mat CopyFloatArrayToMat(float[] buffer, int rows, int cols)
+    {
+        var mat = new Mat(rows, cols, MatType.CV_32FC1);
+        if (buffer.Length > 0)
+        {
+            Marshal.Copy(buffer, 0, mat.Data, buffer.Length);
+        }
+
+        return mat;
+    }
+
+    private static Mat CopyDoubleArrayToMat(double[] buffer, int rows, int cols)
+    {
+        var mat = new Mat(rows, cols, MatType.CV_64FC1);
+        if (buffer.Length > 0)
+        {
+            Marshal.Copy(buffer, 0, mat.Data, buffer.Length);
+        }
+
+        return mat;
     }
 
     private static int ToOdd(int value)
@@ -489,5 +1113,13 @@ public class ShadingCorrectionOperator : OperatorBase
         clipped.ConvertTo(result, MatType.MakeType(reference.Depth(), 1));
         return result;
     }
-}
 
+    private readonly record struct ResolvedConfig(
+        string Method,
+        int KernelSize,
+        string ColorMode,
+        int PolynomialOrder,
+        ShadingForegroundPolarity ForegroundPolarity,
+        ShadingFlatFieldOptions FlatFieldOptions,
+        int DownsampleFactor);
+}

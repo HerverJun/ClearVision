@@ -414,7 +414,9 @@ internal static class ImageInputRuntimeContractEvaluator
             GetString(@operator, "Method", "GaussianModel"),
             "DivideByBackground",
             "GaussianModel",
-            "MorphologicalTopHat");
+            "MorphologicalTopHat",
+            "PolynomialSurface",
+            "MorphologicalBackground");
         var colorMode = Canonical(
             GetString(@operator, "ColorMode", "LumaOnly"),
             "LumaOnly",
