@@ -909,8 +909,15 @@ public class StereoCalibrationOperator : OperatorBase
         if (rightMat.Channels() == 1)
             Cv2.CvtColor(rightMat, rightColor, ColorConversionCodes.GRAY2BGR);
 
-        leftColor.CopyTo(result[new Rect(0, 0, leftMat.Width, leftMat.Height)]);
-        rightColor.CopyTo(result[new Rect(leftMat.Width, 0, rightMat.Width, rightMat.Height)]);
+        using (var leftRoi = result[new Rect(0, 0, leftMat.Width, leftMat.Height)])
+        {
+            leftColor.CopyTo(leftRoi);
+        }
+
+        using (var rightRoi = result[new Rect(leftMat.Width, 0, rightMat.Width, rightMat.Height)])
+        {
+            rightColor.CopyTo(rightRoi);
+        }
 
         // 绘制角点
         foreach (var corner in leftCorners)
@@ -957,8 +964,15 @@ public class StereoCalibrationOperator : OperatorBase
 
             // 创建并排显示
             var result = new Mat(leftRectified.Height, leftRectified.Width * 2, MatType.CV_8UC3);
-            leftRectified.CopyTo(result[new Rect(0, 0, leftRectified.Width, leftRectified.Height)]);
-            rightRectified.CopyTo(result[new Rect(leftRectified.Width, 0, rightRectified.Width, rightRectified.Height)]);
+            using (var leftRoi = result[new Rect(0, 0, leftRectified.Width, leftRectified.Height)])
+            {
+                leftRectified.CopyTo(leftRoi);
+            }
+
+            using (var rightRoi = result[new Rect(leftRectified.Width, 0, rightRectified.Width, rightRectified.Height)])
+            {
+                rightRectified.CopyTo(rightRoi);
+            }
 
             // 绘制水平线验证极线对齐
             for (int y = 0; y < result.Height; y += 30)
@@ -1227,16 +1241,16 @@ public class StereoCalibrationOperator : OperatorBase
             diagnostics.Add($"Per-view outliers: {string.Join(", ", perViewOutliers)}");
         }
 
-        var metricsAreFinite =
-            double.IsFinite(stereoMeanError) &&
-            double.IsFinite(leftMeanError) &&
-            double.IsFinite(rightMeanError) &&
-            double.IsFinite(maxPerViewError) &&
-            double.IsFinite(epipolarError);
+        var metricsAreValid =
+            double.IsFinite(stereoMeanError) && stereoMeanError >= 0 &&
+            double.IsFinite(leftMeanError) && leftMeanError >= 0 &&
+            double.IsFinite(rightMeanError) && rightMeanError >= 0 &&
+            double.IsFinite(maxPerViewError) && maxPerViewError >= 0 &&
+            double.IsFinite(epipolarError) && epipolarError >= 0;
 
         var accepted =
             validPairs >= minValidPairs &&
-            metricsAreFinite &&
+            metricsAreValid &&
             stereoMeanError <= StereoMeanErrorAcceptanceThreshold &&
             Math.Max(leftMeanError, rightMeanError) <= CameraMeanErrorAcceptanceThreshold &&
             maxPerViewError <= PerViewErrorAcceptanceThreshold &&

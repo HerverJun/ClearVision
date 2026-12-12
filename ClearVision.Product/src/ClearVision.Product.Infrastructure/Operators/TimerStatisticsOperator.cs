@@ -205,6 +205,11 @@ public class TimerStatisticsOperator : OperatorBase
 
         if (inputs != null && inputs.TryGetValue("Trigger", out var trigger))
         {
+            if (trigger is ImageWrapper triggerImage)
+            {
+                triggerImage.AddRef();
+            }
+
             output["Trigger"] = trigger;
         }
 

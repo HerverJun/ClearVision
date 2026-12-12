@@ -658,9 +658,8 @@ public class PlanarMatchingOperator : OperatorBase
 
                 features.OrderNode = TemplateCacheOrder.AddLast(cacheKey);
                 TemplateCache[cacheKey] = features;
+                return features.Clone();
             }
-
-            return features.Clone();
         }
         catch (Exception ex)
         {

@@ -189,6 +189,14 @@ public class TemplateMatchOperator : OperatorBase
             }
 
             var isMatch = matches.Count > 0;
+            var bestMatch = matches.FirstOrDefault();
+            var position = bestMatch?.GetReferencePosition() ?? new Position(0, 0);
+            var methodDescriptor = GetMethodDescriptor(matchMethod, normalizedDomain);
+            if (!isMatch)
+            {
+                return Task.FromResult(CreateNoMatchOutput(src, methodDescriptor, preparedTemplate.Size(), "No match above threshold.", poseSearch));
+            }
+
             var resultImage = src.Clone();
             foreach (var match in matches)
             {
@@ -203,14 +211,6 @@ public class TemplateMatchOperator : OperatorBase
                     0.5,
                     new Scalar(0, 255, 0),
                     1);
-            }
-
-            var bestMatch = matches.FirstOrDefault();
-            var position = bestMatch?.GetReferencePosition() ?? new Position(0, 0);
-            var methodDescriptor = GetMethodDescriptor(matchMethod, normalizedDomain);
-            if (!isMatch)
-            {
-                return Task.FromResult(CreateNoMatchOutput(src, methodDescriptor, preparedTemplate.Size(), "No match above threshold.", poseSearch));
             }
 
             var additionalData = new Dictionary<string, object>

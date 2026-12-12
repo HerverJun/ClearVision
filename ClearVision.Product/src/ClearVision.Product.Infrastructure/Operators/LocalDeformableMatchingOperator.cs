@@ -1145,9 +1145,8 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
             template.OrderNode = TemplateCacheOrder.AddLast(cacheKey);
             TemplateCache[cacheKey] = template;
+            return template.Clone();
         }
-
-        return template.Clone();
     }
 
     private OperatorExecutionOutput CreateSuccessOutput(Mat image, IReadOnlyList<DeformableMatchResult> matches,

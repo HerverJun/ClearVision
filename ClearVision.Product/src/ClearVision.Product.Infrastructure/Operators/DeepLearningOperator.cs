@@ -1916,8 +1916,9 @@ public class DeepLearningOperator : OperatorBase
         var selection = SelectDetectionOutputIndex(outputNames, outputShapes, knownLabelCount);
         var selectedShape = outputShapes[selection.SelectedIndex];
         var selectedTensor = outputTensors[selection.SelectedIndex];
-        var selectedDenseTensor = selectedTensor as DenseTensor<float>
-            ?? CopyTensorToDense(selectedTensor, selectedShape);
+        // OnnxRuntime AsTensor<float>() returns a DenseTensor<float> backed by native OrtValue memory
+        // owned by `results`, which is disposed upon returning from this method. Always copy to managed memory.
+        var selectedDenseTensor = CopyTensorToDense(selectedTensor, selectedShape);
 
         return new InferenceTensorSelection(
             selectedDenseTensor,

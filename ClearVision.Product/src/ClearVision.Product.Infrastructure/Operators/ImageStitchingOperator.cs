@@ -61,9 +61,10 @@ public class ImageStitchingOperator : OperatorBase
         double overlapRatio;
 
         if (method.Equals("FeatureBased", StringComparison.OrdinalIgnoreCase) &&
-            TryFeatureBasedStitch(src1, src2, blendMode, out stitched, out overlapRatio))
+            TryFeatureBasedStitch(src1, src2, blendMode, out var featureStitched, out overlapRatio) &&
+            featureStitched != null)
         {
-            // stitched by feature matches
+            stitched = featureStitched;
         }
         else
         {
@@ -99,9 +100,9 @@ public class ImageStitchingOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static bool TryFeatureBasedStitch(Mat src1, Mat src2, string blendMode, out Mat stitched, out double overlapRatio)
+    private static bool TryFeatureBasedStitch(Mat src1, Mat src2, string blendMode, out Mat? stitched, out double overlapRatio)
     {
-        stitched = new Mat();
+        stitched = null;
         overlapRatio = 0.0;
 
         using var gray1 = new Mat();
@@ -183,12 +184,29 @@ public class ImageStitchingOperator : OperatorBase
         };
         var warpedCorners = Cv2.PerspectiveTransform(src2Corners, homography);
         var allCorners = src1Corners.Concat(warpedCorners).ToArray();
+        if (allCorners.Any(point => !float.IsFinite(point.X) || !float.IsFinite(point.Y)))
+        {
+            return false;
+        }
+
         var minX = Math.Floor(allCorners.Min(point => point.X));
         var minY = Math.Floor(allCorners.Min(point => point.Y));
         var maxX = Math.Ceiling(allCorners.Max(point => point.X));
         var maxY = Math.Ceiling(allCorners.Max(point => point.Y));
-        var width = Math.Max(1, (int)(maxX - minX));
-        var height = Math.Max(1, (int)(maxY - minY));
+        var spanX = maxX - minX;
+        var spanY = maxY - minY;
+        var maxCanvasWidth = Math.Max(4096, (src1.Width + src2.Width) * 3);
+        var maxCanvasHeight = Math.Max(4096, (src1.Height + src2.Height) * 3);
+        if (!double.IsFinite(spanX) || !double.IsFinite(spanY) ||
+            spanX <= 0 || spanY <= 0 ||
+            spanX > maxCanvasWidth || spanY > maxCanvasHeight ||
+            spanX * spanY > 64_000_000.0)
+        {
+            return false;
+        }
+
+        var width = Math.Max(1, (int)spanX);
+        var height = Math.Max(1, (int)spanY);
 
         using var translation = Mat.Eye(3, 3, MatType.CV_64FC1).ToMat();
         translation.Set(0, 2, -minX);
