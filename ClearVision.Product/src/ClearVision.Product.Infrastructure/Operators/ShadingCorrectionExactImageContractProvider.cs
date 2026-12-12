@@ -5,6 +5,23 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 public sealed class ShadingCorrectionExactImageContractProvider : IOperatorImageContractProvider
 {
+    private static readonly string[] AllMethods =
+    [
+        "DivideByBackground",
+        "GaussianModel",
+        "MorphologicalTopHat",
+        "PolynomialSurface",
+        "MorphologicalBackground"
+    ];
+
+    private static readonly string[] SelfEstimatedMethods =
+    [
+        "GaussianModel",
+        "MorphologicalTopHat",
+        "PolynomialSurface",
+        "MorphologicalBackground"
+    ];
+
     public IReadOnlyList<ImageInputContract> GetContracts(
         OperatorType operatorType,
         IReadOnlyList<string> imageInputPorts,
@@ -16,7 +33,7 @@ public sealed class ShadingCorrectionExactImageContractProvider : IOperatorImage
     private static ImageInputContract CreateImageContract(string port)
     {
         var variants = new List<ImageContractVariant>();
-        foreach (var method in new[] { "DivideByBackground", "GaussianModel", "MorphologicalTopHat" })
+        foreach (var method in AllMethods)
         {
             variants.AddRange(ImageContractVariantFactory.Allowed(
                 $"{method}:LumaOnly", ["CV_8U", "CV_16U", "CV_32F", "CV_64F"], [1],
@@ -83,7 +100,7 @@ public sealed class ShadingCorrectionExactImageContractProvider : IOperatorImage
                 "E2_EXECUTABLE_PROBE"));
         }
 
-        foreach (var method in new[] { "GaussianModel", "MorphologicalTopHat" })
+        foreach (var method in SelfEstimatedMethods)
         foreach (var colorMode in new[] { "LumaOnly", "PerChannel" })
         {
             variants.AddRange(ImageContractVariantFactory.Rejected(
@@ -98,13 +115,13 @@ public sealed class ShadingCorrectionExactImageContractProvider : IOperatorImage
             ["CV_8U", "CV_16U", "CV_32F", "CV_64F"],
             [1, 3],
             ["CV_8U", "CV_16U", "CV_32F", "CV_64F"],
-            "Background is optional except for DivideByBackground; when present, admission is mode-specific and relation checks are fail-closed.",
-            "Only the declared LumaOnly C3-to-gray conversion is applied.",
-            "Output follows the primary Image contract.",
-            "Size, depth and channel compatibility are validated against the primary Image before native processing.",
+            "Background is admitted only when Method=DivideByBackground; all self-estimated methods reject Background.",
+            "Background converts BGR -> gray only for LumaOnly C3; PerChannel splits matching C3 or shares C1.",
+            "Matches primary Image output depth and channel count.",
+            "Background must match primary Image size and depth.",
             variants,
             "RejectNaNAndInfinityForFloatingVariants",
-            "IMAGE_BACKGROUND_UNSUPPORTED",
+            "IMAGE_BACKGROUND_DEPTH_UNSUPPORTED",
             OperatorImageContractResolver.ContractVersion);
     }
 }
