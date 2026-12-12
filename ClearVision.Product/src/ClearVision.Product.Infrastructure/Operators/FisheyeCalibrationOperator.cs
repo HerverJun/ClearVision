@@ -10,34 +10,40 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "鱼眼标定",
-    Description = "使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数。",
+    Description = "使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数，支持 SB 扇区检测、非对称圆点阵、迭代 MAD 离群剔除与覆盖率健康度诊断。",
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "fisheye-calibration",
-    Keywords = new[] { "Fisheye", "Calibration", "Distortion", "Kannala-Brandt" },
-    Version = "1.1.0"
+    Keywords = new[] { "Fisheye", "Calibration", "Distortion", "Kannala-Brandt", "Chessboard", "CircleGrid", "SB", "MAD" },
+    Version = "1.2.0"
 )]
+[OperatorGenerationDependency(typeof(CameraCalibrationHealthEvaluator))]
+[OperatorGenerationDependency(typeof(FisheyeCalibrationCore))]
 [InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
 [OutputPort("Image", "Result Image", PortDataType.Image)]
 [OutputPort("CalibrationData", "Calibration Data", PortDataType.String)]
 [OutputPort("CalibrationAssetId", "Calibration Asset Id", PortDataType.String)]
 [OutputPort("CalibrationAssetCandidate", "Calibration Asset Candidate", PortDataType.Boolean)]
 [OutputPort("CalibrationContentHash", "Calibration Content Hash", PortDataType.String)]
-[OperatorParam("PatternType", "Pattern Type", "enum", DefaultValue = "Chessboard", Options = new[] { "Chessboard|Chessboard", "CircleGrid|CircleGrid" })]
+[OperatorParam("PatternType", "Pattern Type", "enum", DefaultValue = "Chessboard", Options = new[] { "Chessboard|Chessboard", "CircleGrid|CircleGrid", "AsymmetricCircleGrid|AsymmetricCircleGrid" })]
 [OperatorParam("BoardWidth", "Board Width", "int", DefaultValue = 9, Min = 2, Max = 30)]
 [OperatorParam("BoardHeight", "Board Height", "int", DefaultValue = 6, Min = 2, Max = 30)]
 [OperatorParam("SquareSize", "Square Size(mm)", "double", DefaultValue = 25.0, Min = 0.1, Max = 1000.0)]
 [OperatorParam("Mode", "Mode", "enum", DefaultValue = "SingleImage", Options = new[] { "SingleImage|SingleImage", "FolderCalibration|FolderCalibration" })]
+[OperatorParam("DetectorMode", "Detector Mode", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "SectorBasedSB|SectorBasedSB", "Classic|Classic" })]
+[OperatorParam("OutlierRejectionMode", "Outlier Rejection", "enum", DefaultValue = "IterativeMad", Options = new[] { "IterativeMad|IterativeMad", "SinglePassLegacy|SinglePassLegacy" })]
+[OperatorParam("EnableHealthGate", "Enable Health Gate", "bool", DefaultValue = false)]
 [OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "")]
 [OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "")]
 [OperatorParam("RecomputeExtrinsic", "Recompute Extrinsic", "bool", DefaultValue = true)]
 [OperatorParam("CheckConditions", "Check Conditions", "bool", DefaultValue = true)]
+[OperatorParameterRule("DetectorMode", DisabledWhenAll = new[] { "PatternType!=Chessboard" }, HiddenWhenAll = new[] { "PatternType!=Chessboard" }, IgnoredWhenAll = new[] { "PatternType!=Chessboard" }, ReasonCode = "FISHEYE_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD")]
+[OperatorParameterRule("OutlierRejectionMode", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("EnableHealthGate", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("ImageFolder", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("RecomputeExtrinsic", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("CheckConditions", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 public class FisheyeCalibrationOperator : OperatorBase
 {
-    private const int MinValidFolderSamples = 12;
-    private const double MeanErrorAcceptanceThreshold = 0.35;
-    private const double MaxErrorAcceptanceThreshold = 0.60;
-    private const double OutlierThresholdScale = 1.8;
-
     public override OperatorType OperatorType => OperatorType.FisheyeCalibration;
 
     public FisheyeCalibrationOperator(ILogger<FisheyeCalibrationOperator> logger) : base(logger)
@@ -49,11 +55,21 @@ public class FisheyeCalibrationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        var validation = ValidateParameters(@operator);
+        if (!validation.IsValid)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid fisheye calibration parameters."));
+        }
+
         var patternType = GetStringParam(@operator, "PatternType", "Chessboard");
-        var boardWidth = GetIntParam(@operator, "BoardWidth", 9, 2, 30);
-        var boardHeight = GetIntParam(@operator, "BoardHeight", 6, 2, 30);
-        var squareSize = GetDoubleParam(@operator, "SquareSize", 25.0, 0.1, 1000.0);
+        _ = FisheyeCalibrationCore.TryReadIntParam(@operator, "BoardWidth", 9, out var boardWidth);
+        _ = FisheyeCalibrationCore.TryReadIntParam(@operator, "BoardHeight", 6, out var boardHeight);
+        _ = FisheyeCalibrationCore.TryReadFiniteDoubleParam(@operator, "SquareSize", 25.0, out var squareSize);
         var mode = GetStringParam(@operator, "Mode", "SingleImage");
+        var detectorMode = GetStringParam(@operator, "DetectorMode", "Auto");
+        var outlierRejectionMode = GetStringParam(@operator, "OutlierRejectionMode", "IterativeMad");
+        var enableHealthGate = GetBoolParam(@operator, "EnableHealthGate", false);
         var imageFolder = GetStringParam(@operator, "ImageFolder", "");
         var calibrationAssetId = GetStringParam(@operator, "CalibrationAssetId", string.Empty);
         var recomputeExtrinsic = GetBoolParam(@operator, "RecomputeExtrinsic", true);
@@ -66,6 +82,9 @@ public class FisheyeCalibrationOperator : OperatorBase
                 patternType,
                 patternSize,
                 squareSize,
+                detectorMode,
+                outlierRejectionMode,
+                enableHealthGate,
                 imageFolder,
                 calibrationAssetId,
                 recomputeExtrinsic,
@@ -73,44 +92,19 @@ public class FisheyeCalibrationOperator : OperatorBase
                 cancellationToken);
         }
 
-        return ExecuteSingleImagePreview(inputs, patternType, patternSize, calibrationAssetId);
+        return ExecuteSingleImagePreview(inputs, patternType, patternSize, detectorMode, calibrationAssetId);
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var boardWidth = GetIntParam(@operator, "BoardWidth", 9);
-        var boardHeight = GetIntParam(@operator, "BoardHeight", 6);
-        var squareSize = GetDoubleParam(@operator, "SquareSize", 25.0);
-        var mode = GetStringParam(@operator, "Mode", "SingleImage");
-
-        if (boardWidth < 2 || boardWidth > 30)
-        {
-            return ValidationResult.Invalid("BoardWidth must be between 2 and 30.");
-        }
-
-        if (boardHeight < 2 || boardHeight > 30)
-        {
-            return ValidationResult.Invalid("BoardHeight must be between 2 and 30.");
-        }
-
-        if (squareSize <= 0 || squareSize > 1000)
-        {
-            return ValidationResult.Invalid("SquareSize must be between 0 and 1000 mm.");
-        }
-
-        if (!mode.Equals("SingleImage", StringComparison.OrdinalIgnoreCase) &&
-            !mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Mode must be SingleImage or FolderCalibration.");
-        }
-
-        return ValidationResult.Valid();
+        return FisheyeCalibrationCore.ValidateParameters(@operator);
     }
 
     private Task<OperatorExecutionOutput> ExecuteSingleImagePreview(
         Dictionary<string, object>? inputs,
         string patternType,
         Size patternSize,
+        string detectorMode,
         string calibrationAssetId)
     {
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
@@ -124,85 +118,99 @@ public class FisheyeCalibrationOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
-        var resultImage = src.Clone();
-        using var gray = new Mat();
-        if (src.Channels() == 1)
+        Mat? resultImage = null;
+        try
         {
-            src.CopyTo(gray);
-        }
-        else
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
-
-        var diagnostics = new List<string>
-        {
-            "SingleImage mode is preview only. Use FolderCalibration to produce an accepted fisheye calibration bundle."
-        };
-        var found = TryFindCalibrationCorners(gray, patternType, patternSize, out var corners) && corners.Length > 0;
-        if (found)
-        {
-            if (patternType.Equals("Chessboard", StringComparison.OrdinalIgnoreCase))
+            using var gray = new Mat();
+            if (src.Channels() == 1)
             {
-                Cv2.CornerSubPix(
-                    gray,
-                    corners,
-                    new Size(11, 11),
-                    new Size(-1, -1),
-                    new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 30, 0.1));
+                src.CopyTo(gray);
+                resultImage = new Mat();
+                Cv2.CvtColor(src, resultImage, ColorConversionCodes.GRAY2BGR);
+            }
+            else if (src.Channels() == 4)
+            {
+                Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
+                resultImage = new Mat();
+                Cv2.CvtColor(src, resultImage, ColorConversionCodes.BGRA2BGR);
+            }
+            else
+            {
+                Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+                resultImage = src.Clone();
             }
 
-            Cv2.DrawChessboardCorners(resultImage, patternSize, corners, true);
-            diagnostics.Add($"Pattern detected with {corners.Length} corners.");
-            Cv2.PutText(resultImage, $"Preview corners: {corners.Length}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 255, 0), 2);
-        }
-        else
-        {
-            diagnostics.Add("Calibration pattern was not detected.");
-            Cv2.PutText(resultImage, "Preview only: pattern not found", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 165, 255), 2);
-        }
-
-        var bundle = new CalibrationBundleV2
-        {
-            CalibrationKind = CalibrationKindV2.FisheyeIntrinsics,
-            TransformModel = TransformModelV2.Preview,
-            SourceFrame = "image_pixel",
-            TargetFrame = "camera_normalized",
-            Unit = "px",
-            ImageSize = new CalibrationImageSizeV2
+            var diagnostics = new List<string>
             {
-                Width = src.Width,
-                Height = src.Height
-            },
-            Distortion = new CalibrationDistortionV2
+                "SingleImage mode is preview only. Use FolderCalibration to produce an accepted fisheye calibration bundle."
+            };
+            var found = TryFindCalibrationCorners(gray, patternType, patternSize, detectorMode, out var corners, out var detectorUsed) &&
+                        corners.Length > 0;
+            if (found)
             {
-                Model = DistortionModelV2.KannalaBrandt,
-                Coefficients = Array.Empty<double>()
-            },
-            Quality = CalibrationBundleV2Helpers.CreatePreviewQuality(
-                diagnostics: diagnostics,
-                sampleCount: found ? corners.Length : 0),
-            ProducerOperator = nameof(FisheyeCalibrationOperator)
-        };
+                Cv2.DrawChessboardCorners(resultImage, patternSize, corners, true);
+                diagnostics.Add($"Pattern detected with {corners.Length} corners via {detectorUsed}.");
+                Cv2.PutText(resultImage, $"Preview corners: {corners.Length} ({detectorUsed})", new Point(10, 30), HersheyFonts.HersheySimplex, 0.65, new Scalar(0, 255, 0), 2);
+            }
+            else
+            {
+                diagnostics.Add("Calibration pattern was not detected.");
+                Cv2.PutText(resultImage, "Preview only: pattern not found", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 165, 255), 2);
+            }
 
-        var calibrationJson = CalibrationBundleV2Json.Serialize(bundle);
-        var output = new Dictionary<string, object>
+            var bundle = new CalibrationBundleV2
+            {
+                CalibrationKind = CalibrationKindV2.FisheyeIntrinsics,
+                TransformModel = TransformModelV2.Preview,
+                SourceFrame = "image_pixel",
+                TargetFrame = "camera_normalized",
+                Unit = "px",
+                ImageSize = new CalibrationImageSizeV2
+                {
+                    Width = src.Width,
+                    Height = src.Height
+                },
+                Distortion = new CalibrationDistortionV2
+                {
+                    Model = DistortionModelV2.KannalaBrandt,
+                    Coefficients = Array.Empty<double>()
+                },
+                Quality = CalibrationBundleV2Helpers.CreatePreviewQuality(
+                    diagnostics: diagnostics,
+                    sampleCount: found ? corners.Length : 0),
+                ProducerOperator = nameof(FisheyeCalibrationOperator)
+            };
+
+            var calibrationJson = CalibrationBundleV2Json.Serialize(bundle);
+            var output = new Dictionary<string, object>
+            {
+                ["CalibrationData"] = calibrationJson,
+                ["Found"] = found,
+                ["Accepted"] = false,
+                ["CornerCount"] = found ? corners.Length : 0,
+                ["DetectorUsed"] = detectorUsed,
+                ["Message"] = "SingleImage mode generates preview diagnostics only."
+            };
+            CalibrationAssetCandidateOutput.AddTo(output, calibrationAssetId, calibrationJson);
+
+            var finalPreview = resultImage;
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(finalPreview, output)));
+        }
+        catch
         {
-            ["CalibrationData"] = calibrationJson,
-            ["Found"] = found,
-            ["Accepted"] = false,
-            ["CornerCount"] = found ? corners.Length : 0,
-            ["Message"] = "SingleImage mode generates preview diagnostics only."
-        };
-        CalibrationAssetCandidateOutput.AddTo(output, calibrationAssetId, calibrationJson);
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, output)));
+            resultImage?.Dispose();
+            throw;
+        }
     }
 
     private Task<OperatorExecutionOutput> ExecuteFolderCalibration(
         string patternType,
         Size patternSize,
         double squareSize,
+        string detectorMode,
+        string outlierRejectionMode,
+        bool enableHealthGate,
         string imageFolder,
         string calibrationAssetId,
         bool recomputeExtrinsic,
@@ -222,7 +230,9 @@ public class FisheyeCalibrationOperator : OperatorBase
 
         var failedFiles = new List<string>();
         var samples = new List<CalibrationSample>();
+        var detectorHits = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         Size? imageSize = null;
+        var objectPointsTemplate = CreateObjectPoints(patternType, patternSize, squareSize);
 
         foreach (var file in imageFiles)
         {
@@ -246,25 +256,17 @@ public class FisheyeCalibrationOperator : OperatorBase
                         $"Mixed image resolution detected. Expected {imageSize.Value.Width}x{imageSize.Value.Height}, but {Path.GetFileName(file)} is {img.Width}x{img.Height}."));
                 }
 
-                if (!TryFindCalibrationCorners(img, patternType, patternSize, out var corners) || corners.Length == 0)
+                if (!TryFindCalibrationCorners(img, patternType, patternSize, detectorMode, out var corners, out var usedDetector) ||
+                    corners.Length == 0)
                 {
                     failedFiles.Add($"{Path.GetFileName(file)}: pattern not found");
                     continue;
                 }
 
-                if (patternType.Equals("Chessboard", StringComparison.OrdinalIgnoreCase))
-                {
-                    Cv2.CornerSubPix(
-                        img,
-                        corners,
-                        new Size(11, 11),
-                        new Size(-1, -1),
-                        new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 30, 0.001));
-                }
-
+                detectorHits[usedDetector] = detectorHits.GetValueOrDefault(usedDetector) + 1;
                 samples.Add(new CalibrationSample(
                     Path.GetFileName(file),
-                    CreateObjectPoints(patternSize, squareSize),
+                    objectPointsTemplate,
                     corners));
             }
             catch (Exception ex)
@@ -279,59 +281,72 @@ public class FisheyeCalibrationOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("No readable image was found in folder."));
         }
 
-        if (samples.Count < MinValidFolderSamples)
+        if (samples.Count < FisheyeCalibrationCore.MinValidFolderSamples)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(
-                $"Need at least {MinValidFolderSamples} valid images. Found {samples.Count}."));
+                $"Need at least {FisheyeCalibrationCore.MinValidFolderSamples} valid images. Found {samples.Count}."));
         }
 
-        if (!TrySolveFisheyeCalibration(samples, imageSize.Value, recomputeExtrinsic, checkConditions, out var solveResult, out var solveError))
+        if (!TrySolveFisheyeCalibration(samples, imageSize.Value, recomputeExtrinsic, checkConditions, out var initialResult, out var solveError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(solveError));
         }
 
-        var outlierThreshold = Math.Max(MaxErrorAcceptanceThreshold, solveResult.MeanError * OutlierThresholdScale);
-        var inlierSamples = new List<CalibrationSample>();
-        var outlierFiles = new List<string>();
-        for (var i = 0; i < samples.Count; i++)
-        {
-            if (solveResult.ViewErrors[i] <= outlierThreshold)
+        var rejectionOutcome = FisheyeCalibrationCore.RunOutlierRejection(
+            samples,
+            initialResult,
+            initialResult.ViewErrors,
+            initialResult.MeanError,
+            outlierRejectionMode,
+            sample => sample.Source,
+            candidateSamples =>
             {
-                inlierSamples.Add(samples[i]);
-            }
-            else
-            {
-                outlierFiles.Add(samples[i].Source);
-            }
-        }
+                var ok = TrySolveFisheyeCalibration(
+                    candidateSamples,
+                    imageSize.Value,
+                    recomputeExtrinsic,
+                    checkConditions,
+                    out var refined,
+                    out var refinedError);
+                return new FisheyeSolveAttempt<CalibrationSolveResult>(
+                    ok,
+                    refined,
+                    refined.ViewErrors,
+                    refined.MeanError,
+                    refinedError);
+            },
+            (round, err) => Logger.LogWarning(
+                "Refined fisheye calibration failed during {Mode} outlier rejection round {Round}: {Error}",
+                outlierRejectionMode,
+                round,
+                err));
 
-        var finalResult = solveResult;
-        if (outlierFiles.Count > 0 && inlierSamples.Count >= MinValidFolderSamples)
-        {
-            if (TrySolveFisheyeCalibration(inlierSamples, imageSize.Value, recomputeExtrinsic, checkConditions, out var refinedResult, out var refinedError))
-            {
-                finalResult = refinedResult;
-                samples = inlierSamples;
-            }
-            else
-            {
-                Logger.LogWarning("Refined fisheye calibration failed after outlier rejection: {Error}", refinedError);
-            }
-        }
+        samples = rejectionOutcome.Samples;
+        var finalResult = rejectionOutcome.Result;
+        var outlierFiles = rejectionOutcome.RejectedSources;
 
-        var accepted =
-            samples.Count >= MinValidFolderSamples &&
-            finalResult.MeanError <= MeanErrorAcceptanceThreshold &&
-            finalResult.MaxError <= MaxErrorAcceptanceThreshold;
+        var health = EvaluateSamplesHealth(samples, finalResult.RodriguesVectors, imageSize.Value);
+        var (reprojectionPassed, accepted) = FisheyeCalibrationCore.EvaluateAcceptance(
+            samples.Count,
+            finalResult.MeanError,
+            finalResult.MaxError,
+            enableHealthGate,
+            health);
+
+        var primaryDetector = detectorHits.Count == 0
+            ? detectorMode
+            : detectorHits.OrderByDescending(kv => kv.Value).First().Key;
 
         var diagnostics = new List<string>
         {
             $"Total images: {imageFiles.Length}",
             $"Detected valid samples: {samples.Count}",
             $"Rejected during detection: {failedFiles.Count}",
-            $"Rejected as outliers: {outlierFiles.Count}",
+            $"Rejected as outliers ({outlierRejectionMode}): {outlierFiles.Count}",
+            $"Detector: {primaryDetector} (mode={detectorMode})",
             $"Mean reprojection error: {finalResult.MeanError:F4} px",
-            $"Max reprojection error: {finalResult.MaxError:F4} px"
+            $"Max reprojection error: {finalResult.MaxError:F4} px",
+            $"FOV coverage: {health.CoverageRatio * 100.0:F0}% (corners={health.CornersCovered}/4), Max tilt: {health.MaxTiltDeg:F1} deg, HealthPassed: {health.HealthPassed}"
         };
 
         if (failedFiles.Count > 0)
@@ -344,9 +359,18 @@ public class FisheyeCalibrationOperator : OperatorBase
             diagnostics.Add($"Outlier samples: {string.Join(", ", outlierFiles.Take(10))}");
         }
 
-        if (!accepted)
+        foreach (var warning in health.Warnings)
         {
-            diagnostics.Add($"Quality gate failed. Thresholds: mean<={MeanErrorAcceptanceThreshold:F2}, max<={MaxErrorAcceptanceThreshold:F2}, minSamples>={MinValidFolderSamples}.");
+            diagnostics.Add($"Health warning: {warning}");
+        }
+
+        if (!reprojectionPassed)
+        {
+            diagnostics.Add($"Quality gate failed. Thresholds: mean<={FisheyeCalibrationCore.MeanErrorAcceptanceThreshold:F2}, max<={FisheyeCalibrationCore.MaxErrorAcceptanceThreshold:F2}, minSamples>={FisheyeCalibrationCore.MinValidFolderSamples}.");
+        }
+        else if (enableHealthGate && !health.HealthPassed)
+        {
+            diagnostics.Add("Health gate failed: insufficient FOV coverage, corner coverage, or board tilt diversity.");
         }
         else
         {
@@ -388,34 +412,57 @@ public class FisheyeCalibrationOperator : OperatorBase
 
         var calibrationJson = CalibrationBundleV2Json.Serialize(bundle);
 
-        using var previewBase = Cv2.ImRead(imageFiles[0], ImreadModes.Color);
-        var resultImage = previewBase.Empty()
-            ? new Mat(imageSize.Value.Height, imageSize.Value.Width, MatType.CV_8UC3, Scalar.Black)
-            : previewBase.Clone();
-        Cv2.PutText(
-            resultImage,
-            $"Accepted: {accepted}  Mean: {finalResult.MeanError:F3}px  Max: {finalResult.MaxError:F3}px",
-            new Point(10, 30),
-            HersheyFonts.HersheySimplex,
-            0.65,
-            accepted ? new Scalar(0, 255, 0) : new Scalar(0, 165, 255),
-            2);
-
-        var output = new Dictionary<string, object>
+        Mat? resultImage = null;
+        try
         {
-            ["CalibrationData"] = calibrationJson,
-            ["Accepted"] = accepted,
-            ["CalibrationError"] = finalResult.MeanError,
-            ["MaxReprojectionError"] = finalResult.MaxError,
-            ["ImageCount"] = samples.Count,
-            ["TotalImages"] = imageFiles.Length,
-            ["Message"] = accepted
-                ? $"Fisheye calibration accepted with {samples.Count}/{imageFiles.Length} samples."
-                : "Fisheye calibration completed but did not pass quality acceptance."
-        };
-        CalibrationAssetCandidateOutput.AddTo(output, calibrationAssetId, calibrationJson);
+            using var previewBase = Cv2.ImRead(imageFiles[0], ImreadModes.Color);
+            resultImage = previewBase.Empty()
+                ? new Mat(imageSize.Value.Height, imageSize.Value.Width, MatType.CV_8UC3, Scalar.Black)
+                : previewBase.Clone();
+            Cv2.PutText(
+                resultImage,
+                $"Accepted: {accepted}  Mean: {finalResult.MeanError:F3}px  Max: {finalResult.MaxError:F3}px  Cov: {health.CoverageRatio * 100:F0}%",
+                new Point(10, 30),
+                HersheyFonts.HersheySimplex,
+                0.6,
+                accepted ? new Scalar(0, 255, 0) : new Scalar(0, 165, 255),
+                2);
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, output)));
+            var output = new Dictionary<string, object>
+            {
+                ["CalibrationData"] = calibrationJson,
+                ["Accepted"] = accepted,
+                ["CalibrationError"] = finalResult.MeanError,
+                ["ReprojectionError"] = finalResult.MeanError,
+                ["MaxReprojectionError"] = finalResult.MaxError,
+                ["PerViewErrors"] = finalResult.ViewErrors,
+                ["ImageCount"] = samples.Count,
+                ["TotalImages"] = imageFiles.Length,
+                ["RejectedDetectionCount"] = failedFiles.Count,
+                ["RejectedOutlierCount"] = outlierFiles.Count,
+                ["DetectorUsed"] = primaryDetector,
+                ["CoverageRatio"] = health.CoverageRatio,
+                ["CornersCovered"] = health.CornersCovered,
+                ["MaxTiltDeg"] = health.MaxTiltDeg,
+                ["MeanTiltDeg"] = health.MeanTiltDeg,
+                ["HealthPassed"] = health.HealthPassed,
+                ["HealthWarnings"] = health.Warnings,
+                ["Diagnostics"] = diagnostics,
+                ["Message"] = accepted
+                    ? $"Fisheye calibration accepted with {samples.Count}/{imageFiles.Length} samples."
+                    : "Fisheye calibration completed but did not pass quality acceptance."
+            };
+            CalibrationAssetCandidateOutput.AddTo(output, calibrationAssetId, calibrationJson);
+
+            var finalImage = resultImage;
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(finalImage, output)));
+        }
+        catch
+        {
+            resultImage?.Dispose();
+            throw;
+        }
     }
 
     private static bool TrySolveFisheyeCalibration(
@@ -426,13 +473,21 @@ public class FisheyeCalibrationOperator : OperatorBase
         out CalibrationSolveResult result,
         out string error)
     {
-        result = new CalibrationSolveResult(Array.Empty<double[]>(), Array.Empty<double>(), Array.Empty<double>(), 0, 0);
+        result = new CalibrationSolveResult(
+            Array.Empty<double[]>(),
+            Array.Empty<double>(),
+            Array.Empty<double>(),
+            Array.Empty<(double, double, double)>(),
+            0,
+            0);
         error = string.Empty;
 
         var objectPointMats = new List<Mat>(samples.Count);
         var imagePointMats = new List<Mat>(samples.Count);
         IEnumerable<Mat>? rvecEnumerable = null;
         IEnumerable<Mat>? tvecEnumerable = null;
+        Mat[]? rvecs = null;
+        Mat[]? tvecs = null;
 
         try
         {
@@ -473,16 +528,27 @@ public class FisheyeCalibrationOperator : OperatorBase
                 flags,
                 new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 100, 1e-7));
 
-            var rvecs = rvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
-            var tvecs = tvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
-            var viewErrors = ComputePerViewErrors(samples, rvecs, tvecs, cameraMatrix, distCoeffs);
+            rvecs = rvecEnumerable as Mat[] ?? rvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
+            tvecs = tvecEnumerable as Mat[] ?? tvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
+
+            var viewErrors = ComputePerViewErrors(samples, objectPointMats, rvecs, tvecs, cameraMatrix, distCoeffs);
+            var rodrigues = ExtractRodriguesVectors(rvecs);
             var mean = viewErrors.Length == 0 ? 0 : viewErrors.Average();
             var max = viewErrors.Length == 0 ? 0 : viewErrors.Max();
+            var cameraMatrixJagged = CalibrationBundleV2Helpers.ToJaggedMatrix(cameraMatrix);
+            var distCoeffsFlat = CalibrationBundleV2Helpers.ToFlatVector(distCoeffs);
+
+            if (!FisheyeCalibrationCore.ValidateSolvedIntrinsics(cameraMatrixJagged, distCoeffsFlat, mean, max, out var sanityError))
+            {
+                error = sanityError;
+                return false;
+            }
 
             result = new CalibrationSolveResult(
-                CalibrationBundleV2Helpers.ToJaggedMatrix(cameraMatrix),
-                CalibrationBundleV2Helpers.ToFlatVector(distCoeffs),
+                cameraMatrixJagged,
+                distCoeffsFlat,
                 viewErrors,
+                rodrigues,
                 mean,
                 max);
             return true;
@@ -496,19 +562,60 @@ public class FisheyeCalibrationOperator : OperatorBase
         {
             DisposeMatList(objectPointMats);
             DisposeMatList(imagePointMats);
-            DisposeMatList(rvecEnumerable);
-            DisposeMatList(tvecEnumerable);
+            DisposeMatList(rvecs ?? rvecEnumerable);
+            DisposeMatList(tvecs ?? tvecEnumerable);
         }
+    }
+
+    private static (double Rx, double Ry, double Rz)[] ExtractRodriguesVectors(IReadOnlyList<Mat>? rvecs)
+    {
+        if (rvecs == null || rvecs.Count == 0)
+        {
+            return Array.Empty<(double, double, double)>();
+        }
+
+        var result = new (double, double, double)[rvecs.Count];
+        for (var i = 0; i < rvecs.Count; i++)
+        {
+            var rv = rvecs[i];
+            if (rv.Empty() || rv.Total() < 3)
+            {
+                result[i] = (0.0, 0.0, 0.0);
+                continue;
+            }
+
+            if (rv.Type() == MatType.CV_64FC1)
+            {
+                var r0 = rv.At<double>(0, 0);
+                var r1 = rv.Rows >= rv.Cols ? rv.At<double>(1, 0) : rv.At<double>(0, 1);
+                var r2 = rv.Rows >= rv.Cols ? rv.At<double>(2, 0) : rv.At<double>(0, 2);
+                result[i] = (r0, r1, r2);
+            }
+            else
+            {
+                using var rv64 = new Mat();
+                rv.ConvertTo(rv64, MatType.CV_64FC1);
+                var r0 = rv64.At<double>(0, 0);
+                var r1 = rv64.Rows >= rv64.Cols ? rv64.At<double>(1, 0) : rv64.At<double>(0, 1);
+                var r2 = rv64.Rows >= rv64.Cols ? rv64.At<double>(2, 0) : rv64.At<double>(0, 2);
+                result[i] = (r0, r1, r2);
+            }
+        }
+
+        return result;
     }
 
     private static double[] ComputePerViewErrors(
         IReadOnlyList<CalibrationSample> samples,
+        IReadOnlyList<Mat> objectPointMats,
         IReadOnlyList<Mat> rvecs,
         IReadOnlyList<Mat> tvecs,
         Mat cameraMatrix,
         Mat distCoeffs)
     {
-        if (rvecs.Count != samples.Count || tvecs.Count != samples.Count)
+        if (objectPointMats.Count != samples.Count ||
+            rvecs.Count != samples.Count ||
+            tvecs.Count != samples.Count)
         {
             return Enumerable.Repeat(double.PositiveInfinity, samples.Count).ToArray();
         }
@@ -516,11 +623,10 @@ public class FisheyeCalibrationOperator : OperatorBase
         var errors = new double[samples.Count];
         for (var i = 0; i < samples.Count; i++)
         {
-            using var objectPoints = Mat.FromArray(samples[i].ObjectPoints);
             using var projected = new Mat();
             using var jacobian = new Mat();
             Cv2.FishEye.ProjectPoints(
-                objectPoints,
+                objectPointMats[i],
                 projected,
                 rvecs[i],
                 tvecs[i],
@@ -548,6 +654,31 @@ public class FisheyeCalibrationOperator : OperatorBase
         }
 
         return errors;
+    }
+
+    private static CameraCalibrationHealthReport EvaluateSamplesHealth(
+        IReadOnlyList<CalibrationSample> samples,
+        IReadOnlyList<(double Rx, double Ry, double Rz)> rodriguesVectors,
+        Size imageSize)
+    {
+        var cornerViews = new List<IReadOnlyList<(float X, float Y)>>(samples.Count);
+        for (var i = 0; i < samples.Count; i++)
+        {
+            var pts = samples[i].ImagePoints;
+            var tuples = new (float X, float Y)[pts.Length];
+            for (var p = 0; p < pts.Length; p++)
+            {
+                tuples[p] = (pts[p].X, pts[p].Y);
+            }
+
+            cornerViews.Add(tuples);
+        }
+
+        return CameraCalibrationHealthEvaluator.EvaluateHealth(
+            cornerViews,
+            rodriguesVectors,
+            imageSize.Width,
+            imageSize.Height);
     }
 
     private static Point2f[] ReadPoint2fVector(Mat mat)
@@ -584,36 +715,139 @@ public class FisheyeCalibrationOperator : OperatorBase
             .ToArray();
     }
 
-    private static bool TryFindCalibrationCorners(Mat gray, string patternType, Size patternSize, out Point2f[] corners)
+    private static bool TryFindCalibrationCorners(
+        Mat gray,
+        string patternType,
+        Size patternSize,
+        string detectorMode,
+        out Point2f[] corners,
+        out string detectorUsed)
     {
         corners = Array.Empty<Point2f>();
+        detectorUsed = "None";
+
         if (patternType.Equals("Chessboard", StringComparison.OrdinalIgnoreCase))
         {
-            return Cv2.FindChessboardCorners(
+            var useSb = !detectorMode.Equals("Classic", StringComparison.OrdinalIgnoreCase);
+            if (useSb)
+            {
+                if (Cv2.FindChessboardCornersSB(
+                    gray,
+                    patternSize,
+                    out corners,
+                    ChessboardFlags.NormalizeImage | ChessboardFlags.Accuracy))
+                {
+                    detectorUsed = "SectorBasedSB";
+                    return true;
+                }
+
+                if (Cv2.FindChessboardCornersSB(
+                    gray,
+                    patternSize,
+                    out corners,
+                    ChessboardFlags.NormalizeImage | ChessboardFlags.Accuracy | ChessboardFlags.Exhaustive))
+                {
+                    detectorUsed = "SectorBasedSB_Exhaustive";
+                    return true;
+                }
+
+                if (detectorMode.Equals("SectorBasedSB", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            // Classic 模式支持完整回退；Auto 模式回退 Classic 时保持 FastCheck 以规避强反光失败图组合爆炸
+            if (Cv2.FindChessboardCorners(
                 gray,
                 patternSize,
                 out corners,
-                ChessboardFlags.AdaptiveThresh | ChessboardFlags.NormalizeImage | ChessboardFlags.FastCheck);
+                ChessboardFlags.AdaptiveThresh | ChessboardFlags.NormalizeImage | ChessboardFlags.FastCheck))
+            {
+                RefineChessboardCornersAdaptive(gray, corners, patternSize);
+                detectorUsed = useSb ? "ClassicFallback" : "Classic";
+                return true;
+            }
+
+            if (!useSb && Cv2.FindChessboardCorners(
+                gray,
+                patternSize,
+                out corners,
+                ChessboardFlags.AdaptiveThresh | ChessboardFlags.NormalizeImage))
+            {
+                RefineChessboardCornersAdaptive(gray, corners, patternSize);
+                detectorUsed = "Classic";
+                return true;
+            }
+
+            return false;
         }
 
         if (patternType.Equals("CircleGrid", StringComparison.OrdinalIgnoreCase))
         {
-            return Cv2.FindCirclesGrid(gray, patternSize, out corners, FindCirclesGridFlags.SymmetricGrid);
+            if (Cv2.FindCirclesGrid(gray, patternSize, out corners, FindCirclesGridFlags.SymmetricGrid))
+            {
+                detectorUsed = "SymmetricCircleGrid";
+                return true;
+            }
+
+            return false;
+        }
+
+        if (patternType.Equals("AsymmetricCircleGrid", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Cv2.FindCirclesGrid(
+                gray,
+                patternSize,
+                out corners,
+                FindCirclesGridFlags.AsymmetricGrid | FindCirclesGridFlags.Clustering))
+            {
+                detectorUsed = "AsymmetricCircleGrid";
+                return true;
+            }
+
+            return false;
         }
 
         return false;
     }
 
-    private static Point3f[] CreateObjectPoints(Size patternSize, double squareSize)
+    private static void RefineChessboardCornersAdaptive(Mat gray, Point2f[] corners, Size patternSize)
     {
-        var points = new Point3f[patternSize.Width * patternSize.Height];
-        var index = 0;
-        for (var y = 0; y < patternSize.Height; y++)
+        if (corners.Length == 0)
         {
-            for (var x = 0; x < patternSize.Width; x++)
-            {
-                points[index++] = new Point3f((float)(x * squareSize), (float)(y * squareSize), 0f);
-            }
+            return;
+        }
+
+        var tuples = new (float X, float Y)[corners.Length];
+        for (var i = 0; i < corners.Length; i++)
+        {
+            tuples[i] = (corners[i].X, corners[i].Y);
+        }
+
+        var radius = CameraCalibrationHealthEvaluator.ComputeAdaptiveSubPixWindowRadius(
+            tuples,
+            patternSize.Width,
+            patternSize.Height);
+        Cv2.CornerSubPix(
+            gray,
+            corners,
+            new Size(radius, radius),
+            new Size(-1, -1),
+            new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 30, 0.001));
+    }
+
+    private static Point3f[] CreateObjectPoints(string patternType, Size patternSize, double squareSize)
+    {
+        var coords = FisheyeCalibrationCore.CreateObjectPointCoordinates(
+            patternType,
+            patternSize.Width,
+            patternSize.Height,
+            squareSize);
+        var points = new Point3f[coords.Length];
+        for (var i = 0; i < coords.Length; i++)
+        {
+            points[i] = new Point3f(coords[i].X, coords[i].Y, coords[i].Z);
         }
 
         return points;
@@ -638,6 +872,7 @@ public class FisheyeCalibrationOperator : OperatorBase
         double[][] CameraMatrix,
         double[] DistCoeffs,
         double[] ViewErrors,
+        (double Rx, double Ry, double Rz)[] RodriguesVectors,
         double MeanError,
         double MaxError);
 }
