@@ -80,8 +80,10 @@ internal static class ShadingCorrectionEngine
         }
 
         var scale = (double)clampedMaxDim / maxSide;
-        var scaledW = Math.Clamp((int)Math.Round(width * scale), 1, width);
-        var scaledH = Math.Clamp((int)Math.Round(height * scale), 1, height);
+        // 为极细长图像（如 4096x32 线阵条带）保留短轴至少 8 个采样点（且不放大小于 8 的轴），避免 2/3 阶多项式在短轴退化
+        var minAxisSamples = Math.Min(clampedMaxDim, 8);
+        var scaledW = Math.Clamp((int)Math.Round(width * scale), Math.Min(minAxisSamples, width), width);
+        var scaledH = Math.Clamp((int)Math.Round(height * scale), Math.Min(minAxisSamples, height), height);
         return (scaledW, scaledH);
     }
 

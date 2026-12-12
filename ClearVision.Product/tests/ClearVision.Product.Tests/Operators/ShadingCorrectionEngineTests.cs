@@ -396,4 +396,42 @@ public class ShadingCorrectionEngineTests
         Assert.InRange(dst[count - 1], 4.95f, 5.05f);
         Assert.True(stats.ClampedPixelRatio < 0.001, $"Expected near-zero clamped ratio, actual={stats.ClampedPixelRatio:F6}");
     }
+
+    [Fact]
+    public void ComputePolynomialGridSize_ExtremeAspectRatioStrip_ShouldPreserveShortAxisSamplesForFitting()
+    {
+        var (gw, gh) = ShadingCorrectionEngine.ComputePolynomialGridSize(4096, 32, maxDim: 64);
+        Assert.Equal(64, gw);
+        Assert.True(gh >= 8, $"Expected short-axis samples >= 8 for 4096x32 strip, actual={gh}");
+
+        // 短于 8 的轴不应放大
+        var (gwTiny, ghTiny) = ShadingCorrectionEngine.ComputePolynomialGridSize(4096, 4, maxDim: 64);
+        Assert.Equal(64, gwTiny);
+        Assert.Equal(4, ghTiny);
+
+        // 在保留的 64x8 网格上拟合垂直线性+二次光照斜坡，还原误差应接近零
+        var grid = new float[gw * gh];
+        for (var y = 0; y < gh; y++)
+        {
+            var yn = ShadingCorrectionEngine.NormalizedPixelCenter(y, gh);
+            var val = (float)(150.0 + 40.0 * yn - 10.0 * yn * yn);
+            for (var x = 0; x < gw; x++)
+            {
+                grid[y * gw + x] = val;
+            }
+        }
+
+        var fit = ShadingCorrectionEngine.FitRobustPolynomialBackground(
+            grid, gw, gh, new ShadingPolynomialOptions(2, ShadingForegroundPolarity.Auto));
+        var eval = new float[gw * gh];
+        ShadingCorrectionEngine.EvaluatePolynomialSurface(fit, gw, gh, eval);
+
+        double maxErr = 0.0;
+        for (var i = 0; i < grid.Length; i++)
+        {
+            maxErr = Math.Max(maxErr, Math.Abs(eval[i] - grid[i]));
+        }
+
+        Assert.True(maxErr < 0.05, $"Expected vertical ramp reconstruction maxErr < 0.05, actual={maxErr:F6}");
+    }
 }
