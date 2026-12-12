@@ -434,4 +434,49 @@ public class ShadingCorrectionEngineTests
 
         Assert.True(maxErr < 0.05, $"Expected vertical ramp reconstruction maxErr < 0.05, actual={maxErr:F6}");
     }
+
+    [Fact]
+    public void ComputeMorphologyDownsample_ThinStripImage_ShouldScaleKernelIndependentlyPerAxis()
+    {
+        var (sw, sh, kw, kh, smw, smh) = ShadingCorrectionEngine.ComputeMorphologyDownsample(
+            width: 4096, height: 32, kernelSize: 51, downsampleFactor: 4);
+
+        Assert.Equal(1024, sw);
+        Assert.Equal(16, sh);
+        Assert.Equal(13, kw);
+        Assert.Equal(27, kh);
+        Assert.True(smw >= 3 && smw % 2 == 1);
+        Assert.True(smh >= 3 && smh % 2 == 1);
+        Assert.True(kh > kw, $"Expected vertical kernel ({kh}) > horizontal kernel ({kw}) under anisotropic resize.");
+    }
+
+    [Fact]
+    public void ApplySafeFlatFieldDivision_LowerBoundGainClamp_ShouldCountInClampedPixelRatio()
+    {
+        var opts = new ShadingFlatFieldOptions(
+            MaxGain: 4.0,
+            DarkOffset: 0.0,
+            TargetLevelMode: ShadingTargetLevelMode.Fixed,
+            FixedTargetLevel: 1.0);
+
+        var srcF = new float[64];
+        var bgF = new float[64];
+        var dstF = new float[64];
+        Array.Fill(srcF, 200f);
+        Array.Fill(bgF, 200f);
+
+        var statsF = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(srcF, bgF, dstF, opts);
+        Assert.Equal(1.0, statsF.ClampedPixelRatio, 6);
+        Assert.InRange(dstF[0], 49.9f, 50.1f);
+
+        var srcD = new double[64];
+        var bgD = new double[64];
+        var dstD = new double[64];
+        Array.Fill(srcD, 200.0);
+        Array.Fill(bgD, 200.0);
+
+        var statsD = ShadingCorrectionEngine.ApplySafeFlatFieldDivision(srcD, bgD, dstD, opts);
+        Assert.Equal(1.0, statsD.ClampedPixelRatio, 6);
+        Assert.InRange(dstD[0], 49.9, 50.1);
+    }
 }

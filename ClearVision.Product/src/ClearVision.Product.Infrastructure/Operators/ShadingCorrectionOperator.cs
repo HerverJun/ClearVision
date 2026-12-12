@@ -829,7 +829,7 @@ public class ShadingCorrectionOperator : OperatorBase
         Mat gray,
         ResolvedConfig config)
     {
-        var (scaledW, scaledH, scaledKernel, smoothKernel) = ShadingCorrectionEngine.ComputeMorphologyDownsample(
+        var (scaledW, scaledH, scaledKernelW, scaledKernelH, smoothKernelW, smoothKernelH) = ShadingCorrectionEngine.ComputeMorphologyDownsample(
             gray.Width,
             gray.Height,
             config.KernelSize,
@@ -857,10 +857,10 @@ public class ShadingCorrectionOperator : OperatorBase
         }
 
         var morphType = ResolveMorphologyType(small, config.ForegroundPolarity);
-        using var se = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(scaledKernel, scaledKernel));
+        using var se = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(scaledKernelW, scaledKernelH));
         using var bgSmall = new Mat();
         Cv2.MorphologyEx(small, bgSmall, morphType, se);
-        Cv2.GaussianBlur(bgSmall, bgSmall, new Size(smoothKernel, smoothKernel), 0);
+        Cv2.GaussianBlur(bgSmall, bgSmall, new Size(smoothKernelW, smoothKernelH), 0);
 
         using var bgFull = new Mat();
         if (scaledW == working.Width && scaledH == working.Height)

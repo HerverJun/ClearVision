@@ -88,9 +88,9 @@ internal static class ShadingCorrectionEngine
     }
 
     /// <summary>
-    /// 计算形态学背景包络估计的降采样尺寸与等效奇数结构元核大小。
+    /// 计算形态学背景包络估计的降采样尺寸与各轴独立的等效奇数结构元核大小。
     /// </summary>
-    public static (int ScaledWidth, int ScaledHeight, int ScaledKernelSize, int SmoothKernelSize) ComputeMorphologyDownsample(
+    public static (int ScaledWidth, int ScaledHeight, int ScaledKernelWidth, int ScaledKernelHeight, int SmoothKernelWidth, int SmoothKernelHeight) ComputeMorphologyDownsample(
         int width,
         int height,
         int kernelSize,
@@ -104,16 +104,23 @@ internal static class ShadingCorrectionEngine
         var factor = Math.Clamp(downsampleFactor, 1, 16);
         var scaledW = Math.Clamp(width / factor, Math.Min(16, width), width);
         var scaledH = Math.Clamp(height / factor, Math.Min(16, height), height);
-        var effectiveFactor = Math.Max(1.0, Math.Max((double)width / scaledW, (double)height / scaledH));
 
-        var scaledKernel = Math.Max(3, (int)Math.Round(kernelSize / effectiveFactor));
-        if (scaledKernel % 2 == 0)
-        {
-            scaledKernel++;
-        }
+        // 按水平/垂直实际缩放比分别换算结构元与平滑核，避免细长图像非等比缩放后短轴核足迹缩水
+        var factorX = Math.Max(1.0, (double)width / scaledW);
+        var factorY = Math.Max(1.0, (double)height / scaledH);
 
-        var smoothKernel = Math.Max(3, (scaledKernel / 2) | 1);
-        return (scaledW, scaledH, scaledKernel, smoothKernel);
+        var scaledKernelW = MakeOddAtLeast(3, (int)Math.Round(kernelSize / factorX));
+        var scaledKernelH = MakeOddAtLeast(3, (int)Math.Round(kernelSize / factorY));
+        var smoothKernelW = Math.Max(3, (scaledKernelW / 2) | 1);
+        var smoothKernelH = Math.Max(3, (scaledKernelH / 2) | 1);
+
+        return (scaledW, scaledH, scaledKernelW, scaledKernelH, smoothKernelW, smoothKernelH);
+    }
+
+    private static int MakeOddAtLeast(int minOdd, int value)
+    {
+        var clamped = Math.Max(minOdd, value);
+        return clamped % 2 == 0 ? clamped + 1 : clamped;
     }
 
     /// <summary>
@@ -526,6 +533,7 @@ internal static class ShadingCorrectionEngine
             }
             else if (rawGain < minGain)
             {
+                clampedCount++;
                 rawGain = minGain;
             }
 
@@ -584,6 +592,7 @@ internal static class ShadingCorrectionEngine
             }
             else if (rawGain < minGain)
             {
+                clampedCount++;
                 rawGain = minGain;
             }
 
