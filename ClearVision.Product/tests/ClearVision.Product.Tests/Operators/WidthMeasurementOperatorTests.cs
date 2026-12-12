@@ -52,6 +52,31 @@ public class WidthMeasurementOperatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WithCustomDirectionAndReversedLineOrder_ShouldMeasureWidthBidirectionally()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "ManualLines",
+            ["Direction"] = "Custom",
+            ["CustomAngle"] = 0.0,
+            ["SampleCount"] = 20,
+            ["MultiScanCount"] = 20,
+            ["RobustMode"] = true
+        });
+
+        using var image = CreateEdgeWidthImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        // Line1 placed on the right (x=102), Line2 on the left (x=48) while CustomAngle=0 deg (+X)
+        inputs["Line1"] = new LineData(102, 25, 102, 135);
+        inputs["Line2"] = new LineData(48, 25, 48, 135);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Width"]).Should().BeApproximately(50.0, 2.0);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WithoutEdgeEvidence_ShouldReturnFailure()
     {
         var op = CreateOperator(new Dictionary<string, object>
@@ -82,6 +107,150 @@ public class WidthMeasurementOperatorTests
         });
 
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithMultiScanLessThanSampleCount_ShouldReturnFailure()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "ManualLines",
+            ["SampleCount"] = 24,
+            ["MultiScanCount"] = 16
+        });
+
+        using var image = CreateEdgeWidthImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Line1"] = new LineData(48, 25, 48, 135);
+        inputs["Line2"] = new LineData(102, 25, 102, 135);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("MultiScanCount");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOnlySampleCount_ShouldInheritMultiScanCount()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "ManualLines",
+            ["SampleCount"] = 30
+        });
+
+        using var image = CreateEdgeWidthImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Line1"] = new LineData(48, 25, 48, 135);
+        inputs["Line2"] = new LineData(102, 25, 102, 135);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["SampleCount"].Should().Be(30);
+        result.OutputData["MultiScanCount"].Should().Be(30);
+        Convert.ToInt32(result.OutputData["ExecutedScanCount"]).Should().Be(30);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithAutoEdgeMode_ShouldDetectEdgesLyingOnDetectedLines()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "AutoEdge",
+            ["SampleCount"] = 24,
+            ["MultiScanCount"] = 24,
+            ["RobustMode"] = true
+        });
+
+        using var image = CreateEdgeWidthImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Width"]).Should().BeApproximately(50.0, 2.0);
+        Convert.ToDouble(result.OutputData["ValidSampleRate"]).Should().BeGreaterThan(0.8);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInternalScratchStripe_ShouldMeasureOuterWidthNotScratchGap()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "ManualLines",
+            ["SampleCount"] = 20,
+            ["MultiScanCount"] = 24,
+            ["RobustMode"] = true
+        });
+
+        using var mat = new Mat(180, 180, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(mat, new Rect(50, 20, 50, 130), Scalar.White, -1);
+        Cv2.Rectangle(mat, new Rect(73, 20, 4, 130), new Scalar(80, 80, 80), -1);
+
+        using var image = new ImageWrapper(mat.Clone());
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Line1"] = new LineData(50, 25, 50, 135);
+        inputs["Line2"] = new LineData(100, 25, 100, 135);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Width"]).Should().BeApproximately(50.0, 2.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLocalizedProtrusionOutlier_ShouldRejectOutlierAndReflectValidSampleRate()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "ManualLines",
+            ["SampleCount"] = 24,
+            ["MultiScanCount"] = 24,
+            ["RobustMode"] = true,
+            ["OutlierSigmaK"] = 3.0
+        });
+
+        using var mat = new Mat(180, 200, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(mat, new Rect(50, 20, 50, 130), Scalar.White, -1);
+        // Protrusion covering ~35% of scanlines (42 px out of 120 px) so MAD == 0 and MeanAD previously failed
+        Cv2.Rectangle(mat, new Rect(100, 60, 18, 42), Scalar.White, -1);
+
+        using var image = new ImageWrapper(mat.Clone());
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Line1"] = new LineData(46, 25, 46, 145);
+        inputs["Line2"] = new LineData(122, 25, 122, 145);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Width"]).Should().BeApproximately(50.0, 1.5);
+        Convert.ToDouble(result.OutputData["ValidSampleRate"]).Should().BeLessThan(0.80);
+        Convert.ToInt32(result.OutputData["ValidSampleCount"]).Should().BeLessThan(20);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithBgraFourChannelImage_ShouldSucceed()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasureMode"] = "ManualLines",
+            ["SampleCount"] = 20,
+            ["MultiScanCount"] = 20
+        });
+
+        using var mat = new Mat(180, 180, MatType.CV_8UC4, new Scalar(0, 0, 0, 255));
+        Cv2.Rectangle(mat, new Rect(50, 20, 50, 130), new Scalar(255, 255, 255, 255), -1);
+
+        using var image = new ImageWrapper(mat.Clone());
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Line1"] = new LineData(48, 25, 48, 135);
+        inputs["Line2"] = new LineData(102, 25, 102, 135);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Width"]).Should().BeApproximately(50.0, 2.0);
     }
 
     [Fact]

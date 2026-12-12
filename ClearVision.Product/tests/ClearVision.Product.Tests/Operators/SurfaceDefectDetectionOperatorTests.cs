@@ -338,6 +338,155 @@ public class SurfaceDefectDetectionOperatorTests
         Assert.False(validation.IsValid);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidParameters_ShouldReturnValidationFailure()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "GradientMagnitude" },
+            { "MinArea", 500 },
+            { "MaxArea", 100 }
+        });
+
+        using var source = CreateSourceWithDefect();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("MinArea", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithStringInfinityThreshold_ShouldReturnValidationFailure()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "LocalContrast" },
+            { "ThresholdMode", "Manual" },
+            { "Threshold", "Infinity" }
+        });
+
+        using var source = CreateSourceWithDefect();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Threshold", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReferenceDiffMissingReference_ShouldReturnFailure()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "ReferenceDiff" },
+            { "AlignmentMode", "None" }
+        });
+
+        using var source = CreateSourceWithDefect();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Reference", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OtsuOnUniformNonZeroImage_ShouldReturnZeroDefects()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "GradientMagnitude" },
+            { "NormalizationMode", "None" },
+            { "ThresholdMode", "Otsu" },
+            { "MinArea", 1 },
+            { "MaxArea", 100000 },
+            { "MorphMode", "None" }
+        });
+
+        using var uniform = CreateUniformImage(120);
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(uniform));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(0, Convert.ToInt32(result.OutputData!["DefectCount"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LocalContrastWithDiagonalScratch_ShouldRetainElongatedDefect()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "LocalContrast" },
+            { "NormalizationMode", "LocalMean" },
+            { "ThresholdMode", "Manual" },
+            { "Threshold", 15.0 },
+            { "MinArea", 10 },
+            { "MaxArea", 100000 },
+            { "MorphCleanSize", 1 },
+            { "MorphMode", "None" },
+            { "ComponentFilterMode", "ShapeAndResponseStats" },
+            { "SmallNoiseAreaMax", 400 },
+            { "MinElongationForSmallComponent", 3.0 }
+        });
+
+        using var diagonal = CreateDiagonalScratchImage();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(diagonal));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.True(Convert.ToInt32(result.OutputData!["DefectCount"]) >= 1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_GradientMagnitudeWithMinMaxAndResponseStats_ShouldDetectDefect()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "GradientMagnitude" },
+            { "NormalizationMode", "None" },
+            { "ResponseNormalizeMode", "MinMax" },
+            { "ThresholdMode", "Manual" },
+            { "Threshold", 40.0 },
+            { "ComponentFilterMode", "ResponseStats" },
+            { "MorphMode", "CloseOnly" },
+            { "MorphCleanSize", 3 },
+            { "MinArea", 10 },
+            { "MaxArea", 100000 }
+        });
+
+        using var source = CreateSourceWithDefect();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.True(Convert.ToInt32(result.OutputData!["DefectCount"]) >= 1);
+        var diagnostics = Assert.IsType<Dictionary<string, object>>(result.OutputData["Diagnostics"]);
+        Assert.Equal("MinMax", Convert.ToString(diagnostics["ResponseNormalizeMode"]));
+        Assert.Equal("ResponseStats", Convert.ToString(diagnostics["ComponentFilterMode"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TaxonomyV2WithSmallMaxArea_ShouldKeepValidAreaBounds()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "EnableCandidateProfile", true },
+            { "CandidateProfile", "taxonomy_v2" },
+            { "MinArea", 2 },
+            { "MaxArea", 4 },
+            { "Threshold", 10.0 }
+        });
+
+        using var source = CreateLowContrastLineDefect();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var diagnostics = Assert.IsType<Dictionary<string, object>>(result.OutputData!["Diagnostics"]);
+        Assert.True(Convert.ToBoolean(diagnostics["CandidateProfileApplied"]));
+    }
+
     private static SurfaceDefectDetectionOperator CreateSut()
     {
         return new SurfaceDefectDetectionOperator(Substitute.For<ILogger<SurfaceDefectDetectionOperator>>());
@@ -442,6 +591,19 @@ public class SurfaceDefectDetectionOperatorTests
         var source = reference.MatReadOnly.Clone();
         Cv2.Rectangle(source, new Rect(120, 30, 12, 12), Scalar.White, -1);
         return new ImageWrapper(source);
+    }
+
+    private static ImageWrapper CreateUniformImage(byte intensity)
+    {
+        var mat = new Mat(120, 120, MatType.CV_8UC3, new Scalar(intensity, intensity, intensity));
+        return new ImageWrapper(mat);
+    }
+
+    private static ImageWrapper CreateDiagonalScratchImage()
+    {
+        var mat = new Mat(120, 120, MatType.CV_8UC3, new Scalar(90, 90, 90));
+        Cv2.Line(mat, new Point(30, 30), new Point(75, 75), new Scalar(180, 180, 180), 2);
+        return new ImageWrapper(mat);
     }
 
     private static ImageWrapper CreateRotatedSourceWithDefect()
