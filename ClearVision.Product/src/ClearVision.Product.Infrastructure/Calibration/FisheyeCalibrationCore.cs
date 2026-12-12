@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Operators;
 
@@ -7,8 +8,8 @@ namespace ClearVision.Product.Infrastructure.Calibration;
 
 /// <summary>
 /// 鱼眼标定纯托管核心辅助类（零 OpenCV 依赖，支持跨平台单元测试）。
-/// 负责不依赖区域设置的参数校验、标定板三维点坐标生成、Kannala-Brandt 内参/畸变契约核验、
-/// 迭代 MAD / 单轮传统离群样本剔除编排以及质量门禁判定。
+/// 负责不依赖区域设置的参数校验、标定板三维点坐标生成、平面角点几何良态预检、
+/// Kannala-Brandt 内参/畸变契约核验、病态视图索引解析、迭代 MAD / 单轮传统离群样本剔除编排以及质量门禁判定。
 /// </summary>
 internal static class FisheyeCalibrationCore
 {
@@ -18,6 +19,10 @@ internal static class FisheyeCalibrationCore
     internal const double MaxErrorAcceptanceThreshold = 0.60;
     internal const double LegacyOutlierThresholdScale = 1.8;
     internal const int KannalaBrandtCoefficientCount = 4;
+
+    private static readonly Regex IllConditionedViewRegex = new(
+        @"Ill-conditioned matrix for input array\s+(\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly HashSet<string> ValidPatternTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -207,6 +212,84 @@ internal static class FisheyeCalibrationCore
         }
 
         return points;
+    }
+
+    /// <summary>
+    /// 预检单视图角点阵是否具备非退化二维展布（防止折叠/重复行角点导致 OpenCV InitExtrinsics 单应分解断言崩溃）。
+    /// </summary>
+    internal static bool IsWellConditionedPlanarView(
+        IReadOnlyList<(float X, float Y)> imagePoints,
+        int boardWidth,
+        int boardHeight)
+    {
+        if (boardWidth < 2 || boardHeight < 2 || imagePoints == null || imagePoints.Count != boardWidth * boardHeight)
+        {
+            return false;
+        }
+
+        var minX = float.PositiveInfinity;
+        var maxX = float.NegativeInfinity;
+        var minY = float.PositiveInfinity;
+        var maxY = float.NegativeInfinity;
+
+        for (var i = 0; i < imagePoints.Count; i++)
+        {
+            var pt = imagePoints[i];
+            if (!float.IsFinite(pt.X) || !float.IsFinite(pt.Y))
+            {
+                return false;
+            }
+
+            if (pt.X < minX) minX = pt.X;
+            if (pt.X > maxX) maxX = pt.X;
+            if (pt.Y < minY) minY = pt.Y;
+            if (pt.Y > maxY) maxY = pt.Y;
+        }
+
+        if ((maxX - minX) < 4.0f || (maxY - minY) < 4.0f)
+        {
+            return false;
+        }
+
+        var p00 = imagePoints[0];
+        var p10 = imagePoints[boardWidth - 1];
+        var p11 = imagePoints[(boardHeight * boardWidth) - 1];
+        var p01 = imagePoints[(boardHeight - 1) * boardWidth];
+
+        var doubleArea =
+            ((double)p00.X * p10.Y - (double)p10.X * p00.Y) +
+            ((double)p10.X * p11.Y - (double)p11.X * p10.Y) +
+            ((double)p11.X * p01.Y - (double)p01.X * p11.Y) +
+            ((double)p01.X * p00.Y - (double)p00.X * p01.Y);
+
+        return double.IsFinite(doubleArea) && Math.Abs(doubleArea) >= 16.0;
+    }
+
+    /// <summary>
+    /// 从 OpenCV cv::fisheye::calibrate (CALIB_CHECK_COND) 异常文本中提取触发病态雅可比矩阵的 0-based 视图索引。
+    /// </summary>
+    internal static bool TryExtractIllConditionedViewIndex(
+        string? errorMessage,
+        int sampleCount,
+        out int viewIndex)
+    {
+        viewIndex = -1;
+        if (string.IsNullOrWhiteSpace(errorMessage) || sampleCount <= 0)
+        {
+            return false;
+        }
+
+        var match = IllConditionedViewRegex.Match(errorMessage);
+        if (!match.Success ||
+            !int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ||
+            parsed < 0 ||
+            parsed >= sampleCount)
+        {
+            return false;
+        }
+
+        viewIndex = parsed;
+        return true;
     }
 
     internal static bool ValidateSolvedIntrinsics(

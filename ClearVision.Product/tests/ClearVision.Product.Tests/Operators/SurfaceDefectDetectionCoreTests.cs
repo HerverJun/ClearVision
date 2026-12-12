@@ -43,11 +43,10 @@ public class SurfaceDefectDetectionCoreTests
         var histogram = new int[256];
         histogram[10] = 950;
         histogram[11] = 20;
-        histogram[250] = 30; // outlier defect pixels
+        histogram[250] = 30;
 
         var threshold = SurfaceDefectDetectionCore.ComputeRobustReferenceStatsThresholdByte(histogram, manualFloor: 5.0, sigma: 2.5);
 
-        // Median is 10, MAD is 0 -> robust threshold stays at median 10 (not pulled up by 250 outliers)
         Assert.Equal(10.0, threshold, 6);
     }
 
@@ -60,7 +59,6 @@ public class SurfaceDefectDetectionCoreTests
         var large = new int[256];
         large[20] = 1_500_000_000;
         large[80] = 1_500_000_000;
-        // Total = 3,000,000,000 (> int.MaxValue), 50th percentile is 1.5e9 -> bin 20
         Assert.Equal(20.0, SurfaceDefectDetectionCore.HistogramPercentile(large, 0.50), 6);
         Assert.Equal(80.0, SurfaceDefectDetectionCore.HistogramPercentile(large, 0.51), 6);
     }
@@ -124,7 +122,6 @@ public class SurfaceDefectDetectionCoreTests
     [Fact]
     public void EvaluateComponentShapeStats_ShouldAcceptRotatedDiagonalScratchAndRejectCompactNoise()
     {
-        // Rotated MinAreaRect for a 45-degree scratch: ~28px long, ~3px wide, area ~60
         var acceptedScratch = SurfaceDefectDetectionCore.EvaluateComponentShapeStats(
             area: 60.0,
             boxWidth: 28.0,
@@ -144,7 +141,6 @@ public class SurfaceDefectDetectionCoreTests
         Assert.Equal(string.Empty, scratchReason);
         Assert.True(scratchElongation > 9.0);
 
-        // Compact round texture noise: 6x6 box, area 28, perimeter ~19
         var acceptedNoise = SurfaceDefectDetectionCore.EvaluateComponentShapeStats(
             area: 28.0,
             boxWidth: 6.0,
@@ -195,7 +191,7 @@ public class SurfaceDefectDetectionCoreTests
     }
 
     [Fact]
-    public void OperatorMetadata_ShouldDeclareGenerationDependenciesAndParameterRules()
+    public void OperatorMetadata_ShouldDeclareGenerationDependenciesAndConsistentDisabledVisibleIgnoredRules()
     {
         var deps = typeof(SurfaceDefectDetectionOperator)
             .GetCustomAttributes(typeof(OperatorGenerationDependencyAttribute), inherit: false)
@@ -212,33 +208,53 @@ public class SurfaceDefectDetectionCoreTests
 
         // 1. Default: Method=GradientMagnitude, ThresholdMode=Auto (-> Otsu), NormalizationMode=LocalMean, MorphMode=OpenClose, ComponentFilterMode=AreaOnly, EnableCandidateProfile=false
         var defaultStates = ResolveStateMap(metadata, new Dictionary<string, object?>());
-        Assert.True(defaultStates["Threshold"].EffectiveDisabled);
-        Assert.True(defaultStates["AlignmentMode"].EffectiveDisabled);
-        Assert.True(defaultStates["ReferenceStatsSigma"].EffectiveDisabled);
-        Assert.True(defaultStates["RobustReferenceStats"].EffectiveDisabled);
-        Assert.True(defaultStates["ClaheClipLimit"].EffectiveDisabled);
-        Assert.True(defaultStates["ClaheTileGridSize"].EffectiveDisabled);
-        Assert.True(defaultStates["SmallNoiseAreaMax"].EffectiveDisabled);
-        Assert.True(defaultStates["CandidateProfile"].EffectiveDisabled);
-        Assert.False(defaultStates["ResponseNormalizeMode"].EffectiveDisabled);
-        Assert.False(defaultStates["BackgroundKernelSize"].EffectiveDisabled);
-        Assert.False(defaultStates["MorphCleanSize"].EffectiveDisabled);
+        AssertInactive(defaultStates["Threshold"]);
+        AssertInactive(defaultStates["AlignmentMode"]);
+        AssertInactive(defaultStates["ReferenceStatsSigma"]);
+        AssertInactive(defaultStates["RobustReferenceStats"]);
+        AssertInactive(defaultStates["ClaheClipLimit"]);
+        AssertInactive(defaultStates["ClaheTileGridSize"]);
+        AssertInactive(defaultStates["SmallNoiseAreaMax"]);
+        AssertInactive(defaultStates["CandidateProfile"]);
+        AssertActive(defaultStates["ResponseNormalizeMode"]);
+        AssertActive(defaultStates["BackgroundKernelSize"]);
+        AssertActive(defaultStates["MorphCleanSize"]);
 
         // 2. Method=ReferenceDiff, ThresholdMode=Auto (-> ReferenceStats)
-        var refDiffStates = ResolveStateMap(metadata, new Dictionary<string, object?>
+        var refDiffAutoStates = ResolveStateMap(metadata, new Dictionary<string, object?>
         {
             ["Method"] = "ReferenceDiff",
             ["ThresholdMode"] = "Auto",
             ["NormalizationMode"] = "None"
         });
-        Assert.False(refDiffStates["AlignmentMode"].EffectiveDisabled);
-        Assert.False(refDiffStates["Threshold"].EffectiveDisabled);
-        Assert.False(refDiffStates["ReferenceStatsSigma"].EffectiveDisabled);
-        Assert.False(refDiffStates["RobustReferenceStats"].EffectiveDisabled);
-        Assert.True(refDiffStates["ResponseNormalizeMode"].EffectiveDisabled);
-        Assert.True(refDiffStates["BackgroundKernelSize"].EffectiveDisabled);
+        AssertActive(refDiffAutoStates["AlignmentMode"]);
+        AssertActive(refDiffAutoStates["Threshold"]);
+        AssertActive(refDiffAutoStates["ReferenceStatsSigma"]);
+        AssertActive(refDiffAutoStates["RobustReferenceStats"]);
+        AssertInactive(refDiffAutoStates["ResponseNormalizeMode"]);
+        AssertInactive(refDiffAutoStates["BackgroundKernelSize"]);
 
-        // 3. Method=LocalContrast, NormalizationMode=None (falls back to LocalMean -> BackgroundKernelSize stays enabled!), ThresholdMode=Manual, ComponentFilterMode=ShapeAndResponseStats
+        // 3. Regression: Method=ReferenceDiff, ThresholdMode=Otsu -> Threshold, ReferenceStatsSigma, RobustReferenceStats MUST all be disabled, hidden, AND ignored!
+        var refDiffOtsuStates = ResolveStateMap(metadata, new Dictionary<string, object?>
+        {
+            ["Method"] = "ReferenceDiff",
+            ["ThresholdMode"] = "Otsu"
+        });
+        AssertInactive(refDiffOtsuStates["Threshold"]);
+        AssertInactive(refDiffOtsuStates["ReferenceStatsSigma"]);
+        AssertInactive(refDiffOtsuStates["RobustReferenceStats"]);
+
+        // 4. Regression: Method=ReferenceDiff, ThresholdMode=Manual -> Threshold active, ReferenceStatsSigma & RobustReferenceStats disabled, hidden, AND ignored!
+        var refDiffManualStates = ResolveStateMap(metadata, new Dictionary<string, object?>
+        {
+            ["Method"] = "ReferenceDiff",
+            ["ThresholdMode"] = "Manual"
+        });
+        AssertActive(refDiffManualStates["Threshold"]);
+        AssertInactive(refDiffManualStates["ReferenceStatsSigma"]);
+        AssertInactive(refDiffManualStates["RobustReferenceStats"]);
+
+        // 5. Method=LocalContrast, NormalizationMode=None (falls back to LocalMean -> BackgroundKernelSize stays enabled!), ThresholdMode=Manual, ComponentFilterMode=ShapeAndResponseStats
         var localStates = ResolveStateMap(metadata, new Dictionary<string, object?>
         {
             ["Method"] = "LocalContrast",
@@ -248,35 +264,42 @@ public class SurfaceDefectDetectionCoreTests
             ["ComponentFilterMode"] = "ShapeAndResponseStats",
             ["EnableCandidateProfile"] = true
         });
-        Assert.False(localStates["BackgroundKernelSize"].EffectiveDisabled);
-        Assert.False(localStates["Threshold"].EffectiveDisabled);
-        Assert.True(localStates["ReferenceStatsSigma"].EffectiveDisabled);
-        Assert.True(localStates["MorphCleanSize"].EffectiveDisabled);
-        Assert.False(localStates["SmallNoiseAreaMax"].EffectiveDisabled);
-        Assert.False(localStates["MinLocalResponseProminence"].EffectiveDisabled);
-        Assert.False(localStates["CandidateProfile"].EffectiveDisabled);
+        AssertActive(localStates["BackgroundKernelSize"]);
+        AssertActive(localStates["Threshold"]);
+        AssertInactive(localStates["ReferenceStatsSigma"]);
+        AssertInactive(localStates["RobustReferenceStats"]);
+        AssertInactive(localStates["MorphCleanSize"]);
+        AssertActive(localStates["SmallNoiseAreaMax"]);
+        AssertActive(localStates["MinLocalResponseProminence"]);
+        AssertActive(localStates["CandidateProfile"]);
 
-        // 4. NormalizationMode=ClaheLocalMean enables CLAHE params
+        // 6. NormalizationMode=ClaheLocalMean enables CLAHE params
         var claheStates = ResolveStateMap(metadata, new Dictionary<string, object?>
         {
             ["NormalizationMode"] = "ClaheLocalMean"
         });
-        Assert.False(claheStates["ClaheClipLimit"].EffectiveDisabled);
-        Assert.False(claheStates["ClaheTileGridSize"].EffectiveDisabled);
+        AssertActive(claheStates["ClaheClipLimit"]);
+        AssertActive(claheStates["ClaheTileGridSize"]);
     }
 
     [Theory]
     [InlineData("Threshold", -1.0)]
     [InlineData("Threshold", 300.0)]
+    [InlineData("Threshold", "Infinity")]
+    [InlineData("Threshold", "NaN")]
     [InlineData("MorphCleanSize", 0)]
     [InlineData("MorphCleanSize", 302)]
+    [InlineData("MorphCleanSize", "not-an-int")]
     [InlineData("BackgroundKernelSize", 2)]
     [InlineData("BackgroundKernelSize", 305)]
     [InlineData("ReferenceStatsSigma", 0.05)]
     [InlineData("ReferenceStatsSigma", 11.0)]
+    [InlineData("ReferenceStatsSigma", "-Infinity")]
+    [InlineData("ClaheClipLimit", "Infinity")]
+    [InlineData("ClaheTileGridSize", "8.5")]
     [InlineData("ThresholdMode", "Adaptive")]
     [InlineData("AlignmentMode", "ECC")]
-    public void ValidateParameters_ShouldRejectOutOfRangeOrUnsupportedValues(string paramName, object invalidValue)
+    public void ValidateParameters_ShouldRejectOutOfRangeNonFiniteOrUnsupportedValues(string paramName, object invalidValue)
     {
         var sut = new SurfaceDefectDetectionOperator(Substitute.For<ILogger<SurfaceDefectDetectionOperator>>());
         var op = new Operator("SurfaceDefectDetection", OperatorType.SurfaceDefectDetection, 0, 0);
@@ -285,6 +308,20 @@ public class SurfaceDefectDetectionCoreTests
         var validation = sut.ValidateParameters(op);
 
         Assert.False(validation.IsValid);
+    }
+
+    private static void AssertActive(OperatorParameterConstraintState state)
+    {
+        Assert.False(state.EffectiveDisabled, $"{state.Constraint.Parameter} should be enabled");
+        Assert.True(state.EffectiveVisible, $"{state.Constraint.Parameter} should be visible");
+        Assert.False(state.EffectiveIgnored, $"{state.Constraint.Parameter} should not be ignored");
+    }
+
+    private static void AssertInactive(OperatorParameterConstraintState state)
+    {
+        Assert.True(state.EffectiveDisabled, $"{state.Constraint.Parameter} should be disabled");
+        Assert.False(state.EffectiveVisible, $"{state.Constraint.Parameter} should be hidden");
+        Assert.True(state.EffectiveIgnored, $"{state.Constraint.Parameter} should be ignored");
     }
 
     private static Dictionary<string, OperatorParameterConstraintState> ResolveStateMap(

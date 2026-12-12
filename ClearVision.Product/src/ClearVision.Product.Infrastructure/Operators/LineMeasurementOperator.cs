@@ -21,6 +21,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(GeometryRefinementKernel))]
 [OperatorGenerationDependency(typeof(MeasurementGeometryHelper))]
+[OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
 [OutputPort("Image", "结果图像", PortDataType.Image)]
 [OutputPort("Angle", "角度", PortDataType.Float)]
@@ -60,47 +62,31 @@ public class LineMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
 
-        var method = LineMeasurementCore.ResolveMethod(GetStringParam(@operator, "Method", "ProbabilisticHough"));
-        if (method == null)
+        var validation = ValidateParameters(@operator);
+        if (!validation.IsValid)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Method must be HoughLines, ProbabilisticHough or FitLine"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid line measurement parameters"));
         }
 
-        var threshold = GetIntParam(@operator, "Threshold", 100, min: 1);
-        var minLength = GetDoubleParam(@operator, "MinLength", 50.0, min: 0);
-        var maxGap = GetDoubleParam(@operator, "MaxGap", 10.0, min: 0);
-        if (!double.IsFinite(minLength) || minLength < 0.0)
+        var method = LineMeasurementCore.ResolveMethod(GetStringParam(@operator, "Method", "ProbabilisticHough"))!;
+        _ = TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold);
+        var minLength = 50.0;
+        var maxGap = 10.0;
+        if (!method.Equals("HoughLines", StringComparison.OrdinalIgnoreCase))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("MinLength must be a finite non-negative number"));
+            _ = TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out minLength);
+            _ = TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out maxGap);
         }
 
-        if (!double.IsFinite(maxGap) || maxGap < 0.0)
+        var fitLoss = ResolveFitLoss(GetStringParam(@operator, "FitLoss", "L2"))!.Value;
+        var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"))!.Value;
+        var sigmaPx = 1.2;
+        var edgeThreshold = 18.0;
+        if (edgeModel == LineEdgeRefinementModel.GaussianDerivative)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("MaxGap must be a finite non-negative number"));
-        }
-
-        var fitLoss = ResolveFitLoss(GetStringParam(@operator, "FitLoss", "L2"));
-        if (fitLoss == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("FitLoss must be L2, Huber or Welsch"));
-        }
-
-        var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"));
-        if (edgeModel == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("EdgeModel must be Legacy or GaussianDerivative"));
-        }
-
-        var sigmaPx = GetDoubleParam(@operator, "SigmaPx", 1.2, min: 0.5, max: 10.0);
-        var edgeThreshold = GetDoubleParam(@operator, "EdgeThreshold", 18.0, min: 1.0, max: 255.0);
-        if (!double.IsFinite(sigmaPx) || sigmaPx < 0.5 || sigmaPx > 10.0)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("SigmaPx must be between 0.5 and 10.0"));
-        }
-
-        if (!double.IsFinite(edgeThreshold) || edgeThreshold < 1.0 || edgeThreshold > 255.0)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("EdgeThreshold must be between 1.0 and 255.0"));
+            _ = TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out sigmaPx);
+            _ = TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out edgeThreshold);
         }
 
         var src = imageWrapper.GetMat();
@@ -109,18 +95,9 @@ public class LineMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
 
-        var caliperOptions = new CaliperRefinementOptions(edgeModel.Value, sigmaPx, edgeThreshold);
+        var caliperOptions = new CaliperRefinementOptions(edgeModel, sigmaPx, edgeThreshold);
 
-        using var gray = new Mat();
-        if (src.Channels() == 1)
-        {
-            src.CopyTo(gray);
-        }
-        else
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
-
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
         using var edges = new Mat();
         Cv2.Canny(gray, edges, 50, 150);
 
@@ -128,9 +105,9 @@ public class LineMeasurementOperator : OperatorBase
 
         var lineResults = (method switch
         {
-            "HoughLines" => DetectHoughLines(gray, edges, src.Width, src.Height, threshold, fitLoss.Value, caliperOptions, cancellationToken),
-            "ProbabilisticHough" => DetectProbabilisticHough(gray, edges, threshold, minLength, maxGap, fitLoss.Value, caliperOptions, cancellationToken),
-            "FitLine" => DetectFitLine(gray, edges, src.Width, src.Height, threshold, minLength, maxGap, fitLoss.Value, caliperOptions, cancellationToken),
+            "HoughLines" => DetectHoughLines(gray, edges, src.Width, src.Height, threshold, fitLoss, caliperOptions, cancellationToken),
+            "ProbabilisticHough" => DetectProbabilisticHough(gray, edges, threshold, minLength, maxGap, fitLoss, caliperOptions, cancellationToken),
+            "FitLine" => DetectFitLine(gray, edges, src.Width, src.Height, threshold, minLength, maxGap, fitLoss, caliperOptions, cancellationToken),
             _ => new List<LineMeasurementResult>()
         })
         .OrderBy(result => double.IsFinite(result.ResidualMean) ? result.ResidualMean : double.PositiveInfinity)
@@ -145,8 +122,8 @@ public class LineMeasurementOperator : OperatorBase
             failure.OutputData = new Dictionary<string, object>
             {
                 ["Method"] = method,
-                ["FitLoss"] = fitLoss.Value.ToString(),
-                ["EdgeModel"] = edgeModel.Value.ToString(),
+                ["FitLoss"] = fitLoss.ToString(),
+                ["EdgeModel"] = edgeModel.ToString(),
                 ["SeedAlgorithm"] = method,
                 ["RefineAlgorithm"] = fitLoss == GeometryRefinementLoss.L2 ? "Cv2.FitLine/L2" : $"OrthogonalIRLS/{fitLoss}",
                 ["ResidualMean"] = double.NaN,
@@ -158,153 +135,145 @@ public class LineMeasurementOperator : OperatorBase
             return Task.FromResult(failure);
         }
 
-        var resultImage = src.Clone();
-        foreach (var lineResult in lineResults)
+        Mat? resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
+        try
         {
-            var pt1 = new Point((int)Math.Round(lineResult.Line.StartX), (int)Math.Round(lineResult.Line.StartY));
-            var pt2 = new Point((int)Math.Round(lineResult.Line.EndX), (int)Math.Round(lineResult.Line.EndY));
-            Cv2.Line(resultImage, pt1, pt2, new Scalar(0, 255, 0), 2);
-        }
+            foreach (var lineResult in lineResults)
+            {
+                var pt1 = new Point((int)Math.Round(lineResult.Line.StartX), (int)Math.Round(lineResult.Line.StartY));
+                var pt2 = new Point((int)Math.Round(lineResult.Line.EndX), (int)Math.Round(lineResult.Line.EndY));
+                Cv2.Line(resultImage, pt1, pt2, new Scalar(0, 255, 0), 2);
+            }
 
-        var firstLine = lineResults[0];
-        var additionalData = new Dictionary<string, object>
-        {
-            { "LineCount", lineResults.Count },
-            { "Line", firstLine.Line },
-            { "Angle", firstLine.Angle },
-            { "Length", firstLine.Length },
-            { "ResidualMean", firstLine.ResidualMean },
-            { "ResidualMax", firstLine.ResidualMax },
-            { "Method", method },
-            { "FitLoss", fitLoss.Value.ToString() },
-            { "EdgeModel", edgeModel.Value.ToString() },
-            { "Lines", lineResults.Select(BuildLinePayload).ToList() },
-            { "StatusCode", "OK" },
-            { "StatusMessage", "Success" },
-            { "Confidence", 1.0 },
-            { "UncertaintyPx", double.IsFinite(firstLine.ResidualMean) ? firstLine.ResidualMean : 0.2 }
-        };
+            var firstLine = lineResults[0];
+            var additionalData = new Dictionary<string, object>
+            {
+                { "LineCount", lineResults.Count },
+                { "Line", firstLine.Line },
+                { "Angle", firstLine.Angle },
+                { "Length", firstLine.Length },
+                { "ResidualMean", firstLine.ResidualMean },
+                { "ResidualMax", firstLine.ResidualMax },
+                { "Method", method },
+                { "FitLoss", fitLoss.ToString() },
+                { "EdgeModel", edgeModel.ToString() },
+                { "Lines", lineResults.Select(BuildLinePayload).ToList() },
+                { "StatusCode", "OK" },
+                { "StatusMessage", "Success" },
+                { "Confidence", 1.0 },
+                { "UncertaintyPx", double.IsFinite(firstLine.ResidualMean) ? firstLine.ResidualMean : 0.2 }
+            };
 
-        foreach (var kvp in firstLine.Diagnostics)
-        {
-            additionalData[kvp.Key] = kvp.Value;
-        }
+            foreach (var kvp in firstLine.Diagnostics)
+            {
+                additionalData[kvp.Key] = kvp.Value;
+            }
 
-        var sigmaAngle = firstLine.Diagnostics.TryGetValue("SigmaAngleDegrees", out var sigmaValue)
-            ? Convert.ToDouble(sigmaValue)
-            : double.NaN;
-        var covariance = firstLine.Diagnostics.TryGetValue("Covariance", out var covarianceValue) && covarianceValue is IReadOnlyList<double> covarianceValues
-            ? covarianceValues
-            : Array.Empty<double>();
-        var evidenceFlags = new List<string> { "HeuristicUncertainty" };
-        if (!double.IsFinite(sigmaAngle))
-        {
-            evidenceFlags.Add("AngleSigmaUnavailable");
-            evidenceFlags.Add("ResidualUncertaintyOnly");
-        }
-        if (covariance.Count > 0)
-        {
-            evidenceFlags.Add("UncalibratedCovariance");
-        }
-        if (firstLine.Diagnostics.TryGetValue("OutlierCount", out var outlierValue) && Convert.ToInt32(outlierValue) > 0)
-        {
-            evidenceFlags.Add("OutliersPresent");
-        }
-        if (firstLine.Diagnostics.TryGetValue("EdgeAmbiguityCount", out var ambiguityValue) && Convert.ToInt32(ambiguityValue) > 0)
-        {
-            evidenceFlags.Add("Ambiguous");
-        }
-        if (fitLoss == GeometryRefinementLoss.L2 && edgeModel == LineEdgeRefinementModel.Legacy)
-        {
-            evidenceFlags.Add("LegacyCompatibility");
-        }
+            var sigmaAngle = firstLine.Diagnostics.TryGetValue("SigmaAngleDegrees", out var sigmaValue)
+                ? Convert.ToDouble(sigmaValue)
+                : double.NaN;
+            var covariance = firstLine.Diagnostics.TryGetValue("Covariance", out var covarianceValue) && covarianceValue is IReadOnlyList<double> covarianceValues
+                ? covarianceValues
+                : Array.Empty<double>();
+            var evidenceFlags = new List<string> { "HeuristicUncertainty" };
+            if (!double.IsFinite(sigmaAngle))
+            {
+                evidenceFlags.Add("AngleSigmaUnavailable");
+                evidenceFlags.Add("ResidualUncertaintyOnly");
+            }
+            if (covariance.Count > 0)
+            {
+                evidenceFlags.Add("UncalibratedCovariance");
+            }
+            if (firstLine.Diagnostics.TryGetValue("OutlierCount", out var outlierValue) && Convert.ToInt32(outlierValue) > 0)
+            {
+                evidenceFlags.Add("OutliersPresent");
+            }
+            if (firstLine.Diagnostics.TryGetValue("EdgeAmbiguityCount", out var ambiguityValue) && Convert.ToInt32(ambiguityValue) > 0)
+            {
+                evidenceFlags.Add("Ambiguous");
+            }
+            if (fitLoss == GeometryRefinementLoss.L2 && edgeModel == LineEdgeRefinementModel.Legacy)
+            {
+                evidenceFlags.Add("LegacyCompatibility");
+            }
 
-        var sourceAlgorithm = edgeModel == LineEdgeRefinementModel.GaussianDerivative
-            ? $"{method}/{fitLoss}/GaussianDerivative"
-            : $"{method}/{fitLoss}";
+            var sourceAlgorithm = edgeModel == LineEdgeRefinementModel.GaussianDerivative
+                ? $"{method}/{fitLoss}/GaussianDerivative"
+                : $"{method}/{fitLoss}";
 
-        additionalData["MeasurementEvidence"] = MeasurementEvidenceFactory.Create(
-            @operator,
-            firstLine.Angle,
-            "deg",
-            "ImagePixel",
-            double.IsFinite(sigmaAngle) ? sigmaAngle : double.NaN,
-            covariance,
-            MeasurementEvidenceProvenance.Heuristic,
-            sourceAlgorithm,
-            evidenceFlags);
+            additionalData["MeasurementEvidence"] = MeasurementEvidenceFactory.Create(
+                @operator,
+                firstLine.Angle,
+                "deg",
+                "ImagePixel",
+                double.IsFinite(sigmaAngle) ? sigmaAngle : double.NaN,
+                covariance,
+                MeasurementEvidenceProvenance.Heuristic,
+                sourceAlgorithm,
+                evidenceFlags);
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
+            var output = CreateImageOutput(resultImage, additionalData);
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        finally
+        {
+            resultImage?.Dispose();
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
         var method = LineMeasurementCore.ResolveMethod(GetStringParam(@operator, "Method", "ProbabilisticHough"));
-        if (!TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold))
+        if (method == null)
         {
-            return ValidationResult.Invalid("累加阈值必须是有效整数");
+            return ValidationResult.Invalid("Method must be HoughLines, ProbabilisticHough or FitLine");
         }
 
-        if (!TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out var minLength))
+        if (!TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold) || threshold < 1)
         {
-            return ValidationResult.Invalid("最小长度必须是非负有限数");
+            return ValidationResult.Invalid("累加阈值必须是大于等于 1 的有效整数");
         }
 
-        if (!TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out var maxGap))
+        if (!method.Equals("HoughLines", StringComparison.OrdinalIgnoreCase))
         {
-            return ValidationResult.Invalid("最大间隙必须是非负有限数");
+            if (!TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out var minLength) || !double.IsFinite(minLength) || minLength < 0)
+            {
+                return ValidationResult.Invalid("最小长度必须是非负有限数");
+            }
+
+            if (!TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out var maxGap) || !double.IsFinite(maxGap) || maxGap < 0)
+            {
+                return ValidationResult.Invalid("最大间隙必须是非负有限数");
+            }
         }
 
         var fitLoss = ResolveFitLoss(GetStringParam(@operator, "FitLoss", "L2"));
-        var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"));
-        if (!TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out var sigmaPx))
-        {
-            return ValidationResult.Invalid("SigmaPx must be between 0.5 and 10.0");
-        }
-
-        if (!TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out var edgeThreshold))
-        {
-            return ValidationResult.Invalid("EdgeThreshold must be between 1.0 and 255.0");
-        }
-
-        if (method == null)
-        {
-            return ValidationResult.Invalid("检测方法必须是 HoughLines、ProbabilisticHough 或 FitLine");
-        }
-
         if (fitLoss == null)
         {
             return ValidationResult.Invalid("FitLoss must be L2, Huber or Welsch");
         }
 
+        var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"));
         if (edgeModel == null)
         {
             return ValidationResult.Invalid("EdgeModel must be Legacy or GaussianDerivative");
         }
 
-        if (threshold < 1)
+        if (edgeModel == LineEdgeRefinementModel.GaussianDerivative)
         {
-            return ValidationResult.Invalid("累加阈值必须大于等于 1");
-        }
+            if (!TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out var sigmaPx) ||
+                !double.IsFinite(sigmaPx) || sigmaPx < 0.5 || sigmaPx > 10.0)
+            {
+                return ValidationResult.Invalid("SigmaPx must be between 0.5 and 10.0");
+            }
 
-        if (!double.IsFinite(minLength) || minLength < 0)
-        {
-            return ValidationResult.Invalid("最小长度必须是非负有限数");
-        }
-
-        if (!double.IsFinite(maxGap) || maxGap < 0)
-        {
-            return ValidationResult.Invalid("最大间隙必须是非负有限数");
-        }
-
-        if (!double.IsFinite(sigmaPx) || sigmaPx < 0.5 || sigmaPx > 10.0)
-        {
-            return ValidationResult.Invalid("SigmaPx must be between 0.5 and 10.0");
-        }
-
-        if (!double.IsFinite(edgeThreshold) || edgeThreshold < 1.0 || edgeThreshold > 255.0)
-        {
-            return ValidationResult.Invalid("EdgeThreshold must be between 1.0 and 255.0");
+            if (!TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out var edgeThreshold) ||
+                !double.IsFinite(edgeThreshold) || edgeThreshold < 1.0 || edgeThreshold > 255.0)
+            {
+                return ValidationResult.Invalid("EdgeThreshold must be between 1.0 and 255.0");
+            }
         }
 
         return ValidationResult.Valid();
@@ -617,30 +586,38 @@ public class LineMeasurementOperator : OperatorBase
         var stripeSectionCount = 0;
         var singleEdgeSectionCount = 0;
 
-        for (var i = 0; i < sections; i++)
+        if (isGaussianDerivative)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var t = sections <= 1 ? 0.5 : 0.05 + (0.90 * i / (sections - 1));
-            var anchorX = seedLine.StartX + ((seedLine.EndX - seedLine.StartX) * t);
-            var anchorY = seedLine.StartY + ((seedLine.EndY - seedLine.StartY) * t);
-            var scanStart = new Point2d(anchorX - (normalX * searchHalfWidth), anchorY - (normalY * searchHalfWidth));
-            var scanEnd = new Point2d(anchorX + (normalX * searchHalfWidth), anchorY + (normalY * searchHalfWidth));
-
-            var profile = IndustrialCaliperKernel.SampleBandProfile(gray, scanStart, scanEnd, averagingThickness, sampleCount, cancellationToken);
-            if (isGaussianDerivative)
+            var scanBounds = new (Point2d Start, Point2d End)[sections];
+            var profiles = new double[sections][];
+            for (var i = 0; i < sections; i++)
             {
-                var sample = LineMeasurementCore.LocateCaliperPointGaussianDerivative(
-                    profile,
-                    samplePitchPx,
-                    caliperOptions.EdgeThreshold,
-                    caliperOptions.SigmaPx,
-                    cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                var t = sections <= 1 ? 0.5 : 0.05 + (0.90 * i / (sections - 1));
+                var anchorX = seedLine.StartX + ((seedLine.EndX - seedLine.StartX) * t);
+                var anchorY = seedLine.StartY + ((seedLine.EndY - seedLine.StartY) * t);
+                var scanStart = new Point2d(anchorX - (normalX * searchHalfWidth), anchorY - (normalY * searchHalfWidth));
+                var scanEnd = new Point2d(anchorX + (normalX * searchHalfWidth), anchorY + (normalY * searchHalfWidth));
+                scanBounds[i] = (scanStart, scanEnd);
+                profiles[i] = IndustrialCaliperKernel.SampleBandProfile(gray, scanStart, scanEnd, averagingThickness, sampleCount, cancellationToken);
+            }
+
+            var samples = LineMeasurementCore.LocateCaliperPointsAcrossSectionsGaussianDerivative(
+                profiles,
+                samplePitchPx,
+                caliperOptions.EdgeThreshold,
+                caliperOptions.SigmaPx,
+                cancellationToken);
+
+            for (var i = 0; i < samples.Length; i++)
+            {
+                var sample = samples[i];
                 if (!sample.Success)
                 {
                     continue;
                 }
 
-                var center = IndustrialCaliperKernel.InterpolatePosition(scanStart, scanEnd, sample.SamplePosition, sampleCount);
+                var center = IndustrialCaliperKernel.InterpolatePosition(scanBounds[i].Start, scanBounds[i].End, sample.SamplePosition, sampleCount);
                 refinedCenters.Add(new Point2d(center.X, center.Y));
                 edgeSigmas!.Add(sample.LocalizationSigmaPx);
                 edgeRmses!.Add(sample.ResidualRmse);
@@ -658,8 +635,19 @@ public class LineMeasurementOperator : OperatorBase
                     singleEdgeSectionCount++;
                 }
             }
-            else
+        }
+        else
+        {
+            for (var i = 0; i < sections; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                var t = sections <= 1 ? 0.5 : 0.05 + (0.90 * i / (sections - 1));
+                var anchorX = seedLine.StartX + ((seedLine.EndX - seedLine.StartX) * t);
+                var anchorY = seedLine.StartY + ((seedLine.EndY - seedLine.StartY) * t);
+                var scanStart = new Point2d(anchorX - (normalX * searchHalfWidth), anchorY - (normalY * searchHalfWidth));
+                var scanEnd = new Point2d(anchorX + (normalX * searchHalfWidth), anchorY + (normalY * searchHalfWidth));
+
+                var profile = IndustrialCaliperKernel.SampleBandProfile(gray, scanStart, scanEnd, averagingThickness, sampleCount, cancellationToken);
                 var threshold = IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 4.0);
                 var centers = IndustrialCaliperKernel.DetectStripeCenters(profile, threshold, "Auto", sigma: 1.2, maxCenters: 1);
                 if (centers.Count == 0)

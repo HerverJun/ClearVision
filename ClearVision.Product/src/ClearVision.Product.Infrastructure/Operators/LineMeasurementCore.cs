@@ -2,7 +2,7 @@
 // 零 OpenCV 依赖的直线测量纯托管核心：
 // 1. 参数模式归一化与校验辅助
 // 2. 图像边界交点与最远跨度求解（修复贴角/多交点退化缺陷）
-// 3. 物理空间 Steger 1D 高斯导数卡尺截面定位（同时支持条纹中心与单台阶边缘）
+// 3. 物理空间 Steger 1D 高斯导数卡尺截面定位（同时支持条纹中心、单台阶边缘及跨截面主极性一致性对齐）
 
 using System.Globalization;
 using System.Text.Json;
@@ -29,10 +29,12 @@ public readonly record struct LineCaliperSampleResult(
     double LocalizationSigmaPx,
     double ResidualRmse,
     bool Ambiguous,
-    bool IsStripeCenter)
+    bool IsStripeCenter,
+    CaliperEdgePolarity? SingleEdgePolarity = null,
+    double EdgeStrength = 0.0)
 {
     public static LineCaliperSampleResult NotFound =>
-        new(false, double.NaN, double.NaN, double.NaN, double.NaN, false, false);
+        new(false, double.NaN, double.NaN, double.NaN, double.NaN, false, false, null, 0.0);
 }
 
 public static class LineMeasurementCore
@@ -67,11 +69,6 @@ public static class LineMeasurementCore
         };
     }
 
-    /// <summary>
-    /// 计算 FitLine 种子段霍夫累加阈值：
-    /// 当用户阈值 &gt;= 40 时保持历史策略 Math.Max(40, threshold / 2)；
-    /// 当用户主动降低阈值 (&lt; 40) 时不再强制抬高到 40。
-    /// </summary>
     public static bool TryParseStrictDouble(object? raw, out double value)
     {
         value = double.NaN;
@@ -155,6 +152,11 @@ public static class LineMeasurementCore
         }
     }
 
+    /// <summary>
+    /// 计算 FitLine 种子段霍夫累加阈值：
+    /// 当用户阈值 &gt;= 40 时保持历史策略 Math.Max(40, threshold / 2)；
+    /// 当用户主动降低阈值 (&lt; 40) 时不再强制抬高到 40。
+    /// </summary>
     public static int ResolveFitLineSeedThreshold(int threshold)
     {
         var safeThreshold = Math.Max(1, threshold);
@@ -336,14 +338,15 @@ public static class LineMeasurementCore
 
     /// <summary>
     /// 在 1D 卡尺截面剖面上执行物理空间 Steger 高斯导数边缘检测并定位最贴近种子线中心的特征点：
-    /// 优先识别跨种子线中心的反极性条纹中心（亮/暗细线），若为单台阶物体边界则直接定位最近的单边缘。
+    /// 优先识别跨种子线中心的反极性条纹中心（亮/暗细线），若为单台阶物体边界则定位最近的单边缘。
     /// </summary>
     public static LineCaliperSampleResult LocateCaliperPointGaussianDerivative(
         IReadOnlyList<double> profile,
         double samplePitchPx,
         double edgeThreshold,
         double sigmaPx,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        CaliperEdgePolarity? preferredSingleEdgePolarity = null)
     {
         if (profile.Count < 5 || !double.IsFinite(samplePitchPx) || samplePitchPx <= 1e-9)
         {
@@ -355,95 +358,261 @@ public static class LineMeasurementCore
             new CaliperGaussianDerivativeOptions(edgeThreshold, "Both", sigmaPx, samplePitchPx),
             cancellationToken);
 
-        if (edges.Count == 0)
+        return SelectCaliperPointFromEdges(edges, profile.Count, samplePitchPx, preferredSingleEdgePolarity);
+    }
+
+    /// <summary>
+    /// 对同一条种子直线上的多条法向卡尺截面联合执行 Steger 高斯导数定位：
+    /// 当整条直线主要表现为单台阶边界而非细条纹时，通过跨截面加权投票锁定主跃迁极性（DarkToLight / LightToDark），
+    /// 避免局部反光或邻近异极性干扰边导致截面特征点在内外边界间来回跳变。
+    /// </summary>
+    public static LineCaliperSampleResult[] LocateCaliperPointsAcrossSectionsGaussianDerivative(
+        IReadOnlyList<IReadOnlyList<double>> profiles,
+        double samplePitchPx,
+        double edgeThreshold,
+        double sigmaPx,
+        CancellationToken cancellationToken = default)
+    {
+        if (profiles.Count == 0 || !double.IsFinite(samplePitchPx) || samplePitchPx <= 1e-9)
+        {
+            return Array.Empty<LineCaliperSampleResult>();
+        }
+
+        var sectionEdges = new List<CaliperDetectedEdge>?[profiles.Count];
+        var results = new LineCaliperSampleResult[profiles.Count];
+        var stripeVotes = 0;
+        var singleEdgeVotes = 0;
+        var darkToLightWeight = 0.0;
+        var lightToDarkWeight = 0.0;
+
+        for (var i = 0; i < profiles.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var profile = profiles[i];
+            if (profile.Count < 5)
+            {
+                results[i] = LineCaliperSampleResult.NotFound;
+                continue;
+            }
+
+            var edges = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+                profile,
+                new CaliperGaussianDerivativeOptions(edgeThreshold, "Both", sigmaPx, samplePitchPx),
+                cancellationToken);
+            sectionEdges[i] = edges;
+
+            var initial = SelectCaliperPointFromEdges(edges, profile.Count, samplePitchPx, preferredSingleEdgePolarity: null);
+            results[i] = initial;
+            if (!initial.Success)
+            {
+                continue;
+            }
+
+            if (initial.IsStripeCenter)
+            {
+                stripeVotes++;
+            }
+            else if (initial.SingleEdgePolarity.HasValue)
+            {
+                singleEdgeVotes++;
+                var scanCenterPx = (profile.Count - 1) * samplePitchPx * 0.5;
+                var distPx = Math.Abs(initial.PhysicalPositionPx - scanCenterPx);
+                var weight = Math.Max(1.0, initial.EdgeStrength) / (1.0 + distPx);
+                if (initial.SingleEdgePolarity.Value == CaliperEdgePolarity.DarkToLight)
+                {
+                    darkToLightWeight += weight;
+                }
+                else
+                {
+                    lightToDarkWeight += weight;
+                }
+            }
+        }
+
+        var totalWeight = darkToLightWeight + lightToDarkWeight;
+        if (singleEdgeVotes > stripeVotes && singleEdgeVotes >= 3 && totalWeight > 1e-9)
+        {
+            var dominantRatio = Math.Max(darkToLightWeight, lightToDarkWeight) / totalWeight;
+            if (dominantRatio >= 0.55)
+            {
+                var dominantPolarity = darkToLightWeight >= lightToDarkWeight
+                    ? CaliperEdgePolarity.DarkToLight
+                    : CaliperEdgePolarity.LightToDark;
+
+                for (var i = 0; i < profiles.Count; i++)
+                {
+                    var edges = sectionEdges[i];
+                    if (edges == null || edges.Count == 0 || results[i].IsStripeCenter)
+                    {
+                        continue;
+                    }
+
+                    if (results[i].Success && results[i].SingleEdgePolarity == dominantPolarity)
+                    {
+                        continue;
+                    }
+
+                    results[i] = SelectCaliperPointFromEdges(
+                        edges,
+                        profiles[i].Count,
+                        samplePitchPx,
+                        dominantPolarity);
+                }
+            }
+        }
+
+        return results;
+    }
+
+    private static LineCaliperSampleResult SelectCaliperPointFromEdges(
+        IReadOnlyList<CaliperDetectedEdge> edges,
+        int profileCount,
+        double samplePitchPx,
+        CaliperEdgePolarity? preferredSingleEdgePolarity)
+    {
+        if (edges.Count == 0 || profileCount < 5)
         {
             return LineCaliperSampleResult.NotFound;
         }
 
-        var scanLengthPx = (profile.Count - 1) * samplePitchPx;
+        var scanLengthPx = (profileCount - 1) * samplePitchPx;
         var scanCenterPx = scanLengthPx * 0.5;
         var maxStripeWidthPx = scanLengthPx * 0.65;
 
         // 找离种子线中心最近的单边缘
-        var bestEdge = edges[0];
-        var bestEdgeDist = Math.Abs(bestEdge.PhysicalPositionPx - scanCenterPx);
+        var nearestAnyEdge = edges[0];
+        var nearestAnyDist = Math.Abs(nearestAnyEdge.PhysicalPositionPx - scanCenterPx);
         for (var i = 1; i < edges.Count; i++)
         {
             var dist = Math.Abs(edges[i].PhysicalPositionPx - scanCenterPx);
-            if (dist < bestEdgeDist - 1e-9 || (Math.Abs(dist - bestEdgeDist) <= 1e-9 && edges[i].Strength > bestEdge.Strength))
+            if (dist < nearestAnyDist - 1e-9 ||
+                (Math.Abs(dist - nearestAnyDist) <= 1e-9 && edges[i].Strength > nearestAnyEdge.Strength))
             {
-                bestEdge = edges[i];
-                bestEdgeDist = dist;
+                nearestAnyEdge = edges[i];
+                nearestAnyDist = dist;
             }
         }
 
-        // 找离种子线中心最近的反极性相邻边缘对（亮/暗条纹中心）
-        var hasBestPair = false;
-        CaliperDetectedEdge pairFirst = default;
-        CaliperDetectedEdge pairSecond = default;
-        var bestPairDist = double.PositiveInfinity;
-        var bestPairStrength = double.NegativeInfinity;
-
-        for (var i = 0; i < edges.Count - 1; i++)
+        // 若未指定主极性，则检查是否存在跨种子线中心的反极性条纹对（亮/暗条纹中心）
+        if (!preferredSingleEdgePolarity.HasValue)
         {
-            var e1 = edges[i];
-            var e2 = edges[i + 1];
-            if (e1.Polarity == e2.Polarity)
+            var hasBestPair = false;
+            CaliperDetectedEdge pairFirst = default;
+            CaliperDetectedEdge pairSecond = default;
+            var bestPairDist = double.PositiveInfinity;
+            var bestPairStrength = double.NegativeInfinity;
+
+            for (var i = 0; i < edges.Count - 1; i++)
             {
-                continue;
+                var e1 = edges[i];
+                var e2 = edges[i + 1];
+                if (e1.Polarity == e2.Polarity)
+                {
+                    continue;
+                }
+
+                var widthPx = e2.PhysicalPositionPx - e1.PhysicalPositionPx;
+                if (widthPx <= 1e-6 || widthPx > maxStripeWidthPx)
+                {
+                    continue;
+                }
+
+                var midPx = 0.5 * (e1.PhysicalPositionPx + e2.PhysicalPositionPx);
+                var midDist = Math.Abs(midPx - scanCenterPx);
+                var pairStrength = 0.5 * (e1.Strength + e2.Strength);
+                if (midDist < bestPairDist - 1e-9 ||
+                    (Math.Abs(midDist - bestPairDist) <= 1e-9 && pairStrength > bestPairStrength))
+                {
+                    hasBestPair = true;
+                    pairFirst = e1;
+                    pairSecond = e2;
+                    bestPairDist = midDist;
+                    bestPairStrength = pairStrength;
+                }
             }
 
-            var widthPx = e2.PhysicalPositionPx - e1.PhysicalPositionPx;
-            if (widthPx <= 1e-6 || widthPx > maxStripeWidthPx)
+            var pairWidthPx = hasBestPair ? (pairSecond.PhysicalPositionPx - pairFirst.PhysicalPositionPx) : 0.0;
+            var stripeCenterAllowancePx = pairWidthPx <= 6.0 ? (0.5 * pairWidthPx) + 1.0 : 1.5;
+            if (hasBestPair && bestPairDist <= nearestAnyDist + stripeCenterAllowancePx)
             {
-                continue;
-            }
-
-            var midPx = 0.5 * (e1.PhysicalPositionPx + e2.PhysicalPositionPx);
-            var midDist = Math.Abs(midPx - scanCenterPx);
-            var pairStrength = 0.5 * (e1.Strength + e2.Strength);
-            if (midDist < bestPairDist - 1e-9 || (Math.Abs(midDist - bestPairDist) <= 1e-9 && pairStrength > bestPairStrength))
-            {
-                hasBestPair = true;
-                pairFirst = e1;
-                pairSecond = e2;
-                bestPairDist = midDist;
-                bestPairStrength = pairStrength;
+                var samplePos = 0.5 * (pairFirst.SamplePosition + pairSecond.SamplePosition);
+                var physPos = 0.5 * (pairFirst.PhysicalPositionPx + pairSecond.PhysicalPositionPx);
+                var sigmaCenterPx = 0.5 * Math.Sqrt(
+                    (pairFirst.LocalizationSigmaPx * pairFirst.LocalizationSigmaPx) +
+                    (pairSecond.LocalizationSigmaPx * pairSecond.LocalizationSigmaPx));
+                var rmse = Math.Sqrt(
+                    0.5 * ((pairFirst.ResidualRmse * pairFirst.ResidualRmse) +
+                           (pairSecond.ResidualRmse * pairSecond.ResidualRmse)));
+                return new LineCaliperSampleResult(
+                    true,
+                    samplePos,
+                    physPos,
+                    sigmaCenterPx,
+                    rmse,
+                    pairFirst.Ambiguous || pairSecond.Ambiguous,
+                    IsStripeCenter: true,
+                    SingleEdgePolarity: null,
+                    EdgeStrength: bestPairStrength);
             }
         }
 
-        // 若存在反极性条纹对：
-        // - 对于典型细条纹（宽 <= 6 px），Hough 种子线常落在条纹一侧边缘，容差放宽至半宽 + 1.0 px 以避免沿线跳变；
-        // - 对于更宽结构，仅当条纹中心紧贴种子线（不比最近单边更偏离超过 1.5 px）时才采用条纹中心，避免把远端无关反极性边误拼为条纹。
-        var pairWidthPx = hasBestPair ? (pairSecond.PhysicalPositionPx - pairFirst.PhysicalPositionPx) : 0.0;
-        var stripeCenterAllowancePx = pairWidthPx <= 6.0 ? (0.5 * pairWidthPx) + 1.0 : 1.5;
-        if (hasBestPair && bestPairDist <= bestEdgeDist + stripeCenterAllowancePx)
+        if (preferredSingleEdgePolarity.HasValue)
         {
-            var samplePos = 0.5 * (pairFirst.SamplePosition + pairSecond.SamplePosition);
-            var physPos = 0.5 * (pairFirst.PhysicalPositionPx + pairSecond.PhysicalPositionPx);
-            var sigmaCenterPx = 0.5 * Math.Sqrt(
-                (pairFirst.LocalizationSigmaPx * pairFirst.LocalizationSigmaPx) +
-                (pairSecond.LocalizationSigmaPx * pairSecond.LocalizationSigmaPx));
-            var rmse = Math.Sqrt(
-                0.5 * ((pairFirst.ResidualRmse * pairFirst.ResidualRmse) +
-                       (pairSecond.ResidualRmse * pairSecond.ResidualRmse)));
+            var foundPreferred = false;
+            CaliperDetectedEdge bestPreferred = default;
+            var bestPreferredDist = double.PositiveInfinity;
+            var maxPreferredDist = scanLengthPx * 0.48;
+
+            for (var i = 0; i < edges.Count; i++)
+            {
+                if (edges[i].Polarity != preferredSingleEdgePolarity.Value)
+                {
+                    continue;
+                }
+
+                var dist = Math.Abs(edges[i].PhysicalPositionPx - scanCenterPx);
+                if (dist > maxPreferredDist)
+                {
+                    continue;
+                }
+
+                if (!foundPreferred ||
+                    dist < bestPreferredDist - 1e-9 ||
+                    (Math.Abs(dist - bestPreferredDist) <= 1e-9 && edges[i].Strength > bestPreferred.Strength))
+                {
+                    foundPreferred = true;
+                    bestPreferred = edges[i];
+                    bestPreferredDist = dist;
+                }
+            }
+
+            if (!foundPreferred)
+            {
+                // 当前截面缺失主极性边（如局部遮挡/高光抹平），宁可跳过该截面也不误踩异极性干扰边
+                return LineCaliperSampleResult.NotFound;
+            }
+
             return new LineCaliperSampleResult(
                 true,
-                samplePos,
-                physPos,
-                sigmaCenterPx,
-                rmse,
-                pairFirst.Ambiguous || pairSecond.Ambiguous,
-                IsStripeCenter: true);
+                bestPreferred.SamplePosition,
+                bestPreferred.PhysicalPositionPx,
+                bestPreferred.LocalizationSigmaPx,
+                bestPreferred.ResidualRmse,
+                bestPreferred.Ambiguous,
+                IsStripeCenter: false,
+                SingleEdgePolarity: bestPreferred.Polarity,
+                EdgeStrength: bestPreferred.Strength);
         }
 
         return new LineCaliperSampleResult(
             true,
-            bestEdge.SamplePosition,
-            bestEdge.PhysicalPositionPx,
-            bestEdge.LocalizationSigmaPx,
-            bestEdge.ResidualRmse,
-            bestEdge.Ambiguous,
-            IsStripeCenter: false);
+            nearestAnyEdge.SamplePosition,
+            nearestAnyEdge.PhysicalPositionPx,
+            nearestAnyEdge.LocalizationSigmaPx,
+            nearestAnyEdge.ResidualRmse,
+            nearestAnyEdge.Ambiguous,
+            IsStripeCenter: false,
+            SingleEdgePolarity: nearestAnyEdge.Polarity,
+            EdgeStrength: nearestAnyEdge.Strength);
     }
 }

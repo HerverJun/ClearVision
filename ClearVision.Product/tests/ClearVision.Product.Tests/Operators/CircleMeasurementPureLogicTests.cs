@@ -188,6 +188,91 @@ public class CircleMeasurementPureLogicTests
         explicitNonFinite.AddParameter(TestHelpers.CreateParameter("SearchCenterMode", "Explicit", "enum"));
         explicitNonFinite.AddParameter(TestHelpers.CreateParameter("SearchCenterX", "NaN", "double"));
         sut.ValidateParameters(explicitNonFinite).IsValid.Should().BeFalse();
+
+        var explicitStringInfinity = CreateV2Operator(minRadius: 10, maxRadius: 100, nominalRadius: 50);
+        explicitStringInfinity.AddParameter(TestHelpers.CreateParameter("GaussianSigma", "Infinity", "double"));
+        sut.ValidateParameters(explicitStringInfinity).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Dp", "NaN")]
+    [InlineData("Dp", "Infinity")]
+    [InlineData("MinDist", "NaN")]
+    [InlineData("Param1", "-Infinity")]
+    [InlineData("Param2", "not-a-number")]
+    [InlineData("MinRadius", "12.5")]
+    public void ValidateParameters_InHoughCircleMode_ShouldRejectNonFiniteAndMalformedValues(string paramName, object badValue)
+    {
+        var sut = new CircleMeasurementOperator(Substitute.For<ILogger<CircleMeasurementOperator>>());
+        var op = new Operator("circle-hough-bad", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "HoughCircle", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter(paramName, badValue, "string"));
+        // Inactive V2 parameter should remain ignored in HoughCircle mode
+        op.AddParameter(TestHelpers.CreateParameter("NominalRadius", -999.0, "double"));
+
+        sut.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryFitRefinedCircleFromCaliperPoints_ShouldTrimSpecularGlintOutliersAndRejectLargeSeedDrift()
+    {
+        const double trueCx = 120.0;
+        const double trueCy = 95.0;
+        const double trueR = 45.0;
+
+        var pointsWithGlints = Enumerable.Range(0, 36)
+            .Select(index =>
+            {
+                var angle = index * (2.0 * Math.PI / 36.0);
+                // 3 localized caliper rays snap to a +16 px external specular glint
+                var r = index is 4 or 5 or 6 ? trueR + 16.0 : trueR;
+                return new Point2f(
+                    (float)(trueCx + (r * Math.Cos(angle))),
+                    (float)(trueCy + (r * Math.Sin(angle))));
+            })
+            .ToArray();
+
+        var ok = CircleMeasurementOperator.TryFitRefinedCircleFromCaliperPoints(
+            pointsWithGlints,
+            seedCenterX: 120.5,
+            seedCenterY: 94.5,
+            seedRadius: 45.2,
+            minRadius: 30,
+            maxRadius: 60,
+            out var refinedCenter,
+            out var refinedRadius,
+            out var rmse,
+            out var inlierCount);
+
+        ok.Should().BeTrue();
+        inlierCount.Should().Be(33);
+        refinedCenter.X.Should().BeApproximately(trueCx, 0.05);
+        refinedCenter.Y.Should().BeApproximately(trueCy, 0.05);
+        refinedRadius.Should().BeApproximately(trueR, 0.05);
+        rmse.Should().BeLessThan(0.05);
+
+        // Grossly drifted circle far from Hough seed must be rejected so caller retains Hough seed
+        var driftedPoints = Enumerable.Range(0, 24)
+            .Select(index =>
+            {
+                var angle = index * (2.0 * Math.PI / 24.0);
+                return new Point2f(
+                    (float)(160.0 + (95.0 * Math.Cos(angle))),
+                    (float)(140.0 + (95.0 * Math.Sin(angle))));
+            })
+            .ToArray();
+
+        CircleMeasurementOperator.TryFitRefinedCircleFromCaliperPoints(
+            driftedPoints,
+            seedCenterX: trueCx,
+            seedCenterY: trueCy,
+            seedRadius: trueR,
+            minRadius: 30,
+            maxRadius: 60,
+            out _,
+            out _,
+            out _,
+            out _).Should().BeFalse();
     }
 
     [Fact]
@@ -242,11 +327,9 @@ public class CircleMeasurementPureLogicTests
         CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(100, 75), 30, out var interior).Should().BeTrue();
         interior.Should().Be(new OpenCvSharp.Rect(70, 45, 60, 60));
 
-        // Circle partially clipped on left & top: center=(20, 15), r=50 -> [0..70] x [0..65], not 100x100
         CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(20, 15), 50, out var clipped).Should().BeTrue();
         clipped.Should().Be(new OpenCvSharp.Rect(0, 0, 70, 65));
 
-        // Completely outside image or non-positive radius
         CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(-60, 50), 50, out _).Should().BeFalse();
         CircleMeasurementOperator.TryComputeCircularityRoi(imageSize, new Point(50, 50), 0, out _).Should().BeFalse();
     }

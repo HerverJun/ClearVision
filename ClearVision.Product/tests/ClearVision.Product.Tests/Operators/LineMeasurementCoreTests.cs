@@ -52,8 +52,6 @@ public class LineMeasurementCoreTests
     [Fact]
     public void TryCreateSpanFromIntersections_WithNearCornerGrazingAndFarExit_ShouldPickFarthestPair()
     {
-        // 回归测试：直线略微擦过左上角产生两个近似重合的交点，外加右下角出口交点。
-        // 旧实现按字符串四舍五入后取 [0]/[1]，会退化成零长线段。
         var intersections = new[]
         {
             new LinePoint2D(0.0, 0.00006),
@@ -100,7 +98,7 @@ public class LineMeasurementCoreTests
     public void LocateCaliperPointGaussianDerivative_OnSubpixelBrightStripe_ShouldRecoverCenterAccurately()
     {
         const double pitch = 0.5;
-        const int count = 49; // 扫描长度 24 px，中心在 12.0 px
+        const int count = 49;
         const double trueCenterPx = 12.35;
         const double halfWidthPx = 2.0;
         var profile = BuildStripeProfile(count, pitch, trueCenterPx, halfWidthPx, background: 20.0, foreground: 220.0, blurSigmaPx: 0.7);
@@ -118,7 +116,7 @@ public class LineMeasurementCoreTests
     public void LocateCaliperPointGaussianDerivative_OnSingleStepEdge_ShouldRecoverEdgePosition()
     {
         const double pitch = 0.5;
-        const int count = 49; // 中心在 12.0 px
+        const int count = 49;
         const double trueEdgePx = 11.72;
         var profile = BuildStepProfile(count, pitch, trueEdgePx, leftIntensity: 30.0, rightIntensity: 210.0, blurSigmaPx: 0.8);
 
@@ -133,7 +131,7 @@ public class LineMeasurementCoreTests
     public void LocateCaliperPointGaussianDerivative_WithParallelDistractorStripe_ShouldPickStripeClosestToSeedCenter()
     {
         const double pitch = 0.5;
-        const int count = 65; // 扫描长度 32 px，中心在 16.0 px
+        const int count = 65;
         const double distractorCenterPx = 6.0;
         const double targetCenterPx = 16.4;
         var profile = new double[count];
@@ -156,8 +154,7 @@ public class LineMeasurementCoreTests
     public void LocateCaliperPointGaussianDerivative_WithCenterStepAndDistantOppositeEdge_ShouldPickStepEdgeNotMidpoint()
     {
         const double pitch = 0.5;
-        const int count = 65; // 扫描长度 32 px，中心在 16.0 px
-        // 主台阶边位于种子中心 16.2 px，远处 26.5 px 有一条无关反极性边（中点约 21.35 px，偏离中心 5.35 px）
+        const int count = 65;
         var profile = new double[count];
         for (var i = 0; i < count; i++)
         {
@@ -172,6 +169,50 @@ public class LineMeasurementCoreTests
         result.Success.Should().BeTrue();
         result.IsStripeCenter.Should().BeFalse();
         result.PhysicalPositionPx.Should().BeApproximately(16.2, 0.08);
+    }
+
+    [Fact]
+    public void LocateCaliperPointsAcrossSectionsGaussianDerivative_OnStepEdgeWithOppositePolarityClutter_ShouldLockDominantPolarity()
+    {
+        const double pitch = 0.5;
+        const int count = 65; // center = 16.0 px
+        const double trueDarkToLightPx = 14.2; // distance 1.8 px from center
+        const double clutterLightToDarkPx = 16.6; // distance 0.6 px from center (closer to seed, but opposite polarity & wide plateau)
+
+        var profiles = new double[12][];
+        for (var s = 0; s < 12; s++)
+        {
+            if (s is 3 or 7)
+            {
+                // 2 sections have an opposite-polarity LightToDark edge closer to scan center (16.6 px) while the true DarkToLight edge is at 6.2 px (>8px wide plateau, not a narrow stripe)
+                var profile = new double[count];
+                for (var i = 0; i < count; i++)
+                {
+                    var x = i * pitch;
+                    var rise = 0.5 * (1.0 + Erf((x - 6.2) / (Math.Sqrt(2.0) * 0.7)));
+                    var fall = 0.5 * (1.0 - Erf((x - clutterLightToDarkPx) / (Math.Sqrt(2.0) * 0.7)));
+                    profile[i] = 25.0 + (190.0 * rise * fall);
+                }
+
+                profiles[s] = profile;
+            }
+            else
+            {
+                profiles[s] = BuildStepProfile(count, pitch, trueDarkToLightPx, leftIntensity: 25.0, rightIntensity: 215.0, blurSigmaPx: 0.7);
+            }
+        }
+
+        var results = LineMeasurementCore.LocateCaliperPointsAcrossSectionsGaussianDerivative(
+            profiles,
+            samplePitchPx: pitch,
+            edgeThreshold: 25.0,
+            sigmaPx: 1.2);
+
+        results.Should().HaveCount(12);
+        results.Where(r => r.Success).Should().OnlyContain(r => r.SingleEdgePolarity == CaliperEdgePolarity.DarkToLight);
+        // Sections 3 and 7 must NOT snap onto the opposite-polarity LightToDark clutter at 16.6 px
+        results[3].PhysicalPositionPx.Should().BeApproximately(6.2, 0.12);
+        results[7].PhysicalPositionPx.Should().BeApproximately(6.2, 0.12);
     }
 
     [Fact]
@@ -190,7 +231,7 @@ public class LineMeasurementCoreTests
     }
 
     [Fact]
-    public void ValidateParameters_ShouldRejectNonFiniteAndOutOfRangeValues()
+    public void ValidateParameters_ShouldRejectNonFiniteAndOutOfRangeValuesAndIgnoreInactiveParams()
     {
         var sut = new LineMeasurementOperator(Substitute.For<ILogger<LineMeasurementOperator>>());
 
@@ -220,6 +261,14 @@ public class LineMeasurementCoreTests
         badEdgeThreshold.AddParameter(TestHelpers.CreateParameter("EdgeThreshold", 300.0, "double"));
         sut.ValidateParameters(badEdgeThreshold).IsValid.Should().BeFalse();
 
+        // Ignored parameters in HoughLines + Legacy should not block validation
+        var ignoredInactive = new Operator("line", OperatorType.LineMeasurement, 0, 0);
+        ignoredInactive.AddParameter(TestHelpers.CreateParameter("Method", "HoughLines", "enum"));
+        ignoredInactive.AddParameter(TestHelpers.CreateParameter("MinLength", -10.0, "double"));
+        ignoredInactive.AddParameter(TestHelpers.CreateParameter("EdgeModel", "Legacy", "enum"));
+        ignoredInactive.AddParameter(TestHelpers.CreateParameter("SigmaPx", "NaN", "double"));
+        sut.ValidateParameters(ignoredInactive).IsValid.Should().BeTrue();
+
         var validGaussian = new Operator("line", OperatorType.LineMeasurement, 0, 0);
         validGaussian.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
         validGaussian.AddParameter(TestHelpers.CreateParameter("SigmaPx", 1.5, "double"));
@@ -240,6 +289,8 @@ public class LineMeasurementCoreTests
         dependencies.Should().Contain(typeof(IndustrialCaliperKernel));
         dependencies.Should().Contain(typeof(GeometryRefinementKernel));
         dependencies.Should().Contain(typeof(MeasurementGeometryHelper));
+        dependencies.Should().Contain(typeof(MeasurementEvidenceFactory));
+        dependencies.Should().Contain(typeof(OperatorImageDepthHelper));
 
         var rules = type.GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false)
             .ToDictionary(static attr => attr.Parameter, StringComparer.OrdinalIgnoreCase);

@@ -183,8 +183,6 @@ public class LineMeasurementOperatorTests
     [Fact]
     public async Task ExecuteAsync_WithGaussianDerivativeOnSingleStepEdge_ShouldRefineWithWelsch()
     {
-        // 单台阶物体边界（半黑半白）：旧版仅支持条纹中心，无法在此场景下使用 Welsch 完成卡尺精修；
-        // 启用 opt-in 物理空间高斯导数模型后，可直接沿单台阶边界完成亚像素卡尺精修。
         var op = new Operator("line-gauss-step", OperatorType.LineMeasurement, 0, 0);
         op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
         op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
@@ -204,7 +202,44 @@ public class LineMeasurementOperatorTests
         Convert.ToDouble(result.OutputData["ResidualMean"]).Should().BeLessThan(0.25);
         Convert.ToInt32(result.OutputData["SingleEdgeSectionCount"]).Should().BeGreaterThan(0);
         result.OutputData["RefineAlgorithm"].ToString().Should().Contain("Welsch");
-        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Channels().Should().Be(3);
+        outImg.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithBgraFourChannelInput_ShouldConvertCleanlyAndOutputThreeChannelOverlay()
+    {
+        var op = new Operator("line-bgra", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 60, "int"));
+
+        using var mat = new Mat(200, 240, MatType.CV_8UC4, new Scalar(0, 0, 0, 255));
+        Cv2.Line(mat, new Point(20, 100), new Point(220, 100), new Scalar(255, 255, 255, 255), 3);
+        using var image = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(0.0, 2.0);
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Channels().Should().Be(3);
+        outImg.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOutOfRangeGaussianSigma_ShouldFailValidationInsteadOfClamping()
+    {
+        var op = new Operator("line-bad-sigma", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("SigmaPx", 0.1, "double"));
+
+        using var image = CreateHorizontalLineImage();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("SigmaPx");
     }
 
     [Fact]

@@ -6,6 +6,8 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
 
 namespace ClearVision.Product.Tests.Operators;
 
@@ -128,6 +130,31 @@ public class WidthMeasurementCoreTests
     }
 
     [Fact]
+    public void ValidateParameters_ViaOperator_ShouldRejectStringInfinityNaNAndMalformedInts()
+    {
+        var sut = new WidthMeasurementOperator(Substitute.For<ILogger<WidthMeasurementOperator>>());
+
+        var infSigma = CreateOperator(new Dictionary<string, object>
+        {
+            ["OutlierSigmaK"] = "Infinity"
+        });
+        sut.ValidateParameters(infSigma).IsValid.Should().BeFalse();
+
+        var nanCustomAngle = CreateOperator(new Dictionary<string, object>
+        {
+            ["Direction"] = "Custom",
+            ["CustomAngle"] = "NaN"
+        });
+        sut.ValidateParameters(nanCustomAngle).IsValid.Should().BeFalse();
+
+        var badSampleCount = CreateOperator(new Dictionary<string, object>
+        {
+            ["SampleCount"] = "not-an-int"
+        });
+        sut.ValidateParameters(badSampleCount).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
     public void TryBuildCaliperScanSegment_ShouldExtendMarginsBeyondReferenceEndpoints()
     {
         var ok = WidthMeasurementCore.TryBuildCaliperScanSegment(
@@ -158,7 +185,6 @@ public class WidthMeasurementCoreTests
     [Fact]
     public void TrySelectBestEdgePair_WithInternalScratchEdges_ShouldPairOuterTrueEdgesInsteadOfAdjacentScratch()
     {
-        // Regression: adjacent-only BuildPairs previously split (30, 230) into (30, 110) and (120, 230).
         var edges = new List<IndustrialCaliperEdge>
         {
             new(30.0, 95.0, IndustrialCaliperPolarity.DarkToLight),
@@ -200,6 +226,72 @@ public class WidthMeasurementCoreTests
     }
 
     [Fact]
+    public void TrySelectBestEdgePair_WithShiftedStrongObjectInsideWideCorridor_ShouldBeatWeakBoundaryNoise()
+    {
+        var edges = new List<IndustrialCaliperEdge>
+        {
+            new(30.0, 15.0, IndustrialCaliperPolarity.DarkToLight),
+            new(80.0, 125.0, IndustrialCaliperPolarity.DarkToLight),
+            new(150.0, 125.0, IndustrialCaliperPolarity.LightToDark),
+            new(230.0, 15.0, IndustrialCaliperPolarity.LightToDark)
+        };
+
+        var ok = WidthMeasurementCore.TrySelectBestEdgePair(
+            edges,
+            expectedStartPos: 30.0,
+            expectedEndPos: 230.0,
+            out var pair);
+
+        ok.Should().BeTrue();
+        pair.First.Position.Should().Be(80.0);
+        pair.Second.Position.Should().Be(150.0);
+    }
+
+    [Fact]
+    public void SelectConsistentEdgePairsAcrossScans_ShouldDropOrRealignInvertedPolarityOutlierScan()
+    {
+        var cleanScan = new List<IndustrialCaliperEdge>
+        {
+            new(40.0, 110.0, IndustrialCaliperPolarity.DarkToLight),
+            new(200.0, 110.0, IndustrialCaliperPolarity.LightToDark)
+        };
+        // Broken right edge causes naive pairing to pick LightToDark(10) -> DarkToLight(40) inverted polarity
+        var invertedScan = new List<IndustrialCaliperEdge>
+        {
+            new(10.0, 65.0, IndustrialCaliperPolarity.LightToDark),
+            new(40.0, 110.0, IndustrialCaliperPolarity.DarkToLight)
+        };
+
+        var scanEdges = new IReadOnlyList<IndustrialCaliperEdge>[]
+        {
+            cleanScan, cleanScan, cleanScan, cleanScan, cleanScan, invertedScan
+        };
+        var anchors = Enumerable.Repeat((40.0, 200.0), 6).ToArray();
+
+        var selected = WidthMeasurementCore.SelectConsistentEdgePairsAcrossScans(scanEdges, anchors);
+
+        selected.Take(5).Should().OnlyContain(p => p.HasValue && p.Value.First.Position == 40.0 && p.Value.Second.Position == 200.0);
+        selected[5].Should().BeNull();
+    }
+
+    [Fact]
+    public void DetectPhysicalStepEdges_On4xOversampledProfile_ShouldRecoverExactPhysicalWidth()
+    {
+        const double pitch = 0.25;
+        const int count = 281; // 70 px total scan length
+        var profile = new double[count];
+        for (var i = 0; i < count; i++)
+        {
+            var x = i * pitch;
+            profile[i] = x >= 10.0 && x <= 60.0 ? 230.0 : 20.0;
+        }
+
+        var edges = WidthMeasurementCore.DetectPhysicalStepEdges(profile, pitch);
+        edges.Should().HaveCount(2);
+        ((edges[1].Position - edges[0].Position) * pitch).Should().BeApproximately(50.0, 0.25);
+    }
+
+    [Fact]
     public void TrySelectBestEdgePair_WithOnlySamePolarityEdges_ShouldFallbackGracefully()
     {
         var edges = new List<IndustrialCaliperEdge>
@@ -220,15 +312,31 @@ public class WidthMeasurementCoreTests
     }
 
     [Fact]
-    public void ApplyMadOutlierFilter_WhenMadIsZeroWithIsolatedOutliers_ShouldRejectGrossOutliersViaMeanAdFallback()
+    public void ApplyMadOutlierFilter_WhenMadIsZeroWithIsolatedOutliers_ShouldRejectGrossOutliers()
     {
-        // Regression: >50% identical widths yield MAD == 0; previous implementation bypassed filtering completely.
         double[] widths = [50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 88.0, 15.0];
 
         var filtered = WidthMeasurementCore.ApplyMadOutlierFilter(widths, sigmaK: 3.0);
 
         filtered.Should().HaveCount(10);
         filtered.Should().OnlyContain(value => Math.Abs(value - 50.0) < 1e-9);
+    }
+
+    [Fact]
+    public void ApplyMadOutlierFilter_WhenMadIsZeroWithOneThirdGrossOutliers_ShouldStillRejectAllOutliersAndKeepSubpixelJitter()
+    {
+        // Regression for P1 defect: 8 x 50.0 + 4 x 90.0 (33.3% outliers) has MAD == 0,
+        // and un-trimmed MeanAD = 13.33 -> 13.33 * 1.2533 * 3.0 = 50.13 >= 40 previously kept all 4 outliers!
+        double[] oneThirdOutliers = [50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 90.0, 90.0, 90.0, 90.0];
+        var filtered = WidthMeasurementCore.ApplyMadOutlierFilter(oneThirdOutliers, sigmaK: 3.0);
+        filtered.Should().HaveCount(8);
+        filtered.Should().OnlyContain(v => Math.Abs(v - 50.0) < 1e-9);
+
+        // Also verify legitimate subpixel quantization jitter around 50.0 is preserved while gross outliers are rejected
+        double[] withSubpixelJitter = [50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.12, 49.90, 90.0, 90.0, 90.0];
+        var filteredJitter = WidthMeasurementCore.ApplyMadOutlierFilter(withSubpixelJitter, sigmaK: 3.0);
+        filteredJitter.Should().HaveCount(9);
+        filteredJitter.Should().OnlyContain(v => Math.Abs(v - 50.0) < 0.25);
     }
 
     [Fact]
@@ -244,7 +352,6 @@ public class WidthMeasurementCoreTests
     [Fact]
     public void ComputeSummary_ShouldComputeValidSampleRateAgainstPlannedScanCount()
     {
-        // 12 planned scans, 10 edge-backed samples, 2 gross outliers rejected -> 8 / 12 = 0.6667.
         double[] rawWidths = [50.0, 50.1, 49.9, 50.0, 50.2, 49.8, 50.0, 50.0, 95.0, 12.0];
 
         var summary = WidthMeasurementCore.ComputeSummary(
@@ -262,7 +369,7 @@ public class WidthMeasurementCoreTests
     }
 
     [Fact]
-    public void BuildReferenceScanPairs_ShouldSupportPerpendicularAndCustomDirections()
+    public void BuildReferenceScanPairs_ShouldSupportPerpendicularAndBidirectionalCustomDirections()
     {
         var line1 = new LineData(50f, 20f, 50f, 120f);
         var line2 = new LineData(100f, 20f, 100f, 120f);
@@ -274,6 +381,11 @@ public class WidthMeasurementCoreTests
         var custom45 = WidthMeasurementCore.BuildReferenceScanPairs(line1, line2, 11, "Custom", 45.0);
         custom45.Should().HaveCount(11);
         custom45.Should().OnlyContain(pair => Math.Abs(pair.ReferenceWidth - (50.0 * Math.Sqrt(2.0))) < 1e-6);
+
+        // Reversed line order (Line1 on right x=100, Line2 on left x=50) with CustomAngle=45 deg must still intersect bidirectionally
+        var reversedCustom45 = WidthMeasurementCore.BuildReferenceScanPairs(line2, line1, 11, "Custom", 45.0);
+        reversedCustom45.Should().HaveCount(11);
+        reversedCustom45.Should().OnlyContain(pair => Math.Abs(pair.ReferenceWidth - (50.0 * Math.Sqrt(2.0))) < 1e-6);
 
         var parallelRay = WidthMeasurementCore.BuildReferenceScanPairs(line1, line2, 11, "Custom", 90.0);
         parallelRay.Should().BeEmpty();
@@ -290,6 +402,7 @@ public class WidthMeasurementCoreTests
             .ToArray();
 
         dependencies.Should().Contain(typeof(WidthMeasurementCore));
+        dependencies.Should().Contain(typeof(CaliperMeasurementEngine));
         dependencies.Should().Contain(typeof(IndustrialCaliperKernel));
         dependencies.Should().Contain(typeof(MeasurementStatisticsHelper));
 

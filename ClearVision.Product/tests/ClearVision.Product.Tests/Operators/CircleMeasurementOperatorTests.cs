@@ -204,4 +204,41 @@ public class CircleMeasurementOperatorTests
         center.Y.Should().BeApproximately(115.0, 0.75);
         Convert.ToDouble(result.OutputData["Radius"]).Should().BeApproximately(40.0, 0.75);
     }
+
+    [Theory]
+    [InlineData("Dp", "NaN")]
+    [InlineData("Param2", "Infinity")]
+    [InlineData("MinRadius", -5)]
+    public async Task ExecuteAsync_WithHoughCircleInvalidParameters_ShouldReturnInvalidParameterInsteadOfClamping(
+        string paramName,
+        object invalidValue)
+    {
+        var op = new Operator("circle-hough-invalid", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "HoughCircle", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter(paramName, invalidValue, "string"));
+
+        using var image = TestHelpers.CreateGrayShapeTestImage();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("[InvalidParameter]");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaliperFitV2OutOfRangeCaliperCount_ShouldReturnInvalidInputInsteadOfClamping()
+    {
+        var op = new Operator("circle-v2-unclamped", OperatorType.CircleMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CaliperFitV2", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinRadius", 20, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxRadius", 80, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("NominalRadius", 50.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("CaliperCount", 1, "int"));
+
+        using var image = TestHelpers.CreateGrayTestImage(200, 200, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().StartWith("[InvalidInput] CaliperFitV2:");
+        result.OutputData!["StatusCode"].Should().Be("InvalidInput");
+    }
 }

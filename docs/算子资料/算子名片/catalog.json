@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-12T13:05:38.5535430+00:00",
-  "generationFingerprint": "1519F741D6BC36DFDC765A1C1E83315910442F7E565B4E2B32C821FDC604F12C",
+  "generatedAt": "2026-12-12T13:56:29.2803540+00:00",
+  "generationFingerprint": "C489F8282D841A1CA798D41CBEAA25FD13A3F2C158092F9339B7A6B748E30A31",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -26198,26 +26198,19 @@
           "parameter": "ReferenceStatsSigma",
           "requiredPolicy": "metadata",
           "requiredWhen": null,
-          "enabledWhen": {
-            "all": null,
-            "any": [
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "ReferenceStats"
-              },
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "Auto"
-              }
-            ]
-          },
+          "enabledWhen": null,
           "disabledWhen": {
             "all": [
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
                 "value": "Auto"
               },
               {
@@ -26225,8 +26218,7 @@
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
               }
-            ],
-            "any": null
+            ]
           },
           "atLeastOneGroup": null,
           "mutuallyExclusiveGroup": null,
@@ -26234,26 +26226,19 @@
           "deprecated": false,
           "resourceKind": null,
           "reasonCode": "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE",
-          "visibleWhen": {
-            "all": null,
-            "any": [
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "ReferenceStats"
-              },
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "Auto"
-              }
-            ]
-          },
+          "visibleWhen": null,
           "hiddenWhen": {
             "all": [
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
                 "value": "Auto"
               },
               {
@@ -26261,14 +26246,20 @@
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
               }
-            ],
-            "any": null
+            ]
           },
           "ignoredWhen": {
             "all": [
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
                 "value": "Auto"
               },
               {
@@ -26276,8 +26267,7 @@
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
               }
-            ],
-            "any": null
+            ]
           },
           "satisfiedByInputPorts": null
         },
@@ -26329,26 +26319,19 @@
           "parameter": "RobustReferenceStats",
           "requiredPolicy": "metadata",
           "requiredWhen": null,
-          "enabledWhen": {
-            "all": null,
-            "any": [
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "ReferenceStats"
-              },
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "Auto"
-              }
-            ]
-          },
+          "enabledWhen": null,
           "disabledWhen": {
             "all": [
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
                 "value": "Auto"
               },
               {
@@ -26356,8 +26339,7 @@
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
               }
-            ],
-            "any": null
+            ]
           },
           "atLeastOneGroup": null,
           "mutuallyExclusiveGroup": null,
@@ -26365,26 +26347,19 @@
           "deprecated": false,
           "resourceKind": null,
           "reasonCode": "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE",
-          "visibleWhen": {
-            "all": null,
-            "any": [
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "ReferenceStats"
-              },
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "Auto"
-              }
-            ]
-          },
+          "visibleWhen": null,
           "hiddenWhen": {
             "all": [
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
                 "value": "Auto"
               },
               {
@@ -26392,14 +26367,20 @@
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
               }
-            ],
-            "any": null
+            ]
           },
           "ignoredWhen": {
             "all": [
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
                 "value": "Auto"
               },
               {
@@ -26407,8 +26388,7 @@
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
               }
-            ],
-            "any": null
+            ]
           },
           "satisfiedByInputPorts": null
         },
@@ -26460,50 +26440,37 @@
           "parameter": "Threshold",
           "requiredPolicy": "metadata",
           "requiredWhen": null,
-          "enabledWhen": {
-            "all": null,
-            "any": [
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              },
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
                 "value": "Manual"
               },
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
                 "value": "ReferenceStats"
-              },
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "Auto"
-              },
-              {
-                "parameter": "EnableCandidateProfile",
-                "comparison": "equals",
-                "value": true
               }
-            ]
-          },
-          "disabledWhen": {
-            "all": [
+            ],
+            "any": [
               {
                 "parameter": "ThresholdMode",
                 "comparison": "equals",
-                "value": "Auto"
+                "value": "Otsu"
               },
               {
                 "parameter": "Method",
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
-              },
-              {
-                "parameter": "EnableCandidateProfile",
-                "comparison": "equals",
-                "value": false
               }
-            ],
-            "any": null
+            ]
           },
           "atLeastOneGroup": null,
           "mutuallyExclusiveGroup": null,
@@ -26511,70 +26478,68 @@
           "deprecated": false,
           "resourceKind": null,
           "reasonCode": "SURFACE_DEFECT_THRESHOLD_IGNORED_IN_OTSU",
-          "visibleWhen": {
-            "all": null,
-            "any": [
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              },
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
                 "value": "Manual"
               },
               {
                 "parameter": "ThresholdMode",
-                "comparison": "equals",
+                "comparison": "not-equals",
                 "value": "ReferenceStats"
-              },
-              {
-                "parameter": "ThresholdMode",
-                "comparison": "equals",
-                "value": "Auto"
-              },
-              {
-                "parameter": "EnableCandidateProfile",
-                "comparison": "equals",
-                "value": true
               }
-            ]
-          },
-          "hiddenWhen": {
-            "all": [
+            ],
+            "any": [
               {
                 "parameter": "ThresholdMode",
                 "comparison": "equals",
-                "value": "Auto"
+                "value": "Otsu"
               },
               {
                 "parameter": "Method",
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
-              },
-              {
-                "parameter": "EnableCandidateProfile",
-                "comparison": "equals",
-                "value": false
               }
-            ],
-            "any": null
+            ]
           },
           "ignoredWhen": {
             "all": [
               {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
                 "parameter": "ThresholdMode",
                 "comparison": "equals",
-                "value": "Auto"
+                "value": "Otsu"
               },
               {
                 "parameter": "Method",
                 "comparison": "not-equals",
                 "value": "ReferenceDiff"
-              },
-              {
-                "parameter": "EnableCandidateProfile",
-                "comparison": "equals",
-                "value": false
               }
-            ],
-            "any": null
+            ]
           },
           "satisfiedByInputPorts": null
         }
@@ -26710,7 +26675,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionImageContractProvider"
       ],
-      "generationFingerprint": "742D71095179F7E7A0E494519CBF6831522362F978FDFE9D65769CA9F938C65E",
+      "generationFingerprint": "7F8DA6A4934D033E913163E8970834AADB303B2A847D576CAD186AD51A5631AE",
       "docPath": "算子资料/算子名片/SurfaceDefectDetection.md"
     },
     {
@@ -29733,7 +29698,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
       ],
-      "generationFingerprint": "3774895A797923BF75E0A865D2F2F8EEA1C02B22C12EA6AFE722ABFD256696E1",
+      "generationFingerprint": "FFCA374F9B6529A13450864CC2291A643337ECBE83AA790373324542C48A2FE7",
       "docPath": "算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -32291,9 +32256,11 @@
         "type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.LineMeasurementCore",
-        "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper"
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "7E96E8881245C3C11F8CC7AFEDE27CC4B83D9C223E1A516CAB000BA9CA34CC6E",
+      "generationFingerprint": "329356B952630B223709D455E0CA0E1D816BFE8C18442F6A81A4C800C9720851",
       "docPath": "算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -34466,11 +34433,12 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore"
       ],
-      "generationFingerprint": "F540EDBEACBB30ACE89D91427E61BB258553B125769D2B9202DBE35EE6ACE941",
+      "generationFingerprint": "EC0172C4B04EE3C063073386497E4CA3AD817BE7CDD76FF8C87CD354D0276DDF",
       "docPath": "算子资料/算子名片/WidthMeasurement.md"
     },
     {
@@ -35937,7 +35905,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator",
         "type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore"
       ],
-      "generationFingerprint": "7400A9B68CE46E11EEA8E74AFC0BE3582105DEAD0D0D25864903B3DA8DDF5921",
+      "generationFingerprint": "2E8DA0A876DA2FCAA97A08AA062E4C5C6A9125FC5B18C7FD479E93C1B2E1DB75",
       "docPath": "算子资料/算子名片/FisheyeCalibration.md"
     },
     {

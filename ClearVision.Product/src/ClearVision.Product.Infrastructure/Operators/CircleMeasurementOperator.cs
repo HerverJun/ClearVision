@@ -2,6 +2,8 @@
 // 圆测量算子 - 霍夫圆检测与测量
 // 作者：蘅芜君
 
+using System.Globalization;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -109,7 +111,6 @@ public class CircleMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
 
-        // 获取参数
         var normalizedMethod = GetStringParam(@operator, "Method", "HoughCircle").Trim();
         var isFitEllipse = normalizedMethod.Equals("FitEllipse", StringComparison.OrdinalIgnoreCase);
         var isHoughCircle = normalizedMethod.Equals("HoughCircle", StringComparison.OrdinalIgnoreCase);
@@ -119,14 +120,34 @@ public class CircleMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("[InvalidParameter] Method must be HoughCircle, FitEllipse or CaliperFitV2"));
         }
 
-        var rawMinRadius = GetIntParam(@operator, "MinRadius", 10);
-        var rawMaxRadius = GetIntParam(@operator, "MaxRadius", 200);
-        var minRadius = Math.Max(0, rawMinRadius);
-        var maxRadius = Math.Max(minRadius + 1, rawMaxRadius);
-        var dp = GetDoubleParam(@operator, "Dp", 1.0, min: 0.5, max: 4.0);
-        var minDist = GetDoubleParam(@operator, "MinDist", 50.0, min: 1);
-        var param1 = GetDoubleParam(@operator, "Param1", 100.0, min: 0, max: 255);
-        var param2 = GetDoubleParam(@operator, "Param2", 30.0, min: 0, max: 255);
+        var minRadius = 10;
+        var maxRadius = 200;
+        var dp = 1.0;
+        var minDist = 50.0;
+        var param1 = 100.0;
+        var param2 = 30.0;
+
+        if (!isCaliperFitV2)
+        {
+            var validation = ValidateParameters(@operator);
+            if (!validation.IsValid)
+            {
+                var errorText = validation.Errors.Count > 0
+                    ? string.Join("; ", validation.Errors)
+                    : "Invalid circle measurement parameters";
+                return Task.FromResult(OperatorExecutionOutput.Failure($"[InvalidParameter] {errorText}"));
+            }
+
+            _ = TryReadStrictIntParam(@operator, "MinRadius", 10, out minRadius);
+            _ = TryReadStrictIntParam(@operator, "MaxRadius", 200, out maxRadius);
+            if (isHoughCircle)
+            {
+                _ = TryReadStrictDoubleParam(@operator, "Dp", 1.0, out dp);
+                _ = TryReadStrictDoubleParam(@operator, "MinDist", 50.0, out minDist);
+                _ = TryReadStrictDoubleParam(@operator, "Param1", 100.0, out param1);
+                _ = TryReadStrictDoubleParam(@operator, "Param2", 30.0, out param2);
+            }
+        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -169,7 +190,7 @@ public class CircleMeasurementOperator : OperatorBase
             }
             else
             {
-                if (!TryBuildCaliperFitV2Request(@operator, gray.Size(), rawMinRadius, rawMaxRadius, out var request, out var failureReason))
+                if (!TryBuildCaliperFitV2Request(@operator, gray.Size(), out var request, out var failureReason))
                 {
                     var invalidOutput = CreateCaliperFitV2FailureOutput(
                         resultImage,
@@ -294,13 +315,18 @@ public class CircleMeasurementOperator : OperatorBase
     private bool TryBuildCaliperFitV2Request(
         Operator @operator,
         Size imageSize,
-        int minRadius,
-        int maxRadius,
         out CircleCaliperFitV2Request request,
         out string failureReason)
     {
         request = new CircleCaliperFitV2Request();
         failureReason = string.Empty;
+
+        if (!TryReadStrictIntParam(@operator, "MinRadius", 10, out var minRadius) ||
+            !TryReadStrictIntParam(@operator, "MaxRadius", 200, out var maxRadius))
+        {
+            failureReason = "MinRadius and MaxRadius must be valid integers";
+            return false;
+        }
 
         var searchCenterMode = GetStringParam(@operator, "SearchCenterMode", "ImageCenter").Trim();
         double searchCenterX;
@@ -312,8 +338,12 @@ public class CircleMeasurementOperator : OperatorBase
         }
         else if (searchCenterMode.Equals("Explicit", StringComparison.OrdinalIgnoreCase))
         {
-            searchCenterX = GetDoubleParam(@operator, "SearchCenterX", 0.0);
-            searchCenterY = GetDoubleParam(@operator, "SearchCenterY", 0.0);
+            if (!TryReadStrictDoubleParam(@operator, "SearchCenterX", 0.0, out searchCenterX) ||
+                !TryReadStrictDoubleParam(@operator, "SearchCenterY", 0.0, out searchCenterY))
+            {
+                failureReason = "SearchCenterX and SearchCenterY must be finite numbers";
+                return false;
+            }
         }
         else
         {
@@ -343,28 +373,58 @@ public class CircleMeasurementOperator : OperatorBase
             return false;
         }
 
+        if (!TryReadStrictDoubleParam(@operator, "NominalRadius", 100.0, out var nominalRadius) ||
+            !TryReadStrictDoubleParam(@operator, "AveragingThickness", 5.0, out var averagingThickness) ||
+            !TryReadStrictDoubleParam(@operator, "GaussianSigma", 1.2, out var gaussianSigma) ||
+            !TryReadStrictDoubleParam(@operator, "EdgeThreshold", 0.0, out var edgeThreshold) ||
+            !TryReadStrictDoubleParam(@operator, "MinEdgeStrength", 4.0, out var minEdgeStrength) ||
+            !TryReadStrictDoubleParam(@operator, "MinCoverageRatio", 0.35, out var minCoverageRatio) ||
+            !TryReadStrictDoubleParam(@operator, "MinAngularCoverageDegrees", 180.0, out var minAngularCoverageDegrees) ||
+            !TryReadStrictDoubleParam(@operator, "MaxResidualRmse", 2.0, out var maxResidualRmse))
+        {
+            failureReason = "CaliperFitV2 numeric parameters must be finite";
+            return false;
+        }
+
+        var outlierThreshold = 3.5;
+        if (outlierMode != CircleCaliperFitV2OutlierMode.None &&
+            !TryReadStrictDoubleParam(@operator, "OutlierThreshold", 3.5, out outlierThreshold))
+        {
+            failureReason = "OutlierThreshold must be a finite number";
+            return false;
+        }
+
+        if (!TryReadStrictIntParam(@operator, "CaliperCount", 96, out var caliperCount) ||
+            !TryReadStrictIntParam(@operator, "ProfileSampleCount", 129, out var profileSampleCount) ||
+            !TryReadStrictIntParam(@operator, "MinValidCalipers", 24, out var minValidCalipers) ||
+            !TryReadStrictIntParam(@operator, "MaxOutlierIterations", 3, out var maxOutlierIterations))
+        {
+            failureReason = "CaliperFitV2 integer parameters must be valid integers";
+            return false;
+        }
+
         request = new CircleCaliperFitV2Request
         {
             SearchCenterX = searchCenterX,
             SearchCenterY = searchCenterY,
             MinRadius = minRadius,
             MaxRadius = maxRadius,
-            NominalRadius = GetDoubleParam(@operator, "NominalRadius", 100.0),
-            CaliperCount = GetIntParam(@operator, "CaliperCount", 96, min: 3, max: CircleCaliperFitV2Request.MaxCaliperCountLimit),
-            AveragingThickness = GetDoubleParam(@operator, "AveragingThickness", 5.0, min: 1.0, max: 128.0),
-            ProfileSampleCount = GetIntParam(@operator, "ProfileSampleCount", 129, min: 16, max: CircleCaliperFitV2Request.MaxProfileSampleCountLimit),
-            GaussianSigma = GetDoubleParam(@operator, "GaussianSigma", 1.2, min: 0.0, max: 12.0),
+            NominalRadius = nominalRadius,
+            CaliperCount = caliperCount,
+            AveragingThickness = averagingThickness,
+            ProfileSampleCount = profileSampleCount,
+            GaussianSigma = gaussianSigma,
             EdgePolarity = edgePolarity,
-            EdgeThreshold = GetDoubleParam(@operator, "EdgeThreshold", 0.0, min: 0.0, max: 255.0),
-            MinEdgeStrength = GetDoubleParam(@operator, "MinEdgeStrength", 4.0, min: 0.0, max: 255.0),
-            MinValidCalipers = GetIntParam(@operator, "MinValidCalipers", 24, min: 3, max: CircleCaliperFitV2Request.MaxCaliperCountLimit),
-            MinCoverageRatio = GetDoubleParam(@operator, "MinCoverageRatio", 0.35, min: 0.0, max: 1.0),
-            MinAngularCoverageDegrees = GetDoubleParam(@operator, "MinAngularCoverageDegrees", 180.0, min: 0.0, max: 360.0),
+            EdgeThreshold = edgeThreshold,
+            MinEdgeStrength = minEdgeStrength,
+            MinValidCalipers = minValidCalipers,
+            MinCoverageRatio = minCoverageRatio,
+            MinAngularCoverageDegrees = minAngularCoverageDegrees,
             OutlierMode = outlierMode,
             RefinementLoss = refinementLoss,
-            OutlierThreshold = GetDoubleParam(@operator, "OutlierThreshold", 3.5, min: 0.1, max: 20.0),
-            MaxOutlierIterations = GetIntParam(@operator, "MaxOutlierIterations", 3, min: 0, max: 20),
-            MaxResidualRmse = GetDoubleParam(@operator, "MaxResidualRmse", 2.0, min: 0.01, max: 128.0),
+            OutlierThreshold = outlierThreshold,
+            MaxOutlierIterations = maxOutlierIterations,
+            MaxResidualRmse = maxResidualRmse,
             IncludeProfileEvidence = true
         };
 
@@ -394,6 +454,95 @@ public class CircleMeasurementOperator : OperatorBase
         where TEnum : struct, Enum
     {
         return Enum.TryParse(raw, ignoreCase: true, out value) && Enum.IsDefined(value);
+    }
+
+    internal static bool TryReadStrictIntParam(Operator @operator, string paramName, int defaultValue, out int value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value;
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case int i:
+                value = i;
+                return true;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                value = (int)l;
+                return true;
+            case double d when double.IsFinite(d) && Math.Abs(d - Math.Round(d)) < 1e-9 && d >= int.MinValue && d <= int.MaxValue:
+                value = (int)Math.Round(d);
+                return true;
+            case float f when float.IsFinite(f) && Math.Abs(f - Math.Round(f)) < 1e-6 && f >= int.MinValue && f <= int.MaxValue:
+                value = (int)Math.Round(f);
+                return true;
+            case string s when int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
+                value = parsed;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out var ji):
+                value = ji;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.String &&
+                                     int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsi):
+                value = jsi;
+                return true;
+            default:
+                value = default;
+                return false;
+        }
+    }
+
+    internal static bool TryReadStrictDoubleParam(Operator @operator, string paramName, double defaultValue, out double value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value;
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return double.IsFinite(value);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal dec:
+                value = (double)dec;
+                return double.IsFinite(value);
+            case string s:
+                if (double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    value = parsed;
+                    return double.IsFinite(parsed);
+                }
+
+                value = double.NaN;
+                return false;
+            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd):
+                value = jd;
+                return double.IsFinite(jd);
+            case JsonElement je when je.ValueKind == JsonValueKind.String &&
+                                     double.TryParse(je.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd):
+                value = jsd;
+                return double.IsFinite(jsd);
+            default:
+                value = double.NaN;
+                return false;
+        }
     }
 
     private static void MapCaliperFitV2Success(
@@ -633,7 +782,18 @@ public class CircleMeasurementOperator : OperatorBase
             double refinedRadius = circle.Radius;
             var residualRmse = double.NaN;
             var refinedEdgePointCount = 0;
-            if (TryRefineCircleByCaliper(gray, circle.Center.X, circle.Center.Y, circle.Radius, out var centerFromCaliper, out var radiusFromCaliper, out residualRmse, out refinedEdgePointCount, cancellationToken))
+            if (TryRefineCircleByCaliper(
+                gray,
+                circle.Center.X,
+                circle.Center.Y,
+                circle.Radius,
+                minRadius,
+                maxRadius,
+                out var centerFromCaliper,
+                out var radiusFromCaliper,
+                out residualRmse,
+                out refinedEdgePointCount,
+                cancellationToken))
             {
                 refinedCenter = centerFromCaliper;
                 refinedRadius = radiusFromCaliper;
@@ -725,7 +885,6 @@ public class CircleMeasurementOperator : OperatorBase
                 });
                 circleDataList.Add(new CircleData((float)candidate.Ellipse.Center.X, (float)candidate.Ellipse.Center.Y, (float)radius));
             }
-
         }
 
         if (circleResults.Count == 0)
@@ -787,19 +946,15 @@ public class CircleMeasurementOperator : OperatorBase
     {
         try
         {
-            // 【修复】在原始灰度图的 ROI 上做边缘检测，计算真实圆度
-            // 1. 以检测到的圆为 ROI 提取区域（精确裁剪到图像边界）
             if (!TryComputeCircularityRoi(grayImage.Size(), center, radius, out var roi))
             {
                 return 0.0;
             }
 
-            // 2. 在 ROI 上做边缘检测
             using var roiMat = new Mat(grayImage, roi);
             using var edges = new Mat();
             Cv2.Canny(roiMat, edges, 50, 150);
 
-            // 3. 找轮廓，计算真实圆度
             Cv2.FindContours(edges, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
 
             if (contours.Length == 0)
@@ -807,12 +962,10 @@ public class CircleMeasurementOperator : OperatorBase
                 return 0.0;
             }
 
-            // 取面积最大的轮廓
             var mainContour = contours.OrderByDescending(c => Cv2.ContourArea(c)).First();
             double area = Cv2.ContourArea(mainContour);
             double perimeter = Cv2.ArcLength(mainContour, true);
 
-            // 圆度 = 4π * 面积 / 周长² (理想圆 = 1.0)
             if (perimeter > 0)
             {
                 double circularity = 4 * Math.PI * area / (perimeter * perimeter);
@@ -821,7 +974,6 @@ public class CircleMeasurementOperator : OperatorBase
         }
         catch (Exception ex)
         {
-            // 【修复】不吞掉异常，使用结构化日志记录
             Logger.LogDebug(ex, "[CircleMeasurement] 圆度计算异常: {ErrorMessage}", ex.Message);
         }
 
@@ -833,6 +985,8 @@ public class CircleMeasurementOperator : OperatorBase
         double seedCenterX,
         double seedCenterY,
         double seedRadius,
+        int minRadius,
+        int maxRadius,
         out Position refinedCenter,
         out double refinedRadius,
         out double rmse,
@@ -885,21 +1039,116 @@ public class CircleMeasurementOperator : OperatorBase
             edgePoints.Add(new Point2f((float)point.X, (float)point.Y));
         }
 
-        if (edgePoints.Count < 8)
+        return TryFitRefinedCircleFromCaliperPoints(
+            edgePoints,
+            seedCenterX,
+            seedCenterY,
+            seedRadius,
+            minRadius,
+            maxRadius,
+            out refinedCenter,
+            out refinedRadius,
+            out rmse,
+            out pointCount);
+    }
+
+    internal static bool TryFitRefinedCircleFromCaliperPoints(
+        IReadOnlyList<Point2f> edgePoints,
+        double seedCenterX,
+        double seedCenterY,
+        double seedRadius,
+        int minRadius,
+        int maxRadius,
+        out Position refinedCenter,
+        out double refinedRadius,
+        out double rmse,
+        out int inlierCount)
+    {
+        refinedCenter = new Position(seedCenterX, seedCenterY);
+        refinedRadius = seedRadius;
+        rmse = double.NaN;
+        inlierCount = 0;
+
+        if (edgePoints.Count < 8 || !double.IsFinite(seedRadius) || seedRadius <= 0)
         {
             return false;
         }
 
-        pointCount = edgePoints.Count;
-        var (cx, cy, radius) = FitCircleLeastSquares(edgePoints.ToArray());
+        var workingPoints = edgePoints.ToArray();
+        var (cx, cy, radius) = FitCircleLeastSquares(workingPoints);
         if (!double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(radius) || radius <= 0)
         {
             return false;
         }
 
+        // 单轮径向残差 MAD 离群剔除（防止局部反光/缺口边缘点将 Kåsa 拟合拉飞）
+        if (workingPoints.Length >= 12)
+        {
+            var residuals = new double[workingPoints.Length];
+            for (var i = 0; i < workingPoints.Length; i++)
+            {
+                var dx = workingPoints[i].X - cx;
+                var dy = workingPoints[i].Y - cy;
+                residuals[i] = Math.Abs(Math.Sqrt((dx * dx) + (dy * dy)) - radius);
+            }
+
+            var medianRes = MeasurementStatisticsHelper.ComputeMedian(residuals);
+            var absDeviations = new double[residuals.Length];
+            for (var i = 0; i < residuals.Length; i++)
+            {
+                absDeviations[i] = Math.Abs(residuals[i] - medianRes);
+            }
+
+            var mad = MeasurementStatisticsHelper.ComputeMedian(absDeviations);
+            var sigma = Math.Max(0.35, mad * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor);
+            var cutoff = medianRes + Math.Max(1.5, 3.0 * sigma);
+
+            var inliers = new List<Point2f>(workingPoints.Length);
+            for (var i = 0; i < workingPoints.Length; i++)
+            {
+                if (residuals[i] <= cutoff)
+                {
+                    inliers.Add(workingPoints[i]);
+                }
+            }
+
+            var minRequiredInliers = Math.Max(8, (int)Math.Ceiling(workingPoints.Length * 0.60));
+            if (inliers.Count >= minRequiredInliers && inliers.Count < workingPoints.Length)
+            {
+                var trimmedArray = inliers.ToArray();
+                var (trimmedCx, trimmedCy, trimmedRadius) = FitCircleLeastSquares(trimmedArray);
+                if (double.IsFinite(trimmedCx) && double.IsFinite(trimmedCy) && double.IsFinite(trimmedRadius) && trimmedRadius > 0)
+                {
+                    workingPoints = trimmedArray;
+                    cx = trimmedCx;
+                    cy = trimmedCy;
+                    radius = trimmedRadius;
+                }
+            }
+        }
+
+        var maxDriftPx = Math.Max(4.0, seedRadius * 0.35);
+        var centerDrift = Math.Sqrt(((cx - seedCenterX) * (cx - seedCenterX)) + ((cy - seedCenterY) * (cy - seedCenterY)));
+        var radiusDrift = Math.Abs(radius - seedRadius);
+        if (centerDrift > maxDriftPx || radiusDrift > maxDriftPx)
+        {
+            return false;
+        }
+
+        if (maxRadius > minRadius && minRadius >= 0)
+        {
+            var lowerBound = Math.Max(1.0, minRadius * 0.80);
+            var upperBound = maxRadius * 1.20;
+            if (radius < lowerBound || radius > upperBound)
+            {
+                return false;
+            }
+        }
+
+        inlierCount = workingPoints.Length;
         refinedCenter = new Position(cx, cy);
         refinedRadius = radius;
-        rmse = ComputeCircleRmse(edgePoints, cx, cy, radius);
+        rmse = ComputeCircleRmse(workingPoints, cx, cy, radius);
         return true;
     }
 
@@ -987,8 +1236,12 @@ public class CircleMeasurementOperator : OperatorBase
     {
         var method = GetStringParam(@operator, "Method", "HoughCircle");
         var normalizedMethod = method.Trim();
-        var minRadius = GetIntParam(@operator, "MinRadius", 10);
-        var maxRadius = GetIntParam(@operator, "MaxRadius", 200);
+
+        if (!TryReadStrictIntParam(@operator, "MinRadius", 10, out var minRadius) ||
+            !TryReadStrictIntParam(@operator, "MaxRadius", 200, out var maxRadius))
+        {
+            return ValidationResult.Invalid("最小半径与最大半径必须是有效整数");
+        }
 
         if (minRadius < 0)
         {
@@ -1001,23 +1254,19 @@ public class CircleMeasurementOperator : OperatorBase
 
         if (normalizedMethod.Equals("HoughCircle", StringComparison.OrdinalIgnoreCase))
         {
-            var dp = GetDoubleParam(@operator, "Dp", 1.0);
-            var minDist = GetDoubleParam(@operator, "MinDist", 50.0);
-            var param1 = GetDoubleParam(@operator, "Param1", 100.0);
-            var param2 = GetDoubleParam(@operator, "Param2", 30.0);
-            if (dp < 0.5 || dp > 4.0)
+            if (!TryReadStrictDoubleParam(@operator, "Dp", 1.0, out var dp) || dp < 0.5 || dp > 4.0)
             {
                 return ValidationResult.Invalid("分辨率比必须在 0.5-4.0 之间");
             }
-            if (minDist < 1.0)
+            if (!TryReadStrictDoubleParam(@operator, "MinDist", 50.0, out var minDist) || minDist < 1.0)
             {
                 return ValidationResult.Invalid("最小圆距必须大于等于 1");
             }
-            if (param1 < 0 || param1 > 255)
+            if (!TryReadStrictDoubleParam(@operator, "Param1", 100.0, out var param1) || param1 < 0 || param1 > 255)
             {
                 return ValidationResult.Invalid("Canny阈值必须在 0-255 之间");
             }
-            if (param2 < 0 || param2 > 255)
+            if (!TryReadStrictDoubleParam(@operator, "Param2", 30.0, out var param2) || param2 < 0 || param2 > 255)
             {
                 return ValidationResult.Invalid("累加器阈值必须在 0-255 之间");
             }
@@ -1049,40 +1298,34 @@ public class CircleMeasurementOperator : OperatorBase
         }
 
         if (!TryParseDefinedEnum(GetStringParam(@operator, "EdgePolarity", "Auto"), out CircleCaliperFitV2EdgePolarity _) ||
-            !TryParseDefinedEnum(GetStringParam(@operator, "OutlierMode", "Mad"), out CircleCaliperFitV2OutlierMode _) ||
+            !TryParseDefinedEnum(GetStringParam(@operator, "OutlierMode", "Mad"), out CircleCaliperFitV2OutlierMode outlierMode) ||
             !TryParseDefinedEnum(GetStringParam(@operator, "RefinementLoss", "Legacy"), out CircleCaliperFitV2RefinementLoss _))
         {
             return ValidationResult.Invalid("CaliperFitV2 enum parameters are invalid");
         }
 
-        var nominalRadius = GetDoubleParam(@operator, "NominalRadius", 100.0);
-        var averagingThickness = GetDoubleParam(@operator, "AveragingThickness", 5.0);
-        var gaussianSigma = GetDoubleParam(@operator, "GaussianSigma", 1.2);
-        var edgeThreshold = GetDoubleParam(@operator, "EdgeThreshold", 0.0);
-        var minEdgeStrength = GetDoubleParam(@operator, "MinEdgeStrength", 4.0);
-        var minCoverageRatio = GetDoubleParam(@operator, "MinCoverageRatio", 0.35);
-        var minAngularCoverage = GetDoubleParam(@operator, "MinAngularCoverageDegrees", 180.0);
-        var outlierThreshold = GetDoubleParam(@operator, "OutlierThreshold", 3.5);
-        var maxResidualRmse = GetDoubleParam(@operator, "MaxResidualRmse", 2.0);
-        var finiteValues = new List<double>
+        if (!TryReadStrictDoubleParam(@operator, "NominalRadius", 100.0, out var nominalRadius) ||
+            !TryReadStrictDoubleParam(@operator, "AveragingThickness", 5.0, out var averagingThickness) ||
+            !TryReadStrictDoubleParam(@operator, "GaussianSigma", 1.2, out var gaussianSigma) ||
+            !TryReadStrictDoubleParam(@operator, "EdgeThreshold", 0.0, out var edgeThreshold) ||
+            !TryReadStrictDoubleParam(@operator, "MinEdgeStrength", 4.0, out var minEdgeStrength) ||
+            !TryReadStrictDoubleParam(@operator, "MinCoverageRatio", 0.35, out var minCoverageRatio) ||
+            !TryReadStrictDoubleParam(@operator, "MinAngularCoverageDegrees", 180.0, out var minAngularCoverage) ||
+            !TryReadStrictDoubleParam(@operator, "MaxResidualRmse", 2.0, out var maxResidualRmse))
         {
-            nominalRadius,
-            averagingThickness,
-            gaussianSigma,
-            edgeThreshold,
-            minEdgeStrength,
-            minCoverageRatio,
-            minAngularCoverage,
-            outlierThreshold,
-            maxResidualRmse
-        };
-        if (isExplicitSearchCenter)
-        {
-            finiteValues.Add(GetDoubleParam(@operator, "SearchCenterX", 0.0));
-            finiteValues.Add(GetDoubleParam(@operator, "SearchCenterY", 0.0));
+            return ValidationResult.Invalid("CaliperFitV2 numeric parameters must be finite");
         }
 
-        if (finiteValues.Any(static value => !double.IsFinite(value)))
+        var outlierThreshold = 3.5;
+        if (outlierMode != CircleCaliperFitV2OutlierMode.None &&
+            !TryReadStrictDoubleParam(@operator, "OutlierThreshold", 3.5, out outlierThreshold))
+        {
+            return ValidationResult.Invalid("CaliperFitV2 numeric parameters must be finite");
+        }
+
+        if (isExplicitSearchCenter &&
+            (!TryReadStrictDoubleParam(@operator, "SearchCenterX", 0.0, out _) ||
+             !TryReadStrictDoubleParam(@operator, "SearchCenterY", 0.0, out _)))
         {
             return ValidationResult.Invalid("CaliperFitV2 numeric parameters must be finite");
         }
@@ -1098,16 +1341,20 @@ public class CircleMeasurementOperator : OperatorBase
             minEdgeStrength < 0.0 || minEdgeStrength > 255.0 ||
             minCoverageRatio < 0.0 || minCoverageRatio > 1.0 ||
             minAngularCoverage < 0.0 || minAngularCoverage > 360.0 ||
-            outlierThreshold <= 0.0 || outlierThreshold > 20.0 ||
+            (outlierMode != CircleCaliperFitV2OutlierMode.None && (outlierThreshold <= 0.0 || outlierThreshold > 20.0)) ||
             maxResidualRmse <= 0.0 || maxResidualRmse > 128.0)
         {
             return ValidationResult.Invalid("CaliperFitV2 numeric parameters are outside supported limits");
         }
 
-        var caliperCount = GetIntParam(@operator, "CaliperCount", 96);
-        var profileSampleCount = GetIntParam(@operator, "ProfileSampleCount", 129);
-        var minValidCalipers = GetIntParam(@operator, "MinValidCalipers", 24);
-        var maxOutlierIterations = GetIntParam(@operator, "MaxOutlierIterations", 3);
+        if (!TryReadStrictIntParam(@operator, "CaliperCount", 96, out var caliperCount) ||
+            !TryReadStrictIntParam(@operator, "ProfileSampleCount", 129, out var profileSampleCount) ||
+            !TryReadStrictIntParam(@operator, "MinValidCalipers", 24, out var minValidCalipers) ||
+            !TryReadStrictIntParam(@operator, "MaxOutlierIterations", 3, out var maxOutlierIterations))
+        {
+            return ValidationResult.Invalid("CaliperFitV2 bounded collection parameters are invalid");
+        }
+
         if (caliperCount < 3 || caliperCount > CircleCaliperFitV2Request.MaxCaliperCountLimit ||
             profileSampleCount < 16 || profileSampleCount > CircleCaliperFitV2Request.MaxProfileSampleCountLimit ||
             minValidCalipers < 3 || minValidCalipers > caliperCount ||

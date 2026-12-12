@@ -57,11 +57,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|Default", "taxonomy_v2|Surface taxonomy v2" })]
 [OperatorParameterRule(
     "Threshold",
-    EnabledWhenAny = new[] { "ThresholdMode==Manual", "ThresholdMode==ReferenceStats", "ThresholdMode==Auto", "EnableCandidateProfile==true" },
-    DisabledWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff", "EnableCandidateProfile==false" },
-    VisibleWhenAny = new[] { "ThresholdMode==Manual", "ThresholdMode==ReferenceStats", "ThresholdMode==Auto", "EnableCandidateProfile==true" },
-    HiddenWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff", "EnableCandidateProfile==false" },
-    IgnoredWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff", "EnableCandidateProfile==false" },
+    DisabledWhenAll = new[] { "EnableCandidateProfile==false", "ThresholdMode!=Manual", "ThresholdMode!=ReferenceStats" },
+    DisabledWhenAny = new[] { "ThresholdMode==Otsu", "Method!=ReferenceDiff" },
+    HiddenWhenAll = new[] { "EnableCandidateProfile==false", "ThresholdMode!=Manual", "ThresholdMode!=ReferenceStats" },
+    HiddenWhenAny = new[] { "ThresholdMode==Otsu", "Method!=ReferenceDiff" },
+    IgnoredWhenAll = new[] { "EnableCandidateProfile==false", "ThresholdMode!=Manual", "ThresholdMode!=ReferenceStats" },
+    IgnoredWhenAny = new[] { "ThresholdMode==Otsu", "Method!=ReferenceDiff" },
     ReasonCode = "SURFACE_DEFECT_THRESHOLD_IGNORED_IN_OTSU")]
 [OperatorParameterRule(
     "MorphCleanSize",
@@ -95,19 +96,21 @@ namespace ClearVision.Product.Infrastructure.Operators;
     ReasonCode = "SURFACE_DEFECT_CLAHE_ONLY_IN_CLAHE_NORMALIZATION")]
 [OperatorParameterRule(
     "ReferenceStatsSigma",
-    EnabledWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
-    DisabledWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
-    VisibleWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
-    HiddenWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
-    IgnoredWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    DisabledWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
+    DisabledWhenAny = new[] { "ThresholdMode!=Auto", "Method!=ReferenceDiff" },
+    HiddenWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
+    HiddenWhenAny = new[] { "ThresholdMode!=Auto", "Method!=ReferenceDiff" },
+    IgnoredWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
+    IgnoredWhenAny = new[] { "ThresholdMode!=Auto", "Method!=ReferenceDiff" },
     ReasonCode = "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE")]
 [OperatorParameterRule(
     "RobustReferenceStats",
-    EnabledWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
-    DisabledWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
-    VisibleWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
-    HiddenWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
-    IgnoredWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    DisabledWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
+    DisabledWhenAny = new[] { "ThresholdMode!=Auto", "Method!=ReferenceDiff" },
+    HiddenWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
+    HiddenWhenAny = new[] { "ThresholdMode!=Auto", "Method!=ReferenceDiff" },
+    IgnoredWhenAll = new[] { "ThresholdMode!=ReferenceStats" },
+    IgnoredWhenAny = new[] { "ThresholdMode!=Auto", "Method!=ReferenceDiff" },
     ReasonCode = "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE")]
 [OperatorParameterRule(
     "ResponseNormalizeMode",
@@ -189,27 +192,27 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
 
         var method = GetStringParam(@operator, "Method", "GradientMagnitude");
-        var manualThreshold = GetDoubleParam(@operator, "Threshold", 35.0, 0.0, 255.0);
-        var minArea = GetIntParam(@operator, "MinArea", 20, 0, 10_000_000);
-        var maxArea = GetIntParam(@operator, "MaxArea", 1_000_000, 0, 10_000_000);
-        var cleanSize = GetIntParam(@operator, "MorphCleanSize", 3, 1, 301);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "Threshold", 35.0, out var manualThreshold);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "MinArea", 20, out var minArea);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "MaxArea", 1_000_000, out var maxArea);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "MorphCleanSize", 3, out var cleanSize);
         var morphMode = GetStringParam(@operator, "MorphMode", "OpenClose");
         var alignmentMode = GetStringParam(@operator, "AlignmentMode", "PhaseCorrelation");
         var normalizationMode = GetStringParam(@operator, "NormalizationMode", "LocalMean");
         var thresholdMode = GetStringParam(@operator, "ThresholdMode", "Auto");
-        var backgroundKernelSize = GetIntParam(@operator, "BackgroundKernelSize", 31, 3, 301);
-        var claheClipLimit = GetDoubleParam(@operator, "ClaheClipLimit", 2.0, 0.1, 40.0);
-        var claheTileGridSize = GetIntParam(@operator, "ClaheTileGridSize", 8, 2, 64);
-        var referenceStatsSigma = GetDoubleParam(@operator, "ReferenceStatsSigma", 2.5, 0.1, 10.0);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "BackgroundKernelSize", 31, out var backgroundKernelSize);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "ClaheClipLimit", 2.0, out var claheClipLimit);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "ClaheTileGridSize", 8, out var claheTileGridSize);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "ReferenceStatsSigma", 2.5, out var referenceStatsSigma);
         var robustReferenceStats = GetBoolParam(@operator, "RobustReferenceStats", false);
         var responseNormalizeMode = GetStringParam(@operator, "ResponseNormalizeMode", "RawClamp");
         var componentFilterMode = GetStringParam(@operator, "ComponentFilterMode", "AreaOnly");
-        var smallNoiseAreaMax = GetIntParam(@operator, "SmallNoiseAreaMax", 0, 0, 10_000_000);
-        var minElongationForSmallComponent = GetDoubleParam(@operator, "MinElongationForSmallComponent", 0.0, 0.0, 50.0);
-        var compactNoiseAreaMax = GetIntParam(@operator, "CompactNoiseAreaMax", 0, 0, 10_000_000);
-        var compactNoiseCircularityMin = GetDoubleParam(@operator, "CompactNoiseCircularityMin", 0.0, 0.0, 1.0);
-        var compactNoiseFillRatioMin = GetDoubleParam(@operator, "CompactNoiseFillRatioMin", 0.0, 0.0, 1.0);
-        var minLocalResponseProminence = GetDoubleParam(@operator, "MinLocalResponseProminence", 0.0, 0.0, 255.0);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "SmallNoiseAreaMax", 0, out var smallNoiseAreaMax);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "MinElongationForSmallComponent", 0.0, out var minElongationForSmallComponent);
+        _ = SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "CompactNoiseAreaMax", 0, out var compactNoiseAreaMax);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "CompactNoiseCircularityMin", 0.0, out var compactNoiseCircularityMin);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "CompactNoiseFillRatioMin", 0.0, out var compactNoiseFillRatioMin);
+        _ = SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "MinLocalResponseProminence", 0.0, out var minLocalResponseProminence);
         var candidateProfile = ResolveCandidateProfile(@operator);
 
         if (candidateProfile.Enabled && candidateProfile.Profile == SurfaceDefectDetectionCore.CandidateProfileTaxonomyV2)
@@ -454,21 +457,21 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return ValidationResult.Invalid("Method must be GradientMagnitude, ReferenceDiff or LocalContrast");
         }
 
-        var manualThreshold = GetDoubleParam(@operator, "Threshold", 35.0);
-        if (!double.IsFinite(manualThreshold) || manualThreshold < 0.0 || manualThreshold > 255.0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "Threshold", 35.0, out var manualThreshold) ||
+            !double.IsFinite(manualThreshold) || manualThreshold < 0.0 || manualThreshold > 255.0)
         {
             return ValidationResult.Invalid("Threshold must be between 0 and 255.");
         }
 
-        var minArea = GetIntParam(@operator, "MinArea", 20);
-        var maxArea = GetIntParam(@operator, "MaxArea", 1_000_000);
-        if (minArea < 0 || maxArea <= 0 || minArea > maxArea)
+        if (!SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "MinArea", 20, out var minArea) ||
+            !SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "MaxArea", 1_000_000, out var maxArea) ||
+            minArea < 0 || maxArea <= 0 || minArea > maxArea)
         {
             return ValidationResult.Invalid("Invalid MinArea/MaxArea range");
         }
 
-        var cleanSize = GetIntParam(@operator, "MorphCleanSize", 3);
-        if (cleanSize < 1 || cleanSize > 301)
+        if (!SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "MorphCleanSize", 3, out var cleanSize) ||
+            cleanSize < 1 || cleanSize > 301)
         {
             return ValidationResult.Invalid("MorphCleanSize must be between 1 and 301.");
         }
@@ -494,14 +497,14 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return ValidationResult.Invalid("ThresholdMode must be Auto, Manual, Otsu or ReferenceStats");
         }
 
-        var backgroundKernelSize = GetIntParam(@operator, "BackgroundKernelSize", 31);
-        if (backgroundKernelSize < 3 || backgroundKernelSize > 301)
+        if (!SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "BackgroundKernelSize", 31, out var backgroundKernelSize) ||
+            backgroundKernelSize < 3 || backgroundKernelSize > 301)
         {
             return ValidationResult.Invalid("BackgroundKernelSize must be between 3 and 301.");
         }
 
-        var referenceStatsSigma = GetDoubleParam(@operator, "ReferenceStatsSigma", 2.5);
-        if (!double.IsFinite(referenceStatsSigma) || referenceStatsSigma < 0.1 || referenceStatsSigma > 10.0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "ReferenceStatsSigma", 2.5, out var referenceStatsSigma) ||
+            !double.IsFinite(referenceStatsSigma) || referenceStatsSigma < 0.1 || referenceStatsSigma > 10.0)
         {
             return ValidationResult.Invalid("ReferenceStatsSigma must be between 0.1 and 10.");
         }
@@ -527,38 +530,38 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return ValidationResult.Invalid("ComponentFilterMode must be AreaOnly, ResponseStats or ShapeAndResponseStats");
         }
 
-        var smallNoiseAreaMax = GetIntParam(@operator, "SmallNoiseAreaMax", 0);
-        if (smallNoiseAreaMax < 0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "SmallNoiseAreaMax", 0, out var smallNoiseAreaMax) ||
+            smallNoiseAreaMax < 0)
         {
             return ValidationResult.Invalid("SmallNoiseAreaMax must be non-negative.");
         }
 
-        var minElongationForSmallComponent = GetDoubleParam(@operator, "MinElongationForSmallComponent", 0.0);
-        if (!double.IsFinite(minElongationForSmallComponent) || minElongationForSmallComponent < 0.0 || minElongationForSmallComponent > 50.0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "MinElongationForSmallComponent", 0.0, out var minElongationForSmallComponent) ||
+            !double.IsFinite(minElongationForSmallComponent) || minElongationForSmallComponent < 0.0 || minElongationForSmallComponent > 50.0)
         {
             return ValidationResult.Invalid("MinElongationForSmallComponent must be between 0 and 50.");
         }
 
-        var compactNoiseAreaMax = GetIntParam(@operator, "CompactNoiseAreaMax", 0);
-        if (compactNoiseAreaMax < 0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "CompactNoiseAreaMax", 0, out var compactNoiseAreaMax) ||
+            compactNoiseAreaMax < 0)
         {
             return ValidationResult.Invalid("CompactNoiseAreaMax must be non-negative.");
         }
 
-        var compactNoiseCircularityMin = GetDoubleParam(@operator, "CompactNoiseCircularityMin", 0.0);
-        if (!double.IsFinite(compactNoiseCircularityMin) || compactNoiseCircularityMin < 0.0 || compactNoiseCircularityMin > 1.0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "CompactNoiseCircularityMin", 0.0, out var compactNoiseCircularityMin) ||
+            !double.IsFinite(compactNoiseCircularityMin) || compactNoiseCircularityMin < 0.0 || compactNoiseCircularityMin > 1.0)
         {
             return ValidationResult.Invalid("CompactNoiseCircularityMin must be between 0 and 1.");
         }
 
-        var compactNoiseFillRatioMin = GetDoubleParam(@operator, "CompactNoiseFillRatioMin", 0.0);
-        if (!double.IsFinite(compactNoiseFillRatioMin) || compactNoiseFillRatioMin < 0.0 || compactNoiseFillRatioMin > 1.0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "CompactNoiseFillRatioMin", 0.0, out var compactNoiseFillRatioMin) ||
+            !double.IsFinite(compactNoiseFillRatioMin) || compactNoiseFillRatioMin < 0.0 || compactNoiseFillRatioMin > 1.0)
         {
             return ValidationResult.Invalid("CompactNoiseFillRatioMin must be between 0 and 1.");
         }
 
-        var minLocalResponseProminence = GetDoubleParam(@operator, "MinLocalResponseProminence", 0.0);
-        if (!double.IsFinite(minLocalResponseProminence) || minLocalResponseProminence < 0.0 || minLocalResponseProminence > 255.0)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "MinLocalResponseProminence", 0.0, out var minLocalResponseProminence) ||
+            !double.IsFinite(minLocalResponseProminence) || minLocalResponseProminence < 0.0 || minLocalResponseProminence > 255.0)
         {
             return ValidationResult.Invalid("MinLocalResponseProminence must be between 0 and 255.");
         }
@@ -569,14 +572,14 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return ValidationResult.Invalid("CandidateProfile must be 'default' or 'taxonomy_v2'.");
         }
 
-        var claheClipLimit = GetDoubleParam(@operator, "ClaheClipLimit", 2.0);
-        if (!double.IsFinite(claheClipLimit) || claheClipLimit <= 0 || claheClipLimit > 40)
+        if (!SurfaceDefectDetectionCore.TryReadStrictDoubleParam(@operator, "ClaheClipLimit", 2.0, out var claheClipLimit) ||
+            !double.IsFinite(claheClipLimit) || claheClipLimit <= 0 || claheClipLimit > 40)
         {
             return ValidationResult.Invalid("ClaheClipLimit must be in (0, 40].");
         }
 
-        var claheTileGridSize = GetIntParam(@operator, "ClaheTileGridSize", 8);
-        if (claheTileGridSize < 2 || claheTileGridSize > 64)
+        if (!SurfaceDefectDetectionCore.TryReadStrictIntParam(@operator, "ClaheTileGridSize", 8, out var claheTileGridSize) ||
+            claheTileGridSize < 2 || claheTileGridSize > 64)
         {
             return ValidationResult.Invalid("ClaheTileGridSize must be between 2 and 64.");
         }

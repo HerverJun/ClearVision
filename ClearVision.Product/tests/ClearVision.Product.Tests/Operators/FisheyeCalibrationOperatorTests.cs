@@ -204,6 +204,43 @@ public class FisheyeCalibrationOperatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithWideAngleBarrelDistortedFisheyeDataset_ShouldRecoverTrueFocalLength()
+    {
+        // Regression for P1 defect: hardcoded UseIntrinsicGuess (0.8 * W = 512 px) crashed OpenCV CalibrateExtrinsics/InitExtrinsics
+        // on real wide-angle Kannala-Brandt fisheye lenses where true focal length is ~0.39 * W (250 px on 640x480).
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"fisheye-calib-wide-{Guid.NewGuid():N}");
+        var imageFolder = Path.Combine(tempRoot, "images");
+        Directory.CreateDirectory(imageFolder);
+
+        try
+        {
+            CreateWideAngleBarrelDistortedFisheyeDataset(imageFolder, boardWidth: 9, boardHeight: 6, squareSizeMm: 25.0);
+            var op = CreateFolderCalibrationOperator(imageFolder, Path.Combine(tempRoot, "ignored_wide.json"));
+
+            var result = await _operator.ExecuteAsync(op, null);
+
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            result.OutputData!["Accepted"].Should().Be(true);
+            Convert.ToDouble(result.OutputData["ReprojectionError"]).Should().BeLessThanOrEqualTo(0.35);
+
+            var calibrationJson = result.OutputData["CalibrationData"].ToString()!;
+            using var doc = JsonDocument.Parse(calibrationJson);
+            var cameraMatrix = doc.RootElement.GetProperty("intrinsics").GetProperty("cameraMatrix");
+            var fx = cameraMatrix[0][0].GetDouble();
+            var fy = cameraMatrix[1][1].GetDouble();
+            fx.Should().BeApproximately(250.0, 12.0);
+            fy.Should().BeApproximately(249.0, 12.0);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FolderCalibration_WithMultiTierWarpedOutliers_IterativeMadShouldRejectAllOutliers()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), $"fisheye-calib-mad-{Guid.NewGuid():N}");
@@ -293,7 +330,7 @@ public class FisheyeCalibrationOperatorTests
     public void ValidateParameters_WithInvalidBoardWidth_ShouldBeInvalid()
     {
         var op = new Operator("FisheyeCalibration", OperatorType.FisheyeCalibration, 0, 0);
-        op.Parameters.Add(TestHelpers.CreateParameter("BoardWidth", 1)); // 小于最小值2
+        op.Parameters.Add(TestHelpers.CreateParameter("BoardWidth", 1));
 
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
@@ -302,7 +339,7 @@ public class FisheyeCalibrationOperatorTests
     public void ValidateParameters_WithInvalidSquareSize_ShouldBeInvalid()
     {
         var op = new Operator("FisheyeCalibration", OperatorType.FisheyeCalibration, 0, 0);
-        op.Parameters.Add(TestHelpers.CreateParameter("SquareSize", 0.0)); // 无效值
+        op.Parameters.Add(TestHelpers.CreateParameter("SquareSize", 0.0));
 
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
@@ -386,6 +423,120 @@ public class FisheyeCalibrationOperatorTests
         }
 
         return new ImageWrapper(mat);
+    }
+
+    private static void CreateWideAngleBarrelDistortedFisheyeDataset(
+        string folder,
+        int boardWidth,
+        int boardHeight,
+        double squareSizeMm)
+    {
+        const int imageWidth = 640;
+        const int imageHeight = 480;
+        const int squarePixels = 50;
+        using var boardTemplate = CreateCanonicalBoard(boardWidth, boardHeight, squarePixels);
+        using var cameraMatrix = CreateCameraMatrix(250.0, 249.0, 320.0, 240.0);
+        using var distCoeffs = new Mat(4, 1, MatType.CV_64FC1);
+        distCoeffs.Set(0, 0, -0.055);
+        distCoeffs.Set(1, 0, 0.012);
+        distCoeffs.Set(2, 0, -0.002);
+        distCoeffs.Set(3, 0, 0.0003);
+
+        var pixelGrid = new Point2f[imageWidth * imageHeight];
+        var idx = 0;
+        for (var y = 0; y < imageHeight; y++)
+        {
+            for (var x = 0; x < imageWidth; x++)
+            {
+                pixelGrid[idx++] = new Point2f(x, y);
+            }
+        }
+
+        using var distortedPixels = Mat.FromArray(pixelGrid);
+        using var undistortedMat = new Mat();
+        Cv2.FishEye.UndistortPoints(distortedPixels, undistortedMat, cameraMatrix, distCoeffs);
+        var normalizedRays = ReadPoint2fVector(undistortedMat);
+
+        var poses = new (Vec3d Rotation, Vec3d Translation)[]
+        {
+            (new Vec3d(0.16, -0.18, 0.04), new Vec3d(-110, -75, 290)),
+            (new Vec3d(-0.18, 0.20, -0.05), new Vec3d(-70, -70, 300)),
+            (new Vec3d(0.22, 0.10, 0.06), new Vec3d(-105, -35, 285)),
+            (new Vec3d(-0.20, -0.14, 0.08), new Vec3d(-75, -30, 310)),
+            (new Vec3d(0.10, 0.24, -0.06), new Vec3d(-120, -50, 315)),
+            (new Vec3d(-0.22, 0.08, 0.04), new Vec3d(-60, -80, 295)),
+            (new Vec3d(0.24, -0.10, -0.08), new Vec3d(-90, -25, 285)),
+            (new Vec3d(-0.12, -0.22, 0.10), new Vec3d(-80, -85, 305)),
+            (new Vec3d(0.18, 0.18, 0.03), new Vec3d(-110, -30, 285)),
+            (new Vec3d(-0.20, 0.14, -0.05), new Vec3d(-70, -55, 300)),
+            (new Vec3d(0.14, -0.24, 0.05), new Vec3d(-115, -65, 315)),
+            (new Vec3d(-0.15, 0.19, 0.07), new Vec3d(-65, -40, 290)),
+            (new Vec3d(0.21, 0.05, -0.06), new Vec3d(-95, -78, 295)),
+            (new Vec3d(-0.16, -0.18, 0.07), new Vec3d(-78, -28, 305))
+        };
+
+        for (var i = 0; i < poses.Length; i++)
+        {
+            using var rvec = new Mat(3, 1, MatType.CV_64FC1);
+            rvec.Set(0, 0, poses[i].Rotation.Item0);
+            rvec.Set(1, 0, poses[i].Rotation.Item1);
+            rvec.Set(2, 0, poses[i].Rotation.Item2);
+            using var rmat = new Mat();
+            Cv2.Rodrigues(rvec, rmat);
+
+            using var hB2C = new Mat(3, 3, MatType.CV_64FC1);
+            for (var r = 0; r < 3; r++)
+            {
+                hB2C.Set(r, 0, rmat.At<double>(r, 0));
+                hB2C.Set(r, 1, rmat.At<double>(r, 1));
+            }
+
+            hB2C.Set(0, 2, poses[i].Translation.Item0);
+            hB2C.Set(1, 2, poses[i].Translation.Item1);
+            hB2C.Set(2, 2, poses[i].Translation.Item2);
+
+            using var hC2B = new Mat();
+            Cv2.Invert(hB2C, hC2B);
+            var h00 = hC2B.At<double>(0, 0);
+            var h01 = hC2B.At<double>(0, 1);
+            var h02 = hC2B.At<double>(0, 2);
+            var h10 = hC2B.At<double>(1, 0);
+            var h11 = hC2B.At<double>(1, 1);
+            var h12 = hC2B.At<double>(1, 2);
+            var h20 = hC2B.At<double>(2, 0);
+            var h21 = hC2B.At<double>(2, 1);
+            var h22 = hC2B.At<double>(2, 2);
+
+            using var mapX = new Mat(imageHeight, imageWidth, MatType.CV_32FC1);
+            using var mapY = new Mat(imageHeight, imageWidth, MatType.CV_32FC1);
+            var rayIndex = 0;
+            for (var y = 0; y < imageHeight; y++)
+            {
+                for (var x = 0; x < imageWidth; x++)
+                {
+                    var ray = normalizedRays[rayIndex++];
+                    var w = (h20 * ray.X) + (h21 * ray.Y) + h22;
+                    if (w > 1e-6)
+                    {
+                        var xMm = ((h00 * ray.X) + (h01 * ray.Y) + h02) / w;
+                        var yMm = ((h10 * ray.X) + (h11 * ray.Y) + h12) / w;
+                        mapX.Set(y, x, (float)(((xMm / squareSizeMm) + 1.0) * squarePixels));
+                        mapY.Set(y, x, (float)(((yMm / squareSizeMm) + 1.0) * squarePixels));
+                    }
+                    else
+                    {
+                        mapX.Set(y, x, -10f);
+                        mapY.Set(y, x, -10f);
+                    }
+                }
+            }
+
+            using var remapped = new Mat();
+            Cv2.Remap(boardTemplate, remapped, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, new Scalar(180));
+            using var blurred = new Mat();
+            Cv2.GaussianBlur(remapped, blurred, new Size(3, 3), 0.5);
+            Cv2.ImWrite(Path.Combine(folder, $"fisheye_wide_{i + 1:000}.png"), blurred);
+        }
     }
 
     private static void CreateSyntheticCalibrationDataset(

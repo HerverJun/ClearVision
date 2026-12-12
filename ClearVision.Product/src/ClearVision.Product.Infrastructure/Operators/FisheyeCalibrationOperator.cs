@@ -263,6 +263,13 @@ public class FisheyeCalibrationOperator : OperatorBase
                     continue;
                 }
 
+                var cornerTuples = ToCoordinateTuples(corners);
+                if (!FisheyeCalibrationCore.IsWellConditionedPlanarView(cornerTuples, patternSize.Width, patternSize.Height))
+                {
+                    failedFiles.Add($"{Path.GetFileName(file)}: degenerate corner geometry");
+                    continue;
+                }
+
                 detectorHits[usedDetector] = detectorHits.GetValueOrDefault(usedDetector) + 1;
                 samples.Add(new CalibrationSample(
                     Path.GetFileName(file),
@@ -287,11 +294,34 @@ public class FisheyeCalibrationOperator : OperatorBase
                 $"Need at least {FisheyeCalibrationCore.MinValidFolderSamples} valid images. Found {samples.Count}."));
         }
 
-        if (!TrySolveFisheyeCalibration(samples, imageSize.Value, recomputeExtrinsic, checkConditions, out var initialResult, out var solveError))
+        var preRejectedOutliers = new List<string>();
+        var deferredCheckConditionsToFinal = false;
+        CalibrationSolveResult initialResult;
+        string solveError;
+
+        while (!TrySolveFisheyeCalibration(samples, imageSize.Value, recomputeExtrinsic, checkConditions, out initialResult, out solveError))
         {
+            if (checkConditions &&
+                samples.Count > FisheyeCalibrationCore.MinValidFolderSamples &&
+                FisheyeCalibrationCore.TryExtractIllConditionedViewIndex(solveError, samples.Count, out var illViewIndex))
+            {
+                preRejectedOutliers.Add(samples[illViewIndex].Source);
+                samples.RemoveAt(illViewIndex);
+                continue;
+            }
+
+            if (checkConditions &&
+                samples.Count > FisheyeCalibrationCore.MinValidFolderSamples &&
+                TrySolveFisheyeCalibration(samples, imageSize.Value, recomputeExtrinsic, checkConditions: false, out initialResult, out _))
+            {
+                deferredCheckConditionsToFinal = true;
+                break;
+            }
+
             return Task.FromResult(OperatorExecutionOutput.Failure(solveError));
         }
 
+        var enforceCheckDuringOutlierRounds = checkConditions && !deferredCheckConditionsToFinal;
         var rejectionOutcome = FisheyeCalibrationCore.RunOutlierRejection(
             samples,
             initialResult,
@@ -305,7 +335,7 @@ public class FisheyeCalibrationOperator : OperatorBase
                     candidateSamples,
                     imageSize.Value,
                     recomputeExtrinsic,
-                    checkConditions,
+                    enforceCheckDuringOutlierRounds,
                     out var refined,
                     out var refinedError);
                 return new FisheyeSolveAttempt<CalibrationSolveResult>(
@@ -323,7 +353,18 @@ public class FisheyeCalibrationOperator : OperatorBase
 
         samples = rejectionOutcome.Samples;
         var finalResult = rejectionOutcome.Result;
-        var outlierFiles = rejectionOutcome.RejectedSources;
+        var outlierFiles = new List<string>(preRejectedOutliers.Count + rejectionOutcome.RejectedSources.Count);
+        outlierFiles.AddRange(preRejectedOutliers);
+        outlierFiles.AddRange(rejectionOutcome.RejectedSources);
+
+        if (deferredCheckConditionsToFinal)
+        {
+            // 若初筛阶段延迟了 CALIB_CHECK_COND 以先行剔除离群样本，则必须在最终内点集上严格复验条件数契约
+            if (!TrySolveFisheyeCalibration(samples, imageSize.Value, recomputeExtrinsic, checkConditions: true, out finalResult, out var finalCheckError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(finalCheckError));
+            }
+        }
 
         var health = EvaluateSamplesHealth(samples, finalResult.RodriguesVectors, imageSize.Value);
         var (reprojectionPassed, accepted) = FisheyeCalibrationCore.EvaluateAcceptance(
@@ -484,8 +525,8 @@ public class FisheyeCalibrationOperator : OperatorBase
 
         var objectPointMats = new List<Mat>(samples.Count);
         var imagePointMats = new List<Mat>(samples.Count);
-        IEnumerable<Mat>? rvecEnumerable = null;
-        IEnumerable<Mat>? tvecEnumerable = null;
+        Mat? cameraMatrix = null;
+        Mat? distCoeffs = null;
         Mat[]? rvecs = null;
         Mat[]? tvecs = null;
 
@@ -497,47 +538,47 @@ public class FisheyeCalibrationOperator : OperatorBase
                 imagePointMats.Add(Mat.FromArray(sample.ImagePoints));
             }
 
-            using var cameraMatrix = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
-            var initialFocal = Math.Max(imageSize.Width, imageSize.Height) * 0.8;
-            cameraMatrix.Set(0, 0, initialFocal);
-            cameraMatrix.Set(1, 1, initialFocal);
-            cameraMatrix.Set(0, 2, imageSize.Width / 2.0);
-            cameraMatrix.Set(1, 2, imageSize.Height / 2.0);
-            cameraMatrix.Set(2, 2, 1.0);
-
-            using var distCoeffs = new Mat(4, 1, MatType.CV_64FC1, Scalar.All(0));
-
-            var flags = FishEyeCalibrationFlags.UseIntrinsicGuess | FishEyeCalibrationFlags.FixSkew;
-            if (recomputeExtrinsic)
+            // 优先采用 OpenCV 内部平面单应性内参解析初值（不硬塞 0.8*W 猜想值，兼容 160°~195° 广角鱼眼与常规焦段）
+            if (!TryInvokeOpenCvFisheyeCalibrate(
+                    objectPointMats,
+                    imagePointMats,
+                    imageSize,
+                    useIntrinsicGuess: false,
+                    recomputeExtrinsic,
+                    checkConditions,
+                    out cameraMatrix,
+                    out distCoeffs,
+                    out rvecs,
+                    out tvecs,
+                    out var homographyError))
             {
-                flags |= FishEyeCalibrationFlags.RecomputeExtrinsic;
+                // 若非条件数拒绝而仅因单应性闭式内参分解退化失败，则回退一次平方像素焦距初值
+                var isCheckCondFailure = homographyError.Contains("CALIB_CHECK_COND", StringComparison.OrdinalIgnoreCase);
+                if (isCheckCondFailure ||
+                    !TryInvokeOpenCvFisheyeCalibrate(
+                        objectPointMats,
+                        imagePointMats,
+                        imageSize,
+                        useIntrinsicGuess: true,
+                        recomputeExtrinsic,
+                        checkConditions,
+                        out cameraMatrix,
+                        out distCoeffs,
+                        out rvecs,
+                        out tvecs,
+                        out var fallbackError))
+                {
+                    error = $"Fisheye calibration failed without fallback: {homographyError}";
+                    return false;
+                }
             }
 
-            if (checkConditions)
-            {
-                flags |= FishEyeCalibrationFlags.CheckCond;
-            }
-
-            Cv2.FishEye.Calibrate(
-                objectPointMats,
-                imagePointMats,
-                imageSize,
-                cameraMatrix,
-                distCoeffs,
-                out rvecEnumerable,
-                out tvecEnumerable,
-                flags,
-                new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 100, 1e-7));
-
-            rvecs = rvecEnumerable as Mat[] ?? rvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
-            tvecs = tvecEnumerable as Mat[] ?? tvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
-
-            var viewErrors = ComputePerViewErrors(samples, objectPointMats, rvecs, tvecs, cameraMatrix, distCoeffs);
+            var viewErrors = ComputePerViewErrors(samples, objectPointMats, rvecs!, tvecs!, cameraMatrix!, distCoeffs!);
             var rodrigues = ExtractRodriguesVectors(rvecs);
             var mean = viewErrors.Length == 0 ? 0 : viewErrors.Average();
             var max = viewErrors.Length == 0 ? 0 : viewErrors.Max();
-            var cameraMatrixJagged = CalibrationBundleV2Helpers.ToJaggedMatrix(cameraMatrix);
-            var distCoeffsFlat = CalibrationBundleV2Helpers.ToFlatVector(distCoeffs);
+            var cameraMatrixJagged = CalibrationBundleV2Helpers.ToJaggedMatrix(cameraMatrix!);
+            var distCoeffsFlat = CalibrationBundleV2Helpers.ToFlatVector(distCoeffs!);
 
             if (!FisheyeCalibrationCore.ValidateSolvedIntrinsics(cameraMatrixJagged, distCoeffsFlat, mean, max, out var sanityError))
             {
@@ -561,10 +602,87 @@ public class FisheyeCalibrationOperator : OperatorBase
         }
         finally
         {
+            cameraMatrix?.Dispose();
+            distCoeffs?.Dispose();
             DisposeMatList(objectPointMats);
             DisposeMatList(imagePointMats);
+            DisposeMatList(rvecs);
+            DisposeMatList(tvecs);
+        }
+    }
+
+    private static bool TryInvokeOpenCvFisheyeCalibrate(
+        IReadOnlyList<Mat> objectPointMats,
+        IReadOnlyList<Mat> imagePointMats,
+        Size imageSize,
+        bool useIntrinsicGuess,
+        bool recomputeExtrinsic,
+        bool checkConditions,
+        out Mat? cameraMatrix,
+        out Mat? distCoeffs,
+        out Mat[]? rvecs,
+        out Mat[]? tvecs,
+        out string errorMessage)
+    {
+        cameraMatrix = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
+        distCoeffs = new Mat(4, 1, MatType.CV_64FC1, Scalar.All(0));
+        IEnumerable<Mat>? rvecEnumerable = null;
+        IEnumerable<Mat>? tvecEnumerable = null;
+        rvecs = null;
+        tvecs = null;
+        errorMessage = string.Empty;
+
+        try
+        {
+            var flags = FishEyeCalibrationFlags.FixSkew;
+            if (useIntrinsicGuess)
+            {
+                var initialFocal = Math.Max(imageSize.Width, imageSize.Height) * 0.65;
+                cameraMatrix.Set(0, 0, initialFocal);
+                cameraMatrix.Set(1, 1, initialFocal);
+                cameraMatrix.Set(0, 2, imageSize.Width / 2.0);
+                cameraMatrix.Set(1, 2, imageSize.Height / 2.0);
+                cameraMatrix.Set(2, 2, 1.0);
+                flags |= FishEyeCalibrationFlags.UseIntrinsicGuess;
+            }
+
+            if (recomputeExtrinsic)
+            {
+                flags |= FishEyeCalibrationFlags.RecomputeExtrinsic;
+            }
+
+            if (checkConditions)
+            {
+                flags |= FishEyeCalibrationFlags.CheckCond;
+            }
+
+            Cv2.FishEye.Calibrate(
+                objectPointMats,
+                imagePointMats,
+                imageSize,
+                cameraMatrix,
+                distCoeffs,
+                out rvecEnumerable,
+                out tvecEnumerable,
+                flags,
+                new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 100, 1e-7));
+
+            rvecs = rvecEnumerable as Mat[] ?? rvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
+            tvecs = tvecEnumerable as Mat[] ?? tvecEnumerable?.ToArray() ?? Array.Empty<Mat>();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            cameraMatrix?.Dispose();
+            cameraMatrix = null;
+            distCoeffs?.Dispose();
+            distCoeffs = null;
             DisposeMatList(rvecs ?? rvecEnumerable);
             DisposeMatList(tvecs ?? tvecEnumerable);
+            rvecs = null;
+            tvecs = null;
+            return false;
         }
     }
 
@@ -665,14 +783,7 @@ public class FisheyeCalibrationOperator : OperatorBase
         var cornerViews = new List<IReadOnlyList<(float X, float Y)>>(samples.Count);
         for (var i = 0; i < samples.Count; i++)
         {
-            var pts = samples[i].ImagePoints;
-            var tuples = new (float X, float Y)[pts.Length];
-            for (var p = 0; p < pts.Length; p++)
-            {
-                tuples[p] = (pts[p].X, pts[p].Y);
-            }
-
-            cornerViews.Add(tuples);
+            cornerViews.Add(ToCoordinateTuples(samples[i].ImagePoints));
         }
 
         return CameraCalibrationHealthEvaluator.EvaluateHealth(
@@ -680,6 +791,17 @@ public class FisheyeCalibrationOperator : OperatorBase
             rodriguesVectors,
             imageSize.Width,
             imageSize.Height);
+    }
+
+    private static (float X, float Y)[] ToCoordinateTuples(Point2f[] points)
+    {
+        var tuples = new (float X, float Y)[points.Length];
+        for (var i = 0; i < points.Length; i++)
+        {
+            tuples[i] = (points[i].X, points[i].Y);
+        }
+
+        return tuples;
     }
 
     private static Point2f[] ReadPoint2fVector(Mat mat)
@@ -758,26 +880,15 @@ public class FisheyeCalibrationOperator : OperatorBase
                 }
             }
 
-            // Classic 模式支持完整回退；Auto 模式回退 Classic 时保持 FastCheck 以规避强反光失败图组合爆炸
+            // 鱼眼边缘视场存在显著桶形弯曲，禁用基于针孔直线假设的 FastCheck，避免误杀高价值大畸变边缘板
             if (Cv2.FindChessboardCorners(
-                gray,
-                patternSize,
-                out corners,
-                ChessboardFlags.AdaptiveThresh | ChessboardFlags.NormalizeImage | ChessboardFlags.FastCheck))
-            {
-                RefineChessboardCornersAdaptive(gray, corners, patternSize);
-                detectorUsed = useSb ? "ClassicFallback" : "Classic";
-                return true;
-            }
-
-            if (!useSb && Cv2.FindChessboardCorners(
                 gray,
                 patternSize,
                 out corners,
                 ChessboardFlags.AdaptiveThresh | ChessboardFlags.NormalizeImage))
             {
                 RefineChessboardCornersAdaptive(gray, corners, patternSize);
-                detectorUsed = "Classic";
+                detectorUsed = useSb ? "ClassicFallback" : "Classic";
                 return true;
             }
 
@@ -820,12 +931,7 @@ public class FisheyeCalibrationOperator : OperatorBase
             return;
         }
 
-        var tuples = new (float X, float Y)[corners.Length];
-        for (var i = 0; i < corners.Length; i++)
-        {
-            tuples[i] = (corners[i].X, corners[i].Y);
-        }
-
+        var tuples = ToCoordinateTuples(corners);
         var radius = CameraCalibrationHealthEvaluator.ComputeAdaptiveSubPixWindowRadius(
             tuples,
             patternSize.Width,

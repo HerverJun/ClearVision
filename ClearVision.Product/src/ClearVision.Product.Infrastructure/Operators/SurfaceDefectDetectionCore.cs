@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.Json;
+using ClearVision.Product.Core.Entities;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 /// <summary>
@@ -11,6 +15,101 @@ internal static class SurfaceDefectDetectionCore
     public const string CandidateProfileDefault = "default";
     public const string CandidateProfileTaxonomyV2 = "taxonomy_v2";
     public const double TaxonomyV2ManualThresholdFloor = 15.0;
+
+    public static bool TryReadStrictIntParam(Operator @operator, string paramName, int defaultValue, out int value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value;
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case int i:
+                value = i;
+                return true;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                value = (int)l;
+                return true;
+            case double d when double.IsFinite(d) && Math.Abs(d - Math.Round(d)) < 1e-9 && d >= int.MinValue && d <= int.MaxValue:
+                value = (int)Math.Round(d);
+                return true;
+            case float f when float.IsFinite(f) && Math.Abs(f - Math.Round(f)) < 1e-6 && f >= int.MinValue && f <= int.MaxValue:
+                value = (int)Math.Round(f);
+                return true;
+            case string s when int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
+                value = parsed;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.Null:
+                value = defaultValue;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out var ji):
+                value = ji;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.String &&
+                                     int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsi):
+                value = jsi;
+                return true;
+            default:
+                value = default;
+                return false;
+        }
+    }
+
+    public static bool TryReadStrictDoubleParam(Operator @operator, string paramName, double defaultValue, out double value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
+        var raw = param?.Value;
+        if (raw == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return double.IsFinite(value);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal dec:
+                value = (double)dec;
+                return double.IsFinite(value);
+            case string s:
+                if (double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed))
+                {
+                    value = parsed;
+                    return double.IsFinite(parsed);
+                }
+
+                value = double.NaN;
+                return false;
+            case JsonElement je when je.ValueKind == JsonValueKind.Null:
+                value = defaultValue;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd):
+                value = jd;
+                return double.IsFinite(jd);
+            case JsonElement je when je.ValueKind == JsonValueKind.String &&
+                                     double.TryParse(je.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd):
+                value = jsd;
+                return double.IsFinite(jsd);
+            default:
+                value = double.NaN;
+                return false;
+        }
+    }
 
     public static string NormalizeCandidateProfile(string? raw)
     {

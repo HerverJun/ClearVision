@@ -10,7 +10,8 @@ internal readonly record struct WidthScanConfig(
     int SampleCount,
     int MultiScanCount,
     bool HasExplicitSampleCount,
-    bool HasExplicitMultiScanCount);
+    bool HasExplicitMultiScanCount,
+    bool HasMalformedScanCount = false);
 
 internal readonly record struct CaliperScanSegment(
     Position ScanStart,
@@ -20,7 +21,12 @@ internal readonly record struct CaliperScanSegment(
     double ExpectedStartPos,
     double ExpectedEndPos,
     int ProfileSampleCount,
-    double AveragingThickness);
+    double AveragingThickness)
+{
+    public double SamplePitchPx => ProfileSampleCount > 1
+        ? ScanLength / (ProfileSampleCount - 1)
+        : 1.0;
+}
 
 internal readonly record struct ReferenceScanPair(
     Position ReferenceStart,
@@ -46,9 +52,12 @@ internal static class WidthMeasurementCore
     internal const double MinOutlierSigmaK = 0.5;
     internal const double MaxOutlierSigmaK = 10.0;
     internal const double MinSegmentLengthPx = 4.0;
+    internal const double DefaultPhysicalGaussianSigmaPx = 1.1;
+    internal const double MinPhysicalStepThreshold = 8.0;
 
-    // Normal-consistency scale factor sqrt(pi / 2) for MeanAD fallback when MAD == 0.
-    private const double NormalConsistencyMeanAdScaleFactor = 1.2533141373155002;
+    // Physical subpixel quantization dispersion floor (px) when >50% of scanlines agree to < 1e-6 (MAD == 0).
+    // Preserves 50% breakdown point (unlike un-trimmed MeanAD, which collapses at >=27% gross outliers).
+    private const double QuantizedInlierSigmaFloorPx = 0.25;
     private const int MaxEdgesForPairSearch = 64;
 
     private static readonly string[] ValidMeasureModes = ["AutoEdge", "ManualLines"];
@@ -56,32 +65,67 @@ internal static class WidthMeasurementCore
 
     public static WidthScanConfig ResolveScanConfig(Operator @operator)
     {
-        var hasExplicitSampleCount = TryReadIntParameter(@operator, "SampleCount", out var sampleCount);
-        if (!hasExplicitSampleCount)
+        var hasMalformed = false;
+        var hasExplicitSampleCount = false;
+        var sampleCount = DefaultSampleCount;
+
+        if (HasExplicitParameterValue(@operator, "SampleCount", out var rawSampleCount))
+        {
+            hasExplicitSampleCount = true;
+            if (!TryParseStrictInt(rawSampleCount, out sampleCount))
+            {
+                hasMalformed = true;
+            }
+        }
+        else if (HasExplicitParameterValue(@operator, "NumSamples", out var rawLegacySamples))
         {
             // Keep a read-only migration path for historical flows that still store NumSamples.
-            if (TryReadIntParameter(@operator, "NumSamples", out var legacyNumSamples))
+            hasExplicitSampleCount = true;
+            if (!TryParseStrictInt(rawLegacySamples, out sampleCount))
             {
-                sampleCount = legacyNumSamples;
-                hasExplicitSampleCount = true;
-            }
-            else
-            {
-                sampleCount = DefaultSampleCount;
+                hasMalformed = true;
             }
         }
 
-        var hasExplicitMultiScanCount = TryReadIntParameter(@operator, "MultiScanCount", out var multiScanCount);
-        if (!hasExplicitMultiScanCount)
+        var hasExplicitMultiScanCount = false;
+        var multiScanCount = sampleCount;
+        if (HasExplicitParameterValue(@operator, "MultiScanCount", out var rawMultiScanCount))
         {
-            multiScanCount = sampleCount;
+            hasExplicitMultiScanCount = true;
+            if (!TryParseStrictInt(rawMultiScanCount, out multiScanCount))
+            {
+                hasMalformed = true;
+            }
         }
 
         return new WidthScanConfig(
             sampleCount,
             multiScanCount,
             hasExplicitSampleCount,
-            hasExplicitMultiScanCount);
+            hasExplicitMultiScanCount,
+            hasMalformed);
+    }
+
+    public static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
+    {
+        if (!HasExplicitParameterValue(@operator, name, out var raw))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return TryParseStrictDouble(raw, out value);
+    }
+
+    public static bool TryReadStrictIntParam(Operator @operator, string name, int defaultValue, out int value)
+    {
+        if (!HasExplicitParameterValue(@operator, name, out var raw))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return TryParseStrictInt(raw, out value);
     }
 
     public static ValidationResult ValidateParameters(
@@ -95,6 +139,11 @@ internal static class WidthMeasurementCore
         if (!ValidMeasureModes.Contains(mode, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid("MeasureMode must be AutoEdge or ManualLines");
+        }
+
+        if (scanConfig.HasMalformedScanCount)
+        {
+            return ValidationResult.Invalid("SampleCount and MultiScanCount must be valid integers");
         }
 
         if (scanConfig.SampleCount < MinScanCount || scanConfig.SampleCount > MaxScanCount)
@@ -165,7 +214,9 @@ internal static class WidthMeasurementCore
             Position referenceEnd;
             if (isCustom)
             {
-                if (!TryIntersectRayWithLine(referenceStart.X, referenceStart.Y, customAngle, line2, out referenceEnd, out _))
+                // Bidirectional measurement axis intersection: AutoEdge / ManualLines line ordering
+                // (Line1 vs Line2) is arbitrary, so CustomAngle defines an undirected axis across the strip.
+                if (!TryIntersectAxisWithLine(referenceStart.X, referenceStart.Y, customAngle, line2, out referenceEnd, out _))
                 {
                     continue;
                 }
@@ -213,7 +264,7 @@ internal static class WidthMeasurementCore
             referenceEnd.Y + (dirY * marginPx));
 
         var scanLength = segmentLength + (marginPx * 2.0);
-        var profileSampleCount = Math.Max((int)Math.Ceiling(scanLength * 4.0), 48);
+        var profileSampleCount = Math.Clamp((int)Math.Ceiling(scanLength * 4.0), 48, 1025);
         var expectedStartPos = (marginPx / scanLength) * (profileSampleCount - 1);
         var expectedEndPos = ((marginPx + segmentLength) / scanLength) * (profileSampleCount - 1);
         var averagingThickness = Math.Clamp(segmentLength / 18.0, 2.0, 6.0);
@@ -230,11 +281,97 @@ internal static class WidthMeasurementCore
         return true;
     }
 
+    /// <summary>
+    /// 使用物理空间（像素尺度）Steger 1D 高斯导数检测卡尺剖面上的亚像素台阶边缘，
+    /// 解耦 4x 过采样步长与高斯核物理 Sigma / 灰度对比度门限。
+    /// </summary>
+    public static List<IndustrialCaliperEdge> DetectPhysicalStepEdges(
+        IReadOnlyList<double> profile,
+        double samplePitchPx,
+        double sigmaPx = DefaultPhysicalGaussianSigmaPx,
+        double minimumThreshold = MinPhysicalStepThreshold,
+        CancellationToken cancellationToken = default)
+    {
+        if (profile.Count < 5)
+        {
+            return new List<IndustrialCaliperEdge>();
+        }
+
+        var safePitch = double.IsFinite(samplePitchPx) && samplePitchPx > 1e-9 ? samplePitchPx : 0.25;
+        var safeSigmaPx = double.IsFinite(sigmaPx) ? Math.Clamp(sigmaPx, 0.5, 10.0) : DefaultPhysicalGaussianSigmaPx;
+        var threshold = EstimatePhysicalStepEdgeThreshold(profile, safePitch, safeSigmaPx, minimumThreshold);
+
+        var detected = CaliperMeasurementEngine.DetectEdgesGaussianDerivative(
+            profile,
+            new CaliperGaussianDerivativeOptions(
+                EdgeThreshold: threshold,
+                Polarity: "Both",
+                SigmaPx: safeSigmaPx,
+                SamplePitchPx: safePitch),
+            cancellationToken);
+
+        var result = new List<IndustrialCaliperEdge>(detected.Count);
+        for (var i = 0; i < detected.Count; i++)
+        {
+            var e = detected[i];
+            var polarity = e.Polarity == CaliperEdgePolarity.DarkToLight
+                ? IndustrialCaliperPolarity.DarkToLight
+                : IndustrialCaliperPolarity.LightToDark;
+            result.Add(new IndustrialCaliperEdge(e.SamplePosition, e.Strength, polarity));
+        }
+
+        return result;
+    }
+
+    public static double EstimatePhysicalStepEdgeThreshold(
+        IReadOnlyList<double> profile,
+        double samplePitchPx,
+        double sigmaPx = DefaultPhysicalGaussianSigmaPx,
+        double minimumThreshold = MinPhysicalStepThreshold)
+    {
+        if (profile.Count < 5)
+        {
+            return minimumThreshold;
+        }
+
+        var safePitch = double.IsFinite(samplePitchPx) && samplePitchPx > 1e-9 ? samplePitchPx : 0.25;
+        var sigmaSamples = Math.Max(0.5, sigmaPx / safePitch);
+        var kernel = CaliperMeasurementEngine.BuildStepNormalizedGaussianDerivativeKernel(sigmaSamples);
+        var radius = (kernel.Length - 1) / 2;
+        var n = profile.Count;
+        var absResponses = new double[n];
+
+        for (var i = 0; i < n; i++)
+        {
+            var sum = 0.0;
+            for (var k = -radius; k <= radius; k++)
+            {
+                var idx = Math.Clamp(i - k, 0, n - 1);
+                sum += profile[idx] * kernel[k + radius];
+            }
+
+            absResponses[i] = Math.Abs(sum);
+        }
+
+        var medianAbs = MeasurementStatisticsHelper.ComputeMedian(absResponses);
+        var deviations = new double[n];
+        for (var i = 0; i < n; i++)
+        {
+            deviations[i] = Math.Abs(absResponses[i] - medianAbs);
+        }
+
+        var madAbs = MeasurementStatisticsHelper.ComputeMedian(deviations);
+        var adaptive = medianAbs + (3.5 * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor * madAbs);
+        return Math.Max(minimumThreshold, Math.Min(45.0, adaptive));
+    }
+
     public static bool TrySelectBestEdgePair(
         IReadOnlyList<IndustrialCaliperEdge> edges,
         double expectedStartPos,
         double expectedEndPos,
-        out IndustrialCaliperEdgePair bestPair)
+        out IndustrialCaliperEdgePair bestPair,
+        IndustrialCaliperPolarity? preferredFirstPolarity = null,
+        IndustrialCaliperPolarity? preferredSecondPolarity = null)
     {
         bestPair = default;
         if (edges.Count < 2)
@@ -264,6 +401,20 @@ internal static class WidthMeasurementCore
 
         var strengthNorm = Math.Max(maxStrength, 1e-6);
 
+        if (preferredFirstPolarity.HasValue && preferredSecondPolarity.HasValue)
+        {
+            return TryFindBestScoredPair(
+                candidates,
+                expectedStartPos,
+                expectedEndPos,
+                expectedWidth,
+                strengthNorm,
+                requireOppositePolarity: preferredFirstPolarity.Value != preferredSecondPolarity.Value,
+                preferredFirstPolarity,
+                preferredSecondPolarity,
+                out bestPair);
+        }
+
         var foundOpposite = TryFindBestScoredPair(
             candidates,
             expectedStartPos,
@@ -271,6 +422,8 @@ internal static class WidthMeasurementCore
             expectedWidth,
             strengthNorm,
             requireOppositePolarity: true,
+            preferredFirstPolarity: null,
+            preferredSecondPolarity: null,
             out bestPair);
         if (foundOpposite)
         {
@@ -284,7 +437,102 @@ internal static class WidthMeasurementCore
             expectedWidth,
             strengthNorm,
             requireOppositePolarity: false,
+            preferredFirstPolarity: null,
+            preferredSecondPolarity: null,
             out bestPair);
+    }
+
+    /// <summary>
+    /// 跨扫描线强制主极性对（如 DarkToLight -> LightToDark 亮条带或 LightToDark -> DarkToLight 暗槽）一致性：
+    /// 防止个别扫描线因单侧边缘断裂而反向配对到邻近杂散边。
+    /// </summary>
+    public static IndustrialCaliperEdgePair?[] SelectConsistentEdgePairsAcrossScans(
+        IReadOnlyList<IReadOnlyList<IndustrialCaliperEdge>> scanEdges,
+        IReadOnlyList<(double ExpectedStartPos, double ExpectedEndPos)> expectedAnchors)
+    {
+        var count = Math.Min(scanEdges.Count, expectedAnchors.Count);
+        var selected = new IndustrialCaliperEdgePair?[count];
+        if (count == 0)
+        {
+            return selected;
+        }
+
+        var d2lToL2dWeight = 0.0;
+        var l2dToD2lWeight = 0.0;
+        var oppositePairCount = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            if (!TrySelectBestEdgePair(
+                    scanEdges[i],
+                    expectedAnchors[i].ExpectedStartPos,
+                    expectedAnchors[i].ExpectedEndPos,
+                    out var pair))
+            {
+                continue;
+            }
+
+            selected[i] = pair;
+            if (pair.First.Polarity != pair.Second.Polarity)
+            {
+                oppositePairCount++;
+                var weight = Math.Max(1.0, 0.5 * (pair.First.Strength + pair.Second.Strength));
+                if (pair.First.Polarity == IndustrialCaliperPolarity.DarkToLight)
+                {
+                    d2lToL2dWeight += weight;
+                }
+                else
+                {
+                    l2dToD2lWeight += weight;
+                }
+            }
+        }
+
+        var totalOppositeWeight = d2lToL2dWeight + l2dToD2lWeight;
+        if (oppositePairCount >= 4 && totalOppositeWeight > 1e-9)
+        {
+            var dominantRatio = Math.Max(d2lToL2dWeight, l2dToD2lWeight) / totalOppositeWeight;
+            if (dominantRatio >= 0.60)
+            {
+                var domFirst = d2lToL2dWeight >= l2dToD2lWeight
+                    ? IndustrialCaliperPolarity.DarkToLight
+                    : IndustrialCaliperPolarity.LightToDark;
+                var domSecond = domFirst == IndustrialCaliperPolarity.DarkToLight
+                    ? IndustrialCaliperPolarity.LightToDark
+                    : IndustrialCaliperPolarity.DarkToLight;
+
+                for (var i = 0; i < count; i++)
+                {
+                    if (!selected[i].HasValue)
+                    {
+                        continue;
+                    }
+
+                    var current = selected[i]!.Value;
+                    if (current.First.Polarity == domFirst && current.Second.Polarity == domSecond)
+                    {
+                        continue;
+                    }
+
+                    if (TrySelectBestEdgePair(
+                            scanEdges[i],
+                            expectedAnchors[i].ExpectedStartPos,
+                            expectedAnchors[i].ExpectedEndPos,
+                            out var alignedPair,
+                            domFirst,
+                            domSecond))
+                    {
+                        selected[i] = alignedPair;
+                    }
+                    else
+                    {
+                        selected[i] = null;
+                    }
+                }
+            }
+        }
+
+        return selected;
     }
 
     public static List<double> ApplyMadOutlierFilter(IReadOnlyList<double> values, double sigmaK)
@@ -296,27 +544,36 @@ internal static class WidthMeasurementCore
 
         var median = MeasurementStatisticsHelper.ComputeMedian(values);
         var absDeviation = new double[values.Count];
-        var deviationSum = 0.0;
+        var maxDeviation = 0.0;
         for (var i = 0; i < values.Count; i++)
         {
             var dev = Math.Abs(values[i] - median);
             absDeviation[i] = dev;
-            deviationSum += dev;
+            if (dev > maxDeviation)
+            {
+                maxDeviation = dev;
+            }
         }
 
         var mad = MeasurementStatisticsHelper.ComputeMedian(absDeviation);
         var robustSigma = mad * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor;
         if (robustSigma < 1e-6)
         {
-            var meanAbsDeviation = deviationSum / values.Count;
-            if (meanAbsDeviation < 1e-6)
+            if (maxDeviation < 1e-6)
             {
                 return values.ToList();
             }
 
-            // When >50% of samples are identical (MAD == 0), fall back to MeanAD scaling
-            // so isolated gross outliers are still rejected instead of bypassing the filter.
-            robustSigma = meanAbsDeviation * NormalConsistencyMeanAdScaleFactor;
+            // >50% of scanlines agree to < 1e-6 (quantized inliers, MAD == 0).
+            // Use bounded 65th-percentile subpixel jitter floored at QuantizedInlierSigmaFloorPx (0.25 px)
+            // instead of un-trimmed MeanAD, preserving a near-50% breakdown point even under 30%~45% gross outliers.
+            var sortedDeviations = (double[])absDeviation.Clone();
+            Array.Sort(sortedDeviations);
+            var q65Index = (int)Math.Floor((sortedDeviations.Length - 1) * 0.65);
+            var q65 = sortedDeviations[Math.Clamp(q65Index, 0, sortedDeviations.Length - 1)];
+            robustSigma = q65 > 1e-6 && q65 <= 1.0
+                ? Math.Max(QuantizedInlierSigmaFloorPx, q65 * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor)
+                : QuantizedInlierSigmaFloorPx;
         }
 
         var threshold = robustSigma * sigmaK;
@@ -455,6 +712,37 @@ internal static class WidthMeasurementCore
         return new Position(line.StartX + (t * dx), line.StartY + (t * dy));
     }
 
+    public static bool TryIntersectAxisWithLine(
+        double px,
+        double py,
+        double angleDeg,
+        LineData line,
+        out Position intersection,
+        out double distance)
+    {
+        var angleRad = angleDeg * Math.PI / 180.0;
+        var axisDx = Math.Cos(angleRad);
+        var axisDy = Math.Sin(angleRad);
+        var lineDx = line.EndX - line.StartX;
+        var lineDy = line.EndY - line.StartY;
+
+        var denominator = (axisDx * lineDy) - (axisDy * lineDx);
+        if (Math.Abs(denominator) < 1e-9)
+        {
+            intersection = new Position(px, py);
+            distance = 0.0;
+            return false;
+        }
+
+        var deltaX = line.StartX - px;
+        var deltaY = line.StartY - py;
+        var axisT = ((deltaX * lineDy) - (deltaY * lineDx)) / denominator;
+
+        intersection = new Position(px + (axisT * axisDx), py + (axisT * axisDy));
+        distance = Distance(new Position(px, py), intersection);
+        return double.IsFinite(distance);
+    }
+
     public static bool TryIntersectRayWithLine(
         double px,
         double py,
@@ -499,18 +787,31 @@ internal static class WidthMeasurementCore
         double expectedWidth,
         double strengthNorm,
         bool requireOppositePolarity,
+        IndustrialCaliperPolarity? preferredFirstPolarity,
+        IndustrialCaliperPolarity? preferredSecondPolarity,
         out IndustrialCaliperEdgePair bestPair)
     {
         bestPair = default;
         var found = false;
         var bestScore = double.NegativeInfinity;
+        var corridorTolerance = expectedWidth * 0.03;
 
         for (var i = 0; i < edges.Count - 1; i++)
         {
             var first = edges[i];
+            if (preferredFirstPolarity.HasValue && first.Polarity != preferredFirstPolarity.Value)
+            {
+                continue;
+            }
+
             for (var j = i + 1; j < edges.Count; j++)
             {
                 var second = edges[j];
+                if (preferredSecondPolarity.HasValue && second.Polarity != preferredSecondPolarity.Value)
+                {
+                    continue;
+                }
+
                 if (requireOppositePolarity && first.Polarity == second.Polarity)
                 {
                     continue;
@@ -527,7 +828,20 @@ internal static class WidthMeasurementCore
                 var widthError = Math.Abs(pairWidth - expectedWidth) / expectedWidth;
                 var strengthScore = (first.Strength + second.Strength) / (2.0 * strengthNorm);
 
-                var score = strengthScore - (0.85 * (startError + endError)) - (0.50 * widthError);
+                // Edges strictly inside the ManualLines corridor [expectedStartPos, expectedEndPos] receive
+                // a gentler anchor penalty than external background clutter outside the reference lines,
+                // while strong true edges dominate weak boundary noise.
+                var firstInsideCorridor = first.Position >= (expectedStartPos - corridorTolerance) &&
+                                          first.Position <= (expectedEndPos + corridorTolerance);
+                var secondInsideCorridor = second.Position >= (expectedStartPos - corridorTolerance) &&
+                                           second.Position <= (expectedEndPos + corridorTolerance);
+                var startWeight = firstInsideCorridor ? 0.55 : 0.95;
+                var endWeight = secondInsideCorridor ? 0.55 : 0.95;
+
+                var score = (1.60 * strengthScore)
+                            - (startWeight * startError)
+                            - (endWeight * endError)
+                            - (0.35 * widthError);
                 if (!found || score > bestScore)
                 {
                     found = true;
@@ -540,16 +854,28 @@ internal static class WidthMeasurementCore
         return found;
     }
 
-    private static bool TryReadIntParameter(Operator @operator, string name, out int value)
+    private static bool HasExplicitParameterValue(Operator @operator, string name, out object raw)
     {
-        value = 0;
         var parameter = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (parameter?.Value == null)
         {
+            raw = null!;
             return false;
         }
 
-        var raw = parameter.Value;
+        if (parameter.Value is JsonElement je && je.ValueKind == JsonValueKind.Null)
+        {
+            raw = null!;
+            return false;
+        }
+
+        raw = parameter.Value;
+        return true;
+    }
+
+    private static bool TryParseStrictInt(object raw, out int value)
+    {
+        value = 0;
         switch (raw)
         {
             case int i:
@@ -564,6 +890,8 @@ internal static class WidthMeasurementCore
             case float f when float.IsFinite(f) && Math.Abs(f - Math.Round(f)) < 1e-6 && f is >= int.MinValue and <= int.MaxValue:
                 value = (int)Math.Round(f);
                 return true;
+            case string s:
+                return int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
             case JsonElement jsonElement:
                 if (jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetInt32(out var jsonInt))
                 {
@@ -572,7 +900,7 @@ internal static class WidthMeasurementCore
                 }
 
                 if (jsonElement.ValueKind == JsonValueKind.String &&
-                    int.TryParse(jsonElement.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedJsonInt))
+                    int.TryParse(jsonElement.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedJsonInt))
                 {
                     value = parsedJsonInt;
                     return true;
@@ -580,7 +908,51 @@ internal static class WidthMeasurementCore
 
                 return false;
             default:
-                return int.TryParse(raw.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                return int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+    }
+
+    private static bool TryParseStrictDouble(object raw, out double value)
+    {
+        value = double.NaN;
+        switch (raw)
+        {
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return double.IsFinite(value);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal dec:
+                value = (double)dec;
+                return double.IsFinite(value);
+            case string s:
+                return double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                    && double.IsFinite(value);
+            case JsonElement jsonElement:
+                if (jsonElement.ValueKind == JsonValueKind.Number && jsonElement.TryGetDouble(out var jd))
+                {
+                    value = jd;
+                    return double.IsFinite(jd);
+                }
+
+                if (jsonElement.ValueKind == JsonValueKind.String &&
+                    double.TryParse(jsonElement.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd))
+                {
+                    value = jsd;
+                    return double.IsFinite(jsd);
+                }
+
+                return false;
+            default:
+                return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                    && double.IsFinite(value);
         }
     }
 }

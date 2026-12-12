@@ -357,6 +357,24 @@ public class SurfaceDefectDetectionOperatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WithStringInfinityThreshold_ShouldReturnValidationFailure()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "LocalContrast" },
+            { "ThresholdMode", "Manual" },
+            { "Threshold", "Infinity" }
+        });
+
+        using var source = CreateSourceWithDefect();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(source));
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Threshold", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ReferenceDiffMissingReference_ShouldReturnFailure()
     {
         var sut = CreateSut();

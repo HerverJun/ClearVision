@@ -145,6 +145,52 @@ public class FisheyeCalibrationCoreTests
     }
 
     [Fact]
+    public void IsWellConditionedPlanarView_ShouldAcceptValidGridsAndRejectCollapsedOrNonFiniteCorners()
+    {
+        var validGrid = new List<(float X, float Y)>();
+        for (var r = 0; r < 6; r++)
+        {
+            for (var c = 0; c < 9; c++)
+            {
+                validGrid.Add((100f + (c * 24f), 80f + (r * 24f)));
+            }
+        }
+
+        FisheyeCalibrationCore.IsWellConditionedPlanarView(validGrid, 9, 6).Should().BeTrue();
+
+        // Collapsed collinear points (zero quad area)
+        var collapsed = validGrid.Select(p => (p.X, 100f)).ToArray();
+        FisheyeCalibrationCore.IsWellConditionedPlanarView(collapsed, 9, 6).Should().BeFalse();
+
+        // Duplicate top and bottom rows (self-folded zero area)
+        var folded = validGrid.ToArray();
+        for (var c = 0; c < 9; c++)
+        {
+            folded[(5 * 9) + c] = folded[c];
+        }
+
+        FisheyeCalibrationCore.IsWellConditionedPlanarView(folded, 9, 6).Should().BeFalse();
+
+        // Non-finite coordinate
+        var nonFinite = validGrid.ToArray();
+        nonFinite[10] = (float.NaN, 120f);
+        FisheyeCalibrationCore.IsWellConditionedPlanarView(nonFinite, 9, 6).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryExtractIllConditionedViewIndex_ShouldExtractValidZeroBasedIndexAndRejectOutOfRange()
+    {
+        const string openCvError =
+            "Fisheye calibration failed without fallback: OpenCV(4.11.0) fisheye.cpp:1460: error: (-3:Internal error) CALIB_CHECK_COND - Ill-conditioned matrix for input array 4 in function 'CalibrateExtrinsics'";
+
+        FisheyeCalibrationCore.TryExtractIllConditionedViewIndex(openCvError, sampleCount: 14, out var idx).Should().BeTrue();
+        idx.Should().Be(4);
+
+        FisheyeCalibrationCore.TryExtractIllConditionedViewIndex(openCvError, sampleCount: 4, out _).Should().BeFalse();
+        FisheyeCalibrationCore.TryExtractIllConditionedViewIndex("unrelated OpenCV error", sampleCount: 14, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void ValidateSolvedIntrinsics_ShouldEnforceFinite3x3MatrixPositiveFocalAnd4KannalaBrandtCoeffs()
     {
         var validK = new[]
@@ -185,7 +231,7 @@ public class FisheyeCalibrationCoreTests
         {
             0.08, 0.09, 0.07, 0.08, 0.09, 0.08,
             0.07, 0.08, 0.09, 0.08, 0.07, 0.08,
-            4.20, 0.12 // 第 13 张严重离群，第 14 张在首轮被掩盖，次轮重算后暴露为 0.95px
+            4.20, 0.12
         };
 
         var solveCount = 0;
@@ -201,7 +247,6 @@ public class FisheyeCalibrationCoreTests
                 solveCount++;
                 if (solveCount == 1)
                 {
-                    // 剔除 view_13 后，view_14 的误差上升为 0.95px
                     var errs = remaining.Select(s => s == "view_14.png" ? 0.95 : 0.08).ToArray();
                     return new FisheyeSolveAttempt<string>(true, "round1", errs, errs.Average(), string.Empty);
                 }
@@ -248,7 +293,6 @@ public class FisheyeCalibrationCoreTests
     [Fact]
     public void RunOutlierRejection_SinglePassLegacy_WhenInliersBelowMinimum_ShouldKeepAllAndReportZeroOutliers()
     {
-        // 仅 12 张样本（已处于 MinValidFolderSamples 下限），即便存在高误差样本也不应剔除或虚报 RejectedSources
         var samples = Enumerable.Range(1, 12).Select(i => $"view_{i:00}.png").ToList();
         var initialErrors = new[]
         {

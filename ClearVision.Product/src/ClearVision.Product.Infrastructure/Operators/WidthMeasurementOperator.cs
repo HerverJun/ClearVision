@@ -25,6 +25,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "width", "thickness", "gap", "distance" }
 )]
 [OperatorGenerationDependency(typeof(WidthMeasurementCore))]
+[OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
@@ -84,10 +85,20 @@ public class WidthMeasurementOperator : OperatorBase
         var mode = GetStringParam(@operator, "MeasureMode", "AutoEdge");
         var scanConfig = WidthMeasurementCore.ResolveScanConfig(@operator);
         var direction = GetStringParam(@operator, "Direction", "Perpendicular");
-        var customAngle = GetDoubleParam(@operator, "CustomAngle", 0.0, -180.0, 180.0);
+        var customAngle = 0.0;
+        if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = WidthMeasurementCore.TryReadStrictDoubleParam(@operator, "CustomAngle", 0.0, out customAngle);
+        }
+
         var robustMode = GetBoolParam(@operator, "RobustMode", true);
-        var outlierSigmaK = GetDoubleParam(@operator, "OutlierSigmaK", 3.0, 0.5, 10.0);
-        var minValidSamples = GetIntParam(@operator, "MinValidSamples", 0, 0, 256);
+        var outlierSigmaK = 3.0;
+        if (robustMode)
+        {
+            _ = WidthMeasurementCore.TryReadStrictDoubleParam(@operator, "OutlierSigmaK", 3.0, out outlierSigmaK);
+        }
+
+        _ = WidthMeasurementCore.TryReadStrictIntParam(@operator, "MinValidSamples", 0, out var minValidSamples);
         var sampleCount = scanConfig.SampleCount;
         var multiScanCount = scanConfig.MultiScanCount;
 
@@ -196,9 +207,26 @@ public class WidthMeasurementOperator : OperatorBase
         var mode = GetStringParam(@operator, "MeasureMode", "AutoEdge");
         var scanConfig = WidthMeasurementCore.ResolveScanConfig(@operator);
         var direction = GetStringParam(@operator, "Direction", "Perpendicular");
-        var customAngle = GetDoubleParam(@operator, "CustomAngle", 0.0);
-        var outlierSigmaK = GetDoubleParam(@operator, "OutlierSigmaK", 3.0);
-        var minValidSamples = GetIntParam(@operator, "MinValidSamples", 0);
+        var robustMode = GetBoolParam(@operator, "RobustMode", true);
+
+        var customAngle = 0.0;
+        if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase) &&
+            !WidthMeasurementCore.TryReadStrictDoubleParam(@operator, "CustomAngle", 0.0, out customAngle))
+        {
+            return ValidationResult.Invalid("CustomAngle must be a finite value within [-180.0, 180.0]");
+        }
+
+        var outlierSigmaK = 3.0;
+        if (robustMode &&
+            !WidthMeasurementCore.TryReadStrictDoubleParam(@operator, "OutlierSigmaK", 3.0, out outlierSigmaK))
+        {
+            return ValidationResult.Invalid($"OutlierSigmaK must be within [{WidthMeasurementCore.MinOutlierSigmaK:0.0}, {WidthMeasurementCore.MaxOutlierSigmaK:0.0}]");
+        }
+
+        if (!WidthMeasurementCore.TryReadStrictIntParam(@operator, "MinValidSamples", 0, out var minValidSamples))
+        {
+            return ValidationResult.Invalid($"MinValidSamples must be within [0, {WidthMeasurementCore.MaxScanCount}]");
+        }
 
         return WidthMeasurementCore.ValidateParameters(
             mode,
@@ -240,18 +268,66 @@ public class WidthMeasurementOperator : OperatorBase
             direction,
             customAngle);
 
-        var measurements = new List<MeasurementSample>(referencePairs.Count);
+        var validSegments = new List<(ReferenceScanPair Pair, CaliperScanSegment Segment)>(referencePairs.Count);
+        var scanEdges = new List<IReadOnlyList<IndustrialCaliperEdge>>(referencePairs.Count);
+        var expectedAnchors = new List<(double ExpectedStartPos, double ExpectedEndPos)>(referencePairs.Count);
+
         foreach (var referencePair in referencePairs)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (!TryMeasureWidthByCaliper(
-                    gray,
+            if (!WidthMeasurementCore.TryBuildCaliperScanSegment(
                     referencePair.ReferenceStart,
                     referencePair.ReferenceEnd,
-                    cancellationToken,
-                    out var startEdge,
-                    out var endEdge))
+                    out var segment))
+            {
+                continue;
+            }
+
+            var profile = IndustrialCaliperKernel.SampleBandProfile(
+                gray,
+                new Point2d(segment.ScanStart.X, segment.ScanStart.Y),
+                new Point2d(segment.ScanEnd.X, segment.ScanEnd.Y),
+                segment.AveragingThickness,
+                segment.ProfileSampleCount,
+                cancellationToken);
+
+            var edges = WidthMeasurementCore.DetectPhysicalStepEdges(
+                profile,
+                segment.SamplePitchPx,
+                cancellationToken: cancellationToken);
+            if (edges.Count < 2)
+            {
+                continue;
+            }
+
+            validSegments.Add((referencePair, segment));
+            scanEdges.Add(edges);
+            expectedAnchors.Add((segment.ExpectedStartPos, segment.ExpectedEndPos));
+        }
+
+        var selectedPairs = WidthMeasurementCore.SelectConsistentEdgePairsAcrossScans(scanEdges, expectedAnchors);
+        var measurements = new List<MeasurementSample>(validSegments.Count);
+        for (var i = 0; i < validSegments.Count; i++)
+        {
+            if (!selectedPairs[i].HasValue)
+            {
+                continue;
+            }
+
+            var bestPair = selectedPairs[i]!.Value;
+            var (referencePair, segment) = validSegments[i];
+            var startEdge = IndustrialCaliperKernel.InterpolatePosition(
+                segment.ScanStart,
+                segment.ScanEnd,
+                bestPair.First.Position,
+                segment.ProfileSampleCount);
+            var endEdge = IndustrialCaliperKernel.InterpolatePosition(
+                segment.ScanStart,
+                segment.ScanEnd,
+                bestPair.Second.Position,
+                segment.ProfileSampleCount);
+            var width = WidthMeasurementCore.Distance(startEdge, endEdge);
+            if (width <= 1e-6)
             {
                 continue;
             }
@@ -261,7 +337,7 @@ public class WidthMeasurementOperator : OperatorBase
                 referencePair.ReferenceEnd,
                 startEdge,
                 endEdge,
-                WidthMeasurementCore.Distance(startEdge, endEdge),
+                width,
                 true));
         }
 
@@ -331,53 +407,6 @@ public class WidthMeasurementOperator : OperatorBase
         line1 = bestPair.Value.L1;
         line2 = bestPair.Value.L2;
         return true;
-    }
-
-    private static bool TryMeasureWidthByCaliper(
-        Mat gray,
-        Position start,
-        Position end,
-        CancellationToken cancellationToken,
-        out Position startEdge,
-        out Position endEdge)
-    {
-        startEdge = start;
-        endEdge = end;
-
-        if (!WidthMeasurementCore.TryBuildCaliperScanSegment(start, end, out var segment))
-        {
-            return false;
-        }
-
-        var profile = IndustrialCaliperKernel.SampleBandProfile(
-            gray,
-            new Point2d(segment.ScanStart.X, segment.ScanStart.Y),
-            new Point2d(segment.ScanEnd.X, segment.ScanEnd.Y),
-            segment.AveragingThickness,
-            segment.ProfileSampleCount,
-            cancellationToken);
-        var threshold = IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 3.0);
-        var edges = IndustrialCaliperKernel.DetectEdges(profile, threshold, "Both");
-        if (!WidthMeasurementCore.TrySelectBestEdgePair(
-                edges,
-                segment.ExpectedStartPos,
-                segment.ExpectedEndPos,
-                out var bestPair))
-        {
-            return false;
-        }
-
-        startEdge = IndustrialCaliperKernel.InterpolatePosition(
-            segment.ScanStart,
-            segment.ScanEnd,
-            bestPair.First.Position,
-            segment.ProfileSampleCount);
-        endEdge = IndustrialCaliperKernel.InterpolatePosition(
-            segment.ScanStart,
-            segment.ScanEnd,
-            bestPair.Second.Position,
-            segment.ProfileSampleCount);
-        return WidthMeasurementCore.Distance(startEdge, endEdge) > 1e-6;
     }
 
     private static void DrawMeasurementOverlay(Mat image, LineData line1, LineData line2, IReadOnlyList<MeasurementSample> measurements, double mean, double min, double max)
@@ -470,11 +499,11 @@ public class WidthMeasurementOperator : OperatorBase
 
         return raw switch
         {
-            float f => (value = f) == f,
-            double d => (value = (float)d) == (float)d,
+            float f => float.IsFinite(f) && (value = f) == f,
+            double d => double.IsFinite(d) && (value = (float)d) == (float)d,
             int i => (value = i) == i,
             long l => (value = l) == l,
-            _ => float.TryParse(raw.ToString(), out value)
+            _ => float.TryParse(raw.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value) && float.IsFinite(value)
         };
     }
 
