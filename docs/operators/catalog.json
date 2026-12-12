@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T02:29:19.4169563+00:00",
-  "generationFingerprint": "5B286E0A51E007F84B213DDAEA7D507F435DAC5C463713A64C10D63EDA0F14E4",
+  "generatedAt": "2026-12-12T13:56:29.2803540+00:00",
+  "generationFingerprint": "C489F8282D841A1CA798D41CBEAA25FD13A3F2C158092F9339B7A6B748E30A31",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -24,6 +24,7 @@
       "BlobLabeling",
       "CaliperTool",
       "CameraCalibration",
+      "CircleMeasurement",
       "CodeRecognition",
       "ColorDetection",
       "ColorMeasurement",
@@ -34,6 +35,7 @@
       "DetectionSequenceJudge",
       "DistanceTransform",
       "EdgeDetection",
+      "FisheyeCalibration",
       "FisheyeUndistort",
       "GeometricFitting",
       "GeometricTolerance",
@@ -42,6 +44,7 @@
       "ImageAcquisition",
       "ImageCompose",
       "ImageStitching",
+      "LineMeasurement",
       "MinEnclosingGeometry",
       "MitsubishiMcCommunication",
       "OmronFinsCommunication",
@@ -57,13 +60,15 @@
       "SiemensS7Communication",
       "StereoCalibration",
       "SubpixelEdgeDetection",
+      "SurfaceDefectDetection",
       "TcpCommunication",
       "TemplateMatching",
       "TextSave",
       "TriggerModule",
       "TypeConvert",
       "VariableRead",
-      "VariableWrite"
+      "VariableWrite",
+      "WidthMeasurement"
     ]
   },
   "categories": {
@@ -25689,7 +25694,856 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "AlignmentMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_ALIGNMENT_ONLY_IN_REFERENCE_DIFF",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "BackgroundKernelSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "equals",
+                "value": "None"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "LocalContrast"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_BG_KERNEL_ONLY_WITH_LOCAL_NORMALIZATION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "equals",
+                "value": "None"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "LocalContrast"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "equals",
+                "value": "None"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "LocalContrast"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "CandidateProfile",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_CANDIDATE_PROFILE_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ClaheClipLimit",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "not-equals",
+                "value": "ClaheLocalMean"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_CLAHE_ONLY_IN_CLAHE_NORMALIZATION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "not-equals",
+                "value": "ClaheLocalMean"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "not-equals",
+                "value": "ClaheLocalMean"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ClaheTileGridSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "not-equals",
+                "value": "ClaheLocalMean"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_CLAHE_ONLY_IN_CLAHE_NORMALIZATION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "not-equals",
+                "value": "ClaheLocalMean"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "NormalizationMode",
+                "comparison": "not-equals",
+                "value": "ClaheLocalMean"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "CompactNoiseAreaMax",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "CompactNoiseCircularityMin",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "CompactNoiseFillRatioMin",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinElongationForSmallComponent",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinLocalResponseProminence",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MorphCleanSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MorphMode",
+                "comparison": "equals",
+                "value": "None"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_MORPH_CLEAN_SIZE_ONLY_WITH_MORPH",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MorphMode",
+                "comparison": "equals",
+                "value": "None"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MorphMode",
+                "comparison": "equals",
+                "value": "None"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ReferenceStatsSigma",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Auto"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Auto"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Auto"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ResponseNormalizeMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "GradientMagnitude"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_RESPONSE_NORMALIZE_ONLY_IN_GRADIENT_MAGNITUDE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "GradientMagnitude"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "GradientMagnitude"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RobustReferenceStats",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Auto"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Auto"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Auto"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SmallNoiseAreaMax",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ComponentFilterMode",
+                "comparison": "not-equals",
+                "value": "ShapeAndResponseStats"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Threshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "equals",
+                "value": "Otsu"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SURFACE_DEFECT_THRESHOLD_IGNORED_IN_OTSU",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "equals",
+                "value": "Otsu"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EnableCandidateProfile",
+                "comparison": "equals",
+                "value": false
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "ReferenceStats"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "equals",
+                "value": "Otsu"
+              },
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "ReferenceDiff"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -25817,9 +26671,11 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionImageContractProvider"
       ],
-      "generationFingerprint": "35AA01E44E55FFC253C89DBC8E40761F74DB34CD0253020344316A7044F617B5",
+      "generationFingerprint": "7F8DA6A4934D033E913163E8970834AADB303B2A847D576CAD186AD51A5631AE",
       "docPath": "算子资料/算子名片/SurfaceDefectDetection.md"
     },
     {
@@ -27679,7 +28535,1087 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "AveragingThickness",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "CaliperCount",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Dp",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EdgePolarity",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EdgeThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "GaussianSigma",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MaxOutlierIterations",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "OutlierMode",
+                "comparison": "not-equals",
+                "value": "None"
+              },
+              {
+                "parameter": "RefinementLoss",
+                "comparison": "not-equals",
+                "value": "Legacy"
+              }
+            ]
+          },
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_OUTLIER_ITERATIONS_ONLY_WHEN_ITERATIVE_V2_ENABLED",
+          "visibleWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": [
+              {
+                "parameter": "OutlierMode",
+                "comparison": "not-equals",
+                "value": "None"
+              },
+              {
+                "parameter": "RefinementLoss",
+                "comparison": "not-equals",
+                "value": "Legacy"
+              }
+            ]
+          },
+          "hiddenWhen": null,
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MaxResidualRmse",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinAngularCoverageDegrees",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinCoverageRatio",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinDist",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinEdgeStrength",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinValidCalipers",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "NominalRadius",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "OutlierMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "OutlierThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "OutlierMode",
+                "comparison": "equals",
+                "value": "None"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_OUTLIER_THRESHOLD_ONLY_WHEN_OUTLIER_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "OutlierMode",
+                "comparison": "equals",
+                "value": "None"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "OutlierMode",
+                "comparison": "equals",
+                "value": "None"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Param1",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Param2",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_HOUGH_PARAMS_ONLY_IN_HOUGH_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "HoughCircle"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ProfileSampleCount",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RefinementLoss",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SearchCenterMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_CALIPER_V2_PARAMS_ONLY_IN_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SearchCenterX",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "SearchCenterMode",
+                "comparison": "not-equals",
+                "value": "Explicit"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_SEARCH_CENTER_COORDS_ONLY_IN_EXPLICIT_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "SearchCenterMode",
+                "comparison": "not-equals",
+                "value": "Explicit"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "SearchCenterMode",
+                "comparison": "not-equals",
+                "value": "Explicit"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SearchCenterY",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "SearchCenterMode",
+                "comparison": "not-equals",
+                "value": "Explicit"
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CIRCLE_SEARCH_CENTER_COORDS_ONLY_IN_EXPLICIT_V2_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "SearchCenterMode",
+                "comparison": "not-equals",
+                "value": "Explicit"
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "CaliperFitV2"
+              },
+              {
+                "parameter": "SearchCenterMode",
+                "comparison": "not-equals",
+                "value": "Explicit"
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -27755,8 +29691,14 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "BB568917FD41D9D4F3244B31FFD8AE2DBE2EB230588BCE8DFBCC97D7776CDA8B",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.CircleCaliperFitV2Kernel",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
+      ],
+      "generationFingerprint": "FFCA374F9B6529A13450864CC2291A643337ECBE83AA790373324542C48A2FE7",
       "docPath": "算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -29814,7 +31756,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "直线测量",
-      "description": "检测直线特征，输出方向、跨度和拟合质量诊断。",
+      "description": "检测直线特征，输出方向、跨度和拟合质量诊断，支持可选物理空间 Steger 高斯导数卡尺精修。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -29862,11 +31804,13 @@
           }
         ]
       },
-      "version": "1.2.1",
+      "version": "1.3.0",
       "keywords": [
         "FitLine",
+        "GaussianDerivative",
         "Hough",
         "Line",
+        "Steger",
         "直线",
         "线段",
         "角度",
@@ -29882,7 +31826,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于检测直线特征，输出方向、跨度和拟合质量诊断。运行时从声明输入端口读取数据，…",
+      "algorithm": "该算子用于检测直线特征，输出方向、跨度和拟合质量诊断，支持可选物理空间 Steger…",
       "inputPorts": [
         {
           "name": "Image",
@@ -30010,9 +31954,228 @@
               "label": "Welsch"
             }
           ]
+        },
+        {
+          "name": "EdgeModel",
+          "displayName": "边缘精修模型",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "Legacy",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Legacy",
+              "label": "传统条纹(兼容)"
+            },
+            {
+              "value": "GaussianDerivative",
+              "label": "物理空间高斯导数(Steger 1D)"
+            }
+          ]
+        },
+        {
+          "name": "SigmaPx",
+          "displayName": "高斯导数 Sigma(px)",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "1.2",
+          "min": "0.5",
+          "max": "10",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EdgeThreshold",
+          "displayName": "高斯导数边缘阈值",
+          "dataType": "double",
+          "description": "",
+          "defaultValue": "18",
+          "min": "1",
+          "max": "255",
+          "isRequired": true,
+          "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "EdgeThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EdgeModel",
+                "comparison": "not-equals",
+                "value": "GaussianDerivative"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_EDGE_THRESHOLD_ONLY_IN_GAUSSIAN_DERIVATIVE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EdgeModel",
+                "comparison": "not-equals",
+                "value": "GaussianDerivative"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EdgeModel",
+                "comparison": "not-equals",
+                "value": "GaussianDerivative"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MaxGap",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "HoughLines"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_MAX_GAP_UNUSED_IN_HOUGH_LINES",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "HoughLines"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "HoughLines"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinLength",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "HoughLines"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_MIN_LENGTH_UNUSED_IN_HOUGH_LINES",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "HoughLines"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "equals",
+                "value": "HoughLines"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SigmaPx",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EdgeModel",
+                "comparison": "not-equals",
+                "value": "GaussianDerivative"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_SIGMA_ONLY_IN_GAUSSIAN_DERIVATIVE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EdgeModel",
+                "comparison": "not-equals",
+                "value": "GaussianDerivative"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EdgeModel",
+                "comparison": "not-equals",
+                "value": "GaussianDerivative"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -30088,8 +32251,16 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "49DA9D751D7373D509AEAF26D49ABC295CAC0868AEE2332ACFA03D49D56C61BA",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.LineMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
+      ],
+      "generationFingerprint": "329356B952630B223709D455E0CA0E1D816BFE8C18442F6A81A4C800C9720851",
       "docPath": "算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -31881,7 +34052,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "宽度测量",
-      "description": "测量平行边缘或直线之间的宽度。",
+      "description": "沿平行边缘或参考直线执行多扫描亚像素卡尺测宽，并支持 MAD 鲁棒离群剔除。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -31917,7 +34088,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于测量平行边缘或直线之间的宽度。运行时从声明输入端口读取数据，按参数表解析配…",
+      "algorithm": "该算子用于沿平行边缘或参考直线执行多扫描亚像素卡尺测宽，并支持 MAD 鲁棒离群剔除…",
       "inputPorts": [
         {
           "name": "Image",
@@ -32013,7 +34184,7 @@
           "name": "SampleCount",
           "displayName": "采样数",
           "dataType": "int",
-          "description": "",
+          "description": "基准采样线数（兼容历史 NumSamples）；未显式配置 MultiScanCount 时作为实际扫描线数，并作为 MultiScanCount 的下界。",
           "defaultValue": "24",
           "min": "10",
           "max": "256",
@@ -32088,7 +34259,7 @@
           "name": "MultiScanCount",
           "displayName": "Multi Scan Count",
           "dataType": "int",
-          "description": "",
+          "description": "多扫描卡尺实际执行的总扫描线数，须大于等于 SampleCount。",
           "defaultValue": "24",
           "min": "10",
           "max": "256",
@@ -32096,7 +34267,96 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "CustomAngle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Direction",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "WIDTH_CUSTOM_ANGLE_ONLY_IN_CUSTOM_DIRECTION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Direction",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Direction",
+                "comparison": "not-equals",
+                "value": "Custom"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "OutlierSigmaK",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "RobustMode",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "WIDTH_OUTLIER_SIGMA_ONLY_IN_ROBUST_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "RobustMode",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "RobustMode",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -32172,8 +34432,13 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "0A08E53EE19114735FAFDFFE3DD8C8B6223F4EB1FA447D757C09508B6063C9AD",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore"
+      ],
+      "generationFingerprint": "EC0172C4B04EE3C063073386497E4CA3AD817BE7CDD76FF8C87CD354D0276DDF",
       "docPath": "算子资料/算子名片/WidthMeasurement.md"
     },
     {
@@ -33036,7 +35301,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "鱼眼标定",
-      "description": "使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数。",
+      "description": "使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数，支持 SB 扇区检测、非对称圆点阵、迭代 MAD 离群剔除与覆盖率健康度诊断。",
       "categoryId": "CalibrationAndCoordinates",
       "categoryOrder": 8,
       "category": "标定与坐标",
@@ -33055,12 +35320,16 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "Calibration",
+        "Chessboard",
+        "CircleGrid",
         "Distortion",
         "Fisheye",
-        "Kannala-Brandt"
+        "Kannala-Brandt",
+        "MAD",
+        "SB"
       ],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -33072,7 +35341,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "该算子用于使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数。运行时从声明输入端口读取…",
+      "algorithm": "该算子用于使用棋盘格或圆点阵图案标定鱼眼相机内参和畸变参数，支持 SB 扇区检测、非…",
       "inputPorts": [
         {
           "name": "Image",
@@ -33131,6 +35400,10 @@
             {
               "value": "CircleGrid",
               "label": "圆点阵"
+            },
+            {
+              "value": "AsymmetricCircleGrid",
+              "label": "AsymmetricCircleGrid"
             }
           ]
         },
@@ -33188,6 +35461,61 @@
           ]
         },
         {
+          "name": "DetectorMode",
+          "displayName": "Detector Mode",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "Auto",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "Auto",
+              "label": "自动"
+            },
+            {
+              "value": "SectorBasedSB",
+              "label": "SectorBasedSB"
+            },
+            {
+              "value": "Classic",
+              "label": "Classic"
+            }
+          ]
+        },
+        {
+          "name": "OutlierRejectionMode",
+          "displayName": "Outlier Rejection",
+          "dataType": "enum",
+          "description": "",
+          "defaultValue": "IterativeMad",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": [
+            {
+              "value": "IterativeMad",
+              "label": "IterativeMad"
+            },
+            {
+              "value": "SinglePassLegacy",
+              "label": "SinglePassLegacy"
+            }
+          ]
+        },
+        {
+          "name": "EnableHealthGate",
+          "displayName": "Enable Health Gate",
+          "dataType": "bool",
+          "description": "",
+          "defaultValue": "false",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
           "name": "ImageFolder",
           "displayName": "图像文件夹",
           "dataType": "string",
@@ -33232,7 +35560,272 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "CheckConditions",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DetectorMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "PatternType",
+                "comparison": "not-equals",
+                "value": "Chessboard"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "PatternType",
+                "comparison": "not-equals",
+                "value": "Chessboard"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "PatternType",
+                "comparison": "not-equals",
+                "value": "Chessboard"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "EnableHealthGate",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ImageFolder",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "OutlierRejectionMode",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RecomputeExtrinsic",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -33308,8 +35901,11 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "80E3091CCD190574B459B8EB72A087FC0B2089C48AA2245DF7A72A1F4612061C",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator",
+        "type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore"
+      ],
+      "generationFingerprint": "2E8DA0A876DA2FCAA97A08AA062E4C5C6A9125FC5B18C7FD479E93C1B2E1DB75",
       "docPath": "算子资料/算子名片/FisheyeCalibration.md"
     },
     {
