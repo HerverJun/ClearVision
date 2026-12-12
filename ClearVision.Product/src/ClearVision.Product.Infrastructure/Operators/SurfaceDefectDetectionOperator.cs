@@ -19,6 +19,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "2.0.1"
 )]
 [OperatorImageContractProvider(typeof(SurfaceDefectDetectionImageContractProvider))]
+[OperatorGenerationDependency(typeof(SurfaceDefectDetectionCore))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
 [InputPort("Reference", "Reference", PortDataType.Image, IsRequired = false)]
 [OutputPort("Image", "Image", PortDataType.Image)]
@@ -53,15 +55,110 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("MinLocalResponseProminence", "Min Local Response Prominence", "double", DefaultValue = 0.0, Min = 0.0, Max = 255.0)]
 [OperatorParam("EnableCandidateProfile", "Enable Candidate Profile", "bool", DefaultValue = false)]
 [OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|Default", "taxonomy_v2|Surface taxonomy v2" })]
+[OperatorParameterRule(
+    "Threshold",
+    EnabledWhenAny = new[] { "ThresholdMode==Manual", "ThresholdMode==ReferenceStats", "ThresholdMode==Auto", "EnableCandidateProfile==true" },
+    DisabledWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff", "EnableCandidateProfile==false" },
+    VisibleWhenAny = new[] { "ThresholdMode==Manual", "ThresholdMode==ReferenceStats", "ThresholdMode==Auto", "EnableCandidateProfile==true" },
+    HiddenWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff", "EnableCandidateProfile==false" },
+    IgnoredWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff", "EnableCandidateProfile==false" },
+    ReasonCode = "SURFACE_DEFECT_THRESHOLD_IGNORED_IN_OTSU")]
+[OperatorParameterRule(
+    "MorphCleanSize",
+    DisabledWhenAll = new[] { "MorphMode==None" },
+    HiddenWhenAll = new[] { "MorphMode==None" },
+    IgnoredWhenAll = new[] { "MorphMode==None" },
+    ReasonCode = "SURFACE_DEFECT_MORPH_CLEAN_SIZE_ONLY_WITH_MORPH")]
+[OperatorParameterRule(
+    "AlignmentMode",
+    DisabledWhenAll = new[] { "Method!=ReferenceDiff" },
+    HiddenWhenAll = new[] { "Method!=ReferenceDiff" },
+    IgnoredWhenAll = new[] { "Method!=ReferenceDiff" },
+    ReasonCode = "SURFACE_DEFECT_ALIGNMENT_ONLY_IN_REFERENCE_DIFF")]
+[OperatorParameterRule(
+    "BackgroundKernelSize",
+    DisabledWhenAll = new[] { "NormalizationMode==None", "Method!=LocalContrast" },
+    HiddenWhenAll = new[] { "NormalizationMode==None", "Method!=LocalContrast" },
+    IgnoredWhenAll = new[] { "NormalizationMode==None", "Method!=LocalContrast" },
+    ReasonCode = "SURFACE_DEFECT_BG_KERNEL_ONLY_WITH_LOCAL_NORMALIZATION")]
+[OperatorParameterRule(
+    "ClaheClipLimit",
+    DisabledWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
+    HiddenWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
+    IgnoredWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
+    ReasonCode = "SURFACE_DEFECT_CLAHE_ONLY_IN_CLAHE_NORMALIZATION")]
+[OperatorParameterRule(
+    "ClaheTileGridSize",
+    DisabledWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
+    HiddenWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
+    IgnoredWhenAll = new[] { "NormalizationMode!=ClaheLocalMean" },
+    ReasonCode = "SURFACE_DEFECT_CLAHE_ONLY_IN_CLAHE_NORMALIZATION")]
+[OperatorParameterRule(
+    "ReferenceStatsSigma",
+    EnabledWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
+    DisabledWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    VisibleWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
+    HiddenWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    IgnoredWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    ReasonCode = "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE")]
+[OperatorParameterRule(
+    "RobustReferenceStats",
+    EnabledWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
+    DisabledWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    VisibleWhenAny = new[] { "ThresholdMode==ReferenceStats", "ThresholdMode==Auto" },
+    HiddenWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    IgnoredWhenAll = new[] { "ThresholdMode==Auto", "Method!=ReferenceDiff" },
+    ReasonCode = "SURFACE_DEFECT_REFERENCE_STATS_ONLY_IN_REFERENCE_STATS_MODE")]
+[OperatorParameterRule(
+    "ResponseNormalizeMode",
+    DisabledWhenAll = new[] { "Method!=GradientMagnitude" },
+    HiddenWhenAll = new[] { "Method!=GradientMagnitude" },
+    IgnoredWhenAll = new[] { "Method!=GradientMagnitude" },
+    ReasonCode = "SURFACE_DEFECT_RESPONSE_NORMALIZE_ONLY_IN_GRADIENT_MAGNITUDE")]
+[OperatorParameterRule(
+    "SmallNoiseAreaMax",
+    DisabledWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    HiddenWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    IgnoredWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    ReasonCode = "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS")]
+[OperatorParameterRule(
+    "MinElongationForSmallComponent",
+    DisabledWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    HiddenWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    IgnoredWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    ReasonCode = "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS")]
+[OperatorParameterRule(
+    "CompactNoiseAreaMax",
+    DisabledWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    HiddenWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    IgnoredWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    ReasonCode = "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS")]
+[OperatorParameterRule(
+    "CompactNoiseCircularityMin",
+    DisabledWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    HiddenWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    IgnoredWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    ReasonCode = "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS")]
+[OperatorParameterRule(
+    "CompactNoiseFillRatioMin",
+    DisabledWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    HiddenWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    IgnoredWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    ReasonCode = "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS")]
+[OperatorParameterRule(
+    "MinLocalResponseProminence",
+    DisabledWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    HiddenWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    IgnoredWhenAll = new[] { "ComponentFilterMode!=ShapeAndResponseStats" },
+    ReasonCode = "SURFACE_DEFECT_SHAPE_FILTER_ONLY_IN_SHAPE_AND_RESPONSE_STATS")]
+[OperatorParameterRule(
+    "CandidateProfile",
+    DisabledWhenAll = new[] { "EnableCandidateProfile==false" },
+    HiddenWhenAll = new[] { "EnableCandidateProfile==false" },
+    IgnoredWhenAll = new[] { "EnableCandidateProfile==false" },
+    ReasonCode = "SURFACE_DEFECT_CANDIDATE_PROFILE_ONLY_WHEN_ENABLED")]
 public class SurfaceDefectDetectionOperator : OperatorBase
 {
-    private const double MinAcceptedPhaseCorrelationResponse = 0.02;
-    private const double MaxAcceptedShiftRatio = 0.45;
-    private const double MinAcceptedImprovementRatio = -0.04;
-    private const string CandidateProfileDefault = "default";
-    private const string CandidateProfileTaxonomyV2 = "taxonomy_v2";
-    private const double TaxonomyV2ManualThresholdFloor = 15.0;
-
     public override OperatorType OperatorType => OperatorType.SurfaceDefectDetection;
 
     public SurfaceDefectDetectionOperator(ILogger<SurfaceDefectDetectionOperator> logger) : base(logger)
@@ -82,6 +179,13 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         if (src.Empty())
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
+        }
+
+        var validation = ValidateParameters(@operator);
+        if (!validation.IsValid)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid surface defect detection parameters."));
         }
 
         var method = GetStringParam(@operator, "Method", "GradientMagnitude");
@@ -107,17 +211,14 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         var compactNoiseFillRatioMin = GetDoubleParam(@operator, "CompactNoiseFillRatioMin", 0.0, 0.0, 1.0);
         var minLocalResponseProminence = GetDoubleParam(@operator, "MinLocalResponseProminence", 0.0, 0.0, 255.0);
         var candidateProfile = ResolveCandidateProfile(@operator);
-        if (!IsSupportedCandidateProfile(candidateProfile.Profile))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("CandidateProfile must be 'default' or 'taxonomy_v2'."));
-        }
 
-        if (candidateProfile.Enabled && candidateProfile.Profile == CandidateProfileTaxonomyV2)
+        if (candidateProfile.Enabled && candidateProfile.Profile == SurfaceDefectDetectionCore.CandidateProfileTaxonomyV2)
         {
             method = "LocalContrast";
             thresholdMode = "Manual";
-            manualThreshold = Math.Max(manualThreshold, TaxonomyV2ManualThresholdFloor);
+            manualThreshold = Math.Max(manualThreshold, SurfaceDefectDetectionCore.TaxonomyV2ManualThresholdFloor);
             minArea = Math.Max(minArea, 6);
+            maxArea = Math.Max(maxArea, minArea);
             cleanSize = Math.Max(cleanSize, 3);
             morphMode = "CloseOpen";
             normalizationMode = "ClaheLocalMean";
@@ -166,7 +267,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         var appliedThreshold = ApplyThreshold(response, binary, method, thresholdMode, manualThreshold, referenceStatsSigma, robustReferenceStats);
         var candidateAreaBeforeMorph = Cv2.CountNonZero(binary);
 
-        var oddKernel = cleanSize % 2 == 0 ? cleanSize + 1 : cleanSize;
+        var oddKernel = SurfaceDefectDetectionCore.ComputeOddKernelSize(cleanSize, 1);
         if (oddKernel > 1 && !morphMode.Equals("None", StringComparison.OrdinalIgnoreCase))
         {
             using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(oddKernel, oddKernel));
@@ -177,145 +278,171 @@ public class SurfaceDefectDetectionOperator : OperatorBase
 
         Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
 
-        var resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
-        var defectMask = new Mat(binary.Size(), MatType.CV_8UC1, Scalar.Black);
-        var responseImage = response.Clone();
-
-        var defectCount = 0;
-        var defectArea = 0.0;
-        var componentResponseRejectedCount = 0;
-        var componentShapeRejectedCount = 0;
-        var componentCompactNoiseRejectedCount = 0;
-        var componentLocalProminenceRejectedCount = 0;
-        Cv2.MeanStdDev(response, out var responseMean, out var responseStdDev);
-        var responseStatsFilter =
-            componentFilterMode.Equals("ResponseStats", StringComparison.OrdinalIgnoreCase) ||
-            componentFilterMode.Equals("ShapeAndResponseStats", StringComparison.OrdinalIgnoreCase);
-        var shapeStatsFilter = componentFilterMode.Equals("ShapeAndResponseStats", StringComparison.OrdinalIgnoreCase);
-        var componentMeanGate = responseStatsFilter
-            ? Math.Max(appliedThreshold * 0.55, responseMean.Val0 + responseStdDev.Val0 * 0.10)
-            : 0.0;
-        var componentPeakGate = responseStatsFilter
-            ? Math.Max(appliedThreshold, responseMean.Val0 + responseStdDev.Val0 * 0.35)
-            : 0.0;
-
-        foreach (var contour in contours)
+        Mat? resultImage = null;
+        Mat? defectMask = null;
+        Mat? responseImage = null;
+        ImageWrapper? defectMaskWrapper = null;
+        ImageWrapper? responseImageWrapper = null;
+        try
         {
-            var area = Cv2.ContourArea(contour);
-            if (area < minArea || area > maxArea)
-            {
-                continue;
-            }
+            resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
+            defectMask = new Mat(binary.Size(), MatType.CV_8UC1, Scalar.Black);
+            responseImage = response.Clone();
 
-            if (responseStatsFilter &&
-                !AcceptComponentByResponseStats(response, contour, componentMeanGate, componentPeakGate, out _, out _))
-            {
-                componentResponseRejectedCount++;
-                continue;
-            }
+            var defectCount = 0;
+            var defectArea = 0.0;
+            var componentResponseRejectedCount = 0;
+            var componentShapeRejectedCount = 0;
+            var componentCompactNoiseRejectedCount = 0;
+            var componentLocalProminenceRejectedCount = 0;
+            Cv2.MeanStdDev(response, out var responseMean, out var responseStdDev);
+            var responseStatsFilter =
+                componentFilterMode.Equals("ResponseStats", StringComparison.OrdinalIgnoreCase) ||
+                componentFilterMode.Equals("ShapeAndResponseStats", StringComparison.OrdinalIgnoreCase);
+            var shapeStatsFilter = componentFilterMode.Equals("ShapeAndResponseStats", StringComparison.OrdinalIgnoreCase);
+            var (componentMeanGate, componentPeakGate) = SurfaceDefectDetectionCore.ComputeComponentResponseGates(
+                responseStatsFilter,
+                appliedThreshold,
+                responseMean.Val0,
+                responseStdDev.Val0);
 
-            if (shapeStatsFilter &&
-                !AcceptComponentByShapeStats(
-                    contour,
-                    area,
-                    smallNoiseAreaMax,
-                    minElongationForSmallComponent,
-                    compactNoiseAreaMax,
-                    compactNoiseCircularityMin,
-                    compactNoiseFillRatioMin,
-                    out _,
-                    out _,
-                    out _,
-                    out var shapeRejectReason))
+            foreach (var contour in contours)
             {
-                if (shapeRejectReason == "CompactTextureNoise")
+                var area = Cv2.ContourArea(contour);
+                if (area < minArea || area > maxArea)
                 {
-                    componentCompactNoiseRejectedCount++;
+                    continue;
                 }
 
-                componentShapeRejectedCount++;
-                continue;
+                if (responseStatsFilter &&
+                    !AcceptComponentByResponseStats(response, contour, componentMeanGate, componentPeakGate, out _, out _))
+                {
+                    componentResponseRejectedCount++;
+                    continue;
+                }
+
+                if (shapeStatsFilter &&
+                    !AcceptComponentByShapeStats(
+                        contour,
+                        area,
+                        smallNoiseAreaMax,
+                        minElongationForSmallComponent,
+                        compactNoiseAreaMax,
+                        compactNoiseCircularityMin,
+                        compactNoiseFillRatioMin,
+                        out _,
+                        out _,
+                        out _,
+                        out var shapeRejectReason))
+                {
+                    if (shapeRejectReason == "CompactTextureNoise")
+                    {
+                        componentCompactNoiseRejectedCount++;
+                    }
+
+                    componentShapeRejectedCount++;
+                    continue;
+                }
+
+                if (shapeStatsFilter &&
+                    !AcceptComponentByLocalResponseProminence(
+                        response,
+                        contour,
+                        area,
+                        compactNoiseAreaMax,
+                        minLocalResponseProminence,
+                        out _,
+                        out _,
+                        out _))
+                {
+                    componentLocalProminenceRejectedCount++;
+                    continue;
+                }
+
+                defectCount++;
+                defectArea += area;
+
+                Cv2.DrawContours(defectMask, new[] { contour }, -1, Scalar.White, -1);
+                var rect = Cv2.BoundingRect(contour);
+                Cv2.Rectangle(resultImage, rect, new Scalar(0, 0, 255), 2);
             }
 
-            if (shapeStatsFilter &&
-                !AcceptComponentByLocalResponseProminence(
-                    response,
-                    contour,
-                    area,
-                    compactNoiseAreaMax,
-                    minLocalResponseProminence,
-                    out _,
-                    out _,
-                    out _))
+            Cv2.PutText(resultImage, $"Defects:{defectCount} Area:{defectArea:F1}", new Point(8, 24), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 255), 2);
+            Cv2.PutText(resultImage, $"Thr:{appliedThreshold:F1} Align:{alignmentScore:F2}", new Point(8, 48), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 0), 1);
+
+            var diagnostics = new Dictionary<string, object>
             {
-                componentLocalProminenceRejectedCount++;
-                continue;
-            }
+                { "Method", method },
+                { "AlignmentMode", alignmentMode },
+                { "NormalizationMode", normalizationMode },
+                { "ResponseNormalizeMode", responseNormalizeMode },
+                { "ComponentFilterMode", componentFilterMode },
+                { "ThresholdMode", SurfaceDefectDetectionCore.ResolveThresholdMode(method, thresholdMode) },
+                { "AppliedThreshold", appliedThreshold },
+                { "ClaheClipLimit", claheClipLimit },
+                { "ClaheTileGridSize", claheTileGridSize },
+                { "RobustReferenceStats", robustReferenceStats },
+                { "MorphMode", morphMode },
+                { "CandidateAreaBeforeMorph", candidateAreaBeforeMorph },
+                { "CandidateAreaAfterMorph", candidateAreaAfterMorph },
+                { "AlignmentScore", alignmentScore },
+                { "AlignmentShiftX", alignmentShift.X },
+                { "AlignmentShiftY", alignmentShift.Y },
+                { "CandidateCount", contours.Length },
+                { "AcceptedCount", defectCount },
+                { "ComponentRejectedCount", componentResponseRejectedCount + componentShapeRejectedCount + componentLocalProminenceRejectedCount },
+                { "ComponentResponseRejectedCount", componentResponseRejectedCount },
+                { "ComponentShapeRejectedCount", componentShapeRejectedCount },
+                { "ComponentCompactNoiseRejectedCount", componentCompactNoiseRejectedCount },
+                { "ComponentLocalProminenceRejectedCount", componentLocalProminenceRejectedCount },
+                { "ComponentMeanGate", componentMeanGate },
+                { "ComponentPeakGate", componentPeakGate },
+                { "SmallNoiseAreaMax", smallNoiseAreaMax },
+                { "MinElongationForSmallComponent", minElongationForSmallComponent },
+                { "CompactNoiseAreaMax", compactNoiseAreaMax },
+                { "CompactNoiseCircularityMin", compactNoiseCircularityMin },
+                { "CompactNoiseFillRatioMin", compactNoiseFillRatioMin },
+                { "MinLocalResponseProminence", minLocalResponseProminence },
+                { "CandidateProfileEnabled", candidateProfile.Enabled },
+                { "CandidateProfile", candidateProfile.Profile },
+                { "CandidateProfileApplied", candidateProfile.Applied },
+                { "RejectedReason", rejectedReason },
+                { "ResponseMean", responseMean.Val0 },
+                { "ResponseStdDev", responseStdDev.Val0 }
+            };
 
-            defectCount++;
-            defectArea += area;
+            defectMaskWrapper = new ImageWrapper(defectMask);
+            defectMask = null;
+            responseImageWrapper = new ImageWrapper(responseImage);
+            responseImage = null;
 
-            Cv2.DrawContours(defectMask, new[] { contour }, -1, Scalar.White, -1);
-            var rect = Cv2.BoundingRect(contour);
-            Cv2.Rectangle(resultImage, rect, new Scalar(0, 0, 255), 2);
+            var additional = new Dictionary<string, object>
+            {
+                { "DefectMask", defectMaskWrapper },
+                { "ResponseImage", responseImageWrapper },
+                { "DefectCount", defectCount },
+                { "DefectArea", defectArea },
+                { "AlignmentScore", alignmentScore },
+                { "RejectedReason", rejectedReason },
+                { "Diagnostics", diagnostics }
+            };
+
+            var output = CreateImageOutput(resultImage, additional);
+            resultImage = null;
+            defectMaskWrapper = null;
+            responseImageWrapper = null;
+
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-
-        Cv2.PutText(resultImage, $"Defects:{defectCount} Area:{defectArea:F1}", new Point(8, 24), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 255), 2);
-        Cv2.PutText(resultImage, $"Thr:{appliedThreshold:F1} Align:{alignmentScore:F2}", new Point(8, 48), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 0), 1);
-
-        var diagnostics = new Dictionary<string, object>
+        catch
         {
-            { "Method", method },
-            { "AlignmentMode", alignmentMode },
-            { "NormalizationMode", normalizationMode },
-            { "ResponseNormalizeMode", responseNormalizeMode },
-            { "ComponentFilterMode", componentFilterMode },
-            { "ThresholdMode", ResolveThresholdMode(method, thresholdMode) },
-            { "AppliedThreshold", appliedThreshold },
-            { "ClaheClipLimit", claheClipLimit },
-            { "ClaheTileGridSize", claheTileGridSize },
-            { "RobustReferenceStats", robustReferenceStats },
-            { "MorphMode", morphMode },
-            { "CandidateAreaBeforeMorph", candidateAreaBeforeMorph },
-            { "CandidateAreaAfterMorph", candidateAreaAfterMorph },
-            { "AlignmentScore", alignmentScore },
-            { "AlignmentShiftX", alignmentShift.X },
-            { "AlignmentShiftY", alignmentShift.Y },
-            { "CandidateCount", contours.Length },
-            { "AcceptedCount", defectCount },
-            { "ComponentRejectedCount", componentResponseRejectedCount + componentShapeRejectedCount + componentLocalProminenceRejectedCount },
-            { "ComponentResponseRejectedCount", componentResponseRejectedCount },
-            { "ComponentShapeRejectedCount", componentShapeRejectedCount },
-            { "ComponentCompactNoiseRejectedCount", componentCompactNoiseRejectedCount },
-            { "ComponentLocalProminenceRejectedCount", componentLocalProminenceRejectedCount },
-            { "ComponentMeanGate", componentMeanGate },
-            { "ComponentPeakGate", componentPeakGate },
-            { "SmallNoiseAreaMax", smallNoiseAreaMax },
-            { "MinElongationForSmallComponent", minElongationForSmallComponent },
-            { "CompactNoiseAreaMax", compactNoiseAreaMax },
-            { "CompactNoiseCircularityMin", compactNoiseCircularityMin },
-            { "CompactNoiseFillRatioMin", compactNoiseFillRatioMin },
-            { "MinLocalResponseProminence", minLocalResponseProminence },
-            { "CandidateProfileEnabled", candidateProfile.Enabled },
-            { "CandidateProfile", candidateProfile.Profile },
-            { "CandidateProfileApplied", candidateProfile.Applied },
-            { "RejectedReason", rejectedReason },
-            { "ResponseMean", responseMean.Val0 },
-            { "ResponseStdDev", responseStdDev.Val0 }
-        };
-
-        var additional = new Dictionary<string, object>
-        {
-            { "DefectMask", new ImageWrapper(defectMask) },
-            { "ResponseImage", new ImageWrapper(responseImage) },
-            { "DefectCount", defectCount },
-            { "DefectArea", defectArea },
-            { "AlignmentScore", alignmentScore },
-            { "RejectedReason", rejectedReason },
-            { "Diagnostics", diagnostics }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additional)));
+            resultImage?.Dispose();
+            defectMask?.Dispose();
+            responseImage?.Dispose();
+            defectMaskWrapper?.Dispose();
+            responseImageWrapper?.Dispose();
+            throw;
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
@@ -327,11 +454,23 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return ValidationResult.Invalid("Method must be GradientMagnitude, ReferenceDiff or LocalContrast");
         }
 
+        var manualThreshold = GetDoubleParam(@operator, "Threshold", 35.0);
+        if (!double.IsFinite(manualThreshold) || manualThreshold < 0.0 || manualThreshold > 255.0)
+        {
+            return ValidationResult.Invalid("Threshold must be between 0 and 255.");
+        }
+
         var minArea = GetIntParam(@operator, "MinArea", 20);
         var maxArea = GetIntParam(@operator, "MaxArea", 1_000_000);
         if (minArea < 0 || maxArea <= 0 || minArea > maxArea)
         {
             return ValidationResult.Invalid("Invalid MinArea/MaxArea range");
+        }
+
+        var cleanSize = GetIntParam(@operator, "MorphCleanSize", 3);
+        if (cleanSize < 1 || cleanSize > 301)
+        {
+            return ValidationResult.Invalid("MorphCleanSize must be between 1 and 301.");
         }
 
         var alignmentMode = GetStringParam(@operator, "AlignmentMode", "PhaseCorrelation");
@@ -353,6 +492,18 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         if (!validThresholdModes.Contains(thresholdMode, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid("ThresholdMode must be Auto, Manual, Otsu or ReferenceStats");
+        }
+
+        var backgroundKernelSize = GetIntParam(@operator, "BackgroundKernelSize", 31);
+        if (backgroundKernelSize < 3 || backgroundKernelSize > 301)
+        {
+            return ValidationResult.Invalid("BackgroundKernelSize must be between 3 and 301.");
+        }
+
+        var referenceStatsSigma = GetDoubleParam(@operator, "ReferenceStatsSigma", 2.5);
+        if (!double.IsFinite(referenceStatsSigma) || referenceStatsSigma < 0.1 || referenceStatsSigma > 10.0)
+        {
+            return ValidationResult.Invalid("ReferenceStatsSigma must be between 0.1 and 10.");
         }
 
         var morphMode = GetStringParam(@operator, "MorphMode", "OpenClose");
@@ -383,7 +534,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
 
         var minElongationForSmallComponent = GetDoubleParam(@operator, "MinElongationForSmallComponent", 0.0);
-        if (minElongationForSmallComponent < 0.0 || minElongationForSmallComponent > 50.0)
+        if (!double.IsFinite(minElongationForSmallComponent) || minElongationForSmallComponent < 0.0 || minElongationForSmallComponent > 50.0)
         {
             return ValidationResult.Invalid("MinElongationForSmallComponent must be between 0 and 50.");
         }
@@ -395,31 +546,31 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
 
         var compactNoiseCircularityMin = GetDoubleParam(@operator, "CompactNoiseCircularityMin", 0.0);
-        if (compactNoiseCircularityMin < 0.0 || compactNoiseCircularityMin > 1.0)
+        if (!double.IsFinite(compactNoiseCircularityMin) || compactNoiseCircularityMin < 0.0 || compactNoiseCircularityMin > 1.0)
         {
             return ValidationResult.Invalid("CompactNoiseCircularityMin must be between 0 and 1.");
         }
 
         var compactNoiseFillRatioMin = GetDoubleParam(@operator, "CompactNoiseFillRatioMin", 0.0);
-        if (compactNoiseFillRatioMin < 0.0 || compactNoiseFillRatioMin > 1.0)
+        if (!double.IsFinite(compactNoiseFillRatioMin) || compactNoiseFillRatioMin < 0.0 || compactNoiseFillRatioMin > 1.0)
         {
             return ValidationResult.Invalid("CompactNoiseFillRatioMin must be between 0 and 1.");
         }
 
         var minLocalResponseProminence = GetDoubleParam(@operator, "MinLocalResponseProminence", 0.0);
-        if (minLocalResponseProminence < 0.0 || minLocalResponseProminence > 255.0)
+        if (!double.IsFinite(minLocalResponseProminence) || minLocalResponseProminence < 0.0 || minLocalResponseProminence > 255.0)
         {
             return ValidationResult.Invalid("MinLocalResponseProminence must be between 0 and 255.");
         }
 
         var candidateProfile = ResolveCandidateProfile(@operator);
-        if (!IsSupportedCandidateProfile(candidateProfile.Profile))
+        if (!SurfaceDefectDetectionCore.IsSupportedCandidateProfile(candidateProfile.Profile))
         {
             return ValidationResult.Invalid("CandidateProfile must be 'default' or 'taxonomy_v2'.");
         }
 
         var claheClipLimit = GetDoubleParam(@operator, "ClaheClipLimit", 2.0);
-        if (claheClipLimit <= 0 || claheClipLimit > 40)
+        if (!double.IsFinite(claheClipLimit) || claheClipLimit <= 0 || claheClipLimit > 40)
         {
             return ValidationResult.Invalid("ClaheClipLimit must be in (0, 40].");
         }
@@ -469,25 +620,39 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             {
                 if (!TryGetInputImage(inputs, "Reference", out var referenceWrapper) || referenceWrapper == null)
                 {
-                    throw new InvalidOperationException("Reference image is required in ReferenceDiff mode");
+                    rejectedReason = "Reference image is required in ReferenceDiff mode";
+                    return new Mat();
                 }
 
                 var reference = referenceWrapper.GetMat();
                 if (reference.Empty())
                 {
-                    throw new InvalidOperationException("Reference image is invalid");
+                    rejectedReason = "Reference image is invalid";
+                    return new Mat();
                 }
 
                 using var referenceGray = OperatorImageDepthHelper.EnsureSingleChannelGray(reference);
-
                 using var resized = EnsureSize(referenceGray, gray.Size());
                 using var aligned = AlignReferenceToSource(gray, resized, alignmentMode, out alignmentScore, out alignmentShift, out rejectedReason);
+                if (!string.IsNullOrWhiteSpace(rejectedReason))
+                {
+                    return new Mat();
+                }
+
                 using var normalizedSource = NormalizeForComparison(gray, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
                 using var normalizedReference = NormalizeForComparison(aligned, normalizationMode, backgroundKernelSize, claheClipLimit, claheTileGridSize);
 
                 var result = new Mat();
-                Cv2.Absdiff(normalizedSource, normalizedReference, result);
-                return result;
+                try
+                {
+                    Cv2.Absdiff(normalizedSource, normalizedReference, result);
+                    return result;
+                }
+                catch
+                {
+                    result.Dispose();
+                    throw;
+                }
             }
 
             case "localcontrast":
@@ -511,8 +676,16 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
 
         var resized = new Mat();
-        Cv2.Resize(source, resized, size);
-        return resized;
+        try
+        {
+            Cv2.Resize(source, resized, size);
+            return resized;
+        }
+        catch
+        {
+            resized.Dispose();
+            throw;
+        }
     }
 
     private static void ApplyMorphology(Mat binary, Mat kernel, string morphMode)
@@ -537,38 +710,46 @@ public class SurfaceDefectDetectionOperator : OperatorBase
     private static Mat NormalizeResponseToByte(Mat response32, string responseNormalizeMode)
     {
         var result = new Mat();
-        if (responseNormalizeMode.Equals("RawClamp", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            response32.ConvertTo(result, MatType.CV_8UC1);
+            if (responseNormalizeMode.Equals("RawClamp", StringComparison.OrdinalIgnoreCase))
+            {
+                response32.ConvertTo(result, MatType.CV_8UC1);
+                return result;
+            }
+
+            if (responseNormalizeMode.Equals("MinMax", StringComparison.OrdinalIgnoreCase))
+            {
+                using var normalized = new Mat();
+                Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
+                normalized.ConvertTo(result, MatType.CV_8UC1);
+                return result;
+            }
+
+            var (low, high) = EstimateFloatPercentiles(response32, 0.01, 0.99);
+            if (!SurfaceDefectDetectionCore.TryComputeLinearByteMapping(low, high, out var scale, out var shift))
+            {
+                using var normalized = new Mat();
+                Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
+                normalized.ConvertTo(result, MatType.CV_8UC1);
+                return result;
+            }
+
+            response32.ConvertTo(result, MatType.CV_8UC1, scale, shift);
             return result;
         }
-
-        if (responseNormalizeMode.Equals("MinMax", StringComparison.OrdinalIgnoreCase))
+        catch
         {
-            using var normalized = new Mat();
-            Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
-            normalized.ConvertTo(result, MatType.CV_8UC1);
-            return result;
+            result.Dispose();
+            throw;
         }
-
-        var (low, high) = EstimateFloatPercentiles(response32, 0.01, 0.99);
-        if (!double.IsFinite(low) || !double.IsFinite(high) || high <= low)
-        {
-            using var normalized = new Mat();
-            Cv2.Normalize(response32, normalized, 0, 255, NormTypes.MinMax);
-            normalized.ConvertTo(result, MatType.CV_8UC1);
-            return result;
-        }
-
-        var scale = 255.0 / (high - low);
-        response32.ConvertTo(result, MatType.CV_8UC1, scale, -low * scale);
-        return result;
     }
 
     private static (double Low, double High) EstimateFloatPercentiles(Mat values32f, double lowPercentile, double highPercentile)
     {
-        var values = new List<float>(Math.Min(values32f.Rows * values32f.Cols, 262_144));
-        var stride = Math.Max(1, (int)Math.Sqrt(Math.Max(1, values32f.Rows * values32f.Cols / 262_144.0)));
+        var stride = SurfaceDefectDetectionCore.ComputeSamplingStride(values32f.Rows, values32f.Cols);
+        var estimatedCount = (int)Math.Min((long)values32f.Rows * values32f.Cols, 262_144L);
+        var values = new List<float>(Math.Max(0, estimatedCount));
         for (var y = 0; y < values32f.Rows; y += stride)
         {
             for (var x = 0; x < values32f.Cols; x += stride)
@@ -581,20 +762,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             }
         }
 
-        if (values.Count == 0)
-        {
-            return (double.NaN, double.NaN);
-        }
-
-        values.Sort();
-        return (
-            values[PercentileIndex(values.Count, lowPercentile)],
-            values[PercentileIndex(values.Count, highPercentile)]);
-    }
-
-    private static int PercentileIndex(int count, double percentile)
-    {
-        return (int)Math.Clamp(Math.Round((count - 1) * percentile), 0, count - 1);
+        return SurfaceDefectDetectionCore.ComputeFloatPercentiles(values, lowPercentile, highPercentile);
     }
 
     private static Mat NormalizeForComparison(
@@ -609,22 +777,22 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return gray.Clone();
         }
 
-        var comparisonSource = CreateComparisonSource(gray, normalizationMode, claheClipLimit, claheTileGridSize);
-        var kernelSize = backgroundKernelSize % 2 == 0 ? backgroundKernelSize + 1 : backgroundKernelSize;
-        kernelSize = Math.Max(3, kernelSize);
+        using var comparisonSource = CreateComparisonSource(gray, normalizationMode, claheClipLimit, claheTileGridSize);
+        var kernelSize = SurfaceDefectDetectionCore.ComputeOddKernelSize(backgroundKernelSize, 3);
 
+        using var background = new Mat();
+        Cv2.GaussianBlur(comparisonSource, background, new Size(kernelSize, kernelSize), 0);
+
+        var normalized = new Mat();
         try
         {
-            using var background = new Mat();
-            Cv2.GaussianBlur(comparisonSource, background, new Size(kernelSize, kernelSize), 0);
-
-            var normalized = new Mat();
             Cv2.Absdiff(comparisonSource, background, normalized);
             return normalized;
         }
-        finally
+        catch
         {
-            comparisonSource.Dispose();
+            normalized.Dispose();
+            throw;
         }
     }
 
@@ -640,8 +808,16 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             Math.Clamp(claheClipLimit, 0.1, 40.0),
             new Size(Math.Clamp(claheTileGridSize, 2, 64), Math.Clamp(claheTileGridSize, 2, 64)));
         var enhanced = new Mat();
-        clahe.Apply(gray8, enhanced);
-        return enhanced;
+        try
+        {
+            clahe.Apply(gray8, enhanced);
+            return enhanced;
+        }
+        catch
+        {
+            enhanced.Dispose();
+            throw;
+        }
     }
 
     private static bool AcceptComponentByResponseStats(
@@ -652,11 +828,24 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         out double componentMean,
         out double componentPeak)
     {
-        using var mask = new Mat(response.Size(), MatType.CV_8UC1, Scalar.Black);
-        Cv2.DrawContours(mask, new[] { contour }, -1, Scalar.White, -1);
-        componentMean = Cv2.Mean(response, mask).Val0;
-        Cv2.MinMaxLoc(response, out _, out componentPeak, out _, out _, mask);
-        return componentMean >= componentMeanGate || componentPeak >= componentPeakGate;
+        var bounds = Cv2.BoundingRect(contour);
+        var (rx, ry, rw, rh) = SurfaceDefectDetectionCore.ComputePaddedRoi(
+            bounds.X, bounds.Y, bounds.Width, bounds.Height, response.Width, response.Height, 0);
+        if (rw <= 0 || rh <= 0)
+        {
+            componentMean = 0.0;
+            componentPeak = 0.0;
+            return false;
+        }
+
+        var roiRect = new Rect(rx, ry, rw, rh);
+        using var responseRoi = new Mat(response, roiRect);
+        using var mask = new Mat(roiRect.Size, MatType.CV_8UC1, Scalar.Black);
+        Cv2.DrawContours(mask, new[] { contour }, -1, Scalar.White, -1, LineTypes.Link8, null, int.MaxValue, new Point(-rx, -ry));
+        componentMean = Cv2.Mean(responseRoi, mask).Val0;
+        Cv2.MinMaxLoc(responseRoi, out _, out componentPeak, out _, out _, mask);
+        return SurfaceDefectDetectionCore.AcceptComponentByResponseStats(
+            componentMean, componentPeak, componentMeanGate, componentPeakGate);
     }
 
     private static bool AcceptComponentByShapeStats(
@@ -672,44 +861,22 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         out double circularity,
         out string rejectReason)
     {
-        rejectReason = string.Empty;
-        var rect = Cv2.BoundingRect(contour);
-        var shorterSide = Math.Max(1, Math.Min(rect.Width, rect.Height));
-        var longerSide = Math.Max(rect.Width, rect.Height);
-        elongation = longerSide / (double)shorterSide;
-        fillRatio = area / Math.Max(1.0, rect.Width * rect.Height);
+        var minAreaRect = Cv2.MinAreaRect(contour);
         var perimeter = Cv2.ArcLength(contour, true);
-        circularity = perimeter <= 1e-6
-            ? 0.0
-            : Math.Clamp((4.0 * Math.PI * area) / (perimeter * perimeter), 0.0, 1.0);
-
-        var compactNoiseFilterEnabled =
-            compactNoiseAreaMax > 0 &&
-            area <= compactNoiseAreaMax &&
-            (compactNoiseCircularityMin > 0.0 || compactNoiseFillRatioMin > 0.0);
-        if (compactNoiseFilterEnabled)
-        {
-            var compactByCircularity = compactNoiseCircularityMin <= 0.0 || circularity >= compactNoiseCircularityMin;
-            var compactByFill = compactNoiseFillRatioMin <= 0.0 || fillRatio >= compactNoiseFillRatioMin;
-            if (compactByCircularity && compactByFill)
-            {
-                rejectReason = "CompactTextureNoise";
-                return false;
-            }
-        }
-
-        if (smallNoiseAreaMax <= 0 || minElongationForSmallComponent <= 0.0 || area > smallNoiseAreaMax)
-        {
-            return true;
-        }
-
-        if (elongation < minElongationForSmallComponent)
-        {
-            rejectReason = "SmallLowElongation";
-            return false;
-        }
-
-        return true;
+        return SurfaceDefectDetectionCore.EvaluateComponentShapeStats(
+            area,
+            minAreaRect.Size.Width,
+            minAreaRect.Size.Height,
+            perimeter,
+            smallNoiseAreaMax,
+            minElongationForSmallComponent,
+            compactNoiseAreaMax,
+            compactNoiseCircularityMin,
+            compactNoiseFillRatioMin,
+            out elongation,
+            out fillRatio,
+            out circularity,
+            out rejectReason);
     }
 
     private static bool AcceptComponentByLocalResponseProminence(
@@ -730,10 +897,20 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return true;
         }
 
-        using var mask = new Mat(response.Size(), MatType.CV_8UC1, Scalar.Black);
-        Cv2.DrawContours(mask, new[] { contour }, -1, Scalar.White, -1);
-        componentMean = Cv2.Mean(response, mask).Val0;
-        Cv2.MinMaxLoc(response, out _, out var componentPeak, out _, out _, mask);
+        var bounds = Cv2.BoundingRect(contour);
+        var (rx, ry, rw, rh) = SurfaceDefectDetectionCore.ComputePaddedRoi(
+            bounds.X, bounds.Y, bounds.Width, bounds.Height, response.Width, response.Height, 4);
+        if (rw <= 0 || rh <= 0)
+        {
+            return true;
+        }
+
+        var roiRect = new Rect(rx, ry, rw, rh);
+        using var responseRoi = new Mat(response, roiRect);
+        using var mask = new Mat(roiRect.Size, MatType.CV_8UC1, Scalar.Black);
+        Cv2.DrawContours(mask, new[] { contour }, -1, Scalar.White, -1, LineTypes.Link8, null, int.MaxValue, new Point(-rx, -ry));
+        componentMean = Cv2.Mean(responseRoi, mask).Val0;
+        Cv2.MinMaxLoc(responseRoi, out _, out var componentPeak, out _, out _, mask);
 
         using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9));
         using var dilated = new Mat();
@@ -745,9 +922,14 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return true;
         }
 
-        ringMean = Cv2.Mean(response, ring).Val0;
-        peakProminence = componentPeak - ringMean;
-        return peakProminence >= minLocalResponseProminence;
+        ringMean = Cv2.Mean(responseRoi, ring).Val0;
+        return SurfaceDefectDetectionCore.EvaluateLocalResponseProminence(
+            area,
+            compactNoiseAreaMax,
+            minLocalResponseProminence,
+            componentPeak,
+            ringMean,
+            out peakProminence);
     }
 
     private sealed record CandidateProfileState(bool Enabled, string Profile, bool Applied = false);
@@ -756,19 +938,8 @@ public class SurfaceDefectDetectionOperator : OperatorBase
     {
         return new CandidateProfileState(
             GetBoolParam(@operator, "EnableCandidateProfile", false),
-            NormalizeCandidateProfile(GetStringParam(@operator, "CandidateProfile", CandidateProfileDefault)));
-    }
-
-    private static string NormalizeCandidateProfile(string raw)
-    {
-        return string.IsNullOrWhiteSpace(raw)
-            ? CandidateProfileDefault
-            : raw.Trim().ToLowerInvariant();
-    }
-
-    private static bool IsSupportedCandidateProfile(string profile)
-    {
-        return profile is CandidateProfileDefault or CandidateProfileTaxonomyV2;
+            SurfaceDefectDetectionCore.NormalizeCandidateProfile(
+                GetStringParam(@operator, "CandidateProfile", SurfaceDefectDetectionCore.CandidateProfileDefault)));
     }
 
     private static Mat AlignReferenceToSource(
@@ -788,6 +959,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             return referenceGray.Clone();
         }
 
+        Mat? aligned = null;
         try
         {
             using var source32 = new Mat();
@@ -799,8 +971,15 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             var rawShift = Cv2.PhaseCorrelate(source32, reference32, window, out var response);
             // PhaseCorrelate reports the shift from source toward reference; invert it because we warp the reference onto the source.
             var shift = new Point2d(-rawShift.X, -rawShift.Y);
-            alignmentScore = response;
-            alignmentShift = shift;
+            alignmentScore = double.IsFinite(response) ? response : 0.0;
+            alignmentShift = double.IsFinite(shift.X) && double.IsFinite(shift.Y) ? shift : new Point2d(0, 0);
+
+            if (!double.IsFinite(response) || !double.IsFinite(shift.X) || !double.IsFinite(shift.Y))
+            {
+                rejectedReason = SurfaceDefectDetectionCore.EvaluatePhaseCorrelationAlignment(
+                    shift.X, shift.Y, response, sourceGray.Width, sourceGray.Height, 0.0, 0.0);
+                return referenceGray.Clone();
+            }
 
             using var transform = new Mat(2, 3, MatType.CV_64FC1, Scalar.All(0));
             transform.Set(0, 0, 1.0);
@@ -808,46 +987,35 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             transform.Set(0, 2, shift.X);
             transform.Set(1, 2, shift.Y);
 
-            var aligned = new Mat();
+            aligned = new Mat();
             Cv2.WarpAffine(referenceGray, aligned, transform, sourceGray.Size(), InterpolationFlags.Linear, BorderTypes.Replicate);
 
-            var shiftMagnitude = Math.Sqrt((shift.X * shift.X) + (shift.Y * shift.Y));
-            var maxAcceptedShift = Math.Min(sourceGray.Width, sourceGray.Height) * MaxAcceptedShiftRatio;
             var baselineDifference = ComputeMeanAbsoluteDifference(sourceGray, referenceGray);
             var alignedDifference = ComputeMeanAbsoluteDifference(sourceGray, aligned);
-            var improvementRatio = baselineDifference <= 1e-6
-                ? 0.0
-                : (baselineDifference - alignedDifference) / baselineDifference;
-            var allowedDifferenceIncrease = Math.Max(2.0, baselineDifference * 0.12);
 
-            if (shiftMagnitude > maxAcceptedShift)
-            {
-                rejectedReason =
-                    $"PhaseCorrelation translation alignment rejected: estimated shift ({shift.X:F2}, {shift.Y:F2}) exceeds the supported translation range.";
-            }
-            else if (response < MinAcceptedPhaseCorrelationResponse)
-            {
-                rejectedReason =
-                    $"PhaseCorrelation translation alignment rejected: response {response:F3} is below {MinAcceptedPhaseCorrelationResponse:F3}.";
-            }
-            else if (shiftMagnitude > 0.5 &&
-                     alignedDifference > baselineDifference + allowedDifferenceIncrease &&
-                     improvementRatio < MinAcceptedImprovementRatio)
-            {
-                rejectedReason =
-                    $"PhaseCorrelation translation alignment rejected: translation-only alignment changed similarity by only {improvementRatio:P1}.";
-            }
+            rejectedReason = SurfaceDefectDetectionCore.EvaluatePhaseCorrelationAlignment(
+                shift.X,
+                shift.Y,
+                response,
+                sourceGray.Width,
+                sourceGray.Height,
+                baselineDifference,
+                alignedDifference);
 
             if (!string.IsNullOrEmpty(rejectedReason))
             {
                 aligned.Dispose();
+                aligned = null;
                 return referenceGray.Clone();
             }
 
-            return aligned;
+            var result = aligned;
+            aligned = null;
+            return result;
         }
         catch (Exception ex)
         {
+            aligned?.Dispose();
             alignmentScore = 0.0;
             alignmentShift = new Point2d(0, 0);
             rejectedReason = $"Alignment failed: {ex.Message}";
@@ -871,13 +1039,21 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         double referenceStatsSigma,
         bool robustReferenceStats)
     {
-        var resolvedMode = ResolveThresholdMode(method, thresholdMode);
+        var resolvedMode = SurfaceDefectDetectionCore.ResolveThresholdMode(method, thresholdMode);
         switch (resolvedMode.ToLowerInvariant())
         {
             case "manual":
                 Cv2.Threshold(response, binary, manualThreshold, 255, ThresholdTypes.Binary);
                 return manualThreshold;
             case "otsu":
+                Cv2.MinMaxLoc(response, out double minVal, out double maxVal);
+                if (maxVal <= minVal)
+                {
+                    binary.Create(response.Size(), MatType.CV_8UC1);
+                    binary.SetTo(Scalar.Black);
+                    return minVal;
+                }
+
                 return Cv2.Threshold(response, binary, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
             case "referencestats":
                 var computed = robustReferenceStats
@@ -891,23 +1067,10 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
     }
 
-    private static string ResolveThresholdMode(string method, string thresholdMode)
-    {
-        if (!thresholdMode.Equals("Auto", StringComparison.OrdinalIgnoreCase))
-        {
-            return thresholdMode;
-        }
-
-        return method.Equals("ReferenceDiff", StringComparison.OrdinalIgnoreCase)
-            ? "ReferenceStats"
-            : "Otsu";
-    }
-
     private static double ComputeReferenceStatsThreshold(Mat response, double manualFloor, double sigma)
     {
         Cv2.MeanStdDev(response, out var mean, out var stddev);
-        var computed = mean.Val0 + (stddev.Val0 * sigma);
-        return Math.Clamp(Math.Max(manualFloor, computed), 0.0, 255.0);
+        return SurfaceDefectDetectionCore.ComputeReferenceStatsThreshold(mean.Val0, stddev.Val0, manualFloor, sigma);
     }
 
     private static double ComputeRobustReferenceStatsThreshold(Mat response, double manualFloor, double sigma)
@@ -917,10 +1080,7 @@ public class SurfaceDefectDetectionOperator : OperatorBase
             : OperatorImageDepthHelper.ConvertSingleChannelToByte(response, out _, out _);
 
         var histogram = BuildByteHistogram(responseByte);
-        var median = HistogramPercentile(histogram, 0.50);
-        var mad = HistogramMedianAbsoluteDeviation(histogram, median);
-        var robustSigma = 1.4826 * mad;
-        var computedByte = Math.Clamp(Math.Max(manualFloor, median + (sigma * robustSigma)), 0.0, 255.0);
+        var computedByte = SurfaceDefectDetectionCore.ComputeRobustReferenceStatsThresholdByte(histogram, manualFloor, sigma);
 
         return response.Depth() == MatType.CV_8U
             ? computedByte
@@ -944,39 +1104,5 @@ public class SurfaceDefectDetectionOperator : OperatorBase
         }
 
         return histogram;
-    }
-
-    private static double HistogramPercentile(IReadOnlyList<int> histogram, double percentile)
-    {
-        var total = histogram.Sum();
-        if (total <= 0)
-        {
-            return 0.0;
-        }
-
-        var target = Math.Max(1, (int)Math.Ceiling(total * percentile));
-        var cumulative = 0;
-        for (var i = 0; i < histogram.Count; i++)
-        {
-            cumulative += histogram[i];
-            if (cumulative >= target)
-            {
-                return i;
-            }
-        }
-
-        return histogram.Count - 1;
-    }
-
-    private static double HistogramMedianAbsoluteDeviation(IReadOnlyList<int> histogram, double median)
-    {
-        var deviationHistogram = new int[256];
-        for (var i = 0; i < histogram.Count; i++)
-        {
-            var deviation = (int)Math.Clamp(Math.Round(Math.Abs(i - median)), 0, 255);
-            deviationHistogram[deviation] += histogram[i];
-        }
-
-        return HistogramPercentile(deviationHistogram, 0.50);
     }
 }
