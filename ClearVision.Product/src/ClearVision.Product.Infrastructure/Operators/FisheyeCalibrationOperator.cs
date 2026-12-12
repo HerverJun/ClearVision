@@ -498,15 +498,16 @@ public class FisheyeCalibrationOperator : OperatorBase
             }
 
             using var cameraMatrix = new Mat(3, 3, MatType.CV_64FC1, Scalar.All(0));
-            cameraMatrix.Set(0, 0, imageSize.Width * 0.8);
-            cameraMatrix.Set(1, 1, imageSize.Height * 0.8);
+            var initialFocal = Math.Max(imageSize.Width, imageSize.Height) * 0.8;
+            cameraMatrix.Set(0, 0, initialFocal);
+            cameraMatrix.Set(1, 1, initialFocal);
             cameraMatrix.Set(0, 2, imageSize.Width / 2.0);
             cameraMatrix.Set(1, 2, imageSize.Height / 2.0);
             cameraMatrix.Set(2, 2, 1.0);
 
             using var distCoeffs = new Mat(4, 1, MatType.CV_64FC1, Scalar.All(0));
 
-            var flags = FishEyeCalibrationFlags.UseIntrinsicGuess;
+            var flags = FishEyeCalibrationFlags.UseIntrinsicGuess | FishEyeCalibrationFlags.FixSkew;
             if (recomputeExtrinsic)
             {
                 flags |= FishEyeCalibrationFlags.RecomputeExtrinsic;

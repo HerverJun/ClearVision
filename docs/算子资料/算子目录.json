@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-12T12:44:49.2287561+00:00",
-  "generationFingerprint": "3E61BC2F8156918A2FD10DE3AEBB17E5FB82B356B8D4146E761856F129E032A9",
+  "generatedAt": "2026-12-12T13:05:38.5535430+00:00",
+  "generationFingerprint": "1519F741D6BC36DFDC765A1C1E83315910442F7E565B4E2B32C821FDC604F12C",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -32293,7 +32293,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LineMeasurementCore",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper"
       ],
-      "generationFingerprint": "789CD218D4E7B019D60F65203995432895967B12A94AD7E398BFFBC77E8387B4",
+      "generationFingerprint": "7E96E8881245C3C11F8CC7AFEDE27CC4B83D9C223E1A516CAB000BA9CA34CC6E",
       "docPath": "算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -35937,7 +35937,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator",
         "type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore"
       ],
-      "generationFingerprint": "2B48F370AC14BE4A1E4A4BE19D90092897042F8B30372A76E3300072B2A75049",
+      "generationFingerprint": "7400A9B68CE46E11EEA8E74AFC0BE3582105DEAD0D0D25864903B3DA8DDF5921",
       "docPath": "算子资料/算子名片/FisheyeCalibration.md"
     },
     {

@@ -4,6 +4,9 @@
 // 2. 图像边界交点与最远跨度求解（修复贴角/多交点退化缺陷）
 // 3. 物理空间 Steger 1D 高斯导数卡尺截面定位（同时支持条纹中心与单台阶边缘）
 
+using System.Globalization;
+using System.Text.Json;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 public enum LineEdgeRefinementModel
@@ -69,6 +72,89 @@ public static class LineMeasurementCore
     /// 当用户阈值 &gt;= 40 时保持历史策略 Math.Max(40, threshold / 2)；
     /// 当用户主动降低阈值 (&lt; 40) 时不再强制抬高到 40。
     /// </summary>
+    public static bool TryParseStrictDouble(object? raw, out double value)
+    {
+        value = double.NaN;
+        if (raw == null)
+        {
+            return false;
+        }
+
+        switch (raw)
+        {
+            case double d:
+                value = d;
+                return double.IsFinite(d);
+            case float f:
+                value = f;
+                return double.IsFinite(value);
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case decimal m:
+                value = (double)m;
+                return double.IsFinite(value);
+            case JsonElement je:
+                if (je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd))
+                {
+                    value = jd;
+                    return double.IsFinite(jd);
+                }
+
+                if (je.ValueKind == JsonValueKind.String)
+                {
+                    return double.TryParse(je.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                        && double.IsFinite(value);
+                }
+
+                return false;
+            case string str:
+                return double.TryParse(str.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                    && double.IsFinite(value);
+            default:
+                return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                    && double.IsFinite(value);
+        }
+    }
+
+    public static bool TryParseStrictInt(object? raw, out int value)
+    {
+        value = 0;
+        if (raw == null)
+        {
+            return false;
+        }
+
+        switch (raw)
+        {
+            case int i:
+                value = i;
+                return true;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                value = (int)l;
+                return true;
+            case JsonElement je:
+                if (je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out value))
+                {
+                    return true;
+                }
+
+                if (je.ValueKind == JsonValueKind.String)
+                {
+                    return int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                }
+
+                return false;
+            case string str:
+                return int.TryParse(str.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+            default:
+                return int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+    }
+
     public static int ResolveFitLineSeedThreshold(int threshold)
     {
         var safeThreshold = Math.Max(1, threshold);
@@ -326,8 +412,12 @@ public static class LineMeasurementCore
             }
         }
 
-        // 若存在合理宽度的反极性条纹对，且其中心贴近种子线（不比最近单边更偏离超过 1.5 px），采用条纹中心
-        if (hasBestPair && bestPairDist <= bestEdgeDist + 1.5)
+        // 若存在反极性条纹对：
+        // - 对于典型细条纹（宽 <= 6 px），Hough 种子线常落在条纹一侧边缘，容差放宽至半宽 + 1.0 px 以避免沿线跳变；
+        // - 对于更宽结构，仅当条纹中心紧贴种子线（不比最近单边更偏离超过 1.5 px）时才采用条纹中心，避免把远端无关反极性边误拼为条纹。
+        var pairWidthPx = hasBestPair ? (pairSecond.PhysicalPositionPx - pairFirst.PhysicalPositionPx) : 0.0;
+        var stripeCenterAllowancePx = pairWidthPx <= 6.0 ? (0.5 * pairWidthPx) + 1.0 : 1.5;
+        if (hasBestPair && bestPairDist <= bestEdgeDist + stripeCenterAllowancePx)
         {
             var samplePos = 0.5 * (pairFirst.SamplePosition + pairSecond.SamplePosition);
             var physPos = 0.5 * (pairFirst.PhysicalPositionPx + pairSecond.PhysicalPositionPx);

@@ -218,16 +218,16 @@ public class FisheyeCalibrationOperatorTests
                 boardWidth: 9,
                 boardHeight: 6,
                 squareSizeMm: 25.0,
-                rotation: new Vec3d(0.05, -0.05, 0.01),
-                translation: new Vec3d(-100, -50, 1240),
+                rotation: new Vec3d(0.15, -0.15, 0.03),
+                translation: new Vec3d(-120, -80, 740),
                 waveAmplitudePx: 7.5f);
             WriteRollingShutterWarpedOutlierBoard(
                 Path.Combine(imageFolder, "view_016_outlier_masked.png"),
                 boardWidth: 9,
                 boardHeight: 6,
                 squareSizeMm: 25.0,
-                rotation: new Vec3d(-0.06, 0.04, -0.02),
-                translation: new Vec3d(90, 50, 1260),
+                rotation: new Vec3d(-0.16, 0.14, -0.04),
+                translation: new Vec3d(-60, -40, 760),
                 waveAmplitudePx: 2.0f);
 
             var madOp = CreateFolderCalibrationOperator(imageFolder, Path.Combine(tempRoot, "ignored_mad.json"));
@@ -402,20 +402,20 @@ public class FisheyeCalibrationOperatorTests
 
         var poses = new (Vec3d Rotation, Vec3d Translation)[]
         {
-            (new Vec3d(0.04, -0.08, 0.02), new Vec3d(-120, -70, 1220)),
-            (new Vec3d(-0.05, 0.09, -0.03), new Vec3d(110, -40, 1260)),
-            (new Vec3d(0.08, 0.03, 0.04), new Vec3d(-80, 65, 1180)),
-            (new Vec3d(-0.07, -0.04, 0.05), new Vec3d(70, 90, 1320)),
-            (new Vec3d(0.02, 0.12, -0.04), new Vec3d(-150, 30, 1360)),
-            (new Vec3d(-0.09, 0.01, 0.02), new Vec3d(140, -95, 1280)),
-            (new Vec3d(0.10, -0.03, -0.05), new Vec3d(-50, 110, 1240)),
-            (new Vec3d(-0.02, -0.10, 0.06), new Vec3d(40, -120, 1340)),
-            (new Vec3d(0.06, 0.06, 0.01), new Vec3d(-95, 85, 1200)),
-            (new Vec3d(-0.08, 0.05, -0.02), new Vec3d(95, 20, 1300)),
-            (new Vec3d(0.03, -0.12, 0.03), new Vec3d(-135, -25, 1380)),
-            (new Vec3d(-0.04, 0.07, 0.05), new Vec3d(125, 70, 1230)),
-            (new Vec3d(0.11, 0.01, -0.03), new Vec3d(-70, -100, 1270)),
-            (new Vec3d(-0.06, -0.06, 0.04), new Vec3d(55, 105, 1330))
+            (new Vec3d(0.18, -0.22, 0.05), new Vec3d(-180, -130, 720)),
+            (new Vec3d(-0.20, 0.24, -0.06), new Vec3d(-40, -120, 750)),
+            (new Vec3d(0.25, 0.12, 0.08), new Vec3d(-160, -20, 700)),
+            (new Vec3d(-0.22, -0.15, 0.10), new Vec3d(-60, -10, 780)),
+            (new Vec3d(0.10, 0.28, -0.08), new Vec3d(-200, -50, 790)),
+            (new Vec3d(-0.26, 0.08, 0.04), new Vec3d(-20, -140, 740)),
+            (new Vec3d(0.28, -0.10, -0.10), new Vec3d(-120, 10, 710)),
+            (new Vec3d(-0.12, -0.26, 0.12), new Vec3d(-80, -150, 770)),
+            (new Vec3d(0.20, 0.20, 0.03), new Vec3d(-170, -10, 700)),
+            (new Vec3d(-0.24, 0.16, -0.05), new Vec3d(-50, -60, 760)),
+            (new Vec3d(0.14, -0.28, 0.06), new Vec3d(-190, -80, 800)),
+            (new Vec3d(-0.16, 0.22, 0.09), new Vec3d(-30, -30, 720)),
+            (new Vec3d(0.26, 0.06, -0.07), new Vec3d(-140, -135, 740)),
+            (new Vec3d(-0.18, -0.20, 0.08), new Vec3d(-70, 5, 770))
         };
 
         for (var i = 0; i < poses.Length; i++)

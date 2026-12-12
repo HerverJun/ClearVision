@@ -432,7 +432,7 @@ public class SurfaceDefectDetectionOperatorTests
             { "ThresholdMode", "Manual" },
             { "Threshold", 40.0 },
             { "ComponentFilterMode", "ResponseStats" },
-            { "MorphMode", "OpenClose" },
+            { "MorphMode", "CloseOnly" },
             { "MorphCleanSize", 3 },
             { "MinArea", 10 },
             { "MaxArea", 100000 }

@@ -240,13 +240,32 @@ public class LineMeasurementOperator : OperatorBase
     public override ValidationResult ValidateParameters(Operator @operator)
     {
         var method = LineMeasurementCore.ResolveMethod(GetStringParam(@operator, "Method", "ProbabilisticHough"));
-        var threshold = GetIntParam(@operator, "Threshold", 100);
-        var minLength = GetDoubleParam(@operator, "MinLength", 50.0);
-        var maxGap = GetDoubleParam(@operator, "MaxGap", 10.0);
+        if (!TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold))
+        {
+            return ValidationResult.Invalid("累加阈值必须是有效整数");
+        }
+
+        if (!TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out var minLength))
+        {
+            return ValidationResult.Invalid("最小长度必须是非负有限数");
+        }
+
+        if (!TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out var maxGap))
+        {
+            return ValidationResult.Invalid("最大间隙必须是非负有限数");
+        }
+
         var fitLoss = ResolveFitLoss(GetStringParam(@operator, "FitLoss", "L2"));
         var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"));
-        var sigmaPx = GetDoubleParam(@operator, "SigmaPx", 1.2);
-        var edgeThreshold = GetDoubleParam(@operator, "EdgeThreshold", 18.0);
+        if (!TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out var sigmaPx))
+        {
+            return ValidationResult.Invalid("SigmaPx must be between 0.5 and 10.0");
+        }
+
+        if (!TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out var edgeThreshold))
+        {
+            return ValidationResult.Invalid("EdgeThreshold must be between 1.0 and 255.0");
+        }
 
         if (method == null)
         {
@@ -289,6 +308,30 @@ public class LineMeasurementOperator : OperatorBase
         }
 
         return ValidationResult.Valid();
+    }
+
+    private static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (param == null || param.Value == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return LineMeasurementCore.TryParseStrictDouble(param.Value, out value);
+    }
+
+    private static bool TryReadStrictIntParam(Operator @operator, string name, int defaultValue, out int value)
+    {
+        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (param == null || param.Value == null)
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return LineMeasurementCore.TryParseStrictInt(param.Value, out value);
     }
 
     private static GeometryRefinementLoss? ResolveFitLoss(string? raw)
