@@ -56,7 +56,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   let previewAbort: AbortController | null = null;
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let flowSnapshotProvider: (() => ProjectFlowData | null) | null = null;
-  let inflightSavePromise: Promise<SaveProjectResult> | null = null;
+  let inflightSave: { projectId: string; promise: Promise<SaveProjectResult> } | null = null;
   const projectDraft = createProjectDraftController({
     userProvider: () => useAuthStore().user,
     getProject: () => currentProject.value,
@@ -134,6 +134,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persistenceRevision.value = null;
     savedGlobalVariablesSignature.value = '';
     dirty.value = false;
+    inflightSave = null;
     saving.value = false;
     saveError.value = null;
     conflictMessage.value = null;
@@ -264,6 +265,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const detail = await apiClient.get<ProjectDetail>(`/projects/${projectId}`);
       if (requestSeq !== openRequestSequence) return null;
       applyProjectDetail(detail);
+      saving.value = inflightSave?.projectId === detail.id;
       dirty.value = false;
       flowRevision.value = 0;
       const auth = useAuthStore();
@@ -377,12 +379,22 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
-    if (inflightSavePromise) return inflightSavePromise;
-    const run = executeSaveProject(options).finally(() => {
-      if (inflightSavePromise === run) inflightSavePromise = null;
+    const projectId = currentProject.value?.id;
+    if (projectId && inflightSave && inflightSave.projectId === projectId && options.expectedRevisionOverride === undefined) {
+      return inflightSave.promise;
+    }
+    const entry: { projectId: string; promise: Promise<SaveProjectResult> } = {
+      projectId: projectId ?? '',
+      promise: null as unknown as Promise<SaveProjectResult>,
+    };
+    entry.promise = executeSaveProject(options).finally(() => {
+      if (inflightSave === entry) {
+        inflightSave = null;
+        saving.value = false;
+      }
     });
-    inflightSavePromise = run;
-    return run;
+    if (projectId) inflightSave = entry;
+    return entry.promise;
   }
 
   async function executeSaveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
@@ -401,10 +413,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const liveFlow = mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), project.flow);
     const expectedRevision = options.expectedRevisionOverride !== undefined ? options.expectedRevisionOverride : persistenceRevision.value;
     let completedSteps = 0;
-    const syncRevision = (rev: number | null) => {
-      if (currentProject.value?.id !== project.id || rev === null || !Number.isFinite(rev)) return;
+    const syncRevision = (rev: number) => {
+      const cur = currentProject.value;
+      if (!cur || cur.id !== project.id || !Number.isFinite(rev)) return;
       persistenceRevision.value = rev;
-      currentProject.value = { ...currentProject.value, persistenceRevision: rev };
+      currentProject.value = { ...cur, persistenceRevision: rev };
     };
 
     try {
@@ -415,15 +428,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       };
       const savedMeta = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}`, projectPayload, stepOpts);
       completedSteps = 1;
-      let nextRevision = readPersistenceRevision(savedMeta) ?? expectedRevision;
-      syncRevision(nextRevision);
+      let nextRevision = expectedRevision;
+      const metaRev = readPersistenceRevision(savedMeta);
+      if (metaRev !== null) { nextRevision = metaRev; syncRevision(metaRev); }
 
       let savedFlowResponse: Record<string, unknown> | null = null;
       if (liveFlow) {
         savedFlowResponse = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}/flow`, toUpdateFlowRequest(liveFlow, nextRevision), stepOpts);
         completedSteps = 2;
-        nextRevision = readPersistenceRevision(savedFlowResponse) ?? nextRevision;
-        syncRevision(nextRevision);
+        const flowRev = readPersistenceRevision(savedFlowResponse);
+        if (flowRev !== null) { nextRevision = flowRev; syncRevision(flowRev); }
       }
 
       const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
@@ -434,9 +448,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         };
         const savedGv = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}/global-variables`, gvPayload, stepOpts);
         completedSteps = 3;
-        nextRevision = readPersistenceRevision(savedGv) ?? nextRevision;
-        syncRevision(nextRevision);
-        savedGlobalVariablesSignature.value = currentGvSig;
+        const gvRev = readPersistenceRevision(savedGv);
+        if (gvRev !== null) { nextRevision = gvRev; syncRevision(gvRev); }
+        if (currentProject.value?.id === project.id) savedGlobalVariablesSignature.value = currentGvSig;
       }
 
       const mergedFlow =
@@ -482,8 +496,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         saveError.value = message;
       }
       throw error;
-    } finally {
-      saving.value = false;
     }
   }
 

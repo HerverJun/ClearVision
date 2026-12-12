@@ -616,7 +616,7 @@ public sealed class ProjectSaveCoordinator
         {
             manifest = DeserializeFile<ProjectSaveManifest>(manifestPath);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException or IOException)
         {
             var projectId = Guid.TryParse(Path.GetFileName(Path.GetDirectoryName(saveDirectory)), out var parsedProjectId)
                 ? parsedProjectId

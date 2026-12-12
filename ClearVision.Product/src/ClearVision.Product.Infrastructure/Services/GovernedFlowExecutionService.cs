@@ -38,6 +38,7 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
         await using var projectAccess = await AcquireProjectExecutionAccessAsync(snapshot, cancellationToken);
+        using var heldProjectAccess = projectAccess?.EnterHeldScope();
         var validationFailure = await ValidateBeforeExecutionAsync(snapshot, cancellationToken);
         if (validationFailure != null)
         {
@@ -63,6 +64,7 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         ArgumentNullException.ThrowIfNull(projectVariables);
         cancellationToken.ThrowIfCancellationRequested();
         await using var projectAccess = await AcquireProjectExecutionAccessAsync(snapshot, cancellationToken);
+        using var heldProjectAccess = projectAccess?.EnterHeldScope();
         var validationFailure = await ValidateBeforeExecutionAsync(snapshot, cancellationToken);
         if (validationFailure != null)
         {
@@ -89,6 +91,7 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
         await using var projectAccess = await AcquireProjectExecutionAccessAsync(snapshot, cancellationToken);
+        using var heldProjectAccess = projectAccess?.EnterHeldScope();
         var snapshotValidation = await ValidateSnapshotUnderProjectAccessAsync(snapshot, cancellationToken);
         if (!snapshotValidation.IsValid)
         {
@@ -118,6 +121,7 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         cancellationToken.ThrowIfCancellationRequested();
 
         await using var projectAccess = await AcquireProjectExecutionAccessAsync(snapshot, cancellationToken);
+        using var heldProjectAccess = projectAccess?.EnterHeldScope();
         var snapshotValidation = await ValidateSnapshotUnderProjectAccessAsync(snapshot, cancellationToken);
         if (!snapshotValidation.IsValid)
         {
@@ -185,6 +189,7 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
         await using var projectAccess = await AcquireProjectExecutionAccessAsync(snapshot, cancellationToken);
+        using var heldProjectAccess = projectAccess?.EnterHeldScope();
         return await ValidateSnapshotUnderProjectAccessAsync(snapshot, cancellationToken);
     }
 
@@ -230,10 +235,7 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
             return null;
         }
 
-        if (ProjectSaveCoordinator.IsProjectAccessHeldInCurrentScope(snapshot.ProjectId) ||
-            (ExecutionAuthorityContext.Current is { } activeScope &&
-             activeScope.Snapshot.ProjectId == snapshot.ProjectId &&
-             activeScope.Snapshot.Source != ExecutionSnapshotSource.RuntimePackage))
+        if (ProjectSaveCoordinator.IsProjectAccessHeldInCurrentScope(snapshot.ProjectId))
         {
             return null;
         }
