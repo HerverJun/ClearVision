@@ -31,40 +31,52 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [OperatorImageContractProvider(typeof(LocalDeformableMatchingImageContractProvider))]
 [AlgorithmInfo(
-    Name = "Coarse-to-fine local deformable matching",
-    CoreApi = "candidate windows -> ORB pyramid matching -> homography seed -> MLS/TPS-style warp -> occlusion verification -> NMS",
-    ImplementationStrategy = "Generates template-match candidate windows, evaluates each candidate through coarse-to-fine ORB feature alignment, refines the control grid with moving-least-squares deformation, verifies occlusion and deformation limits, and applies NMS across accepted matches.",
-    TimeComplexity = "O(C*L*(F+M) + C*G*I*P)",
-    TypicalLatency = "No dedicated golden benchmark yet; covered by deformable matching operator tests",
-    SpaceComplexity = "O(W*H + C*G + F)",
-    SuitableUseCases = new[] { "Textured templates that may undergo local deformation, mild occlusion, or multiple target instances.", "Workflows that need deformation field, occlusion mask, and rigid fallback diagnostics in addition to match score." },
-    UnsuitableUseCases = new[] { "Blank or low-texture templates where ORB feature support is insufficient.", "Real-time high-throughput matching without constraining candidate count, pyramid levels, and deformation grid size." },
-    KnownLimitations = new[] { "The implementation uses MLS-style deformation under the legacy TPS parameter names.", "Candidate generation still starts from normalized template matching, so strong repetitive backgrounds can require ROI constraints or higher thresholds." },
+    Name = "由粗到精局部可变形匹配",
+    CoreApi = "归一化模板候选窗口 -> ORB 金字塔特征配准 -> 单应性种子估计 -> MLS 控制网格局部形变 -> 遮挡与形变量校验 -> NMS (OpenCvSharp)",
+    ImplementationStrategy = "先通过归一化相关生成候选窗口，再在多级图像金字塔上由粗到精执行 ORB 特征匹配与初始刚性单应性估计，随后用移动最小二乘（MLS）迭代优化控制网格局部形变、校验遮挡率与形变幅度上限，并对通过验证的多目标应用 IoU 非极大值抑制。",
+    TimeComplexity = "O(C*L*(F+M) + C*G*I*P)，其中 C 为候选窗口数，L 为金字塔层数，F/M 为特征与匹配数，G 为网格点数，I 为迭代次数，P 为窗口像素数",
+    TypicalLatency = "暂无独立 Golden 基准数据；已由局部可变形匹配算子回归单测覆盖",
+    SpaceComplexity = "O(W*H + C*G + F)，另加容量上限为 10 的静态模板金字塔缓存",
+    SuitableUseCases = new[]
+    {
+        "可能发生局部非刚性形变、轻微局部遮挡或多实例共存的富纹理柔性目标（如软包标签、织物、印刷品）。",
+        "除匹配分数外还需输出形变矢量场、遮挡掩膜与刚性回退诊断信息的检测流程。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "ORB 角点与纹理支撑不足的纯色或弱纹理模板。",
+        "未限制候选数量、金字塔层数与控制网格密度的高帧率严苛实时产线。"
+    },
+    KnownLimitations = new[]
+    {
+        "底层采用移动最小二乘（MLS）相似形变模型，沿用 TPSGridSize / TPSLambda 参数名仅作历史兼容。",
+        "候选种子生成依赖归一化模板匹配，强重复背景场景建议收紧 ROI 或提高 CandidateThreshold。"
+    },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "Search Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "Template Image", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("MatchResult", "Match Result", PortDataType.Any)]
-[OutputPort("Matches", "Match List", PortDataType.Any)]
-[OutputPort("MatchCount", "Match Count", PortDataType.Integer)]
-[OutputPort("DeformationField", "Deformation Field", PortDataType.Any)]
-[OutputPort("OcclusionMask", "Occlusion Mask", PortDataType.Image)]
-[OperatorParam("TemplatePath", "Template Image Path", "file", DefaultValue = "")]
-[OperatorParam("PyramidLevels", "Pyramid Levels", "int", DefaultValue = 3, Min = 1, Max = 6)]
-[OperatorParam("TPSGridSize", "Control Grid Size", "int", DefaultValue = 4, Min = 2, Max = 8)]
-[OperatorParam("TPSLambda", "MLS Smoothing (Legacy TPSLambda)", "double", DefaultValue = 0.01, Min = 0.001, Max = 1.0)]
-[OperatorParam("MaxDeformation", "Max Deformation (px)", "double", DefaultValue = 20.0, Min = 5.0, Max = 100.0)]
-[OperatorParam("OcclusionThreshold", "Occlusion Threshold", "double", DefaultValue = 0.3, Min = 0.1, Max = 0.9)]
-[OperatorParam("MinMatchScore", "Min Match Score", "double", DefaultValue = 0.6, Min = 0.0, Max = 1.0)]
-[OperatorParam("EnableFallback", "Enable Fallback to Rigid", "bool", DefaultValue = false)]
-[OperatorParam("MaxIterations", "Max Refinement Iterations", "int", DefaultValue = 5, Min = 1, Max = 20)]
-[OperatorParam("ConvergenceThreshold", "Convergence Threshold", "double", DefaultValue = 0.5, Min = 0.1, Max = 5.0)]
-[OperatorParam("MaxMatches", "Maximum Matches", "int", DefaultValue = 5, Min = 1, Max = 20)]
-[OperatorParam("CandidateThreshold", "Candidate Seed Threshold", "double", DefaultValue = 0.65, Min = 0.1, Max = 1.0)]
-[OperatorParam("EnableNms", "Enable NMS", "bool", DefaultValue = true)]
-[OperatorParam("NmsThreshold", "NMS IoU Threshold", "double", DefaultValue = 0.35, Min = 0.0, Max = 1.0)]
-[OperatorParam("ParallelCandidates", "Parallel Candidate Evaluation", "bool", DefaultValue = true)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持灰度图或彩色图。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数实时构建多尺度模板金字塔。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了最优目标控制点形变网格、所有检出目标投影四边形及分数/遮挡率/形变量文本的可视化图像。")]
+[OutputPort("MatchResult", "最优匹配结果", PortDataType.Any, Description = "得分最高目标的结构化匹配字典，包含 Score、Position、Corners、OcclusionRate、DeformationMagnitude 等字段。")]
+[OutputPort("Matches", "匹配列表", PortDataType.Any, Description = "经阈值校验与可选 NMS 保留的全部目标匹配字典列表（按 Score 降序排列）。")]
+[OutputPort("MatchCount", "匹配数量", PortDataType.Integer, Description = "通过形变与遮挡校验并最终保留的有效匹配目标个数。")]
+[OutputPort("DeformationField", "形变场", PortDataType.Any, Description = "最优匹配目标的控制网格形变场字典，包含网格尺寸、原始控制点、形变后控制点及位移矢量信息。")]
+[OutputPort("OcclusionMask", "遮挡掩膜", PortDataType.Image, Description = "最优匹配目标形变配准后残差超过遮挡像素阈值区域的单通道二值遮挡掩膜图像。")]
+[OperatorParam("TemplatePath", "Template Image Path", "file", DefaultValue = "", Description = "离线模板图像文件路径；未连接 Template 输入端口时加载并缓存最多 10 项模板金字塔。")]
+[OperatorParam("PyramidLevels", "Pyramid Levels", "int", DefaultValue = 3, Min = 1, Max = 6, Description = "由粗到精特征配准与形变迭代的图像金字塔总层数（1~6 层）。")]
+[OperatorParam("TPSGridSize", "Control Grid Size", "int", DefaultValue = 4, Min = 2, Max = 8, Description = "局部形变控制网格单边划分维度（2~8，生成 N×N 均匀控制点网格）。")]
+[OperatorParam("TPSLambda", "MLS Smoothing (Legacy TPSLambda)", "double", DefaultValue = 0.01, Min = 0.001, Max = 1.0, Description = "移动最小二乘（MLS）形变平滑正则系数（0.001~1.0），越大形变场越刚性平滑。")]
+[OperatorParam("MaxDeformation", "Max Deformation (px)", "double", DefaultValue = 20.0, Min = 5.0, Max = 100.0, Description = "控制点允许偏离刚性基准位置的最大局部形变位移上限（5.0~100.0 px）。")]
+[OperatorParam("OcclusionThreshold", "Occlusion Threshold", "double", DefaultValue = 0.3, Min = 0.1, Max = 0.9, Description = "允许目标区域被遮挡的最大像素面积占比阈值（0.1~0.9），超出则判定校验失败。")]
+[OperatorParam("MinMatchScore", "Min Match Score", "double", DefaultValue = 0.6, Min = 0.0, Max = 1.0, Description = "接受形变匹配结果为有效目标的最低综合相似度得分阈值（0.0~1.0）。")]
+[OperatorParam("EnableFallback", "Enable Fallback to Rigid", "bool", DefaultValue = false, Description = "当局部形变迭代未通过校验时，是否允许回退采用通过验证的刚性单应性匹配结果。")]
+[OperatorParam("MaxIterations", "Max Refinement Iterations", "int", DefaultValue = 5, Min = 1, Max = 20, Description = "每个金字塔层级上执行 MLS 控制网格形变优化的最大迭代次数（1~20）。")]
+[OperatorParam("ConvergenceThreshold", "Convergence Threshold", "double", DefaultValue = 0.5, Min = 0.1, Max = 5.0, Description = "相邻两次迭代平均灰度残差变化量小于该阈值（0.1~5.0）时提前判定形变收敛。")]
+[OperatorParam("MaxMatches", "Maximum Matches", "int", DefaultValue = 5, Min = 1, Max = 20, Description = "单帧最多输出的有效可变形匹配目标数量上限（1~20）。")]
+[OperatorParam("CandidateThreshold", "Candidate Seed Threshold", "double", DefaultValue = 0.65, Min = 0.1, Max = 1.0, Description = "初筛阶段归一化相关系数生成候选搜索窗口的种子分数阈值（0.1~1.0）。")]
+[OperatorParam("EnableNms", "Enable NMS", "bool", DefaultValue = true, Description = "是否对多个通过校验的候选目标包围框执行非极大值抑制以消除重叠检出。")]
+[OperatorParam("NmsThreshold", "NMS IoU Threshold", "double", DefaultValue = 0.35, Min = 0.0, Max = 1.0, Description = "启用 NMS 时抑制重叠候选目标的交并比（IoU）阈值（0.0~1.0）。")]
+[OperatorParam("ParallelCandidates", "Parallel Candidate Evaluation", "bool", DefaultValue = true, Description = "是否启用多线程并行评估多个候选窗口的金字塔特征与局部形变。")]
 public class LocalDeformableMatchingOperator : OperatorBase
 {
     private const int TemplateCacheCapacity = 10;
@@ -1145,9 +1157,8 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
             template.OrderNode = TemplateCacheOrder.AddLast(cacheKey);
             TemplateCache[cacheKey] = template;
+            return template.Clone();
         }
-
-        return template.Clone();
     }
 
     private OperatorExecutionOutput CreateSuccessOutput(Mat image, IReadOnlyList<DeformableMatchResult> matches,

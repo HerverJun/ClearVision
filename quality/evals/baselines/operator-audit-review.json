@@ -20,14 +20,14 @@
     "operator": "HttpRequest",
     "field": "Url",
     "reviewStatus": "reviewed",
-    "staticDifferenceStatus": "present",
+    "staticDifferenceStatus": "resolved",
     "productionReachability": "reachable",
     "verdict": "intentional-difference",
     "evidence": [
-      "Formal metadata provides http://localhost:5000/api for normal authoring, but HttpRequest execution and validation reject a structurally absent Url.",
-      "ProjectService and FlowEntityMapper can reconstruct historical or direct DTO operators without the field, so the fail-closed branch is reachable."
+      "Formal metadata now declares Url with DefaultValue=\"\" and RequiredPolicy=Required (HTTP_URL_REQUIRED), matching the fail-closed empty fallback in HttpRequest execution and validation.",
+      "The reviewed Url fallback identity is absent from the current static audit findings while absent network targets remain explicitly rejected."
     ],
-    "reason": "An absent network target is intentionally rejected instead of silently authorizing a localhost request. This safety difference remains separate from normal metadata-default authoring."
+    "reason": "The historical intentional fallback difference was retired by removing the placeholder localhost default from formal metadata. It is resolved without reclassifying the original safety boundary as a production defect."
   },
   {
     "reviewId": "OAR-003",
@@ -215,13 +215,13 @@
     "operator": "WidthMeasurement",
     "field": "SampleCount",
     "reviewStatus": "reviewed",
-    "staticDifferenceStatus": "present",
+    "staticDifferenceStatus": "resolved",
     "productionReachability": "not-applicable",
     "verdict": "audit-false-positive",
     "evidence": [
-      "ResolveSampleCount reads SampleCount with sentinel 0 only to distinguish an absent canonical value from a configured value.",
-      "The same helper then reads legacy NumSamples with fallback 24 and clamps it to the metadata range, so an operator missing both fields effectively uses 24."
+      "WidthMeasurementOperator now delegates SampleCount/NumSamples resolution to WidthMeasurementCore.ResolveScanConfig instead of reading an intermediate sentinel 0 inside the operator class.",
+      "The reviewed SampleCount false-positive finding is absent from the current static audit findings while the effective missing-parameter default remains 24."
     ],
-    "reason": "The static analyzer reports the intermediate sentinel but the observable missing-parameter result already equals the formal metadata default. No production defect is present."
+    "reason": "The historical static analyzer false positive disappeared after extracting scan-config resolution into WidthMeasurementCore. No production defect was present."
   }
 ]

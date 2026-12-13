@@ -21,42 +21,45 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对多帧输入取平均以降低时域噪声。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多帧滑动窗口时域均值与中值融合` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按算子实例 ID 维护带 30 分钟 TTL 清理的线程安全滑动帧队列：Mean 模式维护 CV_32F 增量累加器做入队加、出队减并缩放回原位深；Median 模式将缓存帧展平后按行并行执行原地快速选择（QuickSelect）提取逐像素时域中值。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Add / Cv2.Subtract / Mat.ConvertTo / Parallel.For + QuickSelect(SelectKthInPlace)`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.Subtract`
 - `Cv2.Add`
+- `Cv2.Subtract`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `FrameCount` | 帧数 | `int` | 8 | [1, 64] | Yes | - |
-| `Mode` | 模式 | `enum` | Mean | Mean/均值；Median/中值 | Yes | - |
+| `FrameCount` | 帧数 | `int` | 8 | [1, 64] | Yes | 滑动时间窗口缓存的最大连续帧数（单位 帧，范围 1~64），帧数越多静态降噪越强但内存占用与状态滞后越大。 |
+| `Mode` | 模式 | `enum` | Mean | Mean/时域均值；Median/时域中值 | Yes | 多帧时域融合算法：Mean 用增量浮点累加求均值，Median 用逐像素快速选择求时域中值。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 按时间顺序送入滑动窗口的当前帧图像；要求连续帧尺寸与类型一致，变化时会自动重置窗口缓存。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `FrameCount` | 帧数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 输出图像 | `Image` | 当前滑动窗口内已缓存帧经时域均值或时域中值融合后的降噪图像，保持与输入帧一致的通道数与位深。 |
+| `FrameCount` | 帧数 | `Integer` | 本次融合计算实际使用的窗口缓存帧数（冷启动填充期间从 1 递增至配置的 FrameCount 上限）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -81,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A2CBB33A0A428C7AA03CFF18EACE50BB52D83ACF6B57C0BF6404A2C412AEAA75`
+- 组合指纹 (Generation Fingerprint)：`B721F6D7300A9F9A192334DAAC10278BB1C00170E5C95D102B71B90A9388EFA2`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -93,9 +96,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | Mean 模式增量更新为 O(W×H×C)；Median 模式为 O(W×H×C×N)，N 为缓存帧数 |
+| 典型耗时 (Typical Latency) | Mean 模式仅含单帧加减转换，通常 1~3 毫秒；Median 模式随缓存帧数 N 线性增长，大帧数下耗时显著高于 Mean |
+| 内存特征 (Memory Profile) | O(N×W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -104,16 +107,20 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：相机与被测工件静止状态下的弱光高感光度传感器热噪声无损抑制（信噪比约提升 √N 倍）
+- 适合 (Suitable)：固定机位连续采集中利用时域中值融合剔除飞虫、粉尘掠过或偶发频闪等瞬态异常干扰
+- 不适合 (Not Suitable)：流水线高速运动目标在线检测（多帧时域叠加会产生严重运动拖影与轮廓重影）
+- 不适合 (Not Suitable)：单次孤立拍照且无连续历史帧输入的静态单张离线图片处理（N=1 时退化为原图克隆）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-4. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 输入图像分辨率或 MatType 发生改变时会自动清空已有历史帧缓存重新累积；超过 30 分钟未访问的窗口状态会被定时回收
+2. Mean 模式仅支持 1~4 通道图像；Median 模式仅支持 CV_8U、CV_16U、CV_32F 和 CV_64F 位深（不支持有符号整数位深如 CV_16S）
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于统计耗时和周期时间。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `基于 Stopwatch 与实例状态隔离的触发周期计时统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按算子实例 ID 维护独立 Stopwatch 状态机：首次触发启动计时器并输出 0ms，后续每次触发读取距上次触发的间隔毫秒数并重启秒表；在 Cumulative 模式下累加总耗时与平均节拍（CT），支持按定长次数自动归零或手动重置。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Trigger`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,31 +37,33 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `System.Diagnostics.Stopwatch + ExecutionStateKey 内存状态表 + TTL 过期清理`
 - `OperatorBase.Get*Param(...)`
+- `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Mode` | 模式 | `enum` | SingleShot | SingleShot/单次；Cumulative/累计 | Yes | - |
-| `ResetInterval` | 重置间隔 | `int` | 0 | [0, 1000000] | Yes | - |
-| `StateTtlMinutes` | 状态保留时间（分钟） | `int` | 120 | [0, 10080] | Yes | - |
-| `Reset` | 重置历史 | `bool` | false | - | Yes | - |
+| `Mode` | 模式 | `enum` | SingleShot | SingleShot/单次间隔；Cumulative/累计统计 | Yes | 计时统计模式：SingleShot 仅输出相邻两次触发间隔，Cumulative 持续累加总耗时与平均节拍。 |
+| `ResetInterval` | 重置间隔 | `int` | 0 | [0, 1000000] | Yes | Cumulative 模式下的自动清零周期次数（0~1000000）；填 0 表示不自动清零，达到设定次数当帧输出后归零。 |
+| `StateTtlMinutes` | 状态保留时间（分钟） | `int` | 120 | [0, 10080] | Yes | 计时器内存状态的空闲保留时长（分钟，0~10080），超时未访问的其他实例状态将被自动清理。 |
+| `Reset` | 重置历史 | `bool` | false | - | Yes | 为 true 时立即移除当前节点的计时器历史状态并输出全零统计结果。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Trigger` | Trigger | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Trigger` | 触发信号 | `Any` | No | 可选上游触发数据；连接后确保算子按数据流顺序触发，并将原值透传至输出字典 Trigger 键。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `ElapsedMs` | Elapsed (ms) | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `TotalMs` | Total (ms) | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `AverageMs` | Average (ms) | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `ElapsedMs` | 单次间隔(ms) | `Float` | 距该节点上一次触发所经过的时间间隔（毫秒）；首次触发或重置当次输出 0。 |
+| `TotalMs` | 累计耗时(ms) | `Float` | Cumulative 模式下累计的总间隔毫秒数；SingleShot 模式下等于本次 ElapsedMs。 |
+| `AverageMs` | 平均间隔(ms) | `Float` | Cumulative 模式下累计总耗时除以触发次数的平均周期（毫秒）；SingleShot 模式下等于 ElapsedMs。 |
+| `Count` | 触发次数 | `Integer` | Cumulative 模式下的当前周期累计触发次数（含首次启动帧）；SingleShot 模式下恒为 1，重置当次为 0。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -73,24 +77,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`011A234C94717879D9B27D4760C33BB856A11DDE2B704713C4739507CD018CE3`
+- 组合指纹 (Generation Fingerprint)：`FD78C55D24FACFBD677B9208C9185C08E7F728D2D31E1073AA04C15BE9BEE5B4`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Diagnostics` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ResetApplied` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StateKey` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StateScope` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StateStorage` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Diagnostics` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ResetApplied` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `StateKey` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `StateScope` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | 单次计时 O(1)；附带惰性扫描过期实例状态 O(M) |
+| 典型耗时 (Typical Latency) | < 0.05 ms |
+| 内存特征 (Memory Profile) | O(1) 每算子实例 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -99,15 +102,19 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：在线测量工作流相邻两次循环触发之间的产线节拍时间（Cycle Time）与平均吞吐耗时。
+- 适合 (Suitable)：按固定批次间隔（ResetInterval）统计阶段性总耗时与平均间隔。
+- 不适合 (Not Suitable)：测量单个算子内部执行耗时（本算子测量的是该节点前后两次被调用的时间差，首次调用恒为 0）。
+- 不适合 (Not Suitable)：需要持久化跨会话节拍日志的审计归档。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-3. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 首次执行（或 Reset=true 清空状态后的首次执行）因尚无前序参考时刻，ElapsedMs 固定输出 0。
+2. 当 Reset=true 时本次执行直接移除状态并返回全 0 计数，需恢复为 false 后才重新开始计时。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+5. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

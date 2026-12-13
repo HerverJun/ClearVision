@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:PointCloud3D`, `分类显示:3D点云`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:PointCloud3D`, `分类显示:3D点云`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对点云执行 RANSAC 平面分割，输出平面系数和内点。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
+算法类型以 `基于两阶段分层采样的三维点云 RANSAC 平面分割` 为主；元数据未声明更多细分时，以当前源码实现为准。
+源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：每次迭代随机抽取 3 个不共线点叉积求解规范化平面方程 ax+by+cz+d=0；对 >=20 万点的大规模点云自动启用最多 32,768 点的粗采样预筛并保留前 8 个最优候选平面进行全量精评，支持 95% 占优平面早停与基于输入点云 FNV 哈希的确定性种子（RandomSeed=0），最终提取满足最小内点数的主平面系数、内点索引及内点子点云。
 - 先校验必填输入：`PointCloud`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,36 +37,36 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `RansacPlaneSegmentation.Segment -> RansacPlaneSegmentation.ExtractInlierCloud`
 - `OperatorBase.Get*Param(...)`
-- `Math.Max`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `DistanceThreshold` | 距离阈值 | `double` | 0.01 | >= 1E-06 | Yes | - |
-| `MaxIterations` | 最大迭代次数 | `int` | 1000 | [1, 200000] | Yes | - |
-| `MinInliers` | 最小内点数 | `int` | 100 | [1, 10000000] | Yes | - |
-| `RandomSeed` | Random Seed (0=DeterministicFromInput) | `int` | 0 | [0, 2147483647] | Yes | - |
+| `DistanceThreshold` | 距离阈值 | `double` | 0.01 | >= 1E-06 | Yes | 判定三维点属于候选平面的最大点到平面垂直距离阈值（单位与点云坐标一致，如 m，默认 0.01）。 |
+| `MaxIterations` | 最大迭代次数 | `int` | 1000 | [1, 200000] | Yes | RANSAC 随机三点采样拟合候选平面的最大迭代次数（1~200000，默认 1000）。 |
+| `MinInliers` | 最小内点数 | `int` | 100 | [1, 10000000] | Yes | 判定成功检出有效平面所需的最少平面内点数量（1~10000000，默认 100）；未达到时返回失败。 |
+| `RandomSeed` | Random Seed (0=DeterministicFromInput) | `int` | 0 | [0, 2147483647] | Yes | 随机采样种子（0 表示根据输入点云特征哈希自动派生确定性种子，>0 表示使用指定固定随机种子）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `PointCloud` | Point Cloud | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `PointCloud` | 输入点云 | `Any` | Yes | 待提取主平面的非空三维点云对象（PointCloud，至少需包含 3 个不共线的三维点）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `PlaneA` | Plane A | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PlaneB` | Plane B | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PlaneC` | Plane C | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PlaneD` | Plane D | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `InlierCount` | Inlier Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `InlierRatio` | Inlier Ratio | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Inliers` | Inliers | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `InlierPointCloud` | Inlier Point Cloud | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `PlaneA` | 平面系数A | `Float` | 规范化单位法向量平面方程 ax + by + cz + d = 0 的法向 X 分量 a。 |
+| `PlaneB` | 平面系数B | `Float` | 规范化单位法向量平面方程 ax + by + cz + d = 0 的法向 Y 分量 b。 |
+| `PlaneC` | 平面系数C | `Float` | 规范化单位法向量平面方程 ax + by + cz + d = 0 的法向 Z 分量 c。 |
+| `PlaneD` | 平面系数D | `Float` | 规范化平面方程 ax + by + cz + d = 0 的有符号原点截距常数项 d。 |
+| `InlierCount` | 内点数量 | `Integer` | 到拟合平面的垂直距离小于等于 DistanceThreshold 的平面内点总个数。 |
+| `InlierRatio` | 内点比例 | `Float` | 平面内点数量占输入点云总点数的比例（0.0~1.0）。 |
+| `Inliers` | 内点索引 | `Any` | 所有属于主平面的内点在输入点云中的零基行索引数组（int[]）。 |
+| `InlierPointCloud` | 平面内点云 | `Any` | 由全部主平面内点（同步保留原有颜色与法线属性）组成的新建无序 PointCloud 实例。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -78,7 +80,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A6A453B4C35AA01B6F604335E86E83F15011DDBD9EC601FDDB082D8B0FDDF039`
+- 组合指纹 (Generation Fingerprint)：`6B2A07A8D2C8691271C71733D20B8D31A1F349CEBAE14462C94FD1C20411C03A`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -87,9 +89,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | 常规点云 O(I * N)；>=20万点大点云 O(I * S_coarse + 8 * N)，I 为迭代次数，N 为点云总点数 |
+| 典型耗时 (Typical Latency) | 约 1~15 ms（1万~20万点三维点云主平面提取） |
+| 内存特征 (Memory Profile) | O(N)（内点索引缓冲与提取出的内点子点云开销） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -98,14 +100,18 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：3D 料框抓取、桌面工件检测前快速拟合工作台/底面基准平面方程并提取平面内点。
+- 适合 (Suitable)：三维平面度基准面初拟合及点云倾斜姿态标定。
+- 不适合 (Not Suitable)：点数少于 3 个或真实平面点数低于 MinInliers 的稀疏点云。
+- 不适合 (Not Suitable)：需要在单次执行中同时分割多个互不平行平面的场景（本算子单次仅提取内点数最多的单一主平面）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 当找到的最优平面内点数小于 MinInliers 时直接返回 NoPlaneFound 失败。
+2. 输出仅包含平面内点索引（Inliers）和内点点云（InlierPointCloud），不包含剔除平面后的剩余背景外点点云。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

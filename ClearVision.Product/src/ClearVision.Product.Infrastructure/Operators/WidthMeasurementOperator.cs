@@ -24,28 +24,52 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "ruler",
     Keywords = new[] { "width", "thickness", "gap", "distance" }
 )]
+[AlgorithmInfo(
+    Name = "双参考线引导的多截面物理空间高斯导数卡尺测宽与跨扫描一致性配对",
+    CoreApi = "WidthMeasurementCore（BuildReferenceScanPairs / DetectPhysicalStepEdges / SelectConsistentEdgePairsAcrossScans / ComputeSummary 多扫描一致性测宽）, IndustrialCaliperKernel.SampleBandProfile, Cv2.Canny/HoughLinesP",
+    ImplementationStrategy = "由外部 Line1/Line2 或 Canny+HoughLinesP 自动平行线配对建立两侧参考边界，沿重叠跨度均布 10~256 条正交或指定角度卡尺扫描带；每条剖面在物理像素空间执行一维高斯导数阶跃边缘亚像素定位（σ=1.1 px），跨全体扫描线联合锚点先验筛选极性与位置一致的边缘对，最后经带 0.25 px 量化下限保护（保持 50% 崩溃点）的 MAD 鲁棒离群剔除统计均值、极值、P95 与标准差。",
+    TimeComplexity = "ManualLines 模式为 O(K * S * T + K * E^2)（K 为扫描线数，S 为剖面采样数，T 为条带厚度，E 为候选边缘数）；AutoEdge 模式附加 O(W*H)",
+    TypicalLatency = "ManualLines（24 条扫描线）约 0.5~2.5 ms；AutoEdge 含 2MP 图像平行线检测约 3~10 ms",
+    SpaceComplexity = "O(W*H + K*S)（灰度/结果可视化图像及多扫描剖面与边缘候选缓冲）",
+    SuitableUseCases = new[]
+    {
+        "胶路宽度、PCB 铜箔走线宽度、带材厚度、机械凹槽及引脚宽度的多截面亚像素统计测量。",
+        "边缘局部存在毛刺、脏污或缺口，需依赖跨扫描线一致性配对与 MAD 鲁棒离群剔除获取稳健平均宽度及最小/最大极值的质检场景。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "复杂多直线背景中不加 ROI 约束直接运行 AutoEdge 模式（HoughLinesP 可能误配背景平行结构，生产流程推荐由上游提供 Line1/Line2 使用 ManualLines）。",
+        "被测宽度小于 2 px 或参考线段重叠跨度短于 4 px 的极细微结构。"
+    },
+    KnownLimitations = new[]
+    {
+        "AutoEdge 模式仅匹配夹角不超过 10°、间距不小于 2 px 且霍夫线段长度不低于 50 px 的平行线对；短边缘或大锥度目标请改用 ManualLines 模式。",
+        "Custom 自定义角度模式下若横截角度与参考边界近似平行导致无法跨越双线，将因无法生成有效参考扫描对而返回 NoFeature 失败。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(WidthMeasurementCore))]
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Line1", "Line 1", PortDataType.LineData, IsRequired = false)]
-[InputPort("Line2", "Line 2", PortDataType.LineData, IsRequired = false)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Width", "Width", PortDataType.Float)]
-[OutputPort("MeanWidth", "Mean Width", PortDataType.Float)]
-[OutputPort("MinWidth", "Min Width", PortDataType.Float)]
-[OutputPort("MaxWidth", "Max Width", PortDataType.Float)]
-[OutputPort("P95Width", "P95 Width", PortDataType.Float)]
-[OutputPort("StdDev", "StdDev", PortDataType.Float)]
-[OutputPort("ValidSampleRate", "Valid Sample Rate", PortDataType.Float)]
-[OperatorParam("MeasureMode", "Measure Mode", "enum", DefaultValue = "AutoEdge", Options = new[] { "AutoEdge|AutoEdge", "ManualLines|ManualLines" })]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行多扫描亚像素卡尺宽度测量的输入图像（支持单通道灰度图及 BGR/BGRA 彩色图像）。")]
+[InputPort("Line1", "直线 1", PortDataType.LineData, IsRequired = false, Description = "ManualLines 模式下定义被测目标第一侧参考边界的直线（LineData 或含端点坐标的字典，单位 px）。")]
+[InputPort("Line2", "直线 2", PortDataType.LineData, IsRequired = false, Description = "ManualLines 模式下定义被测目标第二侧参考边界的直线（LineData 或含端点坐标的字典，单位 px）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了两侧参考线、抽样亚像素卡尺测宽连线及均值/最小/最大宽度标注的可视化图像。")]
+[OutputPort("Width", "Width", PortDataType.Float, Description = "经可选 MAD 鲁棒离群剔除后的主测量平均像素宽度（px，与 MeanWidth 数值一致）。")]
+[OutputPort("MeanWidth", "平均宽度", PortDataType.Float, Description = "所有保留有效扫描样本的算术平均像素宽度（px）。")]
+[OutputPort("MinWidth", "最小宽度", PortDataType.Float, Description = "所有保留有效扫描样本中的最小像素宽度（px），可用于识别局部缩颈缺陷。")]
+[OutputPort("MaxWidth", "最大宽度", PortDataType.Float, Description = "所有保留有效扫描样本中的最大像素宽度（px），可用于识别局部涨边或溢胶。")]
+[OutputPort("P95Width", "P95 宽度", PortDataType.Float, Description = "保留有效宽度样本升序排列后的第 95 百分位像素宽度（px）。")]
+[OutputPort("StdDev", "标准差", PortDataType.Float, Description = "保留有效宽度样本的样本标准差（px），反映被测目标沿长度方向的宽度波动。")]
+[OutputPort("ValidSampleRate", "有效样本率", PortDataType.Float, Description = "经亚像素优选与鲁棒离群剔除后保留的有效样本数占总扫描线数 MultiScanCount 的比例（范围 0~1）。")]
+[OperatorParam("MeasureMode", "Measure Mode", "enum", DefaultValue = "AutoEdge", Options = new[] { "AutoEdge|自动平行线检测", "ManualLines|外部双参考线引导" }, Description = "参考边界来源模式：AutoEdge 自动从图像检出最优平行线段对，ManualLines 使用输入端口 Line1/Line2 引导扫描。")]
 [OperatorParam("SampleCount", "Sample Count", "int", DefaultValue = 24, Min = 10, Max = 256, Description = "基准采样线数（兼容历史 NumSamples）；未显式配置 MultiScanCount 时作为实际扫描线数，并作为 MultiScanCount 的下界。")]
-[OperatorParam("Direction", "Direction", "enum", DefaultValue = "Perpendicular", Options = new[] { "Perpendicular|Perpendicular", "Custom|Custom" })]
-[OperatorParam("CustomAngle", "Custom Angle", "double", DefaultValue = 0.0, Min = -180.0, Max = 180.0)]
-[OperatorParam("RobustMode", "Robust Mode", "bool", DefaultValue = true)]
-[OperatorParam("OutlierSigmaK", "Outlier Sigma K", "double", DefaultValue = 3.0, Min = 0.5, Max = 10.0)]
-[OperatorParam("MinValidSamples", "Min Valid Samples", "int", DefaultValue = 0, Min = 0, Max = 256)]
+[OperatorParam("Direction", "Direction", "enum", DefaultValue = "Perpendicular", Options = new[] { "Perpendicular|正交法向测量", "Custom|自定义角度测量" }, Description = "多扫描卡尺线的测宽横截方向：Perpendicular 垂直于双参考线平均走向，Custom 按 CustomAngle 角度横截。")]
+[OperatorParam("CustomAngle", "Custom Angle", "double", DefaultValue = 0.0, Min = -180.0, Max = 180.0, Description = "Direction 为 Custom 时多扫描卡尺线的横截角度（°，范围 -180°~180°）。")]
+[OperatorParam("RobustMode", "Robust Mode", "bool", DefaultValue = true, Description = "是否对多扫描宽度序列启用保持 50% 崩溃点的 MAD 中位数绝对偏差鲁棒离群值剔除。")]
+[OperatorParam("OutlierSigmaK", "Outlier Sigma K", "double", DefaultValue = 3.0, Min = 0.5, Max = 10.0, Description = "RobustMode 开启时判定异常宽度样本的鲁棒标准差 σ 倍数门限（范围 0.5~10.0，默认 3.0）。")]
+[OperatorParam("MinValidSamples", "Min Valid Samples", "int", DefaultValue = 0, Min = 0, Max = 256, Description = "判定测宽成功所需的最少有效扫描样本数下限（0~256）；设为 0 表示不限制最少有效样本数。")]
 [OperatorParam("MultiScanCount", "Multi Scan Count", "int", DefaultValue = 24, Min = 10, Max = 256, Description = "多扫描卡尺实际执行的总扫描线数，须大于等于 SampleCount。")]
 [OperatorParameterRule("CustomAngle", DisabledWhenAll = new[] { "Direction!=Custom" }, HiddenWhenAll = new[] { "Direction!=Custom" }, IgnoredWhenAll = new[] { "Direction!=Custom" }, ReasonCode = "WIDTH_CUSTOM_ANGLE_ONLY_IN_CUSTOM_DIRECTION")]
 [OperatorParameterRule("OutlierSigmaK", DisabledWhenAll = new[] { "RobustMode==false" }, HiddenWhenAll = new[] { "RobustMode==false" }, IgnoredWhenAll = new[] { "RobustMode==false" }, ReasonCode = "WIDTH_OUTLIER_SIGMA_ONLY_IN_ROBUST_MODE")]

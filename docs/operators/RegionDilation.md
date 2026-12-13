@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于使用指定结构元素对区域执行膨胀（基于区域的形态学）。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Region morphology dilation` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域形态学膨胀` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：在每次迭代中将离散结构元素的所有偏移量叠加到当前区域的每个像素坐标上，利用哈希集合去重后按行排序合并连续水平坐标，重新编码为 RLE Region。
 - 先校验必填输入：`Region`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,23 +37,23 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `MorphologyKernel.GetOffsets -> HashSet expanded points -> PointsToRuns`
+- `MorphologyKernel.GetOffsets -> HashSet 扩展点集去重 -> PointsToRuns`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.PutText`
 - `Cv2.Polylines`
-- `Math.Max`
+- `MorphologyKernel.GetOffsets`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆；Cross/十字 | Yes | - |
-| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | - |
-| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | - |
-| `Iterations` | 迭代次数 | `int` | 1 | [1, 100] | Yes | - |
+| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆形；Cross/十字形 | Yes | 离散结构元素的几何形状：矩形沿外接框扩张，椭圆形按近似圆弧均匀外扩，十字形仅向四邻域方向生长。 |
+| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | 单次膨胀结构元素的水平宽度（1~99 px），决定左右方向的外扩跨度。 |
+| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | 单次膨胀结构元素的垂直高度（1~99 px），决定上下方向的外扩跨度。 |
+| `Iterations` | 迭代次数 | `int` | 1 | [1, 100] | Yes | 区域膨胀的连续重复迭代次数（1~100 次），总外扩半径随迭代次数线性累加。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -66,7 +67,7 @@
 |------|------|------|------|
 | `Region` | 膨胀后区域 | `Region` | 膨胀运算得到的 Region/像素区域。 |
 | `Image` | 可视化图像 | `Image` | 在参考图或区域底图上绘制的预览结果。 |
-| `Area` | Dilated Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Area` | 膨胀后面积 | `Integer` | 膨胀运算后输出 Region 包含的前景像素总面积（像素²）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -91,27 +92,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F31025EB47D0D5491DED93D5784F2391AD415CCDCA8C24F1BD62A0630BDD735E`
+- 组合指纹 (Generation Fingerprint)：`8F608F2744F2130901431FBE10A7C21E4C67418D4DAEC155CB832DB81DA38FFB`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AreaIncrease` | `Any` | 源码输出字典初始化中可见字段。 |
+| `AreaIncrease` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `IncreaseRatio` | `Float` | 源码输出字典初始化中可见字段。 |
-| `Kernel` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Message` | `String` | 源码输出字典初始化中可见字段。 |
-| `OriginalArea` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
+| `IncreaseRatio` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `Kernel` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `OriginalArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(I*P*K + P' log P') |
-| 典型耗时 (Typical Latency) | Avg 0.536 ms, max 6.379 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(P'+K) |
+| 时间复杂度 (Time Complexity) | O(I*P*K + P' log P')（I 为迭代次数，P、P' 为膨胀前后像素数，K 为核偏移点数） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.536 ms，最大 6.379 ms |
+| 内存特征 (Memory Profile) | O(P' + K) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -120,12 +121,13 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Expanding foreground masks, closing small gaps before boolean operations, and adding pixel-domain tolerance to ROIs.
-- 不适合 (Not Suitable)：Workflows that require automatic clipping to the original image extent unless an explicit downstream clip is added.
+- 适合 (Suitable)：外扩前景缺陷或屏蔽掩膜边界、在布尔运算前弥合细微间隙，以及为检测 ROI 增加像素级安全容差边距。
+- 不适合 (Not Suitable)：要求膨胀结果自动裁剪在原图像边界内且下游无显式边界交集裁剪的流程。
+- 不适合 (Not Suitable)：大面积实心区域配合超大核与高迭代次数的重负载场景（点集哈希展开开销高于全图矩阵膨胀）。
 
 ## 已知限制 / Known Limitations
-1. Dilation can emit coordinates outside the original region or image domain by design.
-2. Kernel shapes are discrete Rectangle/Ellipse/Cross rasterizations rather than analytic continuous geometry.
+1. 基于无界坐标集合设计，靠近图像边缘的区域膨胀后可能产生负坐标或超出原图宽高的游程。
+2. 结构元素为矩形、椭圆、十字形的离散栅格化近似，多次迭代椭圆核会产生多边形化效应。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -133,4 +135,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

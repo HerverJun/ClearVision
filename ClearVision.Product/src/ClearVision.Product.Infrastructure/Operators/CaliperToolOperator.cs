@@ -27,36 +27,60 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "caliper", "edge pair", "single edge", "width", "distance", "edge", "steger", "gaussian derivative" },
     Version = "1.3.0"
 )]
+[AlgorithmInfo(
+    Name = "一维条带鲁棒投影与物理空间 Steger 高斯导数卡尺测量",
+    CoreApi = "CaliperMeasurementEngine（ComputeTrimmedMean 截尾投影 / DetectEdgesGaussianDerivative 高斯导数 / BuildScoredPairs 评分配对 / SelectSingleEdges）, IndustrialCaliperKernel, MeasurementEvidenceFactory, Cv2.CvtColor",
+    ImplementationStrategy = "在搜索矩形 ROI 内构建一维扫描带，沿法向跨度执行双线性采样与 α-截尾均值鲁棒投影；支持物理空间 1D Steger 高斯一阶/二阶导数过零点亚像素边缘定位（含残差 RMSE 与定位不确定度估计）及梯度质心/梯度矩兼容模式；随后按模式执行单边缘优选，或结合极性组合、宽度上下界与期望宽度偏置的非相邻边缘对评分匹配。",
+    TimeComplexity = "O(N*M + E^2)（N 为沿线采样点数，M 为法向投影采样点数及截尾开销，E 为候选边缘数）",
+    TypicalLatency = "单 ROI 扫描约 0.3~2.5 ms（视 ROI 跨度与法向截尾投影采样规模而定）",
+    SpaceComplexity = "O(W*H + N + M)（灰度/可视化图像缓冲及一维剖面与法向投影缓冲）",
+    SuitableUseCases = new[]
+    {
+        "引脚宽度、焊盘间距、胶路/缝隙宽度及单边台阶位置的亚像素精密测量。",
+        "表面存在局部毛刺、灰尘或反光噪点，需依靠法向 α-截尾投影与宽度评分非相邻配对抑制伪边缘的场景。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "边缘曲率大且投影宽度过大导致法向积分模糊弯曲边缘的场景（宜减小 ProjectionWidth 或改用圆弧卡尺）。",
+        "目标位置与旋转角度大幅变化但未由上游定位动态提供跟随 SearchRegion 的盲测场景。"
+    },
+    KnownLimitations = new[]
+    {
+        "所有距离与位置输出均位于图像像素域（px），物理毫米尺寸转换需在下游标定模块完成。",
+        "当两条紧邻边缘间距小于约 2*SigmaPx 时高斯导数滤波响应会发生混叠并标记 Ambiguous，此时应适当减小 SigmaPx。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[InputPort("SearchRegion", "Search Region", PortDataType.Rectangle, IsRequired = false)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Width", "Width", PortDataType.Float)]
-[OutputPort("EdgePosition", "Edge Position", PortDataType.Float)]
-[OutputPort("EdgePairs", "Edge Pairs", PortDataType.PointList)]
-[OutputPort("PairCount", "Pair Count", PortDataType.Integer)]
-[OutputPort("PairDistances", "Pair Distances", PortDataType.Any)]
-[OutputPort("AverageDistance", "Average Distance", PortDataType.Float)]
-[OutputPort("DistanceStdDev", "Distance StdDev", PortDataType.Float)]
-[OutputPort("MeasurementEvidence", "Measurement Evidence", PortDataType.Any)]
-[OutputPort("EdgeDiagnostics", "Edge Diagnostics", PortDataType.Any)]
-[OperatorParam("Direction", "Direction", "enum", DefaultValue = "Horizontal", Options = new[] { "Horizontal|Horizontal", "Vertical|Vertical", "Custom|Custom" })]
-[OperatorParam("Angle", "Angle", "double", DefaultValue = 0.0, Min = -180.0, Max = 180.0)]
-[OperatorParam("Polarity", "Polarity", "enum", DefaultValue = "Both", Options = new[] { "DarkToLight|DarkToLight", "LightToDark|LightToDark", "Both|Both" })]
-[OperatorParam("EdgeThreshold", "Edge Threshold", "double", DefaultValue = 18.0, Min = 1.0, Max = 255.0)]
-[OperatorParam("ExpectedCount", "Expected Count", "int", DefaultValue = 1, Min = 1, Max = 100)]
-[OperatorParam("MeasureMode", "Measure Mode", "enum", DefaultValue = "edge_pairs", Options = new[] { "edge_pairs|edge_pairs", "single_edge|single_edge" })]
-[OperatorParam("PairDirection", "Pair Direction", "enum", DefaultValue = "any", Options = new[] { "positive_to_negative|positive_to_negative", "negative_to_positive|negative_to_positive", "any|any" })]
-[OperatorParam("PairSelect", "Pair Select", "enum", DefaultValue = "First", Options = new[] { "First|First", "Last|Last", "Strongest|Strongest", "BestScore|BestScore", "ClosestToCenter|ClosestToCenter" })]
-[OperatorParam("EdgeSelect", "Edge Select", "enum", DefaultValue = "First", Options = new[] { "First|First", "Last|Last", "Strongest|Strongest", "ClosestToCenter|ClosestToCenter", "All|All" })]
-[OperatorParam("ExpectedWidth", "Expected Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
-[OperatorParam("MinWidth", "Min Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
-[OperatorParam("MaxWidth", "Max Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
-[OperatorParam("SubpixelAccuracy", "Subpixel Accuracy", "bool", DefaultValue = false)]
-[OperatorParam("SubPixelMode", "Sub Pixel Mode", "enum", DefaultValue = "gradient_centroid", Options = new[] { "gradient_centroid|gradient_centroid", "gradient_moment|gradient_moment", "gaussian_derivative|gaussian_derivative (Steger 1D)", "zernike|zernike (legacy alias)" })]
-[OperatorParam("SigmaPx", "Gaussian Sigma (px)", "double", DefaultValue = 1.2, Min = 0.5, Max = 10.0)]
-[OperatorParam("ProjectionWidth", "Projection Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 2000.0)]
-[OperatorParam("ProjectionTrimRatio", "Projection Trim Ratio", "double", DefaultValue = 0.0, Min = 0.0, Max = 0.45)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行一维卡尺边缘扫描的输入图像（支持单通道灰度图或三通道彩色图像，计算于像素域 px）。")]
+[InputPort("SearchRegion", "搜索区域", PortDataType.Rectangle, IsRequired = false, Description = "卡尺扫描矩形 ROI（Rect 或含 X/Y/Width/Height 像素坐标的字典）；未连接时默认使用整幅图像范围。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了扫描中心线、检出边缘点及测得宽度或边缘位置读数的可视化图像。")]
+[OutputPort("Width", "Width", PortDataType.Float, Description = "边缘对模式下测得的平均边缘对像素宽度（px）；单边缘模式下固定输出 0。")]
+[OutputPort("EdgePosition", "边缘位置", PortDataType.Float, Description = "主边缘沿扫描线距扫描起点的物理像素位置（px）；边缘对模式下取首对第一条边缘位置。")]
+[OutputPort("EdgePairs", "边缘点对", PortDataType.PointList, Description = "图像像素坐标系下的边缘点序列（List<Position>，px）：边缘对模式按对依次排列首尾端点，单边缘模式为所选边缘点列表。")]
+[OutputPort("PairCount", "边缘对数量", PortDataType.Integer, Description = "满足极性约束、宽度上下界及选择策略的有效边缘对数量；单边缘模式下固定为 0。")]
+[OutputPort("PairDistances", "边缘对间距列表", PortDataType.Any, Description = "各有效边缘对的欧氏像素间距列表（List<double>，单位 px）；单边缘模式下为空列表。")]
+[OutputPort("AverageDistance", "平均间距", PortDataType.Float, Description = "所有选中有效边缘对的像素间距算术平均值（px）。")]
+[OutputPort("DistanceStdDev", "间距标准差", PortDataType.Float, Description = "多组有效边缘对像素间距的样本标准差（px）；单对或单边缘模式下为 0。")]
+[OutputPort("MeasurementEvidence", "测量证据", PortDataType.Any, Description = "标准化测量证据对象（MeasurementEvidence，含主测量值 px、定位不确定度 UncertaintyPx、溯源模型与 Ambiguous 等质量标记）。")]
+[OutputPort("EdgeDiagnostics", "边缘诊断", PortDataType.Any, Description = "逐边缘诊断字典数组（Dictionary<string, object>[]，含 Index、Model、ResidualRmse、LocalizationSigmaPx、Strength、PhysicalPositionPx、Ambiguous 与 Polarity）。")]
+[OperatorParam("Direction", "Direction", "enum", DefaultValue = "Horizontal", Options = new[] { "Horizontal|水平扫描", "Vertical|垂直扫描", "Custom|自定义角度" }, Description = "卡尺一维扫描方向：水平、垂直或按 Angle 参数指定的自定义旋转角度方向。")]
+[OperatorParam("Angle", "Angle", "double", DefaultValue = 0.0, Min = -180.0, Max = 180.0, Description = "Direction 为 Custom 时的扫描线角度（°，范围 -180°~180°，图像坐标系下顺时针为正）。")]
+[OperatorParam("Polarity", "Polarity", "enum", DefaultValue = "Both", Options = new[] { "DarkToLight|由暗到亮", "LightToDark|由亮到暗", "Both|任意极性" }, Description = "沿扫描正方向允许检出的边缘灰度跃迁极性（由暗到亮、由亮到暗或双向均检）。")]
+[OperatorParam("EdgeThreshold", "Edge Threshold", "double", DefaultValue = 18.0, Min = 1.0, Max = 255.0, Description = "边缘响应对比度梯度阈值（范围 1~255），低于该阈值的弱灰度跃迁将被抑制。")]
+[OperatorParam("ExpectedCount", "Expected Count", "int", DefaultValue = 1, Min = 1, Max = 100, Description = "期望至少检出的边缘对数量（edge_pairs 模式）或单边缘数量（single_edge 模式），不足时返回 NoFeature 失败。")]
+[OperatorParam("MeasureMode", "Measure Mode", "enum", DefaultValue = "edge_pairs", Options = new[] { "edge_pairs|边缘对测宽", "single_edge|单边缘定位" }, Description = "卡尺测量模式：edge_pairs 配对测量条带/缝隙宽度，single_edge 定位单条或多条独立边缘。")]
+[OperatorParam("PairDirection", "Pair Direction", "enum", DefaultValue = "any", Options = new[] { "positive_to_negative|正到负极性（暗底亮条）", "negative_to_positive|负到正极性（亮底暗槽）", "any|不限极性组合" }, Description = "边缘对模式下首尾两条边缘的极性配对方向约束（正到负对应亮目标，负到正对应暗凹槽）。")]
+[OperatorParam("PairSelect", "Pair Select", "enum", DefaultValue = "First", Options = new[] { "First|首对", "Last|末对", "Strongest|对比度最强", "BestScore|综合评分最优", "ClosestToCenter|最靠近扫描中心" }, Description = "候选边缘对筛选策略；选用非 First 或设置宽度约束时将启用非相邻边缘对综合评分优选。")]
+[OperatorParam("EdgeSelect", "Edge Select", "enum", DefaultValue = "First", Options = new[] { "First|首条边缘", "Last|末条边缘", "Strongest|梯度最强边缘", "ClosestToCenter|最靠近中心边缘", "All|全部边缘" }, Description = "单边缘模式（single_edge）下从检出候选边缘中筛选目标边缘的排序策略。")]
+[OperatorParam("ExpectedWidth", "Expected Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "边缘对期望标称宽度（px）；设为 0 表示不启用期望宽度偏置，大于 0 时参与非相邻配对评分。")]
+[OperatorParam("MinWidth", "Min Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "边缘对允许的最小像素宽度下界（px）；设为 0 表示不限制最小宽度。")]
+[OperatorParam("MaxWidth", "Max Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "边缘对允许的最大像素宽度上界（px）；设为 0 表示不限制最大宽度。")]
+[OperatorParam("SubpixelAccuracy", "Subpixel Accuracy", "bool", DefaultValue = false, Description = "是否启用亚像素边缘精定位；关闭时检出边缘位置将四舍五入量化至整采样步距。")]
+[OperatorParam("SubPixelMode", "Sub Pixel Mode", "enum", DefaultValue = "gradient_centroid", Options = new[] { "gradient_centroid|梯度质心法", "gradient_moment|梯度矩法", "gaussian_derivative|一维高斯导数 (Steger 1D)", "zernike|Zernike 兼容别名" }, Description = "亚像素边缘定位模型，推荐使用物理空间一维 Steger 高斯导数以获得统计定位不确定度。")]
+[OperatorParam("SigmaPx", "Gaussian Sigma (px)", "double", DefaultValue = 1.2, Min = 0.5, Max = 10.0, Description = "gaussian_derivative 模式下的一维高斯导数平滑核标准差 σ（px，范围 0.5~10.0）。")]
+[OperatorParam("ProjectionWidth", "Projection Width (px)", "double", DefaultValue = 0.0, Min = 0.0, Max = 2000.0, Description = "垂直于扫描方向的条带投影积分宽度（px）；设为 0 表示自动铺满搜索区域的最大法向跨度。")]
+[OperatorParam("ProjectionTrimRatio", "Projection Trim Ratio", "double", DefaultValue = 0.0, Min = 0.0, Max = 0.45, Description = "法向条带投影 α-截尾均值单侧剔除比例（0~0.45）；0 为普通均值，大于 0 可抑制局部脏污与反光离群像素。")]
 [OperatorParameterRule("Angle", DisabledWhenAll = new[] { "Direction!=Custom" }, HiddenWhenAll = new[] { "Direction!=Custom" }, IgnoredWhenAll = new[] { "Direction!=Custom" }, ReasonCode = "CALIPER_ANGLE_ONLY_IN_CUSTOM_DIRECTION")]
 [OperatorParameterRule("SigmaPx", DisabledWhenAll = new[] { "SubPixelMode!=gaussian_derivative" }, HiddenWhenAll = new[] { "SubPixelMode!=gaussian_derivative" }, IgnoredWhenAll = new[] { "SubPixelMode!=gaussian_derivative" }, ReasonCode = "CALIPER_SIGMA_ONLY_IN_GAUSSIAN_DERIVATIVE")]
 [OperatorParameterRule("PairDirection", DisabledWhenAll = new[] { "MeasureMode!=edge_pairs" }, HiddenWhenAll = new[] { "MeasureMode!=edge_pairs" }, IgnoredWhenAll = new[] { "MeasureMode!=edge_pairs" }, ReasonCode = "CALIPER_PAIR_PARAMS_ONLY_IN_EDGE_PAIRS")]

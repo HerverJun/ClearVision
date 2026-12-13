@@ -21,21 +21,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Run-length row intersection",
-    CoreApi = "Region.RunLengths -> same-row run overlap -> MergeAdjacentRuns -> Region",
-    ImplementationStrategy = "Scans Region1 runs, compares them with Region2 runs on the same row, and emits overlapping X intervals as the intersection.",
-    TimeComplexity = "O(R1*R2) worst case, lower when runs are sparse by row",
-    TypicalLatency = "Avg 0.209 ms, max 1.402 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(K)",
-    SuitableUseCases = new[] { "Measuring overlap between binary inspection regions, masks, or ROI-derived foreground regions." },
-    UnsuitableUseCases = new[] { "High-fragmentation masks that need guaranteed indexed-row performance without profiling." },
-    KnownLimitations = new[] { "The current implementation performs a simple same-row lookup per Region1 run, so dense fragmented masks should be profiled.", "Only binary region overlap is represented; source labels and confidence values are not preserved." }
+    Name = "游程编码区域同行区间交集",
+    CoreApi = "Region.RunLengths -> 同行游程区间求交 -> Region.MergeAdjacentRuns",
+    ImplementationStrategy = "遍历 Region1 的每条水平游程，匹配 Region2 在同一行（相同 Y 坐标）的所有游程，计算闭区间重叠段 [max(StartX), min(EndX)] 并合并相邻游程生成交集 Region。",
+    TimeComplexity = "最坏 O(R1*R2)，按行稀疏分布时显著更低（R1、R2 分别为两区域游程数）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.209 ms，最大 1.402 ms",
+    SpaceComplexity = "O(K)（K 为交集输出游程数，不含可视化图像缓冲）",
+    SuitableUseCases = new[] { "提取待检前景区域与有效 ROI 掩膜的重叠部分，或度量两路分割结果的空间重合面积与重叠率。" },
+    UnsuitableUseCases = new[] { "未经性能剖析的超大规模高度碎片化噪声游程掩膜高频求交场景。" },
+    KnownLimitations = new[] { "当前实现按 Region1 每条游程在 Region2 中执行同行线性检索，密集碎片掩膜下建议先做开闭运算规整。", "仅表达二值区域集合重叠关系，不保留输入来源的多分类标签或置信度。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Region1", "First Region", PortDataType.Region, IsRequired = true)]
-[InputPort("Region2", "Second Region", PortDataType.Region, IsRequired = true)]
-[OutputPort("Region", "Intersection Region", PortDataType.Region)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
-[OutputPort("Area", "Intersection Area", PortDataType.Integer)]
+[InputPort("Region1", "区域1", PortDataType.Region, IsRequired = true, Description = "参与交集运算（A ∩ B）的第一个输入像素区域 A。")]
+[InputPort("Region2", "区域2", PortDataType.Region, IsRequired = true, Description = "参与交集运算（A ∩ B）的第二个输入像素区域 B。")]
+[OutputPort("Region", "交集区域", PortDataType.Region, Description = "同时属于 Region1 与 Region2 的重叠像素构成的 RLE Region（无重叠时为空区域）。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "交集对比预览图（半透明蓝为 Region1，半透明红为 Region2，高亮绿色填充为交集重叠区域）。")]
+[OutputPort("Area", "交集面积", PortDataType.Integer, Description = "交集 Region 包含的重叠前景像素总面积（像素²）。")]
 public class RegionIntersectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionIntersection;

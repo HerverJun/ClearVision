@@ -20,12 +20,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "blend"
 )]
-[InputPort("Background", "背景", PortDataType.Image, IsRequired = true)]
-[InputPort("Foreground", "前景", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "融合图像", PortDataType.Image)]
-[OperatorParam("Alpha", "背景权重", "double", DefaultValue = 0.5, Min = 0, Max = 1.0)]
-[OperatorParam("Beta", "前景权重", "double", DefaultValue = 0.5, Min = 0, Max = 1.0)]
-[OperatorParam("Gamma", "亮度偏移", "double", DefaultValue = 0, Min = -255, Max = 255)]
+[AlgorithmInfo(
+    Name = "前景背景线性透明加权融合（Alpha Blending）",
+    CoreApi = "Cv2.Resize / Cv2.AddWeighted",
+    ImplementationStrategy = "当背景与前景分辨率不一致时先调用 Cv2.Resize 将前景缩放至背景尺寸，再调用 Cv2.AddWeighted 按 dst = saturate(Background×Alpha + Foreground×Beta + Gamma) 执行全局线性混合。",
+    TimeComplexity = "O(W_bg×H_bg×C)",
+    TypicalLatency = "纯 SIMD 向量化线性乘加运算，百万像素图像融合耗时通常在 1~3 毫秒内",
+    SpaceComplexity = "O(W_bg×H_bg×C)",
+    SuitableUseCases = new[] { "将伪彩色热力图、分割掩膜渲染图或标准模板半透明叠加到原始采集图像上进行可视化比对", "双曝光或双视角已配准同规格图像的固定比例平滑过渡混合" },
+    UnsuitableUseCases = new[] { "基于第四通道（BGRA 逐像素 Alpha 掩膜）的非矩形抠图透明合成（本算子使用全局标量权重而非逐像素 Alpha 通道）", "通道数或数值位深不一致的前景与背景直接混合（需先统一色彩空间与位深，或改用图像加法算子）" },
+    KnownLimitations = new[] { "背景与前景图像的通道数和数值位深（MatType）必须完全一致，否则底层 Cv2.AddWeighted 会抛出格式不匹配异常", "Alpha 与 Beta 独立配置在 [0, 1] 区间，不会自动强制约束 Alpha + Beta = 1" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Background", "背景", PortDataType.Image, IsRequired = true, Description = "作为输出分辨率基准的背景底图，其通道数与位深须与前景图像完全一致。")]
+[InputPort("Foreground", "前景", PortDataType.Image, IsRequired = true, Description = "待透明混合叠加的前景图像；尺寸与背景不一致时会自动双线性缩放至背景尺寸，但通道数与位深须与背景一致。")]
+[OutputPort("Image", "融合图像", PortDataType.Image, Description = "背景与前景按指定权重和亮度偏移线性混合后的输出图像，尺寸、通道数及位深与背景图像相同。")]
+[OperatorParam("Alpha", "背景权重", "double", Description = "背景图像的混合不透明度权重系数（范围 0~1.0，常与前景权重互补使 Alpha+Beta=1.0）。", DefaultValue = 0.5, Min = 0, Max = 1.0)]
+[OperatorParam("Beta", "前景权重", "double", Description = "前景图像的混合不透明度权重系数（范围 0~1.0，值越大前景在融合结果中越显著）。", DefaultValue = 0.5, Min = 0, Max = 1.0)]
+[OperatorParam("Gamma", "亮度偏移", "double", Description = "加权混合后附加到每个像素通道上的标量亮度补偿偏移值（范围 -255~255）。", DefaultValue = 0, Min = -255, Max = 255)]
 public class ImageBlendOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageBlend;

@@ -22,6 +22,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "semantic segmentation", "segmentation", "onnx", "mask", "语义分割" },
     Version = "1.0.1"
 )]
+[AlgorithmInfo(
+    Name = "ONNX 像素级多类别语义分割推理",
+    CoreApi = "Microsoft.ML.OnnxRuntime.InferenceSession + NCHW 均值方差归一化预处理 + 逐像素 ArgMax 类别解码与伪彩色/掩码生成",
+    ImplementationStrategy = "支持显式 ONNX 模型路径（ModelPath）与模型目录资产（ModelCatalogPath + ModelId）双模式解析，采用带引用计数租约与文件变更指纹校验的会话缓存（最多缓存 4 个会话）；将输入图像缩放并按指定通道顺序（RGB/BGR）、[0,1] 缩放及 Mean/Std 归一化为 NCHW 张量执行推理，支持 [1,C,H,W] 或 [1,H,W,C] 输出张量逐像素取最大响应类别并还原至原图尺寸，输出单通道类别索引图、伪彩色叠加图及受 MaxClassMasks 数量上限保护的按类别二值掩码字典。",
+    TimeComplexity = "预处理与后处理解码 O(W_in*H_in*C + W*H*K)（C 为总类别数，K 为实际生成单类掩码数）；主体耗时取决于分割网络算力开销",
+    TypicalLatency = "512x512 轻量分割模型在 CUDA 上约 5~20 ms，CPU 上约 40~200 ms",
+    SpaceComplexity = "O(M_model + W_in*H_in*C + K*W*H)（含模型会话、输出类别张量及 K 张单类掩码图像）",
+    SuitableUseCases = new[] { "涂胶轨迹完整性、焊缝区域提取、多材质表面缺陷像素级面积测量与复杂形状区域分割。", "需要将特定目标类别的二值掩码（ClassMasks）直接提取给下游 Blob 连通域或几何测量算子的组合流程。" },
+    UnsuitableUseCases = new[] { "需要区分同一类别下相互粘连的独立个体实例的任务（语义分割不区分同类不同实例，需用实例分割或目标检测）。", "高分辨率大图直接全尺寸输入未缩放导致的显存或延迟超标场景。" },
+    KnownLimitations = new[] { "当画面中出现的类别数超过 MaxClassMasks 上限时，超出部分的单类二值掩码将被截断省略并记录于 OmittedClassMaskCount。", "ExecutionProvider 设为 cuda 时要求运行环境已正确部署匹配的 CUDA/cuDNN 动态库，否则会话创建将报错。" },
+    Dependencies = new[] { "Microsoft.ML.OnnxRuntime", "OpenCvSharp" }
+)]
 [OperatorParameterRule("ModelPath", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
     AtLeastOneGroup = "semantic-segmentation-model-source", MutuallyExclusiveGroup = "semantic-segmentation-model-source",
     ResourceKind = OperatorResourceKind.ModelResource, ReasonCode = "SEMANTIC_SEGMENTATION_MODEL_SOURCE_REQUIRED")]
@@ -31,31 +43,31 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("ModelCatalogPath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     DisabledWhenAny = new[] { "ModelId:empty", "ModelPath:not-empty" },
     ResourceKind = OperatorResourceKind.ModelCatalog, ReasonCode = "SEMANTIC_SEGMENTATION_CATALOG_REQUIRES_MODEL_ID")]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("SegmentationMap", "Segmentation Map", PortDataType.Image)]
-[OutputPort("ColoredMap", "Colored Map", PortDataType.Image)]
-[OutputPort("ClassMasks", "Class Masks", PortDataType.Any)]
-[OutputPort("ClassCount", "Class Count", PortDataType.Integer)]
-[OutputPort("ClassMaskCount", "Class Mask Count", PortDataType.Integer)]
-[OutputPort("OmittedClassMaskCount", "Omitted Class Mask Count", PortDataType.Integer)]
-[OutputPort("PresentClasses", "Present Classes", PortDataType.Any)]
-[OutputPort("ResolvedModelPath", "Resolved Model Path", PortDataType.String)]
-[OutputPort("ResolvedModelId", "Resolved Model Id", PortDataType.String)]
-[OutputPort("ResolvedModelCatalogPath", "Resolved Model Catalog Path", PortDataType.String)]
-[OutputPort("ModelSource", "Model Source", PortDataType.String)]
-[OutputPort("ModelProvenance", "Model Provenance", PortDataType.Any)]
-[OperatorParam("ModelId", "Model Id", "string", DefaultValue = "")]
-[OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "")]
-[OperatorParam("ModelPath", "Model Path", "file", DefaultValue = "")]
-[OperatorParam("InputSize", "Input Size", "string", DefaultValue = "512,512", Description = "Width,Height")]
-[OperatorParam("NumClasses", "Num Classes", "int", DefaultValue = 21, Min = 2, Max = 4096)]
-[OperatorParam("ClassNames", "Class Names", "string", DefaultValue = "", Description = "JSON array or comma-separated names")]
-[OperatorParam("MaxClassMasks", "Max Class Masks", "int", DefaultValue = 32, Min = 0, Max = 4096, Description = "Limits generated per-class mask images; 0 disables per-class masks.")]
-[OperatorParam("ExecutionProvider", "Execution Provider", "enum", DefaultValue = "cpu", Options = new[] { "cpu|CPU", "cuda|CUDA" })]
-[OperatorParam("ScaleToUnitRange", "Scale To Unit Range", "bool", DefaultValue = true)]
-[OperatorParam("ChannelOrder", "Channel Order", "enum", DefaultValue = "RGB", Options = new[] { "RGB|RGB", "BGR|BGR" })]
-[OperatorParam("Mean", "Mean", "string", DefaultValue = "0,0,0")]
-[OperatorParam("Std", "Std", "string", DefaultValue = "1,1,1")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行像素级语义分割的输入图像（支持灰度、BGR 或 BGRA 图像）。")]
+[OutputPort("SegmentationMap", "Segmentation Map", PortDataType.Image, Description = "还原至原图尺寸的单通道类别索引图像（每个像素值为预测类别的整数索引 ID）。")]
+[OutputPort("ColoredMap", "Colored Map", PortDataType.Image, Description = "按固定类别调色板渲染并还原至原图尺寸的伪彩色分割可视化图像。")]
+[OutputPort("ClassMasks", "Class Masks", PortDataType.Any, Description = "按出现类别名称索引的单类别二值掩码图像（ImageWrapper）字典，受 MaxClassMasks 上限控制。")]
+[OutputPort("ClassCount", "Class Count", PortDataType.Integer, Description = "当前分割结果画面中实际出现（像素数大于 0）的不同类别总数。")]
+[OutputPort("ClassMaskCount", "Class Mask Count", PortDataType.Integer, Description = "本次实际生成并包含在 ClassMasks 输出字典中的单类别二值掩码数量。")]
+[OutputPort("OmittedClassMaskCount", "Omitted Class Mask Count", PortDataType.Integer, Description = "因达到 MaxClassMasks 数量上限而省略未生成独立二值掩码的出现类别数。")]
+[OutputPort("PresentClasses", "Present Classes", PortDataType.Any, Description = "当前画面内实际出现的所有类别统计列表（包含类别索引、类别名与像素面积信息）。")]
+[OutputPort("ResolvedModelPath", "Resolved Model Path", PortDataType.String, Description = "经显式路径或模型目录解析后实际加载的本地 ONNX 分割模型文件路径。")]
+[OutputPort("ResolvedModelId", "Resolved Model Id", PortDataType.String, Description = "通过模型目录加载时解析生效的模型唯一标识 ID（直接指定路径时为空）。")]
+[OutputPort("ResolvedModelCatalogPath", "Resolved Model Catalog Path", PortDataType.String, Description = "通过模型目录加载时实际读取的模型目录清单 JSON 文件路径。")]
+[OutputPort("ModelSource", "Model Source", PortDataType.String, Description = "模型加载来源标识（explicit_path 为显式路径，model_catalog 为模型目录资产）。")]
+[OutputPort("ModelProvenance", "Model Provenance", PortDataType.Any, Description = "包含模型来源、文件标识、目录配置及解析路径的模型溯源元数据负载。")]
+[OperatorParam("ModelId", "Model Id", "string", DefaultValue = "", Description = "从模型目录（ModelCatalog）中检索语义分割 ONNX 模型的标识 ID（与 ModelPath 二选一互斥）。")]
+[OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "", Description = "自定义模型目录 JSON 清单文件路径；配合 ModelId 解析分割模型与默认输入尺寸/类别名。")]
+[OperatorParam("ModelPath", "Model Path", "file", DefaultValue = "", Description = "直接指定的本地语义分割 ONNX 模型文件（.onnx）路径（与 ModelId 二选一互斥）。")]
+[OperatorParam("InputSize", "Input Size", "string", DefaultValue = "512,512", Description = "送入分割网络前缩放的模型输入宽高（格式为 Width,Height，如 512,512；目录含尺寸时可自动覆盖默认值）。")]
+[OperatorParam("NumClasses", "Num Classes", "int", DefaultValue = 21, Min = 2, Max = 4096, Description = "语义分割模型输出的类别通道总数（范围 2~4096，默认 21；保持默认值时优先读取模型目录类别数）。")]
+[OperatorParam("ClassNames", "Class Names", "string", DefaultValue = "", Description = "类别名称定义，支持 JSON 字符串数组或英文逗号分隔列表；留空时优先采用模型目录 class_names。")]
+[OperatorParam("MaxClassMasks", "Max Class Masks", "int", DefaultValue = 32, Min = 0, Max = 4096, Description = "限制单帧最多生成的按类别二值掩码图像数量（0~4096）；设为 0 时关闭逐类别掩码生成以节省内存。")]
+[OperatorParam("ExecutionProvider", "Execution Provider", "enum", DefaultValue = "cpu", Options = new[] { "cpu|CPU 执行后端", "cuda|CUDA GPU 加速" }, Description = "ONNX Runtime 推理硬件执行后端：cpu 使用处理器多线程执行，cuda 使用 NVIDIA GPU 硬件加速。")]
+[OperatorParam("ScaleToUnitRange", "Scale To Unit Range", "bool", DefaultValue = true, Description = "预处理减均值除标准差前，是否先将输入像素值除以 255.0 缩放至 [0, 1] 归一化区间。")]
+[OperatorParam("ChannelOrder", "Channel Order", "enum", DefaultValue = "RGB", Options = new[] { "RGB|RGB 通道顺序", "BGR|BGR 通道顺序" }, Description = "构建 NCHW 浮点输入张量时的颜色通道排列顺序（RGB 或 BGR，默认 RGB）。")]
+[OperatorParam("Mean", "Mean", "string", DefaultValue = "0,0,0", Description = "三通道归一化减均值参数，按 ChannelOrder 顺序填 3 个英文逗号分隔数值（如 0.485,0.456,0.406）。")]
+[OperatorParam("Std", "Std", "string", DefaultValue = "1,1,1", Description = "三通道归一化除标准差参数，按 ChannelOrder 顺序填 3 个大于 0 的逗号分隔数值（如 0.229,0.224,0.225）。")]
 public sealed class SemanticSegmentationOperator : OperatorBase
 {
     private const int MaxCachedSessions = 4;

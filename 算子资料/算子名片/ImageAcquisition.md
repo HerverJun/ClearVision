@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Acquisition`, `分类显示:采集`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Acquisition`, `分类显示:采集`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于从文件或相机采集图像。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多源图像采集与帧流解码` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：优先消费运行时注入的 FrameEnvelope 或 Image 输入；否则按 SourceType 从本地文件异步读取并调用 Cv2.ImDecode(Unchanged) 解码，或通过相机绑定租约/共享帧流协调器完成曝光增益下发、可选光电触发等待与单帧采集解码。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`FilePath`。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,11 +38,12 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `File.ReadAllBytesAsync / ICameraFrameStreamCoordinator.AcquireFrameAsync / ICamera.AcquireSingleFrameAsync / Cv2.ImDecode`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.ImDecode`
 - `Cv2.CvtColor`
-- `File.Exists`
 - `File.ReadAllBytesAsync`
+- `File.Exists`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -48,24 +51,24 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `SourceType` | 采集源 | `enum` | File | File/文件；Camera/相机 | Yes | - |
-| `FilePath` | 文件路径 | `file` | "" | - | Yes | - |
-| `CameraId` | 相机 | `cameraBinding` | "" | - | Yes | - |
-| `ExposureTime` | 曝光时间(us) | `double` | 5000 | >= 1 | Yes | - |
-| `Gain` | 增益(dB) | `double` | 1 | >= 0 | Yes | - |
-| `TriggerMode` | 触发模式 | `enum` | Software | Software/软件触发；External/外部触发；Continuous/连续采集 | Yes | - |
+| `SourceType` | 采集源 | `enum` | File | File/文件；Camera/相机 | Yes | 指定图像获取来源，支持 File（本地图像文件）或 Camera（已绑定的工业相机实例）。 |
+| `FilePath` | 文件路径 | `file` | "" | - | Yes | 采集源为文件时的本地图像完整路径，支持 PNG、BMP、TIFF、JPEG 等 OpenCV 可解码格式。 |
+| `CameraId` | 相机 | `cameraBinding` | "" | - | Yes | 采集源为相机时引用的已启用相机绑定 ID，用于获取硬件相机租约或订阅共享帧流。 |
+| `ExposureTime` | 曝光时间(us) | `double` | 5000 | >= 1 | Yes | 相机传感器曝光时间（单位 μs，最小值 1.0）；相机源实际运行时应用相机绑定配置中的曝光时间。 |
+| `Gain` | 增益(dB) | `double` | 1 | >= 0 | Yes | 相机图像信号增益（单位 dB，最小值 0.0）；相机源实际运行时应用相机绑定配置中的增益参数。 |
+| `TriggerMode` | 触发模式 | `enum` | Software | Software/软件触发；External/外部触发；Continuous/连续采集 | Yes | 相机采集触发方式配置；相机源运行时依据相机绑定配置执行软件单帧采集、连续帧流获取或光电触发等待。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Runtime supplied image | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `FilePath` | 文件路径输入 | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 运行时输入图像 | `Image` | No | 可选的运行时注入图像（支持 ImageWrapper、编码字节流或 Mat），在相机源或未显式配置本地文件路径时可直接作为采集结果输出。 |
+| `FilePath` | 文件路径输入 | `String` | No | 历史兼容保留的文件路径输入端口；当前运行时资源权威以静态参数 FilePath 为准，不动态覆盖已校验的资源路径。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 图像 | `Image` | 采集并解码后的输出图像，文件与相机编码帧均按 ImreadModes.Unchanged 保留原始通道与位深，原始帧信封支持 Mono8/BGR8/RGB8。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -98,28 +101,28 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6F92E2DFC35875A87558C06B2DD9D498460B5EA9FF8442560B233D566B8D9E98`
+- 组合指纹 (Generation Fingerprint)：`8FA05A32B1B4E70E7757B0DE1E4299AF81EC004B802A221EB788E8D29460BE9B`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Channels` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CorrelationId` | `String` | 源码输出字典初始化中可见字段。 |
+| `Channels` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `CorrelationId` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `HostReceiveTimestampUtc` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Sequence` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Source` | `String` | 源码通过输出字典索引赋值写入。 |
-| `TimestampSource` | `String` | 源码输出字典初始化中可见字段。 |
-| `TrackId` | `String` | 源码输出字典初始化中可见字段。 |
+| `HostReceiveTimestampUtc` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Sequence` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Source` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `TimestampSource` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `TrackId` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 主要受外部 I/O、网络或设备响应时间影响；本地处理通常随输入规模线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于文件系统、网络、PLC/串口设备或外部服务响应。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W×H) |
+| 典型耗时 (Typical Latency) | 耗时主要取决于磁盘 I/O、相机曝光/触发等待及图像编解码开销（常规百万像素级文件解码约数毫秒） |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -128,16 +131,19 @@
 - 执行失败契约：源码中发现 16 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要把视觉流程与文件、HTTP、数据库、PLC、MQTT 或串口等外部系统连接的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：产线工业相机（软件触发、连续帧流、光电/串口光电触发）在线实时取图
+- 适合 (Suitable)：离线算法调优或回归测试时从本地图像文件或运行时注入帧加载原始位深图像
+- 不适合 (Not Suitable)：未经相机绑定管理配置的多相机硬件级严格微秒同步采图
+- 不适合 (Not Suitable)：直接拉取 RTSP/HTTP 网络视频流（需先接入相机流服务）
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-3. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+1. 运行时权威采集源与文件路径以算子参数为准，FilePath 输入端口不覆盖静态资源快照
+2. 相机源模式下实际曝光、增益与触发模式优先读取已启用 CameraBindingConfig 中的配置值
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+5. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

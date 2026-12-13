@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对检测框执行非极大值抑制。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `按类别分组贪心非极大值抑制（Class-wise Greedy NMS）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：先过滤低于 ScoreThreshold 的候选框，按 Label（忽略大小写）分组后依置信度降序、面积降序执行贪心 IoU 抑制，再按 MaxDetections 截断全局保留总数并生成统计诊断字典与可选标注图像。
 - 先校验必填输入：`Detections`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`、`SourceImage`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,42 +37,39 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `按类别分组置信度排序 + 轴对齐矩形 IoU 计算 + OpenCvSharp.Cv2.Rectangle`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Rectangle`
 - `Cv2.PutText`
-- `Math.Max`
-- `Math.Min`
-- `Math.Round`
-- `Math.Clamp`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `IouThreshold` | IoU阈值 | `double` | 0.45 | [0.1, 1] | Yes | - |
-| `ScoreThreshold` | 分数阈值 | `double` | 0.25 | [0, 1] | Yes | - |
-| `MaxDetections` | 最大检测数 | `int` | 100 | [1, 1000] | Yes | - |
-| `ShowSuppressed` | 显示被抑制框 | `bool` | true | - | Yes | - |
+| `IouThreshold` | IoU阈值 | `double` | 0.45 | [0.1, 1] | Yes | 交并比（IoU）抑制阈值（0.1~1.0）；同类别低分框与已保留框的 IoU 严格大于该值时被抑制。 |
+| `ScoreThreshold` | 分数阈值 | `double` | 0.25 | [0, 1] | Yes | 预筛选最低置信度阈值（0.0~1.0），低于此分数的候选框在执行 NMS 前直接剔除。 |
+| `MaxDetections` | 最大检测数 | `int` | 100 | [1, 1000] | Yes | 跨所有类别允许保留的最大检测框总数（1~1000），超出部分按置信度排序截断并归入抑制列表。 |
+| `ShowSuppressed` | 显示被抑制框 | `bool` | true | - | Yes | 在输出可视化图像时是否同时以红色细框绘制被抑制的候选框（标记前缀 S）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Detections` | Detections | `DetectionList` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Image` | Image | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `SourceImage` | Source Image | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Detections` | 检测结果 | `DetectionList` | Yes | 待执行非极大值抑制的检测框集合，支持 DetectionList、DetectionResult 序列或字典列表。 |
+| `Image` | 输入图像 | `Image` | No | 可选备用可视化底图；当未提供 SourceImage 时在此图像克隆上绘制保留框与被抑制框。 |
+| `SourceImage` | 原始图像 | `Image` | No | 优先使用的洁净原始底图，避免在上游已绘制过标注的图像上重复叠画。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Detections` | Detections | `DetectionList` | 检测列表结果，可连接筛选、NMS、顺序判定或结果输出节点。 |
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `InputCount` | Input Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SuppressedCount` | Suppressed Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SuppressedDetections` | Suppressed Detections | `DetectionList` | 检测列表结果，可连接筛选、NMS、顺序判定或结果输出节点。 |
-| `Diagnostics` | 诊断信息 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Detections` | 保留检测框 | `DetectionList` | 经类别内 IoU 抑制与最大数量截断后最终保留的检测框列表。 |
+| `Image` | 结果图像 | `Image` | 绘制了保留框（绿色 K）及可选被抑制框（红色 S）的可视化图像；无输入图时不生成该输出。 |
+| `Count` | 保留数量 | `Integer` | 最终保留输出的检测框数量。 |
+| `InputCount` | 输入数量 | `Integer` | 进入算子时的原始输入检测框总数量（含低于分数阈值的框）。 |
+| `SuppressedCount` | 抑制数量 | `Integer` | 因 IoU 超出阈值或超出 MaxDetections 截断而被抑制的候选框总数。 |
+| `SuppressedDetections` | 被抑制检测框 | `DetectionList` | 被 IoU 抑制或超出最大数量截断的检测框集合（不含低于 ScoreThreshold 的预筛框）。 |
+| `Diagnostics` | 诊断信息 | `Any` | 包含输入数、过筛候选数、保留数、抑制数及生效阈值快照的诊断字典。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -98,24 +97,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`79F956B20D31992C433603B495614A76B7039DD2348EB97CCC3AEF1AE26E6585`
+- 组合指纹 (Generation Fingerprint)：`73AD525CC46EEEDDAE0A771926412D7575B8D5F4CFEB6F455C29BC8CB98E88D5`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `CandidateCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `KeptCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `KeptDetections` | `DetectionList` | 源码通过输出字典索引赋值写入。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(N^2)，N 为通过分数阈值后的候选框数量 |
+| 典型耗时 (Typical Latency) | 纯数据 < 0.5 ms；含图像标注约 1~4 ms |
+| 内存特征 (Memory Profile) | O(N)，含图像输出时额外克隆一帧图像内存 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -124,15 +120,19 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：多尺度滑动窗口或深度学习检测模型输出重叠框的后处理去重。
+- 适合 (Suitable)：需要同时审计保留框与被抑制框并对比绘制在洁净原图上的调试场景。
+- 不适合 (Not Suitable)：跨不同类别之间的互斥抑制（本算子仅在相同 Label 组内计算 IoU 抑制）。
+- 不适合 (Not Suitable)：旋转边界框（OBB）或多边形掩码的重叠抑制。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 低于 ScoreThreshold 的框在预过滤阶段直接丢弃，不会计入 SuppressedDetections 与 SuppressedCount。
+2. 超出 MaxDetections 上限被截断的高分框会被追加入 SuppressedDetections 列表。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

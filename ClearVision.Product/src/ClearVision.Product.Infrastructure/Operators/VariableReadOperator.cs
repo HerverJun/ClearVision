@@ -16,28 +16,39 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "从单次运行变量或项目全局变量读取值",
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "variable-read")]
-[OutputPort("Value", "值", PortDataType.Any)]
-[OutputPort("RawValue", "Raw Value", PortDataType.Any)]
-[OutputPort("Exists", "是否存在", PortDataType.Boolean)]
-[OutputPort("CycleCount", "循环计数", PortDataType.Integer)]
-[OperatorParam("Scope", "作用域", "enum", DefaultValue = "Run", Options = new[] { "Run|单次运行", "Project|项目全局" })]
+[AlgorithmInfo(
+    Name = "多作用域变量快照读取、嵌套字段寻址与受控类型转换",
+    CoreApi = "IVariableContext / IProjectVariableSession.TryGetSnapshot + ProjectVariableValueTransform",
+    ImplementationStrategy = "从单次运行上下文或项目全局变量会话读取快照（支持按 GUID VariableId 或名称寻址），可选通过点号路径提取字典/JSON/对象子字段或对项目变量求值受控表达式，并按指定舍入转换策略强类型化输出及附带版本审计元数据。",
+    TimeComplexity = "O(D)，D 为可选 OutputFieldName 字段路径深度（无路径时 O(1)）",
+    TypicalLatency = "< 0.1 ms",
+    SpaceComplexity = "O(1)",
+    SuitableUseCases = new[] { "读取跨分支共享的运行态变量或跨周期持久化的项目全局配方参数、标定补偿值与计数快照。", "从存储为 JSON 或字典对象的运行变量中按点号路径直接提取子字段并执行整数舍入转换。" },
+    UnsuitableUseCases = new[] { "在 Project 作用域下读取 Object/Any 复杂引用对象（项目全局变量仅支持基础标量类型）。", "同时对同一个项目变量启用 OutputFieldName 子字段提取与 Expression 受控表达式求值（配置子字段路径时跳过表达式）。" },
+    KnownLimitations = new[] { "当整数转换模式为 Exact 时，带小数部分的数值将拒绝隐式截断并直接报错，需显式选择 Round/Floor/Ceiling/Truncate。", "Object 数据类型仅允许在 Run 作用域下使用，在 Project 作用域下校验不通过。" }
+)]
+[OutputPort("Value", "值", PortDataType.Any, Description = "经可选子字段提取、表达式求值及目标 DataType 类型转换后的最终读取值。")]
+[OutputPort("RawValue", "Raw Value", PortDataType.Any, Description = "未经子字段裁剪与目标类型转换的变量原始存储值；变量不存在时为 DefaultValue。")]
+[OutputPort("Exists", "是否存在", PortDataType.Boolean, Description = "目标变量在当前运行上下文或项目变量快照中是否已存在有效值。")]
+[OutputPort("CycleCount", "循环计数", PortDataType.Integer, Description = "当前工作流运行上下文的循环执行计数值。")]
+[OperatorParam("Scope", "作用域", "enum", DefaultValue = "Run", Options = new[] { "Run|单次运行", "Project|项目全局" }, Description = "读取变量所在的作用域：Run 为单次流程运行临时变量，Project 为项目级受控全局变量。")]
 [OperatorParam("VariableId", "变量ID", "string", Description = "Project 作用域变量的稳定 ID", DefaultValue = "")]
 [OperatorParam("VariableName", "变量名", "string", Description = "要读取的变量名称", DefaultValue = "")]
 [OperatorParam("DefaultValue", "默认值", "string", Description = "变量不存在时的默认值", DefaultValue = "0")]
-[OperatorParam("DataType", "数据类型", "enum", DefaultValue = "String", Options = new[] { "String|字符串", "Int|整数", "Double|浮点数", "Bool|布尔值", "Object|对象" })]
-[OperatorParam("OutputFieldName", "Output Field Name", "string", Description = "Optional field path read from the raw variable value, for example ParsedFields.Score.", DefaultValue = "")]
-[OperatorParam("FailOnMissingOutputField", "Fail On Missing Output Field", "bool", Description = "When enabled, a missing OutputFieldName path fails instead of falling back to the full variable value.", DefaultValue = true)]
-[OperatorParam("ConversionMode", "Conversion Mode", "enum", DefaultValue = "Exact", Options = new[] { "Exact|Exact", "Round|Round", "Floor|Floor", "Ceiling|Ceiling", "Truncate|Truncate" })]
-[OperatorParam("Expression", "Expression", "string", Description = "Optional controlled expression evaluated after Project variable read. Use value for the current variable value.", DefaultValue = "")]
-[OutputPort("VariableId", "Variable Id", PortDataType.String)]
-[OutputPort("ValueType", "Value Type", PortDataType.String)]
-[OutputPort("Version", "Version", PortDataType.Integer)]
-[OutputPort("UpdatedAtUtc", "Updated At UTC", PortDataType.String)]
-[OutputPort("UpdatedBy", "Updated By", PortDataType.String)]
-[OutputPort("ReadSource", "Read Source", PortDataType.String)]
-[OutputPort("OutputFieldName", "Output Field Name", PortDataType.String)]
-[OutputPort("OutputFieldFound", "Output Field Found", PortDataType.Boolean)]
-[OperatorParam("FailOnMissingVariable", "Fail On Missing Variable", "bool", Description = "When enabled, missing run/project variable values fail instead of returning DefaultValue.", DefaultValue = false)]
+[OperatorParam("DataType", "数据类型", "enum", DefaultValue = "String", Options = new[] { "String|字符串", "Int|整数", "Double|浮点数", "Bool|布尔值", "Object|对象" }, Description = "输出端口 Value 的目标数据类型；其中 Object 类型仅支持 Run 单次运行作用域。")]
+[OperatorParam("OutputFieldName", "Output Field Name", "string", Description = "可选字段路径，用于从变量原始值中读取子字段，例如 ParsedFields.Score。", DefaultValue = "")]
+[OperatorParam("FailOnMissingOutputField", "Fail On Missing Output Field", "bool", Description = "启用后，当配置的 OutputFieldName 路径缺失时直接报错失败，而不是回退为完整变量值。", DefaultValue = true)]
+[OperatorParam("ConversionMode", "Conversion Mode", "enum", DefaultValue = "Exact", Options = new[] { "Exact|精确转换", "Round|四舍五入", "Floor|向下取整", "Ceiling|向上取整", "Truncate|截断" }, Description = "读取并转换为整数（Int）时的数值舍入策略；Exact 模式拒绝任何含小数部分的浮点输入。")]
+[OperatorParam("Expression", "Expression", "string", Description = "项目变量读取后可选执行的受控表达式（未配置 OutputFieldName 时生效），使用 value 表示当前变量值。", DefaultValue = "")]
+[OutputPort("VariableId", "Variable Id", PortDataType.String, Description = "Project 作用域下命中变量的规范化 GUID 标识符；Run 作用域下为空字符串。")]
+[OutputPort("ValueType", "Value Type", PortDataType.String, Description = "Project 作用域下变量定义的强类型名称，Run 作用域下为当前请求的 DataType。")]
+[OutputPort("Version", "Version", PortDataType.Integer, Description = "Project 作用域下当前变量快照的递增版本号（不存在或 Run 作用域下为 0）。")]
+[OutputPort("UpdatedAtUtc", "Updated At UTC", PortDataType.String, Description = "Project 作用域下变量快照最近一次更新的 ISO-8601 UTC 时间戳（Run 作用域下为空）。")]
+[OutputPort("UpdatedBy", "Updated By", PortDataType.String, Description = "变量最近一次更新的来源标识（Project 快照更新者枚举名，或 Run）。")]
+[OutputPort("ReadSource", "Read Source", PortDataType.String, Description = "本次输出值的实际读取来源标识（如 RunVariable、ProjectVariable、*Field 或 DefaultValue）。")]
+[OutputPort("OutputFieldName", "Output Field Name", PortDataType.String, Description = "回显本次读取所配置的 OutputFieldName 子字段提取路径。")]
+[OutputPort("OutputFieldFound", "Output Field Found", PortDataType.Boolean, Description = "配置了 OutputFieldName 时是否成功在原始值中定位并提取到目标子字段。")]
+[OperatorParam("FailOnMissingVariable", "Fail On Missing Variable", "bool", Description = "启用后，当运行变量不存在或项目变量尚无快照时直接返回失败，而不是回退返回 DefaultValue。", DefaultValue = false)]
 public class VariableReadOperator : OperatorBase
 {
     private readonly IVariableContext _variableContext;

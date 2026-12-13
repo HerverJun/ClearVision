@@ -17,44 +17,44 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1"
 )]
 [AlgorithmInfo(
-    Name = "Hand-Eye Consistency Validation",
-    CoreApi = "Pose consistency over static-reference transforms",
-    TimeComplexity = "O(N)",
-    TypicalLatency = "HandEyeCalibrationValidatorContractRunner baseline: 24 cases passed, avg runtime about 1.8 ms on synthetic pose bundles.",
-    SpaceComplexity = "O(N)",
-    ImplementationStrategy = "Parse robot poses, board poses, and a CalibrationBundleV2 hand-eye transform, evaluate eye-in-hand or eye-to-hand pose consistency, then emit scalar errors, quality, HTML report, suggestions, and an updated calibration bundle.",
+    Name = "手眼标定三维位姿一致性验证",
+    CoreApi = "CalibrationBundleV2Json.TryDeserialize -> HandEyeCalibrationValidator.Validate",
+    ImplementationStrategy = "解析独立验证集的机器人位姿、标定板位姿与 HandEye 类型 CalibrationBundleV2 标定包，基于静态参考系闭环约束评估眼在手上或眼在手外构型下的平移与旋转一致性，输出标量误差、质量评级、HTML 报告、改进建议及更新质量元数据后的标定包。",
+    TimeComplexity = "O(N)（N 为验证位姿对数量）",
+    TypicalLatency = "HandEyeCalibrationValidatorContractRunner 契约基线：24 组用例通过，合成位姿包平均耗时约 1.8 ms",
+    SpaceComplexity = "O(N)（存储 N 组验证位姿矩阵与一致性报告数据）",
     SuitableUseCases = new[]
     {
-        "Offline or commissioning checks for hand-eye calibration consistency using known robot and board pose samples.",
-        "Quality-gating a CalibrationBundleV2 before downstream pixel/world or robot-coordinate transforms consume it.",
-        "Producing operator-facing diagnostics and suggested validation poses after calibration."
+        "使用独立采集的机器人与标定板位姿样本，对手眼标定结果进行离线复核或现场调试一致性检验。",
+        "在下游坐标转换算子消费 CalibrationBundleV2 之前执行自动化质量门禁拦截。",
+        "生成面向现场工程师的可视化 HTML 精度诊断报告与补充验证位姿建议。"
     },
     UnsuitableUseCases = new[]
     {
-        "Solving the hand-eye transform itself; use HandEyeCalibration for AX=XB estimation.",
-        "Validating arbitrary malformed pose arrays without first normalizing them to the platform pose schema.",
-        "Treating the HTML report as a machine contract; consume scalar errors and Quality for automation."
+        "从零求解手眼变换矩阵本身（AX=XB 求解请使用 HandEyeCalibration 算子）。",
+        "直接输入未按平台标准位姿 Schema 归一化的任意畸形位姿数组。",
+        "将 HTML 报告文本作为下游自动化解析契约（自动化逻辑应消费标量误差与 Quality 端口）。"
     },
     KnownLimitations = new[]
     {
-        "Missing RobotPoses or CalibrationBoardPoses fail the contract, but callers should not bind to exact localized error text.",
-        "Pose JSON must follow the platform Matrix4x4 row-order serialization used by Pose3DSerialization.",
-        "Quality thresholds are consistency gates for validation samples, not a complete production metrology uncertainty model."
+        "缺失 RobotPoses 或 CalibrationBoardPoses 会触发执行失败，调用方不应硬编码绑定具体错误文本。",
+        "位姿 JSON 必须遵循 Pose3DSerialization 使用的平台 Matrix4x4 行主序序列化格式。",
+        "质量阈值是基于验证样本闭环一致性的工程门禁，不等同于完整的产线计量不确定度模型。"
     },
     Dependencies = new[] { "System.Numerics" }
 )]
-[InputPort("RobotPoses", "Robot Poses", PortDataType.Any, IsRequired = true)]
-[InputPort("CalibrationBoardPoses", "Calibration Board Poses", PortDataType.Any, IsRequired = true)]
-[InputPort("CalibrationData", "Calibration Data", PortDataType.String, IsRequired = false)]
-[OutputPort("CalibrationData", "Calibration Data", PortDataType.String)]
-[OutputPort("MeanError", "Mean Error", PortDataType.Float)]
-[OutputPort("MaxError", "Max Error", PortDataType.Float)]
-[OutputPort("MeanRotationError", "Mean Rotation Error", PortDataType.Float)]
-[OutputPort("Quality", "Quality", PortDataType.String)]
-[OutputPort("HtmlReport", "HTML Report", PortDataType.String)]
-[OutputPort("Suggestions", "Suggestions", PortDataType.Any)]
-[OutputPort("SuggestedValidationPoses", "Suggested Validation Poses", PortDataType.String)]
-[OperatorParam("CalibrationType", "Calibration Type", "enum", DefaultValue = "eye_in_hand", Options = new[] { "eye_in_hand|Eye In Hand", "eye_to_hand|Eye To Hand" })]
+[InputPort("RobotPoses", "机器人位姿列表", PortDataType.Any, IsRequired = true, Description = "用于精度验证的机器人 4x4 齐次位姿序列，必须与标定板位姿按采样顺序一一对应。")]
+[InputPort("CalibrationBoardPoses", "标定板位姿列表", PortDataType.Any, IsRequired = true, Description = "用于精度验证的相机系标定板 4x4 齐次外参位姿序列，数量须与机器人位姿一致。")]
+[InputPort("CalibrationData", "标定数据", PortDataType.String, IsRequired = false, Description = "待验证的 HandEye 类型 CalibrationBundleV2 JSON 字符串（必须包含有效的 Transform3D 刚体矩阵）。")]
+[OutputPort("CalibrationData", "标定数据", PortDataType.String, Description = "写入最新验证误差、质量等级与 Accepted 门禁状态后的 HandEye 类型 CalibrationBundleV2 JSON 字符串。")]
+[OutputPort("MeanError", "平均误差", PortDataType.Float, Description = "验证位姿集上的闭环平均三维平移误差（单位与标定包 Unit 一致，通常为 m）。")]
+[OutputPort("MaxError", "最大误差", PortDataType.Float, Description = "验证位姿集上的闭环最大单点三维平移误差（单位与标定包 Unit 一致，通常为 m）。")]
+[OutputPort("MeanRotationError", "平均旋转误差", PortDataType.Float, Description = "验证位姿集上的闭环平均姿态旋转角度残差（单位：度 deg）。")]
+[OutputPort("Quality", "质量评级", PortDataType.String, Description = "手眼一致性验证质量评级（如 excellent、good、acceptable、poor），poor 表示未通过验收。")]
+[OutputPort("HtmlReport", "HTML诊断报告", PortDataType.String, Description = "包含逐位姿残差明细与统计评估的可视化 HTML 验证报告文本。")]
+[OutputPort("Suggestions", "优化建议", PortDataType.Any, Description = "根据验证误差分布生成的标定重采或工装排查建议列表。")]
+[OutputPort("SuggestedValidationPoses", "建议验证位姿", PortDataType.String, Description = "推荐补充测试的机器人验证位姿 JSON 字符串。")]
+[OperatorParam("CalibrationType", "Calibration Type", "enum", DefaultValue = "eye_in_hand", Options = new[] { "eye_in_hand|眼在手上", "eye_to_hand|眼在手外" }, Description = "待验证的手眼系统构型：eye_in_hand 为相机随机械臂末端运动，eye_to_hand 为相机固定安装于基座外部。")]
 public sealed class HandEyeCalibrationValidatorOperator : OperatorBase
 {
     public HandEyeCalibrationValidatorOperator(ILogger<HandEyeCalibrationValidatorOperator> logger)

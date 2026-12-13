@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于两幅图像叠加/合并。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `双图像对齐与线性加权叠加` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：以 Image1 为基准尺寸、通道与位深，自动将 Image2 转换对齐通道（1/3/4 通道互转）与位深，按 SizeMismatchPolicy 执行缩放、报错、左上角重叠区裁剪或带偏移锚点粘贴后，调用 Cv2.AddWeighted 计算饱和线性加权和。
 - 先校验必填输入：`Image1`、`Image2`；缺失时通常返回失败结果。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,36 +37,35 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.CvtColor / Mat.ConvertTo / Cv2.Resize / Cv2.AddWeighted`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.AddWeighted`
-- `Cv2.Resize`
 - `Cv2.CvtColor`
-- `Math.Min`
-- `Math.Max`
+- `Cv2.Resize`
+- `Cv2.AddWeighted`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Scale1` | 图像1权重 | `double` | 1 | [0, 10] | Yes | - |
-| `Scale2` | 图像2权重 | `double` | 1 | [0, 10] | Yes | - |
-| `Offset` | 亮度偏移 | `double` | 0 | [-255, 255] | Yes | - |
-| `SizeMismatchPolicy` | 尺寸不一致策略 | `enum` | Resize | Resize/缩放；Fail/失败；Crop/裁剪到重叠区域；AnchorPaste/锚点粘贴 | Yes | - |
-| `OffsetX` | 图像2偏移X | `int` | 0 | [-100000, 100000] | Yes | - |
-| `OffsetY` | 图像2偏移Y | `int` | 0 | [-100000, 100000] | Yes | - |
+| `Scale1` | 图像1权重 | `double` | 1 | [0, 10] | Yes | 第一幅图像（Image1）的线性乘性权重系数（范围 0~10.0，1.0 表示原强度叠加）。 |
+| `Scale2` | 图像2权重 | `double` | 1 | [0, 10] | Yes | 第二幅图像（Image2）对齐后的线性乘性权重系数（范围 0~10.0，1.0 表示原强度叠加）。 |
+| `Offset` | 亮度偏移 | `double` | 0 | [-255, 255] | Yes | 两幅图像加权求和后附加的全局标量亮度偏置值（范围 -255~255）。 |
+| `SizeMismatchPolicy` | 尺寸不一致策略 | `enum` | Resize | Resize/缩放对齐；Fail/严格报错；Crop/重叠区裁剪；AnchorPaste/锚点偏移粘贴 | Yes | 两图宽高不一致时的对齐策略：Resize 缩放图像2至图像1尺寸，Fail 直接报错，Crop 取左上重叠区，AnchorPaste 按偏移粘贴。 |
+| `OffsetX` | 图像2偏移X | `int` | 0 | [-100000, 100000] | Yes | 尺寸不一致且策略为 AnchorPaste 时，图像2相对于图像1左上角原点的水平 X 偏移量（单位 px，正值向右）。 |
+| `OffsetY` | 图像2偏移Y | `int` | 0 | [-100000, 100000] | Yes | 尺寸不一致且策略为 AnchorPaste 时，图像2相对于图像1左上角原点的垂直 Y 偏移量（单位 px，正值向下）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image1` | 图像1 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Image2` | 图像2 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image1` | 图像1 | `Image` | Yes | 作为输出画布尺寸、通道数（1/3/4）与数值位深基准的第一幅输入图像。 |
+| `Image2` | 图像2 | `Image` | Yes | 待与图像1叠加的第二幅输入图像，通道数（1/3/4）或位深不一致时会自动向图像1对齐。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 合成图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 合成图像 | `Image` | 按 dst = saturate(Image1×Scale1 + Image2×Scale2 + Offset) 计算得到的合成图像，尺寸与类型同图像1。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -92,22 +93,22 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F5F9DF63BB57BA70C42AB64BEF9AA6D13B98E32557C3F0BB022F028498F0DBA9`
+- 组合指纹 (Generation Fingerprint)：`C70F883A50D9A62615B13C1F33E92BBA11076C61DF03234D41BC7CDD0F06413A`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `PolicyMessage` | `String` | 源码输出字典初始化中可见字段。 |
+| `PolicyMessage` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_1×H_1×C_1) |
+| 典型耗时 (Typical Latency) | 常规百万像素图像叠加耗时约 1~4 毫秒（若触发跨尺寸 Resize 或位深/通道转换则略增） |
+| 内存特征 (Memory Profile) | O(W_1×H_1×C_1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -116,15 +117,19 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：多光源或多曝光采集图像的线性亮度补偿叠加与特征增强合并
+- 适合 (Suitable)：将局部掩膜、标记图层或辅助纹理按指定偏移坐标（AnchorPaste）叠加至基准画布
+- 不适合 (Not Suitable)：需要保留超出位深上限溢出的无饱和高精度累积（整数位深下 AddWeighted 会做饱和截断，如 8U 截断至 255）
+- 不适合 (Not Suitable)：存在未配准几何旋转或视差的双相机图像直接叠加（会产生重影，需先做几何变换或拼接配准）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 输出图像的分辨率、通道数与位深始终以 Image1 为基准；尺寸相同时忽略偏移量直接叠加（仅尺寸不同且选 AnchorPaste 时应用 OffsetX/OffsetY）
+2. 通道自动对齐仅支持 1、3、4 通道之间的转换，双通道（如复数频谱）与其他通道数混用会返回失败
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

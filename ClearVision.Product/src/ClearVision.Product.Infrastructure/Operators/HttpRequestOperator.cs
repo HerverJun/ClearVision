@@ -33,18 +33,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "http",
     Version = "1.0.1"
 )]
-[InputPort("Body", "请求体", PortDataType.String, IsRequired = false)]
-[InputPort("Headers", "请求头", PortDataType.Any, IsRequired = false)]
-[OutputPort("Response", "响应内容", PortDataType.String)]
-[OutputPort("StatusCode", "状态码", PortDataType.Integer)]
-[OutputPort("IsSuccess", "是否成功", PortDataType.Boolean)]
+[AlgorithmInfo(
+    Name = "受出站资源策略管控的 RESTful HTTP 客户端请求与幂等重试",
+    CoreApi = "IHttpResourceBroker.SendAsync + CancellationTokenSource 超时链接 + 幂等方法重试控制",
+    ImplementationStrategy = "校验无内嵌凭据的合法 http/https 绝对 URI，组装可选上游 Body 文本与自定义 Headers 字典，委托 IHttpResourceBroker 执行受出站安全策略约束的异步请求；仅对 GET 等幂等方法在超时、网络异常或非 2xx 响应时按 RetryCount 与 RetryDelayMs 执行延迟重试。",
+    TimeComplexity = "O(L_req + L_resp) 序列化与报文读取，受网络 RTT 主导",
+    TypicalLatency = "局域网 MES/服务通常 5~100 ms（取决于远端接口响应与重试次数）",
+    SpaceComplexity = "O(L_req + L_resp)",
+    SuitableUseCases = new[] { "向工厂 MES、QMS 或立体库/AGV 调度系统上报检测结果 JSON 报文。", "通过 GET 接口查询工单配方参数、条码状态或工艺校验信息。" },
+    UnsuitableUseCases = new[] { "毫秒级高频硬实时控制闭环（应使用工业以太网 PLC 协议或硬件 IO）。", "大体积原始图像或视频流的直接二进制分块上传。" },
+    KnownLimitations = new[] { "为防止重复提交产生业务副作用，POST、PUT、DELETE 等非幂等方法即使配置了 RetryCount > 0 也不会自动重试。", "远端返回非 2xx HTTP 状态码（如 400/500）时算子直接判定为执行失败，且 URL 中禁止包含 user:pass@ 用户凭据。" }
+)]
+[InputPort("Body", "请求体", PortDataType.String, IsRequired = false, Description = "可选的 HTTP 请求正文文本（如序列化后的 JSON 字符串），通常在 POST/PUT 请求中发送。")]
+[InputPort("Headers", "请求头", PortDataType.Any, IsRequired = false, Description = "可选的自定义 HTTP 请求头键值字典（Dictionary<string, object>），各键值自动转为字符串注入请求。")]
+[OutputPort("Response", "响应内容", PortDataType.String, Description = "远端 HTTP 服务端在 2xx 成功状态下返回的响应正文字符串。")]
+[OutputPort("StatusCode", "状态码", PortDataType.Integer, Description = "远端服务返回的标准 HTTP 整型状态码（如 200、201、204）。")]
+[OutputPort("IsSuccess", "是否成功", PortDataType.Boolean, Description = "HTTP 响应状态码是否处于 200~299 成功区间。")]
 [OperatorParameterRule("Url", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.NetworkEndpoint, ReasonCode = "HTTP_URL_REQUIRED")]
-[OperatorParam("Url", "API 地址", "string", DefaultValue = "")]
-[OperatorParam("Method", "方法", "enum", DefaultValue = "POST", Options = new[] { "GET|GET", "POST|POST", "PUT|PUT", "DELETE|DELETE" })]
-[OperatorParam("TimeoutMs", "超时(ms)", "int", DefaultValue = 10000, Min = 1000, Max = 60000)]
-[OperatorParam("RetryCount", "最大重试", "int", DefaultValue = 0, Min = 0, Max = 5)]
-[OperatorParam("ContentType", "内容类型", "string", DefaultValue = "application/json")]
-[OperatorParam("RetryDelayMs", "重试延迟(ms)", "int", DefaultValue = 1000, Min = 0, Max = 10000)]
+[OperatorParam("Url", "API 地址", "string", DefaultValue = "", Description = "目标 REST 接口的完整 http:// 或 https:// 绝对地址（不得包含用户名密码等内嵌凭据）。")]
+[OperatorParam("Method", "方法", "enum", DefaultValue = "POST", Options = new[] { "GET|GET请求", "POST|POST提交", "PUT|PUT更新", "DELETE|DELETE删除" }, Description = "HTTP 请求动作类型；其中仅 GET 请求允许在失败时触发自动重试，写请求不自动重试。")]
+[OperatorParam("TimeoutMs", "超时(ms)", "int", DefaultValue = 10000, Min = 1000, Max = 60000, Description = "单次 HTTP 请求尝试的超时时间（毫秒，范围 1000~60000）。")]
+[OperatorParam("RetryCount", "最大重试", "int", DefaultValue = 0, Min = 0, Max = 5, Description = "GET 等幂等请求失败或超时后的最大额外重试次数（0~5）；POST/PUT/DELETE 忽略此配置。")]
+[OperatorParam("ContentType", "内容类型", "string", DefaultValue = "application/json", Description = "发送请求体时声明的 MIME 内容类型标头（例如 application/json 或 text/plain）。")]
+[OperatorParam("RetryDelayMs", "重试延迟(ms)", "int", DefaultValue = 1000, Min = 0, Max = 10000, Description = "相邻两次自动重试之间的异步等待间隔时间（毫秒，范围 0~10000）。")]
 public class HttpRequestOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.HttpRequest;

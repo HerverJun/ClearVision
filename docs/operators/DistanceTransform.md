@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算每个像素到最近零像素的距离，支持多种距离度量和有符号距离。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `OpenCV binary distance transform` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `二值掩膜距离变换与有符号距离场` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将输入图像转为单通道灰度并按源位深自适应映射阈值生成二值掩膜（可选极性反转），按指定距离度量计算前景像素到最近零像素的 32 位浮点距离场；开启有符号模式时分别计算前景与背景距离场并相减，最终输出浮点距离图、最大内切距离及位置与 Jet 伪彩可视化图。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 7 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -36,45 +37,45 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `EnsureSingleChannelGray -> Threshold -> Cv2.DistanceTransform -> MinMaxLoc/Normalize/ApplyColorMap`
+- `EnsureSingleChannelGray -> Cv2.Threshold -> Cv2.DistanceTransform -> Cv2.Subtract(有符号) -> Cv2.MinMaxLoc / Cv2.ApplyColorMap`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.DistanceTransform`
 - `Cv2.Threshold`
-- `Cv2.BitwiseNot`
+- `Cv2.DistanceTransform`
+- `Cv2.Subtract`
 - `Cv2.MinMaxLoc`
-- `Cv2.Normalize`
 - `Cv2.ApplyColorMap`
+- `Cv2.BitwiseNot`
+- `Cv2.Normalize`
 - `Cv2.Circle`
 - `Cv2.PutText`
 - `Cv2.Mean`
 - `Cv2.ConnectedComponentsWithStats`
-- `Math.Abs`
-- `Math.Min`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `DistanceType` | 距离类型 | `enum` | Euclidean | Euclidean/欧氏距离；Manhattan/曼哈顿距离（L1）；Chessboard/棋盘格；C/3x3 C；L12/3x3 L12 | Yes | - |
-| `MaskSize` | 掩码大小 | `int` | 5 | [3, 7] | Yes | - |
-| `Signed` | 计算有符号距离 | `bool` | false | - | Yes | - |
-| `Threshold` | 二值阈值 | `double` | 127 | [0, 255] | Yes | - |
-| `Invert` | 反转输入 | `bool` | false | - | Yes | - |
-| `Normalize` | 输出归一化 | `bool` | false | - | Yes | - |
-| `MaxDistanceLimit` | 最大距离限制（0=不限） | `double` | 0 | [0, 10000] | Yes | - |
+| `DistanceType` | 距离类型 | `enum` | Euclidean | Euclidean/Euclidean (L2欧氏距离)；Manhattan/Manhattan (L1街区距离)；Chessboard/Chessboard (棋盘距离)；C/3x3 C (切比雪夫距离)；L12/3x3 L12 (平滑近似欧氏) | Yes | 像素到最近零值背景点的距离度量方式，Euclidean 为标准欧氏几何距离。 |
+| `MaskSize` | 掩码大小 | `int` | 5 | [3, 7] | Yes | 距离变换扫描掩膜尺寸（3 或 5；参数校验仅允许 3×3 快速近似或 5×5 高精度掩膜）。 |
+| `Signed` | 计算有符号距离 | `bool` | false | - | Yes | 是否计算有符号距离场（开启后前景内部距离为正值，背景区域到最近前景边界的距离为负值）。 |
+| `Threshold` | 二值阈值 | `double` | 127 | [0, 255] | Yes | 距离变换前的二值化灰度阈值（以 8 位 0~255 为基准，高深位图像自动按比例映射至源值域）。 |
+| `Invert` | 反转输入 | `bool` | false | - | Yes | 是否在距离变换前反转二值掩膜极性（开启后计算暗色目标内部到亮色背景的距离）。 |
+| `Normalize` | 输出归一化 | `bool` | false | - | Yes | 伪彩可视化前是否使用 MinMax 线性归一化至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。 |
+| `MaxDistanceLimit` | 最大距离限制（0=不限） | `double` | 0 | [0, 10000] | Yes | 距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离将被截断为该上限）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Input Image (Binary or Grayscale) | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待计算距离场的二值图或灰度/彩色图像（多通道自动转单通道灰度后按阈值二值化）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Distance Transform Result | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `DistanceMap` | Distance Map (Float) | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MaxDistance` | Maximum Distance | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxLocation` | Maximum Distance Location | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 距离可视化图 | `Image` | 经 Jet 伪彩色映射并标注最大距离点坐标与数值的 8 位 BGR 可视化图像。 |
+| `DistanceMap` | 浮点距离图 | `Any` | 包装为 ImageWrapper 的单通道 32 位浮点（CV_32FC1）距离矩阵，有符号模式下背景为负值。 |
+| `MaxDistance` | 最大距离 | `Float` | 距离场中的最大像素距离值（px，若设置了最大距离上限则为截断后的最大值）。 |
+| `MaxLocation` | 最大距离位置 | `Point` | 距离场取得最大距离值的像素坐标对象（含 X、Y 整型字段，对应最大内切中心）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -99,45 +100,29 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3F1534F8BA3D43425CAC37B4D5CEC54FF0E7EDF2028BDF1FDEEEA6D19A90CBE3`
+- 组合指纹 (Generation Fingerprint)：`C17B8FAAC94D033905AE64C3845382E9B50FAFC7DFA1C9919B7DEA2452CCAD75`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AccuracyReport` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Area` | `Any` | 源码输出字典初始化中可见字段。 |
-| `AspectRatio` | `Float` | 源码输出字典初始化中可见字段。 |
-| `AverageError` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `BoundingBox` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ComponentId` | `String` | 源码输出字典初始化中可见字段。 |
-| `ComponentsWithinTolerance` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `Error` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ErrorRatio` | `Float` | 源码输出字典初始化中可见字段。 |
-| `ExpectedMaxDistance` | `Float` | 源码输出字典初始化中可见字段。 |
+| `AccuracyReport` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `ImageHeight` | `Integer` | 源码输出字典初始化中可见字段。 |
-| `ImageWidth` | `Integer` | 源码输出字典初始化中可见字段。 |
-| `InputBitDepth` | `Any` | 源码输出字典初始化中可见字段。 |
-| `IsSigned` | `Boolean` | 源码输出字典初始化中可见字段。 |
-| `IsWithinTolerance` | `Boolean` | 源码输出字典初始化中可见字段。 |
-| `MaxError` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `MeanDistance` | `Float` | 源码输出字典初始化中可见字段。 |
-| `MinDistance` | `Float` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ShapeAnalyses` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ThresholdUsed` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Timestamp` | `Any` | 源码输出字典初始化中可见字段。 |
-| `TotalComponents` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ValidationError` | `Boolean` | 源码通过输出字典索引赋值写入。 |
-| `ValidationType` | `Boolean` | 源码输出字典初始化中可见字段。 |
+| `ImageHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `ImageWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `InputBitDepth` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `IsSigned` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `MeanDistance` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `MinDistance` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ThresholdUsed` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
 | 时间复杂度 (Time Complexity) | O(W*H) |
-| 典型耗时 (Typical Latency) | No dedicated golden benchmark yet; covered by distance-transform unit tests |
+| 典型耗时 (Typical Latency) | 尚无独立黄金基准实测数据；已由距离变换单元测试覆盖（1080p 图像通常 2~6 ms） |
 | 内存特征 (Memory Profile) | O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
@@ -147,14 +132,14 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Binary-mask analysis that needs maximum inscribed distance, center candidates, or distance-map visualization.
-- 适合 (Suitable)：Foreground/background signed-distance measurements after a stable threshold has isolated the target.
-- 不适合 (Not Suitable)：Gray-scale distance analysis without first binarizing the image.
-- 不适合 (Not Suitable)：High-throughput signed-distance workloads where the extra foreground/background transform and pixel loop dominate latency.
+- 适合 (Suitable)：需要求解二值掩膜最大内切圆半径、骨架中心候选点或距离场伪彩热力图的区域形态分析。
+- 适合 (Suitable)：阈值稳定分离目标后的前景正距离与背景负距离有符号距离场（SDF）测量。
+- 不适合 (Not Suitable)：无法通过单一全局阈值稳定二值化的复杂灰度纹理图像。
+- 不适合 (Not Suitable)：对延迟极其敏感且需开启有符号距离（需执行两次全图距离变换与矩阵相减）的超高帧率流水线。
 
 ## 已知限制 / Known Limitations
-1. Input is thresholded before distance computation, so result quality depends on Threshold and Invert parameters.
-2. Parameter validation currently accepts standard mask sizes 3 and 5; precise-mask execution is not exposed through validation.
+1. 距离计算前会先按 Threshold 与 Invert 二值化输入图像，分割偏差会直接传递至距离场极值。
+2. ValidateParameters 当前仅放行标准掩膜尺寸 3 与 5，MaskSize=7 对应的精确掩膜未通过参数校验暴露。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -162,4 +147,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

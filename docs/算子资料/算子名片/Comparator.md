@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于比较两个数值的大小关系，输出布尔判定结果与差值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `双精度标量关系比较与容差区间判定` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将必填输入 ValueA 与可选输入 ValueB（未提供时回退至 CompareValue）解析为双精度浮点数，计算差值 Difference = ValueA - ValueB，并根据所选关系算子、容差或闭区间上下限输出布尔结果。
 - 先校验必填输入：`ValueA`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`ValueB`。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,15 +37,15 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `double 算术差值计算 + Math.Abs 容差比对 + 闭区间边界检查`
 - `OperatorBase.Get*Param(...)`
-- `Math.Abs`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Condition` | 比较条件 | `enum` | GreaterThan | GreaterThan/大于；GreaterThanOrEqual/大于等于；LessThan/小于；LessThanOrEqual/小于等于；Equal/等于；NotEqual/不等于；InRange/在范围内 | Yes | - |
+| `Condition` | 比较条件 | `enum` | GreaterThan | GreaterThan/大于；GreaterThanOrEqual/大于等于；LessThan/小于；LessThanOrEqual/小于等于；Equal/等于；NotEqual/不等于；InRange/在范围内 | Yes | 数值比较关系类型；等于/不等于结合容差 Tolerance 判定，在范围内检查 [RangeMin, RangeMax] 闭区间。 |
 | `CompareValue` | 默认比较值 | `double` | 0 | - | Yes | 当 ValueB 未连线时使用此值 |
 | `Tolerance` | 容差 | `double` | 0.0001 | >= 0 | Yes | 等于/不等于判断的容差 |
 | `RangeMin` | 范围下限 | `double` | 0 | - | Yes | InRange 模式的下限 |
@@ -53,14 +55,14 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `ValueA` | 数值 A | `Float` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `ValueB` | 数值 B | `Float` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `ValueA` | 数值 A | `Float` | Yes | 参与比较的主数值输入（被减数），支持浮点、整数、十进制或可解析为数值的字符串。 |
+| `ValueB` | 数值 B | `Float` | No | 可选的参考比较数值（减数）；未连线或为 null 时自动使用参数 CompareValue。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Result` | 判定结果 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Difference` | 差值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Result` | 判定结果 | `Boolean` | 当前比较条件成立时输出 true，否则输出 false。 |
+| `Difference` | 差值 | `Float` | 两个操作数的有符号差值（ValueA - ValueB）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -74,7 +76,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3FD4BD6BB94D70D1198AE4C0CD8D9857CF4B2547E86CD19B35B1903366363303`
+- 组合指纹 (Generation Fingerprint)：`B0C365A9B348B71EE11A72DC7BC7A2568711844777399B454E9C358D085E5FED`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -83,9 +85,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1) |
+| 典型耗时 (Typical Latency) | < 0.05 ms |
+| 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -94,14 +96,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：尺寸测量值与标准公差上下限或基准值的超限判定。
+- 适合 (Suitable)：结合下游逻辑门或条件分支构建轻量级数值门控逻辑。
+- 不适合 (Not Suitable)：字符串、枚举或复杂结构字段的多类型条件路由（应使用条件分支或结果判定算子）。
+- 不适合 (Not Suitable)：数组或批量测量序列的逐元素向量化比较。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. InRange 模式仅检查 ValueA 是否落在 [RangeMin, RangeMax] 闭区间内，但 Difference 仍按 ValueA - ValueB 计算。
+2. 当 ValueB 显式传入非空但无法解析为数值的对象时会直接返回失败而非回退到 CompareValue。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

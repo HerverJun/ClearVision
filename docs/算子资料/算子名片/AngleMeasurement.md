@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于通过三点或两线计算角度，兼容亚像素级输入。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `二维三点/双线矢量夹角测量与不确定度传播` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：优先解析 Line1/Line2 双直线模式（求无限延长线交点为顶点并计算方向夹角），否则解析三点输入或回退坐标参数；执行零长度退化臂校验后计算夹角，并基于端点定位标准差进行一阶角度不确定度传播与可视化叠加。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Point1`、`Point2`、`Point3`、`Line1`、`Line2`。
 - 参数解析覆盖 7 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,46 +37,49 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `MeasurementGeometryHelper.AngleBetweenLineDirections / ThreePointAngleRadians / PropagateThreePointAngleUncertaintyDegrees（夹角与不确定度传播）, Cv2.Line/Circle/PutText`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.Circle`
 - `Cv2.Line`
+- `Cv2.Circle`
 - `Cv2.PutText`
-- `Math.Sqrt`
-- `Math.PI`
-- `Math.Max`
-- `Math.Clamp`
-- `Math.Round`
-- `OperatorExecutionOutput.Success(...)`
-- `OperatorExecutionOutput.Failure(...)`
+- `MeasurementGeometryHelper.AngleBetweenLineDirections`
+- `MeasurementGeometryHelper.ThreePointAngleRadians`
+- `MeasurementGeometryHelper.PropagateThreePointAngleUncertaintyDegrees`
+- `MeasurementGeometryHelper.IsFinite`
+- `MeasurementGeometryHelper.TryGetInfiniteLineIntersection`
+- `MeasurementGeometryHelper.TryParsePoint`
+- `MeasurementGeometryHelper.EstimateAnglePointSigma`
+- `MeasurementGeometryHelper.TryParseLine`
+- `MeasurementGeometryHelper.EstimateLineSigma`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Point1X` | Point1 X | `int` | 0 | - | Yes | - |
-| `Point1Y` | Point1 Y | `int` | 0 | - | Yes | - |
-| `Point2X` | Point2 X | `int` | 100 | - | Yes | - |
-| `Point2Y` | Point2 Y | `int` | 100 | - | Yes | - |
-| `Point3X` | Point3 X | `int` | 200 | - | Yes | - |
-| `Point3Y` | Point3 Y | `int` | 0 | - | Yes | - |
-| `Unit` | Angle Unit | `enum` | Degree | Degree；Radian | Yes | - |
+| `Point1X` | Point1 X | `int` | 0 | - | Yes | 未连接 Point1 输入端口时使用的第一臂端点 X 像素坐标（px）。 |
+| `Point1Y` | Point1 Y | `int` | 0 | - | Yes | 未连接 Point1 输入端口时使用的第一臂端点 Y 像素坐标（px）。 |
+| `Point2X` | Point2 X | `int` | 100 | - | Yes | 未连接 Point2 输入端口时使用的夹角顶点 X 像素坐标（px）。 |
+| `Point2Y` | Point2 Y | `int` | 100 | - | Yes | 未连接 Point2 输入端口时使用的夹角顶点 Y 像素坐标（px）。 |
+| `Point3X` | Point3 X | `int` | 200 | - | Yes | 未连接 Point3 输入端口时使用的第二臂端点 X 像素坐标（px）。 |
+| `Point3Y` | Point3 Y | `int` | 0 | - | Yes | 未连接 Point3 输入端口时使用的第二臂端点 Y 像素坐标（px）。 |
+| `Unit` | Angle Unit | `enum` | Degree | Degree/角度 (°)；Radian/弧度 (rad) | Yes | 输出角度的计量单位，支持角度制（°，0~180）或弧度制（rad，0~π）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Input Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Point1` | Point 1 | `Point` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Point2` | Point 2 | `Point` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Point3` | Point 3 | `Point` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Line1` | Line 1 | `LineData` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Line2` | Line 2 | `LineData` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 用于绘制测量角度几何叠加层的输入图像。 |
+| `Point1` | 点 1 | `Point` | No | 三点测角模式的第一臂端点（像素坐标 px），未连接时回退使用 Point1X/Point1Y 参数。 |
+| `Point2` | 点 2 | `Point` | No | 三点测角模式的夹角顶点（像素坐标 px），未连接时回退使用 Point2X/Point2Y 参数。 |
+| `Point3` | 点 3 | `Point` | No | 三点测角模式的第二臂端点（像素坐标 px），未连接时回退使用 Point3X/Point3Y 参数。 |
+| `Line1` | 直线 1 | `LineData` | No | 两线测角模式的第一条输入直线（像素域 LineData），与 Line2 同时提供时优先启用两线测角。 |
+| `Line2` | 直线 2 | `LineData` | No | 两线测角模式的第二条输入直线（像素域 LineData），与 Line1 同时提供时优先启用两线测角。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Result Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Angle` | 角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Vertex` | Vertex | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 结果图像 | `Image` | 叠加绘制了测角顶点、边线及角度读数的可视化图像。 |
+| `Angle` | 角度 | `Float` | 测得的夹角数值，单位由 Unit 参数决定（角度 ° 或弧度 rad）。 |
+| `Vertex` | 顶点 | `Point` | 夹角顶点的亚像素图像坐标（px）；两线平行无交点时取两线段中点的均值位置。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -99,27 +104,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`21FF978562E87C61B6B34C7F8BEDF33E9009A1F57A771EFAD853704130F5FA75`
+- 组合指纹 (Generation Fingerprint)：`3AC5D143418F159E31E97AD8DB6568E1A2B2C28D9149FD238A1DF81D0932990B`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Confidence` | `Float` | 源码输出字典初始化中可见字段。 |
+| `Confidence` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `InputMode` | `String` | 源码输出字典初始化中可见字段。 |
-| `StatusCode` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StatusMessage` | `String` | 源码输出字典初始化中可见字段。 |
-| `UncertaintyDeg` | `Any` | 源码输出字典初始化中可见字段。 |
-| `UncertaintyPx` | `Any` | 源码输出字典初始化中可见字段。 |
+| `InputMode` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusCode` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusMessage` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `UncertaintyDeg` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `UncertaintyPx` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(1)（几何解析与误差传播）+ O(W*H)（结果图像克隆与绘制） |
+| 典型耗时 (Typical Latency) | 纯几何计算 < 0.1 ms，含 2MP 图像克隆与叠加约 1~3 ms |
+| 内存特征 (Memory Profile) | O(W*H)（克隆输出可视化图像） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -128,15 +133,19 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：上游卡尺或直线拟合输出的两条边缘直线夹角测量（如倒角、折弯角、V 型槽角度）。
+- 适合 (Suitable)：基于三个亚像素特征点或标定点的局部几何夹角计算与不确定度评估。
+- 不适合 (Not Suitable)：未经过边缘或特征提取的原始图像直接测角（本算子不直接从图像搜索边缘）。
+- 不适合 (Not Suitable)：存在显著透视畸变且未做相机标定与平面校正的三维空间真实角度测量。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 两线模式计算无向直线方向夹角（0°~90°），三点模式计算有向顶点内角（0°~180°），需按几何语义选择输入模式。
+2. 任一测角臂长度小于 1e-9 px 时将判定为退化几何并返回失败；未提供上游定位方差时回退采用 0.5 px 默认点位标准差估计不确定度。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

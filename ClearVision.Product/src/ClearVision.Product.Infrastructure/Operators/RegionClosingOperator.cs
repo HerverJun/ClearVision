@@ -21,24 +21,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Region morphology closing",
-    CoreApi = "MorphologyKernel.GetOffsets -> Dilate -> Erode -> Region",
-    ImplementationStrategy = "Runs one dilation pass followed by one erosion pass with the same discrete structuring element to bridge small gaps and fill small holes.",
-    TimeComplexity = "O(P*K + P' * K * log Rrow)",
-    TypicalLatency = "Avg 0.963 ms, max 32.974 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(P+P'+K)",
-    SuitableUseCases = new[] { "Filling small holes, connecting nearby components, and stabilizing fragmented foreground before measurement." },
-    UnsuitableUseCases = new[] { "Maintaining strict separation between adjacent components closer than the selected kernel." },
-    KnownLimitations = new[] { "Closing can bridge nearby components when the gap is within kernel reach.", "The operation uses a single dilation+erosion pair; repeated closing requires explicit workflow repetition." }
+    Name = "游程编码区域形态学闭运算",
+    CoreApi = "MorphologyKernel.GetOffsets -> Dilate -> Erode -> Region.MergeAdjacentRuns",
+    ImplementationStrategy = "基于同一离散结构元素（矩形、椭圆或十字形）对输入 RLE 区域先执行一次点集偏移膨胀，再对膨胀结果执行一次全邻域包含性腐蚀并合并相邻游程，从而填补细小孔洞并桥接邻近断裂区域。",
+    TimeComplexity = "O(P*K + P'*K*log Rrow)（P、P' 为膨胀前后像素数，K 为核点数，Rrow 为单行游程数）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.963 ms，最大 32.974 ms",
+    SpaceComplexity = "O(P + P' + K)",
+    SuitableUseCases = new[] { "填补前景区域内部的细小孔洞、弥合狭窄断裂缝隙，在几何测量前稳定破碎的前景目标区域。" },
+    UnsuitableUseCases = new[] { "间距小于结构元素尺寸但必须严格保持独立分离的相邻多个目标区域。" },
+    KnownLimitations = new[] { "当相邻连通分量之间的间隙小于结构元素跨度时，闭运算会将其桥接合并为同一区域。", "单次调用仅执行一轮先膨胀后腐蚀；若需多轮重复闭运算需在流程中串联或增大核尺寸。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "区域闭运算的主输入，必须是 Region/像素区域；Image 或 Contour 不能直接替代。")]
 [InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "仅用于参考图和结果可视化，不参与区域闭运算计算，也不是主输入。")]
 [OutputPort("Region", "闭运算后区域", PortDataType.Region, Description = "闭运算得到的 Region/像素区域。")]
 [OutputPort("Image", "可视化图像", PortDataType.Image, Description = "在参考图或区域底图上绘制的预览结果。")]
-[OutputPort("Area", "Closed Area", PortDataType.Integer)]
-[OperatorParam("KernelShape", "Structuring Element Shape", "enum", DefaultValue = "Rectangle", Options = new[] { "Rectangle|Rectangle", "Ellipse|Ellipse", "Cross|Cross" })]
-[OperatorParam("KernelWidth", "Kernel Width", "int", DefaultValue = 3, Min = 1, Max = 99)]
-[OperatorParam("KernelHeight", "Kernel Height", "int", DefaultValue = 3, Min = 1, Max = 99)]
+[OutputPort("Area", "闭运算后面积", PortDataType.Integer, Description = "闭运算后输出 Region 包含的前景像素总面积（像素²）。")]
+[OperatorParam("KernelShape", "Structuring Element Shape", "enum", DefaultValue = "Rectangle", Options = new[] { "Rectangle|矩形", "Ellipse|椭圆形", "Cross|十字形" }, Description = "离散结构元素的几何形状：矩形适合平直缝隙弥合，椭圆形适合各向同性平滑孔洞填充，十字形仅扩展正交方向。")]
+[OperatorParam("KernelWidth", "Kernel Width", "int", DefaultValue = 3, Min = 1, Max = 99, Description = "结构元素的水平宽度（1~99 px），决定水平方向可桥接的最大缝隙跨度。")]
+[OperatorParam("KernelHeight", "Kernel Height", "int", DefaultValue = 3, Min = 1, Max = 99, Description = "结构元素的垂直高度（1~99 px），决定垂直方向可填补的最大孔洞或裂隙高度。")]
 public class RegionClosingOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionClosing;

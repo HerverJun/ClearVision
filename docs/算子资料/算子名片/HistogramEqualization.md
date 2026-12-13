@@ -21,47 +21,51 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于支持全局直方图均衡与 CLAHE，用于增强图像对比度。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `全局直方图均衡化与自适应局部直方图均衡化` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：通过 OperatorImageDepthHelper 将单通道或分解通道转换至 8 位兼容域，按 Method 执行全局 EqualizeHist 或正方形网格 CLAHE 后还原至输入位深；多通道图像默认仅均衡亮度通道（Global 用 YUV-Y，CLAHE 用 Lab-L），也可开启逐通道独立均衡。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.EqualizeHist / Cv2.CreateCLAHE / CLAHE.Apply / OperatorImageDepthHelper`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.CreateCLAHE`
 - `Cv2.EqualizeHist`
+- `Cv2.CreateCLAHE`
 - `Cv2.Split`
 - `Cv2.Merge`
 - `Cv2.CvtColor`
-- `Math.Clamp`
+- `OperatorImageDepthHelper.ConvertSingleChannelToByte`
+- `OperatorImageDepthHelper.RestoreByteImageToSourceDepth`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Method` | 方法 | `enum` | Global | Global/全局均衡化；CLAHE/CLAHE自适应 | Yes | - |
-| `ClipLimit` | 裁剪限制 | `double` | 2 | [0, 100] | Yes | - |
-| `TileGridSize` | 网格大小 | `int` | 8 | [1, 64] | Yes | - |
-| `ApplyToEachChannel` | 逐通道处理 | `bool` | false | - | Yes | - |
+| `Method` | 方法 | `enum` | Global | Global/全局均衡化；CLAHE/CLAHE自适应 | Yes | 直方图均衡化算法：Global 执行整图累积分布直方图均衡，CLAHE 执行限幅局部网格自适应直方图均衡。 |
+| `ClipLimit` | 裁剪限制 | `double` | 2 | [0, 100] | Yes | 仅 CLAHE 模式生效的局部直方图对比度裁剪上限（范围 0.0~100.0），用于抑制局部平坦背景的噪声放大。 |
+| `TileGridSize` | 网格大小 | `int` | 8 | [1, 64] | Yes | 仅 CLAHE 模式生效的正方形局部网格行列划分数量（范围 1~64，兼容旧流程 TileSize 参数）。 |
+| `ApplyToEachChannel` | 逐通道处理 | `bool` | false | - | Yes | 彩色图像处理策略：false 时仅增强亮度分量（Global 在 YUV-Y，CLAHE 在 Lab-L）以保色，true 时对各通道独立均衡。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待增强对比度的源图像，支持单通道灰度或多通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 输出图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 输出图像 | `Image` | 直方图均衡化后的输出图像，保持与输入图像相同的分辨率、通道数与位深。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -86,22 +90,22 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`58C571870EA498C0AFD3E6600A38CD232B871A105FC81BBE5AE46C654D813954`
+- 组合指纹 (Generation Fingerprint)：`22E6658D6985BE1E92148D40E1A777C89CF0F135DCF61F1A8F3F8CECEB9D2F15`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Channels` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Channels` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W×H×C) |
+| 典型耗时 (Typical Latency) | 百万像素单通道或亮度通道均衡耗时约数毫秒；非 8U 位深图像额外包含极值统计与位深往返映射开销 |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -110,15 +114,19 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：整体偏暗、偏亮或动态范围狭窄图像的全局对比度拉伸（Global 模式）
+- 适合 (Suitable)：光照梯度不均场景下兼顾亮部与暗部局部纹理细节增强（CLAHE 模式）
+- 不适合 (Not Suitable)：需要严格保持原始色彩平衡却开启了 ApplyToEachChannel=true 的彩色检测场景（逐通道均衡会引起明显色相偏移）
+- 不适合 (Not Suitable)：依赖像素绝对线性灰度比例的定量光度或密度测量任务
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 非 CV_8U 位深输入会先经字节兼容量化在 8 位直方图域完成均衡再映射回原位深，精细灰阶可能存在 8 位桶量化损失
+2. CLAHE 模式下的网格固定为 TileGridSize×TileGridSize 正方形划分（如需非对称宽高网格可使用 CLAHE增强 算子）
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

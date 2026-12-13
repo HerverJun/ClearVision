@@ -592,7 +592,7 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
         using var doc2 = JsonDocument.Parse(await upload2.Content.ReadAsStringAsync());
         var id2 = doc2.RootElement.GetProperty("imageId").GetString()!;
 
-        var managed = host.SessionManager.GetSession(sessionId)!;
+        var managed = host.SessionManager.GetSession(sessionId, "test-engineer")!;
         managed.State.DefaultSampleImageId.Should().Be(id2);
 
         // 移除第 2 张样本：默认样本回退到 id1，但历史预览 id2 仍可 200 访问
@@ -762,6 +762,16 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
             builder.Services.AddSingleton<AgentV2SessionManager>();
 
             var app = builder.Build();
+            app.Use(async (context, next) =>
+            {
+                context.Items["CurrentUser"] = new ClearVision.Product.Desktop.Middleware.UserSession
+                {
+                    UserId = "test-engineer",
+                    Username = "engineer",
+                    Role = "Engineer"
+                };
+                await next();
+            });
             app.MapVisionAgentV2Endpoints();
             await app.StartAsync();
 

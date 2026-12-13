@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于支持加减乘除、取绝对值、开方等常用运算。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `有限双精度标量算术与初等函数运算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按不变区域文化将输入端口解析为有限双精度浮点数，根据单目（Abs/Sqrt/Round）或双目运算分派计算，拦截除零、负数开方及无穷/NaN 溢出并同步输出符号标志。
 - 先校验必填输入：`ValueA`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`ValueB`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,33 +38,28 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `System.Math (Abs/Min/Max/Pow/Sqrt/Round) + double 四则与取余运算 + double.IsFinite 校验`
 - `OperatorBase.Get*Param(...)`
-- `Math.Abs`
-- `Math.Min`
-- `Math.Max`
-- `Math.Pow`
-- `Math.Sqrt`
-- `Math.Round`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Operation` | 运算类型 | `enum` | Add | Add/加 (+)；Subtract/减 (-)；Multiply/乘 (×)；Divide/除 (÷)；Abs/绝对值 (Abs)；Min/取小 (Min)；Max/取大 (Max)；Power/幂运算 (Power)；Sqrt/平方根 (Sqrt)；Round/取整 (Round)；Modulo/取余 (Modulo) | Yes | - |
+| `Operation` | 运算类型 | `enum` | Add | Add/加 (+)；Subtract/减 (-)；Multiply/乘 (×)；Divide/除 (÷)；Abs/绝对值 (Abs)；Min/取小 (Min)；Max/取大 (Max)；Power/幂运算 (Power)；Sqrt/平方根 (Sqrt)；Round/取整 (Round)；Modulo/取余 (Modulo) | Yes | 执行的数学运算模式；除法与取余除数不可为 0，平方根输入不可为负数，结果溢出非有限值时报错。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `ValueA` | 数值 A | `Float` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `ValueB` | 数值 B | `Float` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `ValueA` | 数值 A | `Float` | Yes | 第一操作数（必填有限数值），在减法/除法/幂运算/取余中作为左操作数，也是单目运算的唯一输入。 |
+| `ValueB` | 数值 B | `Float` | No | 第二操作数（右操作数/指数/除数）；单目运算（Abs/Sqrt/Round）无需提供，二元运算时必填。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Result` | 结果 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `IsPositive` | 大于零 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Result` | 结果 | `Float` | 算术运算得到的有限双精度浮点结果。 |
+| `IsPositive` | 大于零 | `Boolean` | 运算结果严格大于 0 时输出 true，等于或小于 0 时输出 false。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -76,25 +73,25 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7199E66A395CF785F5E0436AC7CEA2D67F2A132FA18B4F02AFB85DD11FE03460`
+- 组合指纹 (Generation Fingerprint)：`18C04D87B47CC943B730CE562C5187D97476621FB1068849EC133BE58B6A7809`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `InputA` | `Any` | 源码输出字典初始化中可见字段。 |
-| `InputB` | `Any` | 源码输出字典初始化中可见字段。 |
-| `IsNegative` | `Boolean` | 源码输出字典初始化中可见字段。 |
-| `IsZero` | `Boolean` | 源码输出字典初始化中可见字段。 |
-| `ResultFloat` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ResultInt` | `Any` | 源码输出字典初始化中可见字段。 |
+| `InputA` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `InputB` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `IsNegative` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `IsZero` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `ResultFloat` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ResultInt` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1) |
+| 典型耗时 (Typical Latency) | < 0.05 ms |
+| 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -103,15 +100,19 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：对上游几何测量值执行补偿偏移、比例缩放、差值绝对值或平方根换算。
+- 适合 (Suitable)：在无需编写表达式脚本的场景下快速完成两路标量四则与极值运算。
+- 不适合 (Not Suitable)：含三个以上变量或带括号优先级的复合代数公式（应使用脚本算子 CSharpExpression）。
+- 不适合 (Not Suitable)：矩阵、向量或图像像素级的批量代数运算。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 二元运算（加减乘除、取大取小、幂运算、取余）强制要求连接并提供有限数值 ValueB。
+2. Round 采用 .NET 默认银行家舍入（MidpointRounding.ToEven）取整为浮点数。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

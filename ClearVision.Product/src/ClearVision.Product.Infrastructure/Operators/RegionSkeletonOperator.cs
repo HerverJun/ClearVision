@@ -21,25 +21,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Zhang-Suen thinning",
-    CoreApi = "Region.ToMat -> ZhangSuenThinning -> Region.FromMat -> AnalyzeSkeleton",
-    ImplementationStrategy = "Converts the region to a padded binary mask, applies iterative Zhang-Suen thinning, translates the skeleton back to original coordinates, and reports endpoint/branchpoint diagnostics.",
-    TimeComplexity = "O(I*W*H)",
-    TypicalLatency = "Avg 1.438 ms, max 18.477 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(W*H)",
-    SuitableUseCases = new[] { "Extracting pixel skeletons for topology checks, centerline-like diagnostics, and coarse branch/end point counting." },
-    UnsuitableUseCases = new[] { "Subpixel centerline extraction, metrology-grade medial-axis fitting, or topology guarantees beyond the implemented Zhang-Suen rules." },
-    KnownLimitations = new[] { "Endpoint and branchpoint counts are based on discrete 8-neighborhood diagnostics and may over-count near thick junctions.", "PreserveTopology is reported in output metadata, but the execution path currently always uses the Zhang-Suen thinning implementation." }
+    Name = "Zhang-Suen 双步并行区域骨架细化",
+    CoreApi = "Region.ToMat -> CreatePaddedBinary -> ZhangSuenThinning -> Region.FromMat -> AnalyzeSkeleton",
+    ImplementationStrategy = "将输入区域栅格化为带 1 像素零边框的局部二值矩阵，迭代执行 Zhang-Suen 双子步 8 邻域跃迁细化直至收敛或达到最大迭代次数，再平移回原坐标系生成单像素宽骨架 Region 并统计端点与分支点数量。",
+    TimeComplexity = "O(I*W_bbox*H_bbox)（I 为实际收敛迭代轮数，W_bbox、H_bbox 为区域外接框宽高）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 1.438 ms，最大 18.477 ms",
+    SpaceComplexity = "O(W_bbox*H_bbox)",
+    SuitableUseCases = new[] { "提取条状区域、字符笔画、焊缝或裂纹的像素级中心骨架，用于拓扑连通性检查及粗略端点/分叉点计数。" },
+    UnsuitableUseCases = new[] { "需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大实心块高频细化场景。" },
+    KnownLimitations = new[] { "端点（8 邻域前景数=1）与分支点（8 邻域前景数>=3）基于离散栅格统计，在斜向交汇节点处可能出现单交叉口多分支点计数。", "PreserveTopology 参数虽写入输出元数据，但当前执行路径始终采用固定的 Zhang-Suen 拓扑保持细化规则。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Region", "Input Region", PortDataType.Region, IsRequired = true)]
-[InputPort("Image", "Reference Image (Optional)", PortDataType.Image, IsRequired = false)]
-[OutputPort("Region", "Skeleton Region", PortDataType.Region)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
-[OutputPort("SkeletonLength", "Skeleton Length", PortDataType.Integer)]
-[OutputPort("BranchPoints", "Branch Point Count", PortDataType.Integer)]
-[OutputPort("EndPoints", "End Point Count", PortDataType.Integer)]
-[OperatorParam("MaxIterations", "Max Iterations", "int", DefaultValue = 100, Min = 1, Max = 1000)]
-[OperatorParam("PreserveTopology", "Preserve Topology", "bool", DefaultValue = true)]
+[InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "待提取单像素骨架的源像素区域（RLE Region）。")]
+[InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "可选参考底图，仅用于叠加绘制黄色骨架线、红色端点与蓝色分支点预览，不参与骨架计算。")]
+[OutputPort("Region", "骨架区域", PortDataType.Region, Description = "细化收敛后与原区域同坐标系的单像素级骨架 RLE Region。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "骨架拓扑诊断预览图（黄色为骨架像素，红点为端点，蓝点为分支点）。")]
+[OutputPort("SkeletonLength", "骨架长度", PortDataType.Integer, Description = "骨架 Region 包含的像素总个数（px，作为离散骨架像素长度估计）。")]
+[OutputPort("BranchPoints", "分支点数量", PortDataType.Integer, Description = "骨架上 8 邻域前景邻居数 >= 3 的分叉/交叉像素点数量。")]
+[OutputPort("EndPoints", "端点数量", PortDataType.Integer, Description = "骨架上 8 邻域前景邻居数等于 1 的末端像素点数量。")]
+[OperatorParam("MaxIterations", "Max Iterations", "int", DefaultValue = 100, Min = 1, Max = 1000, Description = "Zhang-Suen 双步细化的最大迭代轮数上限（1~1000 次；实心区域半宽超过该轮数时内部可能残留未完全细化的核块）。")]
+[OperatorParam("PreserveTopology", "Preserve Topology", "bool", DefaultValue = true, Description = "拓扑保持标记（当前固定采用 Zhang-Suen 8 邻域跃迁规则保持区域连通性，该布尔值同步记录于输出元数据）。")]
 public class RegionSkeletonOperator : OperatorBase
 {
     private const string SkeletonAlgorithm = "Zhang-Suen";

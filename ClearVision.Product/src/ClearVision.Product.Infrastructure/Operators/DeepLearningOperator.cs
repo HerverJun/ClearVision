@@ -71,6 +71,18 @@ public enum DetectionOutputFormat
     Keywords = new[] { "深度学习", "AI", "模型", "推理", "缺陷识别", "目标检测", "图像分类", "语义分割", "ONNX", "YOLO", "Deep learning" },
     Version = "1.1.1"
 )]
+[AlgorithmInfo(
+    Name = "统一多任务 ONNX 深度学习推理引擎（YOLO 目标检测 / 图像分类 / 语义分割）",
+    CoreApi = "Microsoft.ML.OnnxRuntime.InferenceSession + OpenCvSharp Letterbox/归一化预处理 + YOLO 解码与内部 NMS / Top-K Softmax / 像素级语义分割",
+    ImplementationStrategy = "支持直接指定 ONNX 模型路径（ModelPath）或通过模型目录清单（ModelCatalogPath + ModelId）双模式解析模型资产；内置带引用计数租约与文件指纹热更新检测的 LRU 会话缓存（默认缓存 3 个模型）与有界张量缓冲池；按 TaskType（或可靠 Auto 推断）分发至目标检测（支持 YOLOv5/v6/v8/v11 的 RawYolo 候选框解码+内部 NMS 与 EndToEndNms 直出格式）、图像分类或语义分割管线，并严格校验标签来源契约。",
+    TimeComplexity = "预处理与后处理 O(W*H + C*log C)（C 为候选框或类别数）；核心耗时取决于 ONNX 计算图 FLOPs",
+    TypicalLatency = "视模型规模与硬件后端而定：640x640 轻量 YOLO 在 CUDA GPU 上约 3~12 ms，CPU 4 线程约 25~120 ms",
+    SpaceComplexity = "O(M_model + W_in*H_in*3)（受 LRU 模型会话缓存上限与默认 256MB 张量池上限约束）",
+    SuitableUseCases = new[] { "基于 YOLOv5/v6/v8/v11 ONNX 模型的工业表面缺陷定位（Defect 模式）或零部件存在性/计数检测（Object 模式）。", "统一使用标准化模型目录（ModelCatalog）管理分类、检测与分割多任务视觉推理节点。" },
+    UnsuitableUseCases = new[] { "无任何缺陷样本且未训练监督模型的冷启动无监督异常检测（请改用 AnomalyDetection）。", "未导出为标准 ONNX 算子图或依赖自定义非标 C++ 插件算子的专有框架权重文件。" },
+    KnownLimitations = new[] { "TaskType 设为 Auto 时仅在模型目录元数据或输出张量形状可无歧义唯一判定任务时才放行，否则报错要求显式指定。", "目标检测与图像分类要求必须能从 ONNX metadata names、模型目录、LabelsPath/ClassNames 或同目录 labels.txt 解析出有效类别标签，禁止静默退回无意义占位标签。" },
+    Dependencies = new[] { "Microsoft.ML.OnnxRuntime", "OpenCvSharp" }
+)]
 [OperatorParameterRule("TaskType", ReasonCode = "DEEP_LEARNING_TASK_TYPE")]
 [OperatorParameterRule("ModelPath", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
     AtLeastOneGroup = "deep-learning-model-source", MutuallyExclusiveGroup = "deep-learning-model-source",
@@ -132,65 +144,65 @@ public enum DetectionOutputFormat
 [OperatorGenerationDependency(typeof(DeepLearningTaskResolver))]
 [OperatorGenerationDependency(typeof(SemanticSegmentationOperator))]
 [OperatorGenerationDependency(typeof(DeepLearningLabelResolver))]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("OriginalImage", "原始图像", PortDataType.Image)]
-[OutputPort("DetectionList", "检测列表", PortDataType.DetectionList)]
-[OutputPort("Defects", "缺陷列表", PortDataType.DetectionList)]
-[OutputPort("DefectCount", "缺陷数量", PortDataType.Integer)]
-[OutputPort("Objects", "目标列表", PortDataType.DetectionList)]
-[OutputPort("ObjectCount", "目标数量", PortDataType.Integer)]
-[OutputPort("TaskType", "实际任务类型", PortDataType.String)]
-[OutputPort("RequestedTaskType", "请求任务类型", PortDataType.String)]
-[OutputPort("TaskResolutionSource", "任务识别来源", PortDataType.String)]
-[OutputPort("TaskResolutionEvidence", "任务识别依据", PortDataType.String)]
-[OutputPort("StatusCode", "状态码", PortDataType.String)]
-[OutputPort("StatusMessage", "状态信息", PortDataType.String)]
-[OutputPort("TopClassLabel", "最高类别", PortDataType.String)]
-[OutputPort("TopClassConfidence", "最高类别置信度", PortDataType.Float)]
-[OutputPort("ClassificationTopK", "分类 Top-K", PortDataType.Any)]
-[OutputPort("ClassificationResult", "分类结果", PortDataType.Any)]
-[OutputPort("SegmentationMap", "分割类别图", PortDataType.Image)]
-[OutputPort("ColoredMap", "分割可视化", PortDataType.Image)]
-[OutputPort("ClassMasks", "类别掩码", PortDataType.Any)]
-[OutputPort("ClassCount", "分割类别数", PortDataType.Integer)]
-[OutputPort("ClassMaskCount", "类别掩码数", PortDataType.Integer)]
-[OutputPort("OmittedClassMaskCount", "未输出类别掩码数", PortDataType.Integer)]
-[OutputPort("PresentClasses", "出现类别", PortDataType.Any)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行深度学习推理的输入图像（支持单通道灰度、BGR 或 BGRA 图像，内部自动转换通道与尺寸）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了检测边界框、分类标签置信度或语义分割伪彩色叠加层的可视化结果图像。")]
+[OutputPort("OriginalImage", "原始图像", PortDataType.Image, Description = "未经任何标注绘制的原始输入图像透传副本，便于下游算子在原图上裁剪 ROI 或做二次测量。")]
+[OutputPort("DetectionList", "检测列表", PortDataType.DetectionList, Description = "目标检测任务检出的全部候选结果列表（DetectionResult 集合，含边界框坐标、类别名、类别索引与置信度）。")]
+[OutputPort("Defects", "缺陷列表", PortDataType.DetectionList, Description = "DetectionMode=Defect（缺陷检测模式）下输出的检出缺陷目标列表。")]
+[OutputPort("DefectCount", "缺陷数量", PortDataType.Integer, Description = "DetectionMode=Defect（缺陷检测模式）下检出的缺陷总数量。")]
+[OutputPort("Objects", "目标列表", PortDataType.DetectionList, Description = "DetectionMode=Object（常规目标检测模式）下输出的检出目标列表。")]
+[OutputPort("ObjectCount", "目标数量", PortDataType.Integer, Description = "DetectionMode=Object（常规目标检测模式）下检出的目标总数量。")]
+[OutputPort("TaskType", "实际任务类型", PortDataType.String, Description = "本次推理最终解析并实际执行的任务类型（ObjectDetection、ImageClassification 或 SemanticSegmentation）。")]
+[OutputPort("RequestedTaskType", "请求任务类型", PortDataType.String, Description = "算子参数面板上用户原始配置的请求任务类型字符串（含 Auto）。")]
+[OutputPort("TaskResolutionSource", "任务识别来源", PortDataType.String, Description = "当请求任务类型为 Auto 时，决定最终任务类型的判定依据来源（如显式参数、模型目录类型或输出张量形状）。")]
+[OutputPort("TaskResolutionEvidence", "任务识别依据", PortDataType.String, Description = "任务类型自动识别的具体证据描述（如匹配到的目录模型类型或 ONNX 输出维度特征）。")]
+[OutputPort("StatusCode", "状态码", PortDataType.String, Description = "深度学习算子业务执行状态码（如 OK 表示推理正常完成）。")]
+[OutputPort("StatusMessage", "状态信息", PortDataType.String, Description = "深度学习推理结果摘要或业务状态说明文本。")]
+[OutputPort("TopClassLabel", "最高类别", PortDataType.String, Description = "图像分类任务下得分排名第一的预测类别名称。")]
+[OutputPort("TopClassConfidence", "最高类别置信度", PortDataType.Float, Description = "图像分类任务下最高预测类别的置信度分数（0.0~1.0）。")]
+[OutputPort("ClassificationTopK", "分类 Top-K", PortDataType.Any, Description = "图像分类任务下按得分降序排列的前 Top-K 个候选类别及其分数明细列表。")]
+[OutputPort("ClassificationResult", "分类结果", PortDataType.Any, Description = "图像分类任务的完整结构化结果对象（包含最高类别、Top-K 列表、分数模式与标签契约信息）。")]
+[OutputPort("SegmentationMap", "分割类别图", PortDataType.Image, Description = "语义分割任务下还原至原图尺寸的单通道类别索引图像（每个像素值为对应类别 ID）。")]
+[OutputPort("ColoredMap", "分割可视化", PortDataType.Image, Description = "语义分割任务下按调色板着色的伪彩色分割可视化图像。")]
+[OutputPort("ClassMasks", "类别掩码", PortDataType.Any, Description = "语义分割任务下按类别名称索引的单类别二值掩码图像字典（受 MaxClassMasks 数量上限控制）。")]
+[OutputPort("ClassCount", "分割类别数", PortDataType.Integer, Description = "语义分割结果中在当前画面内实际出现（至少包含 1 个像素）的类别数量。")]
+[OutputPort("ClassMaskCount", "类别掩码数", PortDataType.Integer, Description = "本次语义分割实际生成并放入 ClassMasks 字典中的单类别掩码图像数量。")]
+[OutputPort("OmittedClassMaskCount", "未输出类别掩码数", PortDataType.Integer, Description = "因超出 MaxClassMasks 上限而省略未生成独立二值掩码的出现类别数量。")]
+[OutputPort("PresentClasses", "出现类别", PortDataType.Any, Description = "语义分割画面中实际出现的类别摘要列表（含类别 ID、类别名、像素占比等统计）。")]
 [OperatorParam("TaskType", "任务类型", "enum", Description = "默认 ObjectDetection 保持旧流程；Auto 仅在模型目录类型或输出形状能唯一判定时生效。", DefaultValue = "ObjectDetection", Options = new[] { "ObjectDetection|目标检测", "ImageClassification|图像分类", "SemanticSegmentation|语义分割", "Auto|可靠自动识别" })]
-[OperatorParam("ModelPath", "模型路径", "file", DefaultValue = "")]
-[OperatorParam("Confidence", "置信度阈值", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0)]
-[OperatorParam("ModelVersion", "YOLO版本", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动检测", "YOLOv5|YOLOv5", "YOLOv6|YOLOv6", "YOLOv8|YOLOv8", "YOLOv11|YOLOv11" })]
-[OperatorParam("InputSize", "输入尺寸", "int", DefaultValue = 640, Min = 320, Max = 1280)]
-[OperatorParam("UseGpu", "使用GPU", "bool", DefaultValue = true)]
-[OperatorParam("GpuDeviceId", "GPU设备ID", "int", DefaultValue = 0, Min = 0, Max = 15)]
+[OperatorParam("ModelPath", "模型路径", "file", DefaultValue = "", Description = "本地 ONNX 模型文件（.onnx）路径；与 ModelId 二选一配置，直接指定模型权重文件。")]
+[OperatorParam("Confidence", "置信度阈值", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0, Description = "目标检测候选框过滤的最低置信度阈值（0.0~1.0，默认 0.5），低于该分数的预测框将被丢弃。")]
+[OperatorParam("ModelVersion", "YOLO版本", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动检测", "YOLOv5|YOLOv5 模型", "YOLOv6|YOLOv6 模型", "YOLOv8|YOLOv8 模型", "YOLOv11|YOLOv11 模型" }, Description = "YOLO 目标检测模型的架构版本：Auto 根据输出张量维度自动适配 YOLOv5/v6/v8/v11 解码逻辑。")]
+[OperatorParam("InputSize", "输入尺寸", "int", DefaultValue = 640, Min = 320, Max = 1280, Description = "目标检测 Letterbox 等比缩放填充的目标正方形边长（单位：px，范围 320~1280，常用 640）。")]
+[OperatorParam("UseGpu", "使用GPU", "bool", DefaultValue = true, Description = "当 ExecutionProvider 设为 Auto 时是否优先尝试启用 CUDA GPU 硬件加速（不可用时安全回退 CPU）。")]
+[OperatorParam("GpuDeviceId", "GPU设备ID", "int", DefaultValue = 0, Min = 0, Max = 15, Description = "多显卡主机上启用 CUDA 推理时绑定的目标 GPU 设备索引号（0~15，默认 0 号显卡）。")]
 [OperatorParam("TargetClasses", "目标类别", "string", Description = "检测目标类别（逗号分隔，如 person,car），为空则检测所有类别", DefaultValue = "")]
 [OperatorParam("LabelsPath", "标签文件路径", "file", Description = "无 ONNX metadata names 时的后备标签文件路径（每行一个标签）；模型包含 metadata names 时忽略此项。为空时查找模型目录 labels.txt，仍不可用则执行失败。", DefaultValue = "")]
 [OperatorParam("EnableInternalNms", "启用内部NMS", "bool", Description = "仅用于 RawYolo 输出的后处理开关；OutputFormat=EndToEndNms 时信任 ONNX 模型内部候选框抑制/NMS，平台侧不再额外拆出 BoxNms。", DefaultValue = true)]
 [OperatorParam("NmsIouThreshold", "NMS IoU Threshold", "double", Description = "内部 NMS 与预览 NMS 使用的 IoU 阈值。", DefaultValue = 0.45, Min = 0.0, Max = 1.0)]
 [OperatorParam("OutputFormat", "输出格式", "enum", Description = "Auto 自动识别；RawYolo 表示原始 YOLO 输出；EndToEndNms 表示模型已输出 NMS 后的 [x1,y1,x2,y2,score,class] 检测结果。", DefaultValue = "Auto", Options = new[] { "Auto|自动识别", "RawYolo|原始 YOLO", "EndToEndNms|端到端 NMS" })]
 [OperatorParam("DetectionMode", "检测模式", "enum", Description = "缺陷检测：检出目标视为缺陷(NG)；目标检测：检出目标视为正常(OK)", DefaultValue = "Defect", Options = new[] { "Defect|缺陷检测", "Object|目标检测" })]
-[OperatorParam("TopK", "分类 Top-K", "int", DefaultValue = 5, Min = 1, Max = 100)]
+[OperatorParam("TopK", "分类 Top-K", "int", DefaultValue = 5, Min = 1, Max = 100, Description = "图像分类任务输出的最高置信度候选类别数量上限（1~100，默认输出前 5 类）。")]
 [OperatorParam("ClassificationInputSize", "分类输入尺寸", "string", DefaultValue = "Auto", Description = "Auto 使用模型目录或 ONNX 静态输入尺寸；也可填写 Width,Height。")]
-[OperatorParam("ClassificationScoreMode", "分类分数模式", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动识别 logits/概率", "Logits|执行 Softmax", "Probabilities|概率直出" })]
+[OperatorParam("ClassificationScoreMode", "分类分数模式", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动识别 logits/概率", "Logits|执行 Softmax", "Probabilities|概率直出" }, Description = "图像分类输出分数归一化方式：Auto 自动识别原始 logits 并做 Softmax，或直接透传已归一化概率。")]
 [OperatorParam("ClassNames", "类别名称", "string", DefaultValue = "", Description = "JSON 数组或逗号分隔；ONNX metadata names 和模型目录 class_names 优先。")]
 [OperatorParam("SegmentationInputSize", "分割输入尺寸", "string", DefaultValue = "Auto", Description = "Auto 使用模型目录或 ONNX 静态输入尺寸；也可填写 Width,Height。")]
-[OperatorParam("NumClasses", "分割类别数", "int", DefaultValue = 21, Min = 2, Max = 4096)]
-[OperatorParam("MaxClassMasks", "最大类别掩码数", "int", DefaultValue = 32, Min = 0, Max = 4096)]
-[OperatorParam("ExecutionProvider", "执行后端", "enum", DefaultValue = "Auto", Options = new[] { "Auto|跟随 UseGpu", "CPU|CPU", "CUDA|CUDA 优先并允许 CPU 回退" })]
-[OperatorParam("ScaleToUnitRange", "缩放到 0-1", "bool", DefaultValue = true)]
-[OperatorParam("ChannelOrder", "通道顺序", "enum", DefaultValue = "RGB", Options = new[] { "RGB|RGB", "BGR|BGR" })]
-[OperatorParam("Mean", "归一化均值", "string", DefaultValue = "0,0,0")]
-[OperatorParam("Std", "归一化标准差", "string", DefaultValue = "1,1,1")]
-[OutputPort("ResolvedModelPath", "Resolved Model Path", PortDataType.String)]
-[OutputPort("ResolvedModelId", "Resolved Model Id", PortDataType.String)]
-[OutputPort("ResolvedModelCatalogPath", "Resolved Model Catalog Path", PortDataType.String)]
-[OutputPort("ModelSource", "Model Source", PortDataType.String)]
-[OutputPort("ModelProvenance", "Model Provenance", PortDataType.Any)]
-[OutputPort("PostprocessDiagnostics", "Postprocess Diagnostics", PortDataType.Any)]
-[OutputPort("OutputFormat", "Output Format", PortDataType.String)]
-[OperatorParam("ModelId", "Model Id", "string", DefaultValue = "")]
-[OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "")]
+[OperatorParam("NumClasses", "分割类别数", "int", DefaultValue = 21, Min = 2, Max = 4096, Description = "语义分割任务配置的模型类别总数（2~4096，默认 21；模型目录含类别数定义且保持默认值时优先用目录值）。")]
+[OperatorParam("MaxClassMasks", "最大类别掩码数", "int", DefaultValue = 32, Min = 0, Max = 4096, Description = "语义分割单帧最多生成的按类别独立二值掩码图像数量（0~4096，设为 0 则不生成独立类别掩码）。")]
+[OperatorParam("ExecutionProvider", "执行后端", "enum", DefaultValue = "Auto", Options = new[] { "Auto|跟随 UseGpu", "CPU|仅使用 CPU", "CUDA|CUDA 优先并允许 CPU 回退" }, Description = "ONNX Runtime 执行硬件后端：Auto 跟随 UseGpu 开关，CPU 强制纯处理器运行，CUDA 优先显卡并在缺失时回退。")]
+[OperatorParam("ScaleToUnitRange", "缩放到 0-1", "bool", DefaultValue = true, Description = "图像分类与语义分割预处理时是否先将 8 位像素值除以 255.0 归一化至 [0, 1] 浮点区间。")]
+[OperatorParam("ChannelOrder", "通道顺序", "enum", DefaultValue = "RGB", Options = new[] { "RGB|RGB 通道顺序", "BGR|BGR 通道顺序" }, Description = "图像分类与语义分割送入 ONNX 输入张量的三通道颜色排列顺序（RGB 或 BGR，默认 RGB）。")]
+[OperatorParam("Mean", "归一化均值", "string", DefaultValue = "0,0,0", Description = "图像分类与语义分割各通道减均值参数，按当前 ChannelOrder 顺序以英文逗号分隔 3 个浮点数（如 0.485,0.456,0.406）。")]
+[OperatorParam("Std", "归一化标准差", "string", DefaultValue = "1,1,1", Description = "图像分类与语义分割各通道除标准差参数，以英文逗号分隔 3 个正浮点数（如 0.229,0.224,0.225）。")]
+[OutputPort("ResolvedModelPath", "Resolved Model Path", PortDataType.String, Description = "经直接路径或模型目录解析后实际加载的本地 ONNX 模型文件完整路径。")]
+[OutputPort("ResolvedModelId", "Resolved Model Id", PortDataType.String, Description = "通过模型目录模式加载时解析生效的模型唯一标识 ID（直接路径模式下为空）。")]
+[OutputPort("ResolvedModelCatalogPath", "Resolved Model Catalog Path", PortDataType.String, Description = "通过模型目录模式加载时实际使用的模型目录清单 JSON 文件路径。")]
+[OutputPort("ModelSource", "Model Source", PortDataType.String, Description = "模型解析来源标识（如 explicit_path 表示直接路径，model_catalog 表示模型目录资产）。")]
+[OutputPort("ModelProvenance", "Model Provenance", PortDataType.Any, Description = "记录模型来源、文件哈希/时间戳、目录条目元数据及标签解析契约的模型溯源对象。")]
+[OutputPort("PostprocessDiagnostics", "后处理诊断", PortDataType.Any, Description = "目标检测/分类/分割后处理诊断详情（含输出张量维度、NMS 前后框数、分数变换模式等统计）。")]
+[OutputPort("OutputFormat", "实际输出格式", PortDataType.String, Description = "目标检测任务实际识别或应用的模型输出张量格式（RawYolo 或 EndToEndNms）。")]
+[OperatorParam("ModelId", "Model Id", "string", DefaultValue = "", Description = "从模型目录（ModelCatalog）中按唯一标识符绑定 ONNX 模型资产的 ID（与 ModelPath 二选一互斥）。")]
+[OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "", Description = "自定义模型目录 JSON 清单文件路径；配合 ModelId 使用，留空时查找系统默认模型目录。")]
 public class DeepLearningOperator : OperatorBase
 {
     private static readonly string[] SupportedCatalogTypes =
@@ -1916,8 +1928,9 @@ public class DeepLearningOperator : OperatorBase
         var selection = SelectDetectionOutputIndex(outputNames, outputShapes, knownLabelCount);
         var selectedShape = outputShapes[selection.SelectedIndex];
         var selectedTensor = outputTensors[selection.SelectedIndex];
-        var selectedDenseTensor = selectedTensor as DenseTensor<float>
-            ?? CopyTensorToDense(selectedTensor, selectedShape);
+        // OnnxRuntime AsTensor<float>() returns a DenseTensor<float> backed by native OrtValue memory
+        // owned by `results`, which is disposed upon returning from this method. Always copy to managed memory.
+        var selectedDenseTensor = CopyTensorToDense(selectedTensor, selectedShape);
 
         return new InferenceTensorSelection(
             selectedDenseTensor,

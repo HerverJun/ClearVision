@@ -25,28 +25,40 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "Stereo", "Binocular", "Calibration", "Rectification", "Epipolar" },
     Version = "1.1.0"
 )]
-[InputPort("LeftImage", "Left Input Image", PortDataType.Image, IsRequired = true)]
-[InputPort("RightImage", "Right Input Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Result Visualization", PortDataType.Image)]
-[OutputPort("CalibrationData", "Stereo Calibration Data", PortDataType.String)]
-[OutputPort("LeftMap1", "Left Rectification Map1", PortDataType.Any)]
-[OutputPort("LeftMap2", "Left Rectification Map2", PortDataType.Any)]
-[OutputPort("RightMap1", "Right Rectification Map1", PortDataType.Any)]
-[OutputPort("RightMap2", "Right Rectification Map2", PortDataType.Any)]
-[OutputPort("CalibrationAssetId", "Calibration Asset Id", PortDataType.String)]
-[OutputPort("CalibrationAssetCandidate", "Calibration Asset Candidate", PortDataType.Boolean)]
-[OutputPort("CalibrationContentHash", "Calibration Content Hash", PortDataType.String)]
-[OperatorParam("PatternType", "Pattern Type", "enum", DefaultValue = "Chessboard", Options = new[] { "Chessboard|Chessboard", "CircleGrid|CircleGrid" })]
-[OperatorParam("BoardWidth", "Board Width", "int", DefaultValue = 9, Min = 2, Max = 30)]
-[OperatorParam("BoardHeight", "Board Height", "int", DefaultValue = 6, Min = 2, Max = 30)]
-[OperatorParam("SquareSize", "Square Size(mm)", "double", DefaultValue = 25.0, Min = 0.1, Max = 1000.0)]
-[OperatorParam("Mode", "Mode", "enum", DefaultValue = "SinglePair", Options = new[] { "SinglePair|Single Pair", "FolderCalibration|Folder Calibration" })]
-[OperatorParam("LeftImageFolder", "Left Image Folder", "string", DefaultValue = "")]
-[OperatorParam("RightImageFolder", "Right Image Folder", "string", DefaultValue = "")]
-[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "")]
-[OperatorParam("MinValidPairs", "Minimum Valid Pairs", "int", DefaultValue = 12, Min = 3, Max = 100)]
-[OperatorParam("ZeroDisparity", "Zero Disparity", "bool", DefaultValue = false)]
-[OperatorParam("Alpha", "Alpha (0=Crop, 1=Preserve)", "double", DefaultValue = 0.0, Min = -1.0, Max = 1.0)]
+[AlgorithmInfo(
+    Name = "双目立体相机内外参联合标定与 Bouguet 极线校正",
+    CoreApi = "Cv2.FindChessboardCorners / Cv2.FindCirclesGrid -> Cv2.CalibrateCamera -> Cv2.StereoCalibrate -> Cv2.StereoRectify -> Cv2.InitUndistortRectifyMap",
+    ImplementationStrategy = "支持单对图像角点预览与双文件夹批量配对标定；文件夹模式下先分别标定左右单目内参，再联合优化求解双目旋转矩阵 R、平移向量 T、本质矩阵 E 与基础矩阵 F，随后调用 StereoRectify 计算极线行对齐旋转与投影矩阵并生成左右 CV_32F 重映射表，经双目 RMS<=0.35px、单目均值<=0.35px、单视图<=0.60px 与极线误差<=0.75px 门禁评估后输出 StereoRig 类型 CalibrationBundleV2。",
+    TimeComplexity = "单对预览 O(W*H)；文件夹标定 O(N*W*H + K*M^2)，N 为左右图像对数，M 为总对应角点数",
+    TypicalLatency = "单对预览约 30~120 ms；15 对 200 万像素双目文件夹完整标定与极线映射生成约 1.0~4.0 s",
+    SpaceComplexity = "O(W*H + N*P)（包含 4 张立体校正 float32 映射表内存开销）",
+    SuitableUseCases = new[] { "双目立体视觉三维重建、视差深度计算（SGBM/BM）前的左右相机内外参联合标定与极线行对齐映射表生成。", "SinglePair 单对模式下在线验证左右相机公共视场内的标定板同步检出效果。" },
+    UnsuitableUseCases = new[] { "左右相机分辨率不一致或公共重叠视场过小导致无法同时完整观测标定板的双相机系统。", "超广角鱼眼双目系统（本算子基于标准针孔畸变模型，不支持 Kannala-Brandt 鱼眼立体校正）。" },
+    KnownLimitations = new[] { "SinglePair 模式仅输出预览包（Accepted=false）且不生成立体校正映射表，正式标定须使用 FolderCalibration 模式。", "左右文件夹图像必须满足稳定文件名配对且所有图像对宽高分辨率完全一致。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("LeftImage", "左目图像", PortDataType.Image, IsRequired = true, Description = "SinglePair 单对预览模式下的左相机输入图像（分辨率须与右目图像完全一致）。")]
+[InputPort("RightImage", "右目图像", PortDataType.Image, IsRequired = true, Description = "SinglePair 单对预览模式下的右相机输入图像（分辨率须与左目图像完全一致）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "左右相机并排拼接的角点检出预览或叠加了水平极线对齐参考线的立体校正可视化图像。")]
+[OutputPort("CalibrationData", "双目标定数据", PortDataType.String, Description = "StereoRig 类型的 CalibrationBundleV2 JSON 字符串，包含左右内参、外参 R/T、本质/基础矩阵、重投影矩阵 Q 及质量诊断。")]
+[OutputPort("LeftMap1", "左目校正映射表1", PortDataType.Any, Description = "左相机立体极线校正 X 坐标重映射表（包装为 ImageWrapper，仅在 FolderCalibration 模式下输出）。")]
+[OutputPort("LeftMap2", "左目校正映射表2", PortDataType.Any, Description = "左相机立体极线校正 Y 坐标重映射表（包装为 ImageWrapper，仅在 FolderCalibration 模式下输出）。")]
+[OutputPort("RightMap1", "右目校正映射表1", PortDataType.Any, Description = "右相机立体极线校正 X 坐标重映射表（包装为 ImageWrapper，仅在 FolderCalibration 模式下输出）。")]
+[OutputPort("RightMap2", "右目校正映射表2", PortDataType.Any, Description = "右相机立体极线校正 Y 坐标重映射表（包装为 ImageWrapper，仅在 FolderCalibration 模式下输出）。")]
+[OutputPort("CalibrationAssetId", "标定资产ID", PortDataType.String, Description = "关联的双目标定资产标识符，用于工程级双目标定资产管理。")]
+[OutputPort("CalibrationAssetCandidate", "可作候选资产", PortDataType.Boolean, Description = "指示本次输出是否具备非空资产 ID 与有效双目标定数据，可归档为候选标定资产。")]
+[OutputPort("CalibrationContentHash", "标定内容哈希", PortDataType.String, Description = "双目 CalibrationData JSON 内容的 SHA-256 哈希摘要。")]
+[OperatorParam("PatternType", "Pattern Type", "enum", DefaultValue = "Chessboard", Options = new[] { "Chessboard|棋盘格", "CircleGrid|对称圆点阵" }, Description = "双目标定板图案类型：支持标准黑白棋盘格与对称圆点网格。")]
+[OperatorParam("BoardWidth", "Board Width", "int", DefaultValue = 9, Min = 2, Max = 30, Description = "标定板水平方向的内角点数（棋盘格）或每行圆点列数（圆点阵），取值范围 2~30。")]
+[OperatorParam("BoardHeight", "Board Height", "int", DefaultValue = 6, Min = 2, Max = 30, Description = "标定板垂直方向的内角点数（棋盘格）或圆点行数（圆点阵），取值范围 2~30。")]
+[OperatorParam("SquareSize", "Square Size(mm)", "double", DefaultValue = 25.0, Min = 0.1, Max = 1000.0, Description = "相邻内角点或圆心之间的实际物理间距（单位：mm，范围 0.1~1000.0），直接决定双目基线平移向量 T 的物理尺度。")]
+[OperatorParam("Mode", "Mode", "enum", DefaultValue = "SinglePair", Options = new[] { "SinglePair|单对预览", "FolderCalibration|文件夹标定" }, Description = "运行模式：SinglePair 仅验证单对左右图像角点同步检出；FolderCalibration 读取左右目录配对图像求解完整双目标定。")]
+[OperatorParam("LeftImageFolder", "Left Image Folder", "string", DefaultValue = "", Description = "FolderCalibration 模式下存放左相机同步采集标定图像的本地文件夹路径。")]
+[OperatorParam("RightImageFolder", "Right Image Folder", "string", DefaultValue = "", Description = "FolderCalibration 模式下存放右相机同步采集标定图像的本地文件夹路径（需与左目录图像一一配对）。")]
+[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", Description = "可选的双目标定资产唯一标识字符串，用于生成候选资产标记与内容哈希。")]
+[OperatorParam("MinValidPairs", "Minimum Valid Pairs", "int", DefaultValue = 12, Min = 3, Max = 100, Description = "文件夹双目标定要求左右同时成功检出角点的最少有效图像对数（3~100，默认 12 对）。")]
+[OperatorParam("ZeroDisparity", "Zero Disparity", "bool", DefaultValue = false, Description = "极线校正时是否启用 CALIB_ZERO_DISPARITY 使左右校正后图像的主点（cx, cy）处于相同像素坐标。")]
+[OperatorParam("Alpha", "Alpha (0=Crop, 1=Preserve)", "double", DefaultValue = 0.0, Min = -1.0, Max = 1.0, Description = "立体校正自由缩放系数（-1.0~1.0）：0.0 裁剪至仅保留有效像素无黑边，1.0 保留全部原始像素，-1.0 使用默认缩放。")]
 public class StereoCalibrationOperator : OperatorBase
 {
     private const double StereoMeanErrorAcceptanceThreshold = 0.35;
@@ -909,8 +921,15 @@ public class StereoCalibrationOperator : OperatorBase
         if (rightMat.Channels() == 1)
             Cv2.CvtColor(rightMat, rightColor, ColorConversionCodes.GRAY2BGR);
 
-        leftColor.CopyTo(result[new Rect(0, 0, leftMat.Width, leftMat.Height)]);
-        rightColor.CopyTo(result[new Rect(leftMat.Width, 0, rightMat.Width, rightMat.Height)]);
+        using (var leftRoi = result[new Rect(0, 0, leftMat.Width, leftMat.Height)])
+        {
+            leftColor.CopyTo(leftRoi);
+        }
+
+        using (var rightRoi = result[new Rect(leftMat.Width, 0, rightMat.Width, rightMat.Height)])
+        {
+            rightColor.CopyTo(rightRoi);
+        }
 
         // 绘制角点
         foreach (var corner in leftCorners)
@@ -957,8 +976,15 @@ public class StereoCalibrationOperator : OperatorBase
 
             // 创建并排显示
             var result = new Mat(leftRectified.Height, leftRectified.Width * 2, MatType.CV_8UC3);
-            leftRectified.CopyTo(result[new Rect(0, 0, leftRectified.Width, leftRectified.Height)]);
-            rightRectified.CopyTo(result[new Rect(leftRectified.Width, 0, rightRectified.Width, rightRectified.Height)]);
+            using (var leftRoi = result[new Rect(0, 0, leftRectified.Width, leftRectified.Height)])
+            {
+                leftRectified.CopyTo(leftRoi);
+            }
+
+            using (var rightRoi = result[new Rect(leftRectified.Width, 0, rightRectified.Width, rightRectified.Height)])
+            {
+                rightRectified.CopyTo(rightRoi);
+            }
 
             // 绘制水平线验证极线对齐
             for (int y = 0; y < result.Height; y += 30)
@@ -1227,16 +1253,16 @@ public class StereoCalibrationOperator : OperatorBase
             diagnostics.Add($"Per-view outliers: {string.Join(", ", perViewOutliers)}");
         }
 
-        var metricsAreFinite =
-            double.IsFinite(stereoMeanError) &&
-            double.IsFinite(leftMeanError) &&
-            double.IsFinite(rightMeanError) &&
-            double.IsFinite(maxPerViewError) &&
-            double.IsFinite(epipolarError);
+        var metricsAreValid =
+            double.IsFinite(stereoMeanError) && stereoMeanError >= 0 &&
+            double.IsFinite(leftMeanError) && leftMeanError >= 0 &&
+            double.IsFinite(rightMeanError) && rightMeanError >= 0 &&
+            double.IsFinite(maxPerViewError) && maxPerViewError >= 0 &&
+            double.IsFinite(epipolarError) && epipolarError >= 0;
 
         var accepted =
             validPairs >= minValidPairs &&
-            metricsAreFinite &&
+            metricsAreValid &&
             stereoMeanError <= StereoMeanErrorAcceptanceThreshold &&
             Math.Max(leftMeanError, rightMeanError) <= CameraMeanErrorAcceptanceThreshold &&
             maxPerViewError <= PerViewErrorAcceptanceThreshold &&

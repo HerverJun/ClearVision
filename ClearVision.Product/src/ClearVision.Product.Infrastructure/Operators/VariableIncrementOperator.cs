@@ -13,17 +13,28 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "递增单次运行变量或项目全局 Int64 变量",
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "counter")]
-[OutputPort("VariableName", "变量名", PortDataType.String)]
-[OutputPort("PreviousValue", "前值", PortDataType.Integer)]
-[OutputPort("NewValue", "新值", PortDataType.Integer)]
-[OutputPort("Delta", "增量", PortDataType.Integer)]
-[OutputPort("WasReset", "是否已重置", PortDataType.Boolean)]
-[OperatorParam("Scope", "作用域", "enum", DefaultValue = "Run", Options = new[] { "Run|单次运行", "Project|项目全局" })]
+[AlgorithmInfo(
+    Name = "单次运行与项目全局 Int64 计数器原子递增及阈值重置",
+    CoreApi = "IVariableContext.Increment / IProjectVariableSession.IncrementAtomic",
+    ImplementationStrategy = "按 Scope 路由至单次运行变量表或项目全局变量会话（要求变量类型为 Int64），在递增前检查当前值是否触发大于/小于/等于阈值重置条件：触发时置为 ResetValue + Delta，否则原子累加 Delta。",
+    TimeComplexity = "O(1)",
+    TypicalLatency = "< 0.05 ms",
+    SpaceComplexity = "O(1)",
+    SuitableUseCases = new[] { "统计产线累计检测件数、OK/NG 分类计数或连续 NG 报警计数。", "配合重置阈值构建按批次容量自动回卷的循环序号发生器。" },
+    UnsuitableUseCases = new[] { "浮点型累加器（本算子仅支持 64 位整数步进与阈值比较）。", "对非 Int64 类型的项目全局变量执行自增操作。" },
+    KnownLimitations = new[] { "触发重置条件时，当次输出的新值 NewValue 为 ResetValue + Delta（而非单纯等于 ResetValue）。", "Project 作用域必须在有效的项目变量执行会话中运行，且目标变量需预先定义为 Int64 类型。" }
+)]
+[OutputPort("VariableName", "变量名", PortDataType.String, Description = "实际执行递增操作的目标变量名称。")]
+[OutputPort("PreviousValue", "前值", PortDataType.Integer, Description = "本次递增或重置发生之前的变量原始 64 位整数值（未初始化运行变量默认为 0）。")]
+[OutputPort("NewValue", "新值", PortDataType.Integer, Description = "本次递增或触发重置并加上增量后写入的 64 位整数新值。")]
+[OutputPort("Delta", "增量", PortDataType.Integer, Description = "本次实际应用的步进增量值（正数递增，负数递减）。")]
+[OutputPort("WasReset", "是否已重置", PortDataType.Boolean, Description = "本次递增前旧值是否命中了 ResetCondition 阈值条件并触发了重置。")]
+[OperatorParam("Scope", "作用域", "enum", DefaultValue = "Run", Options = new[] { "Run|单次运行", "Project|项目全局" }, Description = "计数器所属生命周期作用域：Run 仅在当前执行上下文有效，Project 跨运行周期在项目级会话中原子持久更新。")]
 [OperatorParam("VariableId", "变量ID", "string", Description = "Project 作用域变量的稳定 ID", DefaultValue = "")]
 [OperatorParam("VariableName", "变量名", "string", Description = "计数器变量名称", DefaultValue = "counter")]
 [OperatorParam("Delta", "增量", "int", Description = "每次递增的值，可为负数", DefaultValue = 1)]
 [OperatorParam("ResetCondition", "重置条件", "enum", Description = "满足条件时重置计数器", DefaultValue = "None", Options = new[] { "None|不重置", "GreaterThan|大于阈值", "LessThan|小于阈值", "Equal|等于阈值" })]
-[OperatorParam("ResetThreshold", "重置阈值", "int", DefaultValue = 100)]
+[OperatorParam("ResetThreshold", "重置阈值", "int", DefaultValue = 100, Description = "触发计数器重置的比较阈值；在非 None 重置条件下与递增前的当前值进行比较。")]
 [OperatorParam("ResetValue", "重置后值", "int", Description = "重置后的起始值", DefaultValue = 0)]
 public class VariableIncrementOperator : OperatorBase
 {

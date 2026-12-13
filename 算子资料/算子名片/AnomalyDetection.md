@@ -22,16 +22,17 @@
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs | quality/evals/reports/AnomalyDetection_mvtec_baseline.json<br>quality/evals/reports/operator-precision-after-acceptance.json<br>quality/evals/reports/operator-precision-phase5-comparison.json<br>quality/evals/reports/operator-quality-phase5-evidence.json |
 | Evidence Scope | `DefaultMode` |
-| Evidence Identity | `clearvision-operator-quality-phase5-evidence@1.0.0:7ed1d600eead23e8185d6fef730b3995bec7db29c7d65a6cc3248a1ca95770cf/anomaly-mode-scoped-public-and-contract-evidence` |
+| Evidence Identity | `clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210/anomaly-mode-scoped-public-and-contract-evidence` |
 | Mode Evidence | FeatureExtractor=lab_gradient_stats(default): PublicDatasetEvidence; adopted=True; default=True; Traditional mode has MVTec-lite public-dataset evidence.<br>FeatureExtractor=onnx_embedding: SyntheticBenchmarkEvidence; adopted=True; default=False; Preprocessing/model/feature-bank identity contract is fail-closed; no public-dataset accuracy claim is inherited from traditional mode. |
 | 标签 (Tags) | `AlgorithmQuality:PublicDatasetEvidence`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Experimental`, `anomaly-detection`, `experimental`, `industrial-remediation`, `分类:AiInference`, `分类显示:AI推理`, `生命周期:Experimental`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于运行简化版 PatchCore 异常检测器，支持训练/推理模式和特征库持久化。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Simplified PatchCore` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `简化版 PatchCore 局部特征记忆库无监督异常检测` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含模型或推理资源解析逻辑，核心结果取决于模型文件、标签配置、阈值和运行时推理环境。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：支持训练（train）与推理（inference）双模式；按滑动窗口（PatchSize/PatchStride）提取图像块特征（支持免模型的 lab_gradient_stats 颜色梯度统计特征或带 SHA-256 与预处理指纹闭环校验的 onnx_embedding 深度特征），训练阶段通过 Coreset 子采样构建并持久化正常样本特征记忆库，推理阶段经引用计数缓存加载特征库，计算各图块到正常特征库的最近邻距离并生成图像级异常分数、热力图与二值异常掩码。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`NormalImages`。
 - 参数解析覆盖 17 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -40,10 +41,14 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `OpenCvSharp + memory-bank nearest-neighbor`
+- `SimplePatchCoreDetector (BuildFeatureBank / Analyze) + Lab梯度统计 / ONNX Embedding 特征提取 + Coreset 最近邻距离`
 - `OperatorBase.Get*Param(...)`
 - `Path.GetFullPath`
 - `File.Exists`
+- `SimplePatchCoreDetector.BuildFeatureBank`
+- `SimplePatchCoreDetector.Save`
+- `SimplePatchCoreDetector.Analyze`
+- `SimplePatchCoreDetector.Load`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -51,42 +56,42 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Mode` | 模式 | `enum` | inference | inference/推理；train/训练 | Yes | - |
-| `FeatureBankPath` | 特征库路径 | `file` | "" | - | No | - |
-| `SaveFeatureBankPath` | 保存特征库路径 | `file` | "" | - | No | - |
-| `ModelId` | 模型ID | `string` | "" | - | No | - |
-| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | No | - |
-| `Backbone` | 主干网络 | `string` | simple_patchcore | - | No | - |
-| `FeatureExtractorId` | 特征提取器 ID | `string` | lab_gradient_stats | - | No | - |
-| `EmbeddingModelId` | 嵌入模型 ID | `string` | "" | - | No | - |
-| `EmbeddingModelPath` | 嵌入模型路径 | `file` | "" | - | No | - |
-| `EmbeddingManifestPath` | Embedding Manifest Path | `file` | "" | - | No | - |
-| `PatchSize` | 补丁大小 | `int` | 32 | [4, 256] | Yes | - |
-| `PatchStride` | 补丁步长 | `int` | 16 | [1, 256] | Yes | - |
-| `CoresetRatio` | 核心集比例 | `double` | 0.2 | [0.01, 1] | Yes | - |
-| `Threshold` | 阈值 | `double` | 0.35 | [0, 1] | Yes | - |
-| `EnableCandidateProfile` | Enable Candidate Profile | `bool` | false | - | Yes | - |
-| `CandidateProfile` | Candidate Profile | `enum` | default | default/默认；mvtec_lite_v2/MVTec Lite v2 | Yes | - |
-| `CandidateFallbackMode` | Candidate Fallback Mode | `enum` | UseDefault | UseDefault/Use Default；Fail/失败 | Yes | - |
+| `Mode` | 模式 | `enum` | inference | inference/推理模式；train/训练模式 | Yes | 运行模式：inference 加载已有特征库对单帧图像执行异常推理；train 从 NormalImages 提取特征并构建正常记忆库。 |
+| `FeatureBankPath` | 特征库路径 | `file` | "" | - | No | 推理模式下直接加载的本地正常样本特征库文件路径（与 ModelId 二选一互斥配置）。 |
+| `SaveFeatureBankPath` | 保存特征库路径 | `file` | "" | - | No | 训练模式下将构建完成的正常特征记忆库序列化保存到磁盘的目标文件路径（仅训练模式生效）。 |
+| `ModelId` | 模型ID | `string` | "" | - | No | 通过模型目录（ModelCatalog）检索特征库资源的标识 ID（推理模式下与 FeatureBankPath 二选一）。 |
+| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | No | 模型资源目录 JSON 清单文件路径；当通过 ModelId 或 EmbeddingModelId 解析资源时用于定位自定义目录。 |
+| `Backbone` | 主干网络 | `string` | simple_patchcore | - | No | 异常检测算法骨干标识，当前仅支持 simple_patchcore（兼容别名 patchcore）。 |
+| `FeatureExtractorId` | 特征提取器 ID | `string` | lab_gradient_stats | - | No | 图块特征提取器类型：lab_gradient_stats 使用免模型 Lab 色彩与梯度统计；onnx_embedding 使用外部 ONNX 深度特征模型。 |
+| `EmbeddingModelId` | 嵌入模型 ID | `string` | "" | - | No | 当 FeatureExtractorId 为 onnx_embedding 时，从模型目录检索深度特征提取 ONNX 模型的标识 ID。 |
+| `EmbeddingModelPath` | 嵌入模型路径 | `file` | "" | - | No | 当 FeatureExtractorId 为 onnx_embedding 时，直接指定的深度特征提取 ONNX 模型本地文件路径。 |
+| `EmbeddingManifestPath` | Embedding Manifest Path | `file` | "" | - | No | ONNX 嵌入模型的伴随清单文件路径，用于严格校验模型 SHA-256 哈希与图像归一化预处理指纹一致性。 |
+| `PatchSize` | 补丁大小 | `int` | 32 | [4, 256] | Yes | 局部特征提取滑动窗口的正方形边长（单位：像素 px，范围 4~256，默认 32）。 |
+| `PatchStride` | 补丁步长 | `int` | 16 | [1, 256] | Yes | 滑动窗口在水平与垂直方向的移动步长（单位：像素 px，范围 1~256，默认 16）；步长越小空间定位越精细但耗时增加。 |
+| `CoresetRatio` | 核心集比例 | `double` | 0.2 | [0.01, 1] | Yes | 训练阶段保留到记忆库的核心集特征采样比例（0.01~1.0，默认 0.2）；调小可压缩特征库体积并加速最近邻检索。 |
+| `Threshold` | 阈值 | `double` | 0.35 | [0, 1] | Yes | 判定图像及像素区域存在异常的归一化分数阈值（0.0~1.0，默认 0.35）；得分达到或超过该值判定为异常。 |
+| `EnableCandidateProfile` | Enable Candidate Profile | `bool` | false | - | Yes | 是否启用预设候选调优参数组合（开启后若选用 mvtec_lite_v2 将自动接管窗口大小、步长、采样率与阈值）。 |
+| `CandidateProfile` | Candidate Profile | `enum` | default | default/默认配置；mvtec_lite_v2/MVTec轻量预设v2 | Yes | 候选超参数预设方案：default 使用面板手动参数；mvtec_lite_v2 采用 16px 窗口/8px 步长/0.02 采样率与 0.10 阈值。 |
+| `CandidateFallbackMode` | Candidate Fallback Mode | `enum` | UseDefault | UseDefault/回退默认参数；Fail/直接报错失败 | Yes | 当已加载的特征库结构与所选 CandidateProfile 不兼容时的处理策略：UseDefault 自动回退常规参数，Fail 阻断报错。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `NormalImages` | Normal Images | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | No | 推理模式下的待检测输入图像；训练模式下若连入则作为训练完成后的预览评估图像（未连入时取首张正常样本图）。 |
+| `NormalImages` | 正常样本图像集 | `Any` | No | 训练模式（Mode=train）下用于构建无缺陷正常特征记忆库的合格品图像列表（支持 ImageWrapper/Mat 集合）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `AnomalyScore` | Anomaly Score | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `IsAnomaly` | Is Anomaly | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `AnomalyMap` | Anomaly Map | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `AnomalyMask` | Anomaly Mask | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `FeatureBankPath` | 特征库路径 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `PatchCount` | Patch Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ThresholdUsed` | 实际阈值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Diagnostics` | 诊断信息 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `AnomalyScore` | 异常分数 | `Float` | 图像级归一化异常得分（0.0~1.0），分数越高代表与正常特征库偏离越显著。 |
+| `IsAnomaly` | 是否异常 | `Boolean` | 异常判定布尔结果；当 AnomalyScore 大于或等于实际生效阈值（ThresholdUsed）时输出 true。 |
+| `AnomalyMap` | 异常热力图 | `Image` | 将图块最近邻异常距离插值映射回原图尺寸生成的像素级异常响应热力图像。 |
+| `AnomalyMask` | 异常掩码 | `Image` | 按生效阈值对异常响应图二值化生成的缺陷区域掩码图像。 |
+| `FeatureBankPath` | 特征库路径 | `String` | 本次推理实际加载或训练模式持久化保存的特征库文件完整路径。 |
+| `PatchCount` | 图块数量 | `Integer` | 当前特征记忆库中经 Coreset 采样保留的特征向量总块数（或当前分析滑窗图块计数）。 |
+| `ThresholdUsed` | 实际阈值 | `Float` | 本次异常判定实际采用的分数阈值（启用候选配置预设时可能覆盖基础 Threshold 参数）。 |
+| `Diagnostics` | 诊断信息 | `Any` | 包含运行模式、特征提取器类型、模型/特征库来源、预处理指纹及候选配置回退原因的结构化诊断字典。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -117,36 +122,18 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4FE4975A26FAF14BF71530409CA4EDC4B80E234DD682E7BDD36139A19A32B00E`
+- 组合指纹 (Generation Fingerprint)：`E7591B23C7659A9D26108E09BE97F3E1522B8C5B44BCD73729CC51602A040616`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
-| 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
-|------|------|------|
-| `CandidateProfileApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CandidateProfileEnabled` | `Boolean` | 源码通过输出字典索引赋值写入。 |
-| `CandidateProfileFallbackReason` | `String` | 源码通过输出字典索引赋值写入。 |
-| `EmbeddingModelSha256` | `String` | 源码通过输出字典索引赋值写入。 |
-| `EmbeddingSource` | `String` | 源码通过输出字典索引赋值写入。 |
-| `FeatureBankCatalogPath` | `String` | 源码通过输出字典索引赋值写入。 |
-| `FeatureBankIdentitySha256` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `FeatureBankModelId` | `String` | 源码通过输出字典索引赋值写入。 |
-| `FeatureBankSource` | `String` | 源码通过输出字典索引赋值写入。 |
-| `FeatureSchemaVersion` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `MeanNearestDistance` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `PreprocessFingerprint` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `RequestedThreshold` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ResolvedEmbeddingPath` | `String` | 源码通过输出字典索引赋值写入。 |
-| `ResolvedFeatureBankPath` | `String` | 源码通过输出字典索引赋值写入。 |
-| `StdNearestDistance` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `TrainingImageCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
+- 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(P * B) |
-| 典型耗时 (Typical Latency) | 未固定；取决于模型大小、输入尺寸、CPU/GPU/ONNX Runtime 后端和候选数量。 |
-| 内存特征 (Memory Profile) | O(B) |
+| 时间复杂度 (Time Complexity) | 推理阶段 O(P * B * D)，训练阶段 O(N * P * B * D)，其中 P 为单图滑窗块数，B 为 Coreset 特征库向量数，D 为特征维度 |
+| 典型耗时 (Typical Latency) | Lab 统计特征推理约 5~25 ms（取决于图像分辨率、PatchStride 与 Coreset 规模）；ONNX 嵌入模式视骨干网络大小而定 |
+| 内存特征 (Memory Profile) | O(B * D + W*H)（内置最多 8 个特征库的引用计数缓存） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -155,19 +142,20 @@
 - 执行失败契约：源码中发现 16 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：模型、标签和阈值已完成现场校准，需要把推理结果接入视觉流程的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
-- 不适合 (Not Suitable)：模型未完成验证、标签映射不稳定或现场数据分布明显偏离训练数据的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：仅拥有合格品（OK）样本、缺乏缺陷标注样本时的工业表面划痕、污渍、异物等无监督异常初筛。
+- 适合 (Suitable)：现场小批量正常图像快速构建本地特征库并立即输出像素级异常热力图与二值掩码。
+- 不适合 (Not Suitable)：背景剧烈变化、工件位置未对齐或光照波动显著且未做归一化固定的非受控场景。
+- 不适合 (Not Suitable)：需要对缺陷做精细多类别语义区分的任务（请改用 DeepLearning 目标检测/分类或 SemanticSegmentation）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-3. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
-4. 模型推理类路径依赖模型文件、标签、运行时库和硬件后端，算法准确率不由算子元数据单独保证。
-5. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 当前为实验态（Experimental）简化版 PatchCore 实现，上线前必须使用产线真实样本标定阈值与误报率。
+2. 使用 onnx_embedding 深度特征时，推理端 ONNX 模型文件 SHA-256 与预处理清单指纹必须与训练特征库严格一致，否则按安全闭环直接拒绝推理。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+5. 模型推理类路径依赖模型文件、标签、运行时库和硬件后端，算法准确率不由算子元数据单独保证。
+6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

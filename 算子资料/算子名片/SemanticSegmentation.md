@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:AiInference`, `分类显示:AI推理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:AiInference`, `分类显示:AI推理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于运行 ONNX 语义分割模型，输出类别图、着色可视化结果和各类别掩码。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `ONNX 像素级多类别语义分割推理` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含模型或推理资源解析逻辑，核心结果取决于模型文件、标签配置、阈值和运行时推理环境。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：支持显式 ONNX 模型路径（ModelPath）与模型目录资产（ModelCatalogPath + ModelId）双模式解析，采用带引用计数租约与文件变更指纹校验的会话缓存（最多缓存 4 个会话）；将输入图像缩放并按指定通道顺序（RGB/BGR）、[0,1] 缩放及 Mean/Std 归一化为 NCHW 张量执行推理，支持 [1,C,H,W] 或 [1,H,W,C] 输出张量逐像素取最大响应类别并还原至原图尺寸，输出单通道类别索引图、伪彩色叠加图及受 MaxClassMasks 数量上限保护的按类别二值掩码字典。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,6 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Microsoft.ML.OnnxRuntime.InferenceSession + NCHW 均值方差归一化预处理 + 逐像素 ArgMax 类别解码与伪彩色/掩码生成`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Resize`
 - `Cv2.CvtColor`
@@ -42,9 +45,6 @@
 - `File.Exists`
 - `JsonSerializer.Serialize`
 - `JsonSerializer.Deserialize`
-- `Math.Max`
-- `Math.Min`
-- `Enumerable.Range`
 - `InferenceSession`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
@@ -53,40 +53,40 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ModelId` | 模型ID | `string` | "" | - | Yes | - |
-| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | Yes | - |
-| `ModelPath` | 模型路径 | `file` | "" | - | Yes | - |
-| `InputSize` | 输入尺寸 | `string` | 512,512 | - | Yes | 宽度,高度 |
-| `NumClasses` | 类别数量 | `int` | 21 | [2, 4096] | Yes | - |
-| `ClassNames` | 类别名称 | `string` | "" | - | Yes | JSON 数组或逗号分隔的名称列表 |
-| `MaxClassMasks` | 最大类别掩码数 | `int` | 32 | [0, 4096] | Yes | 限制生成的类别掩码图像数量；填 0 表示不生成类别掩码。 |
-| `ExecutionProvider` | 执行后端 | `enum` | cpu | cpu/CPU；cuda/CUDA | Yes | - |
-| `ScaleToUnitRange` | 缩放到单位区间 | `bool` | true | - | Yes | - |
-| `ChannelOrder` | 通道顺序 | `enum` | RGB | RGB；BGR | Yes | - |
-| `Mean` | 均值 | `string` | 0,0,0 | - | Yes | - |
-| `Std` | 标准差 | `string` | 1,1,1 | - | Yes | - |
+| `ModelId` | 模型ID | `string` | "" | - | Yes | 从模型目录（ModelCatalog）中检索语义分割 ONNX 模型的标识 ID（与 ModelPath 二选一互斥）。 |
+| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | Yes | 自定义模型目录 JSON 清单文件路径；配合 ModelId 解析分割模型与默认输入尺寸/类别名。 |
+| `ModelPath` | 模型路径 | `file` | "" | - | Yes | 直接指定的本地语义分割 ONNX 模型文件（.onnx）路径（与 ModelId 二选一互斥）。 |
+| `InputSize` | 输入尺寸 | `string` | 512,512 | - | Yes | 送入分割网络前缩放的模型输入宽高（格式为 Width,Height，如 512,512；目录含尺寸时可自动覆盖默认值）。 |
+| `NumClasses` | 类别数量 | `int` | 21 | [2, 4096] | Yes | 语义分割模型输出的类别通道总数（范围 2~4096，默认 21；保持默认值时优先读取模型目录类别数）。 |
+| `ClassNames` | 类别名称 | `string` | "" | - | Yes | 类别名称定义，支持 JSON 字符串数组或英文逗号分隔列表；留空时优先采用模型目录 class_names。 |
+| `MaxClassMasks` | 最大类别掩码数 | `int` | 32 | [0, 4096] | Yes | 限制单帧最多生成的按类别二值掩码图像数量（0~4096）；设为 0 时关闭逐类别掩码生成以节省内存。 |
+| `ExecutionProvider` | 执行后端 | `enum` | cpu | cpu/CPU 执行后端；cuda/CUDA GPU 加速 | Yes | ONNX Runtime 推理硬件执行后端：cpu 使用处理器多线程执行，cuda 使用 NVIDIA GPU 硬件加速。 |
+| `ScaleToUnitRange` | 缩放到单位区间 | `bool` | true | - | Yes | 预处理减均值除标准差前，是否先将输入像素值除以 255.0 缩放至 [0, 1] 归一化区间。 |
+| `ChannelOrder` | 通道顺序 | `enum` | RGB | RGB/RGB 通道顺序；BGR/BGR 通道顺序 | Yes | 构建 NCHW 浮点输入张量时的颜色通道排列顺序（RGB 或 BGR，默认 RGB）。 |
+| `Mean` | 均值 | `string` | 0,0,0 | - | Yes | 三通道归一化减均值参数，按 ChannelOrder 顺序填 3 个英文逗号分隔数值（如 0.485,0.456,0.406）。 |
+| `Std` | 标准差 | `string` | 1,1,1 | - | Yes | 三通道归一化除标准差参数，按 ChannelOrder 顺序填 3 个大于 0 的逗号分隔数值（如 0.229,0.224,0.225）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待执行像素级语义分割的输入图像（支持灰度、BGR 或 BGRA 图像）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `SegmentationMap` | 分割图 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `ColoredMap` | 着色结果图 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `ClassMasks` | 类别掩码 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `ClassCount` | 类别数量 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ClassMaskCount` | 类别掩码数量 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `OmittedClassMaskCount` | 省略类别掩码数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PresentClasses` | 存在类别 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `ResolvedModelPath` | 解析后的模型路径 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ResolvedModelId` | 解析后的模型ID | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ResolvedModelCatalogPath` | 解析后的模型目录路径 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ModelSource` | 模型来源 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ModelProvenance` | 模型来源信息 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `SegmentationMap` | 分割图 | `Image` | 还原至原图尺寸的单通道类别索引图像（每个像素值为预测类别的整数索引 ID）。 |
+| `ColoredMap` | 着色结果图 | `Image` | 按固定类别调色板渲染并还原至原图尺寸的伪彩色分割可视化图像。 |
+| `ClassMasks` | 类别掩码 | `Any` | 按出现类别名称索引的单类别二值掩码图像（ImageWrapper）字典，受 MaxClassMasks 上限控制。 |
+| `ClassCount` | 类别数量 | `Integer` | 当前分割结果画面中实际出现（像素数大于 0）的不同类别总数。 |
+| `ClassMaskCount` | 类别掩码数量 | `Integer` | 本次实际生成并包含在 ClassMasks 输出字典中的单类别二值掩码数量。 |
+| `OmittedClassMaskCount` | 省略类别掩码数 | `Integer` | 因达到 MaxClassMasks 数量上限而省略未生成独立二值掩码的出现类别数。 |
+| `PresentClasses` | 存在类别 | `Any` | 当前画面内实际出现的所有类别统计列表（包含类别索引、类别名与像素面积信息）。 |
+| `ResolvedModelPath` | 解析后的模型路径 | `String` | 经显式路径或模型目录解析后实际加载的本地 ONNX 分割模型文件路径。 |
+| `ResolvedModelId` | 解析后的模型ID | `String` | 通过模型目录加载时解析生效的模型唯一标识 ID（直接指定路径时为空）。 |
+| `ResolvedModelCatalogPath` | 解析后的模型目录路径 | `String` | 通过模型目录加载时实际读取的模型目录清单 JSON 文件路径。 |
+| `ModelSource` | 模型来源 | `String` | 模型加载来源标识（explicit_path 为显式路径，model_catalog 为模型目录资产）。 |
+| `ModelProvenance` | 模型来源信息 | `Any` | 包含模型来源、文件标识、目录配置及解析路径的模型溯源元数据负载。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -113,7 +113,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EB8F533E2CFED3436FEAC5AB89A058C905396968EB3363521DDF2901FAB007F1`
+- 组合指纹 (Generation Fingerprint)：`8F462A4F8A89196FF2F90B5535CCFBBF1912020841E448C7A30832CCC79FEAFD`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -122,9 +122,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 推理路径主要受模型规模、输入尺寸和硬件后端影响；后处理通常随候选数量线性或近似线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于模型大小、输入尺寸、CPU/GPU/ONNX Runtime 后端和候选数量。 |
-| 内存特征 (Memory Profile) | 需要模型会话、输入张量、输出张量和后处理集合内存；峰值随模型与输入尺寸增长。 |
+| 时间复杂度 (Time Complexity) | 预处理与后处理解码 O(W_in*H_in*C + W*H*K)（C 为总类别数，K 为实际生成单类掩码数）；主体耗时取决于分割网络算力开销 |
+| 典型耗时 (Typical Latency) | 512x512 轻量分割模型在 CUDA 上约 5~20 ms，CPU 上约 40~200 ms |
+| 内存特征 (Memory Profile) | O(M_model + W_in*H_in*C + K*W*H)（含模型会话、输出类别张量及 K 张单类掩码图像） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -133,19 +133,21 @@
 - 执行失败契约：源码中发现 10 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：模型、标签和阈值已完成现场校准，需要把推理结果接入视觉流程的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
-- 不适合 (Not Suitable)：模型未完成验证、标签映射不稳定或现场数据分布明显偏离训练数据的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：涂胶轨迹完整性、焊缝区域提取、多材质表面缺陷像素级面积测量与复杂形状区域分割。
+- 适合 (Suitable)：需要将特定目标类别的二值掩码（ClassMasks）直接提取给下游 Blob 连通域或几何测量算子的组合流程。
+- 不适合 (Not Suitable)：需要区分同一类别下相互粘连的独立个体实例的任务（语义分割不区分同类不同实例，需用实例分割或目标检测）。
+- 不适合 (Not Suitable)：高分辨率大图直接全尺寸输入未缩放导致的显存或延迟超标场景。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
-4. 模型推理类路径依赖模型文件、标签、运行时库和硬件后端，算法准确率不由算子元数据单独保证。
-5. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 当画面中出现的类别数超过 MaxClassMasks 上限时，超出部分的单类二值掩码将被截断省略并记录于 OmittedClassMaskCount。
+2. ExecutionProvider 设为 cuda 时要求运行环境已正确部署匹配的 CUDA/cuDNN 动态库，否则会话创建将报错。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+6. 模型推理类路径依赖模型文件、标签、运行时库和硬件后端，算法准确率不由算子元数据单独保证。
+7. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

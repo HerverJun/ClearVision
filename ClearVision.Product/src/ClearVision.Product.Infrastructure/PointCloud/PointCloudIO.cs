@@ -220,7 +220,11 @@ public static class PointCloudIO
             throw new NotSupportedException("Binary PCD is not supported yet.");
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
 
         var hasColor = cloud.Colors != null;
         var hasNormals = cloud.Normals != null;
@@ -310,6 +314,7 @@ public static class PointCloudIO
         int vertexCount = 0;
         var properties = new List<string>();
         bool inHeader = true;
+        bool inVertexElement = false;
 
         while (inHeader)
         {
@@ -337,7 +342,8 @@ public static class PointCloudIO
             if (line.StartsWith("element", StringComparison.OrdinalIgnoreCase))
             {
                 var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length >= 3 && parts[1].Equals("vertex", StringComparison.OrdinalIgnoreCase))
+                inVertexElement = parts.Length >= 3 && parts[1].Equals("vertex", StringComparison.OrdinalIgnoreCase);
+                if (inVertexElement)
                 {
                     vertexCount = int.Parse(parts[2], CultureInfo.InvariantCulture);
                 }
@@ -346,10 +352,13 @@ public static class PointCloudIO
 
             if (line.StartsWith("property", StringComparison.OrdinalIgnoreCase))
             {
-                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length >= 3)
+                if (inVertexElement)
                 {
-                    properties.Add(parts[^1]);
+                    var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length >= 3)
+                    {
+                        properties.Add(parts[^1]);
+                    }
                 }
                 continue;
             }
@@ -456,7 +465,11 @@ public static class PointCloudIO
 
     public static void SavePLY(string path, PointCloud cloud)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
 
         var hasColor = cloud.Colors != null;
         var hasNormals = cloud.Normals != null;

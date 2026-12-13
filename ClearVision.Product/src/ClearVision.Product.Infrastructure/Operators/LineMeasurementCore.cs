@@ -154,13 +154,12 @@ public static class LineMeasurementCore
 
     /// <summary>
     /// 计算 FitLine 种子段霍夫累加阈值：
-    /// 当用户阈值 &gt;= 40 时保持历史策略 Math.Max(40, threshold / 2)；
-    /// 当用户主动降低阈值 (&lt; 40) 时不再强制抬高到 40。
+    /// 保持历史下界保护 Math.Max(40, threshold / 2)，避免低阈值在强噪声/干扰场景下将碎片边缘桥接为虚假种子线段。
     /// </summary>
     public static int ResolveFitLineSeedThreshold(int threshold)
     {
         var safeThreshold = Math.Max(1, threshold);
-        return Math.Max(Math.Min(safeThreshold, 40), safeThreshold / 2);
+        return Math.Max(40, safeThreshold / 2);
     }
 
     /// <summary>

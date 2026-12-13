@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于使用指定结构元素对区域执行腐蚀（基于区域的形态学）。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Region morphology erosion` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域形态学腐蚀` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：构建指定形状与尺寸的离散结构元素偏移集，在每次迭代中遍历候选游程像素，校验所有核偏移点是否均位于源区域内部，将满足全包含条件的连续区间重新组装并合并为 RLE Region。
 - 先校验必填输入：`Region`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,23 +37,23 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `MorphologyKernel.GetOffsets -> Region.ContainsPoint -> PointsToRuns`
+- `MorphologyKernel.GetOffsets -> Region.ContainsPoint -> Region.MergeAdjacentRuns`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.PutText`
 - `Cv2.Polylines`
-- `Math.Max`
+- `MorphologyKernel.GetOffsets`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆；Cross/十字 | Yes | - |
-| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | - |
-| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | - |
-| `Iterations` | 迭代次数 | `int` | 1 | [1, 100] | Yes | - |
+| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆形；Cross/十字形 | Yes | 离散结构元素的几何形状：矩形对斜角削切较强，椭圆形近似各向同性均匀内缩，十字形仅检验正交四邻域方向。 |
+| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | 单次腐蚀结构元素的水平宽度（1~99 px），宽度小于该值的孤立垂直细线将在单次迭代中被消除。 |
+| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | 单次腐蚀结构元素的垂直高度（1~99 px），高度小于该值的孤立水平细线将在单次迭代中被消除。 |
+| `Iterations` | 迭代次数 | `int` | 1 | [1, 100] | Yes | 区域腐蚀的连续重复迭代次数（1~100 次，若中途区域已被蚀空则提前终止循环）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -66,7 +67,7 @@
 |------|------|------|------|
 | `Region` | 腐蚀后区域 | `Region` | 腐蚀运算得到的 Region/像素区域。 |
 | `Image` | 可视化图像 | `Image` | 在参考图或区域底图上绘制的预览结果。 |
-| `Area` | Eroded Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Area` | 腐蚀后面积 | `Integer` | 腐蚀运算后输出 Region 包含的前景像素总面积（像素²，完全蚀空时为 0）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -91,27 +92,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`22190DF1942BBE6A61B9B17F8A39A885C3FA7CD1038ED52AB17128454C35B61F`
+- 组合指纹 (Generation Fingerprint)：`A1EE635B8139B7C425B0532F6F7D64D7F6FB5FC41E45553A1FC9F86F123B5C15`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AreaReduction` | `Any` | 源码输出字典初始化中可见字段。 |
+| `AreaReduction` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Kernel` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Message` | `String` | 源码输出字典初始化中可见字段。 |
-| `OriginalArea` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ReductionRatio` | `Float` | 源码输出字典初始化中可见字段。 |
+| `Kernel` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `OriginalArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ReductionRatio` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(I*P*K*log Rrow) |
-| 典型耗时 (Typical Latency) | Avg 0.359 ms, max 1.585 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(P+K) |
+| 时间复杂度 (Time Complexity) | O(I*P*K*log Rrow)（I 为迭代次数，P 为区域像素数，K 为核偏移点数，Rrow 为单行游程数） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.359 ms，最大 1.585 ms |
+| 内存特征 (Memory Profile) | O(P + K) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -120,12 +121,12 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Shrinking foreground regions, removing boundary noise, and enforcing minimum feature width before measurement.
-- 不适合 (Not Suitable)：Subpixel morphology or grayscale morphology on raw image intensity.
+- 适合 (Suitable)：内缩前景目标边界、剥离边缘细小毛刺噪点，以及在测量前校验最小特征宽度或断开脆弱粘连桥。
+- 不适合 (Not Suitable)：需要亚像素级边界内缩精度或直接在原始灰度强度图上执行的灰阶形态学场景。
 
 ## 已知限制 / Known Limitations
-1. Large kernels can remove small or thin regions entirely, which is expected erosion behavior.
-2. Kernel shapes are discrete Rectangle/Ellipse/Cross rasterizations rather than analytic continuous geometry.
+1. 当结构元素尺寸或累计迭代跨度大于目标宽度时，细小或狭长区域会被完全腐蚀为空区域（符合形态学腐蚀定义）。
+2. 结构元素为矩形、椭圆、十字形的离散栅格化表示，而非连续解析几何圆盘。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -133,4 +134,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

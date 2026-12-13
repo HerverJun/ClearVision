@@ -15,15 +15,27 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "coordinate-transform",
     Keywords = new[] { "coordinate", "pixel", "physical", "calibration", "transform2d", "坐标转换", "Coordinate Transform" }
 )]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = false)]
-[InputPort("PixelX", "Pixel X", PortDataType.Float, IsRequired = false)]
-[InputPort("PixelY", "Pixel Y", PortDataType.Float, IsRequired = false)]
-[InputPort("CalibrationData", "Calibration Bundle V2 JSON", PortDataType.String, IsRequired = false)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("PhysicalX", "Physical X", PortDataType.Float)]
-[OutputPort("PhysicalY", "Physical Y", PortDataType.Float)]
-[OperatorParam("PixelX", "Pixel X", "double", DefaultValue = 0.0)]
-[OperatorParam("PixelY", "Pixel Y", "double", DefaultValue = 0.0)]
+[AlgorithmInfo(
+    Name = "二维平面单点像素到物理坐标变换",
+    CoreApi = "CalibrationBundleV2Json.TryDeserialize -> CalibrationPlanarTransformRuntime.TryApplyForward",
+    ImplementationStrategy = "解析并通过 Accepted 门禁校验 CalibrationBundleV2（支持 PlanarTransform2D 与 RigidTransform2D），构建 ScaleOffset、Similarity、Affine 或 Homography 平面变换运行时，将单点像素坐标正向映射为物理坐标，并在可选输入图像上叠加可视化标注。",
+    TimeComplexity = "O(1)（坐标矩阵乘法）；若传入图像叠加绘制则为 O(W*H) 图像克隆开销",
+    TypicalLatency = "< 0.2 ms（纯坐标解算）；约 1~3 ms（含 1080p 图像克隆与文字叠加）",
+    SpaceComplexity = "O(1)（无输入图像时）或 O(W*H)（有输入图像克隆时）",
+    SuitableUseCases = new[] { "配合 N 点标定或平移旋转标定结果，将定位算子输出的单个目标中心像素 (PixelX, PixelY) 转换为机械手/运动平台物理坐标。", "在调试画面上直观叠加像素坐标、转换后物理坐标及所用变换模型名称。" },
+    UnsuitableUseCases = new[] { "需要结合镜头径向/切向畸变去畸变的三维相机光线投影场景（请改用 PixelToWorldTransform）。", "大批量点集的高吞吐坐标转换（建议使用支持点列表的 PixelToWorldTransform）。" },
+    KnownLimitations = new[] { "仅接受 Quality.Accepted 为 true 且类型为 PlanarTransform2D 或 RigidTransform2D 的 CalibrationBundleV2。", "不执行镜头畸变校正，若镜头畸变显著需先在上游对图像或特征点去畸变。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选输入图像；提供时将在克隆图像上绘制目标像素位置圆环及转换后的物理坐标叠加文本。")]
+[InputPort("PixelX", "像素X", PortDataType.Float, IsRequired = false, Description = "待转换目标点的图像像素 X 坐标（px），连接时优先覆盖同名参数 PixelX。")]
+[InputPort("PixelY", "像素Y", PortDataType.Float, IsRequired = false, Description = "待转换目标点的图像像素 Y 坐标（px），连接时优先覆盖同名参数 PixelY。")]
+[InputPort("CalibrationData", "标定数据", PortDataType.String, IsRequired = false, Description = "符合 CalibrationBundleV2 契约且已通过质量门禁的二维平面或刚体变换标定 JSON 字符串。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加了像素点标记、物理坐标数值与变换模型信息的可视化图像（仅在提供输入图像时输出）。")]
+[OutputPort("PhysicalX", "物理X", PortDataType.Float, Description = "转换后的目标点物理坐标系 X 坐标，单位与标定包 Unit 字段一致（通常为 mm）。")]
+[OutputPort("PhysicalY", "物理Y", PortDataType.Float, Description = "转换后的目标点物理坐标系 Y 坐标，单位与标定包 Unit 字段一致（通常为 mm）。")]
+[OperatorParam("PixelX", "Pixel X", "double", DefaultValue = 0.0, Description = "未连接 PixelX 输入端口时使用的默认图像像素 X 坐标（单位：px，须为有限浮点数）。")]
+[OperatorParam("PixelY", "Pixel Y", "double", DefaultValue = 0.0, Description = "未连接 PixelY 输入端口时使用的默认图像像素 Y 坐标（单位：px，须为有限浮点数）。")]
 public class CoordinateTransformOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CoordinateTransform;

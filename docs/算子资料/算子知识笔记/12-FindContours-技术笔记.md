@@ -1,7 +1,7 @@
 # FindContours 技术笔记
 
-> **对应算子**: `FindContoursOperator`
-> **OperatorType**: `OperatorType.ContourDetection`
+> **对应算子**: `FindContoursOperator` / 现行正式枚举 `OperatorType.ContourDetection`
+> **正式算子名片**: [`../算子名片/ContourDetection.md`](../算子名片/ContourDetection.md)
 > **代码依据**: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/FindContoursOperator.cs`
 > **相关算子**: [Threshold](./04-Threshold-技术笔记.md)、[BlobDetection](./11-BlobDetection-技术笔记.md)、[ShapeMatching](./14-ShapeMatching-技术笔记.md)
 > **阅读前置**: 本文档已针对0基础读者优化，无需前置知识

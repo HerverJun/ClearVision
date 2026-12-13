@@ -1,7 +1,7 @@
 # BlobDetection 技术笔记
 
-> **对应算子**: `BlobDetectionOperator` / `OperatorType.BlobAnalysis`
-> **OperatorType**: `OperatorType.BlobAnalysis`
+> **对应算子**: `BlobDetectionOperator` / 现行正式枚举 `OperatorType.BlobAnalysis`
+> **正式算子名片**: [`../算子名片/BlobAnalysis.md`](../算子名片/BlobAnalysis.md)（注：现行代码已升级支持局部动态阈值、距离变换+分水岭粘连拆分及旋转不变矩形度过滤，精确参数契约以正式名片为准）
 > **代码依据**: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/BlobDetectionOperator.cs`
 > **相关算子**: [Threshold](./04-Threshold-技术笔记.md)、[Morphology](./10-Morphology-技术笔记.md)、[FindContours](./12-FindContours-技术笔记.md)
 > **阅读前置**: 本文档从零基础讲起，无需前置知识

@@ -20,29 +20,55 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "shape-match",
     Version = "1.3.0"
 )]
+[AlgorithmInfo(
+    Name = "金字塔旋转尺度灰度与稀疏梯度形状匹配",
+    CoreApi = "GrayTemplate: OpenCvSharp 仿射掩膜 MatchTemplate 金字塔搜索；SparseGradient: SparseGradientShapeEngine (单位梯度向量场 + 顶层 FFT TM_CCORR 粗搜 + 细层姿态邻域追踪与亚像素/亚角度精修)",
+    ImplementationStrategy = "构建场景与模板多级金字塔并支持双引擎切换：GrayTemplate 模式在各层按旋转尺度步长执行掩膜感知灰度归一化相关并逐层收缩 ROI 与姿态邻域；SparseGradient 模式提取 Steger 风格稀疏边缘梯度点集（受 MaxModelPoints 约束），顶层经 OpenCV 相关快速初筛，细层在局部空间窗口与姿态邻域内追踪方向点积得分（支持 IgnorePolarity 忽略明暗对比度反转）并完成亚像素、亚角度细化与去重。",
+    TimeComplexity = "GrayTemplate: O(sum_l(A_l * S_l * P_l))；SparseGradient: 顶层 O(A_top * S_top * W_top * H_top log(W_top * H_top)) + 细层 O(C * K * M)",
+    TypicalLatency = "通常 5~45 ms（取决于图像分辨率、旋转尺度搜索空间及金字塔层数，SparseGradient 在大角度搜索下显著快于逐角度全图灰度模板）",
+    SpaceComplexity = "O(W*H + M)，另加最多 8 个条目的引用计数离线模板图像缓存",
+    SuitableUseCases = new[]
+    {
+        "存在显著平面旋转与均匀尺度缩放的刚性工件、标识或轮廓目标亚像素定位。",
+        "局部光照波动、非线性对比度变化甚至明暗极性反转（启用 SparseGradient + IgnorePolarity）下的稳健形状定位。",
+        "同视野多目标旋转尺度检出并输出带亚像素参考点、角度与尺度的 Matches 列表供下游 ROI 跟随。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "发生严重三维透视畸变或非均匀长宽比拉伸的目标（仅建模二维旋转与各向同性均匀缩放）。",
+        "近似纯色或缺乏有效边缘梯度的低信号模板（算子会直接返回无匹配诊断结果）。"
+    },
+    KnownLimitations = new[]
+    {
+        "IgnorePolarity 与 MaxModelPoints 仅在 MatchMode 为 SparseGradient 时生效，在 GrayTemplate 模式下会被规则隐藏并忽略。",
+        "小尺寸模板配置过高 NumLevels 时，SparseGradient 会自动跳过有效模型点不足 12 个的过小顶层以防漏检。",
+        "多目标去重在 GrayTemplate 模式采用 IoU NMS，在 SparseGradient 模式采用尺度自适应中心距离与角度容差联合去重。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(SparseGradientShapeEngine))]
 [OperatorParameterRule("IgnorePolarity", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [OperatorParameterRule("MaxModelPoints", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
-[InputPort("Image", "Search Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "Template Image", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("Matches", "Matches", PortDataType.Any)]
-[OperatorParam("TemplatePath", "Template Path", "file", DefaultValue = "")]
-[OperatorParam("MinScore", "Min Score", "double", DefaultValue = 0.7, Min = 0.1, Max = 1.0)]
-[OperatorParam("MaxMatches", "Max Matches", "int", DefaultValue = 1, Min = 1, Max = 50)]
-[OperatorParam("AngleStart", "Angle Start", "double", DefaultValue = -30.0, Min = -180.0, Max = 180.0)]
-[OperatorParam("AngleExtent", "Angle Extent", "double", DefaultValue = 60.0, Min = 0.0, Max = 360.0)]
-[OperatorParam("AngleStep", "Angle Step", "double", DefaultValue = 1.0, Min = 0.1, Max = 10.0)]
-[OperatorParam("ScaleMin", "Scale Min", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0)]
-[OperatorParam("ScaleMax", "Scale Max", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0)]
-[OperatorParam("ScaleStep", "Scale Step", "double", DefaultValue = 0.1, Min = 0.01, Max = 1.0)]
-[OperatorParam("NumLevels", "Pyramid Levels", "int", DefaultValue = 3, Min = 1, Max = 6)]
-[OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|Center", "TopLeft|TopLeft", "Custom|Custom" })]
-[OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0)]
-[OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0)]
-[OperatorParam("MatchMode", "Match Mode", "enum", DefaultValue = "GrayTemplate", Options = new[] { "GrayTemplate|灰度模板匹配", "SparseGradient|稀疏梯度形状匹配(Steger)" })]
-[OperatorParam("IgnorePolarity", "Ignore Polarity", "bool", DefaultValue = false)]
-[OperatorParam("MaxModelPoints", "Max Model Points", "int", DefaultValue = 260, Min = 40, Max = 2000)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持单通道灰度图或多通道彩色图。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数构建旋转尺度匹配模型。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了检出目标旋转缩放边框、参考点标记及匹配分数/角度叠加文本的可视化图像。")]
+[OutputPort("Matches", "匹配列表", PortDataType.Any, Description = "匹配目标字典列表，每项包含 X/Y、XSubpixel/YSubpixel、Angle、Scale、Score、CenterX/Y、ReferenceX/Y 及 Width/Height。")]
+[OperatorParam("TemplatePath", "Template Path", "file", DefaultValue = "", Description = "离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存（上限 8 项）。")]
+[OperatorParam("MinScore", "Min Score", "double", DefaultValue = 0.7, Min = 0.1, Max = 1.0, Description = "判定目标匹配有效的最低相似度得分阈值（0.1~1.0）。")]
+[OperatorParam("MaxMatches", "Max Matches", "int", DefaultValue = 1, Min = 1, Max = 50, Description = "经去重后单帧最多输出的有效匹配目标数量上限（1~50）。")]
+[OperatorParam("AngleStart", "Angle Start", "double", DefaultValue = -30.0, Min = -180.0, Max = 180.0, Description = "旋转搜索区间的起始角度（单位：°，范围 -180~180）。")]
+[OperatorParam("AngleExtent", "Angle Extent", "double", DefaultValue = 60.0, Min = 0.0, Max = 360.0, Description = "从 AngleStart 正向延伸的旋转搜索总角度跨度（单位：°，0~360，终点为 AngleStart+AngleExtent）。")]
+[OperatorParam("AngleStep", "Angle Step", "double", DefaultValue = 1.0, Min = 0.1, Max = 10.0, Description = "最细金字塔层级上的角度采样步长（单位：°，0.1~10.0），粗层按层级自动放大步长。")]
+[OperatorParam("ScaleMin", "Scale Min", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0, Description = "均匀尺度搜索区间的最小缩放倍率下限（0.2~3.0，1.0 表示原始模板大小）。")]
+[OperatorParam("ScaleMax", "Scale Max", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0, Description = "均匀尺度搜索区间的最大缩放倍率上限（0.2~3.0，须不小于 ScaleMin）。")]
+[OperatorParam("ScaleStep", "Scale Step", "double", DefaultValue = 0.1, Min = 0.01, Max = 1.0, Description = "最细金字塔层级上的尺度采样步长（0.01~1.0）；当 ScaleMin 等于 ScaleMax 时仅搜索单一尺度。")]
+[OperatorParam("NumLevels", "Pyramid Levels", "int", DefaultValue = 3, Min = 1, Max = 6, Description = "空间与姿态由粗到精搜索构建的图像金字塔最大层数（1~6 层）。")]
+[OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|中心", "TopLeft|左上角", "Custom|自定义" }, Description = "输出 ReferenceX/ReferenceY 与 Position 在模板坐标系中的参考原点基准模式。")]
+[OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考原点在模板图像中的 X 像素坐标（单位：px）。")]
+[OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考原点在模板图像中的 Y 像素坐标（单位：px）。")]
+[OperatorParam("MatchMode", "Match Mode", "enum", DefaultValue = "GrayTemplate", Options = new[] { "GrayTemplate|灰度模板匹配", "SparseGradient|稀疏梯度形状匹配(Steger)" }, Description = "匹配算法引擎：GrayTemplate 为灰度归一化相关金字塔搜索，SparseGradient 为稀疏边缘梯度点集形状匹配。")]
+[OperatorParam("IgnorePolarity", "Ignore Polarity", "bool", DefaultValue = false, Description = "仅 SparseGradient 模式生效：是否忽略边缘明暗对比极性反转（使用梯度点积绝对值或平方度量）。")]
+[OperatorParam("MaxModelPoints", "Max Model Points", "int", DefaultValue = 260, Min = 40, Max = 2000, Description = "仅 SparseGradient 模式生效：最细层模板最多提取的稀疏边缘梯度模型点数量上限（40~2000）。")]
 public class ShapeMatchingOperator : OperatorBase, IDisposable
 {
     private const int MaxTemplateCacheEntries = 8;

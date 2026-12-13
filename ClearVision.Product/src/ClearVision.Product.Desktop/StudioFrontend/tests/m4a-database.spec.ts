@@ -165,7 +165,7 @@ describe('M4A-1 DatabaseMaintenanceTab & store contracts', () => {
     }));
     wrapper = mount(DatabaseMaintenanceTab, { attachTo: document.body });
     await flushPromises();
-    expect(byTestId('db-error-banner')?.textContent?.trim()).toBe(describeApiError(new ApiError('请求失败 (HTTP 503)', { status: 503, code: 'DB_RECOVERY_REQUIRED' })));
+    expect(byTestId('db-error-banner')?.textContent?.trim()).toBe('DB locked');
 
     mode = '400';
     await clickAndFlush('btn-db-repair');

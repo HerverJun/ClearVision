@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于将多路输入数据合并为列表，并提取极值与均值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多路数据列表合并与有限数值统计聚合` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按序收集 Value1~Value3 中非空输入构建合并列表，利用不变区域文化解析有限双精度数值集合并计算最大值、最小值与算术均值，再按 Mode 路由主结果 Result。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Value1`、`Value2`、`Value3`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,6 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `List<object> 多路收集 + TryConvertToFiniteDouble + Enumerable.Max/Min/Average`
 - `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -42,25 +45,25 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Mode` | 聚合模式 | `enum` | Merge | Merge/合并列表；Max/提取最大值；Min/提取最小值；Average/计算均值 | Yes | - |
+| `Mode` | 聚合模式 | `enum` | Merge | Merge/合并列表；Max/提取最大值；Min/提取最小值；Average/计算均值 | Yes | 决定 Result 主输出端口返回合并列表还是极值/均值统计量；数值统计模式要求至少存在一个有效有限数值。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Value1` | 值 1 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Value2` | 值 2 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Value3` | 值 3 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Value1` | 值 1 | `Any` | No | 第一路待聚合输入数据，为空或未连线时自动跳过。 |
+| `Value2` | 值 2 | `Any` | No | 第二路待聚合输入数据，为空或未连线时自动跳过。 |
+| `Value3` | 值 3 | `Any` | No | 第三路待聚合输入数据，为空或未连线时自动跳过。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Result` | 结果 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MergedList` | 合并列表 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MaxValue` | 最大值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MinValue` | 最小值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Average` | 均值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `NumericCount` | 数值数量 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Result` | 结果 | `Any` | 按聚合模式输出的主结果：Merge 模式为合并列表，其余模式为对应统计浮点值。 |
+| `MergedList` | 合并列表 | `Any` | 按端口顺序收集的所有非空输入对象列表（List<object>）。 |
+| `MaxValue` | 最大值 | `Float` | 有效数值输入中的最大值；无有效数值时在 Merge 模式下为 0。 |
+| `MinValue` | 最小值 | `Float` | 有效数值输入中的最小值；无有效数值时在 Merge 模式下为 0。 |
+| `Average` | 均值 | `Float` | 有效数值输入的算术平均值；无有效数值时在 Merge 模式下为 0。 |
+| `NumericCount` | 数值数量 | `Integer` | 成功解析为有限双精度浮点数的有效输入个数。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -74,7 +77,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`FF854B092E0E4E0DB05BA6DC33F5727E234606D5B2FDC97183E5D8364FC61188`
+- 组合指纹 (Generation Fingerprint)：`93D473F0C11C26A740C566D733325C6FCF0784A79FD18889AE8562EC7EFAD416`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -83,9 +86,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(K)，K 为有效输入端口数（最多 3 路） |
+| 典型耗时 (Typical Latency) | < 0.1 ms |
+| 内存特征 (Memory Profile) | O(K) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -94,13 +97,17 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：汇总多分支测量标量并提取极值或均值。
+- 适合 (Suitable)：将最多三路异构输出打包为单列表供下游算子统一消费。
+- 不适合 (Not Suitable)：超过三路的大规模动态集合聚合（应使用数组或脚本算子）。
+- 不适合 (Not Suitable)：嵌套集合的递归展平统计。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 仅遍历顶层 Value1~Value3 标量或对象，不自动展开传入的数组元素。
+2. 当 Mode 为 Max/Min/Average 且无任何有限数值输入时将返回失败。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

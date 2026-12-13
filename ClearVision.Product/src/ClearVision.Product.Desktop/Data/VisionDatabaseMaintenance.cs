@@ -321,7 +321,14 @@ public sealed class VisionDatabaseMaintenanceService
             throw new ArgumentException("Backup path is required.", nameof(backupPath));
         }
 
-        var fullBackupPath = Path.GetFullPath(backupPath.Trim());
+        var trimmedBackupPath = backupPath.Trim();
+        if (trimmedBackupPath.StartsWith(@"\\", StringComparison.Ordinal) ||
+            trimmedBackupPath.StartsWith("//", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Database backup path cannot be a UNC or network path.");
+        }
+
+        var fullBackupPath = Path.GetFullPath(trimmedBackupPath);
         if (!File.Exists(fullBackupPath))
         {
             throw new FileNotFoundException("Database backup file was not found.", fullBackupPath);
@@ -346,6 +353,15 @@ public sealed class VisionDatabaseMaintenanceService
         if (PathsReferToSameFile(fullBackupPath, databasePath))
         {
             throw new InvalidOperationException("Cannot restore the live database file onto itself.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(_options.BackupRootDirectory))
+        {
+            var backupRoot = EnsureTrailingSeparator(Path.GetFullPath(_options.BackupRootDirectory));
+            if (!fullBackupPath.StartsWith(backupRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Database backup path must reside within the configured backup root directory.");
+            }
         }
 
         var operationId = Guid.NewGuid().ToString("N");
@@ -1681,8 +1697,18 @@ public sealed class VisionDatabaseMaintenanceService
 
     private static void ExtractZipSafely(string zipPath, string destinationDirectory)
     {
+        const int MaxZipEntries = 10_000;
+        const long MaxTotalUncompressedBytes = 2L * 1024 * 1024 * 1024; // 2 GiB
+
         var destinationRoot = EnsureTrailingSeparator(Path.GetFullPath(destinationDirectory));
         using var archive = ZipFile.OpenRead(zipPath);
+        if (archive.Entries.Count > MaxZipEntries)
+        {
+            throw new InvalidOperationException($"Backup archive exceeds the maximum allowed entry count ({MaxZipEntries}).");
+        }
+
+        long totalExtractedBytes = 0;
+        var buffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
             var targetPath = Path.GetFullPath(Path.Combine(destinationRoot, entry.FullName));
@@ -1698,7 +1724,19 @@ public sealed class VisionDatabaseMaintenanceService
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-            entry.ExtractToFile(targetPath, overwrite: true);
+            using var entryStream = entry.Open();
+            using var targetStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            int read;
+            while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                totalExtractedBytes += read;
+                if (totalExtractedBytes > MaxTotalUncompressedBytes)
+                {
+                    throw new InvalidOperationException("Backup archive exceeds the maximum allowed uncompressed size.");
+                }
+
+                targetStream.Write(buffer, 0, read);
+            }
         }
     }
 

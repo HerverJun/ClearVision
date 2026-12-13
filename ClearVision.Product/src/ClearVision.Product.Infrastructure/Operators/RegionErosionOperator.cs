@@ -26,25 +26,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Region morphology erosion",
-    CoreApi = "MorphologyKernel.GetOffsets -> Region.ContainsPoint -> PointsToRuns",
-    ImplementationStrategy = "Builds a discrete structuring element, tests whether all kernel offsets remain inside the source region for each candidate point, and converts accepted points back to RLE runs.",
-    TimeComplexity = "O(I*P*K*log Rrow)",
-    TypicalLatency = "Avg 0.359 ms, max 1.585 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(P+K)",
-    SuitableUseCases = new[] { "Shrinking foreground regions, removing boundary noise, and enforcing minimum feature width before measurement." },
-    UnsuitableUseCases = new[] { "Subpixel morphology or grayscale morphology on raw image intensity." },
-    KnownLimitations = new[] { "Large kernels can remove small or thin regions entirely, which is expected erosion behavior.", "Kernel shapes are discrete Rectangle/Ellipse/Cross rasterizations rather than analytic continuous geometry." }
+    Name = "游程编码区域形态学腐蚀",
+    CoreApi = "MorphologyKernel.GetOffsets -> Region.ContainsPoint -> Region.MergeAdjacentRuns",
+    ImplementationStrategy = "构建指定形状与尺寸的离散结构元素偏移集，在每次迭代中遍历候选游程像素，校验所有核偏移点是否均位于源区域内部，将满足全包含条件的连续区间重新组装并合并为 RLE Region。",
+    TimeComplexity = "O(I*P*K*log Rrow)（I 为迭代次数，P 为区域像素数，K 为核偏移点数，Rrow 为单行游程数）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.359 ms，最大 1.585 ms",
+    SpaceComplexity = "O(P + K)",
+    SuitableUseCases = new[] { "内缩前景目标边界、剥离边缘细小毛刺噪点，以及在测量前校验最小特征宽度或断开脆弱粘连桥。" },
+    UnsuitableUseCases = new[] { "需要亚像素级边界内缩精度或直接在原始灰度强度图上执行的灰阶形态学场景。" },
+    KnownLimitations = new[] { "当结构元素尺寸或累计迭代跨度大于目标宽度时，细小或狭长区域会被完全腐蚀为空区域（符合形态学腐蚀定义）。", "结构元素为矩形、椭圆、十字形的离散栅格化表示，而非连续解析几何圆盘。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "区域腐蚀的主输入，必须是 Region/像素区域；Image 或 Contour 不能直接替代。")]
 [InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "仅用于参考图和结果可视化，不参与区域腐蚀计算，也不是主输入。")]
 [OutputPort("Region", "腐蚀后区域", PortDataType.Region, Description = "腐蚀运算得到的 Region/像素区域。")]
 [OutputPort("Image", "可视化图像", PortDataType.Image, Description = "在参考图或区域底图上绘制的预览结果。")]
-[OutputPort("Area", "Eroded Area", PortDataType.Integer)]
-[OperatorParam("KernelShape", "Structuring Element Shape", "enum", DefaultValue = "Rectangle", Options = new[] { "Rectangle|Rectangle", "Ellipse|Ellipse", "Cross|Cross" })]
-[OperatorParam("KernelWidth", "Kernel Width", "int", DefaultValue = 3, Min = 1, Max = 99)]
-[OperatorParam("KernelHeight", "Kernel Height", "int", DefaultValue = 3, Min = 1, Max = 99)]
-[OperatorParam("Iterations", "Iterations", "int", DefaultValue = 1, Min = 1, Max = 100)]
+[OutputPort("Area", "腐蚀后面积", PortDataType.Integer, Description = "腐蚀运算后输出 Region 包含的前景像素总面积（像素²，完全蚀空时为 0）。")]
+[OperatorParam("KernelShape", "Structuring Element Shape", "enum", DefaultValue = "Rectangle", Options = new[] { "Rectangle|矩形", "Ellipse|椭圆形", "Cross|十字形" }, Description = "离散结构元素的几何形状：矩形对斜角削切较强，椭圆形近似各向同性均匀内缩，十字形仅检验正交四邻域方向。")]
+[OperatorParam("KernelWidth", "Kernel Width", "int", DefaultValue = 3, Min = 1, Max = 99, Description = "单次腐蚀结构元素的水平宽度（1~99 px），宽度小于该值的孤立垂直细线将在单次迭代中被消除。")]
+[OperatorParam("KernelHeight", "Kernel Height", "int", DefaultValue = 3, Min = 1, Max = 99, Description = "单次腐蚀结构元素的垂直高度（1~99 px），高度小于该值的孤立水平细线将在单次迭代中被消除。")]
+[OperatorParam("Iterations", "Iterations", "int", DefaultValue = 1, Min = 1, Max = 100, Description = "区域腐蚀的连续重复迭代次数（1~100 次，若中途区域已被蚀空则提前终止循环）。")]
 public class RegionErosionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionErosion;

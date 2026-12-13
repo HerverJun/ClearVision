@@ -24,20 +24,32 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "nms",
     Keywords = new[] { "nms", "box", "iou", "suppression" }
 )]
-[InputPort("Detections", "Detections", PortDataType.DetectionList, IsRequired = true)]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = false)]
-[InputPort("SourceImage", "Source Image", PortDataType.Image, IsRequired = false)]
-[OutputPort("Detections", "Detections", PortDataType.DetectionList)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OutputPort("InputCount", "Input Count", PortDataType.Integer)]
-[OutputPort("SuppressedCount", "Suppressed Count", PortDataType.Integer)]
-[OutputPort("SuppressedDetections", "Suppressed Detections", PortDataType.DetectionList)]
-[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any)]
-[OperatorParam("IouThreshold", "IoU Threshold", "double", DefaultValue = 0.45, Min = 0.1, Max = 1.0)]
-[OperatorParam("ScoreThreshold", "Score Threshold", "double", DefaultValue = 0.25, Min = 0.0, Max = 1.0)]
-[OperatorParam("MaxDetections", "Max Detections", "int", DefaultValue = 100, Min = 1, Max = 1000)]
-[OperatorParam("ShowSuppressed", "Show Suppressed", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "按类别分组贪心非极大值抑制（Class-wise Greedy NMS）",
+    CoreApi = "按类别分组置信度排序 + 轴对齐矩形 IoU 计算 + OpenCvSharp.Cv2.Rectangle",
+    ImplementationStrategy = "先过滤低于 ScoreThreshold 的候选框，按 Label（忽略大小写）分组后依置信度降序、面积降序执行贪心 IoU 抑制，再按 MaxDetections 截断全局保留总数并生成统计诊断字典与可选标注图像。",
+    TimeComplexity = "O(N^2)，N 为通过分数阈值后的候选框数量",
+    TypicalLatency = "纯数据 < 0.5 ms；含图像标注约 1~4 ms",
+    SpaceComplexity = "O(N)，含图像输出时额外克隆一帧图像内存",
+    SuitableUseCases = new[] { "多尺度滑动窗口或深度学习检测模型输出重叠框的后处理去重。", "需要同时审计保留框与被抑制框并对比绘制在洁净原图上的调试场景。" },
+    UnsuitableUseCases = new[] { "跨不同类别之间的互斥抑制（本算子仅在相同 Label 组内计算 IoU 抑制）。", "旋转边界框（OBB）或多边形掩码的重叠抑制。" },
+    KnownLimitations = new[] { "低于 ScoreThreshold 的框在预过滤阶段直接丢弃，不会计入 SuppressedDetections 与 SuppressedCount。", "超出 MaxDetections 上限被截断的高分框会被追加入 SuppressedDetections 列表。" },
+    Dependencies = new[] { "OpenCvSharp4" }
+)]
+[InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true, Description = "待执行非极大值抑制的检测框集合，支持 DetectionList、DetectionResult 序列或字典列表。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选备用可视化底图；当未提供 SourceImage 时在此图像克隆上绘制保留框与被抑制框。")]
+[InputPort("SourceImage", "原始图像", PortDataType.Image, IsRequired = false, Description = "优先使用的洁净原始底图，避免在上游已绘制过标注的图像上重复叠画。")]
+[OutputPort("Detections", "保留检测框", PortDataType.DetectionList, Description = "经类别内 IoU 抑制与最大数量截断后最终保留的检测框列表。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了保留框（绿色 K）及可选被抑制框（红色 S）的可视化图像；无输入图时不生成该输出。")]
+[OutputPort("Count", "保留数量", PortDataType.Integer, Description = "最终保留输出的检测框数量。")]
+[OutputPort("InputCount", "输入数量", PortDataType.Integer, Description = "进入算子时的原始输入检测框总数量（含低于分数阈值的框）。")]
+[OutputPort("SuppressedCount", "抑制数量", PortDataType.Integer, Description = "因 IoU 超出阈值或超出 MaxDetections 截断而被抑制的候选框总数。")]
+[OutputPort("SuppressedDetections", "被抑制检测框", PortDataType.DetectionList, Description = "被 IoU 抑制或超出最大数量截断的检测框集合（不含低于 ScoreThreshold 的预筛框）。")]
+[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any, Description = "包含输入数、过筛候选数、保留数、抑制数及生效阈值快照的诊断字典。")]
+[OperatorParam("IouThreshold", "IoU Threshold", "double", DefaultValue = 0.45, Min = 0.1, Max = 1.0, Description = "交并比（IoU）抑制阈值（0.1~1.0）；同类别低分框与已保留框的 IoU 严格大于该值时被抑制。")]
+[OperatorParam("ScoreThreshold", "Score Threshold", "double", DefaultValue = 0.25, Min = 0.0, Max = 1.0, Description = "预筛选最低置信度阈值（0.0~1.0），低于此分数的候选框在执行 NMS 前直接剔除。")]
+[OperatorParam("MaxDetections", "Max Detections", "int", DefaultValue = 100, Min = 1, Max = 1000, Description = "跨所有类别允许保留的最大检测框总数（1~1000），超出部分按置信度排序截断并归入抑制列表。")]
+[OperatorParam("ShowSuppressed", "Show Suppressed", "bool", DefaultValue = true, Description = "在输出可视化图像时是否同时以红色细框绘制被抑制的候选框（标记前缀 S）。")]
 public class BoxNmsOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.BoxNms;

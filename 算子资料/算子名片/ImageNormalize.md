@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于MinMax 映射像素范围；ZScore 返回均值约 0、总体标准差约 1 的浮点标准分。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `MinMax range normalization / floating ZScore standardization / histogram equalization` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `极值范围归一化、浮点标准分（Z-Score）与直方图归一化` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：MinMax 调用 Cv2.Normalize 映射至目标区间（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1）；ZScore 先用 Cv2.CheckRange 校验输入有限，再在 CV_32F 域按 z=(x-mean)/sigma 计算（sigma<=1e-6 时输出全零）；Histogram 在 8 位域执行直方图均衡。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -48,32 +49,32 @@
 - `Cv2.Merge`
 - `Cv2.CvtColor`
 - `Cv2.MinMaxLoc`
-- `Math.Min`
-- `Math.Max`
+- `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Method` | 方法 | `enum` | MinMax | MinMax/最小最大；ZScore/Z分数；Histogram/直方图 | Yes | MinMax 按目标范围映射；ZScore 返回浮点标准分；Histogram 执行 8 位直方图均衡。 |
+| `Method` | 方法 | `enum` | MinMax | MinMax/极值范围映射；ZScore/标准分归一化；Histogram/直方图均衡 | Yes | MinMax 按目标范围映射；ZScore 返回浮点标准分；Histogram 执行 8 位直方图均衡。 |
 | `Alpha` | Alpha | `double` | 0 | [-10000, 10000] | Yes | 仅用于 MinMax 的目标下界。 |
 | `Beta` | Beta系数 | `double` | 255 | [-10000, 10000] | Yes | 仅用于 MinMax 的目标上界。 |
-| `ColorMode` | Color Mode | `enum` | LumaOnly | LumaOnly；PerChannel | Yes | PerChannel 独立处理三个颜色通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。 |
+| `ColorMode` | Color Mode | `enum` | LumaOnly | LumaOnly/仅亮度通道；PerChannel/逐通道独立处理 | Yes | PerChannel 独立处理三个颜色通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待执行范围或统计分布归一化的输入图像，仅支持 1 通道灰度图或 3 通道彩色图（ZScore 模式要求所有像素值有限）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Method` | 实际归一化方法 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ColorMode` | 实际颜色模式 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `Channels` | 输出通道数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `OutputMatType` | 输出 Mat 类型 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `SigmaDegenerate` | 标准差退化 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Image` | 输出图像 | `Image` | 归一化结果图像：MinMax 保留输入位深，ZScore 输出单精度浮点（CV_32FC1/CV_32FC3），Histogram 输出 8 位无符号图像。 |
+| `Method` | 实际归一化方法 | `String` | 本次执行实际采用的归一化算法名称（MinMax、ZScore 或 Histogram）。 |
+| `ColorMode` | 实际颜色模式 | `String` | 实际生效的通道归一化模式：单通道输入固定返回 Gray，三通道输入返回 LumaOnly 或 PerChannel。 |
+| `Channels` | 输出通道数 | `Integer` | 归一化输出图像的通道数量（1 或 3）。 |
+| `OutputMatType` | 输出 Mat 类型 | `String` | 输出图像的 OpenCV MatType 类型标识（如 CV_8UC1、CV_16UC3、CV_32FC1、CV_32FC3 等）。 |
+| `SigmaDegenerate` | 标准差退化 | `Boolean` | ZScore 模式下的标准差退化标记：任一处理通道标准差小于等于 1e-6 时输出全零浮点图并标记为 true。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -125,7 +126,7 @@
 | `SigmaDegenerate` | - | `IMAGE_NORMALIZE_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D635DBB61BF6852AA83436EA8D1AD28DE790F8370A3204CFF8C60B329365CCBE`
+- 组合指纹 (Generation Fingerprint)：`12D3143E847F0341F991AE09A33016367DDE7ABBD1EF0C91F7709683E37CD17F`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -137,9 +138,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(W*H*C) |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | O(W*H*C) |
+| 时间复杂度 (Time Complexity) | O(W×H×C) |
+| 典型耗时 (Typical Latency) | 百万像素图像单通道或三通道归一化耗时通常在 1~5 毫秒以内 |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -148,13 +149,14 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：MinMax for bounded display or downstream range contracts
-- 适合 (Suitable)：ZScore for statistical standardization before floating-point processing
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：将不同曝光、位深或动态范围的图像经 MinMax 映射至统一显示区间或下游固定阈值契约范围
+- 适合 (Suitable)：深度学习推理、相关性度量或浮点特征提取前使用 ZScore 消除全局均值偏移与对比度尺度差异
+- 不适合 (Not Suitable)：画面中存在孤立极亮反光噪点或坏点时的全局 MinMax 归一化（单个异常极值会严重压缩正常灰度区间）
+- 不适合 (Not Suitable)：四通道（BGRA）或双通道复数图像输入（当前仅支持 1 通道和 3 通道图像）
 
 ## 已知限制 / Known Limitations
-1. Histogram mode converts non-8U inputs to an 8-bit equalization domain
-2. Color ZScore requires ColorMode=PerChannel
+1. Histogram 模式会将非 CV_8U 输入量化转换至 8 位无符号域执行直方图均衡，输出降为 8 位深度
+2. 非浮点三通道彩色图像在 ZScore 模式下不支持 ColorMode=LumaOnly（因亮度转 CV_32F 后与原 U/V 通道位深不一致），彩色 ZScore 需选择 PerChannel
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -162,4 +164,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

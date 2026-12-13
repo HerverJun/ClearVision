@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于验证手眼标定 CalibrationBundleV2 并生成质量指标、HTML 报告和位姿建议。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Hand-Eye Consistency Validation` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `手眼标定三维位姿一致性验证` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：解析独立验证集的机器人位姿、标定板位姿与 HandEye 类型 CalibrationBundleV2 标定包，基于静态参考系闭环约束评估眼在手上或眼在手外构型下的平移与旋转一致性，输出标量误差、质量评级、HTML 报告、改进建议及更新质量元数据后的标定包。
 - 先校验必填输入：`RobotPoses`、`CalibrationBoardPoses`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`CalibrationData`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,34 +38,35 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Pose consistency over static-reference transforms`
+- `CalibrationBundleV2Json.TryDeserialize -> HandEyeCalibrationValidator.Validate`
+- `HandEyeCalibrationValidator.Validate`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `CalibrationType` | 标定类型 | `enum` | eye_in_hand | eye_in_hand/手眼；eye_to_hand/眼到手 | Yes | - |
+| `CalibrationType` | 标定类型 | `enum` | eye_in_hand | eye_in_hand/眼在手上；eye_to_hand/眼在手外 | Yes | 待验证的手眼系统构型：eye_in_hand 为相机随机械臂末端运动，eye_to_hand 为相机固定安装于基座外部。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `RobotPoses` | Robot Poses | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `CalibrationBoardPoses` | Calibration Board Poses | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `CalibrationData` | Calibration Data | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `RobotPoses` | 机器人位姿列表 | `Any` | Yes | 用于精度验证的机器人 4x4 齐次位姿序列，必须与标定板位姿按采样顺序一一对应。 |
+| `CalibrationBoardPoses` | 标定板位姿列表 | `Any` | Yes | 用于精度验证的相机系标定板 4x4 齐次外参位姿序列，数量须与机器人位姿一致。 |
+| `CalibrationData` | 标定数据 | `String` | No | 待验证的 HandEye 类型 CalibrationBundleV2 JSON 字符串（必须包含有效的 Transform3D 刚体矩阵）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `CalibrationData` | Calibration Data | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `MeanError` | Mean Error | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxError` | Max Error | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MeanRotationError` | Mean Rotation Error | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Quality` | Quality | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `HtmlReport` | HTML Report | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `Suggestions` | Suggestions | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `SuggestedValidationPoses` | Suggested Validation Poses | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
+| `CalibrationData` | 标定数据 | `String` | 写入最新验证误差、质量等级与 Accepted 门禁状态后的 HandEye 类型 CalibrationBundleV2 JSON 字符串。 |
+| `MeanError` | 平均误差 | `Float` | 验证位姿集上的闭环平均三维平移误差（单位与标定包 Unit 一致，通常为 m）。 |
+| `MaxError` | 最大误差 | `Float` | 验证位姿集上的闭环最大单点三维平移误差（单位与标定包 Unit 一致，通常为 m）。 |
+| `MeanRotationError` | 平均旋转误差 | `Float` | 验证位姿集上的闭环平均姿态旋转角度残差（单位：度 deg）。 |
+| `Quality` | 质量评级 | `String` | 手眼一致性验证质量评级（如 excellent、good、acceptable、poor），poor 表示未通过验收。 |
+| `HtmlReport` | HTML诊断报告 | `String` | 包含逐位姿残差明细与统计评估的可视化 HTML 验证报告文本。 |
+| `Suggestions` | 优化建议 | `Any` | 根据验证误差分布生成的标定重采或工装排查建议列表。 |
+| `SuggestedValidationPoses` | 建议验证位姿 | `String` | 推荐补充测试的机器人验证位姿 JSON 字符串。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -78,7 +80,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5C8B734D7A25AEBAB6CAAB3516CE397184BC828B39A119844EFC805A4AB305C4`
+- 组合指纹 (Generation Fingerprint)：`80FF43D18C360A378C3A11E25FAD7C169E1789A6DAF23F3D946D4FA3FDF6E7A7`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -87,9 +89,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(N) |
-| 典型耗时 (Typical Latency) | HandEyeCalibrationValidatorContractRunner baseline: 24 cases passed, avg runtime about 1.8 ms on synthetic pose bundles. |
-| 内存特征 (Memory Profile) | O(N) |
+| 时间复杂度 (Time Complexity) | O(N)（N 为验证位姿对数量） |
+| 典型耗时 (Typical Latency) | HandEyeCalibrationValidatorContractRunner 契约基线：24 组用例通过，合成位姿包平均耗时约 1.8 ms |
+| 内存特征 (Memory Profile) | O(N)（存储 N 组验证位姿矩阵与一致性报告数据） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -98,21 +100,21 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Offline or commissioning checks for hand-eye calibration consistency using known robot and board pose samples.
-- 适合 (Suitable)：Quality-gating a CalibrationBundleV2 before downstream pixel/world or robot-coordinate transforms consume it.
-- 适合 (Suitable)：Producing operator-facing diagnostics and suggested validation poses after calibration.
-- 不适合 (Not Suitable)：Solving the hand-eye transform itself; use HandEyeCalibration for AX=XB estimation.
-- 不适合 (Not Suitable)：Validating arbitrary malformed pose arrays without first normalizing them to the platform pose schema.
-- 不适合 (Not Suitable)：Treating the HTML report as a machine contract; consume scalar errors and Quality for automation.
+- 适合 (Suitable)：使用独立采集的机器人与标定板位姿样本，对手眼标定结果进行离线复核或现场调试一致性检验。
+- 适合 (Suitable)：在下游坐标转换算子消费 CalibrationBundleV2 之前执行自动化质量门禁拦截。
+- 适合 (Suitable)：生成面向现场工程师的可视化 HTML 精度诊断报告与补充验证位姿建议。
+- 不适合 (Not Suitable)：从零求解手眼变换矩阵本身（AX=XB 求解请使用 HandEyeCalibration 算子）。
+- 不适合 (Not Suitable)：直接输入未按平台标准位姿 Schema 归一化的任意畸形位姿数组。
+- 不适合 (Not Suitable)：将 HTML 报告文本作为下游自动化解析契约（自动化逻辑应消费标量误差与 Quality 端口）。
 
 ## 已知限制 / Known Limitations
-1. Missing RobotPoses or CalibrationBoardPoses fail the contract, but callers should not bind to exact localized error text.
-2. Pose JSON must follow the platform Matrix4x4 row-order serialization used by Pose3DSerialization.
-3. Quality thresholds are consistency gates for validation samples, not a complete production metrology uncertainty model.
+1. 缺失 RobotPoses 或 CalibrationBoardPoses 会触发执行失败，调用方不应硬编码绑定具体错误文本。
+2. 位姿 JSON 必须遵循 Pose3DSerialization 使用的平台 Matrix4x4 行主序序列化格式。
+3. 质量阈值是基于验证样本闭环一致性的工程门禁，不等同于完整的产线计量不确定度模型。
 4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

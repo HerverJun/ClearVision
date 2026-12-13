@@ -1,7 +1,7 @@
 # Threshold 技术笔记
 
-> **对应算子**: `ThresholdOperator` / `OperatorType.Thresholding`
-> **OperatorType**: `Thresholding`
+> **对应算子**: `ThresholdOperator` / 现行正式枚举 `OperatorType.Thresholding`
+> **正式算子名片**: [`../算子名片/Thresholding.md`](../算子名片/Thresholding.md)
 > **代码依据**: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/ThresholdOperator.cs`
 > **相关算子**: [AdaptiveThreshold](./05-AdaptiveThreshold-技术笔记.md)、[Morphology](./10-Morphology-技术笔记.md)、[BlobDetection](./11-BlobDetection-技术笔记.md)
 > **阅读前置**: 灰度图、直方图、前景与背景

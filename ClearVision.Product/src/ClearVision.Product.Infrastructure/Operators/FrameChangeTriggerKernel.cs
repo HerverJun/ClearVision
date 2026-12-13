@@ -218,10 +218,12 @@ public static class FrameChangeTriggerKernel
             else if (cooldownRemainingMs > 0)
             {
                 reason = "cooldown";
+                state.WasChangedLastFrame = true;
             }
             else if (options.TriggerOnRisingEdgeOnly && state.WasChangedLastFrame)
             {
                 reason = "rising_edge_suppressed";
+                state.WasChangedLastFrame = true;
             }
             else
             {
@@ -229,12 +231,8 @@ public static class FrameChangeTriggerKernel
                 reason = "change_detected";
                 state.LastTriggeredUtc = nowUtc;
                 cooldownRemainingMs = options.CooldownMs;
+                state.WasChangedLastFrame = true;
             }
-        }
-
-        if (changedEnough)
-        {
-            state.WasChangedLastFrame = true;
         }
 
         UpdateReference(state, currentGrayRoi, options, changedEnough);

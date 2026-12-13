@@ -21,19 +21,22 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于加权混合/透明叠加。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `前景背景线性透明加权融合（Alpha Blending）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：当背景与前景分辨率不一致时先调用 Cv2.Resize 将前景缩放至背景尺寸，再调用 Cv2.AddWeighted 按 dst = saturate(Background×Alpha + Foreground×Beta + Gamma) 执行全局线性混合。
 - 先校验必填输入：`Background`、`Foreground`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Resize / Cv2.AddWeighted`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Resize`
 - `Cv2.AddWeighted`
@@ -43,21 +46,21 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Alpha` | 背景权重 | `double` | 0.5 | [0, 1] | Yes | - |
-| `Beta` | 前景权重 | `double` | 0.5 | [0, 1] | Yes | - |
-| `Gamma` | 亮度偏移 | `double` | 0 | [-255, 255] | Yes | - |
+| `Alpha` | 背景权重 | `double` | 0.5 | [0, 1] | Yes | 背景图像的混合不透明度权重系数（范围 0~1.0，常与前景权重互补使 Alpha+Beta=1.0）。 |
+| `Beta` | 前景权重 | `double` | 0.5 | [0, 1] | Yes | 前景图像的混合不透明度权重系数（范围 0~1.0，值越大前景在融合结果中越显著）。 |
+| `Gamma` | 亮度偏移 | `double` | 0 | [-255, 255] | Yes | 加权混合后附加到每个像素通道上的标量亮度补偿偏移值（范围 -255~255）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Background` | 背景 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Foreground` | 前景 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Background` | 背景 | `Image` | Yes | 作为输出分辨率基准的背景底图，其通道数与位深须与前景图像完全一致。 |
+| `Foreground` | 前景 | `Image` | Yes | 待透明混合叠加的前景图像；尺寸与背景不一致时会自动双线性缩放至背景尺寸，但通道数与位深须与背景一致。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 融合图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 融合图像 | `Image` | 背景与前景按指定权重和亮度偏移线性混合后的输出图像，尺寸、通道数及位深与背景图像相同。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -85,7 +88,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`64DC1EE1FA525BD856FE3047B5B35149695D04100529A15205D2E48FBB89C9EA`
+- 组合指纹 (Generation Fingerprint)：`BD479D0184594B07D6DA28991F7C25FDB8D621D756723B3BE58057B7E9BC1B66`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -97,9 +100,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_bg×H_bg×C) |
+| 典型耗时 (Typical Latency) | 纯 SIMD 向量化线性乘加运算，百万像素图像融合耗时通常在 1~3 毫秒内 |
+| 内存特征 (Memory Profile) | O(W_bg×H_bg×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -108,15 +111,19 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：将伪彩色热力图、分割掩膜渲染图或标准模板半透明叠加到原始采集图像上进行可视化比对
+- 适合 (Suitable)：双曝光或双视角已配准同规格图像的固定比例平滑过渡混合
+- 不适合 (Not Suitable)：基于第四通道（BGRA 逐像素 Alpha 掩膜）的非矩形抠图透明合成（本算子使用全局标量权重而非逐像素 Alpha 通道）
+- 不适合 (Not Suitable)：通道数或数值位深不一致的前景与背景直接混合（需先统一色彩空间与位深，或改用图像加法算子）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 背景与前景图像的通道数和数值位深（MatType）必须完全一致，否则底层 Cv2.AddWeighted 会抛出格式不匹配异常
+2. Alpha 与 Beta 独立配置在 [0, 1] 区间，不会自动强制约束 Alpha + Beta = 1
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

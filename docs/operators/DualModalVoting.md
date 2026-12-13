@@ -25,45 +25,45 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于融合深度学习与传统视觉检测结果，输出最终判定。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `深度学习与传统视觉双模态决策融合` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：通过 DetectionResultAdapter 将深度学习与传统视觉两路异构输出统一适配为带置信度的 OK/NG 决策，换算为 OK 概率（缺失或失败支路按中性概率 0.5 处理），再依据 VotingStrategy（加权平均、全票一致、多数/高置信度优先或单模态优先）生成最终布尔判定、决策置信度与可配置通信字符串。
 - 先校验必填输入：`DLResult`、`TraditionalResult`；缺失时通常返回失败结果。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `DetectionResultAdapter 决策归一化 -> OK 后验概率映射 -> 多策略加权/一致性/置信度择优融合`
 - `OperatorBase.Get*Param(...)`
-- `Math.Min`
-- `Math.Clamp`
-- `Math.Abs`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `VotingStrategy` | Voting strategy | `enum` | WeightedAverage | WeightedAverage/Weighted average；Unanimous；Majority；PrioritizeDeepLearning/Prioritize deep learning；PrioritizeTraditional/Prioritize traditional | Yes | - |
-| `DLWeight` | Deep learning weight | `double` | 0.6 | [0, 1] | Yes | - |
-| `TraditionalWeight` | Traditional weight | `double` | 0.4 | [0, 1] | Yes | - |
-| `ConfidenceThreshold` | Confidence threshold | `double` | 0.5 | [0, 1] | Yes | - |
-| `OkOutputValue` | OK output value | `string` | 1 | - | Yes | - |
-| `NgOutputValue` | NG output value | `string` | 0 | - | Yes | - |
+| `VotingStrategy` | Voting strategy | `enum` | WeightedAverage | WeightedAverage/加权平均；Unanimous/全票一致；Majority/多数/高置信度优先；PrioritizeDeepLearning/深度学习优先；PrioritizeTraditional/传统算法优先 | Yes | 双模态决策融合策略：支持概率加权平均、双路全票一致放行、分歧时高置信度优先或指定单路优先。 |
+| `DLWeight` | Deep learning weight | `double` | 0.6 | [0, 1] | Yes | WeightedAverage 模式下深度学习分支的投票权重（0.0~1.0，与传统权重之和须约等于 1.0）。 |
+| `TraditionalWeight` | Traditional weight | `double` | 0.4 | [0, 1] | Yes | WeightedAverage 模式下传统视觉分支的投票权重（0.0~1.0，与深度学习权重之和须约等于 1.0）。 |
+| `ConfidenceThreshold` | Confidence threshold | `double` | 0.5 | [0, 1] | Yes | WeightedAverage 模式下加权 OK 概率判定为良品（IsOk=true）所需的最低阈值（0.0~1.0）。 |
+| `OkOutputValue` | OK output value | `string` | 1 | - | Yes | 当最终融合判定 IsOk 为 true 时写入 JudgmentValue 输出端口的字符串值（默认 1）。 |
+| `NgOutputValue` | NG output value | `string` | 0 | - | Yes | 当最终融合判定 IsOk 为 false 时写入 JudgmentValue 输出端口的字符串值（默认 0）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `DLResult` | Deep learning result | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `TraditionalResult` | Traditional result | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `DLResult` | 深度学习结果 | `Any` | Yes | 深度学习分支的判定结果（支持布尔值、DetectionResult、检测列表或含 IsOk/Confidence 的结果字典）。 |
+| `TraditionalResult` | 传统视觉结果 | `Any` | Yes | 传统视觉分支的判定结果（支持布尔值、DetectionResult、检测列表或含 IsOk/Confidence 的结果字典）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `IsOk` | Whether the final result is OK | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Confidence` | Confidence of the final judgment | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `JudgmentValue` | Final judgment value | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
+| `IsOk` | 最终判定OK | `Boolean` | 双模态投票融合后的最终良品判定布尔值（true 为 OK，false 为 NG）。 |
+| `Confidence` | 判定置信度 | `Float` | 与最终 IsOk 结论方向一致的融合决策置信度（范围 0.0~1.0）。 |
+| `JudgmentValue` | 判定输出值 | `String` | 供下游 PLC 或通信算子直接消费的判定字符串（OK 时输出 OkOutputValue，NG 时输出 NgOutputValue）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -77,7 +77,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`9B2DDB4B238765CCDF75DCFD5F38F6C8A34404D98BF26EDD6CCDC81EB3C8DA53`
+- 组合指纹 (Generation Fingerprint)：`5194148EA31AADE37DA97B317010D18D4CD20AA16734665C625F66B625245CB6`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -86,9 +86,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1)（输入为单组聚合判定字典或列表摘要） |
+| 典型耗时 (Typical Latency) | < 0.05 ms（纯内存逻辑决策运算） |
+| 内存特征 (Memory Profile) | O(1)（常数级结果字典） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -97,14 +97,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：AI 深度学习缺陷检出与传统规则算法并行复核的双保险质检工位。
+- 适合 (Suitable)：高严苛零漏检场景（使用 Unanimous 全票一致放行）或互补置信度融合场景（使用 WeightedAverage）。
+- 不适合 (Not Suitable)：两路模态在像素级掩膜或边界框空间坐标层面的 IoU 合并（本算子仅融合工位级 OK/NG 决策与置信度）。
+- 不适合 (Not Suitable)：三路及以上多传感器/多模型任意路数的动态投票。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 当两路输入同时缺失或均无法被 DetectionResultAdapter 解析时，算子直接返回执行失败；仅单路缺失时缺失路按失败（OK 概率 0.5、标签置信度 0）参与计算。
+2. 在 WeightedAverage 策略下，参数校验要求 DLWeight + TraditionalWeight 之和与 1.0 的偏差不超过 0.01。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

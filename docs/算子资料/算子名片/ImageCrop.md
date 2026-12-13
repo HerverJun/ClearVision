@@ -21,19 +21,22 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
-该算子用于ROI区域提取。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+该算子用于按指定矩形坐标与宽高裁剪提取感兴趣区域（ROI）子图像。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `矩形感兴趣区域（ROI）边界钳位裁剪` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将起始坐标 (X, Y) 与裁剪宽高 (Width, Height) 自动钳位在源图像有效边界内（至少保留 1×1 像素），构造子图 Mat 视图并拷贝至从 MatPool 租借的独立连续缓冲区输出。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `new Mat(Mat, Rect) / MatPool.Rent / Mat.CopyTo`
 - `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -41,21 +44,21 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `X` | 起始X | `int` | 0 | >= 0 | Yes | - |
-| `Y` | 起始Y | `int` | 0 | >= 0 | Yes | - |
-| `Width` | 宽度 | `int` | 100 | >= 1 | Yes | - |
-| `Height` | 高度 | `int` | 100 | >= 1 | Yes | - |
+| `X` | 起始X | `int` | 0 | >= 0 | Yes | 裁剪矩形左上角在源图像中的水平起始列坐标（单位 px，从 0 开始，越界时钳位至 Width-1）。 |
+| `Y` | 起始Y | `int` | 0 | >= 0 | Yes | 裁剪矩形左上角在源图像中的垂直起始行坐标（单位 px，从 0 开始，越界时钳位至 Height-1）。 |
+| `Width` | 宽度 | `int` | 100 | >= 1 | Yes | 期望裁剪的矩形区域像素宽度（单位 px，最小值 1，超出右边界时自动截断至源图右边缘）。 |
+| `Height` | 高度 | `int` | 100 | >= 1 | Yes | 期望裁剪的矩形区域像素高度（单位 px，最小值 1，超出下边界时自动截断至源图下边缘）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 图像 | `Image` | Yes | 待截取局部矩形区域的源图像，支持任意通道数与位深。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 图像 | `Image` | 裁剪并钳位在源图有效范围内的矩形子图像，保持与输入图像一致的通道数与位深。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -80,7 +83,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`47402FEBCC97861438AC0CF53E7DCFB7EFEBE598C9CE593F8B2190F0098DE66E`
+- 组合指纹 (Generation Fingerprint)：`DF6A93C450279AFEAF25EFEF643517ECB99A3686AC675D566EB96515BF4A7D83`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -89,9 +92,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_roi×H_roi×C) |
+| 典型耗时 (Typical Latency) | 仅含目标子区域内存块拷贝，常规局部 ROI 提取耗时在亚毫秒级 |
+| 内存特征 (Memory Profile) | O(W_roi×H_roi×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -100,14 +103,18 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：在固定工装夹具定位后剔除无关背景，仅截取待检目标局部矩形区域以加速下游算子处理并排除背景干扰
+- 适合 (Suitable)：高分辨率相机大视场画面中提取固定坐标窗口的局部细节图
+- 不适合 (Not Suitable)：目标带旋转角度的斜矩形裁剪或圆形、多边形掩膜提取（应使用仿射变换或 ROI裁剪与掩膜 算子）
+- 不适合 (Not Suitable)：目标位置随工件随机大幅移动却无上游定位坐标补偿的静态固定框裁剪
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 当起始坐标超出源图宽高或矩形越界时不会报错，而是自动钳位至图像右下边缘（可能导致实际输出宽高小于配置的 Width/Height）
+2. 仅支持轴对齐正矩形裁剪，不支持带角度的旋转矩形区域直接摆正截取
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

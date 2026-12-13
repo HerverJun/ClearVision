@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于基于梯度方向特征的形状匹配，支持可选 ROI 搜索。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Gradient Direction Template Match` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `梯度方向量化形状匹配` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将模板边缘梯度方向量化为 8 个方向区间并按角度步长预训练旋转模板库，在场景或 ROI 内按方向一致率打分检索峰值；支持 TopK 多目标位置 NMS 以及基于 SHA256 指纹的引用计数 LRU 模板缓存。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Template`。
 - 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,53 +38,48 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Custom GradientShapeMatcher (OpenCvSharp.Mat gradient computation, 8-bin direction quantization, coarse-to-fine peak search with per-template NMS)`
+- `自研 GradientShapeMatcher（OpenCvSharp.Mat 梯度计算、8 方向区间量化、由粗到精峰值搜索与位置 NMS）`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Rectangle`
 - `Cv2.DrawMarker`
 - `Cv2.PutText`
 - `Cv2.ImRead`
 - `File.Exists`
-- `Path.GetFullPath`
-- `File.OpenRead`
-- `Math.Max`
-- `Math.Clamp`
-- `Convert.ToHexString`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `TemplatePath` | 模板路径 | `file` | "" | - | Yes | - |
-| `MinScore` | 最小分数(%) | `double` | 80 | [0, 100] | Yes | - |
-| `TopK` | 返回候选数 | `int` | 1 | [1, 10] | Yes | - |
-| `AngleRange` | 角度范围(度) | `int` | 180 | [0, 180] | Yes | - |
-| `AngleStep` | 角度步长 | `int` | 1 | [1, 10] | Yes | - |
-| `MagnitudeThreshold` | 梯度阈值 | `int` | 30 | [0, 255] | Yes | - |
-| `EnableCache` | 启用缓存 | `bool` | true | - | Yes | - |
-| `UseRoi` | 使用 ROI | `bool` | false | - | Yes | - |
-| `RoiX` | ROIX | `int` | 0 | [0, 100000] | Yes | - |
-| `RoiY` | ROIY | `int` | 0 | [0, 100000] | Yes | - |
-| `RoiWidth` | ROI宽度 | `int` | 0 | [0, 100000] | Yes | - |
-| `RoiHeight` | ROI高度 | `int` | 0 | [0, 100000] | Yes | - |
+| `TemplatePath` | 模板路径 | `file` | "" | - | Yes | 离线模板图像文件路径；仅在未连接 Template 输入端口时加载，支持文件指纹缓存刷新。 |
+| `MinScore` | 最小分数(%) | `double` | 80 | [0, 100] | Yes | 判定有效匹配的最低梯度方向一致率百分比阈值（0~100%）。 |
+| `TopK` | 返回候选数 | `int` | 1 | [1, 10] | Yes | 经过位置非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。 |
+| `AngleRange` | 角度范围(度) | `int` | 180 | [0, 180] | Yes | 对称旋转搜索半范围（单位：°，0~180），实际训练与搜索区间为 [-AngleRange, +AngleRange]。 |
+| `AngleStep` | 角度步长 | `int` | 1 | [1, 10] | Yes | 构建旋转梯度模板库的角度采样间隔（单位：°，1~10），步长越小角度越准但模板数越多。 |
+| `MagnitudeThreshold` | 梯度阈值 | `int` | 30 | [0, 255] | Yes | 提取有效边缘梯度特征点的最小梯度幅值阈值（0~255），用于滤除平坦区域噪声。 |
+| `EnableCache` | 启用缓存 | `bool` | true | - | Yes | 是否启用基于模板内容哈希与角度参数索引的引用计数 LRU 匹配器缓存（最多 8 项）。 |
+| `UseRoi` | 使用 ROI | `bool` | false | - | Yes | 是否仅在由 RoiX、RoiY、RoiWidth、RoiHeight 指定的矩形区域内执行匹配搜索。 |
+| `RoiX` | ROIX | `int` | 0 | [0, 100000] | Yes | 启用 UseRoi 时，搜索区域左上角在场景图像中的 X 像素坐标（单位：px）。 |
+| `RoiY` | ROIY | `int` | 0 | [0, 100000] | Yes | 启用 UseRoi 时，搜索区域左上角在场景图像中的 Y 像素坐标（单位：px）。 |
+| `RoiWidth` | ROI宽度 | `int` | 0 | [0, 100000] | Yes | 启用 UseRoi 时搜索区域的像素宽度（单位：px，启用 ROI 时必须大于 0）。 |
+| `RoiHeight` | ROI高度 | `int` | 0 | [0, 100000] | Yes | 启用 UseRoi 时搜索区域的像素高度（单位：px，启用 ROI 时必须大于 0）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 搜索图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Template` | 模板图像 | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 搜索图像 | `Image` | Yes | 待检索的场景图像，支持灰度图或彩色图，可通过 UseRoi 限定局部搜索窗口。 |
+| `Template` | 模板图像 | `Image` | No | 可选在线模板图像；连接后优先于 TemplatePath 参数训练旋转梯度模板库。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 结果图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Position` | 匹配位置 | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Angle` | 旋转角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `IsMatch` | 是否匹配 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Score` | 匹配分数 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Matches` | 匹配列表 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 结果图像 | `Image` | 标注了各匹配目标中心十字、矩形包围框、匹配分数百分比与旋转角的可视化图像。 |
+| `Position` | 匹配位置 | `Point` | 最优匹配目标在场景图像中的中心像素坐标 Position(X, Y)；未匹配时输出 (0, 0)。 |
+| `Angle` | 旋转角度 | `Float` | 最优匹配目标相对于模板的估计旋转角度（单位：°）。 |
+| `IsMatch` | 是否匹配 | `Boolean` | 场景中是否至少检出 1 个达到 MinScore 分数阈值的有效目标。 |
+| `Score` | 匹配分数 | `Float` | 最优匹配目标的梯度方向一致率得分（单位：%，范围 0~100）。 |
+| `Matches` | 匹配列表 | `Any` | 按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle 与 Score 字段。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -111,55 +107,56 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1733B12CC72F5E7C7F3A0B3E64410D147542DF1D85A5776483CACCC1EE36B08B`
+- 组合指纹 (Generation Fingerprint)：`80A21378866E7878AFA33D1B55D69330054D626CBC092D2C82A05D9FD8F0DED9`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `CacheEnabled` | `Boolean` | 源码通过输出字典索引赋值写入。 |
-| `DisplayHeight` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `DisplayWidth` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `Enabled` | `Boolean` | 源码通过输出字典索引赋值写入。 |
+| `CacheEnabled` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `DisplayHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `DisplayWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `Enabled` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `MatchCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `Message` | `String` | 源码通过输出字典索引赋值写入。 |
-| `SearchRegion` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `TemplateHeight` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `TemplateWidth` | `Integer` | 源码通过输出字典索引赋值写入。 |
+| `MatchCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码通过顶层输出字典索引赋值写入。 |
+| `SearchRegion` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `TemplateHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `TemplateWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(T * R * S) where T is template feature count, R is rotated template count, and S is scene pixels under search |
-| 典型耗时 (Typical Latency) | GradientShapeMatchGoldenRunner baseline: 130 cases passed, avg runtime about 92 ms on 512x384 synthetic images. |
-| 内存特征 (Memory Profile) | O(R * T) for rotated template storage plus bounded LRU cache (max 8 entries) |
+| 时间复杂度 (Time Complexity) | O(T * R * S)，其中 T 为模板梯度特征数，R 为旋转模板数量，S 为待搜索区域像素数 |
+| 典型耗时 (Typical Latency) | GradientShapeMatchGoldenRunner 基准：512x384 合成图像 130 个用例全部通过，平均耗时约 92 ms。 |
+| 内存特征 (Memory Profile) | O(R * T) 旋转模板特征存储，另加最多 8 个条目的引用计数 LRU 缓存 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Edge-defined object localization under moderate lighting changes.
-- 适合 (Suitable)：Rotation-invariant matching when target has clear gradient structure and limited symmetry.
-- 适合 (Suitable)：Multi-instance detection with TopK output and position NMS.
-- 不适合 (Not Suitable)：Low-texture or blank templates that yield fewer than 10 gradient features.
-- 不适合 (Not Suitable)：Scenes with heavy scale variation (fixed-scale template matching only).
-- 不适合 (Not Suitable)：Sub-pixel precision measurement workflows.
+- 适合 (Suitable)：中等光照变化下轮廓边缘清晰的刚性零件或标识定位。
+- 适合 (Suitable)：目标具有明确梯度结构且旋转对称性可控的旋转不变匹配。
+- 适合 (Suitable)：配合 TopK 与位置 NMS 的同视野多实例形状检出。
+- 不适合 (Not Suitable)：有效梯度特征点少于 10 个的空白或极低纹理模板。
+- 不适合 (Not Suitable)：存在显著尺度缩放变化的场景（本算子仅支持固定尺度匹配）。
+- 不适合 (Not Suitable)：要求亚像素位姿与亚度级旋转拟合的高精度计量流程。
 
 ## 已知限制 / Known Limitations
-1. Score is a directional agreement ratio (matching features / total template features) x 100, not a correlation coefficient.
-2. Template cache is bounded to 8 entries with LRU eviction.
-3. Low-feature templates (< 10 valid gradient features) fail with InvalidTemplate.
+1. Score 为匹配方向一致率百分比（一致特征数 / 模板总特征数 * 100），而非灰度归一化相关系数。
+2. 进程内匹配器缓存容量上限为 8 个条目，超出后按 LRU 策略淘汰回收。
+3. 低特征模板（有效梯度特征少于 10 个）会直接触发 InvalidTemplate 硬失败。
 4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 7. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+8. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

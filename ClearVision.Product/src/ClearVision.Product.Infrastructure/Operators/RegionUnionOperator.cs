@@ -21,21 +21,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Run-length region union",
+    Name = "游程编码区域排序归并求并集",
     CoreApi = "Region.RunLengths -> OrderBy(Y, StartX) -> MergeOverlappingRuns -> Region",
-    ImplementationStrategy = "Concatenates both input RLE run lists, sorts by row and start X, then merges overlapping or adjacent runs on the same row.",
-    TimeComplexity = "O((R1+R2) log(R1+R2))",
-    TypicalLatency = "Avg 0.312 ms, max 1.415 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(R1+R2)",
-    SuitableUseCases = new[] { "Combining inspected foreground masks or reconnecting split region outputs before measurement." },
-    UnsuitableUseCases = new[] { "Semantic instance merging where labels or per-component identities must be preserved." },
-    KnownLimitations = new[] { "Inputs must already be Region objects; labeled masks are flattened into one binary region.", "Visualization uses bounding-box-relative drawing and is diagnostic rather than a calibrated overlay." }
+    ImplementationStrategy = "拼接两个输入区域的全部水平游程，按行号 Y 与起始列 StartX 升序排列后线性扫描一遍，将同一行内重叠或首尾相邻（StartX <= EndX + 1）的游程合并为单一连续区间，构造并集 Region。",
+    TimeComplexity = "O((R1 + R2) log(R1 + R2))（R1、R2 分别为两区域游程数量）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.312 ms，最大 1.415 ms",
+    SpaceComplexity = "O(R1 + R2)",
+    SuitableUseCases = new[] { "合并多路阈值或不同特征通道检出的前景缺陷区域，或在几何测量前将拆分处理的子区域重新组合。" },
+    UnsuitableUseCases = new[] { "合并后仍需区分各源连通分量独立类别标签或实例身份的多实例语义融合场景。" },
+    KnownLimitations = new[] { "两个输入端口均要求已转换为 Region 对象，合并后展平为单一二值区域集合。", "可视化输出采用相对于并集外接框加边距的局部画布绘制，仅作区域诊断预览而非全图坐标对齐底图。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Region1", "First Region", PortDataType.Region, IsRequired = true)]
-[InputPort("Region2", "Second Region", PortDataType.Region, IsRequired = true)]
-[OutputPort("Region", "Union Region", PortDataType.Region)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
-[OutputPort("Area", "Union Area", PortDataType.Integer)]
+[InputPort("Region1", "区域1", PortDataType.Region, IsRequired = true, Description = "参与并集运算（A ∪ B）的第一个输入像素区域 A。")]
+[InputPort("Region2", "区域2", PortDataType.Region, IsRequired = true, Description = "参与并集运算（A ∪ B）的第二个输入像素区域 B。")]
+[OutputPort("Region", "并集区域", PortDataType.Region, Description = "由属于 Region1 或属于 Region2 的全部前景像素合并构成的 RLE Region。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "并集对比预览图（半透明蓝为 Region1，半透明红为 Region2，绿色闭合轮廓为合并后的并集边界）。")]
+[OutputPort("Area", "并集面积", PortDataType.Integer, Description = "并集 Region 包含的去重后前景像素总面积（像素²）。")]
 public class RegionUnionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionUnion;

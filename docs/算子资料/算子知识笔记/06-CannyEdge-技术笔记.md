@@ -1,7 +1,7 @@
 # CannyEdge 技术笔记
 
-> **对应算子**: `CannyEdgeOperator`
-> **OperatorType**: `OperatorType.EdgeDetection`
+> **对应算子**: `CannyEdgeOperator` / 现行正式枚举 `OperatorType.EdgeDetection`
+> **正式算子名片**: [`../算子名片/EdgeDetection.md`](../算子名片/EdgeDetection.md)
 > **代码依据**: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/CannyEdgeOperator.cs`
 > **相关算子**: [GaussianBlur](./01-GaussianBlur-技术笔记.md)、[SubpixelEdgeDetection](./07-SubpixelEdgeDetection-技术笔记.md)、[FindContours](./12-FindContours-技术笔记.md)
 > **阅读前置**: 建议先阅读本文第2章"前置概念科普"，无需数学基础

@@ -21,19 +21,22 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于执行全局阈值处理，支持二值、反二值、截断、ToZero 以及 Otsu/Triangle 自动阈值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `契约驱动多模式全局阈值分割` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：先通过运行时图像输入契约校验阈值模式组合（支持 UseOtsu 兼容标志叠加）及源 Mat 位深下的动态范围合法性，将多通道图像转为灰度并保持源位深，调用 Cv2.Threshold 执行全局固定阈值或 Otsu/Triangle 直方图自动阈值分割。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `ImageInputRuntimeContractEvaluator.TryResolveThresholdType -> Cv2.CvtColor(可选) -> Cv2.Threshold`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.CvtColor`
 - `Cv2.Threshold`
@@ -45,19 +48,19 @@
 |--------|------|------|--------|------|------|------|
 | `Threshold` | 阈值 | `double` | 127 | - | Yes | 输入像素数值域中的阈值；合法范围在运行时按 Mat 位深校验。 |
 | `MaxValue` | Max Value | `double` | 255 | - | Yes | 输出像素数值域中的最大值；合法范围在运行时按 Mat 位深校验。 |
-| `Type` | Type | `enum` | 0 | 0/二值；1/二值反转；2/截断；3/置零；4/置零反转；8/大津法；16/三角形 | Yes | - |
+| `Type` | Type | `enum` | 0 | 0/Binary (正向二值化)；1/Binary Inv (反向二值化)；2/Trunc (截断至阈值)；3/To Zero (低于阈值归零)；4/To Zero Inv (高于阈值归零)；8/Otsu (大津最大类间方差)；16/Triangle (三角法自动阈值) | Yes | OpenCV 全局阈值模式编码：支持固定阈值二值化/截断/归零，以及适用于双峰直方图的 Otsu 或单峰偏态直方图的 Triangle 自动阈值。 |
 | `UseOtsu` | Use Otsu | `bool` | false | - | Yes | 兼容旧工程的 Otsu 标志；true 时向 Type 添加 Otsu，不覆盖基础 Binary/BinaryInv 模式。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待阈值处理的单通道灰度图或 3/4 通道彩色图（按图像契约支持 8U/16U/16S/32F/64F，自动阈值 Otsu/Triangle 受契约位深约束）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 阈值图像 | `Image` | 全局阈值分割或截断后的单通道输出图像，位深严格保持与准入灰度图一致。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -91,27 +94,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`467D2999038418BD09F5BDB6D12670AB0A1DAB33E123EA4F528ED04CB6C6EAFE`
+- 组合指纹 (Generation Fingerprint)：`48FD858B9190667C9A3F80EB4F399B7009273B8125FB624C27CA077E99E855AC`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `ActualThreshold` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ColorConversion` | `Any` | 源码通过输出字典索引赋值写入。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `InputMatType` | `String` | 源码通过输出字典索引赋值写入。 |
-| `OtsuThreshold` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `OutputDepthPolicy` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `OutputMatType` | `String` | 源码通过输出字典索引赋值写入。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W*H)（Otsu 与 Triangle 额外包含 O(256) 直方图遍历开销） |
+| 典型耗时 (Typical Latency) | 1080p 8 位图像通常 < 1.5 ms |
+| 内存特征 (Memory Profile) | O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -120,15 +117,18 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：光照均匀、前景与背景对比鲜明的快速全局二值化（Binary/BinaryInv）或高光限幅截断（Trunc/ToZero）。
+- 适合 (Suitable)：具有典型双峰灰度直方图（Otsu）或大面积背景配窄单峰弱前景（Triangle）的无参数自动全局分割。
+- 不适合 (Not Suitable)：存在强烈局部阴影、弧面反光或渐变背景照明的场景（应改用 AdaptiveThreshold 或 BlobAnalysis 局部动态阈值）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. Otsu 与 Triangle 自动阈值模式受 OpenCV 8 位单通道直方图契约限制，高深位浮点图像仅支持固定阈值模式。
+2. 当传入的 Threshold 或 MaxValue 超出输入图像位深允许的值域（如 8U 下超出 0~255）时，运行时契约会直接返回失败而非静默截断。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

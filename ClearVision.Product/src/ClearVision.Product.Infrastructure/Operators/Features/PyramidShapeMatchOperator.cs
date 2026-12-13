@@ -15,52 +15,52 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "pyramid-match"
 )]
-[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Position", "匹配位置", PortDataType.Point)]
-[OutputPort("Angle", "旋转角度", PortDataType.Float)]
-[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean)]
-[OutputPort("Score", "匹配分数", PortDataType.Float)]
-[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "")]
-[OperatorParam("MinScore", "最小分数(%)", "double", DefaultValue = 80.0, Min = 0.0, Max = 100.0)]
-[OperatorParam("AngleRange", "角度范围(度)", "int", DefaultValue = 180, Min = 0, Max = 180)]
-[OperatorParam("AngleStep", "角度步长", "int", DefaultValue = 5, Min = 1, Max = 45)]
-[OperatorParam("PyramidLevels", "金字塔层数", "int", DefaultValue = 3, Min = 1, Max = 5)]
-[OperatorParam("MagnitudeThreshold", "梯度阈值", "int", DefaultValue = 30, Min = 0, Max = 255)]
-[OperatorParam("WeakThreshold", "弱梯度阈值", "double", DefaultValue = 30.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("StrongThreshold", "强梯度阈值", "double", DefaultValue = 60.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("NumFeatures", "特征点数量", "int", DefaultValue = 150, Min = 50, Max = 8191)]
-[OperatorParam("SpreadT", "方向扩展范围", "int", DefaultValue = 4, Min = 1, Max = 16)]
-[OperatorParam("MaxMatches", "最大匹配数", "int", DefaultValue = 10, Min = 1, Max = 100)]
-[OperatorParam("MatchMode", "匹配模式", "enum", DefaultValue = "Template", Options = new[] { "Template|模板匹配", "ShapeDescriptor|形状描述符匹配" })]
-[OperatorParam("DescriptorTypes", "描述符类型", "enum", DefaultValue = "Hu+Fourier", Options = new[] { "Hu|Hu矩", "Fourier|傅里叶描述符", "Hu+Fourier|全部" })]
-[OperatorParam("PreFilterArea", "面积预筛选", "bool", DefaultValue = true)]
-[OperatorParam("AreaTolerance", "面积容差", "double", DefaultValue = 0.3, Min = 0.0, Max = 1.0)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持灰度图或彩色图。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数训练 LINEMOD 或形状描述符匹配器。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了检出目标矩形框、中心十字、匹配百分比分数及旋转角度叠加信息的可视化图像。")]
+[OutputPort("Position", "匹配位置", PortDataType.Point, Description = "主匹配目标在场景图像中的像素位置坐标（注意模板模式与形状描述符模式的位置语义不同）。")]
+[OutputPort("Angle", "旋转角度", PortDataType.Float, Description = "主匹配目标相对于模板的估计旋转角度（单位：°）。")]
+[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "是否至少检出 1 个得分不低于 MinScore 百分比阈值的有效匹配目标。")]
+[OutputPort("Score", "匹配分数", PortDataType.Float, Description = "主匹配目标的形状相似度百分比得分（单位：%，范围 0~100）。")]
+[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", Description = "离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存匹配器（上限 8 项）。")]
+[OperatorParam("MinScore", "最小分数(%)", "double", DefaultValue = 80.0, Min = 0.0, Max = 100.0, Description = "判定目标匹配有效的最低百分比得分阈值（0.0~100.0%）。")]
+[OperatorParam("AngleRange", "角度范围(度)", "int", DefaultValue = 180, Min = 0, Max = 180, Description = "Template 模式下旋转模板训练的对称角度半范围（单位：°，0~180）。")]
+[OperatorParam("AngleStep", "角度步长", "int", DefaultValue = 5, Min = 1, Max = 45, Description = "Template 模式下构建旋转模板库的角度采样间隔（单位：°，1~45）。")]
+[OperatorParam("PyramidLevels", "金字塔层数", "int", DefaultValue = 3, Min = 1, Max = 5, Description = "Template 模式下 LINEMOD 多分辨率搜索构建的图像金字塔层数（1~5 层）。")]
+[OperatorParam("MagnitudeThreshold", "梯度阈值", "int", DefaultValue = 30, Min = 0, Max = 255, Description = "Template 模式历史兼容梯度阈值（0~255）；当前 LINEMOD 主路径以 WeakThreshold/StrongThreshold 为准。")]
+[OperatorParam("WeakThreshold", "弱梯度阈值", "double", DefaultValue = 30.0, Min = 0.0, Max = 255.0, Description = "LINEMOD 梯度方向量化阶段保留候选边缘像素的弱梯度幅值下限（0.0~255.0）。")]
+[OperatorParam("StrongThreshold", "强梯度阈值", "double", DefaultValue = 60.0, Min = 0.0, Max = 255.0, Description = "LINEMOD 模板特征筛选阶段提取显著结构特征点的强梯度幅值阈值（0.0~255.0）。")]
+[OperatorParam("NumFeatures", "特征点数量", "int", DefaultValue = 150, Min = 50, Max = 8191, Description = "Template 模式下单个旋转模板最多提取的稀疏梯度方向特征点数量（50~8191）。")]
+[OperatorParam("SpreadT", "方向扩展范围", "int", DefaultValue = 4, Min = 1, Max = 16, Description = "LINEMOD 响应图计算中对邻域梯度方向做空间或运算扩散的邻域步长半径（1~16 px）。")]
+[OperatorParam("MaxMatches", "最大匹配数", "int", DefaultValue = 10, Min = 1, Max = 100, Description = "单帧场景中最多返回并写入 Matches 列表的有效匹配目标上限（1~100）。")]
+[OperatorParam("MatchMode", "匹配模式", "enum", DefaultValue = "Template", Options = new[] { "Template|模板匹配", "ShapeDescriptor|形状描述符匹配" }, Description = "匹配引擎选择：Template 使用 LINEMOD 金字塔梯度方向匹配，ShapeDescriptor 使用轮廓矩/傅里叶描述符匹配。")]
+[OperatorParam("DescriptorTypes", "描述符类型", "enum", DefaultValue = "Hu+Fourier", Options = new[] { "Hu|Hu矩", "Fourier|傅里叶描述符", "Hu+Fourier|全部" }, Description = "ShapeDescriptor 模式下参与轮廓形状相似度计算的描述符组合（Hu 矩、傅里叶描述符或两者融合）。")]
+[OperatorParam("PreFilterArea", "面积预筛选", "bool", DefaultValue = true, Description = "ShapeDescriptor 模式诊断标记：指示是否启用候选轮廓相对模板面积的比例预筛选。")]
+[OperatorParam("AreaTolerance", "面积容差", "double", DefaultValue = 0.3, Min = 0.0, Max = 1.0, Description = "ShapeDescriptor 模式下候选轮廓面积相对模板面积允许的最大相对偏差比例（0.0~1.0，如 0.3 为 ±30%）。")]
 [AlgorithmInfo(
-    Name = "LINEMOD Pyramid Shape Matching",
-    CoreApi = "TemplateMatcher or ShapeDescriptorMatcher over OpenCvSharp Mats",
-    ImplementationStrategy = "Train either a LINEMOD-style template matcher or a contour descriptor matcher from the provided template, search the scene with configured pyramid, angle, and feature parameters, and return the best match plus diagnostics.",
-    TimeComplexity = "Template mode is roughly O(L*A*P) for pyramid levels, angle samples, and searched pixels; descriptor mode depends on contour count.",
-    TypicalLatency = "PyramidShapeMatchContractRunner baseline: 24 cases passed, avg runtime about 4.4 ms on synthetic contract images.",
-    SpaceComplexity = "O(P + F) for image pyramids, gradient maps, template features, and candidate match diagnostics.",
+    Name = "LINEMOD 金字塔与形状描述符匹配",
+    CoreApi = "基于 OpenCvSharp.Mat 的 TemplateMatcher (LINEMOD) 或 ShapeDescriptorMatcher (Hu矩/傅里叶描述符)",
+    ImplementationStrategy = "根据 MatchMode 从模板图像训练并缓存（容量上限 8）LINEMOD 多层梯度方向量化模板匹配器或轮廓形状描述符匹配器，按配置的金字塔层数、角度采样与梯度阈值在场景中检索目标，输出主匹配位姿、Matches 列表及 MatcherDiagnostics 诊断字典。",
+    TimeComplexity = "Template 模式约为 O(L*A*P)（L 为金字塔层数，A 为角度采样数，P 为搜索像素数）；ShapeDescriptor 模式取决于场景提取的候选轮廓数量。",
+    TypicalLatency = "PyramidShapeMatchContractRunner 基准：合成契约图像 24 个用例全部通过，平均耗时约 4.4 ms。",
+    SpaceComplexity = "O(P + F)，用于图像金字塔、方向扩散响应图、旋转模板特征及最多 8 项引用计数缓存。",
     SuitableUseCases = new[]
     {
-        "Shape-led template localization where edge orientation is more stable than raw grayscale intensity.",
-        "Coarse positioning or presence checks that can consume score, angle, match count, and matcher diagnostics.",
-        "Comparing Template and ShapeDescriptor modes under controlled ROI and threshold settings."
+        "边缘梯度方向比原始灰度亮度更稳定的刚性轮廓零件快速粗定位。",
+        "消费匹配分数、角度、目标计数及 MatcherDiagnostics 的有无检测或粗引导任务。",
+        "在受控阈值下对比 LINEMOD 梯度模板匹配与闭合轮廓描述符匹配效果。"
     },
     UnsuitableUseCases = new[]
     {
-        "Weak-edge templates or scenes where the trained template has too few stable gradient features.",
-        "Dense multi-object retrieval that requires a fully ranked candidate list beyond the current primary output contract.",
-        "Subpixel metrology tasks where a dedicated edge or caliper operator should own the measurement contract."
+        "边缘梯度微弱、无法提取足够稳定方向特征点的低对比模板。",
+        "强遮挡或背景连通粘连严重的 ShapeDescriptor 模式（轮廓分割破碎会导致描述符失真）。",
+        "要求亚像素中心或精密尺寸测量的计量任务（应交由下游卡尺或亚像素边缘算子承担）。"
     },
     KnownLimitations = new[]
     {
-        "Template mode and ShapeDescriptor mode use different position semantics; downstream flows should consume MatcherDiagnostics.",
-        "The baseline locks current allowed-position tolerance before a stricter center contract is introduced.",
-        "MagnitudeThreshold is exposed for template mode and should be tuned together with weak and strong thresholds."
+        "Template 模式与 ShapeDescriptor 模式的 Position 参考点语义不同，下游流程应结合 MatcherDiagnostics 区分消费。",
+        "当前契约锁定粗定位容差范围，尚未提供统一的亚像素几何中心重拟合契约。",
+        "LINEMOD 路径实际以 WeakThreshold 与 StrongThreshold 控制梯度筛选，MagnitudeThreshold 保留用于兼容诊断。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]

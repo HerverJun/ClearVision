@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于沿圆弧路径检测边缘，支持亚像素精度。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Radial band-profile arc edge scan` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `径向条带剖面圆弧边缘亚像素扫描` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按 1° 固定角度步长沿给定圆弧生成径向法线扫描线（半长 ±6 px、条带平均厚度 5 px、采样数 33），调用 IndustrialCaliperKernel 提取径向灰度剖面并做高斯平滑与极性感知边缘检测，选取最强响应插值还原为图像亚像素坐标。
 - 先校验必填输入：`Image`、`CenterX`、`CenterY`、`Radius`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`StartAngle`、`EndAngle`、`Transition`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -36,18 +37,15 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `arc sampling -> IndustrialCaliperKernel.SampleBandProfile -> DetectEdges -> InterpolatePosition`
+- `圆弧角度采样 -> IndustrialCaliperKernel.SampleBandProfile -> EstimateEdgeThreshold -> DetectEdges -> InterpolatePosition, Cv2.CvtColor/Ellipse`
+- `Cv2.CvtColor`
 - `Cv2.Ellipse`
 - `Cv2.Circle`
 - `Cv2.PutText`
-- `Math.Min`
-- `Math.Max`
-- `Math.Ceiling`
-- `Math.PI`
-- `Math.Cos`
-- `Math.Sin`
-- `Math.Abs`
-- `Convert.ToDouble`
+- `IndustrialCaliperKernel.SampleBandProfile`
+- `IndustrialCaliperKernel.EstimateEdgeThreshold`
+- `IndustrialCaliperKernel.DetectEdges`
+- `IndustrialCaliperKernel.InterpolatePosition`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -60,19 +58,19 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Input Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `CenterX` | Arc Center X | `Integer` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `CenterY` | Arc Center Y | `Integer` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Radius` | Arc Radius | `Integer` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `StartAngle` | Start Angle (deg) | `Float` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `EndAngle` | End Angle (deg) | `Float` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Transition` | Transition Type | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 待沿圆弧路径扫描边缘的输入图像（支持单通道灰度图或三通道 BGR 图像）。 |
+| `CenterX` | 圆弧中心 X | `Integer` | Yes | 圆弧扫描路径的圆心 X 像素坐标（px），未提供有效整数时回退取图像宽度中心。 |
+| `CenterY` | 圆弧中心 Y | `Integer` | Yes | 圆弧扫描路径的圆心 Y 像素坐标（px），未提供有效整数时回退取图像高度中心。 |
+| `Radius` | 圆弧半径 | `Integer` | Yes | 圆弧扫描路径的标称半径（px，须大于 0），径向搜索区间为该半径内外 ±6 px。 |
+| `StartAngle` | 起始角度 | `Float` | No | 圆弧扫描起始角度（deg，默认 0°），内部自动归一化至 [0°, 360°)。 |
+| `EndAngle` | 终止角度 | `Float` | No | 圆弧扫描终止角度（deg，默认 360°），与起始角度构成正方向圆弧扫描跨度。 |
+| `Transition` | 极性过渡 | `String` | No | 沿径向由圆心向外的边缘灰度过渡类型：positive（暗到亮）、negative（亮到暗）或 all（双向，默认）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Points` | Detected Edge Points | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Points` | 边缘点列表 | `Any` | 检出的圆弧亚像素边缘点列表（List<ArcCaliperPoint>，每项含像素坐标 X/Y(px)、角度 Angle(deg)、标称半径 Radius(px) 与梯度对比度 Contrast）。 |
+| `Image` | 结果图像 | `Image` | 叠加绘制了圆弧路径、圆心标记与检出边缘点的可视化图像。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -97,24 +95,24 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AFD3C81A2B7C6DC0E4F9B7EB581A9B99142236861AB43BECFBF4545E8B8B86FE`
+- 组合指纹 (Generation Fingerprint)：`742C32E97C4FF7DE5F7A2EB3E1F23F019E0CFB5D49FCAFE61A7BDCF496F8E955`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AverageContrast` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Count` | `Integer` | 源码输出字典初始化中可见字段。 |
+| `AverageContrast` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Count` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(A*S) |
-| 典型耗时 (Typical Latency) | Avg 4.169 ms, max 5.747 ms over 31 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(S+P) |
+| 时间复杂度 (Time Complexity) | O(A*S)（A 为圆弧角度采样步数，S 为单条径向剖面采样规模） |
+| 典型耗时 (Typical Latency) | 31 个合成 Golden 基准用例实测平均 4.169 ms，最大 5.747 ms |
+| 内存特征 (Memory Profile) | O(W*H + S + P)（灰度/可视化图像缓冲、单剖面数组 S 及检出边缘点集 P） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -123,17 +121,17 @@
 - 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Measuring circular or annular edges when center, radius, and angular search span are already constrained.
-- 不适合 (Not Suitable)：Discovering unknown circles without a prior center/radius estimate.
-- 不适合 (Not Suitable)：Low-texture arcs where no edge response should be treated as a low-confidence measurement.
+- 适合 (Suitable)：圆心、半径及角度搜索跨度已由上游定位约束的圆弧或环形零件边缘点集亚像素采集。
+- 不适合 (Not Suitable)：无先验圆心与半径估计的未知圆全局搜索（应改用圆测量算子）。
+- 不适合 (Not Suitable)：低纹理弱对比度圆弧且下游要求对无边缘响应返回显式低置信度失败的场景。
 
 ## 已知限制 / Known Limitations
-1. The current scan step is fixed at one degree, so very short arcs may need a tighter dedicated measurement operator.
-2. The output reports detected points and count, but does not yet expose per-point uncertainty or an explicit no-edge failure status.
+1. 当前角度扫描步长固定为 1°、径向搜索半长固定为 ±6 px，极短圆弧或大偏心目标建议改用圆测量 CaliperFitV2 模式。
+2. 距图像边界 6 px 以内的采样点会被跳过；输出包含检出边缘点列表与数量，但尚未逐点暴露定位不确定度或显式无边缘失败状态码。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -14,15 +14,39 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "contour-measure",
     Keywords = new[] { "Contour", "Area", "Perimeter", "Shape", "Centroid" }
 )]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("Area", "Area", PortDataType.Float)]
-[OutputPort("Perimeter", "Perimeter", PortDataType.Float)]
-[OutputPort("ContourCount", "Contour Count", PortDataType.Integer)]
-[OperatorParam("Threshold", "Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 100, Min = 0)]
-[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 100000, Min = 0)]
-[OperatorParam("SortBy", "Sort By", "enum", DefaultValue = "Area", Options = new[] { "Area|Area", "Perimeter|Perimeter" })]
+[AlgorithmInfo(
+    Name = "局部包围盒 P95 稳健灰度加权矩与亚像素轮廓几何计量",
+    CoreApi = "Cv2.Threshold -> Cv2.FindContours (Tree/ApproxNone) -> 局部包围盒掩膜直方图 P95 -> Cv2.Moments / ContourArea / ArcLength",
+    ImplementationStrategy = "对灰度图执行固定阈值二值化并提取无压缩轮廓链（ApproxNone）；针对每个候选轮廓仅在其紧凑外接矩形 ROI 内分配局部掩膜，统计前景第 95 百分位（P95）稳健参考灰度对灰度矩 M00 归一化以估算抗单点反光的亚像素覆盖面积与灰度加权质心，再按面积范围过滤并依指定指标降序排列输出。",
+    TimeComplexity = "O(W*H + sum(W_i * H_i))（全图阈值轮廓提取加各候选轮廓局部包围盒矩统计）",
+    TypicalLatency = "2MP 图像含数十个常规轮廓约 2~8 ms",
+    SpaceComplexity = "O(W*H + max(W_i * H_i))（仅分配紧凑局部包围盒掩膜，消除全图逐轮廓掩膜分配）",
+    SuitableUseCases = new[]
+    {
+        "背光或均匀明场照明下冲压零件、斑点、孔洞的亚像素面积、周长、圆度、等效直径与灰度质心测量。",
+        "目标内部偶发孤立高光噪点（255 极值）但仍需稳定估算真实平台亚像素面积的工业检测。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "背景光照显著不均、单一全局灰度阈值无法稳定分割前景轮廓的场景（需先经自适应阈值或光照校正）。",
+        "多目标边界严重粘连且未经形态学开运算或分水岭分离的独立个体面积计量。"
+    },
+    KnownLimitations = new[]
+    {
+        "采用 RetrievalModes.Tree 提取全层级轮廓，若目标内部存在面积落在 [MinArea, MaxArea] 内的嵌套内孔轮廓，也会被独立计入结果。",
+        "内部使用正向 Binary 二值化提取亮于阈值的目标，暗色目标需在上游先做灰度反相。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行阈值分割与轮廓几何测量的输入图像（支持单通道灰度图或三通道 BGR 图像）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了有效轮廓绿线、灰度加权质心红点及蓝色外接矩形框的可视化图像。")]
+[OutputPort("Area", "Area", PortDataType.Float, Description = "排序首位轮廓经前景 P95 稳健灰度归一化的亚像素覆盖面积（px²）；无有效轮廓时未输出该键。")]
+[OutputPort("Perimeter", "周长", PortDataType.Float, Description = "排序首位闭合轮廓的欧氏像素周长（px）。")]
+[OutputPort("ContourCount", "轮廓数量", PortDataType.Integer, Description = "满足 [MinArea, MaxArea] 面积范围约束的有效检出轮廓总数量。")]
+[OperatorParam("Threshold", "Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0, Description = "前景二值化固定灰度阈值（范围 0~255），灰度大于该阈值的像素被分割为前景。")]
+[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 100, Min = 0, Description = "允许保留的最小轮廓有效像素面积下界（px²，设为 0 表示不限制最小面积）。")]
+[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 100000, Min = 0, Description = "允许保留的最大轮廓有效像素面积上界（px²，须大于或等于 MinArea）。")]
+[OperatorParam("SortBy", "Sort By", "enum", DefaultValue = "Area", Options = new[] { "Area|按面积降序", "Perimeter|按周长降序" }, Description = "多个有效轮廓检出时的降序排列依据，首位轮廓将作为主 Area/Perimeter 端口输出。")]
 public class ContourMeasurementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ContourMeasurement;

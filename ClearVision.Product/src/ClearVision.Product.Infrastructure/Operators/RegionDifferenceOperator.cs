@@ -21,21 +21,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Run-length row subtraction",
-    CoreApi = "Region.RunLengths -> same-row subtraction -> MergeAdjacentRuns -> Region",
-    ImplementationStrategy = "For each Region1 run, subtracts sorted Region2 runs on the same row and preserves the remaining X intervals.",
-    TimeComplexity = "O(R1*R2) worst case, lower when runs are sparse by row",
-    TypicalLatency = "Avg 0.267 ms, max 2.112 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(K)",
-    SuitableUseCases = new[] { "Removing ignore masks, fixture regions, or already-consumed foreground from a binary region." },
-    UnsuitableUseCases = new[] { "Label-aware subtraction where different source classes must remain distinct." },
-    KnownLimitations = new[] { "The current implementation does not pre-index Region2 rows, so dense fragmented masks should be profiled.", "The output is a binary Region and does not preserve source labels or confidence values." }
+    Name = "游程编码区域同行区间差集",
+    CoreApi = "Region.RunLengths -> 同行水平区间相减 -> Region.MergeAdjacentRuns",
+    ImplementationStrategy = "遍历被减区域 Region1 的每条水平游程，检索减数区域 Region2 在同一行（相同 Y 坐标）的所有有序游程，分段剔除重叠的 X 坐标区间并保留剩余子区间，合并相邻游程生成差集（Region1 - Region2）。",
+    TimeComplexity = "最坏 O(R1*R2)，按行稀疏分布时显著更低（R1、R2 分别为两区域游程数）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.267 ms，最大 2.112 ms",
+    SpaceComplexity = "O(K)（K 为差集输出游程数，不含可视化图像缓冲）",
+    SuitableUseCases = new[] { "从待检区域中扣除夹具遮挡区、免检屏蔽掩膜或已检出前景目标，提取净剩余检测区域。" },
+    UnsuitableUseCases = new[] { "需要保留多类别实例标签或灰度置信度的带标签布尔扣减场景。" },
+    KnownLimitations = new[] { "当前实现未对 Region2 预先建立行哈希索引，在极度破碎密集的海量游程掩膜下需关注耗时。", "输出为二值集合语义的单一 Region，不保留源连通分量编号。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Region1", "First Region (Minuend)", PortDataType.Region, IsRequired = true)]
-[InputPort("Region2", "Second Region (Subtrahend)", PortDataType.Region, IsRequired = true)]
-[OutputPort("Region", "Difference Region", PortDataType.Region)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
-[OutputPort("Area", "Difference Area", PortDataType.Integer)]
+[InputPort("Region1", "被减区域", PortDataType.Region, IsRequired = true, Description = "差集运算（A - B）中的被减主区域 A（保留属于该区域但不属于减数区域的像素）。")]
+[InputPort("Region2", "减数区域", PortDataType.Region, IsRequired = true, Description = "差集运算（A - B）中需要从被减区域内扣除的屏蔽或次级区域 B。")]
+[OutputPort("Region", "差集区域", PortDataType.Region, Description = "属于被减区域 Region1 且不属于减数区域 Region2 的像素构成的 RLE Region。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "差集对比预览图（半透明蓝为 Region1，半透明红为 Region2，亮绿色轮廓为差集结果）。")]
+[OutputPort("Area", "差集面积", PortDataType.Integer, Description = "差集 Region 包含的前景像素总面积（像素²）。")]
 public class RegionDifferenceOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionDifference;

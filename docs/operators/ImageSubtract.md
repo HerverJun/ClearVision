@@ -21,48 +21,51 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算两张图像的相减结果或绝对差值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `双图像逐像素差分与差异统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：当 Image2 与 Image1 分辨率不同时先将 Image2 双线性缩放至 Image1 尺寸，按 AbsoluteDiff 选择执行绝对差值 Cv2.Absdiff 或单向饱和减法 Cv2.Subtract，随后（多通道先转灰度）统计全局最小、最大及平均差值。
 - 先校验必填输入：`Image1`、`Image2`；缺失时通常返回失败结果。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Resize / Cv2.Absdiff / Cv2.Subtract / Cv2.MinMaxLoc / Cv2.Mean`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Resize`
-- `Cv2.CvtColor`
-- `Cv2.MinMaxLoc`
-- `Cv2.Mean`
 - `Cv2.Absdiff`
 - `Cv2.Subtract`
+- `Cv2.MinMaxLoc`
+- `Cv2.Mean`
+- `Cv2.CvtColor`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `AbsoluteDiff` | 绝对差值 | `bool` | true | - | Yes | 使用绝对差值而不是有符号减法。 |
+| `AbsoluteDiff` | 绝对差值 | `bool` | true | - | Yes | 差值计算模式：true 计算对称绝对差值 \|Image1 - Image2\|，false 计算单向饱和差值 max(0, Image1 - Image2)（整数位深下）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image1` | Image1 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Image2` | Image2 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image1` | 输入图像1 | `Image` | Yes | 作为输出尺寸基准与被减数的第一幅输入图像（如当前待检图），通道数与位深须与输入图像2一致。 |
+| `Image2` | 输入图像2 | `Image` | Yes | 作为减数或参考基准的第二幅输入图像（如背景图或标准模板）；尺寸不同时自动缩放至输入图像1尺寸。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Difference Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `MinDifference` | Min Difference | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxDifference` | Max Difference | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MeanDifference` | Mean Difference | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 差分图像 | `Image` | 逐像素计算得到的绝对差值图像或单向饱和相减结果图像，尺寸、通道数及位深与输入图像1相同。 |
+| `MinDifference` | 最小差值 | `Float` | 差分图像（多通道转为单通道灰度后）的全局最小像素差值。 |
+| `MaxDifference` | 最大差值 | `Float` | 差分图像（多通道转为单通道灰度后）的全局最大像素差值，常用于判断是否存在显著异常差异。 |
+| `MeanDifference` | 平均差值 | `Float` | 差分图像（多通道转为单通道灰度后）的全局平均像素差值，反映两幅图像的整体变化强度。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -90,7 +93,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`9794085B1D726C0D42FFC4C8E0324684A5E91667E67BF7AB26A7570E139D472F`
+- 组合指纹 (Generation Fingerprint)：`C57851C5BC07C2785D69F1F7F5AE194B8B51819A98C9BE30B9540A3975451417`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -102,9 +105,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_1×H_1×C) |
+| 典型耗时 (Typical Latency) | 纯向量化逐像素减法与极值均值归约，百万像素图像耗时通常在 1~3 毫秒以内 |
+| 内存特征 (Memory Profile) | O(W_1×H_1×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -113,14 +116,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：固定机位下待检图像与无缺陷标准黄金模板（Golden Template）或背景底图的差分异物、漏装与划痕初筛
+- 适合 (Suitable)：连续前后两帧图像的帧间差分运动目标变化区域提取
+- 不适合 (Not Suitable)：存在亚像素级定位偏移、旋转抖动或环境整体光照剧烈波动而未经配准/光照校正的双图直接相减（边缘处会产生高幅值伪差值）
+- 不适合 (Not Suitable)：两幅输入图像通道数或位深不一致的场景（算子仅自动对齐宽高尺寸，不自动对齐通道与位深）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 在无符号整数图像（如 CV_8U）且 AbsoluteDiff=false 时，Image1 < Image2 的负差值会被饱和截断为 0，仅保留 Image1 比 Image2 更亮的差异
+2. Image1 与 Image2 的通道数及位深必须相同；对于三通道 BGR 图像，Min/Max/MeanDifference 是将差分图转为灰度后统计的亮度差异标量
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

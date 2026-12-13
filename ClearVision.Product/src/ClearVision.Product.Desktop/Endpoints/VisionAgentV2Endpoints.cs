@@ -23,27 +23,39 @@ public static class VisionAgentV2Endpoints
     public static IEndpointRouteBuilder MapVisionAgentV2Endpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/ai-v2");
+        const int MaxUploadBytes = 25 * 1024 * 1024;
 
         group.MapGet("/models", (AgentV2SessionManager manager) =>
         {
             return Results.Ok(new { models = manager.ListAvailableModels() });
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
-        group.MapPost("/sessions", (CreateSessionRequest? req, AgentV2SessionManager manager) =>
+        group.MapPost("/sessions", (CreateSessionRequest? req, HttpContext httpContext, AgentV2SessionManager manager) =>
         {
-            var managed = manager.CreateSession(
-                req?.CurrentFlow,
-                req?.SampleImagePath,
-                req?.ProjectId,
-                req?.CanvasFlowHash);
-            return Results.Ok(new
+            try
             {
-                sessionId = managed.State.SessionId,
-                projectId = managed.State.BoundProjectId,
-                hasFlow = managed.State.CurrentFlow != null,
-                operatorCount = managed.State.CurrentFlow?.Operators.Count ?? 0
-            });
-        });
+                var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+                var managed = manager.CreateSession(
+                    req?.CurrentFlow,
+                    req?.SampleImagePath,
+                    req?.ProjectId,
+                    req?.CanvasFlowHash,
+                    ownerUserId);
+                return Results.Ok(new
+                {
+                    sessionId = managed.State.SessionId,
+                    projectId = managed.State.BoundProjectId,
+                    hasFlow = managed.State.CurrentFlow != null,
+                    operatorCount = managed.State.CurrentFlow?.Operators.Count ?? 0
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         group.MapPost("/sessions/{sessionId}/attachments", async (
             string sessionId,
@@ -51,7 +63,8 @@ public static class VisionAgentV2Endpoints
             AgentV2SessionManager manager,
             CancellationToken ct) =>
         {
-            var managed = manager.GetSession(sessionId);
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            var managed = manager.GetSession(sessionId, ownerUserId);
             if (managed == null)
             {
                 return Results.NotFound(new { error = "会话不存在或已过期，请新建会话。" });
@@ -69,7 +82,7 @@ public static class VisionAgentV2Endpoints
                         return Results.BadRequest(new { error = "未接收到图像文件。" });
                     }
 
-                    if (file.Length > 25 * 1024 * 1024)
+                    if (file.Length > MaxUploadBytes)
                     {
                         return Results.BadRequest(new { error = "图像文件超过 25MB 上限。" });
                     }
@@ -98,7 +111,27 @@ public static class VisionAgentV2Endpoints
                         {
                             rawBase64 = rawBase64[(commaIdx + 1)..];
                         }
-                        var bytes = Convert.FromBase64String(rawBase64);
+
+                        if (rawBase64.Length > (MaxUploadBytes / 3 + 2) * 4)
+                        {
+                            return Results.BadRequest(new { error = "图像文件超过 25MB 上限。" });
+                        }
+
+                        byte[] bytes;
+                        try
+                        {
+                            bytes = Convert.FromBase64String(rawBase64);
+                        }
+                        catch (FormatException)
+                        {
+                            return Results.BadRequest(new { error = "Base64 图像格式无效。" });
+                        }
+
+                        if (bytes.Length > MaxUploadBytes)
+                        {
+                            return Results.BadRequest(new { error = "图像文件超过 25MB 上限。" });
+                        }
+
                         artifact = await manager.SaveUploadedImageBytesAsync(
                             managed,
                             bytes,
@@ -145,14 +178,17 @@ public static class VisionAgentV2Endpoints
                     },
                     statusCode: StatusCodes.Status500InternalServerError);
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         group.MapDelete("/sessions/{sessionId}/attachments/{imageId}", (
             string sessionId,
             string imageId,
+            HttpContext httpContext,
             AgentV2SessionManager manager) =>
         {
-            var managed = manager.GetSession(sessionId);
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            var managed = manager.GetSession(sessionId, ownerUserId);
             if (managed == null)
             {
                 return Results.NotFound(new { error = "会话不存在或已过期。" });
@@ -170,7 +206,8 @@ public static class VisionAgentV2Endpoints
                 defaultSampleImageId = managed.State.DefaultSampleImageId,
                 availableSampleImageIds
             });
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         group.MapPost("/sessions/{sessionId}/chat/stream", async (
             string sessionId,
@@ -179,7 +216,8 @@ public static class VisionAgentV2Endpoints
             AgentV2SessionManager manager,
             CancellationToken ct) =>
         {
-            var managed = manager.GetSession(sessionId);
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            var managed = manager.GetSession(sessionId, ownerUserId);
             if (managed == null)
             {
                 httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -214,20 +252,25 @@ public static class VisionAgentV2Endpoints
                 await httpContext.Response.WriteAsync($"event: {ev.Kind}\ndata: {json}\n\n", ct);
                 await httpContext.Response.Body.FlushAsync(ct);
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
-        group.MapPost("/sessions/{sessionId}/cancel", (string sessionId, AgentV2SessionManager manager) =>
+        group.MapPost("/sessions/{sessionId}/cancel", (string sessionId, HttpContext httpContext, AgentV2SessionManager manager) =>
         {
-            var cancelled = manager.CancelActiveTurn(sessionId);
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            var cancelled = manager.CancelActiveTurn(sessionId, ownerUserId);
             return Results.Ok(new { cancelled });
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         group.MapGet("/sessions/{sessionId}/images/{imageId}", (
             string sessionId,
             string imageId,
+            HttpContext httpContext,
             AgentV2SessionManager manager) =>
         {
-            if (!manager.TryGetImageArtifact(sessionId, imageId, out var artifact) || artifact == null)
+            var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
+            if (!manager.TryGetImageArtifact(sessionId, imageId, out var artifact, ownerUserId) || artifact == null)
             {
                 return Results.NotFound(new { error = "图像不存在或会话已清理。" });
             }
@@ -242,9 +285,17 @@ public static class VisionAgentV2Endpoints
             };
 
             return Results.File(artifact.FilePath, contentType);
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         return app;
+    }
+
+    private static string? ResolveCurrentOwnerUserId(HttpContext context)
+    {
+        return EndpointPermissionGuards.TryGetAuthenticatedSession(context, out var userId, out _, out _)
+            ? userId
+            : null;
     }
 
     private static object BuildSseEventPayload(string sessionId, AgentV2ProgressEvent ev)

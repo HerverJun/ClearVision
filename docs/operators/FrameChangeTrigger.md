@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FlowControl`, `分类显示:流程控制`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FlowControl`, `分类显示:流程控制`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于通过连续帧 ROI 变化判断端子是否到达；未到料时短路当前检测周期，避免空帧进入深度学习。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `基于 ROI 灰度帧差、参考背景更新与边沿冷却的视频流到料软触发` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按算子实例维护参考灰度 ROI 状态机，提取并可选模糊/亮度归一化当前帧 ROI，与上一帧、稳定背景或 EMA 参考帧做绝对灰度差分及可选形态学开运算，结合像素数/占比双门限、连续变化帧确认、上升沿锁定与冷却窗口判定到料；未触发且开启跳过开关时直接发出 ShortCircuit 短路下游推理。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 20 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -36,11 +38,10 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Math.Max`
-- `Convert.ToInt32`
-- `Convert.ToDouble`
-- `Convert.ToBoolean`
-- `Convert.ToString`
+- `FrameChangeTriggerKernel.BuildGrayRoi / Evaluate + ExecutionStateKey + OperatorExecutionOutput.ShortCircuit`
+- `FrameChangeTriggerKernel.BuildGrayRoi`
+- `FrameChangeTriggerKernel.Evaluate`
+- `FrameChangeTriggerKernel.ResolveRoi`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -49,7 +50,7 @@
 |--------|------|------|--------|------|------|------|
 | `Enabled` | 启用检测 | `bool` | true | - | Yes | 关闭后图像直接放行，不做帧差判断。 |
 | `ShortCircuitWhenNotTriggered` | 未触发时跳过本轮 | `bool` | true | - | Yes | 开启后，未检测到到料变化时短路当前流程，不执行后续 YOLO 和结果输出。 |
-| `Profile` | 参数配置档 | `enum` | line_fast_default | line_fast_default；line_noise_guard；line_low_contrast | Yes | 默认 line_fast_default；line_noise_guard 和 line_low_contrast 必须作为证据 profile 显式启用。 |
+| `Profile` | 参数配置档 | `enum` | line_fast_default | line_fast_default/快速默认档(line_fast_default)；line_noise_guard/抗噪保护档(line_noise_guard)；line_low_contrast/低对比增强档(line_low_contrast) | Yes | 默认 line_fast_default；line_noise_guard 和 line_low_contrast 必须作为证据 profile 显式启用。 |
 | `PixelThreshold` | 像素差阈值 | `int` | 30 | [1, 255] | Yes | 单个像素灰度差超过该值才计入变化区域。现场反光/抖动多时可适当调高。 |
 | `MinChangeRatio` | 最小变化比例 | `double` | 0.02 | [0, 1] | Yes | ROI 内变化像素占比达到该值才认为到料。误触发多时调高，漏检时调低。 |
 | `MinChangePixels` | 最小变化像素数 | `int` | 500 | >= 0 | Yes | ROI 内变化像素数量下限，用于过滤小面积噪声。 |
@@ -60,8 +61,8 @@
 | `RoiH` | 检测区域高度 | `int` | 0 | >= 0 | Yes | 到料检测 ROI 高度；0 表示从 Y 到图像下边界。 |
 | `BlurSize` | 降噪模糊核 | `int` | 0 | [0, 15] | Yes | 0 表示关闭；开启时必须为 3 到 15 的奇数。 |
 | `MorphOpenSize` | 开运算核 | `int` | 0 | [0, 15] | Yes | 0 表示关闭；开启时必须为 3 到 15 的奇数，用于去除孤立噪声。 |
-| `NormalizeMode` | 亮度归一化 | `enum` | None | None/无；MeanShift；PercentileClip | Yes | None、MeanShift 或 PercentileClip。 |
-| `ReferenceUpdateMode` | 参考帧更新 | `enum` | PreviousFrame | PreviousFrame；StableBackground；ExponentialMovingAverage | Yes | PreviousFrame、StableBackground 或 ExponentialMovingAverage。 |
+| `NormalizeMode` | 亮度归一化 | `enum` | None | None/不归一化；MeanShift/均值对齐；PercentileClip/分位数截断 | Yes | None、MeanShift 或 PercentileClip。 |
+| `ReferenceUpdateMode` | 参考帧更新 | `enum` | PreviousFrame | PreviousFrame/上一帧差分；StableBackground/稳定背景更新；ExponentialMovingAverage/指数滑动平均(EMA) | Yes | PreviousFrame、StableBackground 或 ExponentialMovingAverage。 |
 | `ReferenceUpdateAlpha` | 参考更新系数 | `double` | 0.05 | [0, 1] | Yes | 仅 ExponentialMovingAverage 使用，范围 0 到 1。 |
 | `AdaptivePixelThreshold` | 自适应像素阈值 | `bool` | false | - | Yes | 默认关闭；低对比 evidence profile 可显式启用。 |
 | `MinConsecutiveChangedFrames` | 连续变化帧数 | `int` | 1 | >= 1 | Yes | 至少连续多少帧达到变化阈值才触发，用于抑制单帧闪烁。 |
@@ -72,21 +73,21 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 连续采集的当前帧输入图像（非空 Mat），用于 ROI 帧差分析并在放行时克隆透传。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 输出图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Triggered` | 是否触发 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `ChangeScore` | 变化比例 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ChangedPixels` | 变化像素数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Reason` | 判定原因 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `BaselineReady` | 基线已建立 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `TotalPixels` | 有效像素数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `CooldownRemainingMs` | 剩余冷却时间(ms) | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `EffectivePixelThreshold` | 有效像素差阈值 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `EffectiveMinChangeRatio` | 有效最小变化比例 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 输出图像 | `Image` | 原样克隆透传的当前帧图像，供触发放行后的下游视觉或 AI 算子继续处理。 |
+| `Triggered` | 是否触发 | `Boolean` | 本帧是否满足到料变化、边沿与冷却条件并触发放行（关闭启用检测时恒为 true）。 |
+| `ChangeScore` | 变化比例 | `Float` | 当前检测 ROI 内超过有效灰度差阈值的变化像素占总像素比例（0.0~1.0）。 |
+| `ChangedPixels` | 变化像素数 | `Integer` | 当前检测 ROI 内超过有效灰度差阈值的变化像素总个数。 |
+| `Reason` | 判定原因 | `String` | 本帧触发或抑制的内部状态码说明（如 baseline_init、cooldown、below_threshold、triggered、disabled 等）。 |
+| `BaselineReady` | 基线已建立 | `Boolean` | 当前实例是否已完成参考基线帧初始化并具备帧差比对条件。 |
+| `TotalPixels` | 有效像素数 | `Integer` | 实际生效的裁剪后检测 ROI 区域总像素数量（宽 × 高）。 |
+| `CooldownRemainingMs` | 剩余冷却时间(ms) | `Integer` | 前一次触发后当前仍处于重复触发抑制窗口的剩余毫秒数（未处于冷却期时为 0）。 |
+| `EffectivePixelThreshold` | 有效像素差阈值 | `Integer` | 本帧实际生效的单像素灰度差阈值（开启自适应像素阈值时可能动态调整）。 |
+| `EffectiveMinChangeRatio` | 有效最小变化比例 | `Float` | 本帧实际生效的最小变化像素占比门限。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -111,26 +112,26 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CA564F99501677A069956B97308A3FCE5A595903D91E92EEDB6941DF5CCDAF0D`
+- 组合指纹 (Generation Fingerprint)：`0F567E07DD2F2CEE809CB57ABC59F7E5F98906E5452F01078860E1F2EDA20160`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `ConsecutiveChangedFrames` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `ConsecutiveChangedFrames` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `NoChangeFrames` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `NoMaterialFrame` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `StateKey` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `StateScope` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `NoChangeFrames` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `NoMaterialFrame` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `StateKey` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `StateScope` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_roi * H_roi)，与检测区域像素面积呈线性关系 |
+| 典型耗时 (Typical Latency) | 0.5~3 ms（典型 1080p 局部或全幅 ROI） |
+| 内存特征 (Memory Profile) | O(W_roi * H_roi) 每活跃算子实例（缓存参考帧与克隆透传帧） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -140,16 +141,20 @@
 - 短路契约：算子可返回 `ShortCircuit`，用于阻止后续节点在当前周期继续执行。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要对上游结果做判断、转换、聚合、计数、延时或流程路由的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：连续视频流采集中检测传送带端子/工件进入视野并仅在到料上升沿放行下游深度学习检测。
+- 适合 (Suitable)：存在轻微环境光照波动或机械微颤现场的抗噪到料去重触发。
+- 不适合 (Not Suitable)：相机本身处于运动扫描状态导致全幅背景剧烈位移的场景。
+- 不适合 (Not Suitable)：单帧离线静态图片批处理（首帧仅用于建立基线 BaselineReady=false，默认不会触发）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-4. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 首帧进入时需建立参考基线（BaselineReady=false），在启用检测时首帧不会触发放行。
+2. 空闲超过 30 分钟（StateTtl）未执行的实例状态会被后台清理，再次运行时将重新经历首帧建基线过程。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

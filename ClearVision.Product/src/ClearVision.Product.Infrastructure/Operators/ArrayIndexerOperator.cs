@@ -13,13 +13,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "index"
 )]
-[InputPort("List", "列表", PortDataType.Any, IsRequired = true)]
-[OutputPort("Item", "元素", PortDataType.Any)]
-[OutputPort("Found", "是否找到", PortDataType.Boolean)]
-[OutputPort("Index", "原始索引", PortDataType.Integer)]
-[OperatorParam("Mode", "提取模式", "enum", DefaultValue = "Index", Options = new[] { "Index|按索引", "MaxConfidence|最大置信度", "MaxArea|最大面积", "MinArea|最小面积", "First|第一个", "Last|最后一个" })]
-[OperatorParam("Index", "索引", "int", DefaultValue = 0)]
-[OperatorParam("LabelFilter", "标签过滤", "string", DefaultValue = "")]
+[AlgorithmInfo(
+    Name = "集合索引寻址与检测目标度量择优提取",
+    CoreApi = "DetectionList / IEnumerable 线性封装 + SelectByMetric (Confidence/Area)",
+    ImplementationStrategy = "将输入列表封装为保留原始下标的 IndexedItem 序列，可选按忽略大小写的 LabelFilter 过滤 DetectionResult 后，按指定下标、首尾位置或置信度/面积极值提取单个元素。",
+    TimeComplexity = "O(N)，N 为输入集合元素数量",
+    TypicalLatency = "< 0.2 ms",
+    SpaceComplexity = "O(N)",
+    SuitableUseCases = new[] { "从深度学习或几何检测列表中提取最高置信度或最大面积目标。", "按固定下标或首尾位置从通用可枚举集合中取出单个元素并保留其在原列表中的索引。" },
+    UnsuitableUseCases = new[] { "对非 DetectionResult 列表执行按标签过滤或置信度/面积择优。", "一次性切片提取多个子集元素（应使用候选框筛选算子）。" },
+    KnownLimitations = new[] { "字符串类型不被视为可枚举集合输入，传入 string 会直接报错。", "Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。" }
+)]
+[InputPort("List", "列表", PortDataType.Any, IsRequired = true, Description = "待提取元素的输入集合，支持 DetectionList 或除 string 外的任意 IEnumerable。")]
+[OutputPort("Item", "元素", PortDataType.Any, Description = "提取出的单个元素对象（若为图像包装对象会自动增加引用计数）；未命中时为 null。")]
+[OutputPort("Found", "是否找到", PortDataType.Boolean, Description = "是否成功从集合中定位并提取到非空目标元素。")]
+[OutputPort("Index", "原始索引", PortDataType.Integer, Description = "命中元素在未过滤原始输入列表中的零基下标；空列表或未命中时输出 -1。")]
+[OperatorParam("Mode", "提取模式", "enum", DefaultValue = "Index", Options = new[] { "Index|按索引", "MaxConfidence|最大置信度", "MaxArea|最大面积", "MinArea|最小面积", "First|第一个", "Last|最后一个" }, Description = "元素选取策略；其中最大置信度、最大面积与最小面积模式仅支持 DetectionResult 元素集合。")]
+[OperatorParam("Index", "索引", "int", DefaultValue = 0, Description = "按索引（Index）模式下要提取的零基位置下标（>= 0），在标签过滤后的候选序列上生效。")]
+[OperatorParam("LabelFilter", "标签过滤", "string", DefaultValue = "", Description = "可选的类别标签过滤字符串（忽略大小写）；非空时仅保留 Label 匹配的 DetectionResult 后再执行提取。")]
 public class ArrayIndexerOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ArrayIndexer;

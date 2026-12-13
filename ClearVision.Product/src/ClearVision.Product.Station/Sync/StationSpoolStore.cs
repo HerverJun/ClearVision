@@ -112,14 +112,43 @@ public sealed class StationSpoolStore
                 var now = DateTime.Now;
                 if (_cachedSpoolBytes < 0 || now - _lastSpoolBytesTime > TimeSpan.FromSeconds(5))
                 {
-                    _cachedSpoolBytes = Directory.Exists(_directoryPath)
-                        ? Directory.EnumerateFiles(_directoryPath, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length)
-                        : 0;
+                    _cachedSpoolBytes = ComputeDirectoryBytesSafe(_directoryPath);
                     _lastSpoolBytesTime = now;
                 }
                 return _cachedSpoolBytes;
             }
         }
+    }
+
+    private static long ComputeDirectoryBytesSafe(string directoryPath)
+    {
+        if (!Directory.Exists(directoryPath))
+        {
+            return 0;
+        }
+
+        long total = 0;
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    total += new FileInfo(path).Length;
+                }
+                catch (FileNotFoundException)
+                {
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+        catch (DirectoryNotFoundException)
+        {
+        }
+
+        return total;
     }
 
     public StationResultSummaryDto Enqueue(StationResultSummaryDto summary)

@@ -219,8 +219,18 @@ async function handleFormalSave(): Promise<void> {
   }
 }
 
+function computeImageIdentity(src: string | null | undefined): string {
+  if (!src) return '';
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < src.length; i += 1) {
+    hash ^= src.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${src.length}:${(hash >>> 0).toString(16)}`;
+}
+
 watch(effectiveImageSrc, (src) => {
-  const nextId = src ? src.slice(0, 48) : '';
+  const nextId = computeImageIdentity(src);
   if (nextId !== draft.imageIdentity) { draft.imageIdentity = nextId; if (draft.solveArtifactId) invalidateSolve(); }
 }, { immediate: true });
 watch(() => [effectiveProjectId.value, props.node?.id ?? ''] as const, () => { modalOpen.value = false; resetFromNode(); }, { immediate: true });

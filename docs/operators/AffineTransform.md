@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于使用三点或旋转-缩放-平移模式执行二维仿射变换。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `二维图像仿射几何变换` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：根据模式选择三对非共线控制点求解或绕图像中心构建旋转缩放平移 2×3 仿射矩阵（校验行列式非奇异），随后以双线性插值与黑色常量边界执行 Cv2.WarpAffine 重采样并输出变换矩阵。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 9 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,39 +37,39 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.GetAffineTransform / Cv2.GetRotationMatrix2D / Cv2.WarpAffine`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.GetAffineTransform`
 - `Cv2.GetRotationMatrix2D`
 - `Cv2.WarpAffine`
 - `JsonDocument.Parse`
-- `Math.Abs`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Mode` | 模式 | `enum` | RotateScaleTranslate | ThreePoint/三点；RotateScaleTranslate/旋转缩放平移 | Yes | - |
-| `SrcPoints` | 源点集 | `string` | [[0,0],[100,0],[0,100]] | - | Yes | - |
-| `DstPoints` | 目标点集 | `string` | [[0,0],[100,0],[0,100]] | - | Yes | - |
-| `Angle` | 角度 | `double` | 0 | [-3600, 3600] | Yes | - |
-| `Scale` | 缩放 | `double` | 1 | [0.001, 1000] | Yes | - |
-| `TranslateX` | 平移X | `double` | 0 | [-100000, 100000] | Yes | - |
-| `TranslateY` | 平移Y | `double` | 0 | [-100000, 100000] | Yes | - |
-| `OutputWidth` | 输出宽度 | `int` | 0 | [0, 10000] | Yes | - |
-| `OutputHeight` | 输出高度 | `int` | 0 | [0, 10000] | Yes | - |
+| `Mode` | 模式 | `enum` | RotateScaleTranslate | ThreePoint/三点映射；RotateScaleTranslate/旋转缩放平移 | Yes | 仿射矩阵构建方式：ThreePoint 通过三对控制点求解，RotateScaleTranslate 绕图像中心旋转缩放并平移。 |
+| `SrcPoints` | 源点集 | `string` | [[0,0],[100,0],[0,100]] | - | Yes | 三点模式下的源图像控制点 JSON 数组（支持 [[x,y],...] 或对象数组，单位 px），至少需 3 个不共线点。 |
+| `DstPoints` | 目标点集 | `string` | [[0,0],[100,0],[0,100]] | - | Yes | 三点模式下的目标图像对应控制点 JSON 数组（单位 px），取前 3 个不共线点与源控制点一一对应。 |
+| `Angle` | 角度 | `double` | 0 | [-3600, 3600] | Yes | 旋转缩放平移模式下绕输入图像中心逆时针旋转的角度（单位 °，范围 -3600~3600）。 |
+| `Scale` | 缩放 | `double` | 1 | [0.001, 1000] | Yes | 旋转缩放平移模式下的等比例缩放因子（必须大于 0，1.0 表示保持原尺寸比例）。 |
+| `TranslateX` | 平移X | `double` | 0 | [-100000, 100000] | Yes | 旋转缩放平移模式下沿水平 X 轴附加的平移量（单位 px，正值向右平移）。 |
+| `TranslateY` | 平移Y | `double` | 0 | [-100000, 100000] | Yes | 旋转缩放平移模式下沿垂直 Y 轴附加的平移量（单位 px，正值向下平移）。 |
+| `OutputWidth` | 输出宽度 | `int` | 0 | [0, 10000] | Yes | 输出图像目标宽度（单位 px）；设为 0 时自动沿用输入图像的宽度。 |
+| `OutputHeight` | 输出高度 | `int` | 0 | [0, 10000] | Yes | 输出图像目标高度（单位 px）；设为 0 时自动沿用输入图像的高度。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待执行二维仿射几何变换的源图像，支持单通道灰度或多通道彩色图像。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `TransformMatrix` | Transform Matrix | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 输出图像 | `Image` | 经二维仿射重采样后的输出图像，保留输入通道数与位深，越界区域填充为黑色。 |
+| `TransformMatrix` | 仿射变换矩阵 | `Any` | 实际应用的 2×3 浮点仿射变换矩阵，以 double[2][3] 二维锯齿数组形式输出。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -92,7 +94,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4888FB5B00DE5FF2EA7146C273BD31C545C4434B052D8FD011D73D7F5B701E05`
+- 组合指纹 (Generation Fingerprint)：`49A58D1C195243C592EB5A18DB69FC192BE39FFBD81C607F616ADFE002CEC656`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -104,9 +106,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_out×H_out×C) |
+| 典型耗时 (Typical Latency) | 耗时与输出图像分辨率成正比，常规 200 万像素图像 CPU 双线性重采样约数毫秒 |
+| 内存特征 (Memory Profile) | O(W_out×H_out×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -115,15 +117,19 @@
 - 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：基于定位基准点的工件平面刚性或仿射姿态摆正（平移、旋转、缩放与剪切校正）
+- 适合 (Suitable)：多工位相机平行视角下的平面线性坐标对齐与图像配准预处理
+- 不适合 (Not Suitable)：相机倾斜拍摄导致的近大远小梯形透视畸变（应使用透视变换算子）
+- 不适合 (Not Suitable)：镜头径向/切向非线性畸变或柔性材料局部非刚性形变校正
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 重采样固定采用双线性插值（InterpolationFlags.Linear），图像边界外区域固定以黑色常量（Scalar.Black）填充
+2. ThreePoint 模式仅取前 3 个控制点求解且要求三点严格不共线（三角形二倍面积大于 1e-6）
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

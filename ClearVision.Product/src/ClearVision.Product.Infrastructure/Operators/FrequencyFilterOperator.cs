@@ -18,14 +18,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "frequency-filter",
     Keywords = new[] { "FFT", "Filter", "LowPass", "HighPass", "BandPass", "Frequency" }
 )]
-[InputPort("Spectrum", "Input Frequency Spectrum", PortDataType.Any, IsRequired = true)]
-[InputPort("FilterType", "Filter Type", PortDataType.String, IsRequired = true)]
-[InputPort("CutoffLow", "Low Cutoff Frequency", PortDataType.Float, IsRequired = false)]
-[InputPort("CutoffHigh", "High Cutoff Frequency", PortDataType.Float, IsRequired = false)]
-[InputPort("Order", "Filter Order", PortDataType.Integer, IsRequired = false)]
-[OutputPort("FilteredSpectrum", "Filtered Spectrum", PortDataType.Any)]
-[OutputPort("FilterMask", "Filter Mask", PortDataType.Any)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
+[AlgorithmInfo(
+    Name = "巴特沃斯（Butterworth）一维与二维频域滤波",
+    CoreApi = "CreateFilterMask1D / CreateFilterMask2D / Cv2.Merge / Cv2.Multiply / Cv2.ApplyColorMap",
+    ImplementationStrategy = "按未移位 DFT 索引计算有符号归一化频率（二维取欧氏频率半径），基于钳位后的截止频率与阶数构建一维或二维巴特沃斯传递函数掩膜（低通/高通/带通/带阻），再与输入复数频谱实部和虚部逐元素相乘并生成响应可视化图。",
+    TimeComplexity = "一维频谱 O(N)，二维频谱 O(W×H)",
+    TypicalLatency = "二维掩膜采用托管逐像素频率公式求值与象限移位可视化，百万像素频谱耗时约十余至数十毫秒",
+    SpaceComplexity = "一维频谱 O(N)，二维频谱 O(W×H)",
+    SuitableUseCases = new[] { "配合 FFT 与 IFFT 算子滤除图像中的全局周期性背景纹理、规则网格干扰或高频传感器噪声", "一维测量剖面信号的特定频段平滑（低通）、趋势去除（高通）或窄带谐波提取/抑制（带通/带阻）" },
+    UnsuitableUseCases = new[] { "已做象限中心化移位（fftshift 后零频在图像中心）的外部复数频谱输入（本算子按零频在左上角的未移位布局计算频率）", "非径向对称的特定方向角扇形或单点定向陷波滤波（二维掩膜仅按各向同性径向频率半径衰减）" },
+    KnownLimitations = new[] { "该算子通过输入端口而非静态 OperatorParam 接收滤波类型、截止频率和阶数，截止频率会自动钳位在 [1e-6, 0.5] 归一化区间", "二维频谱输入必须为双通道复数图像（自动转换或克隆为 CV_32FC2），滤波后仍输出频域复数数据，需串联逆傅里叶变换还原空域图像" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Spectrum", "输入频谱", PortDataType.Any, IsRequired = true, Description = "待滤波的未移位复数频谱，支持一维 Complex[] 数组或二维双通道复数图像（CV_32FC2 的 ImageWrapper）。")]
+[InputPort("FilterType", "滤波器类型", PortDataType.String, IsRequired = true, Description = "巴特沃斯频域滤波模式字符串，支持 lowpass/low（低通）、highpass/high（高通）、bandpass/band（带通）、bandstop/notch（带阻）。")]
+[InputPort("CutoffLow", "低截止频率", PortDataType.Float, IsRequired = false, Description = "归一化低截止频率（默认 0.1，自动钳位至 1e-6~0.5），用于低通/高通的截止点或带通/带阻的频带下限。")]
+[InputPort("CutoffHigh", "高截止频率", PortDataType.Float, IsRequired = false, Description = "归一化高截止频率（默认 0.3，自动钳位至 1e-6~0.5），仅在带通与带阻模式下与低截止频率共同定义通阻频带。")]
+[InputPort("Order", "滤波器阶数", PortDataType.Integer, IsRequired = false, Description = "巴特沃斯滤波器阶数（默认 2，小于 1 时按 1 处理），阶数越大频率过渡带越陡峭。")]
+[OutputPort("FilteredSpectrum", "滤波后频谱", PortDataType.Any, Description = "乘以频率传递函数掩膜后的未移位复数频谱（一维为 Complex[]，二维为 CV_32FC2 的 ImageWrapper）。")]
+[OutputPort("FilterMask", "滤波掩膜", PortDataType.Any, Description = "各频率点的巴特沃斯增益权重掩膜（取值 0~1，一维为 double[]，二维为单通道 CV_32FC1 的 ImageWrapper）。")]
+[OutputPort("Image", "掩膜可视化图像", PortDataType.Image, Description = "滤波器频率传递特性预览图（CV_8UC3）：一维绘制增益曲线，二维输出中心化移位后的 Turbo 伪彩色掩膜图。")]
 public class FrequencyFilterOperator : OperatorBase
 {
     private const double MinCutoff = 1e-6;
@@ -90,7 +102,7 @@ public class FrequencyFilterOperator : OperatorBase
             })));
         }
 
-        if (!TryResolveComplexSpectrum(spectrumInput, out var complexSpectrum, out var resolveError))
+        if (!TryResolveComplexSpectrum(spectrumInput, out var complexSpectrum, out var resolveError) || complexSpectrum == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(resolveError));
         }
@@ -114,39 +126,58 @@ public class FrequencyFilterOperator : OperatorBase
         })));
     }
 
-    private static bool TryResolveComplexSpectrum(object value, out Mat spectrum, out string error)
+    private static bool TryResolveComplexSpectrum(object value, out Mat? spectrum, out string error)
     {
-        spectrum = new Mat();
+        spectrum = null;
         error = string.Empty;
 
-        if (!ImageWrapper.TryGetFromObject(value, out var wrapper) || wrapper == null)
+        if (!ImageWrapper.TryGetFromObject(value, out var wrapper, out var ownsWrapper) || wrapper == null)
         {
             error = "Spectrum must be Complex[] or a 2-channel complex image.";
             return false;
         }
 
-        var mat = wrapper.GetMat();
-        if (mat.Empty())
+        try
         {
-            error = "Spectrum image is empty.";
-            return false;
-        }
+            var mat = wrapper.GetMat();
+            if (mat.Empty())
+            {
+                error = "Spectrum image is empty.";
+                return false;
+            }
 
-        if (mat.Channels() != 2)
+            if (mat.Channels() != 2)
+            {
+                error = "Spectrum image must be a 2-channel complex spectrum.";
+                return false;
+            }
+
+            if (mat.Type() == MatType.CV_32FC2)
+            {
+                spectrum = mat.Clone();
+                return true;
+            }
+
+            var converted = new Mat();
+            try
+            {
+                mat.ConvertTo(converted, MatType.CV_32FC2);
+                spectrum = converted;
+                return true;
+            }
+            catch
+            {
+                converted.Dispose();
+                throw;
+            }
+        }
+        finally
         {
-            error = "Spectrum image must be a 2-channel complex spectrum.";
-            return false;
+            if (ownsWrapper)
+            {
+                wrapper.Release();
+            }
         }
-
-        if (mat.Type() == MatType.CV_32FC2)
-        {
-            spectrum = mat.Clone();
-            return true;
-        }
-
-        spectrum = new Mat();
-        mat.ConvertTo(spectrum, MatType.CV_32FC2);
-        return true;
     }
 
     private static Mat ApplyComplexMask(Mat complexSpectrum, Mat mask)
@@ -230,8 +261,8 @@ public class FrequencyFilterOperator : OperatorBase
             return 0.0;
         }
 
-        var ratio = Math.Pow(normalizedFrequency / safeCutoff, 2 * order);
-        return ratio / (1.0 + ratio);
+        var exponent = 2.0 * Math.Clamp(order, 1, 32);
+        return 1.0 / (1.0 + Math.Pow(safeCutoff / normalizedFrequency, exponent));
     }
 
     private static double NormalizeCutoff(double cutoff)

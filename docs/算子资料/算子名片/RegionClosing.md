@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于执行闭运算（先膨胀后腐蚀），用于填补小孔洞并连接相近区域。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Region morphology closing` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域形态学闭运算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：基于同一离散结构元素（矩形、椭圆或十字形）对输入 RLE 区域先执行一次点集偏移膨胀，再对膨胀结果执行一次全邻域包含性腐蚀并合并相邻游程，从而填补细小孔洞并桥接邻近断裂区域。
 - 先校验必填输入：`Region`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,21 +37,21 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `MorphologyKernel.GetOffsets -> Dilate -> Erode -> Region`
+- `MorphologyKernel.GetOffsets -> Dilate -> Erode -> Region.MergeAdjacentRuns`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.PutText`
-- `Math.Max`
+- `MorphologyKernel.GetOffsets`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆；Cross/十字 | Yes | - |
-| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | - |
-| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | - |
+| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆形；Cross/十字形 | Yes | 离散结构元素的几何形状：矩形适合平直缝隙弥合，椭圆形适合各向同性平滑孔洞填充，十字形仅扩展正交方向。 |
+| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | 结构元素的水平宽度（1~99 px），决定水平方向可桥接的最大缝隙跨度。 |
+| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | 结构元素的垂直高度（1~99 px），决定垂直方向可填补的最大孔洞或裂隙高度。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -64,7 +65,7 @@
 |------|------|------|------|
 | `Region` | 闭运算后区域 | `Region` | 闭运算得到的 Region/像素区域。 |
 | `Image` | 可视化图像 | `Image` | 在参考图或区域底图上绘制的预览结果。 |
-| `Area` | Closed Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Area` | 闭运算后面积 | `Integer` | 闭运算后输出 Region 包含的前景像素总面积（像素²）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -89,26 +90,26 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E66B115CC6468DE86DCB617A9809FB6F86B6A6CB02827956584DC87AEE5974E1`
+- 组合指纹 (Generation Fingerprint)：`8FEE1C5391726D8258D1D85559CA9502E6123F17DDD3016735112A308EA55207`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AreaChange` | `Any` | 源码输出字典初始化中可见字段。 |
+| `AreaChange` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Kernel` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Message` | `String` | 源码输出字典初始化中可见字段。 |
-| `OriginalArea` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Kernel` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `OriginalArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(P*K + P' * K * log Rrow) |
-| 典型耗时 (Typical Latency) | Avg 0.963 ms, max 32.974 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(P+P'+K) |
+| 时间复杂度 (Time Complexity) | O(P*K + P'*K*log Rrow)（P、P' 为膨胀前后像素数，K 为核点数，Rrow 为单行游程数） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.963 ms，最大 32.974 ms |
+| 内存特征 (Memory Profile) | O(P + P' + K) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -117,12 +118,12 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Filling small holes, connecting nearby components, and stabilizing fragmented foreground before measurement.
-- 不适合 (Not Suitable)：Maintaining strict separation between adjacent components closer than the selected kernel.
+- 适合 (Suitable)：填补前景区域内部的细小孔洞、弥合狭窄断裂缝隙，在几何测量前稳定破碎的前景目标区域。
+- 不适合 (Not Suitable)：间距小于结构元素尺寸但必须严格保持独立分离的相邻多个目标区域。
 
 ## 已知限制 / Known Limitations
-1. Closing can bridge nearby components when the gap is within kernel reach.
-2. The operation uses a single dilation+erosion pair; repeated closing requires explicit workflow repetition.
+1. 当相邻连通分量之间的间隙小于结构元素跨度时，闭运算会将其桥接合并为同一区域。
+2. 单次调用仅执行一轮先膨胀后腐蚀；若需多轮重复闭运算需在流程中串联或增大核尺寸。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -130,4 +131,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

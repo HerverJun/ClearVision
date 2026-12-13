@@ -24,20 +24,32 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "filter",
     Keywords = new[] { "bounding box filter", "detection filter", "class filter", "area filter", "score" }
 )]
-[InputPort("Detections", "Detections", PortDataType.DetectionList, IsRequired = true)]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = false)]
-[OutputPort("Detections", "Detections", PortDataType.DetectionList)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OperatorParam("FilterMode", "Filter Mode", "enum", DefaultValue = "Area", Options = new[] { "Area|Area", "Class|Class", "Region|Region", "Score|Score" })]
-[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 9999999, Min = 0)]
-[OperatorParam("TargetClasses", "Target Classes", "string", DefaultValue = "")]
-[OperatorParam("MinScore", "Min Score", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("RegionX", "Region X", "int", DefaultValue = 0)]
-[OperatorParam("RegionY", "Region Y", "int", DefaultValue = 0)]
-[OperatorParam("RegionW", "Region Width", "int", DefaultValue = 0)]
-[OperatorParam("RegionH", "Region Height", "int", DefaultValue = 0)]
+[AlgorithmInfo(
+    Name = "检测边界框多维条件过滤与叠加可视化",
+    CoreApi = "LINQ 条件谓词过滤 + OpenCvSharp.Cv2.Rectangle / Cv2.PutText",
+    ImplementationStrategy = "将上游检测列表归一化解析为 DetectionResult 集合，按面积区间、类别集合、中心点矩形落入或置信度阈值执行主过滤并叠加 MinScore 后置门限；当提供输入图像时克隆画布绘制输入框、ROI 区域与保留框。",
+    TimeComplexity = "O(N) 过滤；启用图像可视化去重时最坏 O(N^2)",
+    TypicalLatency = "纯数据 < 0.3 ms；含图像绘制约 1~4 ms",
+    SpaceComplexity = "O(N)，含图像输出时额外克隆一帧图像内存",
+    SuitableUseCases = new[] { "在目标检测后剔除面积过大过小的噪点框或非关注类别。", "限定矩形有效检测区域（按框中心点落入判定）并过滤低置信度候选框。" },
+    UnsuitableUseCases = new[] { "消除同类别高重叠冗余框（应使用候选框抑制 BoxNms 算子）。", "任意多边形或旋转矩形区域的精确几何裁剪。" },
+    KnownLimitations = new[] { "Region 模式在 RegionW<=0 或 RegionH<=0 时将视作无效空区域并过滤掉所有候选框。", "可视化图层内部会对置信度 >= max(MinScore, 0.25) 的框做 IoU>0.45 简化抽稀显示，不影响 Detections 实际数据输出。" },
+    Dependencies = new[] { "OpenCvSharp4" }
+)]
+[InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true, Description = "待筛选的候选框列表，支持 DetectionList、DetectionResult 序列或含 X/Y/Width/Height 键的字典集合。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选底图；提供非空图像时将在克隆图上叠加绘制输入框（IN）、区域框与保留框（KEEP）。")]
+[OutputPort("Detections", "筛选结果", PortDataType.DetectionList, Description = "满足当前过滤模式及最低分数门限的保留检测框列表（DetectionList）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加了筛选前后候选框与区域边框的可视化图像；未提供输入图像时不包含该输出键。")]
+[OutputPort("Count", "保留数量", PortDataType.Integer, Description = "通过筛选条件保留下来的检测框总数量。")]
+[OperatorParam("FilterMode", "Filter Mode", "enum", DefaultValue = "Area", Options = new[] { "Area|按面积", "Class|按类别", "Region|按区域", "Score|按分数" }, Description = "主筛选维度：按框像素面积区间、目标类别白名单、中心点所在矩形区域或置信度分数过滤。")]
+[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 0, Min = 0, Description = "Area 模式下的最小包围盒面积阈值（平方像素，含边界），需小于等于 MaxArea。")]
+[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 9999999, Min = 0, Description = "Area 模式下的最大包围盒面积阈值（平方像素，含边界），需大于等于 MinArea。")]
+[OperatorParam("TargetClasses", "Target Classes", "string", DefaultValue = "", Description = "Class 模式下允许保留的目标类别名称列表，多个类别以英文逗号分隔（忽略大小写）；留空则保留全部类别。")]
+[OperatorParam("MinScore", "Min Score", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最低置信度阈值（0.0~1.0）；在 Score 模式作为主条件，在其他模式下大于 0 时也会作为后置附加过滤条件生效。")]
+[OperatorParam("RegionX", "Region X", "int", DefaultValue = 0, Description = "Region 模式下有效筛选矩形左上角 X 坐标（像素），仅保留中心点落入该矩形的候选框。")]
+[OperatorParam("RegionY", "Region Y", "int", DefaultValue = 0, Description = "Region 模式下有效筛选矩形左上角 Y 坐标（像素），仅保留中心点落入该矩形的候选框。")]
+[OperatorParam("RegionW", "Region Width", "int", DefaultValue = 0, Description = "Region 模式下有效筛选矩形宽度（像素，右边界开区间）；小于等于 0 时输出空结果。")]
+[OperatorParam("RegionH", "Region Height", "int", DefaultValue = 0, Description = "Region 模式下有效筛选矩形高度（像素，下边界开区间）；小于等于 0 时输出空结果。")]
 public class BoundingBoxFilterOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.BoxFilter;

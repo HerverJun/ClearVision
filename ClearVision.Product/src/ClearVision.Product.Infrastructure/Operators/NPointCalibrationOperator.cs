@@ -20,29 +20,41 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "n-point", "affine", "homography", "calibration", "ransac" },
     Version = "1.1.0"
 )]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = false)]
-[OutputPort("CalibrationData", "Calibration Data", PortDataType.String)]
-[OutputPort("ReprojectionError", "Reprojection Error", PortDataType.Float)]
-[OutputPort("MeanReprojectionError", "Mean Reprojection Error", PortDataType.Float)]
-[OutputPort("MaxReprojectionError", "Max Reprojection Error", PortDataType.Float)]
-[OutputPort("InlierMeanReprojectionError", "Inlier Mean Reprojection Error", PortDataType.Float)]
-[OutputPort("InlierMaxReprojectionError", "Inlier Max Reprojection Error", PortDataType.Float)]
-[OutputPort("AllSampleMeanReprojectionError", "All Sample Mean Reprojection Error", PortDataType.Float)]
-[OutputPort("AllSampleMaxReprojectionError", "All Sample Max Reprojection Error", PortDataType.Float)]
-[OutputPort("ReprojectionErrorScope", "Reprojection Error Scope", PortDataType.String)]
-[OutputPort("CalibrationAssetId", "Calibration Asset Id", PortDataType.String)]
-[OutputPort("CalibrationAssetCandidate", "Calibration Asset Candidate", PortDataType.Boolean)]
-[OutputPort("CalibrationContentHash", "Calibration Content Hash", PortDataType.String)]
-[OperatorParam("CalibrationMode", "Calibration Mode", "enum", DefaultValue = "Affine", Options = new[] { "Affine|Affine", "Perspective|Perspective" })]
-[OperatorParam("PointPairs", "Point Pairs", "string", DefaultValue = "")]
-[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "")]
-[OperatorParam("RansacReprojectionThreshold", "RANSAC Reprojection Threshold", "double", DefaultValue = 3.0, Min = 0.000001, Max = 100000.0)]
-[OperatorParam("RansacMaxIterations", "RANSAC Max Iterations", "int", DefaultValue = 3000, Min = 1, Max = 100000)]
-[OperatorParam("RansacConfidence", "RANSAC Confidence", "double", DefaultValue = 0.995, Min = 0.001, Max = 0.999999)]
-[OperatorParam("MaxAcceptedReprojectionError", "Max Accepted Reprojection Error", "double", DefaultValue = 3.0, Min = 0.0, Max = 100000.0)]
-[OperatorParam("MinInlierCount", "Minimum Inlier Count", "int", DefaultValue = 0, Min = 0, Max = 1000000)]
-[OperatorParam("MinInlierRatio", "Minimum Inlier Ratio", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0)]
-[OperatorParam("CalibrationUnit", "Calibration Unit", "string", DefaultValue = "mm")]
+[AlgorithmInfo(
+    Name = "基于 RANSAC 与全内点重拟合的二维 N 点仿射/透视标定",
+    CoreApi = "NPointCalibrationSolver.Solve (统一 2D 仿射/透视 RANSAC 标定求解器)",
+    ImplementationStrategy = "解析 JSON 或集合形式的图像-世界坐标点对（支持 Enabled 开关过滤），校验源点与目标点非共线几何退化；在 Affine（至少 3 对点，6 自由度）或 Perspective（至少 4 对点，8 自由度单应性）模式下利用 RANSAC 剔除误匹配点对并基于内点集精确重求解，结合最大允许重投影误差、最小内点数及内点率门禁输出 PlanarTransform2D 类型的 CalibrationBundleV2。",
+    TimeComplexity = "O(I * N)（I 为 RANSAC 实际迭代次数，N 为输入标定点对数量）",
+    TypicalLatency = "< 2 ms（常规 9 点、12 点或数十点标定求解）",
+    SpaceComplexity = "O(N)（无输入图像时）或 O(W*H + N)（传入图像叠加绘制标定点时）",
+    SuitableUseCases = new[] { "经典九点标定、十二点标定等二维平面相机与机械手/XY 平台之间的像素到物理坐标映射标定。", "相机存在明显倾斜安装角度需采用 Perspective 透视单应矩阵补偿平面透视形变的引导场景。" },
+    UnsuitableUseCases = new[] { "标定点呈近似共线排列或集中于极小局部区域的退化点集。", "待测目标不在同一标定工作平面（存在显著高度 Z 变化）的三维场景。" },
+    KnownLimitations = new[] { "Affine 模式至少需要 3 对非共线有效点，Perspective 模式至少需要 4 对非共线有效点。", "本身不拟合镜头非线性径向畸变，广角或大畸变镜头需先经过 Undistort 去畸变后再提取标定点。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选参考图像；连入时将在克隆图像上叠加绘制所有参与标定的图像坐标点位置与序号。")]
+[OutputPort("CalibrationData", "标定数据", PortDataType.String, Description = "PlanarTransform2D 类型（Affine 或 Homography 模型）的 CalibrationBundleV2 JSON 字符串。")]
+[OutputPort("ReprojectionError", "重投影误差", PortDataType.Float, Description = "主重投影误差指标（等同于内点平均重投影误差，单位由 CalibrationUnit 指定，默认 mm）。")]
+[OutputPort("MeanReprojectionError", "平均重投影误差", PortDataType.Float, Description = "当前统计口径（默认 Inlier 内点集）下的平均物理重投影误差。")]
+[OutputPort("MaxReprojectionError", "最大重投影误差", PortDataType.Float, Description = "当前统计口径（默认 Inlier 内点集）下的最大单点物理重投影误差。")]
+[OutputPort("InlierMeanReprojectionError", "内点平均误差", PortDataType.Float, Description = "经 RANSAC 筛选保留的所有内点样本在目标物理坐标系下的平均重投影残差。")]
+[OutputPort("InlierMaxReprojectionError", "内点最大误差", PortDataType.Float, Description = "经 RANSAC 筛选保留的所有内点样本在目标物理坐标系下的最大单点重投影残差。")]
+[OutputPort("AllSampleMeanReprojectionError", "全样本平均误差", PortDataType.Float, Description = "包含被剔除离群点在内的全部输入有效点对的平均物理重投影误差。")]
+[OutputPort("AllSampleMaxReprojectionError", "全样本最大误差", PortDataType.Float, Description = "包含被剔除离群点在内的全部输入有效点对的最大单点物理重投影误差。")]
+[OutputPort("ReprojectionErrorScope", "误差统计范围", PortDataType.String, Description = "主重投影误差端口所采用的样本统计范围标识（固定输出 Inlier）。")]
+[OutputPort("CalibrationAssetId", "标定资产ID", PortDataType.String, Description = "关联的二维平面标定资产标识符，用于工程级标定资产归档。")]
+[OutputPort("CalibrationAssetCandidate", "可作候选资产", PortDataType.Boolean, Description = "指示本次输出是否配置了资产 ID 且标定内容有效，可注册为候选标定资产。")]
+[OutputPort("CalibrationContentHash", "标定内容哈希", PortDataType.String, Description = "CalibrationData JSON 内容的 SHA-256 哈希摘要。")]
+[OperatorParam("CalibrationMode", "Calibration Mode", "enum", DefaultValue = "Affine", Options = new[] { "Affine|仿射变换", "Perspective|透视单应变换" }, Description = "二维变换模型：Affine 求解 6 自由度仿射矩阵（需>=3点，适合相机正视平面）；Perspective 求解 8 自由度单应矩阵（需>=4点，适合倾斜视角）。")]
+[OperatorParam("PointPairs", "Point Pairs", "string", DefaultValue = "", Description = "图像像素与物理世界坐标点对集合（JSON 数组，支持 ImageX/ImageY/WorldX/WorldY 或 PixelX/PixelY/PhysicalX/PhysicalY 字段及 Enabled 开关）。")]
+[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", Description = "可选的标定资产唯一标识字符串，用于输出候选资产标记与内容哈希。")]
+[OperatorParam("RansacReprojectionThreshold", "RANSAC Reprojection Threshold", "double", DefaultValue = 3.0, Min = 0.000001, Max = 100000.0, Description = "RANSAC 内点判定的最大重投影残差阈值（单位与 CalibrationUnit 一致，默认 3.0 mm），超出该阈值的点对视为离群点。")]
+[OperatorParam("RansacMaxIterations", "RANSAC Max Iterations", "int", DefaultValue = 3000, Min = 1, Max = 100000, Description = "RANSAC 随机采样一致性搜索的最大迭代次数上限（1~100000，默认 3000）。")]
+[OperatorParam("RansacConfidence", "RANSAC Confidence", "double", DefaultValue = 0.995, Min = 0.001, Max = 0.999999, Description = "RANSAC 期望采样到全内点子集的置信度概率（0.001~0.999999，默认 0.995）。")]
+[OperatorParam("MaxAcceptedReprojectionError", "Max Accepted Reprojection Error", "double", DefaultValue = 3.0, Min = 0.0, Max = 100000.0, Description = "标定质量验收门禁允许的最大内点重投影误差上限（单位同 CalibrationUnit，默认 3.0）；超过则 Accepted 置为 false。")]
+[OperatorParam("MinInlierCount", "Minimum Inlier Count", "int", DefaultValue = 0, Min = 0, Max = 1000000, Description = "质量验收要求的最少内点数量；设为 0 时自动采用当前模型的最小几何点数（仿射 3 点，透视 4 点）。")]
+[OperatorParam("MinInlierRatio", "Minimum Inlier Ratio", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0, Description = "质量验收要求的最小内点占总有效点对比例（0.0~1.0，默认 0.5）；低于该比例时拒绝通过门禁。")]
+[OperatorParam("CalibrationUnit", "Calibration Unit", "string", DefaultValue = "mm", Description = "目标世界坐标系的物理长度单位符号（默认 mm），写入 CalibrationBundleV2 供下游坐标转换统一量纲契约。")]
 public class NPointCalibrationOperator : OperatorBase
 {
     private const double DefaultRansacReprojectionThreshold = 3.0;

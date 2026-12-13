@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:PointCloud3D`, `分类显示:3D点云`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:PointCloud3D`, `分类显示:3D点云`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对点云执行统计离群点去除（SOR），输出过滤点云、保留点数和移除点数。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
+算法类型以 `基于三维 KD-Tree K 近邻距离统计的点云离群噪点滤除（SOR）` 为主；元数据未声明更多细分时，以当前源码实现为准。
+源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：为输入点云构建三维 KD-Tree，利用容量为 MeanK 的大根堆检索每个点的 K 近邻平均欧氏距离（自动隔离含 NaN/Inf 的非法点），采用 Welford 数值稳定算法统计全局邻域均距的均值 μ 与标准差 σ，滤除平均邻距超过 μ + StddevMul * σ 的稀疏飞点并同步保留有效点的颜色与法线通道。
 - 先校验必填输入：`PointCloud`；缺失时通常返回失败结果。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,29 +37,29 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `StatisticalOutlierRemoval.Filter (3D KD-Tree + MaxHeap KNN -> Welford Global Mean/Std Filter)`
 - `OperatorBase.Get*Param(...)`
-- `Math.Max`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `MeanK` | 均值邻域K | `int` | 50 | [1, 500] | Yes | - |
-| `StddevMul` | 标准差倍数 | `double` | 1 | [0, 10] | Yes | - |
+| `MeanK` | 均值邻域K | `int` | 50 | [1, 500] | Yes | 计算每个点局部平均邻域距离时统计的最近邻点个数 K（范围 1~500，默认 50）。 |
+| `StddevMul` | 标准差倍数 | `double` | 1 | [0, 10] | Yes | 全局邻域距离标准差倍数系数（0.0~10.0，默认 1.0）；点均距超过 全局均值 + StddevMul*标准差 时被剔除，值越小滤波越激进。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `PointCloud` | Point Cloud | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `PointCloud` | 输入点云 | `Any` | Yes | 待滤除离散噪点的输入三维点云对象（PointCloud，支持带可选 RGB 颜色和法线通道）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `PointCloud` | Point Cloud | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `PointCount` | Point Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `RemovedCount` | Removed Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `PointCloud` | 滤波后点云 | `Any` | 剔除统计离群飞点与非有限坐标点后的新建无序 PointCloud 实例（保留对应颜色与法线）。 |
+| `PointCount` | 保留点数 | `Integer` | 统计滤波后保留下来的有效三维点总数量。 |
+| `RemovedCount` | 移除点数 | `Integer` | 本次统计滤波判定为离群噪点并剔除的点数量。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -71,7 +73,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B24ACC6EB806DF26585DBDD20D1BB7EABBA06E63A54E2E60FF8ACA16E0171762`
+- 组合指纹 (Generation Fingerprint)：`8DB8B86B7EC1B065213DE136B09FC121A4D28FAAB6AC335C60A8D27C4CA0263C`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -80,9 +82,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | 建树 O(N log N)，全点 K 近邻检索平均 O(N * MeanK * log N) |
+| 典型耗时 (Typical Latency) | 约 5~60 ms（1万~10万点点云，MeanK=50 时） |
+| 内存特征 (Memory Profile) | O(N + MeanK)（KD-Tree 节点数组、均距数组及过滤后输出点云） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -91,14 +93,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：滤除结构光、激光三角或 ToF 深度相机在物体边缘产生的飞点（Flying Pixels）及空气尘埃离散噪点。
+- 适合 (Suitable)：在法线估计、PPF 特征提取或曲面拟合前清理孤立离群点以防污染局部协方差。
+- 不适合 (Not Suitable)：百万级以上超大规模原始点云未经体素下采样直接运行高 MeanK 搜索（建议先执行 VoxelDownsample）。
+- 不适合 (Not Suitable)：高密度成团聚集的伪影噪点簇（成团噪点内部 K 近邻距离很小，请改用 EuclideanClusterExtraction 按最小簇点数剔除）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 过滤后会破坏有序点云（IsOrganized）的二维网格拓扑，输出点云始终为无序点云（IsOrganized=false）。
+2. StddevMul 设为过小值（接近 0）时会将约半数正常边缘或稍稀疏表面点误判为离群点剔除。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

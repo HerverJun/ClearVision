@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于有效去除椒盐噪声同时保留边缘。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `非线性顺序统计中值平滑滤波` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将 KernelSize 向上规范化为有效奇数尺寸（1~31），通过 SpatialFilterKernel 校验该核尺寸段对应的图像位深准入契约，从 MatPool 租借目标缓冲区并调用 Cv2.MedianBlur 以邻域像素排序中位数替换中心像素。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,25 +37,30 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `SpatialFilterKernel.Apply -> Cv2.MedianBlur`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.MedianBlur`
+- `SpatialFilterKernel.Apply`
+- `SpatialFilterKernel.TryValidate`
+- `SpatialFilterKernel.TryValidateInput`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `KernelSize` | 核大小 | `int` | 5 | [1, 31] | Yes | - |
+| `KernelSize` | 核大小 | `int` | 5 | [1, 31] | Yes | 中值滤波方形邻域窗口边长（单位 px，范围 1~31）；设为 1 时恒等输出，设为偶数时运行时自动加 1 调整为下一奇数。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 图像 | `Image` | Yes | 待去除脉冲/椒盐噪声的输入图像（1/3/4 通道，拒绝 NaN/Infinity；核 3/5 支持 8U/16U/32F，核 >=7 仅支持 8U）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 图像 | `Image` | 经邻域中位数非线性平滑后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -83,24 +90,24 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`466C4AA2FC57D22F9E4101BB985C7A1C1CAEC569BB4965A650A55DDEC92AA593`
+- 组合指纹 (Generation Fingerprint)：`CC32C8C44DEB063E2164C1B0E2AB334215C452D05681BE7B99D5858A259F0E94`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `FilterMode` | `String` | 源码通过输出字典索引赋值写入。 |
+| `FilterMode` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `KernelSizeApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `KernelSizeApplied` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | CV_8U 直方图优化路径约 O(W×H×C×K)，16U/32F 小核排序路径约 O(W×H×C×K²) |
+| 典型耗时 (Typical Latency) | 3×3 或 5×5 小核在百万像素 8 位图像上约 1~3 毫秒；大核（如 15~31）耗时随核尺寸增长显著上升 |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -109,15 +116,19 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：工业相机坏点、粉尘飞溅亮点或传输电磁干扰造成的离散椒盐（脉冲）噪声彻底剔除且不模糊阶跃边缘
+- 适合 (Suitable)：形态学或阈值分割前消除细小孤立噪点同时保护较大目标的锐利边界
+- 不适合 (Not Suitable)：大核尺寸下检测极细微裂纹、细导线或微小针孔（宽度小于核半径一半的细线和尖角会被中值滤波直接抹平截断）
+- 不适合 (Not Suitable)：16 位或 32 位浮点图像需要大于 5×5 的大窗口中值平滑（受底层 OpenCV 限制会被准入契约拒绝）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 位深支持与有效奇数核尺寸强耦合：核为 1 支持 8U/16U/16S/32F/64F；核为 3 或 5 仅支持 CV_8U、CV_16U、CV_32F；核 >=7（至 31）仅支持 CV_8U（均支持 1/3/4 通道）
+2. 偶数 KernelSize 会自动加 1 规范化为奇数执行，且边界固定采用 OpenCV 中值滤波内置的边缘复制（Replicate）策略
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

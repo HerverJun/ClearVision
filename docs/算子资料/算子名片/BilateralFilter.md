@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于边缘保留的平滑滤波。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `保边双边平滑滤波` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：通过共享空间滤波内核校验位深与通道契约，将滤波直径规范化为不小于 3 的奇数并从 MatPool 租借目标缓冲区，结合空间距离权重与像素灰阶/色彩差权重执行保边加权平均。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,27 +37,32 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `SpatialFilterKernel.Apply -> Cv2.BilateralFilter`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.BilateralFilter`
+- `SpatialFilterKernel.Apply`
+- `SpatialFilterKernel.TryValidate`
+- `SpatialFilterKernel.TryValidateInput`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Diameter` | 直径 | `int` | 9 | [1, 25] | Yes | - |
-| `SigmaColor` | 色彩Sigma | `double` | 75 | [1, 255] | Yes | - |
-| `SigmaSpace` | 空间Sigma | `double` | 75 | [1, 255] | Yes | - |
+| `Diameter` | 直径 | `int` | 9 | [1, 25] | Yes | 滤波像素邻域直径（单位 px，范围 1~25）；运行时自动规范化为不小于 3 的奇数有效直径。 |
+| `SigmaColor` | 色彩Sigma | `double` | 75 | [1, 255] | Yes | 值域（色彩/灰阶）高斯核标准差（范围 1~255），值越大允许跨越大灰阶落差进行混合，保边能力随之减弱。 |
+| `SigmaSpace` | 空间Sigma | `double` | 75 | [1, 255] | Yes | 空域（像素坐标距离）高斯核标准差（单位 px，范围 1~255），控制较远邻域像素在规定直径内的平滑权重。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 图像 | `Image` | Yes | 待执行保边平滑的输入图像，仅支持 CV_8U 或 CV_32F 位深的单通道灰度图或三通道彩色图（拒绝含 NaN/Infinity 的浮点图）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 图像 | `Image` | 双边滤波去噪后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -82,27 +89,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2AC2FE2007E49C44D2538AE2D3D9E2BD37B757BE5B6835114148D147527CD539`
+- 组合指纹 (Generation Fingerprint)：`C9B6766CD07F304540D2E930193AD37490B8E031162FA1B584004749D6F74615`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `DiameterApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `DiameterRequested` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `FilterMode` | `String` | 源码通过输出字典索引赋值写入。 |
+| `DiameterApplied` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `DiameterRequested` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `FilterMode` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `SigmaColorApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `SigmaSpaceApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `SigmaColorApplied` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `SigmaSpaceApplied` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W×H×D²) |
+| 典型耗时 (Typical Latency) | 非线性权重计算开销显著高于高斯/均值滤波，耗时随有效直径 D 平方增长 |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -111,15 +118,19 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：金属、塑胶等工件表面细微纹理平滑去噪且需保持边缘轮廓锐利度以供后续亚像素测量
+- 适合 (Suitable)：缺陷检测前抑制平坦背景随机传感器噪声而不模糊真实划痕或台阶边缘
+- 不适合 (Not Suitable)：高密度椒盐脉冲噪声去除（孤立极值点难以被值域高斯权重消除，应优先使用中值滤波）
+- 不适合 (Not Suitable)：超高速节拍且大核半径的全局模糊平滑（建议改用可分离高斯滤波或均值滤波）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 受共享滤波契约与 OpenCV 双边滤波限制，仅支持 CV_8U 与 CV_32F 位深的 1 通道或 3 通道图像（不支持 4 通道及 CV_16U/CV_64F）
+2. 输入直径会被规范化为有效奇数直径 max(3, 2×floor(Diameter/2)+1)，因此设置 1 或 2 时实际按直径 3 执行
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

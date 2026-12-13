@@ -439,9 +439,16 @@ function handleDrop(event: DragEvent): void {
 
 function handleWindowKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') { closeContextMenu(); return; }
-  const el = event.target as HTMLElement | null;
+  const el = event.target instanceof Element ? event.target : null;
   const tag = el?.tagName?.toLowerCase();
-  if (props.readOnly || tag === 'input' || tag === 'textarea' || tag === 'select' || el?.isContentEditable) return;
+  if (
+    props.readOnly ||
+    tag === 'input' ||
+    tag === 'textarea' ||
+    tag === 'select' ||
+    (el instanceof HTMLElement && el.isContentEditable) ||
+    document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')
+  ) return;
 
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();

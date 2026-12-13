@@ -16,16 +16,39 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "geometry",
     Keywords = new[] { "geometry", "point-line", "line-circle", "circle-circle" }
 )]
-[InputPort("Element1", "Element 1", PortDataType.Any, IsRequired = true)]
-[InputPort("Element2", "Element 2", PortDataType.Any, IsRequired = true)]
-[OutputPort("Distance", "Distance", PortDataType.Float)]
-[OutputPort("Angle", "Angle", PortDataType.Float)]
-[OutputPort("Intersection1", "Intersection 1", PortDataType.Point)]
-[OutputPort("Intersection2", "Intersection 2", PortDataType.Point)]
-[OutputPort("MeasureType", "Measure Type", PortDataType.String)]
-[OperatorParam("Element1Type", "Element1 Type", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "Point|Point", "Line|Line", "Circle|Circle" })]
-[OperatorParam("Element2Type", "Element2 Type", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "Point|Point", "Line|Line", "Circle|Circle" })]
-[OperatorParam("DistanceModel", "Distance Model", "enum", DefaultValue = "Segment", Options = new[] { "Segment|Segment", "InfiniteLine|Infinite line" })]
+[AlgorithmInfo(
+    Name = "二维多态几何元素解析、距离交点求解与一阶不确定度传播",
+    CoreApi = "MeasurementGeometryHelper（DistancePointToSegment / DistanceSegmentToSegment / TryGetInfiniteLineIntersection / Propagate*Uncertainty 几何距离与误差传播）",
+    ImplementationStrategy = "自动或按显式类型将两个输入解析为点、直线、正圆基元，分派执行点-点、点-线、点-圆、线-线、线-圆、圆-圆共 6 类解析几何闭式计算（支持有限线段区间裁剪与无限延长线两种几何模型），输出最短距离或圆周边界净间隙、线线夹角、至多两个交点（或垂足）坐标，并调用 MeasurementGeometryHelper 进行一阶定位不确定度传播。",
+    TimeComplexity = "O(1)（闭式解析几何与二次方程求根）",
+    TypicalLatency = "< 0.05 ms（纯托管标量几何计算）",
+    SpaceComplexity = "O(1)（常数级标量内存）",
+    SuitableUseCases = new[]
+    {
+        "上游拟合出的特征点、边缘直线、圆孔之间的孔边净距、双孔边界间隙、线圆交点或点线垂足组合测量。",
+        "需要在有限线段（Segment）与无限延长基准线（InfiniteLine）两种制图语义间切换的二维几何关系解算。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "椭圆、样条曲线或任意自由多边形轮廓之间的最短距离求解（当前仅支持点、直线、正圆三类基元）。",
+        "未经标定转换直接要求三维空间物理毫米距离的场景（本算子输出均为图像像素域 px）。"
+    },
+    KnownLimitations = new[]
+    {
+        "当输入为通用字典且类型设为 Auto 时，按 Point(X/Y) -> Line(StartX..EndY) -> Circle(CenterX/CenterY/Radius 或 X/Y/R) 顺序推断；若圆字典使用 X/Y/R 键名，须显式将元素类型设为 Circle 以免被优先识别为 Point。",
+        "两圆同心/分离或线圆相离无实交点时，Intersection1 与 Intersection2 坐标分量输出为 NaN。"
+    }
+)]
+[InputPort("Element1", "几何元素 1", PortDataType.Any, IsRequired = true, Description = "第一个输入几何基元（支持 Position、LineData、CircleData 或含对应坐标键的字典，单位 px）。")]
+[InputPort("Element2", "几何元素 2", PortDataType.Any, IsRequired = true, Description = "第二个输入几何基元（支持 Position、LineData、CircleData 或含对应坐标键的字典，单位 px）。")]
+[OutputPort("Distance", "Distance", PortDataType.Float, Description = "两几何元素间的最短像素距离或圆周边界净间隙（px）：点-点为中心距，含圆组合为边界净间隙（相交时线-圆与圆-圆间隙为 0）。")]
+[OutputPort("Angle", "Angle", PortDataType.Float, Description = "线-线组合下的无向直线方向夹角（deg，范围 0°~90°）；其余几何元素组合固定输出 0。")]
+[OutputPort("Intersection1", "交点 1", PortDataType.Point, Description = "第一交点或点到直线的投影垂足像素坐标（Position，px）；无交点时坐标为 (NaN, NaN)。")]
+[OutputPort("Intersection2", "交点 2", PortDataType.Point, Description = "线-圆或圆-圆相交时的第二交点像素坐标（Position，px）；单交点或无交点时坐标为 (NaN, NaN)。")]
+[OutputPort("MeasureType", "测量类型", PortDataType.String, Description = "实际解析执行的几何元素组合标识（如 Point-Point、Point-Line、Point-Circle、Line-Line、Line-Circle、Circle-Circle）。")]
+[OperatorParam("Element1Type", "Element1 Type", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动识别", "Point|点", "Line|直线", "Circle|圆" }, Description = "几何元素 1 的解析类型；设为 Auto 时按点、直线、圆的数据结构顺序自动推断。")]
+[OperatorParam("Element2Type", "Element2 Type", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动识别", "Point|点", "Line|直线", "Circle|圆" }, Description = "几何元素 2 的解析类型；设为 Auto 时按点、直线、圆的数据结构顺序自动推断。")]
+[OperatorParam("DistanceModel", "Distance Model", "enum", DefaultValue = "Segment", Options = new[] { "Segment|有限线段模型", "InfiniteLine|无限直线模型" }, Description = "涉及直线基元时的几何模型：Segment 限制在线段首尾端点之间求距离与交点，InfiniteLine 按无限延伸直线计算。")]
 public class GeoMeasurementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.GeoMeasurement;

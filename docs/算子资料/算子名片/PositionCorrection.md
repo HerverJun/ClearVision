@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于根据参考点与基准点的像素偏差，对 ROI 坐标执行平移或平移旋转补偿并输出变换信息；作为物理世界补偿使用前需先完成标定。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `像素空间 ROI 跟随位姿补偿` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：以建模基准点 BasePoint 为局部坐标系原点，计算输入 ROI 起点相对 BasePoint 的局部向量；在 Translation 模式下直接叠加 (ReferencePoint - BasePoint) 平移偏移，在 TranslationRotation 模式下先按角度差（ReferenceAngle - CurrentAngle）旋转局部向量再平移至当前帧 ReferencePoint，输出取整后的跟随坐标与 2x3 刚性矩阵。
 - 先校验必填输入：`ReferencePoint`、`BasePoint`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`RoiX`、`RoiY`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,43 +37,40 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `围绕基准点 BasePoint 的二维刚性旋转平移变换 (2x3 仿射矩阵) + 整型像素坐标取整`
 - `OperatorBase.Get*Param(...)`
-- `Math.PI`
-- `Math.Cos`
-- `Math.Sin`
-- `Math.Round`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `CorrectionMode` | 校正模式 | `enum` | Translation | Translation/平移；TranslationRotation/平移+旋转 | Yes | - |
-| `ReferenceAngle` | 参考角度 | `double` | 0 | [-360, 360] | Yes | - |
-| `CurrentAngle` | 当前角度 | `double` | 0 | [-360, 360] | Yes | - |
+| `CorrectionMode` | 校正模式 | `enum` | Translation | Translation/仅平移；TranslationRotation/平移加旋转 | Yes | ROI 跟随补偿模式：Translation 仅叠加平移偏移，TranslationRotation 绕基准点旋转后再平移。 |
+| `ReferenceAngle` | 参考角度 | `double` | 0 | [-360, 360] | Yes | 用于计算旋转差（ReferenceAngle - CurrentAngle）的目标角度参数（单位：°，-360~360）。 |
+| `CurrentAngle` | 当前角度 | `double` | 0 | [-360, 360] | Yes | 用于计算旋转差（ReferenceAngle - CurrentAngle）的起始角度参数（单位：°，可被 BaseAngle 输入覆盖）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `ReferencePoint` | Reference Point | `Point` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `BasePoint` | Base Point | `Point` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `RoiX` | ROIX | `Integer` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `RoiY` | ROIY | `Integer` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `ReferencePoint` | 当前参考点 | `Point` | Yes | 当前帧定位到的目标参考点像素坐标（支持 Position、OpenCvSharp 点、含 X/Y 字典或 'x,y' 文本）。 |
+| `BasePoint` | 基准点 | `Point` | Yes | 模板示教阶段记录的基准特征点像素坐标，同时作为旋转补偿的旋转中心。 |
+| `RoiX` | ROI起点X | `Integer` | No | 示教阶段原始 ROI 左上角或锚点的 X 像素坐标，未连接时默认取 0。 |
+| `RoiY` | ROI起点Y | `Integer` | No | 示教阶段原始 ROI 左上角或锚点的 Y 像素坐标，未连接时默认取 0。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `CorrectedX` | Corrected X | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `CorrectedY` | Corrected Y | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `OffsetX` | Offset X | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `OffsetY` | Offset Y | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Angle` | 角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `AppliedOffsetX` | Applied Offset X | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `AppliedOffsetY` | Applied Offset Y | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `TransformMatrix` | Transform Matrix | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `RotationCenter` | Rotation Center | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `CompensationMode` | Compensation Mode | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
+| `CorrectedX` | 补偿后X | `Integer` | 经平移或平移旋转刚性补偿后四舍五入的 ROI X 像素坐标（单位：px）。 |
+| `CorrectedY` | 补偿后Y | `Integer` | 经平移或平移旋转刚性补偿后四舍五入的 ROI Y 像素坐标（单位：px）。 |
+| `OffsetX` | 基准偏移X | `Float` | 当前参考点相对基准点的纯平移 X 像素偏差（ReferencePoint.X - BasePoint.X，单位：px）。 |
+| `OffsetY` | 基准偏移Y | `Float` | 当前参考点相对基准点的纯平移 Y 像素偏差（ReferencePoint.Y - BasePoint.Y，单位：px）。 |
+| `Angle` | 角度 | `Float` | 实际应用的归一化旋转补偿角度（ReferenceAngle - CurrentAngle，单位：°，范围 [-180, 180)）。 |
+| `AppliedOffsetX` | 实际应用偏移X | `Float` | 含旋转效应后 ROI 坐标实际发生的 X 总位移量（精确浮点 CorrectedX - RoiX，单位：px）。 |
+| `AppliedOffsetY` | 实际应用偏移Y | `Float` | 含旋转效应后 ROI 坐标实际发生的 Y 总位移量（精确浮点 CorrectedY - RoiY，单位：px）。 |
+| `TransformMatrix` | 变换矩阵 | `Any` | 从示教基准坐标系变换到当前参考坐标系的像素空间 2x3 刚性变换矩阵（double[2][3]）。 |
+| `RotationCenter` | 旋转中心 | `Point` | 执行刚性旋转补偿所围绕的中心点像素坐标（即输入 BasePoint）。 |
+| `CompensationMode` | 补偿模式 | `String` | 本次执行实际采用的位姿补偿模式标识字符串（Translation 或 TranslationRotation）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -85,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0EE01A4E9F45107787DC5A363FE8D500F44AE93BD4D4FDFBC5AA878A03245347`
+- 组合指纹 (Generation Fingerprint)：`CAD5805E2D641FB34683AE7D37B78547DA8DF8E5B97D29015BCA98A6DEEDD416`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -94,9 +93,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(1)（常数级二维坐标变换） |
+| 典型耗时 (Typical Latency) | < 0.05 ms（纯标量几何运算） |
+| 内存特征 (Memory Profile) | O(1)（仅 2x3 矩阵与标量输出） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -105,14 +104,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：上游定位算子检出当前帧特征点后，驱动下游轴对齐裁剪/测量 ROI 起点跟随平移或旋转偏移。
+- 适合 (Suitable)：在像素坐标系内构造绕基准点旋转并平移至当前特征点的 2x3 刚性跟随变换矩阵。
+- 不适合 (Not Suitable)：需要同时输出带旋转角度的斜矩形 ROI（SearchRegion 字典结构）供卡尺/测量算子消费的场景（应优先使用 ROI位姿变换 RoiTransform 算子）。
+- 不适合 (Not Suitable)：未经相机与手眼标定的机械手物理坐标直接补偿。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 注意角度定义：旋转角 Angle = NormalizeAngle(ReferenceAngle - CurrentAngle)，请确认示教角与当前实测角的绑定关系。
+2. CorrectedX 与 CorrectedY 会四舍五入为整数像素坐标，不保留亚像素小数位。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

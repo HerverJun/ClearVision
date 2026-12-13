@@ -20,17 +20,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "polar",
     Keywords = new[] { "polar", "unwrap", "ring", "annular" }
 )]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Center", "Center", PortDataType.Point, IsRequired = false)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OperatorParam("CenterX", "Center X", "int", DefaultValue = 0)]
-[OperatorParam("CenterY", "Center Y", "int", DefaultValue = 0)]
-[OperatorParam("InnerRadius", "Inner Radius", "int", DefaultValue = 0, Min = 0, Max = 100000)]
-[OperatorParam("OuterRadius", "Outer Radius", "int", DefaultValue = 100, Min = 1, Max = 100000)]
-[OperatorParam("StartAngle", "Start Angle", "double", DefaultValue = 0.0, Min = -3600.0, Max = 3600.0)]
-[OperatorParam("EndAngle", "End Angle", "double", DefaultValue = 360.0, Min = -3600.0, Max = 3600.0)]
-[OperatorParam("OutputWidth", "Output Width", "int", DefaultValue = 0, Min = 0, Max = 20000)]
-[OperatorParam("UseWarpPolar", "Use WarpPolar", "bool", DefaultValue = true)]
+[AlgorithmInfo(
+    Name = "圆环区域线性极坐标矩形展开",
+    CoreApi = "Cv2.WarpPolar / Cv2.Transpose / Cv2.Resize / Cv2.Remap",
+    ImplementationStrategy = "优先解析动态圆心端口或静态圆心参数，自动按外径圆弧周长推导缺省展开宽度；默认调用 Cv2.WarpPolar 生成极坐标图后按角度区间跨零度环绕切片、截取内外径列并转置重采样（若异常则自动回退构建三角函数坐标表调用 Cv2.Remap）。",
+    TimeComplexity = "O(W_out×H_out×C)",
+    TypicalLatency = "WarpPolar 路径在常规百像素级环宽下约 1~4 毫秒；回退至托管循环构建映射表的 Remap 路径耗时随展开面积增加",
+    SpaceComplexity = "O(OuterRadius×max(W_out,360)×C)",
+    SuitableUseCases = new[] { "瓶盖、轴承端面、O 型圈、表盘或圆形法兰盘上的环形排布字符（OCR）与条码拉直展开识别", "圆形密封圈、镜头镜片边缘或圆孔内壁周向划痕、缺口与毛刺的一维水平条带化检测" },
+    UnsuitableUseCases = new[] { "相机斜视拍摄导致目标在图像中呈现明显椭圆而非正圆的未透视纠偏图像（直接按定半径展开会产生径向波浪摆动）", "圆心定位偏差较大且环带极窄的场景（偏心会导致环形目标在展开图中呈正弦曲线扭曲甚至脱出内外径窗口）" },
+    KnownLimitations = new[] { "运行时会将 InnerRadius 与 OuterRadius 的最大上限钳位至输入图像短边的一半 min(Width, Height)/2，超出的外径部分会被自动收缩", "未连接 Center 端口时直接读取 CenterX/CenterY 参数（默认值为 0, 0 即图像左上角），需由上游圆定位算子传入 Center 或手动填写圆心像素坐标" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "包含待展开圆形或圆环区域的源图像，支持单通道灰度或多通道彩色图像。")]
+[InputPort("Center", "圆心坐标", PortDataType.Point, IsRequired = false, Description = "可选的动态极坐标圆心输入（支持 Position、Point/Point2f/Point2d 或含 X/Y 的字典），提供时优先于 CenterX/CenterY 参数。")]
+[OutputPort("Image", "展开图像", PortDataType.Image, Description = "展开后的矩形条带图像：水平 X 轴从左到右对应 StartAngle 至 EndAngle 角度方向，垂直 Y 轴从上到下对应 InnerRadius 至 OuterRadius 径向，高度为 OuterRadius-InnerRadius。")]
+[OperatorParam("CenterX", "Center X", "int", Description = "未提供动态 Center 端口时使用的圆环中心水平 X 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。", DefaultValue = 0)]
+[OperatorParam("CenterY", "Center Y", "int", Description = "未提供动态 Center 端口时使用的圆环中心垂直 Y 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。", DefaultValue = 0)]
+[OperatorParam("InnerRadius", "Inner Radius", "int", Description = "展开圆环的内圆起始半径（单位 px，范围 >=0 且须小于外半径，执行时上限钳位至图像短边一半）。", DefaultValue = 0, Min = 0, Max = 100000)]
+[OperatorParam("OuterRadius", "Outer Radius", "int", Description = "展开圆环的外圆终止半径（单位 px，须大于内半径，执行时上限钳位至图像短边一半）。", DefaultValue = 100, Min = 1, Max = 100000)]
+[OperatorParam("StartAngle", "Start Angle", "double", Description = "圆环展开的起始极角（单位 °，0° 指向水平正右方，顺时针递增，不可与终止角度相等）。", DefaultValue = 0.0, Min = -3600.0, Max = 3600.0)]
+[OperatorParam("EndAngle", "End Angle", "double", Description = "圆环展开的终止极角（单位 °，小于起始角时自动加 360° 按正向跨度计算）。", DefaultValue = 360.0, Min = -3600.0, Max = 3600.0)]
+[OperatorParam("OutputWidth", "Output Width", "int", Description = "展开后矩形图像的水平像素宽度（单位 px）；设为 0 时按外径圆弧周长 round(2π×OuterRadius×角度跨度/360) 自动计算。", DefaultValue = 0, Min = 0, Max = 20000)]
+[OperatorParam("UseWarpPolar", "Use WarpPolar", "bool", Description = "是否优先使用 OpenCV 原生 Cv2.WarpPolar 加速展开（true 优先调用并在异常时回退 Remap，false 直接使用三角函数 Remap 映射）。", DefaultValue = true)]
 public class PolarUnwrapOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PolarUnwrap;

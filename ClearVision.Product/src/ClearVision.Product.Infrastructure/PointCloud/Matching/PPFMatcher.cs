@@ -188,20 +188,27 @@ public sealed class PPFMatcher
         var refineIndices = BuildEvaluationIndices(modelWithNormals.Count, targetCount: 7000);
         var coarseThreshold = MathF.Min(0.10f, MathF.Max(inlierThreshold * 4f, 0.03f));
         var coarseGrid = SpatialHashGrid.Build(scenePoints, sceneWithNormals.Count, cellSize: coarseThreshold);
-        var (refined, refinedInliers, refinedRms, normalConsistency) = RefineHypothesis(
-            modelPoints,
-            modelNormals,
-            scenePoints,
-            sceneNormals,
-            coarseGrid,
-            nnGrid,
-            refineIndices,
-            bestT,
-            coarseThreshold,
-            inlierThreshold,
-            minInliers);
+        Matrix4x4 refined = Matrix4x4.Identity;
+        Correspondence[] refinedInliers = Array.Empty<Correspondence>();
+        var refinedRms = double.PositiveInfinity;
+        var normalConsistency = 0.0;
+        if (bestInliers.Length >= minInliers)
+        {
+            (refined, refinedInliers, refinedRms, normalConsistency) = RefineHypothesis(
+                modelPoints,
+                modelNormals,
+                scenePoints,
+                sceneNormals,
+                coarseGrid,
+                nnGrid,
+                refineIndices,
+                bestT,
+                coarseThreshold,
+                inlierThreshold,
+                minInliers);
+        }
 
-        if (refinedInliers.Length < minInliers)
+        if (refinedInliers.Length < minInliers && pairBestInliers.Length < minInliers)
         {
             return new PPFMatchResult(false, Matrix4x4.Identity, refinedInliers.Length, correspondences.Count, refinedRms);
         }
@@ -287,6 +294,14 @@ public sealed class PPFMatcher
         if (refinedPairInliers.Length >= minInliers)
         {
             candidates.Add(new PoseCandidate(refinedPair, refinedPairInliers, refinedPairRms, pairNormalConsistency));
+        }
+
+        if (candidates.Count == 0)
+        {
+            var fallbackInliers = Math.Max(refinedInliers.Length, refinedPairInliers.Length);
+            var fallbackCorrespondences = Math.Max(correspondences.Count, pairCorrespondences.Count);
+            var fallbackRms = double.IsFinite(refinedRms) ? refinedRms : refinedPairRms;
+            return new PPFMatchResult(false, Matrix4x4.Identity, fallbackInliers, fallbackCorrespondences, fallbackRms);
         }
 
         candidates.Sort(ComparePoseCandidates);
@@ -946,17 +961,20 @@ public sealed class PPFMatcher
             return false;
         }
 
-        if (Vector3.Dot(nm, ns) < 0f)
-        {
-            ns = -ns;
-        }
-
         var dm = qm - pm;
         var ds = qs - ps;
         if (!TryNormalize(dm, out dm) || !TryNormalize(ds, out ds))
         {
             transformModelToScene = Matrix4x4.Identity;
             return false;
+        }
+
+        // Use rigid-rotation-invariant dot products with pair directions instead of cross-frame Dot(nm, ns).
+        var dotModel = Vector3.Dot(nm, dm);
+        var dotScene = Vector3.Dot(ns, ds);
+        if (MathF.Abs(dotModel) > 1e-4f && MathF.Abs(dotScene) > 1e-4f && (dotModel * dotScene) < 0f)
+        {
+            ns = -ns;
         }
 
         // 1) Align reference normals.
@@ -980,7 +998,8 @@ public sealed class PPFMatcher
         var angle = MathF.Atan2(sin, cos);
         var r2 = Matrix4x4.CreateFromAxisAngle(ns, angle);
 
-        var r = r2 * r1;
+        // System.Numerics.Matrix4x4 applies row-vector multiplication (v * M), so apply r1 first then r2.
+        var r = r1 * r2;
         var t = ps - Vector3.Transform(pm, r);
         r.M41 = t.X;
         r.M42 = t.Y;
@@ -2151,7 +2170,8 @@ public sealed class PPFMatcher
             Cv2.Transpose(u, ut);
 
             using var Rm = new Mat();
-            Cv2.Gemm(v, ut, 1.0, new Mat(), 0.0, Rm);
+            using var empty = new Mat();
+            Cv2.Gemm(v, ut, 1.0, empty, 0.0, Rm);
 
             // Fix reflection if det(R) < 0
             var det = Cv2.Determinant(Rm);
@@ -2164,7 +2184,7 @@ public sealed class PPFMatcher
                 vidx[2, 2] = -vidx[2, 2];
 
                 using var Rm2 = new Mat();
-                Cv2.Gemm(v, ut, 1.0, new Mat(), 0.0, Rm2);
+                Cv2.Gemm(v, ut, 1.0, empty, 0.0, Rm2);
                 return ComposeTransform(Rm2, mx, my, mz, sx, sy, sz);
             }
 

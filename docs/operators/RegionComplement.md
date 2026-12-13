@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于相对于图像尺寸计算区域补集。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Bounded run-length complement` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `有界游程编码区域补集计算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将输入区域的水平游程裁剪至目标图像宽高边界内并按行分组排序，逐行扫描发射未被前景覆盖的空隙区间及整行空白行，合并生成相对于有界图像域的补集 Region。
 - 先校验必填输入：`Region`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`ImageWidth`、`ImageHeight`、`Image`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -36,13 +37,11 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Region.RunLengths -> ClipRunToBounds -> row gap emission -> Region`
+- `Region.RunLengths -> ClipRunToBounds -> 逐行间隙游程发射 -> Region.MergeAdjacentRuns`
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.Polylines`
 - `Cv2.PutText`
-- `Math.Max`
-- `Math.Min`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -55,17 +54,17 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Region` | Input Region | `Region` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `ImageWidth` | Image Width | `Integer` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `ImageHeight` | Image Height | `Integer` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Image` | Reference Image (optional) | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Region` | 输入区域 | `Region` | Yes | 待求补集的源像素区域（RLE Region）。 |
+| `ImageWidth` | 图像宽度 | `Integer` | No | 可选的全集域水平像素宽度（px）；若同时连接了参考图像，显式传入的正整数宽度会覆盖参考图宽度。 |
+| `ImageHeight` | 图像高度 | `Integer` | No | 可选的全集域垂直像素高度（px）；若未提供且无参考图像，默认取输入区域边界框底边加 10 px。 |
+| `Image` | 参考图像（可选） | `Image` | No | 可选参考图像，用于在未显式指定 ImageWidth/ImageHeight 时自动提取全集图像宽高尺寸。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Region` | Complement Region | `Region` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Area` | Complement Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Region` | 补集区域 | `Region` | 有界图像矩形域内不属于输入区域的所有背景像素构成的补集 Region。 |
+| `Image` | 可视化图像 | `Image` | 黑底可视化预览图（蓝色半透明填充表示原输入区域，绿色轮廓线与文字表示补集区域及面积）。 |
+| `Area` | 补集面积 | `Integer` | 补集 Region 包含的像素总面积（像素²，等于有界总面积减去边界内原区域面积）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -90,26 +89,26 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`ED7BA8434610266C5FA8278802918F5CA7B7BEFDF07F172E3600079ECCBDF309`
+- 组合指纹 (Generation Fingerprint)：`B71E255E50EE570C75C6D87E96DA84C72370EADF82F52FB94B8F1A86095D062A`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `ClippedInputArea` | `Any` | 源码输出字典初始化中可见字段。 |
-| `FillRatio` | `Float` | 源码输出字典初始化中可见字段。 |
+| `ClippedInputArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `FillRatio` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `InputArea` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `TotalArea` | `Any` | 源码输出字典初始化中可见字段。 |
+| `InputArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `TotalArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(R log R + H + K) |
-| 典型耗时 (Typical Latency) | Avg 0.186 ms, max 4.522 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(R+H+K) |
+| 时间复杂度 (Time Complexity) | O(R log R + H + K)（R 为输入游程数，H 为图像高度，K 为输出补集游程数） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.186 ms，最大 4.522 ms |
+| 内存特征 (Memory Profile) | O(R + H + K) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -118,16 +117,16 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Building background masks or inverse ROIs inside a known image width and height.
-- 不适合 (Not Suitable)：Unbounded geometric complement without a finite image domain.
+- 适合 (Suitable)：在已知图像宽高域内构建背景区域掩膜，或将目标前景反转为屏蔽区后的剩余待检 ROI。
+- 不适合 (Not Suitable)：缺少明确有限图像尺寸边界的无界几何补集计算。
 
 ## 已知限制 / Known Limitations
-1. Explicit ImageWidth/ImageHeight or a reference image should be supplied for deterministic output bounds.
-2. Input runs outside the explicit bounds are clipped or ignored before complement generation.
+1. 为获得确定性的补集边界，应显式提供 ImageWidth/ImageHeight 或连接参考图像（均未提供时退化为区域外接框右下角加 10 px 边距）。
+2. 超出目标宽高边界（负坐标或越界）的输入游程会在求补前被裁剪或忽略。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

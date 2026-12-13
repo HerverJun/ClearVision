@@ -16,6 +16,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "测量", "距离", "点线", "线线", "夹角", "三点角度", "Measure", "Distance", "Angle" },
     Version = "1.1.0"
 )]
+[AlgorithmInfo(
+    Name = "统一二维基础几何距离与角度测量门面算子",
+    CoreApi = "MeasurementGeometryHelper（Distance / DistancePointToSegment / DistanceSegmentToSegment / ThreePointAngleRadians / Propagate*Uncertainty 统一几何测量与误差传播）, Cv2.Line/Circle/PutText",
+    ImplementationStrategy = "按 MeasureType 参数分派执行六类二维基础几何测量（点到点欧氏距离、水平距离、垂直距离、点到线距离及垂足、线到线距离/夹角/交点、三点夹角），统一调用 MeasurementGeometryHelper 执行零长度退化几何校验与一阶定位不确定度传播，并在提供可选输入图像时克隆绘制几何测量叠加层。",
+    TimeComplexity = "O(1)（解析几何与误差传播），连接可选输入图像时克隆与绘制为 O(W*H)",
+    TypicalLatency = "无图纯几何计算 < 0.05 ms；含 2MP 图像可视化克隆与标注约 1~3 ms",
+    SpaceComplexity = "无图模式 O(1)，含图可视化输出模式 O(W*H)",
+    SuitableUseCases = new[]
+    {
+        "通过单一统一入口完成点点欧氏/轴向间距、点线垂距、线线距离或三点夹角计算的通用几何测量流程。",
+        "兼容使用 X1/Y1/X2/Y2 固定像素坐标参数并在原图上绘制距离标注的旧版点对点测距流程。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "涉及圆基元（点-圆、线-圆、圆-圆边界净间隙与交点）的多态几何测量（应使用几何测量 GeoMeasurement 算子）。",
+        "直接从原始图像中搜索灰度边缘进行测宽的场景（应先通过卡尺工具、直线测量或圆测量提取几何特征）。"
+    },
+    KnownLimitations = new[]
+    {
+        "所有距离与位移分量均固定输出为图像像素单位（Pixel），物理毫米尺寸转换需在下游标定换算环节完成。",
+        "当点对点测量距离为 0、输入线段长度为 0 或三点测角存在零长度边臂时，算子会返回 [DegenerateGeometry] 失败以防无效零值误导下游判定。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorParameterRule("MeasureType", ReasonCode = "MEASUREMENT_TYPE")]
 [OperatorParameterRule("X1", DisabledWhenAny = new[] { "MeasureType==PointToLine", "MeasureType==LineToLine", "MeasureType==ThreePointAngle" }, HiddenWhenAny = new[] { "MeasureType==PointToLine", "MeasureType==LineToLine", "MeasureType==ThreePointAngle" }, IgnoredWhenAny = new[] { "MeasureType==PointToLine", "MeasureType==LineToLine", "MeasureType==ThreePointAngle" }, ReasonCode = "MEASUREMENT_COORDINATES_ONLY_FOR_POINT_DISTANCE")]
 [OperatorParameterRule("Y1", DisabledWhenAny = new[] { "MeasureType==PointToLine", "MeasureType==LineToLine", "MeasureType==ThreePointAngle" }, HiddenWhenAny = new[] { "MeasureType==PointToLine", "MeasureType==LineToLine", "MeasureType==ThreePointAngle" }, IgnoredWhenAny = new[] { "MeasureType==PointToLine", "MeasureType==LineToLine", "MeasureType==ThreePointAngle" }, ReasonCode = "MEASUREMENT_COORDINATES_ONLY_FOR_POINT_DISTANCE")]
@@ -34,37 +58,37 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorOutputRule("IsParallel", AvailableWhenAll = new[] { "MeasureType==LineToLine" }, ReasonCode = "MEASUREMENT_PARALLEL_OUTPUT")]
 [OperatorOutputRule("UncertaintyDeg", AvailableWhenAll = new[] { "MeasureType==ThreePointAngle" }, ReasonCode = "MEASUREMENT_ANGLE_UNCERTAINTY_OUTPUT")]
 [OperatorGenerationDependency(typeof(MeasurementGeometryHelper))]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false)]
-[InputPort("PointA", "点A/待测点", PortDataType.Point, IsRequired = false)]
-[InputPort("PointB", "点B/角度顶点", PortDataType.Point, IsRequired = false)]
-[InputPort("PointC", "点C", PortDataType.Point, IsRequired = false)]
-[InputPort("Line1", "线1", PortDataType.LineData, IsRequired = false)]
-[InputPort("Line2", "线2", PortDataType.LineData, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Distance", "测量距离", PortDataType.Float)]
-[OutputPort("DeltaX", "水平分量", PortDataType.Float)]
-[OutputPort("DeltaY", "垂直分量", PortDataType.Float)]
-[OutputPort("Angle", "夹角", PortDataType.Float)]
-[OutputPort("Value", "主测量值", PortDataType.Float)]
-[OutputPort("Unit", "单位", PortDataType.String)]
-[OutputPort("MeasurementType", "实际测量类型", PortDataType.String)]
-[OutputPort("StatusCode", "状态码", PortDataType.String)]
-[OutputPort("StatusMessage", "状态信息", PortDataType.String)]
-[OutputPort("FootPoint", "垂足", PortDataType.Point)]
-[OutputPort("Intersection", "交点", PortDataType.Point)]
-[OutputPort("HasIntersection", "是否相交", PortDataType.Boolean)]
-[OutputPort("IsParallel", "是否平行", PortDataType.Boolean)]
-[OutputPort("Confidence", "测量置信度", PortDataType.Float)]
-[OutputPort("UncertaintyPx", "输入几何像素不确定度", PortDataType.Float)]
-[OutputPort("UncertaintyDeg", "角度不确定度（度）", PortDataType.Float)]
-[OperatorParam("X1", "起点X", "int", DefaultValue = 0)]
-[OperatorParam("Y1", "起点Y", "int", DefaultValue = 0)]
-[OperatorParam("X2", "终点X", "int", DefaultValue = 100)]
-[OperatorParam("Y2", "终点Y", "int", DefaultValue = 100)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选可视化底图；点距离模式下若未连接 PointA/PointB 端口，则须提供图像以配合 X1/Y1/X2/Y2 参数执行测量。")]
+[InputPort("PointA", "点A/待测点", PortDataType.Point, IsRequired = false, Description = "点距离模式的起点、点到线模式的待测点，或三点角度模式的第一臂端点（像素坐标 px）。")]
+[InputPort("PointB", "点B/角度顶点", PortDataType.Point, IsRequired = false, Description = "点距离模式的终点，或三点角度模式的夹角顶点（像素坐标 px）。")]
+[InputPort("PointC", "点C", PortDataType.Point, IsRequired = false, Description = "三点角度（ThreePointAngle）模式的第二臂端点（像素坐标 px）。")]
+[InputPort("Line1", "线1", PortDataType.LineData, IsRequired = false, Description = "点到线（PointToLine）模式的目标直线，或线到线（LineToLine）模式的第一条直线（LineData，单位 px）。")]
+[InputPort("Line2", "线2", PortDataType.LineData, IsRequired = false, Description = "线到线（LineToLine）模式的第二条直线（LineData，单位 px）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了测量连线、垂足连线或夹角边线标注的可视化图像（仅在输入有效图像时输出）。")]
+[OutputPort("Distance", "测量距离", PortDataType.Float, Description = "点点距离、水平/垂直距离、点线距离或线线距离模式计算出的像素距离（px）。")]
+[OutputPort("DeltaX", "水平分量", PortDataType.Float, Description = "目标点（或点到线投影垂足）相对于起点的水平 X 轴有符号像素位移分量（px）。")]
+[OutputPort("DeltaY", "垂直分量", PortDataType.Float, Description = "目标点（或点到线投影垂足）相对于起点的垂直 Y 轴有符号像素位移分量（px）。")]
+[OutputPort("Angle", "夹角", PortDataType.Float, Description = "线到线模式下的无向直线方向夹角（deg，0°~90°）或三点角度模式下的顶点内角（度或弧度）。")]
+[OutputPort("Value", "主测量值", PortDataType.Float, Description = "当前测量模式的主标量结果（距离模式下等于 Distance，三点角度模式下等于 Angle）。")]
+[OutputPort("Unit", "单位", PortDataType.String, Description = "主测量值 Value 的计量单位字符串（Pixel、Degree 或 Radian）。")]
+[OutputPort("MeasurementType", "实际测量类型", PortDataType.String, Description = "本次实际执行的测量子模式标识（PointToPoint、Horizontal、Vertical、PointToLine、LineToLine 或 ThreePointAngle）。")]
+[OutputPort("StatusCode", "状态码", PortDataType.String, Description = "测量执行状态码（正常完成时输出 OK）。")]
+[OutputPort("StatusMessage", "状态信息", PortDataType.String, Description = "测量执行状态的可读描述文本。")]
+[OutputPort("FootPoint", "垂足", PortDataType.Point, Description = "点到线（PointToLine）模式下待测点在目标线段或无限直线上的投影垂足像素坐标（Position，px）。")]
+[OutputPort("Intersection", "交点", PortDataType.Point, Description = "线到线（LineToLine）模式下的两线交点像素坐标（Position，px）；无有效交点时为 (NaN, NaN)。")]
+[OutputPort("HasIntersection", "是否相交", PortDataType.Boolean, Description = "线到线（LineToLine）模式下在所选距离模型中是否存在有效交点。")]
+[OutputPort("IsParallel", "是否平行", PortDataType.Boolean, Description = "线到线（LineToLine）模式下两直线方向夹角是否小于或等于 ParallelThreshold。")]
+[OutputPort("Confidence", "测量置信度", PortDataType.Float, Description = "基于几何传播不确定度映射的测量置信度评分（范围 0~1）。")]
+[OutputPort("UncertaintyPx", "输入几何像素不确定度", PortDataType.Float, Description = "距离模式下的像素距离合成标准差，或三点角度模式下的输入三点平均定位标准差（px）。")]
+[OutputPort("UncertaintyDeg", "角度不确定度（度）", PortDataType.Float, Description = "三点角度（ThreePointAngle）模式下传播得到的夹角标准差不确定度（deg）。")]
+[OperatorParam("X1", "起点X", "int", DefaultValue = 0, Description = "点距离模式下未连接 PointA/PointB 端口时的起点 X 像素坐标（px）。")]
+[OperatorParam("Y1", "起点Y", "int", DefaultValue = 0, Description = "点距离模式下未连接 PointA/PointB 端口时的起点 Y 像素坐标（px）。")]
+[OperatorParam("X2", "终点X", "int", DefaultValue = 100, Description = "点距离模式下未连接 PointA/PointB 端口时的终点 X 像素坐标（px）。")]
+[OperatorParam("Y2", "终点Y", "int", DefaultValue = 100, Description = "点距离模式下未连接 PointA/PointB 端口时的终点 Y 像素坐标（px）。")]
 [OperatorParam("MeasureType", "测量类型", "enum", Description = "默认 PointToPoint 保持旧流程。", DefaultValue = "PointToPoint", Options = new[] { "PointToPoint|点到点", "Horizontal|水平距离", "Vertical|垂直距离", "PointToLine|点到线", "LineToLine|线到线", "ThreePointAngle|三点角度" })]
-[OperatorParam("DistanceModel", "线距离模型", "enum", DefaultValue = "Segment", Options = new[] { "Segment|线段", "InfiniteLine|无限直线" })]
-[OperatorParam("ParallelThreshold", "平行阈值(度)", "double", DefaultValue = 2.0, Min = 0.0, Max = 45.0)]
-[OperatorParam("AngleUnit", "角度单位", "enum", DefaultValue = "Degree", Options = new[] { "Degree|度", "Radian|弧度" })]
+[OperatorParam("DistanceModel", "线距离模型", "enum", DefaultValue = "Segment", Options = new[] { "Segment|线段", "InfiniteLine|无限直线" }, Description = "点到线与线到线模式下的直线边界模型：Segment 按有限线段端点区间计算，InfiniteLine 按无限延伸直线计算。")]
+[OperatorParam("ParallelThreshold", "平行阈值(度)", "double", DefaultValue = 2.0, Min = 0.0, Max = 45.0, Description = "线到线（LineToLine）模式下判定两条直线平行的最大方向夹角容差阈值（°，范围 0°~45°）。")]
+[OperatorParam("AngleUnit", "角度单位", "enum", DefaultValue = "Degree", Options = new[] { "Degree|度", "Radian|弧度" }, Description = "三点角度（ThreePointAngle）模式下输出角度的计量单位（角度制 ° 或弧度制 rad）。")]
 public class MeasureDistanceOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.Measurement;

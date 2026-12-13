@@ -16,50 +16,50 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "shape-match",
     Version = "1.1.0"
 )]
-[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Position", "匹配位置", PortDataType.Point)]
-[OutputPort("Angle", "旋转角度", PortDataType.Float)]
-[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean)]
-[OutputPort("Score", "匹配分数", PortDataType.Float)]
-[OutputPort("Matches", "匹配列表", PortDataType.Any)]
-[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "")]
-[OperatorParam("MinScore", "最小分数(%)", "double", DefaultValue = 80.0, Min = 0.0, Max = 100.0)]
-[OperatorParam("TopK", "返回候选数", "int", DefaultValue = 1, Min = 1, Max = 10)]
-[OperatorParam("AngleRange", "角度范围(度)", "int", DefaultValue = 180, Min = 0, Max = 180)]
-[OperatorParam("AngleStep", "角度步长", "int", DefaultValue = 1, Min = 1, Max = 10)]
-[OperatorParam("MagnitudeThreshold", "梯度阈值", "int", DefaultValue = 30, Min = 0, Max = 255)]
-[OperatorParam("EnableCache", "启用缓存", "bool", DefaultValue = true)]
-[OperatorParam("UseRoi", "使用 ROI", "bool", DefaultValue = false)]
-[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Min = 0, Max = 100000)]
-[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Min = 0, Max = 100000)]
-[OperatorParam("RoiWidth", "ROI Width", "int", DefaultValue = 0, Min = 0, Max = 100000)]
-[OperatorParam("RoiHeight", "ROI Height", "int", DefaultValue = 0, Min = 0, Max = 100000)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持灰度图或彩色图，可通过 UseRoi 限定局部搜索窗口。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数训练旋转梯度模板库。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "标注了各匹配目标中心十字、矩形包围框、匹配分数百分比与旋转角的可视化图像。")]
+[OutputPort("Position", "匹配位置", PortDataType.Point, Description = "最优匹配目标在场景图像中的中心像素坐标 Position(X, Y)；未匹配时输出 (0, 0)。")]
+[OutputPort("Angle", "旋转角度", PortDataType.Float, Description = "最优匹配目标相对于模板的估计旋转角度（单位：°）。")]
+[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "场景中是否至少检出 1 个达到 MinScore 分数阈值的有效目标。")]
+[OutputPort("Score", "匹配分数", PortDataType.Float, Description = "最优匹配目标的梯度方向一致率得分（单位：%，范围 0~100）。")]
+[OutputPort("Matches", "匹配列表", PortDataType.Any, Description = "按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle 与 Score 字段。")]
+[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", Description = "离线模板图像文件路径；仅在未连接 Template 输入端口时加载，支持文件指纹缓存刷新。")]
+[OperatorParam("MinScore", "最小分数(%)", "double", DefaultValue = 80.0, Min = 0.0, Max = 100.0, Description = "判定有效匹配的最低梯度方向一致率百分比阈值（0~100%）。")]
+[OperatorParam("TopK", "返回候选数", "int", DefaultValue = 1, Min = 1, Max = 10, Description = "经过位置非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。")]
+[OperatorParam("AngleRange", "角度范围(度)", "int", DefaultValue = 180, Min = 0, Max = 180, Description = "对称旋转搜索半范围（单位：°，0~180），实际训练与搜索区间为 [-AngleRange, +AngleRange]。")]
+[OperatorParam("AngleStep", "角度步长", "int", DefaultValue = 1, Min = 1, Max = 10, Description = "构建旋转梯度模板库的角度采样间隔（单位：°，1~10），步长越小角度越准但模板数越多。")]
+[OperatorParam("MagnitudeThreshold", "梯度阈值", "int", DefaultValue = 30, Min = 0, Max = 255, Description = "提取有效边缘梯度特征点的最小梯度幅值阈值（0~255），用于滤除平坦区域噪声。")]
+[OperatorParam("EnableCache", "启用缓存", "bool", DefaultValue = true, Description = "是否启用基于模板内容哈希与角度参数索引的引用计数 LRU 匹配器缓存（最多 8 项）。")]
+[OperatorParam("UseRoi", "使用 ROI", "bool", DefaultValue = false, Description = "是否仅在由 RoiX、RoiY、RoiWidth、RoiHeight 指定的矩形区域内执行匹配搜索。")]
+[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Min = 0, Max = 100000, Description = "启用 UseRoi 时，搜索区域左上角在场景图像中的 X 像素坐标（单位：px）。")]
+[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Min = 0, Max = 100000, Description = "启用 UseRoi 时，搜索区域左上角在场景图像中的 Y 像素坐标（单位：px）。")]
+[OperatorParam("RoiWidth", "ROI Width", "int", DefaultValue = 0, Min = 0, Max = 100000, Description = "启用 UseRoi 时搜索区域的像素宽度（单位：px，启用 ROI 时必须大于 0）。")]
+[OperatorParam("RoiHeight", "ROI Height", "int", DefaultValue = 0, Min = 0, Max = 100000, Description = "启用 UseRoi 时搜索区域的像素高度（单位：px，启用 ROI 时必须大于 0）。")]
 [AlgorithmInfo(
-    Name = "Gradient Direction Template Match",
-    CoreApi = "Custom GradientShapeMatcher (OpenCvSharp.Mat gradient computation, 8-bin direction quantization, coarse-to-fine peak search with per-template NMS)",
-    ImplementationStrategy = "Train a bank of rotated gradient templates by quantizing edge directions into 8 bins. Match scene positions by directional agreement ratio. Supports TopK multi-match output with position-based NMS, optional ROI search, and SHA256-based template cache with LRU eviction.",
-    TimeComplexity = "O(T * R * S) where T is template feature count, R is rotated template count, and S is scene pixels under search",
-    TypicalLatency = "GradientShapeMatchGoldenRunner baseline: 130 cases passed, avg runtime about 92 ms on 512x384 synthetic images.",
-    SpaceComplexity = "O(R * T) for rotated template storage plus bounded LRU cache (max 8 entries)",
+    Name = "梯度方向量化形状匹配",
+    CoreApi = "自研 GradientShapeMatcher（OpenCvSharp.Mat 梯度计算、8 方向区间量化、由粗到精峰值搜索与位置 NMS）",
+    ImplementationStrategy = "将模板边缘梯度方向量化为 8 个方向区间并按角度步长预训练旋转模板库，在场景或 ROI 内按方向一致率打分检索峰值；支持 TopK 多目标位置 NMS 以及基于 SHA256 指纹的引用计数 LRU 模板缓存。",
+    TimeComplexity = "O(T * R * S)，其中 T 为模板梯度特征数，R 为旋转模板数量，S 为待搜索区域像素数",
+    TypicalLatency = "GradientShapeMatchGoldenRunner 基准：512x384 合成图像 130 个用例全部通过，平均耗时约 92 ms。",
+    SpaceComplexity = "O(R * T) 旋转模板特征存储，另加最多 8 个条目的引用计数 LRU 缓存",
     SuitableUseCases = new[]
     {
-        "Edge-defined object localization under moderate lighting changes.",
-        "Rotation-invariant matching when target has clear gradient structure and limited symmetry.",
-        "Multi-instance detection with TopK output and position NMS."
+        "中等光照变化下轮廓边缘清晰的刚性零件或标识定位。",
+        "目标具有明确梯度结构且旋转对称性可控的旋转不变匹配。",
+        "配合 TopK 与位置 NMS 的同视野多实例形状检出。"
     },
     UnsuitableUseCases = new[]
     {
-        "Low-texture or blank templates that yield fewer than 10 gradient features.",
-        "Scenes with heavy scale variation (fixed-scale template matching only).",
-        "Sub-pixel precision measurement workflows."
+        "有效梯度特征点少于 10 个的空白或极低纹理模板。",
+        "存在显著尺度缩放变化的场景（本算子仅支持固定尺度匹配）。",
+        "要求亚像素位姿与亚度级旋转拟合的高精度计量流程。"
     },
     KnownLimitations = new[]
     {
-        "Score is a directional agreement ratio (matching features / total template features) x 100, not a correlation coefficient.",
-        "Template cache is bounded to 8 entries with LRU eviction.",
-        "Low-feature templates (< 10 valid gradient features) fail with InvalidTemplate."
+        "Score 为匹配方向一致率百分比（一致特征数 / 模板总特征数 * 100），而非灰度归一化相关系数。",
+        "进程内匹配器缓存容量上限为 8 个条目，超出后按 LRU 策略淘汰回收。",
+        "低特征模板（有效梯度特征少于 10 个）会直接触发 InvalidTemplate 硬失败。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]

@@ -17,15 +17,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "convert"
 )]
-[InputPort("Input", "Input", PortDataType.Any, IsRequired = true)]
-[OutputPort("Output", "Output", PortDataType.Any)]
-[OutputPort("AsString", "As String", PortDataType.String)]
-[OutputPort("AsFloat", "As Float", PortDataType.Float)]
-[OutputPort("AsInteger", "As Integer", PortDataType.Integer)]
-[OutputPort("AsBoolean", "As Boolean", PortDataType.Boolean)]
-[OutputPort("OriginalType", "Original Type", PortDataType.String)]
-[OperatorParam("TargetType", "Target Type", "enum", DefaultValue = "String", Options = new[] { "String|String", "Float|Float", "Integer|Integer", "Boolean|Boolean" })]
-[OperatorParam("Format", "Format", "string", DefaultValue = "")]
+[AlgorithmInfo(
+    Name = "多目标基础标量类型安全转换与格式化",
+    CoreApi = "IFormattable.ToString(InvariantCulture) + float/int.TryParse + OperatorValueConverter.TryParseIndustrialBooleanString",
+    ImplementationStrategy = "对非空输入同步计算字符串（支持可选自定义格式串）、单精度浮点、32 位整数及工业布尔值四路转换结果，并根据 TargetType 将指定类型绑定至主输出端口 Output，解析失败时安全回退零值。",
+    TimeComplexity = "O(1)",
+    TypicalLatency = "< 0.05 ms",
+    SpaceComplexity = "O(1)",
+    SuitableUseCases = new[] { "在弱类型通信报文、JSON 提取值与下游强类型数值或布尔端口之间做桥接转换。", "一次性获取同一输入值的字符串、浮点、整型与布尔表示以及原始 CLR 类型名。" },
+    UnsuitableUseCases = new[] { "要求转换失败时严格抛错中断而非静默回退 0 的高精度计量门控（应使用变量读取/写入的 Exact 模式）。", "数组、字典或图像等复合结构对象的序列化反序列化。" },
+    KnownLimitations = new[] { "无法解析为数值的文本在 AsFloat 与 AsInteger 上会静默回退为 0，不会触发算子执行失败。", "非空且不属于标准工业假值（false/0/NG/FAIL/NO/OFF）的普通未知字符串在 AsBoolean 上会被判定为 true。" }
+)]
+[InputPort("Input", "输入值", PortDataType.Any, IsRequired = true, Description = "待转换的任意非 null 输入值（支持数值、布尔、字符串或实现 IFormattable 的对象）。")]
+[OutputPort("Output", "转换输出", PortDataType.Any, Description = "按 TargetType 参数选定的目标类型主转换结果。")]
+[OutputPort("AsString", "字符串值", PortDataType.String, Description = "输入值转换后的字符串结果；配置了有效 Format 且输入实现 IFormattable 时按不变文化格式化。")]
+[OutputPort("AsFloat", "浮点数值", PortDataType.Float, Description = "输入值转换后的单精度浮点数（true 转 1，false 或无法解析的文本回退为 0）。")]
+[OutputPort("AsInteger", "整数值", PortDataType.Integer, Description = "输入值截断或解析后的 32 位整数（浮点数向零截断，无法解析的文本回退为 0）。")]
+[OutputPort("AsBoolean", "布尔值", PortDataType.Boolean, Description = "输入值转换后的布尔值（非零数值、true/OK/PASS 及其他非空非假值字符串为 true）。")]
+[OutputPort("OriginalType", "原始类型", PortDataType.String, Description = "输入对象转换前的原始 .NET 运行时类型短名称（GetType().Name）。")]
+[OperatorParam("TargetType", "Target Type", "enum", DefaultValue = "String", Options = new[] { "String|字符串", "Float|浮点数", "Integer|整数", "Boolean|布尔值" }, Description = "决定主输出端口 Output 返回的目标数据类型（不影响 AsString/AsFloat 等派生端口同步输出）。")]
+[OperatorParam("Format", "Format", "string", DefaultValue = "", Description = "转换为字符串时可选的 .NET 格式说明符（如 F2、0000、X4）；格式无效或留空时回退默认 ToString。")]
 public class TypeConvertOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.TypeConvert;

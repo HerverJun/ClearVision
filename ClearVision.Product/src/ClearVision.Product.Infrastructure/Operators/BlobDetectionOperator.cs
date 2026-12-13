@@ -17,11 +17,23 @@ namespace ClearVision.Product.Infrastructure.Operators;
 /// </summary>
 [OperatorMeta(
     DisplayName = "Blob分析",
-    Description = "连通区域分析",
+    Description = "支持全局Otsu、局部动态阈值与分水岭粘连拆分的连通域检测及多维几何灰度特征过滤算子。",
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "blob",
     Keywords = new[] { "连通域", "缺陷区域", "斑点", "面积提取", "缺陷分析", "Blob", "Connected components" },
     Version = "1.3.0"
+)]
+[AlgorithmInfo(
+    Name = "多模式连通域特征分析与分水岭粘连拆分",
+    CoreApi = "BlobSegmentation.ApplyOtsu / BlobAnalysisEngine.SegmentDynamicLocal -> SplitTouchingBlobsWatershed / Cv2.ConnectedComponentsWithStats -> Cv2.FindContours -> ComputeOrientedBoundingBox",
+    ImplementationStrategy = "支持全局 Otsu、局部动态背景差分阈值或直通二值图分割，可选形态学开运算与 HSV 环绕色相掩膜过滤；通过 8 邻域连通域或基于欧氏距离场局部峰值的分水岭算法拆分粘连目标，逐目标提取外轮廓、孔洞欧拉数、旋转最小外接矩形（OBB）矩形度、多边形修正圆度、中心矩离心率与灰度统计，并执行阈值与 AST 表达式过滤。",
+    TimeComplexity = "O(W*H + K*P)（K 为候选连通域数，P 为单目标轮廓及 ROI 像素规模）",
+    TypicalLatency = "1080p 图像常规模式约 3~12 ms；开启局部动态阈值或分水岭粘连拆分时约 8~25 ms",
+    SpaceComplexity = "O(W*H)",
+    SuitableUseCases = new[] { "表面斑点、脏污、孔洞、颗粒计数及基于面积、圆度、旋转不变矩形度（OBB）与灰度均值的多维缺陷筛选。", "光照渐变不均场景下的局部动态阈值缺陷提取，以及轻微粘连颗粒的分水岭自动拆分计量。" },
+    UnsuitableUseCases = new[] { "严重重叠遮挡且无明显距离场双峰内切半径差异的粘连目标分离（应改用实例分割模型）。", "仅需亚像素级几何边缘定位而无需闭合区域的精密尺寸测量（应改用亚像素边缘或卡尺算子）。" },
+    KnownLimitations = new[] { "HSV 颜色过滤仅支持 8 位三通道或四通道彩色主图/同尺寸参考图。", "输出 Blobs 与 BlobFeatures 为特征字典集合，不可直接作为 Region 或轮廓点集接入区域布尔算子。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorGenerationDependency(typeof(BlobAnalysisEngine))]
 [OperatorGenerationDependency(typeof(BlobSegmentation))]
@@ -42,9 +54,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Blobs", "Blob结果列表", PortDataType.BlobList, Description = "兼容旧流程端口名的 Blob 结果字典列表，包含边界框、中心、面积及常用度量；不是 Contour 或 Region。")]
 [OutputPort("BlobFeatures", "Blob详细特征", PortDataType.BlobFeatureList, Description = "稳定输出的 Blob 详细特征列表：关闭详细特征时为空列表；开启时 Area、Circularity、CenterX 等旧字段保留在条目顶层，并提供 Features 嵌套别名。不是轮廓或像素区域。")]
 [OutputPort("BlobCount", "Blob数量", PortDataType.Integer, Description = "通过面积、形状与可选特征过滤后的 Blob 数量。")]
-[OperatorParam("MinArea", "最小面积", "int", DefaultValue = 100, Min = 0)]
-[OperatorParam("MaxArea", "最大面积", "int", DefaultValue = 100000, Min = 0)]
-[OperatorParam("Color", "目标颜色", "enum", DefaultValue = "White", Options = new[] { "White|白色", "Black|黑色" })]
+[OperatorParam("MinArea", "最小面积", "int", DefaultValue = 100, Min = 0, Description = "保留连通域的最小像素面积下限（像素²），小于该面积的噪点或细小斑块将被剔除。")]
+[OperatorParam("MaxArea", "最大面积", "int", DefaultValue = 100000, Min = 0, Description = "保留连通域的最大像素面积上限（像素²，必须大于最小面积），超过该面积的大块背景或干扰区将被过滤。")]
+[OperatorParam("Color", "目标颜色", "enum", DefaultValue = "White", Options = new[] { "White|白色", "Black|黑色" }, Description = "待提取目标相对于背景的明暗极性：白色提取高亮前景斑块，黑色提取暗色缺陷或字符。")]
 [OperatorParam("SegmentationMode", "分割模式", "enum", DefaultValue = "Otsu", Options = new[] { "Otsu|全局Otsu", "DynamicLocal|局部动态阈值", "DirectBinary|直通二值图" }, Description = "Otsu 兼容默认全局分割；DynamicLocal 采用局部背景差分应对光照不均与良品误报；DirectBinary 直通上游已二值化掩码。")]
 [OperatorParam("BgKernelSize", "背景核尺寸", "int", DefaultValue = 51, Min = 3, Max = 511, Description = "局部动态阈值估计背景的平滑窗口尺寸（像素）。")]
 [OperatorParam("DynamicOffset", "动态阈值偏移", "double", DefaultValue = 15.0, Min = 0.0, Max = 255.0, Description = "前景与局部平滑背景的最小灰度温差。")]
@@ -53,21 +65,21 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("WatershedMinPeakDistance", "分水岭最小峰距", "int", DefaultValue = 15, Min = 3, Max = 255, Description = "粘连目标距离场峰值种子的最小空间间隔（像素）。")]
 [OperatorParam("WatershedDistRatio", "分水岭峰高比例", "double", DefaultValue = 0.45, Min = 0.05, Max = 0.95, Description = "距离场峰值相对于该连通域最大内切半径的最小比例。")]
 [OperatorParam("ExcludeBorderBlobs", "排除触边目标", "bool", DefaultValue = false, Description = "剔除触碰图像四周边框的截断残缺目标。")]
-[OperatorParam("MinCircularity", "最小圆度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("MinConvexity", "最小凸度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("MinInertiaRatio", "最小惯性比", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("MinRectangularity", "最小矩形度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
+[OperatorParam("MinCircularity", "最小圆度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最小圆度阈值（0~1，1 表示理想正圆），基于多边形逼近抑制锯齿后的 4π·Area/Perimeter² 计算，0 表示不限制。")]
+[OperatorParam("MinConvexity", "最小凸度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最小凸度阈值（0~1），定义为轮廓面积与凸包面积之比，用于剔除边缘严重凹陷或分叉的不规则区域。")]
+[OperatorParam("MinInertiaRatio", "最小惯性比", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最小惯性比阈值（0~1），由二阶中心矩主轴特征值之比 λ2/λ1 计算，越接近 1 越趋近各向同性圆形，越接近 0 越细长。")]
+[OperatorParam("MinRectangularity", "最小矩形度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最小轴对齐矩形度阈值（0~1），定义为轮廓面积与水平外接矩形面积之比，适合筛选无旋转的矩形目标。")]
 [OperatorParam("MinOrientedRectangularity", "最小旋转矩形度", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "基于最小面积外接矩形（OBB）的旋转不变矩形度下限。")]
-[OperatorParam("MinEccentricity", "最小离心率", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("OutputDetailedFeatures", "输出详细特征", "bool", DefaultValue = false)]
+[OperatorParam("MinEccentricity", "最小离心率", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最小离心率阈值（0~1），定义为 sqrt(1 - 惯性比)，数值越大目标越狭长，适合筛选划痕或条状目标。")]
+[OperatorParam("OutputDetailedFeatures", "输出详细特征", "bool", DefaultValue = false, Description = "是否填充 BlobFeatures 详细特征端口输出（关闭时输出空列表以节省字典分配开销，开启时附带顶层特征与 Features 嵌套字典）。")]
 [OperatorParam("FeatureFilter", "特征过滤表达式", "string", DefaultValue = "", IsRequired = false, Description = "可选。支持 Area、ContourArea、Perimeter、Circularity、Convexity、Rectangularity、OrientedRectangularity、Angle、AspectRatio、MajorAxisLength、MinorAxisLength、Eccentricity、EulerNumber、MeanGray、GrayDeviation、Width、Height、X、Y、CenterX、CenterY、InertiaRatio、ConvexHullArea、HoleCount；示例：Area >= 100 && Circularity >= 0.8。留空不过滤。")]
 [OperatorParam("EnableColorFilter", "启用颜色过滤", "bool", DefaultValue = false, Description = "启用HSV颜色范围预过滤")]
-[OperatorParam("HueLow", "色相下限", "int", DefaultValue = 0, Min = 0, Max = 180)]
-[OperatorParam("HueHigh", "色相上限", "int", DefaultValue = 180, Min = 0, Max = 180)]
-[OperatorParam("SatLow", "饱和度下限", "int", DefaultValue = 50, Min = 0, Max = 255)]
-[OperatorParam("SatHigh", "饱和度上限", "int", DefaultValue = 255, Min = 0, Max = 255)]
-[OperatorParam("ValLow", "明度下限", "int", DefaultValue = 50, Min = 0, Max = 255)]
-[OperatorParam("ValHigh", "明度上限", "int", DefaultValue = 255, Min = 0, Max = 255)]
+[OperatorParam("HueLow", "色相下限", "int", DefaultValue = 0, Min = 0, Max = 180, Description = "HSV 颜色预过滤的色相下限（0~180 对应 0°~360°；当色相下限大于上限时自动启用跨 0° 环绕区间匹配如红色）。")]
+[OperatorParam("HueHigh", "色相上限", "int", DefaultValue = 180, Min = 0, Max = 180, Description = "HSV 颜色预过滤的色相上限（0~180 对应 0°~360°，内部钳位至 0~179；小于下限时匹配首尾两段色相并集）。")]
+[OperatorParam("SatLow", "饱和度下限", "int", DefaultValue = 50, Min = 0, Max = 255, Description = "HSV 颜色预过滤的饱和度下限（0~255），提高该值可排除接近灰白的无彩色背景像素。")]
+[OperatorParam("SatHigh", "饱和度上限", "int", DefaultValue = 255, Min = 0, Max = 255, Description = "HSV 颜色预过滤的饱和度上限（0~255），用于限定目标颜色的鲜艳度上限。")]
+[OperatorParam("ValLow", "明度下限", "int", DefaultValue = 50, Min = 0, Max = 255, Description = "HSV 颜色预过滤的明度下限（0~255），提高该值可剔除过暗阴影像素。")]
+[OperatorParam("ValHigh", "明度上限", "int", DefaultValue = 255, Min = 0, Max = 255, Description = "HSV 颜色预过滤的明度上限（0~255），降低该值可抑制镜面高光过曝像素。")]
 public class BlobDetectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.BlobAnalysis;

@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于通过点或图像投影方式测量间距。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `点集主轴差分与多子带聚合投影卡尺间隙统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：支持双输入路径：当提供不少于 2 个特征点时，按指定方向或最大坐标跨度主轴排序并计算相邻正差分；当仅输入图像时，按 MultiScanCount 划分子带调用 Cv2.Reduce 聚合一维灰度剖面（Auto 下对比横纵投影方差择优），通过 IndustrialCaliperKernel 配对亮/暗条带边缘并择优选取方差更稳定的条带间净间隙（无配对时回退至亮条带中心节距），最后执行上下界过滤、MAD 鲁棒离群剔除及低对比度/过曝诊断。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`Points`。
 - 参数解析覆盖 8 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,52 +37,52 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Reduce (分段行/列均值投影), IndustrialCaliperKernel.EstimateEdgeThreshold / DetectEdges / BuildPairs / DetectBrightStripeCenters, MAD 离群滤波`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.Reduce`
 - `Cv2.PutText`
 - `Cv2.CvtColor`
-- `Cv2.Reduce`
 - `Cv2.MeanStdDev`
 - `Cv2.Threshold`
 - `Cv2.CountNonZero`
 - `Cv2.Line`
 - `Cv2.Circle`
-- `Math.Clamp`
-- `Math.Max`
-- `Math.Min`
-- `Math.Floor`
-- `Math.Ceiling`
+- `IndustrialCaliperKernel.EstimateEdgeThreshold`
+- `IndustrialCaliperKernel.DetectEdges`
+- `IndustrialCaliperKernel.BuildPairs`
+- `IndustrialCaliperKernel.DetectBrightStripeCenters`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Direction` | 方向 | `enum` | Auto | Horizontal/水平；Vertical/垂直；Auto/自动 | Yes | - |
-| `MinGap` | 最小间隙 | `double` | 0 | [0, 1000000] | Yes | - |
-| `MaxGap` | 最大间隙 | `double` | 0 | [0, 1000000] | Yes | - |
-| `ExpectedCount` | 期望数量 | `int` | 0 | [0, 10000] | Yes | - |
-| `RobustMode` | Robust Mode | `bool` | true | - | Yes | - |
-| `OutlierSigmaK` | Outlier Sigma K | `double` | 3 | [0.5, 10] | Yes | - |
-| `MinValidSamples` | Min Valid Samples | `int` | 0 | [0, 256] | Yes | - |
-| `MultiScanCount` | Multi Scan Count | `int` | 8 | [1, 64] | Yes | - |
+| `Direction` | 方向 | `enum` | Auto | Horizontal/水平方向；Vertical/垂直方向；Auto/自动主轴 | Yes | 间隙度量与投影扫描方向；Auto 按点集最大跨度或横纵投影方差自动选择主轴。 |
+| `MinGap` | 最小间隙 | `double` | 0 | [0, 1000000] | Yes | 允许保留的最小像素间隙下界（px）；设为 0 表示不限制最小间隙。 |
+| `MaxGap` | 最大间隙 | `double` | 0 | [0, 1000000] | Yes | 允许保留的最大像素间隙上界（px）；设为 0 表示不限制最大间隙。 |
+| `ExpectedCount` | 期望数量 | `int` | 0 | [0, 10000] | Yes | 最多截取保留的前 N 个间隙样本数量上限（0~10000）；设为 0 表示保留全部有效样本。 |
+| `RobustMode` | Robust Mode | `bool` | true | - | Yes | 是否启用 MAD 鲁棒离群间隙剔除，并在图像投影边缘检测中采用更稳健的高斯平滑（σ=1.6）。 |
+| `OutlierSigmaK` | Outlier Sigma K | `double` | 3 | [0.5, 10] | Yes | RobustMode 开启时基于 MAD 鲁棒标准差（1.4826×MAD）剔除异常间隙的 σ 倍数阈值（0.5~10.0）。 |
+| `MinValidSamples` | Min Valid Samples | `int` | 0 | [0, 256] | Yes | 判定测量有效所需的最少间隙样本数门禁（0~256）；设为 0 表示不强制要求最少样本数。 |
+| `MultiScanCount` | Multi Scan Count | `int` | 8 | [1, 64] | Yes | 图像投影模式下沿正交方向划分平行子带分段投影求均值的条带数（1~64），用于平滑局部噪声。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Points` | Points | `PointList` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | No | 图像多子带投影测距模式的输入图像，或在提供 Points 输入时作为可视化绘制底图（与 Points 至少提供一个）。 |
+| `Points` | 特征点列表 | `PointList` | No | 直接参与间距计算的特征点集合（IEnumerable<Position> 等，单位 px）；不少于 2 点时优先执行点集测距。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Gaps` | Gaps | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MeanGap` | Mean Gap | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MinGap` | 最小间隙 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxGap` | 最大间隙 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `P95Gap` | P95 Gap | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `StdDev` | StdDev | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ValidSampleRate` | Valid Sample Rate | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 结果图像 | `Image` | 叠加绘制了排序点连线或投影边缘位置线及间隙统计摘要的可视化图像。 |
+| `Gaps` | 间隙列表 | `Any` | 经范围过滤与鲁棒离群剔除后保留的有效相邻像素间隙列表（List<double>，单位 px）。 |
+| `MeanGap` | 平均间隙 | `Float` | 所有有效间隙样本的算术平均值（px）。 |
+| `MinGap` | 最小间隙 | `Float` | 所有有效间隙样本中的最小像素间距（px）。 |
+| `MaxGap` | 最大间隙 | `Float` | 所有有效间隙样本中的最大像素间距（px）。 |
+| `P95Gap` | P95 间隙 | `Float` | 有效间隙样本升序排列后的第 95 百分位像素间距（px）。 |
+| `StdDev` | 标准差 | `Float` | 有效间隙样本的样本标准差（px），用于衡量多间隙排布的均匀度。 |
+| `ValidSampleRate` | 有效样本率 | `Float` | 过滤与离群剔除后保留的有效间隙数占原始检出间隙数的比例（范围 0~1）。 |
+| `Count` | 有效数量 | `Integer` | 最终保留的有效间隙样本数量。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -105,29 +107,29 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DF0DA993EE66D2A4C67723EAD4F9403C8DC601FC82A8ED867716D3096AA16710`
+- 组合指纹 (Generation Fingerprint)：`65DB51EF6A85716440FCF99F4BAF57B15A56ABE30C17C30907D091B177387160`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Confidence` | `Float` | 源码输出字典初始化中可见字段。 |
+| `Confidence` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `LowContrast` | `Any` | 源码输出字典初始化中可见字段。 |
-| `OverExposed` | `Any` | 源码输出字典初始化中可见字段。 |
-| `RawCount` | `Integer` | 源码输出字典初始化中可见字段。 |
-| `StatusCode` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StatusMessage` | `String` | 源码输出字典初始化中可见字段。 |
-| `UncertaintyPx` | `Any` | 源码输出字典初始化中可见字段。 |
-| `WideBrightStripe` | `Any` | 源码输出字典初始化中可见字段。 |
+| `LowContrast` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `OverExposed` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `RawCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusCode` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusMessage` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `UncertaintyPx` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `WideBrightStripe` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 点集模式 O(P log P)（P 为输入点数）；图像投影模式 O(W*H + L log L)（L 为主轴像素长度） |
+| 典型耗时 (Typical Latency) | 点集模式 < 0.2 ms；2MP 图像多子带投影模式约 1.5~5 ms |
+| 内存特征 (Memory Profile) | O(W*H + L)（灰度/可视化图像缓冲及一维聚合投影数组） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -136,14 +138,18 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：连接器排针、引脚阵列、光栅条纹或散热鳍片的周期性相邻间隙均值、P95 与一致性标准差统计。
+- 适合 (Suitable)：接收上游多目标定位点列表（Points），直接计算水平或垂直排布特征的相邻像素间距分布。
+- 不适合 (Not Suitable)：目标呈显著任意倾斜角度（非水平/垂直对齐）且未经旋转校正的图像直投测距。
+- 不适合 (Not Suitable)：视野内包含大面积复杂无关背景干扰、未裁剪至周期性目标局部区域的整图投影。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 点集与图像投影均沿正交像素轴（水平 X 或垂直 Y）度量间距，倾斜排列目标会引入余弦投影偏差。
+2. 图像模式下若条带边缘无法成对闭合，将自动回退为相邻亮条带中心距（节距 Pitch）作为间隙估计。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

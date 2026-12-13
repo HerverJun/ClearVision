@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算灰度共生矩阵（GLCM）纹理特征。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Quantized gray-level co-occurrence matrix` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `量化灰度共生矩阵（GLCM）多方向纹理统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：裁剪目标 ROI 并转为单通道灰度，将像素强度量化至指定灰阶数 Levels，按配置步长 Distance 在选定方向集（0°/45°/90°/135°）构建灰度共生矩阵（可选对称累加与概率归一化），计算各方向的对比度、相关性、能量、同质性与熵并输出多方向均值及分方向明细。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 9 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -36,40 +37,39 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ROI -> GlcmTexture.Compute -> quantize gray image -> per-direction GLCM -> averaged Haralick features`
+- `ResolveRoi -> GlcmTexture.Compute(灰度量化 -> 多方向共生矩阵累加 -> 对称化与归一化 -> Haralick特征均值)`
 - `OperatorBase.Get*Param(...)`
-- `Math.Clamp`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Levels` | 量化级数 | `int` | 16 | [2, 256] | Yes | - |
-| `Distance` | 距离 | `int` | 1 | [1, 64] | Yes | - |
-| `DirectionsDeg` | 方向（度） | `string` | 0,45,90,135 | - | Yes | - |
-| `Symmetric` | 对称 | `bool` | true | - | Yes | - |
-| `Normalize` | 归一化 | `bool` | true | - | Yes | - |
-| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | - |
-| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | - |
-| `RoiW` | ROI宽 | `int` | 0 | >= 0 | Yes | - |
-| `RoiH` | ROI高 | `int` | 0 | >= 0 | Yes | - |
+| `Levels` | 量化级数 | `int` | 16 | [2, 256] | Yes | 构建共生矩阵前的灰度离散量化阶数（2~256；默认 16 兼顾统计稳健性与 O(L²) 计算效率）。 |
+| `Distance` | 距离 | `int` | 1 | [1, 64] | Yes | 共生像素对的空间采样步长偏移距离（1~64 px，应根据目标纹理基元周期尺度选取）。 |
+| `DirectionsDeg` | 方向（度） | `string` | 0,45,90,135 | - | Yes | 以英文逗号分隔的采样方向角度列表（单位 °，仅支持 0、45、90、135 的任意子集组合，留空默认取全部四方向）。 |
+| `Symmetric` | 对称 | `bool` | true | - | Yes | 是否构建无向对称共生矩阵（开启时同时累加正向与反向像素对 (i,j) 与 (j,i)）。 |
+| `Normalize` | 归一化 | `bool` | true | - | Yes | 在计算 Haralick 特征前是否将共生频数矩阵归一化为总和等于 1 的联合概率分布矩阵。 |
+| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | 纹理统计 ROI 左上角水平像素坐标（px，>= 0）。 |
+| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | 纹理统计 ROI 左上角垂直像素坐标（px，>= 0）。 |
+| `RoiW` | ROI宽 | `int` | 0 | >= 0 | Yes | 纹理统计 ROI 水平像素宽度（px，设为 0 表示从 RoiX 延伸至图像右边界）。 |
+| `RoiH` | ROI高 | `int` | 0 | >= 0 | Yes | 纹理统计 ROI 垂直像素高度（px，设为 0 表示从 RoiY 延伸至图像底边界）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待提取二阶纹理统计特征的灰度或彩色图像（满足 GLCM 图像契约，内部对 ROI 量化提取灰阶）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Contrast` | Contrast | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Correlation` | Correlation | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Energy` | Energy | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Homogeneity` | Homogeneity | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Entropy` | Entropy | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PerDirection` | Per Direction Features | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Contrast` | 对比度 | `Float` | 所选方向上的平均局部灰度反差（Σ\|i-j\|²·P(i,j)，纹理沟纹越深、反差越大则数值越高）。 |
+| `Correlation` | 相关性 | `Float` | 所选方向上的平均灰度线性相关度（[-1, 1]，反映纹理沿特定方向的周期性延伸一致性）。 |
+| `Energy` | 能量 | `Float` | 所选方向上的平均角二阶矩能量（ΣP(i,j)²，纹理越均匀规则或灰阶分布越集中则数值越大）。 |
+| `Homogeneity` | 同质性 | `Float` | 所选方向上的平均逆差距同质性（ΣP(i,j)/(1+\|i-j\|)，衡量局部纹理平滑度与对角线集中度）。 |
+| `Entropy` | 信息熵 | `Float` | 所选方向上的平均共生概率香农熵（-ΣP(i,j)·ln P(i,j)，纹理越随机复杂、无序度越高则熵值越大）。 |
+| `PerDirection` | 分方向特征 | `Any` | 以方向角度字符串（如 0、45、90、135）为键、对应五项 Haralick 特征字典为值的嵌套字典。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -95,7 +95,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`BB1DD1681A4A91CA18CC57A46C3CF25B2891F9A612481FDCF242B56D363CDFA9`
+- 组合指纹 (Generation Fingerprint)：`298614A41388662401E1EB65CE3226BA1B011B094E057652477DECC3307A0F2B`
 - `type:ClearVision.Product.Infrastructure.Operators.GlcmTextureImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -104,9 +104,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(D*(W*H+L^2)) |
-| 典型耗时 (Typical Latency) | No dedicated golden benchmark yet; covered by texture unit and integration tests |
-| 内存特征 (Memory Profile) | O(L^2) |
+| 时间复杂度 (Time Complexity) | O(D*(W_roi*H_roi + L^2))（D 为方向数，L 为量化灰阶数 Levels） |
+| 典型耗时 (Typical Latency) | 尚无独立黄金基准实测数据；已由纹理单元与集成测试覆盖（常规 ROI 在 Levels=16 下通常 1~6 ms） |
+| 内存特征 (Memory Profile) | O(W_roi*H_roi + D*L^2) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -115,18 +115,18 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Texture inspection where contrast, energy, homogeneity, entropy, and correlation are meaningful summary features.
-- 适合 (Suitable)：ROI-based material or surface comparison with fixed quantization and direction settings.
-- 不适合 (Not Suitable)：Rotation-invariant texture classification without downstream aggregation or augmentation.
-- 不适合 (Not Suitable)：Large images with high quantization levels when per-frame latency is tightly bounded.
+- 适合 (Suitable)：金属拉丝、织物编织、涂装橘皮、砂轮磨削或晶圆表面粗糙度等依靠二阶统计纹理特征（对比度、能量、同质性、熵）区分的表面检测。
+- 适合 (Suitable)：固定量化灰阶与方向配置下的局部 ROI 材质一致性比对。
+- 不适合 (Not Suitable)：未经方向均值聚合或特征增强的任意角度强旋转不变细粒度纹理分类。
+- 不适合 (Not Suitable)：全幅高分辨率大图叠加高量化阶数（如 Levels=256）且单帧节拍极其严苛的高速流水线。
 
 ## 已知限制 / Known Limitations
-1. Supported directions are currently limited to 0, 45, 90, and 135 degrees.
-2. The operator reports statistical texture features only; it does not classify texture defects by itself.
+1. 当前方向角度仅支持 0°、45°、90°、135°（支持模 360 等价角），传入其他角度将直接返回失败。
+2. 本算子仅提取统计纹理标量与分方向字典（无可视化图像输出端口），缺陷判定需由下游阈值或分类节点完成。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

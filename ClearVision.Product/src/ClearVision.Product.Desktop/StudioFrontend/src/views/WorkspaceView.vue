@@ -208,6 +208,11 @@ async function handleUnsavedSaveAndContinue(): Promise<void> {
   unsavedGuardSaving.value = true;
   try {
     const { revision } = await workspace.saveProject();
+    if (workspace.dirty) {
+      pushToast(`工程已保存（rev #${revision ?? '--'}），期间产生的新修改待再次保存`, 'warning');
+      resolveUnsavedGuard(false);
+      return;
+    }
     pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
     resolveUnsavedGuard(true);
   } catch (err) {
@@ -320,6 +325,7 @@ async function handleExportCurrent(): Promise<void> {
 }
 
 async function handleSave(): Promise<void> {
+  if (workspace.saving) return;
   if (isReadOnly.value) {
     pushToast('当前账号为只读模式，保存工程需要工程师或管理员权限', 'warning');
     return;
@@ -341,7 +347,7 @@ async function handleSave(): Promise<void> {
 function handleKeyDown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
     event.preventDefault();
-    void handleSave();
+    if (!event.repeat) void handleSave();
   }
 }
 

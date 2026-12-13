@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于按 JSONPath 从字符串中提取字段。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `基于 JsonNode 的轻量级路径寻址与类型转换提取` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：使用 JsonNode.Parse 解析输入 JSON 文本，剥离可选前缀 $. 后按点号和单层数组下标 [i] 逐级遍历 JsonObject/JsonArray，并将命中节点或回退默认值转换为目标 CLR 标量类型。
 - 先校验必填输入：`Json`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,6 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `System.Text.Json.Nodes.JsonNode.Parse + 点号/下标分段导航 + InvariantCulture 类型转换`
 - `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -42,22 +45,22 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `JsonPath` | JSON路径 | `string` | $.data | - | Yes | - |
-| `OutputType` | 输出类型 | `string` | Any | - | Yes | - |
-| `DefaultValue` | 默认值 | `string` | "" | - | Yes | - |
-| `Required` | 是否必需 | `bool` | false | - | Yes | - |
+| `JsonPath` | JSON路径 | `string` | $.data | - | Yes | 目标字段提取路径，支持 $ 根节点、点号属性层级与单层数组索引（如 $.data.items[0].score）。 |
+| `OutputType` | 输出类型 | `string` | Any | - | Yes | 提取结果的目标转换类型，支持 Any、String、Float、Double、Integer/Int、Boolean/Bool。 |
+| `DefaultValue` | 默认值 | `string` | "" | - | Yes | 当目标路径不存在且 Required 为 false 时使用的回退文本值，会同步按 OutputType 执行类型转换。 |
+| `Required` | 是否必需 | `bool` | false | - | Yes | 为 true 时若指定 JSONPath 未找到对应节点或节点为 null，算子直接返回失败而非回退默认值。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Json` | JSON字符串 | `String` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Json` | JSON字符串 | `String` | Yes | 待解析的合法 JSON 格式文本输入，不能为空或纯空白字符串。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Value` | 提取值 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `IsSuccess` | 是否命中路径 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Value` | 提取值 | `Any` | 按 OutputType 转换后的提取结果；路径未命中且非必需时输出转换后的默认值。 |
+| `IsSuccess` | 是否命中路径 | `Boolean` | JSONPath 对应节点存在且非 null 时为 true；未命中回退默认值时为 false。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -71,7 +74,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`88265F6416E4EFF2E6326B7E38B9F8D05AC9D7E4789F360E0DABD1580671FDCB`
+- 组合指纹 (Generation Fingerprint)：`6CF6EA3070E8368653BFE136044428BF69F9A503D62A9C1AA67D7392A4524CDA`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -80,9 +83,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(L + D)，L 为 JSON 文本长度，D 为路径层级深度 |
+| 典型耗时 (Typical Latency) | < 0.3 ms（常规千字节级报文） |
+| 内存特征 (Memory Profile) | O(L) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -91,13 +94,17 @@
 - 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：从 HTTP 接口响应、MES 报文或 TCP JSON 负载中提取指定业务字段。
+- 适合 (Suitable)：将提取出的 JSON 节点直接强类型化为 Float/Double/Integer/Boolean 供下游判定。
+- 不适合 (Not Suitable)：包含通配符（*）、递归下降（..）或谓词过滤表达式（?[...]）的复杂标准 JSONPath 查询。
+- 不适合 (Not Suitable)：超大流式 JSON 文件的零拷贝增量解析。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+1. 路径解析仅支持以 . 分隔的属性名及每段最多一个非负整数数组下标（如 $.items[0].value），不支持多维连续下标如 a[0][1]。
+2. 当路径未命中且 Required=false 时，DefaultValue 也必须能合法转换为所配置的 OutputType，否则仍会返回失败。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

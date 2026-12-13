@@ -16,30 +16,41 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "写入单次运行变量或项目全局变量",
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "variable-write")]
-[InputPort("Value", "值", PortDataType.Any, IsRequired = false)]
-[OutputPort("VariableName", "变量名", PortDataType.String)]
-[OutputPort("Value", "写入的值", PortDataType.Any)]
-[OutputPort("CycleCount", "循环计数", PortDataType.Integer)]
-[OperatorParam("Scope", "作用域", "enum", DefaultValue = "Run", Options = new[] { "Run|单次运行", "Project|项目全局" })]
+[AlgorithmInfo(
+    Name = "带上游状态门控的多作用域变量转换与受控写入",
+    CoreApi = "EvaluateInputStatusGate + ProjectVariableValueTransform + IVariableContext.SetValue / IProjectVariableSession.SetValue",
+    ImplementationStrategy = "先评估可选的上游状态门控字段（RequireInputStatus），若未放行则跳过写入或报错；放行后按 InputFieldName 路径、Value 端口、同名输入键或 StaticValue 解析待写值，经可选项目表达式求值与目标类型转换后写入运行上下文或项目变量会话。",
+    TimeComplexity = "O(D)，D 为上游字段路径层级深度（无路径时 O(1)）",
+    TypicalLatency = "< 0.1 ms",
+    SpaceComplexity = "O(1)",
+    SuitableUseCases = new[] { "将检测测量值、通信解析字段或配方状态写回单次运行变量或跨周期项目全局变量。", "配合 RequireInputStatus 仅当通信解析成功（如 ResponseAccepted=true）或检测 OK 时才安全更新全局变量。" },
+    UnsuitableUseCases = new[] { "高并发多线程无序争用同一变量的复杂累加（数值自增应优先使用变量递增算子的 IncrementAtomic）。", "向 Project 作用域写入 Object 任意复杂引用对象。" },
+    KnownLimitations = new[] { "启用 UseInputValue 且显式配置了 InputFieldName 时，若上游输入中找不到该路径会直接报错而不会回退到 StaticValue。", "Exact 整数转换模式下拒绝写入含非零小数部分的浮点值。" }
+)]
+[InputPort("Value", "值", PortDataType.Any, IsRequired = false, Description = "待写入变量的上游输入数据；未配置 InputFieldName 且启用 UseInputValue 时优先读取该端口。")]
+[OutputPort("VariableName", "变量名", PortDataType.String, Description = "目标写入变量的名称。")]
+[OutputPort("Value", "写入的值", PortDataType.Any, Description = "类型转换与可选表达式计算后实际写入变量的值；当门控跳过写入时为空字符串。")]
+[OutputPort("CycleCount", "循环计数", PortDataType.Integer, Description = "当前工作流运行上下文的循环执行计数值。")]
+[OperatorParam("Scope", "作用域", "enum", DefaultValue = "Run", Options = new[] { "Run|单次运行", "Project|项目全局" }, Description = "目标变量所属作用域：Run 写入当次流程内存上下文，Project 写入项目级全局会话并递增版本号。")]
 [OperatorParam("VariableId", "变量ID", "string", Description = "Project 作用域变量的稳定 ID", DefaultValue = "")]
 [OperatorParam("VariableName", "变量名", "string", Description = "要写入的变量名称", DefaultValue = "")]
-[OperatorParam("DataType", "数据类型", "enum", DefaultValue = "String", Options = new[] { "String|字符串", "Int|整数", "Double|浮点数", "Bool|布尔值", "Object|对象" })]
+[OperatorParam("DataType", "数据类型", "enum", DefaultValue = "String", Options = new[] { "String|字符串", "Int|整数", "Double|浮点数", "Bool|布尔值", "Object|对象" }, Description = "Run 作用域与静态值的目标转换类型（Project 作用域实际按变量定义类型转换，且不支持 Object）。")]
 [OperatorParam("UseInputValue", "使用输入值", "bool", Description = "优先使用上游输入值，否则使用静态值", DefaultValue = true)]
 [OperatorParam("StaticValue", "静态值", "string", Description = "没有上游输入时使用的值", DefaultValue = "0")]
-[OutputPort("VariableId", "Variable Id", PortDataType.String)]
-[OutputPort("ValueType", "Value Type", PortDataType.String)]
-[OutputPort("Version", "Version", PortDataType.Integer)]
-[OutputPort("UpdatedAtUtc", "Updated At UTC", PortDataType.String)]
-[OutputPort("UpdatedBy", "Updated By", PortDataType.String)]
-[OutputPort("WriteSkipped", "Write Skipped", PortDataType.Boolean)]
-[OutputPort("SkipReason", "Skip Reason", PortDataType.String)]
-[OutputPort("InputStatusValue", "Input Status Value", PortDataType.String)]
-[OperatorParam("ConversionMode", "Conversion Mode", "enum", DefaultValue = "Exact", Options = new[] { "Exact|Exact", "Round|Round", "Floor|Floor", "Ceiling|Ceiling", "Truncate|Truncate" })]
-[OperatorParam("Expression", "Expression", "string", Description = "Optional controlled expression evaluated before Project variable write. Use value for the raw input.", DefaultValue = "")]
-[OperatorParam("InputFieldName", "Input Field Name", "string", Description = "Optional upstream field path such as ParsedFields.score.", DefaultValue = "")]
-[OperatorParam("RequireInputStatus", "Require Input Status", "bool", Description = "When enabled, write only if the configured upstream status field is true/OK/PASS/1.", DefaultValue = false)]
-[OperatorParam("InputStatusFieldName", "Input Status Field Name", "string", Description = "Optional upstream status field path such as Status or ResponseAccepted.", DefaultValue = "Status")]
-[OperatorParam("FailOnInputStatusFalse", "Fail On Input Status False", "bool", Description = "Return failure instead of a skipped write when the upstream status is false or missing.", DefaultValue = false)]
+[OutputPort("VariableId", "Variable Id", PortDataType.String, Description = "Project 作用域下目标变量的 GUID 标识符（Run 作用域下为空字符串）。")]
+[OutputPort("ValueType", "Value Type", PortDataType.String, Description = "实际写入目标变量的数据类型名称。")]
+[OutputPort("Version", "Version", PortDataType.Integer, Description = "Project 作用域写入成功后的最新快照版本号（跳过写入或 Run 作用域下为 0）。")]
+[OutputPort("UpdatedAtUtc", "Updated At UTC", PortDataType.String, Description = "Project 作用域写入成功后的 ISO-8601 UTC 更新时间戳（跳过写入或 Run 作用域下为空）。")]
+[OutputPort("UpdatedBy", "Updated By", PortDataType.String, Description = "本次写入记录的更新来源标识（VariableWrite 或 Run；跳过写入时为空）。")]
+[OutputPort("WriteSkipped", "Write Skipped", PortDataType.Boolean, Description = "因 RequireInputStatus 状态门控未通过且未启用失败中断而跳过本次写入时输出 true。")]
+[OutputPort("SkipReason", "Skip Reason", PortDataType.String, Description = "跳过写入时的具体门控拦截原因说明；正常写入成功时为空字符串。")]
+[OutputPort("InputStatusValue", "Input Status Value", PortDataType.String, Description = "启用 RequireInputStatus 时实际读取到的上游状态字段格式化文本值。")]
+[OperatorParam("ConversionMode", "Conversion Mode", "enum", DefaultValue = "Exact", Options = new[] { "Exact|精确转换", "Round|四舍五入", "Floor|向下取整", "Ceiling|向上取整", "Truncate|截断" }, Description = "写入整数类型变量时的浮点小数舍入转换策略；Exact 模式拒绝带小数部分的数值。")]
+[OperatorParam("Expression", "Expression", "string", Description = "项目变量写入前可选执行的受控转换表达式，使用 value 引用待写入的原始输入值。", DefaultValue = "")]
+[OperatorParam("InputFieldName", "Input Field Name", "string", Description = "可选上游字段路径，用于从输入字典中提取嵌套子字段写入，例如 ParsedFields.score。", DefaultValue = "")]
+[OperatorParam("RequireInputStatus", "Require Input Status", "bool", Description = "启用后，仅当配置的上游状态字段值为 true、OK、PASS 或非零数值时才执行写入。", DefaultValue = false)]
+[OperatorParam("InputStatusFieldName", "Input Status Field Name", "string", Description = "启用状态门控时要检查的上游状态字段路径，例如 Status 或 ResponseAccepted。", DefaultValue = "Status")]
+[OperatorParam("FailOnInputStatusFalse", "Fail On Input Status False", "bool", Description = "启用状态门控后，若上游状态为 false、无法解析或字段缺失则直接返回算子失败，而非仅跳过写入。", DefaultValue = false)]
 public class VariableWriteOperator : OperatorBase
 {
     private readonly IVariableContext _variableContext;

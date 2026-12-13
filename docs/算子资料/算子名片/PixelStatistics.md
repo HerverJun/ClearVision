@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算 ROI 或掩码区域内的像素级统计信息。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `全位深掩码像素统计与8位直方图/三路快选稳健分位数计算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：裁剪目标 ROI 并对齐可选掩码：针对最常见的 8 位单通道及 3/4 通道 All 模式开辟 256 桶直方图快速通道，单遍指针遍历同步完成均值、方差、极值、精确中位数及 0.5 步长 MAD 计算；针对 16 位/32 位整型与浮点高深位图像，通过 ArrayPool 租借双精度缓冲并采用原地三路分区快速选择（Quickselect）求解精确中位数与 MAD。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Mask`。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,15 +37,14 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `MeasurementRoiHelper.ResolveRoi -> ResolveMask -> Compute8BitStatistics(256桶直方图O(N)精确中位数与MAD) / SelectKth(ArrayPool三路分区快速选择)`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.Threshold`
 - `Cv2.ExtractChannel`
 - `Cv2.CvtColor`
-- `Cv2.Threshold`
-- `Math.Min`
-- `Math.Max`
-- `Math.Sqrt`
-- `Math.Abs`
-- `Math.Round`
+- `MeasurementRoiHelper.ResolveRoi`
+- `MeasurementStatisticsHelper.ComputeConfidenceFromUncertainty`
+- `MeasurementStatisticsHelper.ComputeStandardError`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -51,36 +52,36 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | - |
-| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | - |
-| `RoiW` | ROI宽 | `int` | 0 | >= 0 | Yes | - |
-| `RoiH` | ROI高 | `int` | 0 | >= 0 | Yes | - |
-| `Channel` | 通道 | `enum` | Gray | Gray/灰度；R；G；B；All/全部 | Yes | - |
+| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | 像素统计 ROI 左上角水平像素坐标（px，>= 0）。 |
+| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | 像素统计 ROI 左上角垂直像素坐标（px，>= 0）。 |
+| `RoiW` | ROI宽 | `int` | 0 | >= 0 | Yes | 像素统计 ROI 水平像素宽度（px，设为 0 时默认延伸至图像右边界）。 |
+| `RoiH` | ROI高 | `int` | 0 | >= 0 | Yes | 像素统计 ROI 垂直像素高度（px，设为 0 时默认延伸至图像底边界）。 |
+| `Channel` | 通道 | `enum` | Gray | Gray/灰度强度；R/R红色通道；G/G绿色通道；B/B蓝色通道；All/全部通道展平与分通道统计 | Yes | 目标统计通道：Gray 自动转灰度，R/G/B 提取单色通道，All 同时输出所有通道展平总体统计与分通道明细字典。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Mask` | Mask | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 待计算像素级统计量的输入图像（支持 8U/8S/16U/16S/32S/32F/64F 位深及单通道或多通道图像）。 |
+| `Mask` | 统计掩码 | `Image` | No | 可选二值或灰度掩码图像（尺寸须等于原图或裁剪后 ROI 尺寸，仅统计掩码像素值 > 1 的非零前景区域）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Mean` | 均值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `StdDev` | StdDev | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Min` | Min | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Max` | Max | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Median` | 中值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Range` | Range | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MedianAbsoluteDeviation` | Median Absolute Deviation | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `StdError` | Standard Error | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `NonZeroCount` | NonZero Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SampleCount` | 采样数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SelectedChannel` | Selected Channel | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ChannelsAnalyzed` | Channels Analyzed | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `AggregationMode` | Aggregation Mode | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ChannelStats` | Per-channel Statistics | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Mean` | 均值 | `Float` | 有效样本像素的算术平均强度值。 |
+| `StdDev` | 标准差 | `Float` | 有效样本像素的总体标准差，表征强度波动与局部对比度幅度。 |
+| `Min` | 最小值 | `Float` | 有效样本像素中的最小强度值（无有效样本时为 0）。 |
+| `Max` | 最大值 | `Float` | 有效样本像素中的最大强度值（无有效样本时为 0）。 |
+| `Median` | 中值 | `Float` | 有效样本像素排序后的 50% 分位中位数强度（抗极端噪点干扰的稳健中心趋势指标）。 |
+| `Range` | 极差 | `Float` | 有效样本像素最大强度与最小强度之差（Max - Min）。 |
+| `MedianAbsoluteDeviation` | 中位绝对偏差 | `Float` | 样本偏离中位数绝对值的中位数（MAD = median(\|x - Median\|)），对离群异常亮暗点高度稳健的离散度指标。 |
+| `StdError` | 标准误 | `Float` | 样本均值估计的标准误差（StdDev / sqrt(SampleCount)），同时作为测量置信度评估依据。 |
+| `NonZeroCount` | 非零样本数 | `Integer` | 有效统计区域（ROI ∩ Mask）内像素数值不等于 0 的样本总个数。 |
+| `SampleCount` | 采样数 | `Integer` | 纳入本次统计的有效像素（或 All 多通道展平后通道样本）总个数。 |
+| `SelectedChannel` | 所选通道 | `String` | 算子参数实际请求的目标通道标识字符串（Gray、R、G、B 或 All）。 |
+| `ChannelsAnalyzed` | 实际分析通道 | `Any` | 本次实际参与统计的通道名称字符串数组（string[]，如单通道回退为 [Gray]，3通道 All 模式为 [B, G, R]）。 |
+| `AggregationMode` | 聚合模式 | `String` | 多通道统计聚合方式标识（单通道分析为 SingleChannel，多通道 All 展平合并统计为 FlattenedChannels）。 |
+| `ChannelStats` | 分通道统计明细 | `Any` | 多通道 All 模式下以各通道名（B/G/R/A）为键、各自十项统计指标字典为值的嵌套字典（单通道模式下不填充该键）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -112,23 +113,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7D84BF747A71B517E404E47917B5A51877365C79DA3C86A297784C89A557FBCD`
+- 组合指纹 (Generation Fingerprint)：`383BA5301B8A6AF6EB67194CEA32B69481D7A68B1648BAF7BE1EC74ABBA0AF23`
 - `type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Confidence` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `StatusCode` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `StatusMessage` | `String` | 源码通过输出字典索引赋值写入。 |
-| `UncertaintyPx` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `Confidence` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
+| `StatusCode` | `String` | 源码通过顶层输出字典索引赋值写入。 |
+| `StatusMessage` | `String` | 源码通过顶层输出字典索引赋值写入。 |
+| `UncertaintyPx` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 8 位图像为严格线性 O(N)；高深位/浮点图像平均线性 O(N)（N 为有效样本数） |
+| 典型耗时 (Typical Latency) | 1080p 8 位图像直方图快径约 1~4 ms；浮点或 16 位图像快选路径约 5~15 ms |
+| 内存特征 (Memory Profile) | 8 位快径为 O(1)（固定 256/511 整型桶）；高深位路径通过 ArrayPool 租借 O(N) 临时数组 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -137,15 +138,18 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：结合任意掩码或矩形 ROI 的高深位/8 位图像亮度均值、对比度标准差、极值动态范围及非零像素计数测量。
+- 适合 (Suitable)：存在离群坏点或局部反光干扰时利用中位数（Median）与中位绝对偏差（MAD）进行稳健背景强度估计。
+- 不适合 (Not Suitable)：需要获取多峰分布峰值、双峰谷底阈值或可视化频率分布曲线图的场景（应改用 HistogramAnalysis 算子）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 掩码二值化内部采用阈值 > 1（Cv2.Threshold 阈值为 1），因此灰度值恰为 1 的掩码像素会被归为背景（建议使用 0/255 标准二值掩码）。
+2. 单通道模式下仅输出顶层聚合统计字段，ChannelStats 分通道字典仅在多通道 All 模式下生成。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

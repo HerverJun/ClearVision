@@ -30,6 +30,7 @@ public abstract class PlcBaseClient : IPlcClient
     protected NetworkStream? _networkStream;
     protected DateTime _lastCommunicationTime = DateTime.MinValue;
     protected bool _disposed;
+    private volatile bool _handshakeCompleted;
     private int _disposeState;
 
     // ─── 日志 ──────────────────────────────────────────────
@@ -50,7 +51,7 @@ public abstract class PlcBaseClient : IPlcClient
     {
         get
         {
-            if (_disposed)
+            if (_disposed || !_handshakeCompleted)
                 return false;
 
             var client = _tcpClient;
@@ -133,6 +134,7 @@ public abstract class PlcBaseClient : IPlcClient
 
             try
             {
+                _handshakeCompleted = false;
                 if (UsesManagedTcpTransport)
                 {
                     var tcpClient = new TcpClient { NoDelay = true };
@@ -154,6 +156,7 @@ public abstract class PlcBaseClient : IPlcClient
                     return false;
                 }
 
+                _handshakeCompleted = true;
                 _lastCommunicationTime = DateTime.Now;
 
                 Connected?.Invoke(this, new ConnectionEventArgs
@@ -637,6 +640,7 @@ public abstract class PlcBaseClient : IPlcClient
     {
         _logger.LogInformation("[{ClientType}] 正在断开连接...", GetType().Name);
 
+        _handshakeCompleted = false;
         try
         {
             await DisconnectCoreAsync();
@@ -755,6 +759,7 @@ public abstract class PlcBaseClient : IPlcClient
 
     protected virtual void ForcePhysicalClose()
     {
+        _handshakeCompleted = false;
         try
         {
             _networkStream?.Close();
@@ -772,6 +777,7 @@ public abstract class PlcBaseClient : IPlcClient
             return;
 
         _disposed = true;
+        _handshakeCompleted = false;
         var hasResources = HasActiveConnectionResources();
 
         try
