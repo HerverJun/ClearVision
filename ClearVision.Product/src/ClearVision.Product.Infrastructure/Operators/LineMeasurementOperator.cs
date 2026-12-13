@@ -656,7 +656,7 @@ public class LineMeasurementOperator : OperatorBase
                 }
 
                 var center = IndustrialCaliperKernel.InterpolatePosition(scanStart, scanEnd, centers[0], sampleCount);
-                refinedCenters.Add(new Point2d(center.X, center.Y));
+                refinedCenters.Add(new Point2d((float)center.X, (float)center.Y));
             }
         }
 

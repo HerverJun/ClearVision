@@ -42,9 +42,10 @@ public class LineMeasurementCoreTests
     [InlineData(100, 50)]
     [InlineData(80, 40)]
     [InlineData(40, 40)]
-    [InlineData(25, 25)]
-    [InlineData(10, 10)]
-    public void ResolveFitLineSeedThreshold_ShouldPreserveLegacyAbove40AndRespectLowThresholds(int input, int expected)
+    [InlineData(25, 40)]
+    [InlineData(22, 40)]
+    [InlineData(10, 40)]
+    public void ResolveFitLineSeedThreshold_ShouldEnforceMinimumSeedThresholdOf40(int input, int expected)
     {
         LineMeasurementCore.ResolveFitLineSeedThreshold(input).Should().Be(expected);
     }

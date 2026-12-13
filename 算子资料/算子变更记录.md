@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-12 15:11:39 +00:00`
+> 生成时间 / Generated At: `2026-12-13 23:22:29 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -1602,6 +1602,7 @@
 ### OperatorType.LineMeasurement / 直线测量
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.3.0` | `2026-12-13T23:22:29.3380172+08:00` | `08BD00ED93C4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.3.0` | `2026-12-12T13:56:29.2803540+00:00` | `329356B95263` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.1` | `2026-07-16T01:07:27.7681703+08:00` | `49DA9D751D73` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.2.0` | `2026-07-16T01:06:46.0334378+08:00` | `C248D07D58A3` | `operator-runtime-metadata-v2:image-contract-v2.1` |
