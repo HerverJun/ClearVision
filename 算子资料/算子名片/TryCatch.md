@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于将输入透传到 Try 分支并输出空 Catch/无错误状态；本算子不捕获下游异常。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `兼容拓扑的 Try 分支零拷贝/引用计数透传` 为主；元数据未声明更多细分时，以当前源码实现为准。
 该类算子主要对上游值、集合或流程状态做判断、转换、聚合或路由，不直接改写图像像素。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：作为历史流程拓扑兼容的同步透传节点，读取可选 Input 输入（若为 ImageWrapper 则增加引用计数防止提前释放）后直接写入 Try 端口，同时固定输出 Catch=null、Error 为空字符串及 HasError=false。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Input`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,6 +38,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `inputs.TryGetValue(Input) + ImageWrapper.AddRef -> Try 端口透传`
 - `OperatorBase.Get*Param(...)`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
@@ -51,15 +54,15 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Input` | 输入 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Input` | 输入 | `Any` | No | 可选的上游输入载荷；非空时原样透传至 Try 分支（图像包装对象自动增加引用计数）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Try` | Try分支 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Catch` | Catch分支 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Error` | 错误信息 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `HasError` | 是否有错 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Try` | Try分支 | `Any` | 主路径透传输出端口，输出上游传入的 Input 对象（未连接输入或为 null 时输出 null）。 |
+| `Catch` | Catch分支 | `Any` | 兼容保留的异常分支输出端口；因当前节点不执行下游异常捕获，运行时恒输出 null。 |
+| `Error` | 错误信息 | `String` | 兼容保留的错误消息文本端口；运行时恒输出空字符串。 |
+| `HasError` | 是否有错 | `Boolean` | 兼容保留的错误标志端口；运行时恒输出 false。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -73,7 +76,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DFF8F58801CC6A5CB155F6BA06FE27657FF06E5120D406FFBBC0D173FBC2DAD4`
+- 组合指纹 (Generation Fingerprint)：`C97DE9D9029E4DC9699A8A55EAA05A5F878FAC52EADCA9664A595F8E9FEBF4F8`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -82,9 +85,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1) |
+| 典型耗时 (Typical Latency) | < 0.05 ms |
+| 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -92,13 +95,16 @@
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要对上游结果做判断、转换、聚合、计数、延时或流程路由的场景。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：兼容已包含 TryCatch 节点的存量工程流程拓扑并保持数据与图像引用正常向下游传递。
+- 适合 (Suitable)：在流程图上作为显式的主路径（Try 分支）接入标记点。
+- 不适合 (Not Suitable)：期望拦截或吞掉下游算子运行时抛出的异常或执行失败（本算子不包裹下游子图执行，不具备异常捕获能力）。
+- 不适合 (Not Suitable)：基于业务错误码的容错分流路由（应改用条件分支检查通信/解析状态端口，如 ParseSuccess 或 EvaluationSuccess）。
 
 ## 已知限制 / Known Limitations
-1. 当前名片仅根据源码和元数据描述算子契约，不替代现场样本验收或专项性能基准。
+1. 算子本身仅执行单节点同步透传，不会捕获上游或下游任何算子的失败与异常，Catch 端口恒为 null、HasError 恒为 false。
+2. EnableCatch、CatchOutputError 与 CatchOutputStackTrace 三个参数仅保留用于旧版配置反序列化兼容，不改变运行时行为。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

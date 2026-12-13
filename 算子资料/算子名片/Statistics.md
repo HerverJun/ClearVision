@@ -25,48 +25,47 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于基于滚动历史计算均值、标准差和 Cpk 统计结果。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `基于单调双端队列与增量平方和的滚动窗口 SPC 过程能力统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按算子实例 ID 维护线程安全的滑动窗口队列、累加和/平方和及单调极值候选链表，O(1) 均摊更新均值、无偏样本标准差与极值；当同时配置 USL/LSL 且样本数 >= 2、标准差 > 0 时计算 Cpk 并以 1.33 判定过程能力，后台定期清理过期 TTL 状态。
 - 先校验必填输入：`Value`；缺失时通常返回失败结果。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `ExecutionStateKey 状态隔离 + 单调链表 O(1) 极值维护 + 样本标准差与 Cp/Cpk 计算`
 - `OperatorBase.Get*Param(...)`
-- `Math.Min`
-- `Math.Round`
-- `Math.Sqrt`
-- `Math.Max`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `USL` | 规格上限 | `double` | "" | - | Yes | 可选项。当同时提供 USL 和 LSL 时才会计算 Cpk。 |
-| `LSL` | 规格下限 | `double` | "" | - | Yes | 可选项。当同时提供 USL 和 LSL 时才会计算 Cpk。 |
-| `WindowSize` | 窗口大小 | `int` | 1000 | [2, 50000] | Yes | - |
-| `StateTtlMinutes` | 状态保留时间（分钟） | `int` | 120 | [1, 10080] | Yes | - |
-| `Reset` | 重置历史 | `bool` | false | - | Yes | - |
+| `USL` | 规格上限 | `double` | "" | - | Yes | 可选规格上限（需严格大于 LSL）；仅当 USL 与 LSL 同时配置且有效样本数 >= 2 时计算 Cpk。 |
+| `LSL` | 规格下限 | `double` | "" | - | Yes | 可选规格下限（需严格小于 USL）；仅当 USL 与 LSL 同时配置且有效样本数 >= 2 时计算 Cpk。 |
+| `WindowSize` | 窗口大小 | `int` | 1000 | [2, 50000] | Yes | 滚动历史统计窗口保留的最大样本容量（范围 2~50000），超出后按先进先出淘汰最旧样本。 |
+| `StateTtlMinutes` | 状态保留时间（分钟） | `int` | 120 | [1, 10080] | Yes | 算子内存统计状态的空闲存活时长（分钟，范围 1~10080），超时未触发将被后台自动回收。 |
+| `Reset` | 重置历史 | `bool` | false | - | Yes | 为 true 时在写入本次样本前先清空该节点的全部滚动历史累计数据。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Value` | Input Value | `Float` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Value` | 输入数值 | `Float` | Yes | 当前检测周期追加进滚动统计窗口的样本测量数值。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Mean` | 均值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `StdDev` | StdDev | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Min` | Min | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Max` | Max | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Cpk` | Cpk | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `IsCapable` | Is Capable | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Mean` | 均值 | `Float` | 当前滑动窗口内所有有效历史样本的算术平均值。 |
+| `StdDev` | 标准差 | `Float` | 当前滑动窗口样本的无偏样本标准差（分母为 N-1）；单样本时输出 0。 |
+| `Count` | 样本数 | `Integer` | 当前滑动窗口内累计的有效样本数量（不超过 WindowSize）。 |
+| `Min` | 最小值 | `Float` | 当前滑动窗口内历史样本的最小值。 |
+| `Max` | 最大值 | `Float` | 当前滑动窗口内历史样本的最大值。 |
+| `Cpk` | Cpk指数 | `Float` | 制程能力指数 min(CPU, CPL)，四舍五入保留 4 位小数；未同时配置 USL/LSL 或样本不足/零方差时不输出此键。 |
+| `IsCapable` | 过程能力达标 | `Boolean` | 制程能力是否达标（Cpk >= 1.33 时为 true）；仅在成功计算出 Cpk 时包含此输出键。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -80,23 +79,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`710F28CB4814E73B1059B1212C77D40EC4F1581D3EFCE546EAD06B260EEE6293`
+- 组合指纹 (Generation Fingerprint)：`3702AC54EC6909174F9948D99C943AFFA936CCF64FCD75F6166BDDE629385EE8`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `CPL` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CPU` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Cp` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Range` | `Any` | 源码输出字典初始化中可见字段。 |
+| `CPL` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `CPU` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `Cp` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `Range` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | 单次样本更新均摊 O(1)；触发每 5 分钟一次的过期状态扫描时 O(M) |
+| 典型耗时 (Typical Latency) | < 0.1 ms |
+| 内存特征 (Memory Profile) | O(W)，W 为滚动窗口容量 WindowSize |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -105,16 +104,20 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：产线关键尺寸在线 SPC 滚动监控、均值漂移跟踪与 Cpk 过程能力实时评估。
+- 适合 (Suitable)：长周期连续检测下的滑动窗口极值与波动率（样本标准差）统计。
+- 不适合 (Not Suitable)：需要跨进程重启持久化的历史统计（内存状态在应用重启后清空）。
+- 不适合 (Not Suitable)：超大窗口且数值量级极高但波动极微小时的高精度方差分析（一趟平方和公式存在浮点灾难性抵消风险）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-4. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 仅当同时配置合法 USL > LSL、样本数 Count >= 2 且 StdDev > 0 时，输出字典中才会包含 Cpk 与 IsCapable 字段。
+2. Reset 参数若保持为 true，每次执行都会先清空历史队列，导致窗口样本数始终为 1 且无法产出 Cpk。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

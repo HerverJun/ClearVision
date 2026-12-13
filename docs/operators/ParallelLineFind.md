@@ -21,19 +21,22 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于在图像中查找最佳近似平行线对。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `霍夫边缘平行线对优选` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：对灰度图执行高斯平滑、Canny 边缘提取与 3x3 形态学闭运算后，利用概率霍夫变换检测候选线段并按长度与位姿剪枝（最多保留 48 条），再在角度容差、法向间距范围与投影重叠率（>= 0.25）约束下按综合代价选出最优平行线对。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `OpenCvSharp.GaussianBlur + Canny + MorphologyEx(Close) + HoughLinesP + 几何约束成对评分`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.CvtColor`
 - `Cv2.GaussianBlur`
@@ -42,36 +45,32 @@
 - `Cv2.MorphologyEx`
 - `Cv2.HoughLinesP`
 - `Cv2.Line`
-- `Math.PI`
-- `Math.Abs`
-- `Math.Max`
-- `Math.Atan2`
-- `Math.Min`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `AngleTolerance` | 角度容差 | `double` | 5 | [0, 45] | Yes | - |
-| `MinLength` | 最小长度 | `double` | 40 | [1, 100000] | Yes | - |
-| `MinDistance` | 最小距离 | `double` | 2 | [0, 100000] | Yes | - |
-| `MaxDistance` | 最大距离 | `double` | 200 | [0, 100000] | Yes | - |
+| `AngleTolerance` | 角度容差 | `double` | 5 | [0, 45] | Yes | 判定两条线段近似平行的最大允许方向夹角偏差阈值（0.0~45.0°）。 |
+| `MinLength` | 最小长度 | `double` | 40 | [1, 100000] | Yes | 参与概率霍夫提取与平行配对的最短线段长度阈值（单位：px，>= 1.0）。 |
+| `MinDistance` | 最小距离 | `double` | 2 | [0, 100000] | Yes | 两条平行线段之间允许的最小法向垂直距离下限（单位：px，须不大于 MaxDistance）。 |
+| `MaxDistance` | 最大距离 | `double` | 200 | [0, 100000] | Yes | 两条平行线段之间允许的最大法向垂直距离上限（单位：px，须不小于 MinDistance）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待检测平行线对的输入图像，支持单通道灰度图或多通道彩色图。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Line1` | Line 1 | `LineData` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Line2` | Line 2 | `LineData` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Distance` | 距离 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Angle` | 角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PairCount` | Pair Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 结果图像 | `Image` | 在原图副本上分别以绿色和蓝色绘制最优平行线对 Line1 与 Line2 的可视化图像。 |
+| `Line1` | 直线1 | `LineData` | 最优平行线对中的第一条线段端点数据（LineData）；未检出时为零长度默认对象。 |
+| `Line2` | 直线2 | `LineData` | 最优平行线对中的第二条线段端点数据（LineData）；未检出时为零长度默认对象。 |
+| `Distance` | 距离 | `Float` | 检出平行线对之间的法向垂直间距（单位：px）；未检出时为 0。 |
+| `Angle` | 角度 | `Float` | 检出两条近似平行线之间的角度偏差绝对值（单位：°，范围 0~AngleTolerance）。 |
+| `PairCount` | 平行线对数 | `Integer` | 检出的有效平行线对数量（检出最佳线对时为 1，未检出时为 0）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -96,7 +95,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A1AD663C8E00D926A5A48051BB0C91BFEEE9D65075FF9CC518E4AC885786A97D`
+- 组合指纹 (Generation Fingerprint)：`1E8BBA88980F6978AB3D463D35A71631F9581CE7877EBE5739B42B4DE2806756`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -108,9 +107,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W*H + K^2)，其中 W*H 为图像像素数，K 为剪枝后保留的候选线段数（K <= 48） |
+| 典型耗时 (Typical Latency) | 通常 2~10 ms（取决于图像分辨率与边缘线段密度） |
+| 内存特征 (Memory Profile) | O(W*H + K)（灰度/边缘缓冲与候选线段列表） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -119,15 +118,20 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：导轨、引脚两侧边、狭缝、PCB 走线等具有清晰双侧直线边缘的平行线对定位。
+- 适合 (Suitable)：为下游宽度测量或边缘间距缺陷检测算子提供初始 Line1 / Line2 基准边线。
+- 不适合 (Not Suitable)：弯曲弧线边缘或梯度极弱、断裂严重导致霍夫线段长度不足的目标。
+- 不适合 (Not Suitable)：同一视野中需要同时返回多组独立平行线对的场景（当前仅输出最优 1 对）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 内部 Canny 阈值（60/180）与 HoughLinesP 累加器阈值（80）为固定经验值，低对比图像建议前置增强处理。
+2. 两条候选线段沿主方向投影重叠比例必须不低于 0.25 才会参与配对，错位过大的平行短线将被过滤。
+3. 单次执行最多输出 1 对最佳平行线（PairCount 为 0 或 1）。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

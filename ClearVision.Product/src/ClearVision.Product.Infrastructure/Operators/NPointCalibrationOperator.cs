@@ -22,7 +22,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [AlgorithmInfo(
     Name = "基于 RANSAC 与全内点重拟合的二维 N 点仿射/透视标定",
-    CoreApi = "NPointCalibrationSolver.Solve (Cv2.EstimateAffine2D / Cv2.FindHomography + RANSAC)",
+    CoreApi = "NPointCalibrationSolver.Solve (统一 2D 仿射/透视 RANSAC 标定求解器)",
     ImplementationStrategy = "解析 JSON 或集合形式的图像-世界坐标点对（支持 Enabled 开关过滤），校验源点与目标点非共线几何退化；在 Affine（至少 3 对点，6 自由度）或 Perspective（至少 4 对点，8 自由度单应性）模式下利用 RANSAC 剔除误匹配点对并基于内点集精确重求解，结合最大允许重投影误差、最小内点数及内点率门禁输出 PlanarTransform2D 类型的 CalibrationBundleV2。",
     TimeComplexity = "O(I * N)（I 为 RANSAC 实际迭代次数，N 为输入标定点对数量）",
     TypicalLatency = "< 2 ms（常规 9 点、12 点或数十点标定求解）",

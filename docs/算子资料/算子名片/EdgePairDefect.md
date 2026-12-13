@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DefectDetection`, `分类显示:缺陷检测`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DefectDetection`, `分类显示:缺陷检测`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于沿边缘对采样间距，按期望宽度与容差判定偏差点并输出缺陷数量和最大偏差。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `双边法向剖面边缘间距凹凸缺陷检测` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：优先读取输入端口 Line1/Line2（未连接时在 Canny/Sobel 边缘图上通过 HoughLinesP 自动优选贴近 ExpectedWidth 的平行线对），沿基准边线均匀采样 NumSamples 个截面，在自适应法向半径内利用 3x3 邻域质心重定位两侧真实边缘点，计算实测宽度与 ExpectedWidth 的偏差并将连续超差采样点聚类计为缺陷段。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Line1`、`Line2`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,6 +37,7 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `OpenCvSharp.Canny/Sobel 二值边缘图 + 可选 HoughLinesP 自动寻边 + 沿线等分法向局部边缘重定位 + 连续超差段统计`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Line`
 - `Cv2.Circle`
@@ -46,33 +49,32 @@
 - `Cv2.AddWeighted`
 - `Cv2.Threshold`
 - `Cv2.Canny`
-- `Math.Sqrt`
-- `Math.Max`
-- `Math.Ceiling`
+- `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ExpectedWidth` | 期望宽度 | `double` | 20 | [0, 100000] | Yes | - |
-| `Tolerance` | 容差 | `double` | 2 | [0, 100000] | Yes | - |
-| `NumSamples` | 采样数 | `int` | 100 | [5, 5000] | Yes | - |
-| `EdgeMethod` | 边缘方法 | `enum` | Canny | Canny；Sobel | Yes | - |
+| `ExpectedWidth` | 期望宽度 | `double` | 20 | [0, 100000] | Yes | 两条边缘之间的标准期望像素间距（单位：px，>= 0），同时指导自动寻边与偏差计算。 |
+| `Tolerance` | 容差 | `double` | 2 | [0, 100000] | Yes | 允许的间距正负容差上限（单位：px，>= 0）；当 \|实测宽度 - ExpectedWidth\| > Tolerance 时判为缺陷。 |
+| `NumSamples` | 采样数 | `int` | 100 | [5, 5000] | Yes | 沿边缘对纵向均匀分布的截面采样点总数量（5~5000）。 |
+| `EdgeMethod` | 边缘方法 | `enum` | Canny | Canny/Canny边缘；Sobel/Sobel梯度 | Yes | 提取局部边缘像素的算子方法：Canny 边缘更细且定位准，Sobel 梯度阈值化对缓变边缘更宽容。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Line1` | Line 1 | `LineData` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Line2` | Line 2 | `LineData` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 待检测双边间距缺陷的输入图像，支持灰度图或彩色图。 |
+| `Line1` | 边缘直线1 | `LineData` | No | 可选第一条基准边线（LineData 或端点字典）；与 Line2 同时提供时跳过内部霍夫自动寻边。 |
+| `Line2` | 边缘直线2 | `LineData` | No | 可选第二条基准边线（LineData 或端点字典），应与 Line1 近似平行且采样方向一致。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `DefectCount` | Defect Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxDeviation` | Max Deviation | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Deviations` | Deviations | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 结果图像 | `Image` | 绘制了绿/蓝基准边线、红色超差缺陷中点标记及缺陷段数/最大偏差文本的可视化图像。 |
+| `DefectCount` | 缺陷段数量 | `Integer` | 沿边线采样方向宽度偏差绝对值连续超出 Tolerance 的异常区段数量。 |
+| `MaxDeviation` | 最大偏差 | `Float` | 所有采样位置实测间距相对于 ExpectedWidth 的最大绝对偏差值（单位：px）。 |
+| `Deviations` | 采样偏差列表 | `Any` | 长度为 NumSamples 的有符号宽度偏差列表（List<double>，实测间距减去 ExpectedWidth，单位：px）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -97,7 +99,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F562034673B407D01639433C946E3D6D45139A5CBC6074553567811FD913DFC5`
+- 组合指纹 (Generation Fingerprint)：`60CF951311480FA66F1BF9624F2D1033475052066A239EAF5FD06816BD08718D`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -109,9 +111,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 提供基准线时为 O(W*H + N*R)；自动寻边时另加霍夫变换与最多 30 条候选线配对开销，其中 N 为采样点数，R 为局部搜索半径 |
+| 典型耗时 (Typical Latency) | 通常 1~6 ms（取决于图像尺寸、采样点数与是否启用自动寻边） |
+| 内存特征 (Memory Profile) | O(W*H + N)（二值边缘图与采样偏差数组） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -120,15 +122,20 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：引线框架、PCB 铜箔走线、胶条涂布、密封槽或带材两侧边缘的缺口（凹陷）、毛刺（凸起）与宽窄超差检测。
+- 适合 (Suitable)：串联在平行线查找或直线测量算子下游，对已知双边区域做逐截面局部边缘宽度一致性巡检。
+- 不适合 (Not Suitable)：大幅度弯曲蛇形轨迹的双边宽度检测（基准采样插值基于直线段端点）。
+- 不适合 (Not Suitable)：局部毛刺高度超过自适应法向搜索半径 max(4, ceil(max(2*Tolerance, 0.25*ExpectedWidth))) 的极端大变形。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 当某个采样截面在局部搜索半径内未命中二值边缘像素时，会回退使用基准直线插值点，可能掩盖边缘完全缺失处的偏差。
+2. 内部 Canny（60/160）与 Sobel 二值化阈值（60）固定，低对比度图像建议前置对比度增强或传入上游高精度拟合直线。
+3. DefectCount 统计的是连续超出 Tolerance 的采样区间段数，而非离散超差采样点个数。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

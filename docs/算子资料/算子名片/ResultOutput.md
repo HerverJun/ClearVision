@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于汇总检测结果并输出，支持 JSON/CSV/Text 格式，可选保存到文件。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `工位多路结果汇聚、有界集合归一化渲染与安全防注入文本导出` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：合并并引用安全地透传 Image、Result、Text、Data 及其他动态输入键，将检测列表、坐标点及图像尺寸元数据归一化为可序列化快照（对超长集合按上限截断并标记 OmittedCount），渲染为缩进 JSON、防公式注入的 CSV 或键值对纯文本，开启 SaveToFile 时委托存储服务落盘（磁盘异常降级记录 SaveError 而不阻塞主流程输出）。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`Result`、`Text`、`Data`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,37 +38,37 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `NormalizeForExport 有界集合截断 + JsonSerializer / CsvSanitizer.FormatField + IResultOutputStorage.Save`
 - `OperatorBase.Get*Param(...)`
 - `JsonSerializer.Serialize`
-- `Math.Min`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Format` | 输出格式 | `enum` | JSON | JSON；CSV；Text/文本 | Yes | - |
-| `SaveToFile` | 保存到文件 | `bool` | false | - | Yes | - |
-| `MaxFormattedCollectionItems` | Max formatted collection items | `int` | 256 | [1, 10000] | Yes | - |
+| `Format` | 输出格式 | `enum` | JSON | JSON/JSON结构化；CSV/CSV表格；Text/纯文本 | Yes | 汇总结果文本的序列化格式：缩进 JSON、Key/Value 双列防注入 CSV 或按行拼接的键值对纯文本。 |
+| `SaveToFile` | 保存到文件 | `bool` | false | - | Yes | 是否同时通过内部结果输出存储服务将本次格式化后的汇总文本持久化落盘。 |
+| `MaxFormattedCollectionItems` | 最大格式化集合项数 | `int` | 256 | [1, 10000] | Yes | 格式化导出列表或检测框集合时保留的最大元素条数（1~10000），超出部分自动截断并附带 TotalCount 与 OmittedCount。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Result` | 结果 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Text` | 文本 | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Data` | 数据 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 图像 | `Image` | No | 可选的结果可视化图像（如带检测框的标注图），自动增加引用计数供 UI 画布呈现。 |
+| `Result` | 结果 | `Any` | No | 可选的核心业务判定结果（如 OK/NG 结论、布尔状态或检测列表）。 |
+| `Text` | 文本 | `String` | No | 可选的自定义摘要文本；在 Text 格式模式下非空时直接作为主格式化输出文本。 |
+| `Data` | 数据 | `Any` | No | 可选的附加结构化测量数据字典、坐标或统计负载。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Output` | 输出 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | 图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Result` | 结果 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Text` | 文本 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `Data` | 数据 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `FilePath` | 文件路径 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
+| `Output` | 输出 | `Any` | 按 Format 渲染生成的汇总文本字符串；当无任何可格式化字段时按 Result/Data/Text/Image 优先级回退透传。 |
+| `Image` | 图像 | `Image` | 原样引用透传的输入结果图像（未连接 Image 输入时不包含此输出键）。 |
+| `Result` | 结果 | `Any` | 原样透传的 Result 输入值（未连接 Result 输入时不包含此输出键）。 |
+| `Text` | 文本 | `String` | 上游传入的 Text 文本；若上游未传入 Text 则自动填充本次渲染生成的格式化汇总字符串。 |
+| `Data` | 数据 | `Any` | 原样透传的 Data 附加数据（未连接 Data 输入时不包含此输出键）。 |
+| `FilePath` | 文件路径 | `String` | 启用 SaveToFile 后由内部结果存储服务落盘生成的实际文件路径（未启用或写入降级失败时为空或缺失）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -91,24 +93,20 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D090637C95E00274567686C42336670F2A13050660A511889E418B6E7E3716C6`
+- 组合指纹 (Generation Fingerprint)：`89E007E59DBF28941A4C3ECBEA5D38CA0E6DC200739C52C567ADC1C592BF9A61`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Items` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `OmittedCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `SaveError` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `TotalCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `Truncated` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `SaveError` | `String` | 源码通过顶层输出字典索引赋值写入。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(M)，M 为参与格式化导出的字段与受限集合元素总数（单集合上限 MaxFormattedCollectionItems） |
+| 典型耗时 (Typical Latency) | 纯内存汇总 < 0.5 ms；开启文件落盘通常 1~8 ms |
+| 内存特征 (Memory Profile) | O(M) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -116,14 +114,18 @@
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：作为视觉检测工作流的汇聚终点节点，统一向上位机 UI 看板、运行日志与运行包导出工位最终结果及结果图。
+- 适合 (Suitable)：生成防超大列表爆内存、防 CSV 表格公式注入的标准归档摘要快照。
+- 不适合 (Not Suitable)：需要自定义指定落盘文件路径与文件名模板的定制化报表导出（应使用文本保存 TextSave 算子）。
+- 不适合 (Not Suitable)：要求磁盘写入失败时立即令整个工位流程报错中断的强事务归档（本算子对本地落盘异常采用软降级告警策略）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 格式化文本导出会自动跳过顶层 Image 二进制像素数据（嵌套的 ImageWrapper 仅导出宽高与通道数元数据）。
+2. 当 SaveToFile=true 但文件系统不可写时，算子仍返回成功并将 FilePath 置空、在输出字典附加 SaveError 错误说明。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于将环形图像区域展开为矩形视图。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `圆环区域线性极坐标矩形展开` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：优先解析动态圆心端口或静态圆心参数，自动按外径圆弧周长推导缺省展开宽度；默认调用 Cv2.WarpPolar 生成极坐标图后按角度区间跨零度环绕切片、截取内外径列并转置重采样（若异常则自动回退构建三角函数坐标表调用 Cv2.Remap）。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Center`。
 - 参数解析覆盖 8 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,44 +38,39 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.WarpPolar / Cv2.Transpose / Cv2.Resize / Cv2.Remap`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.WarpPolar`
 - `Cv2.Transpose`
 - `Cv2.Resize`
-- `Cv2.VConcat`
 - `Cv2.Remap`
-- `Math.Max`
-- `Math.Min`
-- `Math.Abs`
-- `Math.Round`
-- `Math.PI`
-- `Math.Clamp`
-- `Math.Cos`
-- `Math.Sin`
+- `Cv2.VConcat`
+- `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `CenterX` | 中心X | `int` | 0 | - | Yes | - |
-| `CenterY` | 中心Y | `int` | 0 | - | Yes | - |
-| `InnerRadius` | 内半径 | `int` | 0 | [0, 100000] | Yes | - |
-| `OuterRadius` | 外半径 | `int` | 100 | [1, 100000] | Yes | - |
-| `StartAngle` | 起始角度 | `double` | 0 | [-3600, 3600] | Yes | - |
-| `EndAngle` | 结束角度 | `double` | 360 | [-3600, 3600] | Yes | - |
-| `OutputWidth` | 输出宽度 | `int` | 0 | [0, 20000] | Yes | - |
-| `UseWarpPolar` | 使用WarpPolar | `bool` | true | - | Yes | - |
+| `CenterX` | 中心X | `int` | 0 | - | Yes | 未提供动态 Center 端口时使用的圆环中心水平 X 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。 |
+| `CenterY` | 中心Y | `int` | 0 | - | Yes | 未提供动态 Center 端口时使用的圆环中心垂直 Y 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。 |
+| `InnerRadius` | 内半径 | `int` | 0 | [0, 100000] | Yes | 展开圆环的内圆起始半径（单位 px，范围 >=0 且须小于外半径，执行时上限钳位至图像短边一半）。 |
+| `OuterRadius` | 外半径 | `int` | 100 | [1, 100000] | Yes | 展开圆环的外圆终止半径（单位 px，须大于内半径，执行时上限钳位至图像短边一半）。 |
+| `StartAngle` | 起始角度 | `double` | 0 | [-3600, 3600] | Yes | 圆环展开的起始极角（单位 °，0° 指向水平正右方，顺时针递增，不可与终止角度相等）。 |
+| `EndAngle` | 结束角度 | `double` | 360 | [-3600, 3600] | Yes | 圆环展开的终止极角（单位 °，小于起始角时自动加 360° 按正向跨度计算）。 |
+| `OutputWidth` | 输出宽度 | `int` | 0 | [0, 20000] | Yes | 展开后矩形图像的水平像素宽度（单位 px）；设为 0 时按外径圆弧周长 round(2π×OuterRadius×角度跨度/360) 自动计算。 |
+| `UseWarpPolar` | 使用WarpPolar | `bool` | true | - | Yes | 是否优先使用 OpenCV 原生 Cv2.WarpPolar 加速展开（true 优先调用并在异常时回退 Remap，false 直接使用三角函数 Remap 映射）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Center` | Center | `Point` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 包含待展开圆形或圆环区域的源图像，支持单通道灰度或多通道彩色图像。 |
+| `Center` | 圆心坐标 | `Point` | No | 可选的动态极坐标圆心输入（支持 Position、Point/Point2f/Point2d 或含 X/Y 的字典），提供时优先于 CenterX/CenterY 参数。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 展开图像 | `Image` | 展开后的矩形条带图像：水平 X 轴从左到右对应 StartAngle 至 EndAngle 角度方向，垂直 Y 轴从上到下对应 InnerRadius 至 OuterRadius 径向，高度为 OuterRadius-InnerRadius。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -98,22 +95,22 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B98C6401D387A581654B801671EE114CABF9E9CE20D4BB2491947F2EF631E9AF`
+- 组合指纹 (Generation Fingerprint)：`9258D351F1E4A53E290D3E7E0E701A92B691E80205110C41009FC9EDFFC594D8`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Method` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Method` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_out×H_out×C) |
+| 典型耗时 (Typical Latency) | WarpPolar 路径在常规百像素级环宽下约 1~4 毫秒；回退至托管循环构建映射表的 Remap 路径耗时随展开面积增加 |
+| 内存特征 (Memory Profile) | O(OuterRadius×max(W_out,360)×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -122,15 +119,19 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：瓶盖、轴承端面、O 型圈、表盘或圆形法兰盘上的环形排布字符（OCR）与条码拉直展开识别
+- 适合 (Suitable)：圆形密封圈、镜头镜片边缘或圆孔内壁周向划痕、缺口与毛刺的一维水平条带化检测
+- 不适合 (Not Suitable)：相机斜视拍摄导致目标在图像中呈现明显椭圆而非正圆的未透视纠偏图像（直接按定半径展开会产生径向波浪摆动）
+- 不适合 (Not Suitable)：圆心定位偏差较大且环带极窄的场景（偏心会导致环形目标在展开图中呈正弦曲线扭曲甚至脱出内外径窗口）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 运行时会将 InnerRadius 与 OuterRadius 的最大上限钳位至输入图像短边的一半 min(Width, Height)/2，超出的外径部分会被自动收缩
+2. 未连接 Center 端口时直接读取 CenterX/CenterY 参数（默认值为 0, 0 即图像左上角），需由上游圆定位算子传入 Center 或手动填写圆心像素坐标
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

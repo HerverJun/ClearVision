@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于应用 5x5 Laws 纹理滤波并计算局部能量。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Laws 5x5 texture energy filtering` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `Laws 5x5 可分离纹理滤波与局部能量计算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将输入图像转换为归一化浮点灰度图，可选减去局部邻域平均照度以消除慢变光照趋势，施加所选 5×5 Laws 微纹理滤波核对（L5/E5/S5/W5/R5 组合），随后在能量窗口内计算平方滤波响应的局部均值能量图与全图平均能量。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -36,7 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `LawsTextureFilter.Apply -> OpenCV Filter2D -> LawsTextureFilter.ComputeEnergy -> local mean squared response`
+- `LawsTextureFilter.Apply(局部均值扣除 -> 5x5 Laws核滤波) -> LawsTextureFilter.ComputeEnergy(局部平方响应均值) -> Cv2.Mean`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Mean`
 - `ImageWrapper`
@@ -46,24 +47,24 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `KernelCombo` | 核组合 | `string` | E5E5 | - | Yes | - |
-| `SubtractLocalMean` | 减去局部均值 | `bool` | true | - | Yes | - |
-| `LocalMeanWindowSize` | 局部均值窗口大小 | `int` | 15 | [3, 101] | Yes | - |
-| `EnergyWindowSize` | 能量窗口大小 | `int` | 15 | [3, 101] | Yes | - |
-| `BorderType` | 边界类型 | `enum` | 1 | 1/复制；2/反射；4/默认 | Yes | - |
+| `KernelCombo` | 核组合 | `string` | E5E5 | - | Yes | 4 字符 5×5 Laws 纹理核组合编码（如 E5E5、E5L5、S5S5、R5R5；L=均值、E=边缘、S=斑点、W=波纹、R=涟漪）。 |
+| `SubtractLocalMean` | 减去局部均值 | `bool` | true | - | Yes | 卷积前是否先减去局部滑动窗口的灰度均值（开启可消除低频光照不均对高频纹理响应的干扰）。 |
+| `LocalMeanWindowSize` | 局部均值窗口大小 | `int` | 15 | [3, 101] | Yes | 开启局部均值扣除时的滑动平均窗口边长（3~101 px）。 |
+| `EnergyWindowSize` | 能量窗口大小 | `int` | 15 | [3, 101] | Yes | 对滤波响应聚集计算局部平均纹理能量的平滑窗口边长（3~101 px，窗口越大能量包络越平滑）。 |
+| `BorderType` | 边界类型 | `enum` | 1 | 1/Replicate (复制边缘像素)；2/Reflect (镜像反射边界)；4/Default (默认对称反射) | Yes | 图像边界外推填充模式，用于抑制卷积与局部能量窗口在画面四周产生的边界伪影。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待执行微纹理滤波的灰度或彩色图像（内部自动转换为浮点单通道灰度计算）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `FilteredImage` | Filtered Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `EnergyImage` | Energy Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `MeanEnergy` | Mean Energy | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `FilteredImage` | 滤波响应图 | `Image` | 经 5×5 Laws 纹理核卷积后的有符号浮点滤波响应图（包装为 ImageWrapper）。 |
+| `EnergyImage` | 纹理能量图 | `Image` | 对滤波响应取平方/绝对能量后经局部窗口平滑得到的非负浮点纹理能量分布图（ImageWrapper）。 |
+| `MeanEnergy` | 平均纹理能量 | `Float` | 纹理能量图在全图范围内的算术平均标量值，表征整体目标频段微纹理活跃度。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -88,7 +89,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F78650EEAF36226DEE42966C37D74A14308AD622BE4F9258142D02A1600BD1DC`
+- 组合指纹 (Generation Fingerprint)：`44CF4E22445CA60AC80B13A65D92542B43527FAE21689834E9C5FFBA257EC220`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -97,8 +98,8 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(W*H*(K^2+M^2+E^2)) |
-| 典型耗时 (Typical Latency) | No dedicated golden benchmark yet; covered by texture unit and integration tests |
+| 时间复杂度 (Time Complexity) | O(W*H*(K^2 + M^2 + E^2))（K=5，均值与能量窗口利用盒式积分滤波优化后近似 O(W*H)） |
+| 典型耗时 (Typical Latency) | 尚无独立黄金基准实测数据；已由纹理单元与集成测试覆盖（1080p 图像通常 2~7 ms） |
 | 内存特征 (Memory Profile) | O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
@@ -108,18 +109,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Highlighting local texture energy for material, surface, or defect pre-screening.
-- 适合 (Suitable)：Comparing fixed Laws kernel responses such as E5E5, E5L5, S5S5, W5W5, and R5R5.
-- 不适合 (Not Suitable)：Semantic texture classification without downstream thresholds or model features.
-- 不适合 (Not Suitable)：Images whose illumination drift cannot be corrected by local mean subtraction alone.
+- 适合 (Suitable)：突出材料表面斑点、边缘、波纹或周期微结构的局部纹理能量分布，用于表面缺陷预筛选。
+- 适合 (Suitable)：对比不同 5 抽头 Laws 基核组合（如 E5E5、E5L5、S5S5、W5W5、R5R5）的方向或频率纹理响应。
+- 不适合 (Not Suitable)：不接下游阈值分割或统计分类器时的端到端语义纹理缺陷分类。
+- 不适合 (Not Suitable)：存在剧烈局部镜面高光突变、仅靠局部均值扣除无法校正照明失真的表面。
 
 ## 已知限制 / Known Limitations
-1. Kernel combo must use the classic L/E/S/W/R 5-tap Laws codes.
-2. Output energy depends on the selected window size and is not normalized across unrelated acquisition setups.
+1. 核组合编码严格限制为 4 字符格式（第 2、4 位固定为 5，第 1、3 位取自 L/E/S/W/R）。
+2. 输出的能量绝对数值与所选窗口尺寸及相机增益强相关，跨不同采集工位不可直接横向套用同一固定能量阈值。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

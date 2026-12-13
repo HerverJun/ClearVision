@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于在浮点域保留拉普拉斯响应符号，并按 dst = src - strength × laplacian 锐化。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Signed Laplacian sharpening` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `有符号浮点拉普拉斯二阶导数图像锐化` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：在 CV_32F 浮点域计算保留正负符号的拉普拉斯二阶微分响应（三通道彩色图先提取灰度亮度计算二阶响应再广播回 BGR 三通道），按 dst = src - SharpenStrength × laplacian 线性叠加后显式转换回输入原始位深。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -54,17 +55,17 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 图像 | `Image` | Yes | 待边缘增强锐化的输入图像，支持 CV_8U、CV_16U 或 CV_32F 位深的 1 通道灰度图或 3 通道 BGR 彩色图像。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 锐化图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `KernelSize` | 实际核大小 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Scale` | 实际拉普拉斯缩放 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SharpenStrength` | 实际锐化强度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `OutputMatType` | 输出 Mat 类型 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ColorPolicy` | 彩色图策略 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
+| `Image` | 锐化图像 | `Image` | 叠加有符号拉普拉斯二阶导修正并饱和转换回原始位深与通道数的锐化输出图像。 |
+| `KernelSize` | 实际核大小 | `Integer` | 经奇偶规范化后实际参与拉普拉斯卷积计算的奇数核尺寸（1、3、5 或 7）。 |
+| `Scale` | 实际拉普拉斯缩放 | `Float` | 本次拉普拉斯算子实际应用的二阶导数响应缩放系数。 |
+| `SharpenStrength` | 实际锐化强度 | `Float` | 本次锐化叠加公式中实际生效的锐化权重强度（0 表示恒等直通）。 |
+| `OutputMatType` | 输出 Mat 类型 | `String` | 输出锐化图像的 OpenCV MatType 字符串（如 CV_8UC1、CV_16UC3、CV_32FC1 等，与输入一致）。 |
+| `ColorPolicy` | 彩色图策略 | `String` | 实际执行的通道锐化策略标识：单通道返回 SingleChannel，三通道返回 LuminanceBroadcast（亮度响应广播）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -99,7 +100,7 @@
 | `SharpenStrength` | - | `LAPLACIAN_SHARPEN_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5FEA5C648C6BBA2E5A2697EC32535C0C1911926620CA771CBEE53726A8AA2E71`
+- 组合指纹 (Generation Fingerprint)：`51C5CF7A45D81ABABDBEA48706A8ABDBF20D91EF8A01B1A20589539DDCBF997D`
 - `type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -111,9 +112,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(W*H*K^2) |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | O(W*H*C) |
+| 时间复杂度 (Time Complexity) | O(W×H×K²) |
+| 典型耗时 (Typical Latency) | 百万像素图像在 3×3 或 5×5 核尺寸下浮点拉普拉斯锐化耗时约 2~5 毫秒（SharpenStrength=0 时直接克隆原图） |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -122,12 +123,14 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Second-derivative sharpening for grayscale and BGR industrial images
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：轻微离焦模糊的条码边缘、刻印字符、PCB 走线或精密零件轮廓的边缘陡峭度增强
+- 适合 (Suitable)：彩色工业图像在不引入独立通道伪彩边缘（色边）前提下的亮度细节锐化
+- 不适合 (Not Suitable)：未经平滑预处理的高传感器噪声或强颗粒背景图像直接大幅锐化（二阶微分会急剧放大高频噪点）
+- 不适合 (Not Suitable)：四通道（BGRA）或双精度浮点（CV_64F）图像输入（当前准入校验会直接拒绝）
 
 ## 已知限制 / Known Limitations
-1. Supported input depths are 8U, 16U and 32F
-2. Color sharpening uses a luminance-broadcast correction rather than independent channel Laplacians
+1. 仅支持 1 通道或 3 通道且位深为 CV_8U、CV_16U 或 CV_32F 的输入图像
+2. 彩色图像固定采用亮度通道拉普拉斯响应向 BGR 等量广播（LuminanceBroadcast），对等亮度纯色度跳变边界不产生锐化响应
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -135,4 +138,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于执行开运算（先腐蚀后膨胀），用于去噪并平滑区域边界。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Region morphology opening` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域形态学开运算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：使用同一离散结构元素对输入 RLE 区域先执行一次腐蚀剥离细小毛刺与孤立噪点，再对存活区域执行一次膨胀恢复主体轮廓尺寸。
 - 先校验必填输入：`Region`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -41,16 +42,16 @@
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.PutText`
-- `Math.Max`
+- `MorphologyKernel.GetOffsets`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆；Cross/十字 | Yes | - |
-| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | - |
-| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | - |
+| `KernelShape` | 结构元素形状 | `enum` | Rectangle | Rectangle/矩形；Ellipse/椭圆形；Cross/十字形 | Yes | 离散结构元素的几何形状：椭圆形适合圆滑过渡区域外轮廓，矩形适合平直边缘毛刺修整，十字形仅抑制四邻域单点突起。 |
+| `KernelWidth` | 核宽度 | `int` | 3 | [1, 99] | Yes | 结构元素的水平宽度（1~99 px），水平宽度小于该尺寸的突起或噪点将被滤除。 |
+| `KernelHeight` | 核高度 | `int` | 3 | [1, 99] | Yes | 结构元素的垂直高度（1~99 px），垂直高度小于该尺寸的突起或噪点将被滤除。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -64,7 +65,7 @@
 |------|------|------|------|
 | `Region` | 开运算后区域 | `Region` | 开运算得到的 Region/像素区域。 |
 | `Image` | 可视化图像 | `Image` | 在参考图或区域底图上绘制的预览结果。 |
-| `Area` | Opened Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Area` | 开运算后面积 | `Integer` | 开运算去噪后输出 Region 包含的前景像素总面积（像素²）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -89,26 +90,26 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`64768EB2EC896243B77D089B743B14F09E259B25D2FA7984936A03379E1C9879`
+- 组合指纹 (Generation Fingerprint)：`644E88659C35E5EDDA571C9656FFA5707DA87459CE8468B63F7D6BD28F812D77`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AreaChange` | `Any` | 源码输出字典初始化中可见字段。 |
+| `AreaChange` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Kernel` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Message` | `String` | 源码输出字典初始化中可见字段。 |
-| `OriginalArea` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Kernel` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `OriginalArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(P*K*log Rrow + P' * K) |
-| 典型耗时 (Typical Latency) | Avg 0.437 ms, max 3.141 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(P+P'+K) |
+| 时间复杂度 (Time Complexity) | O(P*K*log Rrow + P'*K)（P、P' 为腐蚀前后像素数，K 为核偏移点数，Rrow 为单行游程数） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.437 ms，最大 3.141 ms |
+| 内存特征 (Memory Profile) | O(P + P' + K) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -117,12 +118,12 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Removing isolated foreground pixels or small protrusions while retaining larger region structure.
-- 不适合 (Not Suitable)：Preserving tiny defects that are smaller than the selected structuring element.
+- 适合 (Suitable)：滤除孤立前景噪点、削平区域边缘细小突起毛刺并断开纤细粘连桥，同时保持大块主体区域面积基本不变。
+- 不适合 (Not Suitable)：需要保留尺寸小于所选结构元素的微小真实缺陷（如针孔、细裂纹）的检测场景。
 
 ## 已知限制 / Known Limitations
-1. Opening can delete thin components or narrow bridges when the kernel is larger than the feature.
-2. The operation uses a single erosion+dilation pair; repeated opening requires explicit workflow repetition.
+1. 当结构元素尺寸大于窄桥或细长目标宽度时，开运算会将其彻底抹除或截断。
+2. 单次执行仅包含一轮先腐蚀后膨胀；多轮开运算需在流程中显式串联。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -130,4 +131,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

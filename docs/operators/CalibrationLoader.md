@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:CalibrationAndCoordinates`, `分类显示:标定与坐标`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:CalibrationAndCoordinates`, `分类显示:标定与坐标`, `生命周期:Stable`, `算法类型:第三方SDK` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于从 CalibrationBundleV2 JSON 文件加载标定数据并输出强类型结果。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `CalibrationBundleV2 标定包加载与契约反序列化` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含外部资源访问逻辑，执行结果会受文件系统、网络、PLC、串口或外部服务状态影响。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：从本地磁盘读取 UTF-8 JSON 标定包文件，校验并反序列化为强类型 CalibrationBundleV2 对象，同时输出原始 JSON 文本、强类型标定包与质量门禁通过标记（Quality.Accepted）。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,16 +37,17 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `File.ReadAllText -> CalibrationBundleV2Json.TryDeserialize`
 - `OperatorBase.Get*Param(...)`
-- `File.Exists`
 - `File.ReadAllText`
+- `File.Exists`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `FilePath` | 标定文件路径 | `file` | "" | - | Yes | - |
+| `FilePath` | 标定文件路径 | `file` | "" | - | Yes | 待加载的 CalibrationBundleV2 格式标定 JSON 文件本地路径，不能为空且文件必须存在。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -55,9 +58,9 @@
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `CalibrationData` | Calibration Data | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `CalibrationBundle` | Calibration Bundle | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Accepted` | Accepted | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `CalibrationData` | 标定数据 | `String` | 符合 CalibrationBundleV2 契约的原始 JSON 标定数据字符串，可直接连入去畸变或坐标变换算子。 |
+| `CalibrationBundle` | 标定包对象 | `Any` | 反序列化后的 CalibrationBundleV2 强类型实例，包含标定类型、变换矩阵、畸变参数与质量元数据。 |
+| `Accepted` | 质量达标 | `Boolean` | 标定包内 Quality.Accepted 质量验收标记；仅当为 true 时才允许被下游坐标变换或去畸变算子正式使用。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -71,7 +74,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E8896936329EC1949E20FF0C5B1710BD985499979FE30B977369B86558313306`
+- 组合指纹 (Generation Fingerprint)：`772C8E1900969B5A7FA7A540D0356E88EE7AF76BD0A38104F60FCA221FC5125E`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -80,9 +83,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 主要受外部 I/O、网络或设备响应时间影响；本地处理通常随输入规模线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于文件系统、网络、PLC/串口设备或外部服务响应。 |
-| 内存特征 (Memory Profile) | 主要由请求/响应缓冲、序列化数据和外部资源句柄占用决定。 |
+| 时间复杂度 (Time Complexity) | O(L)（L 为标定 JSON 文件字节长度） |
+| 典型耗时 (Typical Latency) | < 1 ms（本地小文件同步读取与 JSON 解析） |
+| 内存特征 (Memory Profile) | O(L)（存储原始 JSON 字符串与反序列化标定包对象） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -91,13 +94,16 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要把视觉流程与文件、HTTP、数据库、PLC、MQTT 或串口等外部系统连接的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
+- 适合 (Suitable)：在运行时视觉检测流程中加载离线生成的相机内参、鱼眼、双目、平面二维或手眼标定包。
+- 适合 (Suitable)：多算子共享同一份 CalibrationBundleV2 标定资产的入口节点。
+- 不适合 (Not Suitable)：直接解析旧版非 CalibrationBundleV2 契约的自定义标定文件或第三方原始 YAML/XML 标定文件。
 
 ## 已知限制 / Known Limitations
-1. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+1. 仅验证 JSON Schema 与字段合法性，不强制阻断 Quality.Accepted 为 false 的预览包（需由下游算子或 Accepted 端口判定）。
+2. 每次执行直接读取磁盘文件，未内置跨帧内存文件缓存。
+3. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

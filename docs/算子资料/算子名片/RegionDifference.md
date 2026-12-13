@@ -21,26 +21,26 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算两个区域的差集（A - B）。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Run-length row subtraction` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域同行区间差集` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：遍历被减区域 Region1 的每条水平游程，检索减数区域 Region2 在同一行（相同 Y 坐标）的所有有序游程，分段剔除重叠的 X 坐标区间并保留剩余子区间，合并相邻游程生成差集（Region1 - Region2）。
 - 先校验必填输入：`Region1`、`Region2`；缺失时通常返回失败结果。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Region.RunLengths -> same-row subtraction -> MergeAdjacentRuns -> Region`
+- `Region.RunLengths -> 同行水平区间相减 -> Region.MergeAdjacentRuns`
 - `Cv2.PutText`
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.Polylines`
-- `Math.Max`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -53,15 +53,15 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Region1` | First Region (Minuend) | `Region` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Region2` | Second Region (Subtrahend) | `Region` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Region1` | 被减区域 | `Region` | Yes | 差集运算（A - B）中的被减主区域 A（保留属于该区域但不属于减数区域的像素）。 |
+| `Region2` | 减数区域 | `Region` | Yes | 差集运算（A - B）中需要从被减区域内扣除的屏蔽或次级区域 B。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Region` | Difference Region | `Region` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Area` | Difference Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Region` | 差集区域 | `Region` | 属于被减区域 Region1 且不属于减数区域 Region2 的像素构成的 RLE Region。 |
+| `Image` | 可视化图像 | `Image` | 差集对比预览图（半透明蓝为 Region1，半透明红为 Region2，亮绿色轮廓为差集结果）。 |
+| `Area` | 差集面积 | `Integer` | 差集 Region 包含的前景像素总面积（像素²）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -75,25 +75,25 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`718BCA61798413DD47C76F7771289D3877241567D51ABF5BB47B8F7C299084D8`
+- 组合指纹 (Generation Fingerprint)：`6AF8A8146BE1C353E061152EFBE95A62759F90818035A4F591ED345579FCB53E`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Region1Area` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Region2Area` | `Any` | 源码输出字典初始化中可见字段。 |
-| `RemovedArea` | `Any` | 源码输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Region1Area` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Region2Area` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `RemovedArea` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(R1*R2) worst case, lower when runs are sparse by row |
-| 典型耗时 (Typical Latency) | Avg 0.267 ms, max 2.112 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(K) |
+| 时间复杂度 (Time Complexity) | 最坏 O(R1*R2)，按行稀疏分布时显著更低（R1、R2 分别为两区域游程数） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.267 ms，最大 2.112 ms |
+| 内存特征 (Memory Profile) | O(K)（K 为差集输出游程数，不含可视化图像缓冲） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -102,16 +102,16 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Removing ignore masks, fixture regions, or already-consumed foreground from a binary region.
-- 不适合 (Not Suitable)：Label-aware subtraction where different source classes must remain distinct.
+- 适合 (Suitable)：从待检区域中扣除夹具遮挡区、免检屏蔽掩膜或已检出前景目标，提取净剩余检测区域。
+- 不适合 (Not Suitable)：需要保留多类别实例标签或灰度置信度的带标签布尔扣减场景。
 
 ## 已知限制 / Known Limitations
-1. The current implementation does not pre-index Region2 rows, so dense fragmented masks should be profiled.
-2. The output is a binary Region and does not preserve source labels or confidence values.
+1. 当前实现未对 Region2 预先建立行哈希索引，在极度破碎密集的海量游程掩膜下需关注耗时。
+2. 输出为二值集合语义的单一 Region，不保留源连通分量编号。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

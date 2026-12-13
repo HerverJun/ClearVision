@@ -21,55 +21,57 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算轮廓面积、周长和质心，并支持按灰度权重估算面积。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `局部包围盒 P95 稳健灰度加权矩与亚像素轮廓几何计量` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：对灰度图执行固定阈值二值化并提取无压缩轮廓链（ApproxNone）；针对每个候选轮廓仅在其紧凑外接矩形 ROI 内分配局部掩膜，统计前景第 95 百分位（P95）稳健参考灰度对灰度矩 M00 归一化以估算抗单点反光的亚像素覆盖面积与灰度加权质心，再按面积范围过滤并依指定指标降序排列输出。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Threshold -> Cv2.FindContours (Tree/ApproxNone) -> 局部包围盒掩膜直方图 P95 -> Cv2.Moments / ContourArea / ArcLength`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.CvtColor`
 - `Cv2.Threshold`
 - `Cv2.FindContours`
-- `Cv2.BoundingRect`
-- `Cv2.DrawContours`
 - `Cv2.Moments`
+- `Cv2.CvtColor`
+- `Cv2.BoundingRect`
+- `Cv2.ContourArea`
+- `Cv2.DrawContours`
 - `Cv2.ArcLength`
 - `Cv2.Circle`
 - `Cv2.Rectangle`
-- `Math.Abs`
-- `Math.PI`
-- `Math.Sqrt`
-- `Math.Round`
+- `Cv2.MinMaxLoc`
+- `OperatorExecutionOutput.Success(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Threshold` | 阈值 | `double` | 127 | [0, 255] | Yes | - |
-| `MinArea` | 最小面积 | `int` | 100 | >= 0 | Yes | - |
-| `MaxArea` | 最大面积 | `int` | 100000 | >= 0 | Yes | - |
-| `SortBy` | 排序依据 | `enum` | Area | Area/面积；Perimeter | Yes | - |
+| `Threshold` | 阈值 | `double` | 127 | [0, 255] | Yes | 前景二值化固定灰度阈值（范围 0~255），灰度大于该阈值的像素被分割为前景。 |
+| `MinArea` | 最小面积 | `int` | 100 | >= 0 | Yes | 允许保留的最小轮廓有效像素面积下界（px²，设为 0 表示不限制最小面积）。 |
+| `MaxArea` | 最大面积 | `int` | 100000 | >= 0 | Yes | 允许保留的最大轮廓有效像素面积上界（px²，须大于或等于 MinArea）。 |
+| `SortBy` | 排序依据 | `enum` | Area | Area/按面积降序；Perimeter/按周长降序 | Yes | 多个有效轮廓检出时的降序排列依据，首位轮廓将作为主 Area/Perimeter 端口输出。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Input Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待执行阈值分割与轮廓几何测量的输入图像（支持单通道灰度图或三通道 BGR 图像）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Result Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Area` | 面积 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Perimeter` | Perimeter | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ContourCount` | Contour Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 结果图像 | `Image` | 叠加绘制了有效轮廓绿线、灰度加权质心红点及蓝色外接矩形框的可视化图像。 |
+| `Area` | 面积 | `Float` | 排序首位轮廓经前景 P95 稳健灰度归一化的亚像素覆盖面积（px²）；无有效轮廓时未输出该键。 |
+| `Perimeter` | 周长 | `Float` | 排序首位闭合轮廓的欧氏像素周长（px）。 |
+| `ContourCount` | 轮廓数量 | `Integer` | 满足 [MinArea, MaxArea] 面积范围约束的有效检出轮廓总数量。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -94,34 +96,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4936B3B59F92D316F6DBE9CB44367A35E2D0BDAEDED1B3A240F53F8B301AF03C`
+- 组合指纹 (Generation Fingerprint)：`72FDA0ADAD5025CDCAE4D46CD22181C629E615124136BC0D3E624645DDCB9F12`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `BoundingRect` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CenterX` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CenterY` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Circularity` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Confidence` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `ContourPointCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `Contours` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `EquivalentDiameter` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Extent` | `Any` | 源码通过输出字典索引赋值写入。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Index` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `StatusCode` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `StatusMessage` | `String` | 源码通过输出字典索引赋值写入。 |
-| `UncertaintyPx` | `Any` | 源码通过输出字典索引赋值写入。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W*H + sum(W_i * H_i))（全图阈值轮廓提取加各候选轮廓局部包围盒矩统计） |
+| 典型耗时 (Typical Latency) | 2MP 图像含数十个常规轮廓约 2~8 ms |
+| 内存特征 (Memory Profile) | O(W*H + max(W_i * H_i))（仅分配紧凑局部包围盒掩膜，消除全图逐轮廓掩膜分配） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -130,15 +119,19 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：背光或均匀明场照明下冲压零件、斑点、孔洞的亚像素面积、周长、圆度、等效直径与灰度质心测量。
+- 适合 (Suitable)：目标内部偶发孤立高光噪点（255 极值）但仍需稳定估算真实平台亚像素面积的工业检测。
+- 不适合 (Not Suitable)：背景光照显著不均、单一全局灰度阈值无法稳定分割前景轮廓的场景（需先经自适应阈值或光照校正）。
+- 不适合 (Not Suitable)：多目标边界严重粘连且未经形态学开运算或分水岭分离的独立个体面积计量。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 采用 RetrievalModes.Tree 提取全层级轮廓，若目标内部存在面积落在 [MinArea, MaxArea] 内的嵌套内孔轮廓，也会被独立计入结果。
+2. 内部使用正向 Binary 二值化提取亮于阈值的目标，暗色目标需在上游先做灰度反相。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

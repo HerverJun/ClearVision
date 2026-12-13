@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Communication`, `分类显示:通信`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Communication`, `分类显示:通信`, `生命周期:Stable`, `算法类型:第三方SDK` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于通过受服务器 PLC 配置约束的 Modbus TCP 读写线圈和保持寄存器。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `受服务端 Profile 管控与引用计数连接池保护的 Modbus TCP 主站通信` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含外部资源访问逻辑，执行结果会受文件系统、网络、PLC、串口或外部服务状态影响。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：拦截裸 IpAddress/Port/SlaveId 越权参数，通过服务端 ProfileId 授权解析主机、端口、从站 UnitId 与功能码配额；基于带容量上限（默认 32）、10 分钟空闲淘汰与异常自动退役的引用计数连接池及操作信号量串行执行 01/03/06/16 功能码读写。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Data`。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,6 +38,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `IExecutionResourceProfileResolver.ResolvePlc + NModbus.ModbusFactory.CreateMaster + 引用计数 TCP 连接池租约`
 - `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -43,24 +46,24 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ProfileId` | PLC Profile | `string` | "" | - | Yes | - |
-| `RegisterAddress` | Register Address | `int` | 0 | - | Yes | - |
-| `RegisterCount` | Register Count | `int` | 1 | [1, 125] | Yes | - |
-| `FunctionCode` | Function Code | `enum` | ReadHolding | ReadCoils/Read Coils；ReadHolding/Read Holding Registers；WriteSingle/Write Single Register；WriteMultiple/Write Multiple Registers | Yes | - |
-| `WriteValue` | Write Value | `string` | "" | - | Yes | - |
-| `TimeoutMs` | 超时（ms） | `int` | 5000 | [100, 60000] | Yes | - |
+| `ProfileId` | PLC Profile | `string` | "" | - | Yes | 服务端预授权的 Modbus TCP 设备 Profile 标识（必填，绑定目标 IP、端口、从站号及寄存器权限）。 |
+| `RegisterAddress` | Register Address | `int` | 0 | - | Yes | 零基起始线圈或保持寄存器偏移地址（如 0、100），须在所选 Profile 授权范围内。 |
+| `RegisterCount` | Register Count | `int` | 1 | [1, 125] | Yes | 读线圈（ReadCoils）或读保持寄存器（ReadHolding）时连续读取的元素数量（范围 1~125）。 |
+| `FunctionCode` | Function Code | `enum` | ReadHolding | ReadCoils/读线圈(01)；ReadHolding/读保持寄存器(03)；WriteSingle/写单个寄存器(06)；WriteMultiple/写多个寄存器(16) | Yes | Modbus 功能码操作类型：支持 01 读线圈、03 读保持寄存器、06 写单寄存器与 16 写多寄存器。 |
+| `WriteValue` | Write Value | `string` | "" | - | Yes | 写寄存器时的静态无符号 16 位整数值（0~65535）；写多个寄存器时以英文逗号分隔（如 10,20,30）。 |
+| `TimeoutMs` | 超时（ms） | `int` | 5000 | [100, 60000] | Yes | TCP 建连与单次 Modbus 事务读写的超时时间（毫秒，范围 100~60000）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Data` | Data | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Data` | 数据 | `Any` | No | 写功能码下可选的上游动态写入值（按 Data > JudgmentValue > Value 顺序读取，非空时覆盖静态 WriteValue）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Response` | Response | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `Status` | Status | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Response` | 响应 | `String` | 读取功能码返回的逗号分隔线圈布尔值或无符号 16 位寄存器十进制序列，或写入成功摘要文本。 |
+| `Status` | 状态 | `Boolean` | 本次 Modbus TCP 事务执行成功时输出 true（失败时算子直接返回失败状态）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -78,21 +81,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`37F4F681C1B9B8979BE1E41902487D34087D64437FEB78DD4D1FDD94D4C5C738`
+- 组合指纹 (Generation Fingerprint)：`70A3A275048CDEE59B005399D1F42897446311BB030DF5A14E86C229FADCED99`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Protocol` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `SlaveId` | `String` | 源码通过输出字典索引赋值写入。 |
+| `Protocol` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `SlaveId` | `String` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 主要受外部 I/O、网络或设备响应时间影响；本地处理通常随输入规模线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于文件系统、网络、PLC/串口设备或外部服务响应。 |
-| 内存特征 (Memory Profile) | 主要由请求/响应缓冲、序列化数据和外部资源句柄占用决定。 |
+| 时间复杂度 (Time Complexity) | O(N)，N 为读写线圈或 16 位保持寄存器数量（1~125） |
+| 典型耗时 (Typical Latency) | 局域网连接复用后通常 1~10 ms |
+| 内存特征 (Memory Profile) | O(N) 帧载荷，连接池最多驻留 32 条活跃 TCP 连接 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -101,16 +104,20 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要把视觉流程与文件、HTTP、数据库、PLC、MQTT 或串口等外部系统连接的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
+- 适合 (Suitable)：与支持标准 Modbus TCP 的 PLC、IO 模块、温控器或智能仪表读写线圈与 16 位保持寄存器。
+- 适合 (Suitable)：通过上游 Data/JudgmentValue 连线动态回写视觉检测状态字或多寄存器测量数据。
+- 不适合 (Not Suitable)：串口 RS-485 Modbus RTU 通信（本算子显式拒绝 RTU 协议并返回 MODBUS_RTU_UNSUPPORTED）。
+- 不适合 (Not Suitable)：直接读写跨多寄存器拼接的 IEEE754 浮点数或高低字节序重排（写操作仅接收无符号 16 位整数 ushort 序列）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-3. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
-4. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 单次读取寄存器上限为 125 个；WriteSingle 与 WriteMultiple 仅接受 0~65535 无符号 16 位十进制整数（多寄存器用英文逗号分隔）。
+2. 发生超时或 Socket/IO 异常时会自动退役并销毁当前池化连接，下次调用时重新建连。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+5. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.1 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

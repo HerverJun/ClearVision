@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于等待指定时间后继续执行，常用于通信前等待下位机就绪。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `基于 Task.Delay 的协作式异步非阻塞延时与数据流透传` 为主；元数据未声明更多细分时，以当前源码实现为准。
 该类算子主要对上游值、集合或流程状态做判断、转换、聚合或路由，不直接改写图像像素。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：校验延时毫秒数在 [0, 60000] 合法区间后，使用绑定取消令牌的异步计时器挂起当前分支而不阻塞线程池工作线程，唤醒后测算实际经过毫秒数并安全透传可选上游输入。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Input`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,25 +37,26 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `System.Threading.Tasks.Task.Delay(ms, cancellationToken) + PreserveFlowValue`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Milliseconds` | 延时毫秒 | `int` | 200 | [0, 60000] | Yes | - |
+| `Milliseconds` | 延时毫秒 | `int` | 200 | [0, 60000] | Yes | 流程在此节点异步暂停等待的时长（单位毫秒，有效范围 0~60000）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Input` | 透传输入 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Input` | 透传输入 | `Any` | No | 可选的上游透传载荷；传入图像包装对象时自动维护引用计数并在延时结束后原样输出。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Output` | 透传输出 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `ElapsedMs` | 实际耗时(ms) | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Output` | 透传输出 | `Any` | 延时结束后原样透传的 Input 数据；未连线或输入为 null 时输出空字符串。 |
+| `ElapsedMs` | 实际耗时(ms) | `Integer` | 本次异步等待从开始到唤醒的实际墙钟耗时（毫秒）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -67,7 +70,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`58DF057665DDF148A95AA26CC489D24DC94204AD2CE6DC95ADD46B3CB2494CF2`
+- 组合指纹 (Generation Fingerprint)：`0E94EC02F79673CCC04BC3C21E706A16387FDAEC4D03BE26768C5E8AB3CA5403`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -76,9 +79,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1) CPU 开销，挂起等待墙钟时间约为配置的 Milliseconds |
+| 典型耗时 (Typical Latency) | 配置的 Milliseconds + 操作系统定时器调度抖动（通常 1~15 ms） |
+| 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -87,13 +90,17 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要对上游结果做判断、转换、聚合、计数、延时或流程路由的场景。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：触发光源、气缸动作或 PLC 写寄存器后等待机械稳定或下位机状态就绪。
+- 适合 (Suitable)：在串行轮询或外部请求之间插入受控节流间隔。
+- 不适合 (Not Suitable)：要求微秒级硬实时精确定时的硬件同步触发（受操作系统时钟切片与 GC 抖动影响）。
+- 不适合 (Not Suitable)：超过 60 秒的超长挂起等待（应改用外部事件触发或 PLC 轮询等待模式）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 单次最大延时上限为 60000 ms（60 秒），超出范围将直接校验失败。
+2. 未连接 Input 输入或输入为 null 时，Output 端口将输出空字符串而非 null。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

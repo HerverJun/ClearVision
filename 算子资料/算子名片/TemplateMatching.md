@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于执行经典模板匹配与归一化梯度向量匹配（NGVC），支持空间-姿态金字塔粗精搜索；多目标结果通过基于 IoU 的 NMS 去重。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多域模板匹配与归一化梯度向量匹配（NGVC）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将源图像与模板转换至指定匹配域（原始灰度、Otsu 自适应 Canny 边缘、Sobel 归一化梯度幅值或逐像素单位归一化梯度向量场 NGVC），支持固定位姿滑动相关或启用 EnablePoseSearch 执行空间-姿态金字塔旋转尺度粗精搜索；对响应峰进行局部二次插值提取亚像素偏移与峰曲率，并以 IoU 非极大值抑制输出最多 MaxMatches 个目标。
 - 先校验必填输入：`Image`、`Template`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Mask`。
 - 参数解析覆盖 20 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,7 +37,9 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `OpenCvSharp.Cv2.MatchTemplate (Gray/Edge/Gradient) + 逐像素单位梯度向量互相关 (NGVC) + 二次曲面亚像素插值 + IoU NMS`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.MatchTemplate`
 - `Cv2.Rectangle`
 - `Cv2.DrawMarker`
 - `Cv2.PutText`
@@ -47,57 +51,55 @@
 - `Cv2.Magnitude`
 - `Cv2.Normalize`
 - `Cv2.GetStructuringElement`
-- `Cv2.Erode`
-- `Cv2.BitwiseNot`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Method` | 匹配方法 | `enum` | CCoeffNormed | CCoeffNormed；SqDiff；SqDiffNormed；CCorr；CCorrNormed；CCoeff | Yes | - |
-| `Domain` | 匹配域 | `enum` | Gray | Gray/灰度；Edge；Gradient/梯度；GradientVector/梯度向量 | Yes | - |
-| `Threshold` | 匹配分数阈值 | `double` | 0.8 | [0, 1] | Yes | - |
-| `MaxMatches` | 最大匹配数 | `int` | 1 | [1, 100] | Yes | - |
-| `UseRoi` | 使用 ROI | `bool` | false | - | Yes | - |
-| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | - |
-| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | - |
-| `RoiWidth` | ROI宽度 | `int` | 0 | >= 0 | Yes | - |
-| `RoiHeight` | ROI高度 | `int` | 0 | >= 0 | Yes | - |
-| `OriginMode` | Origin Mode | `enum` | Center | Center；TopLeft；Custom/自定义 | Yes | - |
-| `OriginX` | Origin X | `double` | 0 | - | Yes | - |
-| `OriginY` | Origin Y | `double` | 0 | - | Yes | - |
-| `EnablePoseSearch` | 启用姿态搜索 | `bool` | false | - | Yes | - |
-| `AngleStart` | 角度起点 | `double` | 0 | [-180, 180] | Yes | - |
-| `AngleExtent` | 角度范围 | `double` | 0 | [0, 360] | Yes | - |
-| `AngleStep` | 角度步长 | `double` | 1 | [0.1, 45] | Yes | - |
-| `ScaleMin` | 最小尺度 | `double` | 1 | [0.2, 3] | Yes | - |
-| `ScaleMax` | 最大尺度 | `double` | 1 | [0.2, 3] | Yes | - |
-| `ScaleStep` | 尺度步长 | `double` | 0.05 | [0.01, 1] | Yes | - |
-| `PyramidLevels` | 姿态搜索金字塔层数 | `int` | 1 | [1, 4] | Yes | - |
+| `Method` | 匹配方法 | `enum` | CCoeffNormed | CCoeffNormed/归一化相关系数；SqDiff/平方差；SqDiffNormed/归一化平方差；CCorr/互相关；CCorrNormed/归一化互相关；CCoeff/相关系数 | Yes | OpenCV 经典滑动模板相似度度量方法；在 GradientVector 域下自动隐藏并由向量点积接管。 |
+| `Domain` | 匹配域 | `enum` | Gray | Gray/灰度域；Edge/边缘域；Gradient/梯度幅值域；GradientVector/归一化梯度向量域(NGVC) | Yes | 参与匹配计算的特征表示空间：Gray 为灰度，Edge 为边缘，Gradient 为梯度幅值，GradientVector 为抗高光单位梯度向量。 |
+| `Threshold` | 匹配分数阈值 | `double` | 0.8 | [0, 1] | Yes | 判定目标匹配有效的最低规范化分数阈值（0.0~1.0）。 |
+| `MaxMatches` | 最大匹配数 | `int` | 1 | [1, 100] | Yes | 经 IoU 非极大值抑制后单帧最多输出的匹配目标数量上限（1~100）。 |
+| `UseRoi` | 使用 ROI | `bool` | false | - | Yes | 是否仅在 RoiX、RoiY、RoiWidth、RoiHeight 指定的矩形子区域内搜索模板。 |
+| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | 启用 UseRoi 时，搜索区域左上角在输入图像中的 X 像素坐标（单位：px）。 |
+| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | 启用 UseRoi 时，搜索区域左上角在输入图像中的 Y 像素坐标（单位：px）。 |
+| `RoiWidth` | ROI宽度 | `int` | 0 | >= 0 | Yes | 启用 UseRoi 时搜索区域的像素宽度（单位：px，须不小于模板宽度）。 |
+| `RoiHeight` | ROI高度 | `int` | 0 | >= 0 | Yes | 启用 UseRoi 时搜索区域的像素高度（单位：px，须不小于模板高度）。 |
+| `OriginMode` | Origin Mode | `enum` | Center | Center/中心；TopLeft/左上角；Custom/自定义 | Yes | 输出 Position 参考点在模板图像坐标系中的基准原点模式（中心、左上角或自定义坐标）。 |
+| `OriginX` | Origin X | `double` | 0 | - | Yes | 当 OriginMode 为 Custom 时，自定义参考点在模板图像中的 X 像素坐标（单位：px）。 |
+| `OriginY` | Origin Y | `double` | 0 | - | Yes | 当 OriginMode 为 Custom 时，自定义参考点在模板图像中的 Y 像素坐标（单位：px）。 |
+| `EnablePoseSearch` | 启用姿态搜索 | `bool` | false | - | Yes | 是否开启旋转角度与缩放尺度的金字塔多姿态联合搜索（关闭时仅做纯平移快速匹配）。 |
+| `AngleStart` | 角度起点 | `double` | 0 | [-180, 180] | Yes | 启用姿态搜索时的旋转搜索起始角度（单位：°，范围 -180~180）。 |
+| `AngleExtent` | 角度范围 | `double` | 0 | [0, 360] | Yes | 启用姿态搜索时从 AngleStart 正向延伸的旋转角度总跨度（单位：°，范围 0~360）。 |
+| `AngleStep` | 角度步长 | `double` | 1 | [0.1, 45] | Yes | 启用姿态搜索时在最细层上的旋转角度采样步长（单位：°，0.1~45.0）。 |
+| `ScaleMin` | 最小尺度 | `double` | 1 | [0.2, 3] | Yes | 启用姿态搜索时的最小缩放倍率下限（0.2~3.0，须不大于 ScaleMax）。 |
+| `ScaleMax` | 最大尺度 | `double` | 1 | [0.2, 3] | Yes | 启用姿态搜索时的最大缩放倍率上限（0.2~3.0，须不小于 ScaleMin）。 |
+| `ScaleStep` | 尺度步长 | `double` | 0.05 | [0.01, 1] | Yes | 启用姿态搜索时在最细层上的缩放尺度采样间隔（0.01~1.0）。 |
+| `PyramidLevels` | 姿态搜索金字塔层数 | `int` | 1 | [1, 4] | Yes | 启用姿态搜索时由粗到精加速搜索构建的图像金字塔层数（1~4 层）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Template` | 模板图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Mask` | 搜索掩膜 | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 待检索的源图像，尺寸必须不小于模板图像，支持灰度图或彩色图。 |
+| `Template` | 模板图像 | `Image` | Yes | 用于滑动比对的目标模板图像，宽高不得大于源图像或有效搜索 ROI。 |
+| `Mask` | 搜索掩膜 | `Image` | No | 可选搜索区域或模板有效像素掩膜图像（非零区域参与匹配或允许峰值落点）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 结果图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Position` | 匹配位置 | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Score` | 匹配分数 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `NormalizedScore` | 规范化分数 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `RawResponse` | 原始响应值 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SubpixelOffsetX` | 亚像素峰值 X 偏移 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `SubpixelOffsetY` | 亚像素峰值 Y 偏移 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `PeakCurvature` | 响应峰曲率 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Angle` | 匹配角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Scale` | 匹配尺度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `IsMatch` | 是否匹配 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Matches` | 匹配列表 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MatchCount` | 匹配数量 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 结果图像 | `Image` | 标注了所有检出目标绿色矩形框、红色参考点十字与规范化分数的可视化图像。 |
+| `Position` | 匹配位置 | `Point` | 最优匹配目标按 OriginMode 折算并叠加亚像素偏移后的参考点坐标 Position(X, Y)。 |
+| `Score` | 匹配分数 | `Float` | 最优匹配目标的主匹配分数（与 NormalizedScore 一致，范围 0~1，越大越相似）。 |
+| `NormalizedScore` | 规范化分数 | `Float` | 将各类匹配方法统一映射到 [0, 1] 区间且单调递增的规范化相似度得分。 |
+| `RawResponse` | 原始响应值 | `Float` | 底层相关矩阵或梯度点积在最佳匹配峰值处的未归一化原始数值响应。 |
+| `SubpixelOffsetX` | 亚像素峰值 X 偏移 | `Float` | 基于响应面邻域二次插值估计的峰值相对于整像素网格点的 X 亚像素偏移（单位：px）。 |
+| `SubpixelOffsetY` | 亚像素峰值 Y 偏移 | `Float` | 基于响应面邻域二次插值估计的峰值相对于整像素网格点的 Y 亚像素偏移（单位：px）。 |
+| `PeakCurvature` | 响应峰曲率 | `Float` | 最佳匹配点局部响应面的二阶曲率指标，反映相关峰的尖锐度与定位确定性。 |
+| `Angle` | 匹配角度 | `Float` | 最优匹配目标的旋转角度（单位：°；未启用姿态搜索时固定为 0）。 |
+| `Scale` | 匹配尺度 | `Float` | 最优匹配目标的缩放尺度倍率（未启用姿态搜索时固定为 1.0）。 |
+| `IsMatch` | 是否匹配 | `Boolean` | 是否至少检出 1 个规范化分数不低于 Threshold 阈值的有效匹配目标。 |
+| `Matches` | 匹配列表 | `Any` | 经 IoU NMS 去重后的匹配目标字典列表，含 Position、Center、TopLeft、Score、Angle、Scale 及亚像素指标。 |
+| `MatchCount` | 匹配数量 | `Integer` | 达到分数阈值并通过 NMS 去重保留的有效匹配目标总数量。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -141,31 +143,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3B8356C0BE8D69CB2FC403270255429F889B93334880D307C1D413FBBB775575`
+- 组合指纹 (Generation Fingerprint)：`068A0CDF96C174E6CB1815FBB97501A4243E139856531947B92DD8CE3B6352C5`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Center` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `FailureReason` | `String` | 源码通过输出字典索引赋值写入。 |
-| `Found` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `FailureReason` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `Found` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `MatchedTemplateHeight` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `MatchedTemplateWidth` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `Message` | `String` | 源码通过输出字典索引赋值写入。 |
-| `PoseSearchEnabled` | `Boolean` | 源码通过输出字典索引赋值写入。 |
-| `TemplateHeight` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `TemplateWidth` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `TopLeft` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `PoseSearchEnabled` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `TemplateHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `TemplateWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 固定位姿约为 O(W*H log(W*H))（OpenCV 频域/滑动卷积）；启用姿态搜索约为 O(sum_l(A_l * S_l * P_l)) |
+| 典型耗时 (Typical Latency) | 固定位姿通常 1~10 ms；启用旋转尺度姿态金字塔搜索视姿态网格大小约 10~80 ms |
+| 内存特征 (Memory Profile) | O(W*H + W_t*H_t)，用于特征域特征图、双通道梯度向量场与响应矩阵 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -174,15 +172,21 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：位移为主或小范围旋转缩放下的印刷标识、丝印图案、电子元器件与基准 Mark 点高精度定位。
+- 适合 (Suitable)：存在局部镜面反光、非均匀照明或低对比度衰减的场景（推荐使用 GradientVector 归一化梯度向量域）。
+- 适合 (Suitable)：需要同时输出规范化分数、亚像素峰值偏移、响应峰曲率及多目标列表的定量定位任务。
+- 不适合 (Not Suitable)：存在显著三维透视倾斜或局部柔性形变的目标（应改用平面特征匹配或局部可变形匹配算子）。
+- 不适合 (Not Suitable)：大角度全周（0°~360°）加宽尺度范围的高速稀疏轮廓定位（推荐优先使用旋转尺度模板匹配的 SparseGradient 模式）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 模板图像宽高不得超过源图像或有效搜索 ROI 尺寸，否则直接返回执行失败。
+2. 当 Domain 选为 GradientVector 时，底层固定采用归一化梯度向量点积相关，Method 参数不参与计算。
+3. SqDiff 与 SqDiffNormed 原始响应越小越优，算子已将其统一映射为越大越优的 NormalizedScore（0~1）与 Threshold 比较。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-08 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

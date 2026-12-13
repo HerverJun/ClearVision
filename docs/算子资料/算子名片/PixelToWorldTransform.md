@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:CalibrationAndCoordinates`, `分类显示:标定与坐标`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:CalibrationAndCoordinates`, `分类显示:标定与坐标`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于通过 CalibrationBundleV2 执行坐标转换，可使用 Transform2D 或相机射线与平面求交。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多坐标系双向像素-世界映射（支持二维平面变换与三维相机射线-平面求交）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：支持内联标定包或运行时标定资产解析；若标定包携带 Transform2D 则走二维平面正逆变换，若携带相机内参/外参则走三维相机视线去畸变（兼容 Brown-Conrady 与 Kannala-Brandt）与指定高度 Z 世界平面求交（或反向投影加畸变）；自动感知并传递 ROI/整图 SpatialContextV1 坐标系链、量纲换算与往返精度验证报告。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`Points`、`CalibrationData`。
 - 参数解析覆盖 11 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,6 +38,7 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `SpatialCalibrationTransformService.TryTransformPlanar / Ray-Plane Intersection + BrownConrady/KannalaBrandt Undistort`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Circle`
 - `Cv2.PutText`
@@ -44,42 +47,39 @@
 - `Cv2.ProjectPoints`
 - `Cv2.Invert`
 - `JsonDocument.Parse`
-- `Math.Abs`
-- `Math.Sqrt`
-- `Math.Clamp`
-- `Math.Floor`
-- `Math.Ceiling`
-- `Math.Round`
+- `MeasurementGeometryHelper.Distance`
+- `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `TransformMode` | 变换模式 | `enum` | PixelToWorld | PixelToWorld/像素到世界；WorldToPixel/世界到像素 | Yes | - |
-| `InputFrame` | Input Frame | `enum` | Auto | Auto/自动；ImageFull/Image Full；RoiLocal/ROI Local；Undistorted；World2D/World 2D | Yes | - |
-| `OutputFrame` | Output Frame | `enum` | Auto | Auto/自动；ImageFull/Image Full；RoiLocal/ROI Local；Undistorted；World2D/World 2D | Yes | - |
-| `WorldPlaneZ` | 世界平面Z（mm） | `double` | 0 | - | Yes | - |
-| `UnitScale` | 单位比例（每单位mm） | `double` | 1 | [0.0001, 10000] | Yes | - |
-| `InputPointX` | 输入点X（单点模式） | `double` | 0 | - | Yes | - |
-| `InputPointY` | 输入点Y（单点模式） | `double` | 0 | - | Yes | - |
-| `CalibrationAssetId` | Runtime Calibration Asset Id | `string` | "" | - | Yes | - |
-| `CalibrationBundleId` | Runtime Calibration Bundle Id | `string` | "" | - | Yes | - |
-| `UseDistortion` | 使用畸变模型 | `bool` | true | - | Yes | - |
-| `GenerateReport` | 生成精度报告 | `bool` | true | - | Yes | - |
+| `TransformMode` | 变换模式 | `enum` | PixelToWorld | PixelToWorld/像素到世界坐标；WorldToPixel/世界到像素坐标 | Yes | 映射方向：PixelToWorld 将图像/ROI 像素坐标映射至世界物理坐标；WorldToPixel 将世界物理坐标反向投影回像素坐标。 |
+| `InputFrame` | Input Frame | `enum` | Auto | Auto/自动推断；ImageFull/整图像素坐标系；RoiLocal/ROI局部坐标系；Undistorted/去畸变像素坐标系；World2D/二维世界坐标系 | Yes | 输入点所属参考坐标系：Auto 会优先根据上游点集的 SpatialContextV1 自动识别整图或 ROI 局部坐标并自动补偿偏移。 |
+| `OutputFrame` | Output Frame | `enum` | Auto | Auto/自动推断；ImageFull/整图像素坐标系；RoiLocal/ROI局部坐标系；Undistorted/去畸变像素坐标系；World2D/二维世界坐标系 | Yes | 期望输出的目标参考坐标系：Auto 在正向模式下默认输出 World2D，反向模式下默认输出 ImageFull 整图像素系。 |
+| `WorldPlaneZ` | 世界平面Z（mm） | `double` | 0 | - | Yes | 相机射线-平面求交路径下目标工作平面在世界坐标系中的 Z 轴高度（单位：mm，默认 0.0 即标定板基准面）。 |
+| `UnitScale` | 单位比例（每单位mm） | `double` | 1 | [0.0001, 10000] | Yes | 每个标定世界坐标单位对应的毫米换算系数（mm/unit，范围 0.0001~10000.0，标定单位为 mm 时保持 1.0）。 |
+| `InputPointX` | 输入点X（单点模式） | `double` | 0 | - | Yes | 未连接 Points 点集输入端口时，单点转换模式下使用的输入点 X 坐标（像素 px 或世界物理单位）。 |
+| `InputPointY` | 输入点Y（单点模式） | `double` | 0 | - | Yes | 未连接 Points 点集输入端口时，单点转换模式下使用的输入点 Y 坐标（像素 px 或世界物理单位）。 |
+| `CalibrationAssetId` | Runtime Calibration Asset Id | `string` | "" | - | Yes | 未直接传入 CalibrationData 时，从工程运行时资产库检索标定包的标定资产 ID。 |
+| `CalibrationBundleId` | Runtime Calibration Bundle Id | `string` | "" | - | Yes | 未直接传入 CalibrationData 时，按指定标定包唯一 BundleId 精确绑定运行时标定数据。 |
+| `UseDistortion` | 使用畸变模型 | `bool` | true | - | Yes | 在三维相机射线投影/反投影路径中是否启用标定包内的镜头畸变模型（Brown-Conrady 或鱼眼 Kannala-Brandt）。 |
+| `GenerateReport` | 生成精度报告 | `bool` | true | - | Yes | 是否对转换点执行正逆往返重投影自检并生成包含最大/平均往返残差的 AccuracyReport 精度报告。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Input Image (Optional) | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Points` | Input Points | `PointList` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `CalibrationData` | Calibration Bundle V2 JSON | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | No | 可选背景图像；提供时在其上绘制输入点与转换结果可视化，并读取其关联的图像空间上下文（SpatialContext）。 |
+| `Points` | 输入点集 | `PointList` | No | 待转换的二维或三维点列表；未连接时自动回退使用参数 InputPointX 与 InputPointY 构成单点输入。 |
+| `CalibrationData` | 标定数据 | `String` | No | 通过质量门禁的 CalibrationBundleV2 JSON 字符串；未连接时可通过运行时标定资产 ID 或内联参数解析。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Visualization Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `TransformedPoints` | Transformed Points | `PointList` | 点集结果，可连接几何测量、定位或标定相关节点。 |
-| `TransformResult` | Transform Result Details | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 可视化图像 | `Image` | 绘制了输入坐标点与转换后坐标映射标注的可视化结果图像。 |
+| `TransformedPoints` | 转换后点集 | `PointList` | 转换至目标坐标系后的输出点列表（Position 列表），同时附带更新后的 TransformedPointsSpatialContext 侧车数据。 |
+| `TransformResult` | 变换详情 | `Any` | 包含实际生效的输入/输出坐标系、量纲单位、变换路径链、标定资产版本与诊断日志的结构化字典。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -104,59 +104,24 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`33D735CF78CAAF7B3DDE04EBC87924D518AC52A7D10A540D2BA0D07946E0D9C0`
+- 组合指纹 (Generation Fingerprint)：`DD888337BD28CC4C999192192EE420101A1E5D6406BBFD2DD85A8585229244AC`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AccuracyReport` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `AppliedSpatialTransformCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `BundleId` | `String` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationAssetKind` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationAssetProjectRevision` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationAssetRelativePath` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationAssetVersion` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationContentHash` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationDataSource` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationFileHash` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationKind` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationSourceFrame` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationTargetFrame` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationVersion` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `ChecksumSha256` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CompatibilityMode` | `String` | 源码通过输出字典索引赋值写入。 |
-| `DatasetFingerprint` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Diagnostics` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `AccuracyReport` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `InputCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `InputPoints` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `InputUnit` | `String` | 源码通过输出字典索引赋值写入。 |
-| `Model` | `String` | 源码通过输出字典索引赋值写入。 |
-| `OutputCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `OutputPointDimension` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `OutputPoints` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `OutputUnit` | `String` | 源码通过输出字典索引赋值写入。 |
-| `Path` | `String` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripErrors` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripFrame` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripMax` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripMean` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripP95` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripRmse` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripSpatialTransformCount` | `Integer` | 源码通过输出字典索引赋值写入。 |
-| `RoundTripUnit` | `String` | 源码通过输出字典索引赋值写入。 |
-| `SourceFrame` | `String` | 源码通过输出字典索引赋值写入。 |
-| `TargetFrame` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `TimestampUtc` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `TransformChain` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `TransformedPlanarPoints` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `TransformedPointsSpatialContext` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(M)（M 为待转换点数量，迭代反向去畸变每点固定常数次收敛）；含可视化绘制时附加 O(W*H) |
+| 典型耗时 (Typical Latency) | < 1 ms（百点以内纯坐标映射与精度自检）；约 1~3 ms（含可视化图像渲染） |
+| 内存特征 (Memory Profile) | O(M + W*H)（始终生成或基于输入图像克隆输出可视化图像） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -165,14 +130,18 @@
 - 执行失败契约：源码中发现 17 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：相机、坐标、像素到世界坐标或工装几何关系需要被显式建模和复用的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：批量特征点在整图像素、ROI 局部像素、去畸变像素与二维世界平面（指定 Z 高度）之间的双向坐标转换。
+- 适合 (Suitable)：串联在 ROI 裁剪算子之后，自动利用 SpatialContextV1 补偿 ROI 偏移量并输出世界物理坐标。
+- 不适合 (Not Suitable)：未知目标表面高度 Z 的任意三维曲面单目深度恢复（单目射线求交必须已知目标所在平面 WorldPlaneZ）。
+- 不适合 (Not Suitable)：视线方向与目标世界平面近似平行（掠射角接近 0°）的极端几何构型。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 仅接受 Quality.Accepted 为 true 的 CalibrationBundleV2 标定包或已发布运行时标定资产。
+2. 未提供输入图像时默认生成 640x480 黑色背景可视化预览图。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

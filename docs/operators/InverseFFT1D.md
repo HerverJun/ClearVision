@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对一维复数频谱执行逆 FFT；二维复数频谱输入执行逆 DFT 并重建图像信号。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `一维信号与二维图像逆离散傅里叶变换（IDFT）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：接收一维 Complex[] 或二维双通道复数频谱（自动转换为 CV_32FC2），以 DftFlags.Inverse | Scale | ComplexOutput 执行带尺度归一化的逆 DFT，分离出重建实部信号与虚部残差，并生成波形折线图或 Bone 伪彩预览图。
 - 先校验必填输入：`Spectrum`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`OutputSize`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -35,14 +37,13 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Dft(Inverse | Scale | ComplexOutput) / Cv2.Split / Cv2.Normalize / Cv2.ApplyColorMap`
 - `Cv2.Dft`
 - `Cv2.Split`
-- `Cv2.Line`
-- `Cv2.PutText`
 - `Cv2.Normalize`
 - `Cv2.ApplyColorMap`
-- `Math.Min`
-- `Math.Max`
+- `Cv2.Line`
+- `Cv2.PutText`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -56,16 +57,16 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Spectrum` | Input Frequency Spectrum | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `OutputSize` | Desired Output Size | `Integer` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Spectrum` | 输入频谱 | `Any` | Yes | 待逆变换的未移位复数频谱，支持一维 Complex[] 数组或二维双通道复数图像（CV_32FC2 的 ImageWrapper）。 |
+| `OutputSize` | 目标输出长度 | `Integer` | No | 可选的一维信号截断点数（大于 0 时取前 min(OutputSize, Length) 点做逆变换）；设为 0 或输入二维图像频谱时保持原始尺寸。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Signal` | Reconstructed Signal | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Real` | Real Part | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Imaginary` | Imaginary Part | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Signal` | 重建信号 | `Any` | 逆变换重建的主实数信号（与 Real 实部一致）：一维输入输出 double[] 数组，二维频谱输入输出单通道 CV_32FC1 的 ImageWrapper。 |
+| `Real` | 实部数据 | `Any` | 逆傅里叶变换结果的实部分量：一维为 double[] 数组，二维为单通道浮点 CV_32FC1 的 ImageWrapper。 |
+| `Imaginary` | 虚部数据 | `Any` | 逆傅里叶变换结果的虚部分量（对称实信号频谱重建后通常接近于零）：一维为 double[] 数组，二维为 CV_32FC1 的 ImageWrapper。 |
+| `Image` | 重建可视化图像 | `Image` | 重建实部信号的可视化预览图（CV_8UC3）：一维绘制绿色时域波形图，二维输出 MinMax 归一化后的 Bone 伪彩色图。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -79,23 +80,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D51743C9C49BC4413E50CFC65644AD3AE7BC0D65698DE5CD7D0FCB232E6E8D68`
+- 组合指纹 (Generation Fingerprint)：`8A50B3E8F7DA9B586FB285CBB6ED171A1582D7525DE3C5DC42EF1ACADC7D950F`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `SignalLength` | `Any` | 源码输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `SignalLength` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 一维频谱 O(N log N)，二维频谱 O(W×H×log(W×H)) |
+| 典型耗时 (Typical Latency) | 取决于频谱点数或二维尺寸的素因子分解特性，常规 1024×1024 二维复数频谱逆变换约数毫秒至十余毫秒 |
+| 内存特征 (Memory Profile) | 一维频谱 O(N)，二维频谱 O(W×H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -104,14 +105,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：紧接在 FFT 与频域滤波算子之后，将滤除周期条纹或高频干扰后的复数频谱还原为空域灰度图像或一维时域信号
+- 适合 (Suitable)：频域相位相关或合成复数频谱的空域实部与虚部分量验证重建
+- 不适合 (Not Suitable)：仅输入单通道幅度谱（无相位或非双通道复数结构）直接重建原图（缺少虚部构成的复数双通道会导致校验失败）
+- 不适合 (Not Suitable)：经过外部中心化移位（fftshift）却未逆移位（ifftshift）的复数频谱直接重建（会导致重建空域相位棋盘格翻转）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. Image 主图像端口输出的是经 0~255 归一化并套用 Bone 伪彩映射的三通道可视化预览图（CV_8UC3）；如需精确重建浮点图像请读取 Signal 或 Real 端口（CV_32FC1）
+2. OutputSize 端口仅对一维 Complex[] 频谱生效且仅支持截断（取 min(OutputSize, Length)），不对一维补零也不改变二维频谱输出尺寸
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

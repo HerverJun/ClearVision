@@ -21,13 +21,15 @@
 | ProductionReadiness | `Experimental` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Experimental`, `color-inspection`, `experimental`, `industrial-remediation`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Experimental`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Experimental`, `color-inspection`, `experimental`, `industrial-remediation`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Experimental`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对图像执行平均色、主色和范围分析，并支持 HSV 区间检查与 Lab DeltaE 色差分析。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多色彩空间统计、K-Means主色与CIEDE2000色差分析` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：裁剪有效 ROI 后按所选分析模式分派：Average 计算 HSV/Lab 空间均值；Dominant 将 ROI 降采样至 64×64 后执行 3 次尝试的 K-Means 聚类提取主色比例；Range/HsvInspection 支持跨 0° 色相环绕掩膜统计覆盖率；LabDeltaE 基于精确 sRGB->CIE Lab 转换计算 ROI 平均色与参考色的 CIE76 或 CIEDE2000 色差，并全程附带灰世界白平衡偏差诊断。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`ReferenceColor`。
 - 参数解析覆盖 18 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,63 +37,63 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.CvtColor(BGR2HSV/BGR2Lab) -> Cv2.Mean / Cv2.Kmeans(64x64) / Cv2.InRange / CieLabConverter.ComputeMeanLabBgr8U -> ColorDifference.DeltaE00`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.CvtColor`
 - `Cv2.Mean`
+- `Cv2.Kmeans`
+- `Cv2.InRange`
 - `Cv2.Rectangle`
 - `Cv2.PutText`
 - `Cv2.Resize`
-- `Cv2.Kmeans`
 - `Cv2.CountNonZero`
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
-- `Cv2.InRange`
 - `Cv2.BitwiseOr`
-- `Math.Max`
-- `Math.Min`
+- `MeasurementRoiHelper.ClipToImage`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ColorSpace` | 颜色空间 | `enum` | HSV | HSV；Lab | Yes | - |
-| `AnalysisMode` | 分析模式 | `enum` | Average | Average/Legacy Average；Dominant/Legacy Dominant；Range/Legacy Range；HsvInspection/HSV Inspection；LabDeltaE/Lab DeltaE | Yes | - |
-| `HueLow` | H下限 | `int` | 0 | [0, 180] | Yes | - |
-| `HueHigh` | H上限 | `int` | 180 | [0, 180] | Yes | - |
-| `SatLow` | S下限 | `int` | 50 | [0, 255] | Yes | - |
-| `SatHigh` | S上限 | `int` | 255 | [0, 255] | Yes | - |
-| `ValLow` | V下限 | `int` | 50 | [0, 255] | Yes | - |
-| `ValHigh` | V上限 | `int` | 255 | [0, 255] | Yes | - |
-| `DominantK` | 主色数量K | `int` | 3 | [1, 10] | Yes | - |
-| `DeltaEMethod` | DeltaE方法 | `enum` | CIEDE2000 | CIE76；CIEDE2000 | Yes | - |
-| `RefL` | 参考L | `double` | 0 | - | Yes | - |
-| `RefA` | 参考A | `double` | 0 | - | Yes | - |
-| `RefB` | 参考B | `double` | 0 | - | Yes | - |
-| `RoiX` | ROIX | `int` | 0 | - | Yes | - |
-| `RoiY` | ROIY | `int` | 0 | - | Yes | - |
-| `RoiW` | ROI宽 | `int` | 0 | - | Yes | - |
-| `RoiH` | ROI高 | `int` | 0 | - | Yes | - |
-| `WhiteBalanceTolerance` | 白平衡容差 | `double` | 12 | [0, 255] | Yes | - |
+| `ColorSpace` | 颜色空间 | `enum` | HSV | HSV/HSV圆柱色彩空间；Lab/CIE Lab均匀感知色空间 | Yes | Average 与 Range 模式使用的目标色彩空间（HsvInspection 固定用 HSV，Dominant 固定用 BGR，LabDeltaE 固定用 CIE Lab）。 |
+| `AnalysisMode` | 分析模式 | `enum` | Average | Average/平均颜色统计（兼容）；Dominant/K-Means主色提取（兼容）；Range/颜色区间占比（兼容）；HsvInspection/HSV色相环绕区间检测；LabDeltaE/CIE Lab色差检验 | Yes | 颜色分析工作模式：支持均值统计、K-Means 主色聚类、HSV 环绕区间覆盖率检验或相对于参考色的 Lab DeltaE 色差计算。 |
+| `HueLow` | H下限 | `int` | 0 | [0, 180] | Yes | HSV 模式下色相 H（0~180）或 Lab Range 模式下第一通道的下限；HSV 模式下若大于 H 上限则自动启用跨 0° 红色环绕匹配。 |
+| `HueHigh` | H上限 | `int` | 180 | [0, 180] | Yes | HSV 模式下色相 H（0~180）或 Lab Range 模式下第一通道的上限。 |
+| `SatLow` | S下限 | `int` | 50 | [0, 255] | Yes | HSV 模式下饱和度 S（0~255）或 Lab Range 模式下第二通道的下限。 |
+| `SatHigh` | S上限 | `int` | 255 | [0, 255] | Yes | HSV 模式下饱和度 S（0~255）或 Lab Range 模式下第二通道的上限。 |
+| `ValLow` | V下限 | `int` | 50 | [0, 255] | Yes | HSV 模式下明度 V（0~255）或 Lab Range 模式下第三通道的下限。 |
+| `ValHigh` | V上限 | `int` | 255 | [0, 255] | Yes | HSV 模式下明度 V（0~255）或 Lab Range 模式下第三通道的上限。 |
+| `DominantK` | 主色数量K | `int` | 3 | [1, 10] | Yes | Dominant 主色提取模式下 K-Means 聚类的主色簇数量 K（1~10 个，可视化最多绘制前 5 名色条）。 |
+| `DeltaEMethod` | DeltaE方法 | `enum` | CIEDE2000 | CIE76/CIE76欧氏色差；CIEDE2000/CIEDE2000工业感知色差 | Yes | LabDeltaE 模式下的色差度量公式：CIEDE2000 修正了人眼色度非均匀性，更贴合工业印刷与表面涂装质检标准。 |
+| `RefL` | 参考L | `double` | 0 | - | Yes | LabDeltaE 模式下的标准参考色明度分量 L*（通常 0~100；未连接 ReferenceColor 端口时需同时提供 RefL/RefA/RefB）。 |
+| `RefA` | 参考A | `double` | 0 | - | Yes | LabDeltaE 模式下的标准参考色红绿轴色度分量 a*（正值偏红，负值偏绿）。 |
+| `RefB` | 参考B | `double` | 0 | - | Yes | LabDeltaE 模式下的标准参考色黄蓝轴色度分量 b*（正值偏黄，负值偏蓝）。 |
+| `RoiX` | ROIX | `int` | 0 | - | Yes | 颜色分析感兴趣区域左上角水平坐标（px，超出图像边界部分会自动裁剪）。 |
+| `RoiY` | ROIY | `int` | 0 | - | Yes | 颜色分析感兴趣区域左上角垂直坐标（px，超出图像边界部分会自动裁剪）。 |
+| `RoiW` | ROI宽 | `int` | 0 | - | Yes | 颜色分析感兴趣区域宽度（px，设为 0 时配合 RoiH=0 自动使用全图范围）。 |
+| `RoiH` | ROI高 | `int` | 0 | - | Yes | 颜色分析感兴趣区域高度（px，设为 0 时配合 RoiW=0 自动使用全图范围）。 |
+| `WhiteBalanceTolerance` | 白平衡容差 | `double` | 12 | [0, 255] | Yes | 灰世界白平衡诊断的 BGR 三通道均值最大极差容差（0~255 灰度级，超过该容差则标记白平衡状态为 Suspect）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `ReferenceColor` | 参考颜色 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 待分析的 8 位彩色或灰度图像（单通道或 BGRA 内部统一转换为 3 通道 BGR 处理）。 |
+| `ReferenceColor` | 参考颜色 | `Any` | No | 可选的 Lab 参考标准色输入（仅在 LabDeltaE 模式下优先于 RefL/RefA/RefB 参数生效，支持长度为 3 的 double[]/float[] 或含 L/A/B 键的字典）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 结果图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `ColorInfo` | 颜色信息 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `AnalysisMode` | 分析模式 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ColorSpace` | 颜色空间 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `DeltaE` | DeltaE | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Coverage` | 覆盖率 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `WhiteBalanceStatus` | 白平衡状态 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `MeanColor` | 平均颜色 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `DominantColors` | 主颜色 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Diagnostics` | 诊断信息 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 结果图像 | `Image` | 绘制了黄色 ROI 边框及均值/主色比例条/覆盖率/DeltaE 标注文本的可视化 BGR 图像。 |
+| `ColorInfo` | 颜色信息 | `Any` | 汇总当前模式核心结果的字典对象（包含 Mode、AnalysisMode、ColorSpace、PrimaryData、WhiteBalanceStatus 等键值）。 |
+| `AnalysisMode` | 分析模式 | `String` | 实际归一化的颜色分析模式名称字符串（Average、Dominant、Range、HsvInspection 或 LabDeltaE）。 |
+| `ColorSpace` | 颜色空间 | `String` | 本次分析实际采用的颜色空间标识字符串（HSV、Lab 或主色聚类模式下的 BGR）。 |
+| `DeltaE` | 色差值DeltaE | `Float` | LabDeltaE 模式下 ROI 平均 Lab 色与参考标准色之间的感知色差值（其余模式下固定输出 0.0）。 |
+| `Coverage` | 覆盖率 | `Float` | Range 或 HsvInspection 模式下落入目标颜色区间内的像素占比（0~1；其余全区域统计模式固定输出 1.0）。 |
+| `WhiteBalanceStatus` | 白平衡状态 | `String` | 基于灰度世界假设的 ROI 通道均衡状态评估结果（通道均值极差 <= 容差时为 Balanced，否则为 Suspect）。 |
+| `MeanColor` | 平均颜色 | `Any` | ROI（或区间掩膜内）的平均颜色分量字典（依模式包含 Hue/Saturation/Value、L/a/b、Channel1~3，主色模式下为占比第一的主色字典）。 |
+| `DominantColors` | 主颜色 | `Any` | Dominant 模式下按像素占比降序排列的 K 个主色字典列表（含 Rank、Percentage、B、G、R、Hex；其余模式下为空数组）。 |
+| `Diagnostics` | 诊断信息 | `Any` | 颜色分析诊断元数据字典（包含裁剪后 ROI 坐标尺寸、灰世界通道极差、BGR 三通道均值及 LabDeltaE 参考色详情）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -116,42 +118,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7FC15AEA6072ED2E8E4B972492A39FA48688B2F8FC45DD2FF6A941FBBBC54EC7`
+- 组合指纹 (Generation Fingerprint)：`56CBB45486B2D8374D2489089002FF3B76A24976753D78B0C3DACC32BCF97D6E`
 - `type:ClearVision.Product.Infrastructure.Operators.ColorDetectionImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Channel1` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Channel2` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Channel3` | `Any` | 源码输出字典初始化中可见字段。 |
-| `GrayWorldDeviation` | `Any` | 源码输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Hex` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Hue` | `Any` | 源码输出字典初始化中可见字段。 |
-| `MatchedPixels` | `Integer` | 源码输出字典初始化中可见字段。 |
-| `MeanB` | `Float` | 源码输出字典初始化中可见字段。 |
-| `MeanG` | `Float` | 源码输出字典初始化中可见字段。 |
-| `MeanR` | `Float` | 源码输出字典初始化中可见字段。 |
-| `Mode` | `String` | 源码输出字典初始化中可见字段。 |
-| `Percentage` | `Any` | 源码输出字典初始化中可见字段。 |
-| `PrimaryData` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Rank` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ReferenceA` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ReferenceB` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ReferenceL` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `ReferenceProvided` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Saturation` | `Float` | 源码输出字典初始化中可见字段。 |
-| `Summary` | `Any` | 源码输出字典初始化中可见字段。 |
-| `TotalPixels` | `Integer` | 源码输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | Average/Range/HsvInspection/LabDeltaE 为 O(W_roi*H_roi)；Dominant 降采样后固定为 O(4096*K*Iter) |
+| 典型耗时 (Typical Latency) | 1080p ROI 常规均值/区间/色差模式约 1~5 ms；Dominant 主色聚类约 2~6 ms |
+| 内存特征 (Memory Profile) | O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -160,15 +141,19 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：注塑件、印刷品、药片、线序或指示灯的颜色混料防错（HSV 覆盖率）与涂装批次色差量化检验（Lab CIEDE2000）。
+- 适合 (Suitable)：包装或组件表面的主色调占比提取与现场光源偏色（白平衡状态）快速自检。
+- 不适合 (Not Suitable)：未经标定光源与固定白平衡锁定的相机环境下的跨机台高精度绝对色度计量。
+- 不适合 (Not Suitable)：纯色测试目标（灰世界白平衡假设会将高饱和纯色目标的正常通道极差误判为 Suspect）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. Dominant 模式采用 KMeansFlags.RandomCenters 随机初始化，相邻两次执行在近似等比色块上的排序或中心值可能存在轻微随机波动。
+2. Average 与 Range 模式的 Lab 转换调用 OpenCV 8 位量化 BGR2Lab（L/a/b 缩放至 0~255），而 LabDeltaE 模式使用标准 CIE Lab 浮点量纲（L*∈[0,100]），二者数值不可直接混用。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

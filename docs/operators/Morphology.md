@@ -21,43 +21,51 @@
 | ProductionReadiness | `CompatibilityOnly` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:CompatibilityOnly`, `compatibility`, `deprecated`, `image-only`, `legacy`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Legacy`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:CompatibilityOnly`, `compatibility`, `deprecated`, `image-only`, `legacy`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Legacy`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于旧版图像形态学节点；新建图像流程请使用“形态学操作”，区域流程请使用 Region* 系列算子。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
+算法类型以 `方形核图像形态学变换（旧版兼容）` 为主；元数据未声明更多细分时，以当前源码实现为准。
+源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：旧版兼容节点：将单一 KernelSize 映射为等宽高方形尺寸，委托 MorphologyExecutionHelper 构建指定形状结构元素并调用 OpenCV MorphologyEx 执行形态学变换，首次调用时记录一次性迁移告警日志。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 6 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `MorphologyExecutionHelper.Execute -> Cv2.GetStructuringElement -> Cv2.MorphologyEx`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.GetStructuringElement`
+- `Cv2.MorphologyEx`
+- `MorphologyExecutionHelper.Execute`
+- `MorphologyExecutionHelper.IsValidOperation`
+- `MorphologyExecutionHelper.IsValidShape`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Operation` | 操作 | `string` | Erode | - | Yes | - |
-| `KernelSize` | 核大小 | `int` | 3 | [1, 51] | Yes | - |
-| `KernelShape` | 核形状 | `string` | Rect | - | Yes | - |
-| `Iterations` | 迭代次数 | `int` | 1 | [1, 10] | Yes | - |
-| `AnchorX` | 锚点X | `int` | -1 | - | Yes | - |
-| `AnchorY` | 锚点Y | `int` | -1 | - | Yes | - |
+| `Operation` | 操作 | `string` | Erode | - | Yes | 形态学操作名称字符串（支持 Erode、Dilate、Open、Close、Gradient、TopHat、BlackHat，大小写不敏感）。 |
+| `KernelSize` | 核大小 | `int` | 3 | [1, 51] | Yes | 方形结构元素的边长尺寸（1~51 px，水平与垂直方向均使用该尺寸）。 |
+| `KernelShape` | 核形状 | `string` | Rect | - | Yes | 结构元素形状字符串（支持 Rect/Rectangle、Cross/CrossShape、Ellipse，默认 Rect）。 |
+| `Iterations` | 迭代次数 | `int` | 1 | [1, 10] | Yes | 形态学基础操作的连续迭代执行次数（1~10 次）。 |
+| `AnchorX` | 锚点X | `int` | -1 | - | Yes | 结构元素锚点水平坐标（px，默认 -1 表示取几何中心；需与 AnchorY 同时非 -1 才生效）。 |
+| `AnchorY` | 锚点Y | `int` | -1 | - | Yes | 结构元素锚点垂直坐标（px，默认 -1 表示取几何中心；需与 AnchorX 同时非 -1 才生效）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待处理的二值图、灰度图或多通道彩色图像（旧版兼容入口）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 输出图像 | `Image` | 经方形结构元素形态学变换后的输出图像，通道数与位深同输入。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -82,22 +90,22 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8BCC72D1E70D90D67E112547E44B347D1131F19A00B1D73A35AA461D6260F391`
+- 组合指纹 (Generation Fingerprint)：`9574A26046666F58F5C146AB900B9BF134BF40A1EA0A47A9A6BCF6F0B5A048D6`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `LegacyCompatible` | `Any` | 源码输出字典初始化中可见字段。 |
+| `LegacyCompatible` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W*H*K^2*Iterations)（矩形核具有可分离极值滤波优化） |
+| 典型耗时 (Typical Latency) | 1080p 单通道图像（3×3~9×9 核，1 次迭代）通常 < 2 ms |
+| 内存特征 (Memory Profile) | O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -106,15 +114,18 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：存量历史视觉流程中旧版形态学节点的无缝向后兼容执行。
+- 不适合 (Not Suitable)：新建视觉流程（应改用支持独立宽高与枚举下拉的 MorphologicalOperation 算子，或基于 RLE 的 Region* 系列算子）。
+- 不适合 (Not Suitable)：需要非等宽高长条形结构元素的各向异性形态学滤波。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 结构元素宽高强制绑定为同一 KernelSize，不支持长宽独立调节。
+2. 操作类型与核形状采用自由字符串参数而非枚举选项，拼写错误将在参数校验阶段被拒绝。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

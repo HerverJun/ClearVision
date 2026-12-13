@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:SegmentationAndRegion`, `分类显示:分割与区域`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算两个区域的并集（A ∪ B）。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Run-length region union` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域排序归并求并集` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：拼接两个输入区域的全部水平游程，按行号 Y 与起始列 StartX 升序排列后线性扫描一遍，将同一行内重叠或首尾相邻（StartX <= EndX + 1）的游程合并为单一连续区间，构造并集 Region。
 - 先校验必填输入：`Region1`、`Region2`；缺失时通常返回失败结果。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -40,7 +41,6 @@
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.Polylines`
-- `Math.Max`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -53,15 +53,15 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Region1` | First Region | `Region` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Region2` | Second Region | `Region` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Region1` | 区域1 | `Region` | Yes | 参与并集运算（A ∪ B）的第一个输入像素区域 A。 |
+| `Region2` | 区域2 | `Region` | Yes | 参与并集运算（A ∪ B）的第二个输入像素区域 B。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Region` | Union Region | `Region` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Area` | Union Area | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Region` | 并集区域 | `Region` | 由属于 Region1 或属于 Region2 的全部前景像素合并构成的 RLE Region。 |
+| `Image` | 可视化图像 | `Image` | 并集对比预览图（半透明蓝为 Region1，半透明红为 Region2，绿色闭合轮廓为合并后的并集边界）。 |
+| `Area` | 并集面积 | `Integer` | 并集 Region 包含的去重后前景像素总面积（像素²）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -75,24 +75,24 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CB26C72974A46A08B536BDE170B9DC76D27768FCD7E4F26A463E177F0F1E8F93`
+- 组合指纹 (Generation Fingerprint)：`5A3CD59A9ACD239FB00713F9E7ECDB076338CD97C4665A38CDD0590C0063C704`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Region1Area` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Region2Area` | `Any` | 源码输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Region1Area` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Region2Area` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O((R1+R2) log(R1+R2)) |
-| 典型耗时 (Typical Latency) | Avg 0.312 ms, max 1.415 ms over 100 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(R1+R2) |
+| 时间复杂度 (Time Complexity) | O((R1 + R2) log(R1 + R2))（R1、R2 分别为两区域游程数量） |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.312 ms，最大 1.415 ms |
+| 内存特征 (Memory Profile) | O(R1 + R2) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -101,16 +101,16 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Combining inspected foreground masks or reconnecting split region outputs before measurement.
-- 不适合 (Not Suitable)：Semantic instance merging where labels or per-component identities must be preserved.
+- 适合 (Suitable)：合并多路阈值或不同特征通道检出的前景缺陷区域，或在几何测量前将拆分处理的子区域重新组合。
+- 不适合 (Not Suitable)：合并后仍需区分各源连通分量独立类别标签或实例身份的多实例语义融合场景。
 
 ## 已知限制 / Known Limitations
-1. Inputs must already be Region objects; labeled masks are flattened into one binary region.
-2. Visualization uses bounding-box-relative drawing and is diagnostic rather than a calibrated overlay.
+1. 两个输入端口均要求已转换为 Region 对象，合并后展平为单一二值区域集合。
+2. 可视化输出采用相对于并集外接框加边距的局部画布绘制，仅作区域诊断预览而非全图坐标对齐底图。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

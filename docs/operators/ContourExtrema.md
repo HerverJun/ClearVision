@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于在指定方向上查找轮廓极值点。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Directional contour extrema scan` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `定向轮廓极值扫描` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将每个轮廓点投影到选定坐标轴或计算其到参考点的欧氏距离，并通过稳定的多级次序打破平局以提取极小值点与极大值点，保证重复测量的一致性。
 - 先校验必填输入：`Contour`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Direction`、`ReferencePoint`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -36,16 +37,12 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `contour points -> scalar projection/distance -> deterministic extrema ordering -> visualization`
+- `轮廓点集 -> 坐标轴投影/参考点欧氏距离 -> 确定性平局排序 -> 可视化绘制 (OpenCvSharp)`
 - `Cv2.BoundingRect`
 - `Cv2.Polylines`
 - `Cv2.Circle`
 - `Cv2.PutText`
 - `Cv2.Line`
-- `Math.Max`
-- `Math.Round`
-- `Math.Abs`
-- `Math.Sqrt`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -58,19 +55,19 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Contour` | Input Contour (Points) | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Direction` | Search Direction | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `ReferencePoint` | Reference Point (optional) | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Contour` | 输入轮廓 | `Any` | Yes | 非空轮廓点集，支持 Point[]、Point2f[]、IEnumerable<Point> 或 IEnumerable<Point2f>。 |
+| `Direction` | 搜索方向 | `String` | No | 极值统计方向字符串，支持 horizontal（或 x，默认）、vertical（或 y）及 distance（到参考点距离）。 |
+| `ReferencePoint` | 参考点 | `Any` | No | 可选参考点（Point 或 Point2f）；当 Direction 为 distance 时必填，用于计算最近与最远轮廓点。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `ExtremaPoints` | Extremal Points | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MinPoint` | Minimum Point | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `MaxPoint` | Maximum Point | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `MinValue` | Minimum Value | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxValue` | Maximum Value | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `ExtremaPoints` | 极值点列表 | `Any` | 极值点列表（List<Point2f>），依次包含极小值点与极大值点（两点重合时仅含 1 个点）。 |
+| `MinPoint` | 极小值点 | `Any` | 选定方向或距离度量下的极小值轮廓点坐标（Point2f）。 |
+| `MaxPoint` | 极大值点 | `Any` | 选定方向或距离度量下的极大值轮廓点坐标（Point2f）。 |
+| `Image` | 可视化图像 | `Image` | 按轮廓包围盒自适应生成的黑底可视化图，绘制轮廓折线并标注红/绿 MIN 与 MAX 极值点。 |
+| `MinValue` | 极小值 | `Float` | 极小值点对应的投影坐标值或到参考点的最小欧氏距离（单位：px）。 |
+| `MaxValue` | 极大值 | `Float` | 极大值点对应的投影坐标值或到参考点的最大欧氏距离（单位：px）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -84,22 +81,22 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`13CE457707AC16CEF5A760A37358AE198FC95CBB7115154DD93BCB7090A6F23D`
+- 组合指纹 (Generation Fingerprint)：`9C70219C99CDADC839DEF5E6098FA7480922613F1B939846865B3358ECA60600`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(N log N) |
-| 典型耗时 (Typical Latency) | Avg 0.244 ms, max 1.171 ms over 22 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(N) |
+| 时间复杂度 (Time Complexity) | O(N log N)，其中 N 为输入轮廓点数 |
+| 典型耗时 (Typical Latency) | 22 个合成 Golden 基准用例平均 0.244 ms，最大 1.171 ms |
+| 内存特征 (Memory Profile) | O(N)，另加轮廓包围盒尺寸的可视化画布内存 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -108,18 +105,18 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Finding left/right, top/bottom, or nearest/farthest points on a known contour.
-- 适合 (Suitable)：Stable downstream measurement where deterministic tie-breaking matters for collinear or duplicate extrema.
-- 不适合 (Not Suitable)：Extracting the contour from an image; use FindContours before this operator.
-- 不适合 (Not Suitable)：Subpixel contour fitting or curvature extrema estimation beyond the provided contour points.
+- 适合 (Suitable)：在已知轮廓点集上提取最左/最右、最上/最下或距参考点最近/最远的边界极值点。
+- 适合 (Suitable)：存在共线或重复极值点、需要确定性平局决胜规则的下游几何尺寸测量。
+- 不适合 (Not Suitable)：直接从原始图像提取轮廓（须先串联轮廓检测算子输出轮廓点集）。
+- 不适合 (Not Suitable)：超出离散轮廓采样点精度的亚像素曲线拟合或曲率极值估计。
 
 ## 已知限制 / Known Limitations
-1. Direction defaults to horizontal for unknown direction strings.
-2. Distance mode requires a reference point and reports Euclidean distance extrema only.
+1. 当 Direction 未提供或为未知字符串时，默认按水平方向（horizontal / X 轴）计算极值。
+2. distance 模式必须提供 ReferencePoint 输入，且仅计算点到参考点的欧氏距离极值。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

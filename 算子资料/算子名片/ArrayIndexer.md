@@ -25,15 +25,18 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于从列表中按索引或条件提取元素。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `集合索引寻址与检测目标度量择优提取` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将输入列表封装为保留原始下标的 IndexedItem 序列，可选按忽略大小写的 LabelFilter 过滤 DetectionResult 后，按指定下标、首尾位置或置信度/面积极值提取单个元素。
 - 先校验必填输入：`List`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `DetectionList / IEnumerable 线性封装 + SelectByMetric (Confidence/Area)`
 - `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -41,22 +44,22 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Mode` | 提取模式 | `enum` | Index | Index/按索引；MaxConfidence/最大置信度；MaxArea/最大面积；MinArea/最小面积；First/第一个；Last/最后一个 | Yes | - |
-| `Index` | 索引 | `int` | 0 | - | Yes | - |
-| `LabelFilter` | 标签过滤 | `string` | "" | - | Yes | - |
+| `Mode` | 提取模式 | `enum` | Index | Index/按索引；MaxConfidence/最大置信度；MaxArea/最大面积；MinArea/最小面积；First/第一个；Last/最后一个 | Yes | 元素选取策略；其中最大置信度、最大面积与最小面积模式仅支持 DetectionResult 元素集合。 |
+| `Index` | 索引 | `int` | 0 | - | Yes | 按索引（Index）模式下要提取的零基位置下标（>= 0），在标签过滤后的候选序列上生效。 |
+| `LabelFilter` | 标签过滤 | `string` | "" | - | Yes | 可选的类别标签过滤字符串（忽略大小写）；非空时仅保留 Label 匹配的 DetectionResult 后再执行提取。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `List` | 列表 | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `List` | 列表 | `Any` | Yes | 待提取元素的输入集合，支持 DetectionList 或除 string 外的任意 IEnumerable。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Item` | 元素 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Found` | 是否找到 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Index` | 原始索引 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Item` | 元素 | `Any` | 提取出的单个元素对象（若为图像包装对象会自动增加引用计数）；未命中时为 null。 |
+| `Found` | 是否找到 | `Boolean` | 是否成功从集合中定位并提取到非空目标元素。 |
+| `Index` | 原始索引 | `Integer` | 命中元素在未过滤原始输入列表中的零基下标；空列表或未命中时输出 -1。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -70,21 +73,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B3BB274D288EDAB76422A67205BB5423BF82E65840BFC4B982A1DF65FA696DA1`
+- 组合指纹 (Generation Fingerprint)：`50981B25010B719D88D21AC4A8932E6416EBB2879C0D820BB27720773BA65F9F`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Message` | `String` | 源码输出字典初始化中可见字段。 |
-| `TotalCount` | `Integer` | 源码输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `TotalCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(N)，N 为输入集合元素数量 |
+| 典型耗时 (Typical Latency) | < 0.2 ms |
+| 内存特征 (Memory Profile) | O(N) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -93,15 +96,19 @@
 - 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：从深度学习或几何检测列表中提取最高置信度或最大面积目标。
+- 适合 (Suitable)：按固定下标或首尾位置从通用可枚举集合中取出单个元素并保留其在原列表中的索引。
+- 不适合 (Not Suitable)：对非 DetectionResult 列表执行按标签过滤或置信度/面积择优。
+- 不适合 (Not Suitable)：一次性切片提取多个子集元素（应使用候选框筛选算子）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 字符串类型不被视为可枚举集合输入，传入 string 会直接报错。
+2. Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

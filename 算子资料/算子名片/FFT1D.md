@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对一维数值信号执行 FFT；图像输入执行完整二维 DFT，并输出复数频谱、幅度和相位。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `一维信号与二维图像离散傅里叶变换（DFT）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：自动识别输入类型：一维数值数组封装为 N×1 的 CV_32FC2 复数矩阵调用 Cv2.Dft；图像输入先转为单通道 CV_32FC1 灰度后执行二维复数 DFT，分离实部与虚部计算幅度谱、相位谱及对数中心化伪彩预览图。
 - 先校验必填输入：`Input`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Axis`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -35,20 +37,20 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.Dft / Cv2.Magnitude / Cv2.Phase / Cv2.ApplyColorMap`
 - `Cv2.Dft`
-- `Cv2.Split`
 - `Cv2.Magnitude`
+- `Cv2.Phase`
+- `Cv2.ApplyColorMap`
+- `Cv2.Split`
 - `Cv2.Add`
 - `Cv2.Log`
-- `Cv2.Phase`
 - `Cv2.Normalize`
-- `Cv2.ApplyColorMap`
 - `Cv2.Line`
 - `Cv2.PutText`
-- `Math.Max`
-- `Math.PI`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -59,16 +61,16 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Input` | Input Signal or Image | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Axis` | Transform Axis (legacy parameter for signal/image profiles) | `Integer` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Input` | 输入信号或图像 | `Any` | Yes | 待变换的时域一维数组（double[]、float[] 或 int[]）或空域图像（多通道图像会自动转为单通道 CV_32FC1 灰度计算）。 |
+| `Axis` | 变换轴 | `Integer` | No | 历史兼容保留的变换轴输入端口；当前运行时自动按输入数据类型分派一维或完整二维 DFT，不消费该轴索引。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Spectrum` | Frequency Spectrum | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Magnitude` | Magnitude Spectrum | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Phase` | Phase Spectrum | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Spectrum` | 复数频谱 | `Any` | 未中心化移位（零频位于索引 0 或左上角）的复数频谱：一维输入输出 Complex[] 数组，图像输入输出 CV_32FC2 的 ImageWrapper。 |
+| `Magnitude` | 幅度谱 | `Any` | 未对数压缩的线性频谱幅度：一维输入输出 double[] 数组，图像输入输出单通道 CV_32FC1 的 ImageWrapper。 |
+| `Phase` | 相位谱 | `Any` | 频谱相位角分布（弧度制）：一维输入输出 double[] 数组，图像输入输出单通道 CV_32FC1 的 ImageWrapper。 |
+| `Image` | 频谱可视化图像 | `Image` | 频谱预览图像（CV_8UC3）：一维信号绘制幅度与相位曲线图，二维图像输出中心化移位与对数归一化后的 Jet 伪彩色幅度谱图。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -82,24 +84,24 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`72F7D0AAA92F526190649B11DF913816724D0711E7CA88104FC0D95FE72B2519`
+- 组合指纹 (Generation Fingerprint)：`3F67E53C4F33A7B1C31A3FAC7D183008271360C7B45000047C2D3683EF23B940`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `IsShifted` | `Boolean` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `TransformKind` | `Any` | 源码输出字典初始化中可见字段。 |
+| `IsShifted` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `TransformKind` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 一维信号 O(N log N)，二维图像 O(W×H×log(W×H)) |
+| 典型耗时 (Typical Latency) | 耗时取决于样本点数或图像尺寸是否为 DFT 最优分解尺寸，常规 1024×1024 图像约十余毫秒（含象限移位可视化循环） |
+| 内存特征 (Memory Profile) | 一维信号 O(N)，二维图像 O(W×H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -108,14 +110,18 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：织物、晶圆、显示屏或印刷网点等周期性背景纹理的频域特征提取与频域陷波/带阻滤波前置变换
+- 适合 (Suitable)：一维灰度剖面信号或传感器采样序列的主频成分与相位分析
+- 不适合 (Not Suitable)：需要逐颜色通道保留独立色彩频谱的多通道彩色频域重建（图像输入会统一转为单通道灰度）
+- 不适合 (Not Suitable)：非平稳瞬态局部突变信号的时频联合定位（仅提供全局频谱，不具备短时傅里叶或小波的局部空间分辨率）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 输出的复数频谱 Spectrum 未做象限中心化移位（IsShifted=false，零频在左上角），仅可视化预览图做了中心化对数拉伸
+2. Axis 输入端口仅为历史配置兼容保留，当前图像输入固定执行完整二维 DFT 而不按单轴逐行/逐列变换
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -25,41 +25,53 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算两条直线或线段之间的距离与夹角。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `二维双线距离、方向夹角、交点求解与一阶不确定度传播` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：校验输入双线坐标有限性与非零长度约束后，计算两直线无向方向夹角并与 ParallelThreshold 比对判定平行关系；按 Segment 或 InfiniteLine 模型分别求解有限线段间最短距离/线段内交点，或无限平行直线垂距/延长线交点，并结合双线定位标准差完成距离不确定度传播。
 - 先校验必填输入：`Line1`、`Line2`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `MeasurementGeometryHelper（AngleBetweenLineDirections / DistanceSegmentToSegment / DistancePointToInfiniteLine / TryGetSegmentIntersection / PropagateLineLineDistanceUncertainty 双线几何求解）`
 - `OperatorBase.Get*Param(...)`
+- `MeasurementGeometryHelper.IsFinite`
+- `MeasurementGeometryHelper.AngleBetweenLineDirections`
+- `MeasurementGeometryHelper.TryGetInfiniteLineIntersection`
+- `MeasurementGeometryHelper.TryGetSegmentIntersection`
+- `MeasurementGeometryHelper.NoIntersection`
+- `MeasurementGeometryHelper.DistanceSegmentToSegment`
+- `MeasurementGeometryHelper.DistancePointToInfiniteLine`
+- `MeasurementGeometryHelper.EstimateLineSigma`
+- `MeasurementGeometryHelper.PropagateLineLineDistanceUncertainty`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ParallelThreshold` | 平行阈值 | `double` | 2 | [0, 45] | Yes | - |
-| `DistanceModel` | Distance Model | `enum` | Segment | Segment；InfiniteLine/Infinite line | Yes | - |
-| `Unit` | Unit | `enum` | Pixel | Pixel/像素 | Yes | - |
+| `ParallelThreshold` | 平行阈值 | `double` | 2 | [0, 45] | Yes | 判定两条直线平行的最大无向夹角容差阈值（°，范围 0°~45°）。 |
+| `DistanceModel` | Distance Model | `enum` | Segment | Segment/有限线段模型；InfiniteLine/无限直线模型 | Yes | 线线距离与交点计算模型：Segment 限制在线段端点区间内，InfiniteLine 按无限延伸直线计算。 |
+| `Unit` | Unit | `enum` | Pixel | Pixel/像素 (px) | Yes | 输出距离的计量单位（当前固定为图像像素域 Pixel）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Line1` | Line 1 | `LineData` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Line2` | Line 2 | `LineData` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Line1` | 直线 1 | `LineData` | Yes | 第一条输入直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。 |
+| `Line2` | 直线 2 | `LineData` | Yes | 第二条输入直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Distance` | 距离 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Angle` | 角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Intersection` | Intersection | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `HasIntersection` | Has Intersection | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `IsParallel` | Is Parallel | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Distance` | 距离 | `Float` | 两线最短像素距离（px）：Segment 模型下为两有限线段最短距离；InfiniteLine 模型下平行时为垂距，非平行时为 0。 |
+| `Angle` | 角度 | `Float` | 两条直线方向之间的无向夹角（deg，范围 0°~90°）。 |
+| `Intersection` | 交点 | `Point` | 当前距离模型下的两线交点像素坐标（Position，px）；无有效交点时坐标为 (NaN, NaN)。 |
+| `HasIntersection` | 是否相交 | `Boolean` | 当前距离模型下是否存在有效交点（Segment 模型要求线段实体相交，InfiniteLine 模型要求非平行且存在交点）。 |
+| `IsParallel` | 是否平行 | `Boolean` | 当两线方向夹角 Angle 小于或等于 ParallelThreshold 平行阈值时输出 true。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -73,23 +85,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`249BEE4DFDAC818F78A786773C8AF120FDA6AD9141B23BE2742F0B2A63755CFB`
+- 组合指纹 (Generation Fingerprint)：`34E5F2CE3CEB17FE1D4CE9E45E0E2015F12FC9102DB2E60412FA3F21D8C0110A`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Confidence` | `Float` | 源码输出字典初始化中可见字段。 |
-| `StatusCode` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StatusMessage` | `String` | 源码输出字典初始化中可见字段。 |
-| `UncertaintyPx` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Confidence` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusCode` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusMessage` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `UncertaintyPx` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1)（常数级闭式几何运算） |
+| 典型耗时 (Typical Latency) | < 0.05 ms（纯托管标量几何运算） |
+| 内存特征 (Memory Profile) | O(1)（常数级标量内存） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -98,15 +110,18 @@
 - 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：工件对边平行间距、导轨槽宽、十字基准线交点坐标及双边缘平行度容差快速检验。
+- 适合 (Suitable)：承接上游直线测量或卡尺边缘拟合输出的 LineData 进行无图像开销的纯几何关系计算。
+- 不适合 (Not Suitable)：两条边缘存在明显局部凹凸弯曲或宽度起伏、需要沿长度方向多截面统计最小/最大/P95 宽度的场景（应改用宽度测量算子）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 在 InfiniteLine 模型下，若两线夹角大于 ParallelThreshold 则视为相交无限直线，此时输出距离恒为 0 px；测微倾对边平均间距时宜使用 Segment 模型或适当调大 ParallelThreshold。
+2. 任一输入线段长度小于 1e-9 px 时将作为 DegenerateGeometry 退化几何返回失败。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

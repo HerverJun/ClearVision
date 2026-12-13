@@ -21,43 +21,45 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
-该算子用于调整图像尺寸。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+该算子用于按指定目标像素宽高或等比例缩放因子重采样调整图像分辨率。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `二维图像多插值核尺寸缩放重采样` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：根据 UseScale 开关选择按统一比例因子（ScaleFactor）或显式目标宽高（Width×Height）计算输出尺寸，并按所选插值核（最近邻、双线性、双三次或像素区域关系）调用 Cv2.Resize 完成空间重采样。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `OperatorBase.Get*Param(...)`
 - `Cv2.Resize`
+- `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Width` | 目标宽度 | `int` | 640 | [1, 8192] | Yes | - |
-| `Height` | 目标高度 | `int` | 480 | [1, 8192] | Yes | - |
-| `ScaleFactor` | 缩放比例 | `double` | 1 | [0.01, 10] | Yes | - |
-| `Interpolation` | 插值方法 | `enum` | Linear | Nearest/最近邻；Linear/双线性；Cubic/三次；Area/区域 | Yes | - |
-| `UseScale` | 使用比例 | `bool` | false | - | Yes | - |
+| `Width` | 目标宽度 | `int` | 640 | [1, 8192] | Yes | 当 UseScale 为 false 时输出图像的目标像素宽度（单位 px，范围 1~8192）。 |
+| `Height` | 目标高度 | `int` | 480 | [1, 8192] | Yes | 当 UseScale 为 false 时输出图像的目标像素高度（单位 px，范围 1~8192）。 |
+| `ScaleFactor` | 缩放比例 | `double` | 1 | [0.01, 10] | Yes | 当 UseScale 为 true 时同时作用于宽和高的等比例缩放倍率（范围 0.01~10.0，1.0 为原尺寸）。 |
+| `Interpolation` | 插值方法 | `enum` | Linear | Nearest/最近邻；Linear/双线性；Cubic/三次；Area/区域 | Yes | 像素重采样插值核：Nearest 适合掩膜，Linear 兼顾速度与质量，Cubic 放大更锐利，Area 适合大幅缩小抗混叠。 |
+| `UseScale` | 使用比例 | `bool` | false | - | Yes | 尺寸指定方式开关：true 时忽略目标宽高并按 ScaleFactor 等比缩放，false 时直接缩放到 Width×Height。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 图像 | `Image` | Yes | 待调整空间分辨率的源图像，支持单通道灰度或多通道彩色及常见整数/浮点位深。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 图像 | `Image` | 重采样缩放后的输出图像，保持与输入图像一致的通道数与数值位深。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -82,7 +84,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`226A0498FC6B034DC78A8902B96020D0EE70F68C0E13C937FE518F62C8552B87`
+- 组合指纹 (Generation Fingerprint)：`F62BDCB5A3A6979E00E0A0122A292A7757A051124BEA05830D7151D8F8B68D9C`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -91,9 +93,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W_out×H_out×C×K_interp) |
+| 典型耗时 (Typical Latency) | 耗时主要由目标分辨率与插值阶数决定，百万像素双线性缩放通常在 1~2 毫秒以内（Cubic 略慢，Nearest 最快） |
+| 内存特征 (Memory Profile) | O(W_out×H_out×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -102,14 +104,18 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：高分辨率工业相机图像在下发粗定位、全局搜索或深度学习模型推理前的降采样加速（缩小推荐 Area 插值）
+- 适合 (Suitable)：低分辨率局部特征图放大显示或跨相机分辨率统一对齐（二值掩膜推荐 Nearest 插值以避免产生中间灰阶）
+- 不适合 (Not Suitable)：需要亚像素级物理尺寸定标测量却在测量前执行了大幅降采样（高频边缘位置精度会因重采样受损）
+- 不适合 (Not Suitable)：按固定目标宽高模式（UseScale=false）强行拉伸非同长宽比图像用于几何圆度或角度测量（会引入各向异性几何变形）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 固定尺寸模式下目标宽高上限为 8192×8192；比例缩放模式下水平与垂直方向共用同一 ScaleFactor 等比例缩放
+2. 对二值掩膜或类别标签图若使用默认的 Linear 或 Cubic 插值会在边缘产生插值过渡伪值，需手动切换为 Nearest
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于在工作流中添加说明文本，不影响数据流，仅用于标注设计意图。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Workflow annotation passthrough` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `工作流设计意图注释与零副作用载荷透传` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：校验配置的注释文本不超过 4096 字符上限，原样转发可选的 Input 输入值（当输入为图像包装对象时递增引用计数以防生命周期提前释放），并将注释文本同步写入 Message 端口。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Input`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,7 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `optional Input -> preserve value/ImageWrapper AddRef -> Output + Message`
+- `可选 Input 读取 -> ImageWrapper.AddRef 引用保持 -> Output + Message 双端口输出`
 - `OperatorBase.Get*Param(...)`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
@@ -45,19 +46,19 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Text` | 注释文本 | `string` | "" | - | Yes | - |
+| `Text` | 注释文本 | `string` | "" | - | Yes | 用于标注当前流程节点设计意图的说明文字，最大允许长度为 4096 个字符。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Input` | 透传输入 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Input` | 透传输入 | `Any` | No | 可选的上游透传数据（支持标量、对象或图像），连接后原样转发至 Output 端口。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Output` | 透传输出 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Message` | 注释内容 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
+| `Output` | 透传输出 | `Any` | 原样透传的 Input 数据（图像对象自动增加引用计数）；未连接输入或为 null 时输出空字符串。 |
+| `Message` | 注释内容 | `String` | 输出参数面板中所配置的 Text 注释说明文本。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -71,7 +72,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AB1512D967592A6EE1F73AF0A922C101A0279577D0F18CF4AB0FEA1684D32957`
+- 组合指纹 (Generation Fingerprint)：`DC1A87C96CAC7DA991DD22534E670BD5F5697F2E88FE16ABBEDDCDE6D6808FF5`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -81,7 +82,7 @@
 | 指标 (Metric) | 值 (Value) |
 |------|------|
 | 时间复杂度 (Time Complexity) | O(1) |
-| 典型耗时 (Typical Latency) | Avg 1.176 ms, max 21.034 ms over 22 contract golden cases |
+| 典型耗时 (Typical Latency) | 22 组契约基准用例平均 1.176 ms（峰值 21.034 ms） |
 | 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
@@ -91,16 +92,16 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Annotating workflow intent without changing data flow.
-- 适合 (Suitable)：Passing scalar or image payloads through a readable checkpoint node.
-- 不适合 (Not Suitable)：Transforming payloads or enforcing branching logic; use dedicated flow-control operators instead.
-- 不适合 (Not Suitable)：Storing long operator documentation; keep notes concise and externalize large text.
+- 适合 (Suitable)：在工作流画布关键阶段标注工艺设计意图而不改变任何上游数据语义。
+- 适合 (Suitable)：将标量或图像载荷穿过可读的检查点节点向后透传。
+- 不适合 (Not Suitable)：转换数据格式或执行条件分支路由（应使用专用数据处理或流程控制算子）。
+- 不适合 (Not Suitable)：内嵌超过 4096 字符的长篇外部技术文档（应保持备注精炼并将长文档外置管理）。
 
 ## 已知限制 / Known Limitations
-1. The note text is limited to 4096 characters to keep serialized flows bounded.
-2. The operator intentionally exposes only Output and Message and does not mutate upstream data.
+1. Text 注释长度严格限制在 4096 个字符以内，超出上限时参数校验直接失败，以保证序列化工程文件体积可控。
+2. 未连接 Input 输入或输入值为 null 时，Output 端口默认输出空字符串；算子绝不修改上游传入的对象内容。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

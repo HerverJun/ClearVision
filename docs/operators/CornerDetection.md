@@ -21,49 +21,51 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于使用 Harris 或 Shi-Tomasi 检测角点。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `Shi-Tomasi / Harris 角点检测与亚像素梯度正交精化` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将输入转换为单通道灰度图，构建局部邻域梯度协方差矩阵，按 Shi-Tomasi 最小特征值或 Harris 响应（k=0.04）筛选并执行最小欧氏距离非极大值抑制，随后统一在 5×5 半窗（11×11 邻域）内执行最多 30 次迭代的梯度点积正交亚像素角点精化。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.CvtColor(可选) -> Cv2.GoodFeaturesToTrack -> Cv2.CornerSubPix(winSize=5x5, maxIter=30, eps=0.01)`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.CvtColor`
 - `Cv2.GoodFeaturesToTrack`
 - `Cv2.CornerSubPix`
 - `Cv2.DrawMarker`
-- `Math.Round`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Method` | 方法 | `enum` | ShiTomasi | Harris；ShiTomasi | Yes | - |
-| `MaxCorners` | 最大角点数 | `int` | 100 | [1, 5000] | Yes | - |
-| `QualityLevel` | 质量等级 | `double` | 0.01 | [1E-06, 1] | Yes | - |
-| `MinDistance` | 最小距离 | `double` | 10 | [0, 10000] | Yes | - |
-| `BlockSize` | 块大小 | `int` | 3 | [2, 31] | Yes | - |
+| `Method` | 方法 | `enum` | ShiTomasi | Harris/Harris自相关响应角点；ShiTomasi/Shi-Tomasi最小特征值角点 | Yes | 角点响应度量算法：Shi-Tomasi 直接取梯度结构张量较小特征值，定位稳定性通常优于固定 k=0.04 的 Harris 响应。 |
+| `MaxCorners` | 最大角点数 | `int` | 100 | [1, 5000] | Yes | 按角点响应强度降序保留的最大角点数量上限（1~5000 个）。 |
+| `QualityLevel` | 质量等级 | `double` | 0.01 | [1E-06, 1] | Yes | 角点最低响应质量比例系数（1e-6~1.0），低于全图最强角点响应乘以该系数的弱候选点将被剔除。 |
+| `MinDistance` | 最小距离 | `double` | 10 | [0, 10000] | Yes | 保留角点之间的最小欧氏像素间距（0~10000 px），用于在强角点邻域执行空间非极大值抑制以防扎堆。 |
+| `BlockSize` | 块大小 | `int` | 3 | [2, 31] | Yes | 计算每个像素邻域梯度导数协方差矩阵（结构张量）的平均窗口边长（2~31 px）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待提取关键角点的单通道灰度图或 3 通道 BGR 彩色图像。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Corners` | Corners | `PointList` | 点集结果，可连接几何测量、定位或标定相关节点。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 角点标注图 | `Image` | 在原图副本上以红色十字准星标记全部检出角点位置的可视化图像。 |
+| `Corners` | 角点列表 | `PointList` | 经 11×11 窗口亚像素精化后的角点浮点坐标列表（List<Position>，含双精度 X、Y 像素坐标）。 |
+| `Count` | 角点数量 | `Integer` | 实际检出并通过非极大值最小间距抑制的关键角点总数。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -88,7 +90,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`186EBA4B1F5E58E54A1FF3301DDF725AA843B55642C575FA6B8BDED3A041A924`
+- 组合指纹 (Generation Fingerprint)：`F4B059C1AD4497911B35139A1503C766CC5CD3E198DE7F66728D85E8510A71BF`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -100,9 +102,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W*H*B^2 + N*I_sub)（B 为结构张量窗口尺寸，N 为检出角点数，I_sub 为亚像素迭代次数） |
+| 典型耗时 (Typical Latency) | 1080p 图像（检出 100~500 个角点）通常 3~9 ms |
+| 内存特征 (Memory Profile) | O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -111,15 +113,17 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：棋盘格相机标定板内角点、矩形工件顶点、十字靶标交叉点及图像配准跟踪特征点的亚像素提取。
+- 不适合 (Not Suitable)：圆弧平滑过渡无双向梯度突变的边缘目标，或存在大幅尺度缩放变化的跨视角匹配（本身不具备尺度不变特征描述子）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 非单通道输入默认按 BGR2GRAY 转换，若输入为 4 通道 BGRA 图像需先由上游转为 BGR 或灰度。
+2. 亚像素精化搜索半径固定为 5 px（11×11 窗口），当 MinDistance 小于 10 px 且多个角点紧邻时亚像素收敛可能受邻近边缘干扰。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

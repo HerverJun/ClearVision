@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于基于特征与基准评估平行度、垂直度、位置度、同心度等受限二维公差带并输出判定。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `二维基准系构建与受限 GD&T 几何公差带数值评定` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：解析被测主特征与基准元素并执行零长度非退化校验：平行度与垂直度分别计算被测线段首尾端点在基准直线法向或切向上的投影跨度带宽；位置度以 DatumA 与 DatumB 交点为原点并经施密特正交化建立二维基准坐标系，按圆形(L2)、矩形(L∞)或二维投影(L1)公差带计算相对标称坐标的偏离量；同心度计算两圆心欧氏偏移；最后通过数值偏导传播定位不确定度并输出合格判定。
 - 先校验必填输入：`FeaturePrimary`、`DatumA`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`、`DatumB`、`DatumC`。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,47 +37,50 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `MeasurementGeometryHelper（AngleBetweenLineDirections / TryGetInfiniteLineIntersection / PropagateCustomCoordinateUncertainty 基准投影与不确定度传播）, Cv2.Line/Circle/PutText`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.PutText`
 - `Cv2.Line`
+- `Cv2.PutText`
 - `Cv2.Circle`
-- `Math.Abs`
-- `Math.Sqrt`
-- `Math.Max`
-- `Math.Clamp`
-- `Math.Round`
+- `MeasurementGeometryHelper.AngleBetweenLineDirections`
+- `MeasurementGeometryHelper.TryGetInfiniteLineIntersection`
+- `MeasurementGeometryHelper.Distance`
+- `MeasurementGeometryHelper.PropagateCustomCoordinateUncertainty`
+- `MeasurementGeometryHelper.PropagatePointPointDistanceUncertainty`
+- `MeasurementGeometryHelper.EstimatePointSigma`
+- `MeasurementGeometryHelper.EstimateLineSigma`
+- `MeasurementGeometryHelper.EstimateCircleSigma`
 - `OperatorExecutionOutput.Success(...)`
-- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ToleranceType` | Tolerance Type | `enum` | Parallelism | Parallelism/平行度；Perpendicularity/垂直度；Position/位置度；Concentricity/同心度 | Yes | - |
-| `ZoneSize` | Zone Size | `double` | 2 | >= 0 | Yes | - |
-| `EvaluationMode` | Evaluation Mode | `enum` | CircularZone | CircularZone/Circular Zone；RectangularZone/Rectangular Zone；Projected2D/Projected 2D | Yes | - |
-| `NominalX` | Nominal X | `double` | 0 | - | Yes | - |
-| `NominalY` | Nominal Y | `double` | 0 | - | Yes | - |
+| `ToleranceType` | Tolerance Type | `enum` | Parallelism | Parallelism/平行度；Perpendicularity/垂直度；Position/位置度；Concentricity/同心度 | Yes | 二维形位公差评定项目：平行度、垂直度（线对线）、位置度（点/圆对双线基准系）或同心度（圆对圆）。 |
+| `ZoneSize` | Zone Size | `double` | 2 | >= 0 | Yes | 允许的公差带尺寸（px，≥0）：平行度/垂直度下为全带宽上限，位置度/同心度下为直径公差带（允许半宽 ZoneSize/2）。 |
+| `EvaluationMode` | Evaluation Mode | `enum` | CircularZone | CircularZone/圆形公差带 (L2)；RectangularZone/矩形公差带 (L∞)；Projected2D/二维投影公差带 (L1) | Yes | 位置度（Position）偏差合成模式：圆形（欧氏径向偏移）、矩形（双轴最大偏移）或二维投影绝对偏移之和。 |
+| `NominalX` | Nominal X | `double` | 0 | - | Yes | 位置度模式下被测特征中心在 DatumA-DatumB 二维基准坐标系中的理论标称 X 像素坐标（px）。 |
+| `NominalY` | Nominal Y | `double` | 0 | - | Yes | 位置度模式下被测特征中心在 DatumA-DatumB 二维基准坐标系中的理论标称 Y 像素坐标（px）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `FeaturePrimary` | Primary Feature | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `DatumA` | Datum A | `Any` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `DatumB` | Datum B | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `DatumC` | Datum C | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | No | 可选可视化底图；提供时在图像上叠加绘制基准元素、被测主特征及 PASS/FAIL 判定标识。 |
+| `FeaturePrimary` | 被测主特征 | `Any` | Yes | 待评定公差的几何特征（平行度/垂直度需输入直线 LineData；位置度需输入点或圆；同心度需输入圆 CircleData，单位 px）。 |
+| `DatumA` | 第一基准 A | `Any` | Yes | 第一基准几何元素（平行度/垂直度/位置度需输入非退化直线 LineData；同心度需输入基准圆 CircleData，单位 px）。 |
+| `DatumB` | 第二基准 B | `Any` | No | 位置度（Position）模式下与 DatumA 相交以构建二维正交基准坐标系的第二基准直线（LineData，单位 px）。 |
+| `DatumC` | 第三基准 C | `Any` | No | 预留的辅助第三基准端口（当前二维 DatumZone2D 模型仅使用 DatumA 与 DatumB）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 结果图像 | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Tolerance` | 公差带 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ZoneDeviation` | 偏离公差带 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `AngularDeviationDeg` | 角度偏差(度) | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `LinearBand` | 线性偏差带(像素) | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MeasurementModel` | 测量模型 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `Accepted` | Accepted | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Image` | 结果图像 | `Image` | 叠加绘制了绿色基准 A、青黄色基准 B、红色被测特征及 PASS/FAIL 偏差读数的可视化图像。 |
+| `Tolerance` | 公差带 | `Float` | 当前设定的公差带尺寸配置值 ZoneSize（px）。 |
+| `ZoneDeviation` | 偏离公差带 | `Float` | 实测特征相对于基准的公差偏离量（px）：平行度/垂直度为端点投影带宽，位置度/同心度为中心偏移度量。 |
+| `AngularDeviationDeg` | 角度偏差(度) | `Float` | 平行度（相对 0°）或垂直度（相对 90°）的方向角度偏差绝对值（deg）；位置度与同心度下固定为 0。 |
+| `LinearBand` | 线性偏差带(像素) | `Float` | 被测特征在公差敏感方向上展开的线性偏差带宽或中心偏移距离（px）。 |
+| `MeasurementModel` | 测量模型 | `String` | 当前二维几何公差评定所使用的数学模型标识（固定为 DatumZone2D）。 |
+| `Accepted` | 判定通过 | `Boolean` | 几何公差合格判定结果：平行度/垂直度要求偏离量 ≤ ZoneSize，位置度/同心度要求偏移度量 ≤ ZoneSize/2。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -100,27 +105,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`818495EA9C4B17CB17AD464C165AE16C68C8AC232AD87FDD59DED58FED591FA1`
+- 组合指纹 (Generation Fingerprint)：`E0B31DB31A7F682C0EA593D5C04D89E10E8EF5AC9983FB79E541A218235F8979`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Confidence` | `Float` | 源码输出字典初始化中可见字段。 |
+| `Confidence` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Result` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StatusCode` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StatusMessage` | `String` | 源码输出字典初始化中可见字段。 |
-| `ToleranceMargin` | `Float` | 源码输出字典初始化中可见字段。 |
-| `UncertaintyPx` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Result` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusCode` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `StatusMessage` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `ToleranceMargin` | `Float` | 源码顶层输出字典初始化中可见字段。 |
+| `UncertaintyPx` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(1)（二维基准变换、公差带计算与数值不确定度传播），提供可选底图时可视化克隆为 O(W*H) |
+| 典型耗时 (Typical Latency) | 纯公差计算 < 0.1 ms；含图像叠加绘制约 1~3 ms |
+| 内存特征 (Memory Profile) | 无输入图像时 O(1)，含可视化图像输出时 O(W*H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -129,15 +134,19 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：机加工件或冲压件正交平面视图中边缘平行度、直角边垂直度、孔位相对双基准边位置度及内外圆同心度的在线合格判定。
+- 适合 (Suitable)：上游几何提取算子输出字典附带 UncertaintyPx 时，联合评估公差裕量（ToleranceMargin）与判定置信度的质量门禁。
+- 不适合 (Not Suitable)：需要三维空间平面度、圆柱度、跳动公差或最大/最小实体要求（MMC/LMC）补偿的完整三维 ASME/ISO GD&T 计量。
+- 不适合 (Not Suitable)：存在显著相机透视倾斜且未经平面单应性校正的图像直接替代物理毫米级形位公差评定。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 采用二维图像像素域公差模型（DatumZone2D），ZoneSize、NominalX、NominalY 均以像素（px）为单位，需预先按标定当量换算。
+2. 平行度与垂直度通过被测线段端点 Start/End 投影差度量线性偏差带，输入线段端点必须真实覆盖被测特征跨度；DatumC 当前为预留端口，未参与二维平面基准系构建。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

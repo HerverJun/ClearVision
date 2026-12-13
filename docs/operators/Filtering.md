@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于统一空间平滑滤波入口，支持高斯、均值/Box、中值和双边滤波；默认保持历史高斯滤波行为。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Unified spatial smoothing filters (OpenCV)` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `统一空域平滑滤波（高斯/均值/中值/双边）` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：统一解析 FilterMode 并通过 SpatialFilterKernel 校验模式专属参数范围与图像位深/通道准入矩阵，规范化有效核尺寸或双边直径后分派至对应的 OpenCV 空域滤波算子并输出实际应用参数诊断字典。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 8 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -36,12 +37,16 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Cv2.GaussianBlur / Cv2.Blur / Cv2.MedianBlur / Cv2.BilateralFilter`
+- `SpatialFilterKernel.Apply -> Cv2.GaussianBlur / Cv2.Blur / Cv2.MedianBlur / Cv2.BilateralFilter`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.GaussianBlur`
 - `Cv2.Blur`
 - `Cv2.MedianBlur`
 - `Cv2.BilateralFilter`
+- `SpatialFilterKernel.Apply`
+- `SpatialFilterKernel.TryValidate`
+- `SpatialFilterKernel.TryParseMode`
+- `SpatialFilterKernel.TryValidateInput`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -50,25 +55,25 @@
 |--------|------|------|--------|------|------|------|
 | `FilterMode` | 滤波模式 | `enum` | Gaussian | Gaussian/高斯滤波；Mean/均值/Box滤波；Median/中值滤波；Bilateral/双边滤波 | Yes | 默认 Gaussian 保持旧流程行为。 |
 | `KernelSize` | 核大小 | `int` | 5 | [1, 63] | Yes | Gaussian/Median 范围 1-31 且偶数核向上调整为奇数；Mean/Box 范围 1-63 并保留配置尺寸。 |
-| `SigmaX` | X方向Sigma | `double` | 1 | [0.1, 10] | Yes | - |
-| `SigmaY` | Y方向Sigma | `double` | 0 | [0, 10] | Yes | - |
-| `BorderType` | 边界类型 | `enum` | 4 | 0/常量；1/复制；2/反射；3/环绕；4/默认 | Yes | - |
-| `Diameter` | 双边直径 | `int` | 9 | [1, 25] | Yes | - |
-| `SigmaColor` | 双边色彩Sigma | `double` | 75 | [1, 255] | Yes | - |
-| `SigmaSpace` | 双边空间Sigma | `double` | 75 | [1, 255] | Yes | - |
+| `SigmaX` | X方向Sigma | `double` | 1 | [0.1, 10] | Yes | 仅高斯滤波生效的水平 X 方向高斯核标准差（单位 px，范围 0.1~10.0），控制水平方向平滑衰减宽度。 |
+| `SigmaY` | Y方向Sigma | `double` | 0 | [0, 10] | Yes | 仅高斯滤波生效的垂直 Y 方向高斯核标准差（单位 px，范围 0.0~10.0）；设为 0 时由 OpenCV 自动取与 SigmaX 相同的值。 |
+| `BorderType` | 边界类型 | `enum` | 4 | 0/常量填充(Constant)；1/边缘复制(Replicate)；2/镜像反射(Reflect)；3/周期环绕(Wrap)；4/默认反射(Default) | Yes | 非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值；当前内核校验仅允许 0/1/2/4，选择 3 会校验失败）。 |
+| `Diameter` | 双边直径 | `int` | 9 | [1, 25] | Yes | 仅双边滤波生效的像素邻域直径（单位 px，范围 1~25）；执行时自动规范化为不小于 3 的奇数有效直径。 |
+| `SigmaColor` | 双边色彩Sigma | `double` | 75 | [1, 255] | Yes | 仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 1~255），值越大允许跨越大色差进行平滑混合。 |
+| `SigmaSpace` | 双边空间Sigma | `double` | 75 | [1, 255] | Yes | 仅双边滤波生效的空间距离高斯标准差（单位 px，范围 1~255），控制邻域坐标距离对平滑权重的影响。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待平滑去噪的输入图像；Gaussian/Mean 支持 8U/16U/16S/32F/64F（1/3/4 通道），Median/Bilateral 按共享空间滤波契约限制位深与通道（拒绝 NaN/Infinity）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `FilterMode` | 实际滤波模式 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `FilterDiagnostics` | 滤波诊断 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Image` | 输出图像 | `Image` | 空间平滑滤波后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。 |
+| `FilterMode` | 实际滤波模式 | `String` | 本次执行实际解析并应用的内部空间滤波模式名称（Gaussian、Mean、Median 或 Bilateral）。 |
+| `FilterDiagnostics` | 滤波诊断 | `Any` | 包含实际生效模式、核尺寸、边界策略、Sigma 与双边直径等运行期参数的 Dictionary<string, object> 诊断字典。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -115,30 +120,24 @@
 | `Image` | - | `FILTERING_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D956D7CDABEF6B2435D5026C69B66AE9E69AEC78F9960B97BC0DB6F56F7A0CEE`
+- 组合指纹 (Generation Fingerprint)：`EC68B0197111B239104470BAFD2A1B04C9797916AEBCFE632AB8CDB7A90C18B2`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `BorderTypeApplied` | `String` | 源码通过输出字典索引赋值写入。 |
-| `DiameterApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `BorderTypeApplied` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `KernelSizeApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `Mode` | `String` | 源码通过输出字典索引赋值写入。 |
-| `SigmaColorApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `SigmaSpaceApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `SigmaXApplied` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `SigmaYApplied` | `Any` | 源码通过输出字典索引赋值写入。 |
+| `KernelSizeApplied` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(W*H*K^2) |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 高斯/均值滤波可分离实现约 O(W×H×K)，中值/双边滤波约 O(W×H×K²) |
+| 典型耗时 (Typical Latency) | 高斯与均值滤波在百万像素图像上通常为毫秒级；大核中值滤波与双边滤波耗时随核面积显著增加 |
+| 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -147,15 +146,19 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：边缘提取、二值化分割或特征匹配前的一站式空域随机噪声、椒盐噪声抑制或保边纹理平滑
+- 适合 (Suitable)：需要在同一流程节点按工况切换线性平滑与非线性保边滤波并采集实际生效核参数诊断的场景
+- 不适合 (Not Suitable)：周期性条纹或摩尔纹干扰抑制（空域局部核难以滤除全局周期纹理，应使用频域滤波）
+- 不适合 (Not Suitable)：极暗低信噪比静态场景的无损降噪（单帧空域平滑会损失高频细节，建议优先使用多帧时域平均）
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. BorderType 虽在选项中列出 3（Wrap），但 SpatialFilterKernel.TryValidate 仅放行 0、1、2、4，配置为 3 时会被校验拒绝
+2. Median 模式下核尺寸 3/5 仅支持 8U/16U/32F、核尺寸 >=7 仅支持 8U；Bilateral 模式仅支持 8U/32F 的 1 或 3 通道图像
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

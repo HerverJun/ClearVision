@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于使用 Canny 进行边缘检测，并可选自动阈值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `Canny 多策略自适应梯度边缘与 ONNX 深度边缘检测` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含模型或推理资源解析逻辑，核心结果取决于模型文件、标签配置、阈值和运行时推理环境。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：支持双引擎切换：Canny 分支将输入量化至 8 位灰度，可选高斯平滑及四种自动阈值策略（灰度中值、70/90 梯度分位数、50/82 高召回分位数、梯度 Otsu）后执行非极大值抑制与滞后阈值追踪；OnnxEdge 分支基于引用计数缓存复用 ONNX 会话，推理边缘概率图（超出 [0,1] 自动施加 Sigmoid）并重采样二值化。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 14 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,6 +37,7 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `EnsureSingleChannelGray -> Cv2.GaussianBlur(可选) -> 自动阈值估算 / Cv2.Canny | OnnxRuntime InferenceSession -> Sigmoid/Threshold`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.GaussianBlur`
 - `Cv2.Canny`
@@ -47,38 +50,37 @@
 - `Cv2.CvtColor`
 - `Cv2.CalcHist`
 - `File.Exists`
-- `Math.Clamp`
-- `Math.Min`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Method` | 方法 | `enum` | Canny | Canny；OnnxEdge/ONNX Edge | Yes | - |
-| `Threshold1` | 低阈值 | `double` | 50 | [0, 255] | Yes | - |
-| `Threshold2` | 高阈值 | `double` | 150 | [0, 255] | Yes | - |
-| `AutoThreshold` | 自动阈值 | `bool` | false | - | Yes | - |
-| `AutoThresholdSigma` | 自动阈值Sigma | `double` | 0.33 | [0.01, 1] | Yes | - |
-| `AutoThresholdStrategy` | Auto Threshold Strategy | `enum` | MedianIntensity | MedianIntensity/Median Intensity；GradientPercentile/Gradient Percentile；RecallGuardPercentile/Recall Guard Percentile；OtsuGradient/Otsu Gradient | Yes | - |
-| `EnableGaussianBlur` | 启用高斯模糊 | `bool` | true | - | Yes | - |
-| `GaussianKernelSize` | 高斯核大小 | `int` | 5 | [3, 15] | Yes | - |
-| `ApertureSize` | Sobel孔径大小 | `enum` | 3 | 3；5；7 | Yes | - |
+| `Method` | 方法 | `enum` | Canny | Canny/Canny经典梯度边缘；OnnxEdge/ONNX深度边缘模型 | Yes | 边缘提取算法引擎：Canny 采用经典高斯平滑与双阈值滞后连接，OnnxEdge 调用外部 ONNX 深度网络推理概率图后二值化。 |
+| `Threshold1` | 低阈值 | `double` | 50 | [0, 255] | Yes | Canny 双阈值滞后连接的低阈值（0~255，梯度高于该值且与强边缘连通的弱边缘像素予以保留；开启自动阈值时被覆盖）。 |
+| `Threshold2` | 高阈值 | `double` | 150 | [0, 255] | Yes | Canny 双阈值滞后连接的高阈值（0~255，梯度高于该值的像素直接判定为强边缘种子；开启自动阈值时被覆盖）。 |
+| `AutoThreshold` | 自动阈值 | `bool` | false | - | Yes | 在 Canny 模式下是否根据图像灰度或梯度分布自动估算高低双阈值（开启后忽略手动设置的 Threshold1 与 Threshold2）。 |
+| `AutoThresholdSigma` | 自动阈值Sigma | `double` | 0.33 | [0.01, 1] | Yes | MedianIntensity 自动阈值策略下的中值浮动比例系数 σ（0.01~1.0，分别按 (1±σ)·Median 计算高低阈值）。 |
+| `AutoThresholdStrategy` | Auto Threshold Strategy | `enum` | MedianIntensity | MedianIntensity/灰度中值浮动；GradientPercentile/梯度幅值分位数(70%/90%)；RecallGuardPercentile/高召回梯度分位数(50%/82%)；OtsuGradient/梯度幅值Otsu分割 | Yes | Canny 自动双阈值估算策略：支持基于灰度中值比例或基于 Sobel 梯度幅值直方图分位数/Otsu 的自适应策略。 |
+| `EnableGaussianBlur` | 启用高斯模糊 | `bool` | true | - | Yes | 在 Canny 梯度计算前是否执行 σ=1.0 的高斯平滑滤波以抑制高频噪声伪边缘。 |
+| `GaussianKernelSize` | 高斯核大小 | `int` | 5 | [3, 15] | Yes | 前置高斯平滑核的边长尺寸（3~15 px，传入偶数时在运行时自动加 1 转为奇数）。 |
+| `ApertureSize` | Sobel孔径大小 | `enum` | 3 | 3/3x3标准Sobel核；5/5x5宽感受野Sobel核；7/7x7大尺度抗噪Sobel核 | Yes | Canny 内部计算梯度导数的 Sobel 算子孔径尺寸（核越大抗噪越强但梯度幅值量纲随之放大）。 |
 | `L2Gradient` | L2 梯度 | `bool` | false | - | Yes | 使用 L2 范数计算梯度幅值，更精确但稍慢 |
-| `EdgeModelPath` | Edge Model Path | `file` | "" | - | No | - |
-| `EdgeModelId` | Edge Model Id | `string` | "" | - | No | - |
-| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | No | - |
-| `EdgeBinarizationThreshold` | Edge Binarization Threshold | `double` | 0.5 | [0, 1] | No | - |
+| `EdgeModelPath` | Edge Model Path | `file` | "" | - | No | OnnxEdge 模式下的本地 ONNX 边缘检测模型文件路径（与 EdgeModelId 二选一配置）。 |
+| `EdgeModelId` | Edge Model Id | `string` | "" | - | No | OnnxEdge 模式下在模型目录清单中注册的边缘模型唯一标识符（与 EdgeModelPath 互斥）。 |
+| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | No | OnnxEdge 模式下配合 EdgeModelId 解析模型文件路径的可选自定义模型目录清单文件路径。 |
+| `EdgeBinarizationThreshold` | Edge Binarization Threshold | `double` | 0.5 | [0, 1] | No | OnnxEdge 模式下将归一化边缘概率图（0~1）截断为二值边缘图的概率阈值。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待提取边缘的灰度图或彩色图像（Canny 分支内部转为 8 位单通道灰度，OnnxEdge 分支缩放转为归一化 RGB 张量）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Edges` | Edges | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 边缘图像 | `Image` | 提取出的 8 位单通道二值边缘掩膜图像（CV_8UC1，边缘像素为 255，背景为 0）。 |
+| `Edges` | 边缘PNG字节 | `Image` | 二值边缘图像的 PNG 编码字节数组（byte[]，通过 dst.ToBytes(.png) 导出，供跨节点序列化或兼容下游消费）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -107,27 +109,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7E0C2BA77CA2CB51AFB92141AE3CDDA821418CB5C70039572357B41D5E5218C7`
+- 组合指纹 (Generation Fingerprint)：`175DEF4EC1EB7FBEDD0B89FBFD8947A144EAF4FB216BBC2A2F0D770AF1EA90D1`
 - `type:ClearVision.Product.Infrastructure.Operators.EdgeDetectionImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `EdgePixelRatio` | `Float` | 源码输出字典初始化中可见字段。 |
+| `EdgePixelRatio` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `InputBitDepth` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ModelSource` | `String` | 源码输出字典初始化中可见字段。 |
-| `ResolvedModelCatalogPath` | `String` | 源码输出字典初始化中可见字段。 |
-| `Threshold1Used` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Threshold2Used` | `Any` | 源码输出字典初始化中可见字段。 |
+| `InputBitDepth` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ModelSource` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `ResolvedModelCatalogPath` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `Threshold1Used` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Threshold2Used` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 推理路径主要受模型规模、输入尺寸和硬件后端影响；后处理通常随候选数量线性或近似线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于模型大小、输入尺寸、CPU/GPU/ONNX Runtime 后端和候选数量。 |
-| 内存特征 (Memory Profile) | 需要模型会话、输入张量、输出张量和后处理集合内存；峰值随模型与输入尺寸增长。 |
+| 时间复杂度 (Time Complexity) | Canny 分支为 O(W*H*G^2)；OnnxEdge 分支取决于模型输入分辨率与网络计算量 FLOPs |
+| 典型耗时 (Typical Latency) | 1080p 图像标准 Canny 模式约 1.5~5 ms（开启梯度分位数自动阈值约 4~10 ms）；OnnxEdge 视模型规模而定 |
+| 内存特征 (Memory Profile) | O(W*H)（ONNX 会话池最多缓存 4 个活跃模型实例） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -136,19 +138,21 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：模型、标签和阈值已完成现场校准，需要把推理结果接入视觉流程的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
-- 不适合 (Not Suitable)：模型未完成验证、标签映射不稳定或现场数据分布明显偏离训练数据的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：工件机械轮廓、台阶边缘、裂纹纹理及印刷边界的单像素级连续二值边缘提取。
+- 适合 (Suitable)：光照对比度波动场景下结合梯度分位数或梯度 Otsu 的免调参 Canny 边缘提取，以及复杂纹理背景下基于 ONNX 模型的语义边缘提取。
+- 不适合 (Not Suitable)：需要直接输出亚像素浮点边缘坐标与法向角度的高精度几何量测（应改用 SubpixelEdgeDetection 算子）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-4. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
-5. 模型推理类路径依赖模型文件、标签、运行时库和硬件后端，算法准确率不由算子元数据单独保证。
+1. 高深位输入（如 16U/32F）在进入 Canny 前会先线性映射为 8 位字节图像。
+2. OnnxEdge 模型输出经二值化截断后通常为多像素宽度的边缘带，未内置非极大值细化步骤。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+6. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+7. 模型推理类路径依赖模型文件、标签、运行时库和硬件后端，算法准确率不由算子元数据单独保证。
+8. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

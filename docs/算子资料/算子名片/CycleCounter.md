@@ -25,18 +25,19 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于获取当前循环次数和统计信息。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `运行上下文循环计数器读写、上限门控自增与进度核算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 该类算子主要对上游值、集合或流程状态做判断、转换、聚合或路由，不直接改写图像像素。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：访问当前工作流运行上下文 IVariableContext 的 64 位循环计数，按 Action 执行只读快照、清零重置或受 MaxCycles 上限门控的单步递增，并同步计算是否达限、剩余次数与百分比进度。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `IVariableContext.CycleCount / IncrementCycleCount / ResetCycleCount`
 - `OperatorBase.Get*Param(...)`
-- `Math.Max`
-- `Math.Min`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -55,11 +56,11 @@
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `CycleCount` | 当前次数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxCycles` | 最大次数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `IsLimitReached` | 是否达到限制 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `RemainingCycles` | 剩余次数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Progress` | 进度(%) | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `CycleCount` | 当前次数 | `Integer` | 执行本次读取、重置或递增操作后的当前循环计数值（64 位整数）。 |
+| `MaxCycles` | 最大次数 | `Integer` | 回显当前配置的最大循环次数上限（0 表示不限制上限）。 |
+| `IsLimitReached` | 是否达到限制 | `Boolean` | 当 MaxCycles > 0 且当前循环次数 >= MaxCycles 时输出 true，否则输出 false。 |
+| `RemainingCycles` | 剩余次数 | `Integer` | 距离达到 MaxCycles 还剩余的可循环次数；当 MaxCycles 为 0（无限制）时输出 -1。 |
+| `Progress` | 进度(%) | `Float` | 当前循环进度百分比（0~100，封顶 100.0）；当 MaxCycles 为 0 时固定输出 0。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -73,7 +74,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A2754CE732F531508FBFA22FE61DC2AA7EC6396ADEDF0BC70412AE83981B5001`
+- 组合指纹 (Generation Fingerprint)：`9439500806170B6E3DA5710C5CFF64ED73005A2A22DB0CBC8C22D618037B2106`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -82,9 +83,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(1) |
+| 典型耗时 (Typical Latency) | < 0.05 ms |
+| 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -93,13 +94,17 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要对上游结果做判断、转换、聚合、计数、延时或流程路由的场景。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：在连续循环执行的工作流中监控当前迭代轮次、批次完成进度及剩余次数。
+- 适合 (Suitable)：结合条件分支在达到预设最大循环次数（IsLimitReached=true）时触发停机或批次归档。
+- 不适合 (Not Suitable)：需要按任意步长（非 +1）或跨多个独立业务名称分别计数的场景（应使用变量递增算子）。
+- 不适合 (Not Suitable)：跨应用重启持久保存的生产总产量计数（运行上下文生命周期绑定会话）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 在 Increment 模式下，若配置了 MaxCycles > 0 且当前计数已达到或超过 MaxCycles，计数器将停止继续递增并保持 IsLimitReached=true。
+2. 当 MaxCycles=0（无限制）时，RemainingCycles 固定输出 -1 且 Progress 固定输出 0。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于运行用户自定义 C# 表达式。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `受限沙箱多语句赋值与 DataTable.Compute 算术逻辑表达式求值` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将 Input1~Input4 注入忽略大小写的变量上下文（未提供时默认 0），按换行或分号拆分多条语句，解析可选的中间变量或 Output1/Output2 赋值目标，拦截任意函数调用与未定义变量后执行字面量替换与算术/布尔表达式求值。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Input1`、`Input2`、`Input3`、`Input4`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -36,32 +38,32 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `语句分号/换行切分 + 标识符白名单静态校验 + System.Data.DataTable.Compute`
 - `OperatorBase.Get*Param(...)`
-- `Convert.ToDouble`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ScriptLanguage` | 脚本语言 | `enum` | CSharpExpression | CSharpExpression | Yes | - |
-| `Code` | 代码 | `string` | Input1 + Input2 | - | Yes | - |
-| `Timeout` | 超时（ms） | `int` | 5000 | [1, 120000] | Yes | - |
+| `ScriptLanguage` | 脚本语言 | `enum` | CSharpExpression | CSharpExpression/C#表达式 | Yes | 表达式求值语言模式，当前受控沙箱仅支持精确匹配 CSharpExpression。 |
+| `Code` | 代码 | `string` | Input1 + Input2 | - | Yes | 待求值的单条或多条表达式语句（以分号或换行分隔），支持变量赋值、四则运算、比较及 and/or/not 逻辑。 |
+| `Timeout` | 超时（ms） | `int` | 5000 | [1, 120000] | Yes | 单次表达式语句序列求值的取消超时时间（毫秒，范围 1~120000）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Input1` | Input 1 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Input2` | Input 2 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Input3` | Input 3 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `Input4` | Input 4 | `Any` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Input1` | 输入 1 | `Any` | No | 表达式变量 Input1；未连线时在求值上下文中默认初始化为数值 0。 |
+| `Input2` | 输入 2 | `Any` | No | 表达式变量 Input2；未连线时在求值上下文中默认初始化为数值 0。 |
+| `Input3` | 输入 3 | `Any` | No | 表达式变量 Input3；未连线时在求值上下文中默认初始化为数值 0。 |
+| `Input4` | 输入 4 | `Any` | No | 表达式变量 Input4；未连线时在求值上下文中默认初始化为数值 0。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Output1` | Output 1 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Output2` | Output 2 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
+| `Output1` | 输出 1 | `Any` | 主输出端口；接收显式赋给 Output1 的值，或最后一条无赋值目标表达式的求值结果（未赋值时为空字符串）。 |
+| `Output2` | 输出 2 | `Any` | 第二输出端口；仅当语句显式对 Output2 赋值时产出对应结果，否则输出空字符串。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -75,7 +77,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3429501138E27DF79E2497B5B3056F929E72B7D9D9D5349A1C62F37484DF6F4E`
+- 组合指纹 (Generation Fingerprint)：`C14226653146E956DA83A23FB7C4DF4C26140EADD5790724B7AE0D32A27B6410`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -84,9 +86,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(S * V)，S 为语句条数，V 为上下文变量数 |
+| 典型耗时 (Typical Latency) | < 0.5 ms |
+| 内存特征 (Memory Profile) | O(S + V) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -95,14 +97,18 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：多路测量数值的线性组合、公差换算公式及布尔条件组合求值。
+- 适合 (Suitable)：通过中间变量分步赋值同时计算并产出 Output1 与 Output2 两路标量结果。
+- 不适合 (Not Suitable)：调用 Math.Sin 等任意方法、访问对象属性成员、循环控制流或完整 Roslyn C# 脚本。
+- 不适合 (Not Suitable)：字符串插值拼接或复杂集合/图像对象操作。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. 严格仅支持 CSharpExpression 模式，显式禁止任何带括号的函数调用（触发 SCRIPT_FUNCTION_UNSUPPORTED）。
+2. 参与复合算术表达式的变量需可转换为双精度浮点数；字符串字面量仅支持整句直接赋值或透传。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-08-29 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于生成软件、定时或外部触发信号。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `基于实例状态隔离的软件、定时间隔与外部电平触发状态机` 为主；元数据未声明更多细分时，以当前源码实现为准。
 该类算子主要对上游值、集合或流程状态做判断、转换、聚合或路由，不直接改写图像像素。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：按算子实例维护上次触发 UTC 时刻与累计触发计数：Software 模式每次调用恒触发；Timer 模式首次调用立即触发，后续根据 AutoRepeat 与距上次触发间隔是否达到 Interval 毫秒决定是否再次触发；ExternalSignal 模式强制校验并解析上游工业布尔信号，空闲超 30 分钟的状态自动回收。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Signal`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -35,30 +37,30 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `ExecutionStateKey 状态隔离 + UTC 时间戳间隔门控 + OperatorValueConverter.TryParseIndustrialBoolean`
 - `OperatorBase.Get*Param(...)`
-- `Math.Abs`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `TriggerMode` | 触发模式 | `enum` | Software | Software/软件触发；Timer/定时触发；ExternalSignal/外部信号 | Yes | - |
-| `Interval` | 间隔（ms） | `int` | 1000 | [1, 3600000] | Yes | - |
-| `AutoRepeat` | 自动重复 | `bool` | true | - | Yes | - |
+| `TriggerMode` | 触发模式 | `enum` | Software | Software/软件触发；Timer/定时触发；ExternalSignal/外部信号 | Yes | 触发源模式：Software 每次必触发，Timer 按最小时间间隔触发，ExternalSignal 依上游 Signal 真假触发。 |
+| `Interval` | 间隔（ms） | `int` | 1000 | [1, 3600000] | Yes | Timer 定时触发模式下两次有效触发之间的最小时间间隔（毫秒，范围 1~3600000）。 |
+| `AutoRepeat` | 自动重复 | `bool` | true | - | Yes | Timer 模式下首次触发后是否允许周期性重复触发；设为 false 时仅在首次调用触发一次。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Signal` | Signal | `Boolean` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Signal` | 外部信号 | `Boolean` | No | 外部触发信号输入（支持布尔、1/0、OK/NG 等工业布尔值）；在 ExternalSignal 模式下为必填项。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Triggered` | Triggered | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Timestamp` | Timestamp | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `TriggerCount` | Trigger Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Triggered` | 已触发 | `Boolean` | 本次节点评估是否满足当前触发模式条件并产生有效触发脉冲。 |
+| `Timestamp` | 触发时间戳 | `String` | 本次节点执行评估时刻的 ISO-8601 UTC 标准时间戳字符串。 |
+| `TriggerCount` | 累计触发次数 | `Integer` | 当前算子实例在会话有效期内累计判定为 Triggered=true 的总次数。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -72,21 +74,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`44C0E9BD54DE0AD7AB6BD0023CE4932346A89A76C42043D7BEB74E674192A667`
+- 组合指纹 (Generation Fingerprint)：`48D6E0D65672908DB67DB4F462C6CC4ADD960FD8BF8255D90E9025D39C67D37A`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `StateKey` | `Any` | 源码输出字典初始化中可见字段。 |
-| `StateScope` | `Any` | 源码输出字典初始化中可见字段。 |
+| `StateKey` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `StateScope` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | 单次评估 O(1)；每 5 分钟惰性清理过期实例状态 O(M) |
+| 典型耗时 (Typical Latency) | < 0.05 ms |
+| 内存特征 (Memory Profile) | O(1) 每算子实例 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -95,15 +97,19 @@
 - 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要对上游结果做判断、转换、聚合、计数、延时或流程路由的场景。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：在轮询工作流中以固定最小时间间隔（Timer）节流控制采样、存图或状态上报频率。
+- 适合 (Suitable)：接收上游 PLC/IO 布尔读数作为外部触发源（ExternalSignal）并累计有效触发次数与 UTC 时间戳。
+- 不适合 (Not Suitable)：独立于流程调用之外主动后台唤醒工作流（本算子需在流程执行到该节点时被动评估触发状态，不自带后台定时线程）。
+- 不适合 (Not Suitable)：未触发时自动短路跳过下游（需配合条件分支消费 Triggered 端口实现跳过）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-3. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
+1. ExternalSignal 模式下必须连接并提供可解析为工业布尔值的 Signal 输入，否则直接返回执行失败。
+2. 输出 Triggered=false 时算子本身仍返回 Success，下游若需阻断执行必须显式根据 Triggered 信号做分支判断。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+5. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-08-31 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

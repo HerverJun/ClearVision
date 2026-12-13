@@ -25,10 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于基于局部特征匹配和单应性验证定位纹理平面目标，输出投影角点、评分与诊断。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Feature homography planar matching` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `多特征单应性平面匹配` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：从模板与搜索图像（或 ROI）提取二进制局部特征描述子，应用最近邻/次近邻距离比值过滤匹配对，在可选多尺度候选集上通过 RANSAC 估计并执行单应性矩阵几何校验，择优输出综合评分、投影角点、单应矩阵与内点诊断指标。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Template`。
 - 参数解析覆盖 20 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,7 +38,7 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ORB/AKAZE/BRISK DetectAndCompute -> BFMatcher ratio test -> HomographyVerificationHelper -> multi-scale score selection`
+- `ORB/AKAZE/BRISK DetectAndCompute -> BFMatcher 比值测试 -> HomographyVerificationHelper -> 多尺度评分优选 (OpenCvSharp)`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Resize`
 - `Cv2.CvtColor`
@@ -49,62 +50,62 @@
 - `Cv2.MinMaxLoc`
 - `File.Exists`
 - `File.OpenRead`
-- `Math.Min`
-- `Math.Abs`
+- `HomographyVerificationHelper.TryEstimateAndVerify`
+- `HomographyVerificationHelper.ComputeVerificationScore`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `TemplatePath` | 模板图像路径 | `file` | "" | - | Yes | - |
-| `DetectorType` | 特征检测器 | `enum` | ORB | ORB；AKAZE；BRISK | Yes | - |
-| `MaxFeatures` | 最大特征数 | `int` | 1000 | [100, 5000] | Yes | - |
-| `ScaleFactor` | 缩放因子 | `double` | 1.2 | [1.01, 2] | Yes | - |
-| `NLevels` | 金字塔层级 | `int` | 8 | [1, 16] | Yes | - |
-| `MatchRatio` | 匹配比率（Lowe） | `double` | 0.75 | [0.5, 0.95] | Yes | - |
-| `RansacThreshold` | RANSAC阈值（px） | `double` | 3 | [0.5, 10] | Yes | - |
-| `MinMatchCount` | 最小匹配数量 | `int` | 10 | [4, 100] | Yes | - |
-| `MinInliers` | 最小内点数 | `int` | 8 | [4, 100] | Yes | - |
-| `MinInlierRatio` | 最小内点比例 | `double` | 0.25 | [0.1, 1] | Yes | - |
-| `ScoreThreshold` | 分数阈值 | `double` | 0.5 | [0, 1] | Yes | - |
-| `AllowCenterOnlyProjection` | Allow Center-Only Projection | `bool` | false | - | Yes | - |
-| `UseRoi` | 使用ROI | `bool` | false | - | Yes | - |
-| `RoiX` | ROIX | `int` | 0 | - | Yes | - |
-| `RoiY` | ROIY | `int` | 0 | - | Yes | - |
-| `RoiWidth` | ROI宽度 | `int` | 0 | - | Yes | - |
-| `RoiHeight` | ROI高度 | `int` | 0 | - | Yes | - |
-| `EnableMultiScale` | 启用多尺度 | `bool` | true | - | Yes | - |
-| `ScaleRange` | Scale Range (±) | `double` | 0.2 | [0, 1] | Yes | - |
-| `EnableEarlyExit` | 启用提前退出 | `bool` | false | - | Yes | - |
+| `TemplatePath` | 模板图像路径 | `file` | "" | - | Yes | 离线模板图像文件路径；未连接 Template 端口时加载并支持最多 20 项进程内特征缓存。 |
+| `DetectorType` | 特征检测器 | `enum` | ORB | ORB/ORB特征；AKAZE/AKAZE特征；BRISK/BRISK特征 | Yes | 局部二进制特征检测与描述子算法类型：ORB 速度最快，AKAZE/BRISK 对模糊与尺度更稳健。 |
+| `MaxFeatures` | 最大特征数 | `int` | 1000 | [100, 5000] | Yes | 从模板与搜索图像中提取并保留的最大局部特征点数量上限（100~5000）。 |
+| `ScaleFactor` | 缩放因子 | `double` | 1.2 | [1.01, 2] | Yes | 特征检测器内部图像金字塔相邻层之间的尺度缩放倍率（1.01~2.0，主要作用于 ORB）。 |
+| `NLevels` | 金字塔层级 | `int` | 8 | [1, 16] | Yes | 特征检测器构建的多尺度图像金字塔层数（1~16 层，主要作用于 ORB/BRISK）。 |
+| `MatchRatio` | 匹配比率（Lowe） | `double` | 0.75 | [0.5, 0.95] | Yes | Lowe 最近邻与次近邻描述子距离比值阈值（0.5~0.95），越小过滤越严格。 |
+| `RansacThreshold` | RANSAC阈值（px） | `double` | 3 | [0.5, 10] | Yes | RANSAC 估计单应性矩阵时判定匹配对为内点的最大重投影误差阈值（0.5~10.0 px）。 |
+| `MinMatchCount` | 最小匹配数量 | `int` | 10 | [4, 100] | Yes | 进入单应性矩阵拟合所需的最小有效特征匹配对数量阈值（4~100）。 |
+| `MinInliers` | 最小内点数 | `int` | 8 | [4, 100] | Yes | 单应性几何校验通过所需的最小 RANSAC 内点绝对数量阈值（4~100）。 |
+| `MinInlierRatio` | 最小内点比例 | `double` | 0.25 | [0.1, 1] | Yes | 单应性几何校验通过所需的最小内点占比阈值（0.1~1.0）。 |
+| `ScoreThreshold` | 分数阈值 | `double` | 0.5 | [0, 1] | Yes | 判定平面匹配最终成功（IsMatch=true）的最低综合匹配分数阈值（0.0~1.0）。 |
+| `AllowCenterOnlyProjection` | Allow Center-Only Projection | `bool` | false | - | Yes | 目标部分超出视野边界时，是否允许仅要求投影中心位于图像内即放行边界校验。 |
+| `UseRoi` | 使用ROI | `bool` | false | - | Yes | 是否仅在指定矩形 ROI 内提取场景特征并执行匹配，匹配角点会自动折算回原图全局坐标。 |
+| `RoiX` | ROIX | `int` | 0 | - | Yes | 启用 UseRoi 时，搜索区域左上角在原图中的 X 像素坐标（单位：px）。 |
+| `RoiY` | ROIY | `int` | 0 | - | Yes | 启用 UseRoi 时，搜索区域左上角在原图中的 Y 像素坐标（单位：px）。 |
+| `RoiWidth` | ROI宽度 | `int` | 0 | - | Yes | 启用 UseRoi 时搜索区域的像素宽度（单位：px，大于 0 时生效）。 |
+| `RoiHeight` | ROI高度 | `int` | 0 | - | Yes | 启用 UseRoi 时搜索区域的像素高度（单位：px，大于 0 时生效）。 |
+| `EnableMultiScale` | 启用多尺度 | `bool` | true | - | Yes | 是否在 [1-ScaleRange, 1+ScaleRange] 区间构建多组缩放搜索图以增强大尺度变化鲁棒性。 |
+| `ScaleRange` | Scale Range (±) | `double` | 0.2 | [0, 1] | Yes | 启用多尺度搜索时相对于原始尺寸的对称缩放浮动比例范围（0.0~1.0，例如 0.2 表示 ±20%）。 |
+| `EnableEarlyExit` | 启用提前退出 | `bool` | false | - | Yes | 多尺度遍历中一旦某个候选尺度通过几何校验且达到 ScoreThreshold，是否立即提前结束搜索。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Search Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Template` | Template Image | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 搜索图像 | `Image` | Yes | 待检索的场景图像，支持灰度图或彩色图，可配合 UseRoi 限定局部搜索区域。 |
+| `Template` | 模板图像 | `Image` | No | 可选在线模板图像；连接后优先于 TemplatePath 参数实时提取模板局部特征。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Result Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `IsMatch` | Is Match | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `Score` | 分数 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MatchCount` | Match Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Method` | 方法 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `FailureReason` | Failure Reason | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `CandidateScore` | Candidate Score | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `InlierCount` | Inlier Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `InlierRatio` | Inlier Ratio | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MeanReprojectionError` | Mean Reprojection Error | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `MaxReprojectionError` | Max Reprojection Error | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `AreaRatio` | Area Ratio | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `CornersInsideCount` | Corners Inside Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ProjectedCenterInside` | Projected Center Inside | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `HomographyFailureReason` | Homography Failure Reason | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `VerificationPassed` | Verification Passed | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `MatchResult` | Match Result | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Homography` | Homography Matrix | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Corners` | Detected Corners | `PointList` | 点集结果，可连接几何测量、定位或标定相关节点。 |
+| `Image` | 结果图像 | `Image` | 绘制了平面目标透视投影四边形、中心点以及匹配分数、内点比与耗时叠加文本的可视化图像。 |
+| `IsMatch` | 是否匹配 | `Boolean` | 单应性几何校验通过且综合得分达到 ScoreThreshold 时为 true，否则为 false。 |
+| `Score` | 分数 | `Float` | 融合特征匹配质量与单应性几何校验的综合匹配得分（范围 0~1）。 |
+| `MatchCount` | 匹配数量 | `Integer` | 检出的有效平面目标数量（匹配成功时为 1，失败时为 0）。 |
+| `Method` | 方法 | `String` | 实际执行的特征单应性方法标识字符串（如 FeatureHomography:ORB）。 |
+| `FailureReason` | 失败原因 | `String` | 平面匹配未通过时的顶层失败原因诊断说明，匹配成功时为空字符串。 |
+| `CandidateScore` | 候选特征得分 | `Float` | 单应性几何校验前基于特征匹配数量与描述子距离计算的初筛候选分数（0~1）。 |
+| `InlierCount` | 内点数量 | `Integer` | RANSAC 单应性矩阵拟合后满足重投影误差阈值的有效内点匹配对数。 |
+| `InlierRatio` | 内点比例 | `Float` | 单应性拟合内点数占通过比值测试候选匹配对总数的比例（0~1）。 |
+| `MeanReprojectionError` | 平均重投影误差 | `Float` | 所有单应性内点投影坐标与实际特征点之间的平均重投影距离误差（单位：px）。 |
+| `MaxReprojectionError` | 最大重投影误差 | `Float` | 单应性内点集合中的最大单点重投影距离误差（单位：px）。 |
+| `AreaRatio` | 投影面积比 | `Float` | 投影四边形面积与模板原始面积的比值，用于监控异常透视压缩或膨胀。 |
+| `CornersInsideCount` | 视场内角点数 | `Integer` | 模板四角投影后位于搜索图像有效边界内的角点数量（0~4）。 |
+| `ProjectedCenterInside` | 投影中心在视场内 | `Boolean` | 模板中心经单应性矩阵投影后是否落在搜索图像边界内。 |
+| `HomographyFailureReason` | 单应性失败原因 | `String` | 单应性矩阵估计或凸性/面积/重投影校验失败的具体原因，通过时为空字符串。 |
+| `VerificationPassed` | 几何校验通过 | `Boolean` | RANSAC 单应性矩阵及其内点数、内点率与投影几何合法性校验是否全部通过。 |
+| `MatchResult` | 匹配结果详情 | `Any` | 聚合了中心坐标、角点、单应矩阵、评分及各项特征与内点统计字段的结构化字典。 |
+| `Homography` | 单应性矩阵 | `Any` | 从模板平面映射到场景图像全局坐标系的 3x3 单应性变换矩阵（double[3][3]）。 |
+| `Corners` | 投影角点 | `PointList` | 模板四个角点映射至场景图像全局坐标系的像素坐标列表（4 个 Position 点）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -132,33 +133,29 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3C07D1FA48076A0F74C25FC655BECFAE5341A9E47AA407C04B45F2D074B0BDC8`
+- 组合指纹 (Generation Fingerprint)：`D83D48063B0F8B2DE1EA263AF943E9AD3E405EBE81E8854CBCC7E8FC95C099A8`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Center` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `DetectorParameterDiagnostics` | `Any` | 源码输出字典初始化中可见字段。 |
-| `FeatureMatchCount` | `Integer` | 源码输出字典初始化中可见字段。 |
+| `Center` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `DetectorParameterDiagnostics` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `FeatureMatchCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `MaxFeaturesApplied` | `Float` | 源码输出字典初始化中可见字段。 |
-| `Message` | `String` | 源码输出字典初始化中可见字段。 |
-| `NLevelsApplied` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Notes` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ScaleFactorApplied` | `Any` | 源码输出字典初始化中可见字段。 |
-| `SearchFeatures` | `Any` | 源码输出字典初始化中可见字段。 |
-| `TemplateFeatures` | `Any` | 源码输出字典初始化中可见字段。 |
-| `VerificationScore` | `Float` | 源码输出字典初始化中可见字段。 |
+| `Message` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `SearchFeatures` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `TemplateFeatures` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `VerificationScore` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(S*(F log F + M + R*I)) |
-| 典型耗时 (Typical Latency) | No dedicated golden benchmark yet; covered by planar matching regression and operator tests |
-| 内存特征 (Memory Profile) | O(F + M + W*H) |
+| 时间复杂度 (Time Complexity) | O(S*(F log F + M + R*I))，其中 S 为搜索尺度数，F 为特征点数，M 为描述子匹配复杂度，R*I 为 RANSAC 采样开销 |
+| 典型耗时 (Typical Latency) | 暂无独立 Golden 基准数据；已由平面特征匹配回归与算子单测覆盖 |
+| 内存特征 (Memory Profile) | O(F + M + W*H)，另加容量上限为 20 的静态模板特征缓存 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -167,14 +164,14 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Textured planar objects under perspective change where homography is a valid geometric model.
-- 适合 (Suitable)：Inspection flows that need match score, projected corners, inlier metrics, and failure diagnostics.
-- 不适合 (Not Suitable)：Non-planar, strongly deformable, or textureless targets.
-- 不适合 (Not Suitable)：Scenes with many repeated local features unless ROI, detector, and score thresholds are constrained.
+- 适合 (Suitable)：存在透视倾斜、平面旋转或轻微尺度变化、满足平面单应性几何模型的纹理目标定位。
+- 适合 (Suitable)：需要同时获取匹配分数、3x3 单应矩阵、四角投影点、内点指标与失败原因诊断的检测流程。
+- 不适合 (Not Suitable)：非平面三维立体表面、强柔性非刚性形变或缺乏纹理的纯色目标。
+- 不适合 (Not Suitable)：未加 ROI 约束或阈值过宽的密集重复纹理场景。
 
 ## 已知限制 / Known Limitations
-1. Detector support is limited to ORB, AKAZE, and BRISK.
-2. Multi-scale search uses a small fixed scale candidate set rather than exhaustive scale-space optimization.
+1. 特征检测器仅支持 ORB、AKAZE 与 BRISK 三种免专利二进制特征算法。
+2. 多尺度搜索在 [1 - ScaleRange, 1 + ScaleRange] 内采用最多 5 个固定离散尺度候选，而非连续尺度空间寻优。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -183,4 +180,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.3 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.3 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

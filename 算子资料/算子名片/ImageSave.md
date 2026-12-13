@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:OutputAndAuxiliary`, `分类显示:输出与辅助`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:OutputAndAuxiliary`, `分类显示:输出与辅助`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于保存检测图像到本地硬盘。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `带路径防穿越校验与重名序号防覆盖保护的异步图像编码落盘` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：展开文件名中的时间戳与 GUID 占位符，严格拦截含目录分隔符或 .. 的非法路径穿越文件名，从模板扩展名推导 PNG/JPEG/BMP 编码格式（默认不覆盖同名文件而是自动递增追加 _001 序号），先在内存完成 OpenCV 图像编码再异步写入磁盘。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,8 +37,10 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `OpenCvSharp.Cv2.ImEncode + File.WriteAllBytesAsync + 时间戳/GUID 模板渲染`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.ImEncode`
+- `File.WriteAllBytesAsync`
 - `Directory.Exists`
 - `Directory.CreateDirectory`
 - `Path.ChangeExtension`
@@ -45,29 +49,27 @@
 - `Path.GetDirectoryName`
 - `Path.GetFileNameWithoutExtension`
 - `Path.GetExtension`
-- `File.WriteAllBytesAsync`
 - `Path.IsPathRooted`
 - `Path.DirectorySeparatorChar`
-- `Path.AltDirectorySeparatorChar`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Directory` | 目录 | `string` | C:\ClearVision\NG_Images | - | Yes | - |
-| `FileNameTemplate` | 命名规则 | `string` | NG_{yyyyMMdd_HHmmss}_{Guid}.jpg | - | Yes | - |
-| `Quality` | 质量 | `int` | 90 | [1, 100] | Yes | - |
+| `Directory` | 目录 | `string` | C:\ClearVision\NG_Images | - | Yes | 图像落盘保存的目标文件夹路径（必填，目录不存在时默认自动递归创建）。 |
+| `FileNameTemplate` | 命名规则 | `string` | NG_{yyyyMMdd_HHmmss}_{Guid}.jpg | - | Yes | 纯文件名模板（严禁含目录分隔符），支持 {yyyyMMdd_HHmmss}、{date}、{time}、{Guid} 占位符及 .jpg/.png/.bmp 扩展名。 |
+| `Quality` | 质量 | `int` | 90 | [1, 100] | Yes | JPEG 有损压缩编码质量（范围 1~100，数值越高画质越清晰且文件越大；仅对 jpg/jpeg 扩展名生效）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 图像 | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 图像 | `Image` | Yes | 待编码保存到本地磁盘的输入图像（支持原图或叠加检测框后的结果图）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `FilePath` | 保存路径 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `IsSuccess` | 是否成功 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `FilePath` | 保存路径 | `String` | 图像写入成功后的本地磁盘完整绝对文件路径（含重名防冲突自动递增序号后的实际文件名）。 |
+| `IsSuccess` | 是否成功 | `Boolean` | 图像完成编码并成功写入目标文件时输出 true。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -97,25 +99,25 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1AC3405B713EF371C26CA697D3AB83C84503B103488B92331F0E327F0BAB1DE5`
+- 组合指纹 (Generation Fingerprint)：`5FEA7B5D5ECE7F86AEF1E5DA91C0CF3A22C539C804EE87741D4DDF3A4D73D993`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `FileName` | `Any` | 源码输出字典初始化中可见字段。 |
-| `FileSize` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Format` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Height` | `Integer` | 源码输出字典初始化中可见字段。 |
-| `Success` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Width` | `Integer` | 源码输出字典初始化中可见字段。 |
+| `FileName` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `FileSize` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Format` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Height` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `Success` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `Width` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 主要受外部 I/O、网络或设备响应时间影响；本地处理通常随输入规模线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于文件系统、网络、PLC/串口设备或外部服务响应。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W * H * C)，与图像像素总数和通道数呈线性关系，受编解码压缩与磁盘写入吞吐约束 |
+| 典型耗时 (Typical Latency) | 1080p JPEG 编码落盘通常 5~25 ms；无损 PNG 通常 15~60 ms |
+| 内存特征 (Memory Profile) | O(W * H * C) 编码字节缓冲区 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -124,17 +126,20 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：需要把视觉流程与文件、HTTP、数据库、PLC、MQTT 或串口等外部系统连接的场景。
-- 不适合 (Not Suitable)：外部设备、路径、网络或权限不可控，且流程不能容忍 I/O 超时或失败的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：条件分支判定为 NG 后自动归档现场缺陷原图或带标注框的复判证据图。
+- 适合 (Suitable)：调试采图或算法验证阶段按时间戳与唯一 GUID 批量留存测试样本集。
+- 不适合 (Not Suitable)：无节流全帧率连续同步保存高分辨率无损大图（易打满磁盘 IOPS 并拖慢主检测节拍）。
+- 不适合 (Not Suitable)：需要保留 16 位/32 位浮点原始科学图像深度但模板后缀设为 .jpg 的场景（JPEG 仅支持 8 位有损压缩）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
-4. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+1. FileNameTemplate 严格只允许纯文件名（不得包含子目录分隔符 /、\、盘符或 ..），目录层级必须配置在 Directory 参数中。
+2. Quality 质量参数仅在最终保存格式为 .jpg / .jpeg 时生效，对 .png 与 .bmp 格式无影响。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+6. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

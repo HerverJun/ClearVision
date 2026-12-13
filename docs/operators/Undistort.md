@@ -21,13 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:CalibrationAndCoordinates`, `分类显示:标定与坐标`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:CalibrationAndCoordinates`, `分类显示:标定与坐标`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于使用标定数据校正镜头畸变。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `针孔相机径向与切向畸变重映射校正` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：校验 CameraIntrinsics 类型的 CalibrationBundleV2（支持 BrownConrady 与 None 模型）及输入图像分辨率精确匹配后，基于引用计数租约缓存（最多 16 组 float32 重映射表）复用映射矩阵，并通过双线性插值执行镜头畸变校正。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`CalibrationData`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -35,9 +37,10 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `Cv2.InitUndistortRectifyMap -> Cv2.Remap`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.Remap`
 - `Cv2.InitUndistortRectifyMap`
+- `Cv2.Remap`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -50,13 +53,13 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Input Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `CalibrationData` | Calibration Data | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `Image` | 输入图像 | `Image` | Yes | 待去畸变的原始相机图像，其宽高分辨率必须与标定包 ImageSize 严格一致。 |
+| `CalibrationData` | 标定数据 | `String` | No | CameraIntrinsics 类型的 CalibrationBundleV2 JSON 字符串（支持 BrownConrady 或 None 畸变模型）；未连接时回退读取同名内联参数。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Undistorted Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `Image` | 去畸变图像 | `Image` | 经双线性插值重映射校正镜头径向与切向畸变后的输出图像。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -81,27 +84,27 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`ACE830793818CD03349655F0319C1CC12B43BC0F9254A06DB3C73BCDE813F273`
+- 组合指纹 (Generation Fingerprint)：`159F0F8DF0462FC721D5DD3B0BCE9C31BDE395405CC06078308216F20BDE2BD5`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Accepted` | `Boolean` | 源码通过输出字典索引赋值写入。 |
-| `Applied` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `CalibrationKind` | `Float` | 源码通过输出字典索引赋值写入。 |
-| `Diagnostics` | `Any` | 源码通过输出字典索引赋值写入。 |
-| `DistortionModel` | `String` | 源码通过输出字典索引赋值写入。 |
+| `Accepted` | `Boolean` | 源码通过顶层输出字典索引赋值写入。 |
+| `Applied` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `CalibrationKind` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
+| `Diagnostics` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
+| `DistortionModel` | `String` | 源码通过顶层输出字典索引赋值写入。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Message` | `String` | 源码通过输出字典索引赋值写入。 |
+| `Message` | `String` | 源码通过顶层输出字典索引赋值写入。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 首次构建映射表 O(W*H)，缓存命中后每帧重映射 O(W*H) |
+| 典型耗时 (Typical Latency) | 约 1.5~5 ms（200 万像素图像缓存命中后线性插值重映射） |
+| 内存特征 (Memory Profile) | O(C*W*H)，C <= 16 为缓存的 CV_32FC1 双通道重映射表数量 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -110,14 +113,18 @@
 - 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：相机、坐标、像素到世界坐标或工装几何关系需要被显式建模和复用的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：高精度尺寸测量、定位引导前对常规工业针孔镜头（Brown-Conrady 畸变模型）采集图像的整图去畸变。
+- 适合 (Suitable)：固定分辨率连续采图产线，利用内置重映射表缓存消除重复计算开销。
+- 不适合 (Not Suitable)：大视场角（>140°）鱼眼镜头图像去畸变（请改用 FisheyeUndistort）。
+- 不适合 (Not Suitable)：输入图像经过裁剪或缩放导致尺寸与标定包 ImageSize 不一致的场景。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 严格要求输入图像宽高与标定包记录的标定分辨率完全一致，否则直接拒绝执行。
+2. 采用原相机内参矩阵作为新投影矩阵，图像边缘去畸变拉伸或收缩留白处以常数黑边填充。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

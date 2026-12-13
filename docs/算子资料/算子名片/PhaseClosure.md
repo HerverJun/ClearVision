@@ -21,14 +21,15 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:Measurement`, `分类显示:测量`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于对二维包裹相位图执行 Itoh、质量引导或洪泛式解缠绕，并输出解缠相位与不连续区域。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `Itoh/quality-guided phase unwrapping` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `Itoh 行列积分与质量图优先引导二维相位解缠绕` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：将输入图像归一化并折叠至 (-π, π] 单精度包裹相位图，按配置执行 Itoh 先行后列一维包裹相位差分积分、基于 Sobel 梯度倒数（或外部质量图）的优先队列质量引导扩展、或四邻域广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场，并同步输出 2π 跳变不连续掩膜与三联伪彩可视化图像。
 - 先校验必填输入：`PhaseImage`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Wavelength`、`UnwrapMethod`、`QualityMap`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
@@ -36,9 +37,9 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ImageWrapper -> wrapped CV_32F phase -> Itoh/quality/floodfill unwrap -> discontinuity map`
-- `Cv2.MinMaxLoc`
+- `PrepareWrappedPhaseInput(CV_32FC1 包裹相位归一化) -> ItohUnwrap / QualityGuidedUnwrap(PriorityQueue) / FloodFillUnwrap -> DetectDiscontinuities, Cv2.Sobel/ApplyColorMap`
 - `Cv2.Sobel`
+- `Cv2.MinMaxLoc`
 - `Cv2.Magnitude`
 - `Cv2.Add`
 - `Cv2.Divide`
@@ -48,8 +49,8 @@
 - `Cv2.PutText`
 - `Cv2.Normalize`
 - `Cv2.ApplyColorMap`
-- `Math.PI`
-- `Math.Atan2`
+- `ImageWrapper`
+- `OperatorExecutionOutput.Success(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -60,18 +61,18 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `PhaseImage` | Wrapped Phase Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
-| `Wavelength` | Wavelength (nm) | `Float` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `UnwrapMethod` | Unwrapping Method | `String` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
-| `QualityMap` | Quality Map (optional) | `Image` | No | 可选输入；提供时会参与当前算子处理或覆盖部分参数配置。 |
+| `PhaseImage` | 包裹相位图 | `Image` | Yes | 输入的二维包裹相位图像（8U/16U 自动按 [0, 2π] 线性缩放后折叠至 (-π, π]，32F/64F 直接按弧度折叠至 (-π, π]）。 |
+| `Wavelength` | 波长 | `Float` | No | 干涉测量波长（nm，默认 0）；大于 0 时将解缠相位按 Wavelength/(2π) 换算为物理位移量，小于等于 0 时保持弧度（rad）。 |
+| `UnwrapMethod` | 解缠绕方法 | `String` | No | 解缠绕算法选择字符串：itoh（行列顺序积分，默认）、quality（质量图优先队列引导）或 floodfill（四邻域洪泛解缠）。 |
+| `QualityMap` | 质量图 | `Image` | No | 可选外部像素质量权重图（分辨率须与 PhaseImage 完全一致，值越大优先级越高）；未提供时按局部梯度倒数自动生成。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `UnwrappedPhase` | Unwrapped Phase | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Discontinuities` | Phase Discontinuities | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Quality` | Quality Metric | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Image` | Visualization | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
+| `UnwrappedPhase` | 解缠绕相位图 | `Image` | 连续解缠后的单通道 32 位浮点相位图像（CV_32FC1，Wavelength>0 时量纲为 nm，否则为 rad）。 |
+| `Discontinuities` | 相位不连续图 | `Image` | 包裹相位相邻像素跳变幅度超过 0.9π 的条纹不连续边界二值掩膜图（CV_8UC1）。 |
+| `Quality` | 质量评分 | `Float` | 基于解缠相位场 Sobel 梯度幅值标准差计算的平滑稳定性评分（范围 0~1，越接近 1 表示场越平滑）。 |
+| `Image` | 结果图像 | `Image` | 横向三联拼接伪彩色可视化图像（依次显示包裹相位 Wrapped、解缠相位 Unwrapped 及不连续掩膜叠加图）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -103,23 +104,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`6B0C1E1A6E8FFB406254D2271721CCEF80C19F90854A16FED0A2FF8599608521`
+- 组合指纹 (Generation Fingerprint)：`1D685390B012341D5D107BA51B043A9F6DB6354D98648248F9C658EBF64EE959`
 - `type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Method` | `Any` | 源码输出字典初始化中可见字段。 |
-| `ProcessingTimeMs` | `Any` | 源码输出字典初始化中可见字段。 |
+| `Method` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(W*H log(W*H)) for quality-guided mode, O(W*H) for Itoh/floodfill |
-| 典型耗时 (Typical Latency) | Avg 1.429 ms, max 4.590 ms over 22 synthetic golden cases |
-| 内存特征 (Memory Profile) | O(W*H) |
+| 时间复杂度 (Time Complexity) | 质量引导模式（quality）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H) |
+| 典型耗时 (Typical Latency) | 22 个合成 Golden 基准用例实测平均 1.429 ms，最大 4.590 ms |
+| 内存特征 (Memory Profile) | O(W*H)（32 位浮点包裹/解缠相位矩阵、访问标记、优先队列与三联可视化缓冲） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -128,18 +129,18 @@
 - 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：Smooth wrapped phase maps whose adjacent phase step stays within the unwrap assumptions.
-- 适合 (Suitable)：Interferometry-style inspection where a discontinuity map and quality metric are needed with the unwrapped phase.
-- 不适合 (Not Suitable)：Severely noisy phase maps without masking or preprocessing.
-- 不适合 (Not Suitable)：Topology-heavy phase fields that require branch-cut optimization or domain-specific residue handling.
+- 适合 (Suitable)：相邻像素真实相位步长满足平滑采样条件（|Δφ| < π）的连续二维包裹相位图解缠绕。
+- 适合 (Suitable)：光学干涉或条纹投影形貌检测中需同步输出解缠相位（或纳米光程位移）、不连续跳变掩膜与质量评分的场景。
+- 不适合 (Not Suitable)：含高密度散斑噪声且未做前置滤波或无效区掩膜隔离的强残差点包裹相位图（局部相位误差会沿积分路径扩散）。
+- 不适合 (Not Suitable)：存在超过 π 的真实陡峭台阶断层或复杂拓扑奇点、必须依赖枝切法（Branch-Cut）或全局最小范数优化的相位场。
 
 ## 已知限制 / Known Limitations
-1. Quality-guided mode uses a local gradient-derived quality map when no external map is provided.
-2. The current output quality is a stability heuristic, not a calibrated metrology uncertainty.
+1. quality 模式在未提供外部 QualityMap 时使用包裹相位局部 Sobel 梯度幅值倒数作为内置质量图。
+2. 输出的 Quality 为基于解缠后梯度标准差的平滑稳定性启发式评分，并非经计量标定的相位物理不确定度。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

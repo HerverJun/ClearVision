@@ -25,9 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于从单次运行变量或项目全局变量读取值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `多作用域变量快照读取、嵌套字段寻址与受控类型转换` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：从单次运行上下文或项目全局变量会话读取快照（支持按 GUID VariableId 或名称寻址），可选通过点号路径提取字典/JSON/对象子字段或对项目变量求值受控表达式，并按指定舍入转换策略强类型化输出及附带版本审计元数据。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 参数解析覆盖 10 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -35,28 +37,26 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `IVariableContext / IProjectVariableSession.TryGetSnapshot + ProjectVariableValueTransform`
 - `OperatorBase.Get*Param(...)`
 - `JsonDocument.Parse`
 - `JsonSerializer.Serialize`
-- `Convert.ToInt64`
-- `Convert.ToDecimal`
-- `Math.Abs`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `Scope` | 作用域 | `enum` | Run | Run/单次运行；Project/项目全局 | Yes | - |
+| `Scope` | 作用域 | `enum` | Run | Run/单次运行；Project/项目全局 | Yes | 读取变量所在的作用域：Run 为单次流程运行临时变量，Project 为项目级受控全局变量。 |
 | `VariableId` | 变量ID | `string` | "" | - | Yes | Project 作用域变量的稳定 ID |
 | `VariableName` | 变量名 | `string` | "" | - | Yes | 要读取的变量名称 |
 | `DefaultValue` | 默认值 | `string` | 0 | - | Yes | 变量不存在时的默认值 |
-| `DataType` | 数据类型 | `enum` | String | String/字符串；Int/整数；Double/浮点数；Bool/布尔值；Object/对象 | Yes | - |
+| `DataType` | 数据类型 | `enum` | String | String/字符串；Int/整数；Double/浮点数；Bool/布尔值；Object/对象 | Yes | 输出端口 Value 的目标数据类型；其中 Object 类型仅支持 Run 单次运行作用域。 |
 | `OutputFieldName` | 输出字段名 | `string` | "" | - | Yes | 可选字段路径，用于从变量原始值中读取子字段，例如 ParsedFields.Score。 |
-| `FailOnMissingOutputField` | 输出字段缺失时失败 | `bool` | true | - | Yes | 启用后，OutputFieldName 路径缺失时直接失败，而不是回退为完整变量值。 |
-| `ConversionMode` | 转换模式 | `enum` | Exact | Exact/精确转换；Round/四舍五入；Floor/向下取整；Ceiling/向上取整；Truncate/截断 | Yes | - |
-| `Expression` | 表达式 | `string` | "" | - | Yes | 项目变量读取后可选执行的受控表达式；使用 value 表示当前变量值。 |
-| `FailOnMissingVariable` | 变量缺失时失败 | `bool` | false | - | Yes | 启用后，运行变量或项目变量缺失时直接失败，而不是返回 DefaultValue。 |
+| `FailOnMissingOutputField` | 输出字段缺失时失败 | `bool` | true | - | Yes | 启用后，当配置的 OutputFieldName 路径缺失时直接报错失败，而不是回退为完整变量值。 |
+| `ConversionMode` | 转换模式 | `enum` | Exact | Exact/精确转换；Round/四舍五入；Floor/向下取整；Ceiling/向上取整；Truncate/截断 | Yes | 读取并转换为整数（Int）时的数值舍入策略；Exact 模式拒绝任何含小数部分的浮点输入。 |
+| `Expression` | 表达式 | `string` | "" | - | Yes | 项目变量读取后可选执行的受控表达式（未配置 OutputFieldName 时生效），使用 value 表示当前变量值。 |
+| `FailOnMissingVariable` | 变量缺失时失败 | `bool` | false | - | Yes | 启用后，当运行变量不存在或项目变量尚无快照时直接返回失败，而不是回退返回 DefaultValue。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -67,18 +67,18 @@
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Value` | 值 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `RawValue` | 原始值 | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Exists` | 是否存在 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
-| `CycleCount` | 循环计数 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `VariableId` | 变量ID | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ValueType` | 值类型 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `Version` | 版本 | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `UpdatedAtUtc` | 更新时间(UTC) | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `UpdatedBy` | 更新来源 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `ReadSource` | 读取来源 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `OutputFieldName` | 输出字段名 | `String` | 文本结果，可用于显示、日志、保存或外部接口传输。 |
-| `OutputFieldFound` | 输出字段已找到 | `Boolean` | 布尔判定结果，适合连接条件分支、结果判定或通信写入。 |
+| `Value` | 值 | `Any` | 经可选子字段提取、表达式求值及目标 DataType 类型转换后的最终读取值。 |
+| `RawValue` | 原始值 | `Any` | 未经子字段裁剪与目标类型转换的变量原始存储值；变量不存在时为 DefaultValue。 |
+| `Exists` | 是否存在 | `Boolean` | 目标变量在当前运行上下文或项目变量快照中是否已存在有效值。 |
+| `CycleCount` | 循环计数 | `Integer` | 当前工作流运行上下文的循环执行计数值。 |
+| `VariableId` | 变量ID | `String` | Project 作用域下命中变量的规范化 GUID 标识符；Run 作用域下为空字符串。 |
+| `ValueType` | 值类型 | `String` | Project 作用域下变量定义的强类型名称，Run 作用域下为当前请求的 DataType。 |
+| `Version` | 版本 | `Integer` | Project 作用域下当前变量快照的递增版本号（不存在或 Run 作用域下为 0）。 |
+| `UpdatedAtUtc` | 更新时间(UTC) | `String` | Project 作用域下变量快照最近一次更新的 ISO-8601 UTC 时间戳（Run 作用域下为空）。 |
+| `UpdatedBy` | 更新来源 | `String` | 变量最近一次更新的来源标识（Project 快照更新者枚举名，或 Run）。 |
+| `ReadSource` | 读取来源 | `String` | 本次输出值的实际读取来源标识（如 RunVariable、ProjectVariable、*Field 或 DefaultValue）。 |
+| `OutputFieldName` | 输出字段名 | `String` | 回显本次读取所配置的 OutputFieldName 子字段提取路径。 |
+| `OutputFieldFound` | 输出字段已找到 | `Boolean` | 配置了 OutputFieldName 时是否成功在原始值中定位并提取到目标子字段。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -92,7 +92,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`32855968C1EF71D2B1ADCE8D2C365358C9FEAB3280F308B1E227FADC4780C7E1`
+- 组合指纹 (Generation Fingerprint)：`E37633F19E97F985A78B7D95361D0CFE6D7A98DC0C6C23B70A43BF7B7544FE77`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -101,9 +101,9 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 通常随输入集合、字符串长度或字段数量线性增长。 |
-| 典型耗时 (Typical Latency) | 未固定；一般由输入数据规模和运行时调度开销决定。 |
-| 内存特征 (Memory Profile) | 主要由输出字典、集合和少量中间对象决定。 |
+| 时间复杂度 (Time Complexity) | O(D)，D 为可选 OutputFieldName 字段路径深度（无路径时 O(1)） |
+| 典型耗时 (Typical Latency) | < 0.1 ms |
+| 内存特征 (Memory Profile) | O(1) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
@@ -112,13 +112,17 @@
 - 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入数据结构稳定、下游明确消费当前输出字段的常规流程节点。
-- 不适合 (Not Suitable)：上游输入字段不稳定、参数缺少验收范围或下游依赖未声明输出字段的场景。
+- 适合 (Suitable)：读取跨分支共享的运行态变量或跨周期持久化的项目全局配方参数、标定补偿值与计数快照。
+- 适合 (Suitable)：从存储为 JSON 或字典对象的运行变量中按点号路径直接提取子字段并执行整数舍入转换。
+- 不适合 (Not Suitable)：在 Project 作用域下读取 Object/Any 复杂引用对象（项目全局变量仅支持基础标量类型）。
+- 不适合 (Not Suitable)：同时对同一个项目变量启用 OutputFieldName 子字段提取与 Expression 受控表达式求值（配置子字段路径时跳过表达式）。
 
 ## 已知限制 / Known Limitations
-1. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+1. 当整数转换模式为 Exact 时，带小数部分的数值将拒绝隐式截断并直接报错，需显式选择 Round/Floor/Ceiling/Truncate。
+2. Object 数据类型仅允许在 Run 作用域下使用，在 Project 作用域下校验不通过。
+3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-07-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

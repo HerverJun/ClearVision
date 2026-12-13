@@ -21,19 +21,22 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:MatchingAndLocalization`, `分类显示:匹配与定位`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于根据轮廓检测矩形/四边形目标。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `直角约束轮廓矩形检测` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：在 Canny 与闭运算闭合边缘上提取外轮廓，筛选面积与凸四顶点逼近轮廓，执行 CornerSubPix 亚像素角点细化并校验四个内角相对 90° 的偏差不超过 AngleTolerance，最后拟合最小外接旋转矩形并规范化长短边与 [-90°, 90°) 主方向角。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `OpenCvSharp.Canny + FindContours + ApproxPolyDP + CornerSubPix + 内角直角容差校验 + MinAreaRect`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.CvtColor`
 - `Cv2.GaussianBlur`
@@ -47,35 +50,34 @@
 - `Cv2.IsContourConvex`
 - `Cv2.MinAreaRect`
 - `Cv2.Polylines`
-- `Cv2.Circle`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `MinArea` | 最小面积 | `int` | 100 | [0, 100000000] | Yes | - |
-| `MaxArea` | 最大面积 | `int` | 10000000 | [0, 100000000] | Yes | - |
-| `AngleTolerance` | 角度容差 | `double` | 15 | [0, 90] | Yes | - |
-| `ApproxEpsilon` | 近似精度 | `double` | 0.02 | [0.0001, 1000] | Yes | - |
+| `MinArea` | 最小面积 | `int` | 100 | [0, 100000000] | Yes | 候选轮廓参与矩形筛选所需的最小像素面积下限（单位：px²，须不大于 MaxArea）。 |
+| `MaxArea` | 最大面积 | `int` | 10000000 | [0, 100000000] | Yes | 候选轮廓允许的最大像素面积上限（单位：px²，须大于 0 且不小于 MinArea）。 |
+| `AngleTolerance` | 角度容差 | `double` | 15 | [0, 90] | Yes | 四边形每个内角相对于标准直角 90° 允许的最大角度偏差容差（0.0~90.0°）。 |
+| `ApproxEpsilon` | 近似精度 | `double` | 0.02 | [0.0001, 1000] | Yes | 轮廓多边形逼近容差：<= 1.0 时为轮廓周长的比例系数，> 1.0 时为绝对像素距离（px）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 待检测矩形目标的输入图像，支持灰度图或彩色图。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Rectangles` | Rectangles | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Center` | Center | `Point` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Angle` | 角度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Width` | 宽度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `Height` | 高度 | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `NormalizedAngle` | Normalized Angle | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `LongSide` | Long Side | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
-| `ShortSide` | Short Side | `Float` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 结果图像 | `Image` | 绘制了所有检出矩形绿色边框与红色中心圆点的可视化图像。 |
+| `Rectangles` | 矩形列表 | `Any` | 按面积降序排列的矩形字典列表，每项包含 CenterX/Y、Width/Height、Angle、NormalizedAngle、LongSide、ShortSide、Area 与 Points。 |
+| `Count` | 矩形数量 | `Integer` | 通过面积、凸四顶点与直角容差校验的有效矩形总数量。 |
+| `Center` | 中心坐标 | `Point` | 面积最大主矩形的中心像素坐标 Position(X, Y)；未检出时为 (0, 0)。 |
+| `Angle` | 角度 | `Float` | 面积最大主矩形由 OpenCvSharp MinAreaRect 输出的原始旋转角（单位：°）；未检出时为 0。 |
+| `Width` | 宽度 | `Float` | 面积最大主矩形由 MinAreaRect 输出的原始宽度（单位：px）；未检出时为 0。 |
+| `Height` | 高度 | `Float` | 面积最大主矩形由 MinAreaRect 输出的原始高度（单位：px）；未检出时为 0。 |
+| `NormalizedAngle` | 规范化角度 | `Float` | 面积最大主矩形沿长边方向折算至 [-90°, 90°) 区间的规范化旋转角度（单位：°）。 |
+| `LongSide` | 长边长度 | `Float` | 面积最大主矩形的长边像素长度（单位：px）；未检出时为 0。 |
+| `ShortSide` | 短边长度 | `Float` | 面积最大主矩形的短边像素长度（单位：px）；未检出时为 0。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -100,23 +102,18 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5D312E5A2967045BFEC131A6A8267B8EB180EC7D5157D544477A8D54CE72A537`
+- 组合指纹 (Generation Fingerprint)：`FCD5A8E08D6C46BA7EC98FA7E7B87681C1E833CDDA883557545812AAC9F34C12`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
-| 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
-|------|------|------|
-| `Area` | `Any` | 源码输出字典初始化中可见字段。 |
-| `CenterX` | `Any` | 源码输出字典初始化中可见字段。 |
-| `CenterY` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Points` | `Any` | 源码输出字典初始化中可见字段。 |
+- 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | O(W*H + C*P + R)，其中 W*H 为图像像素数，C*P 为轮廓点数，R 为检出矩形角点细化开销 |
+| 典型耗时 (Typical Latency) | 通常 1~8 ms（取决于图像尺寸与外轮廓数量） |
+| 内存特征 (Memory Profile) | O(W*H + C)（边缘中间图与外轮廓集合） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -125,15 +122,19 @@
 - 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：盒体、芯片封装、极片、PCB 板框等近似直角矩形工件的位置、长短边与旋转角检测。
+- 适合 (Suitable)：同视野多个矩形目标同时检出并按面积降序获取结构化 Rectangles 列表。
+- 不适合 (Not Suitable)：严重透视倾斜导致四角偏离 90° 超过 AngleTolerance 的梯形目标（应改用四边形查找算子）。
+- 不适合 (Not Suitable)：倒圆角较大或边缘局部缺损导致外轮廓不闭合、多边形顶点数不等于 4 的工件。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. 仅检索外部轮廓（RetrievalModes.External），嵌套内框不参与检测；内部 Canny 阈值固定为 60/180。
+2. 标量端口 Center、Angle、Width、Height、NormalizedAngle、LongSide、ShortSide 仅对应面积最大的首个矩形。
+3. 原始 Angle/Width/Height 直接遵循 OpenCvSharp MinAreaRect 约定，跨象限旋转建议优先使用 NormalizedAngle 与 LongSide/ShortSide。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

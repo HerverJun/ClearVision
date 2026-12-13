@@ -21,56 +21,59 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:自研` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:FeatureExtraction`, `分类显示:特征提取`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于按面积、圆度、宽高比或位置对 Blob/连通区域分类，输出标签列表并可绘制标签。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+算法类型以 `连通域特征区间分级与标签着色` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
+- 核心实现策略：优先消费上游传入的 Blobs 字典列表或点集轮廓；未连接时按 Otsu 或非零掩膜提取外轮廓并计算面积、圆度、外接框宽高比与质心，按选定特征优先匹配自定义 JSON 闭区间阈值（未命中时回退内置三档/二档规则）生成分类标签列表并着色标注。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Blobs`。
-- 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
+- `TryParseBlobInput / DetectBlobsFromImage(ApplyOtsu -> Cv2.FindContours) -> ResolveLabel -> Cv2.DrawContours`
 - `OperatorBase.Get*Param(...)`
+- `Cv2.FindContours`
 - `Cv2.DrawContours`
 - `Cv2.Rectangle`
 - `Cv2.PutText`
-- `Cv2.CvtColor`
-- `Cv2.Threshold`
-- `Cv2.FindContours`
+- `Cv2.Compare`
 - `Cv2.ContourArea`
 - `Cv2.ArcLength`
 - `Cv2.BoundingRect`
+- `Cv2.Moments`
 - `JsonSerializer.Deserialize`
-- `Math.Max`
-- `Math.Abs`
-- `Math.PI`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
+- `OperatorExecutionOutput.Success(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `LabelBy` | 标注依据 | `enum` | Area | Area/面积；Circularity/圆度；AspectRatio/长宽比；Position/位置 | Yes | - |
-| `Thresholds` | 阈值组 | `string` | [] | - | Yes | - |
-| `DrawLabels` | 绘制标签 | `bool` | true | - | Yes | - |
+| `LabelBy` | 标注依据 | `enum` | Area | Area/面积；Circularity/圆度；AspectRatio/宽高比；Position/垂直位置 | Yes | 用于匹配阈值区间或内置规则的主分类特征（Position 模式按质心垂直坐标 CenterY 分区）。 |
+| `Thresholds` | 阈值组 | `string` | [] | - | Yes | 自定义分类区间 JSON 数组（元素含 Name、Min、Max，闭区间匹配）；为空数组时回退内置默认分档（如 Small/Medium/Large）。 |
+| `DrawLabels` | 绘制标签 | `bool` | true | - | Yes | 是否在输出图像上按类别哈希颜色绘制目标轮廓（或外接矩形框）及类别名称文本。 |
+| `ThresholdMode` | 图像输入模式 | `enum` | Otsu | Otsu/原图自动分割；InputBinary/前景掩码 | Yes | 仅在未连接 Blobs 时使用。原图按亮目标自动分割；掩码中非零像素为前景。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | Image | `Image` | Yes | 必填输入，缺失时算子通常返回失败或无法产生有效结果。 |
+| `Image` | 输入图像 | `Image` | Yes | 用于绘制分类标注框/轮廓的底图；当未连接 Blobs 端口时，亦作为自动提取外轮廓连通域的数据源。 |
 | `Blobs` | Blob结果列表 | `BlobList` | No | BlobAnalysis.Blobs 输出的 Blob 结果列表；不是 Contour 或 Region。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | Image | `Image` | 图像输出，可供后续图像处理、显示或保存节点使用。 |
-| `Labels` | Labels | `Any` | 业务输出字段，具体结构以源码输出和运行时结果为准。 |
-| `Count` | Count | `Integer` | 数值结果，可用于测量、阈值判定、统计或报表输出。 |
+| `Image` | 标注图像 | `Image` | 开启标签绘制时叠加类别颜色轮廓/外接框与类别文本的结果图像（关闭时为原图副本）。 |
+| `Labels` | 分类标签列表 | `Any` | 每个有效 Blob 的分类结果字典列表（List<Dictionary<string, object>>，含 Index、Label、Area、Circularity、AspectRatio、CenterX、CenterY）。 |
+| `Count` | 分类数量 | `Integer` | 参与分类并输出标签的连通区域总数量（面积 > 0 的有效条目数）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -95,28 +98,21 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`FE849935D52A45C263D03B072708204D98C225C948B01BAC06AB9D5D17B35156`
+- 组合指纹 (Generation Fingerprint)：`C30574219A88F30CF79B741B1AE9AFD6F237D09EF7D466D7E7D4D85E59B2C4CC`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `Area` | `Any` | 源码输出字典初始化中可见字段。 |
-| `AspectRatio` | `Float` | 源码输出字典初始化中可见字段。 |
-| `CenterX` | `Any` | 源码输出字典初始化中可见字段。 |
-| `CenterY` | `Any` | 源码输出字典初始化中可见字段。 |
-| `Circularity` | `Any` | 源码输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
-| `Index` | `Integer` | 源码输出字典初始化中可见字段。 |
-| `Label` | `Any` | 源码输出字典初始化中可见字段。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 多数图像路径近似 `O(W*H)`；涉及轮廓、匹配或排序时会叠加候选数量相关开销。 |
-| 典型耗时 (Typical Latency) | 未固定；取决于图像分辨率、ROI 范围、OpenCV 算法分支和输出可视化成本。 |
-| 内存特征 (Memory Profile) | 通常需要输入图像、临时 Mat、结果图和输出封装内存；峰值随图像尺寸和中间副本数量增长。 |
+| 时间复杂度 (Time Complexity) | 连接上游 Blobs 时为 O(N*T)；图像自提取时为 O(W*H + N*T)（N 为目标数，T 为自定义阈值档数） |
+| 典型耗时 (Typical Latency) | 连接上游 Blobs 时 < 1 ms；1080p 图像自提取模式约 2~6 ms |
+| 内存特征 (Memory Profile) | O(W*H + N) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
@@ -125,15 +121,18 @@
 - 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：输入图像质量稳定、参数范围明确，需要在流程中完成图像处理、定位、测量或可视化输出的场景。
-- 不适合 (Not Suitable)：图像严重失焦、遮挡、反光、尺度变化过大，且没有前置校正或质量 gate 的场景。
+- 适合 (Suitable)：对 BlobAnalysis 输出的缺陷或零件按面积大小、圆度高低、长宽形态或上下工位分区进行自动分级打标。
+- 适合 (Suitable)：需要直观生成不同等级颜色编码标注图与分类统计清单的质检分选环节。
+- 不适合 (Not Suitable)：基于多维非线性特征组合的高维统计分类或复杂纹理缺陷分类（应改用机器学习或深度学习分类算子）。
 
 ## 已知限制 / Known Limitations
-1. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-2. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-3. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+1. Position 分类模式仅依据质心垂直坐标 CenterY（默认按图像高度三等分为 Top/Middle/Bottom），不区分水平 X 坐标。
+2. 连接上游 Blobs 字典时不包含原始轮廓点集，绘制标注将使用轴对齐外接矩形框代替精确轮廓线。
+3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-09-01 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
