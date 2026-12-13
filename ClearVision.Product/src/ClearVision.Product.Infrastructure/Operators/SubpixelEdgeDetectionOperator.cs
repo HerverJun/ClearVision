@@ -22,15 +22,27 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "edge-subpixel",
     Tags = new[] { "experimental", "non-industrial-reference", "subpixel-edge" }
 )]
+[AlgorithmInfo(
+    Name = "多引擎亚像素边缘定位（Devernay连续高斯导数 / Steger海森特征 / 法向梯度插值）",
+    CoreApi = "Cv2.SepFilter2D -> DevernaySubpixelEdgeEngine.DetectFromGradients | StegerSubpixelEdgeDetector.DetectEdges | Cv2.Canny -> Cv2.Sobel -> Cv2.Remap(抛物线/对数高斯三点拟合)",
+    ImplementationStrategy = "提供三类亚像素边缘参考引擎：Devernay 模式利用可分离连续高斯一阶导数核计算 64 位浮点梯度，执行轴对齐一维抛物线亚像素非极大值抑制与双阈值滞后边缘链连接；Steger 模式基于海森矩阵二阶方向导数零交叉提取亚像素边缘；GradientInterp 与 GaussianFit 模式在 Canny 边缘候选点上沿 Sobel 梯度法向双线性重采样 M(-1)/M(0)/M(+1) 执行三点二次或对数高斯峰值偏移修正（钳位至 ±0.5 px）。",
+    TimeComplexity = "O(W*H*K_sigma + E)（K_sigma 为与 Sigma 成正比的一维高斯核长，E 为候选边缘点数）",
+    TypicalLatency = "1080p 图像 GradientInterp/GaussianFit/Devernay 模式通常 8~30 ms；Steger 海森二阶导特征分解开销较高，约 20~80 ms",
+    SpaceComplexity = "O(W*H + E)",
+    SuitableUseCases = new[] { "需要获取亚像素浮点坐标（X, Y）与局部梯度法向量（NormalX, NormalY）的边缘轮廓预提取、几何拟合前端研究与算法原型对比。", "阶跃边缘场景下采用 Devernay 连续高斯导数模式获取无栅格阶梯伪影的平滑亚像素边缘链。" },
+    UnsuitableUseCases = new[] { "未经现场光学标定、重复性验证与 GR&R 量具分析签核的严苛工业尺寸计量终检（当前生命周期为 Reference 非工业定型参考实现）。" },
+    KnownLimitations = new[] { "所有模式均每次在输出图上逐点绘制圆点与法向短线，全图高密度纹理产生数万边缘点时可视化渲染开销显著。", "GradientInterp/GaussianFit 分支中非单通道输入直接按 BGR2GRAY 转换（4 通道 BGRA 输入建议使用 Devernay 模式或先行转灰度）。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(DevernaySubpixelEdgeEngine))]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("Edges", "Edge Points", PortDataType.Any)]
-[OperatorParam("LowThreshold", "Low Threshold", "double", DefaultValue = 50.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("HighThreshold", "High Threshold", "double", DefaultValue = 150.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("Sigma", "Gaussian Sigma", "double", DefaultValue = 1.0, Min = 0.1, Max = 10.0)]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "GradientInterp", Options = new[] { "Steger|Steger", "GradientInterp|GradientInterp", "GaussianFit|GaussianFit", "Devernay|Devernay" })]
-[OperatorParam("EdgeThreshold", "Steger Edge Threshold", "double", DefaultValue = 10.0, Min = 0.0, Max = 1000.0)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待提取亚像素边缘点的单通道灰度图或多通道彩色图像。")]
+[OutputPort("Image", "可视化结果图", PortDataType.Image, Description = "在原图副本上绘制绿色亚像素边缘圆点、5 px 蓝色单位法向矢量短线与边缘计数标题的可视化图像。")]
+[OutputPort("Edges", "亚像素边缘点集", PortDataType.Any, Description = "亚像素边缘点字典列表（List<Dictionary<string, object>>，每项包含浮点坐标 X、Y，单位梯度法向量 NormalX、NormalY 及梯度强度 Strength）。")]
+[OperatorParam("LowThreshold", "Low Threshold", "double", DefaultValue = 50.0, Min = 0.0, Max = 255.0, Description = "双阈值滞后边缘追踪的低梯度阈值（0~255，用于连接与强边缘相邻的连续弱边缘点，须小于高阈值）。")]
+[OperatorParam("HighThreshold", "High Threshold", "double", DefaultValue = 150.0, Min = 0.0, Max = 255.0, Description = "双阈值滞后边缘追踪的高梯度阈值（0~255，梯度强度达到该值的像素作为可靠边缘链起始种子）。")]
+[OperatorParam("Sigma", "Gaussian Sigma", "double", DefaultValue = 1.0, Min = 0.1, Max = 10.0, Description = "高斯一阶/二阶导数或前置高斯平滑的空间尺度标准差 σ（0.1~10.0 px，σ 越大抗噪越强但紧密平行双边缘易融合）。")]
+[OperatorParam("Method", "Method", "enum", DefaultValue = "GradientInterp", Options = new[] { "Steger|Steger海森特征脊线亚像素", "GradientInterp|GradientInterp法向梯度抛物线插值", "GaussianFit|GaussianFit法向对数高斯三点拟合", "Devernay|Devernay连续高斯导数亚像素" }, Description = "亚像素定位算法：Devernay 采用连续高斯一阶导数与一维亚像素 NMS 链码追踪，Steger 采用海森二阶导特征，GradientInterp/GaussianFit 基于 Canny 候选点沿法向插值。")]
+[OperatorParam("EdgeThreshold", "Steger Edge Threshold", "double", DefaultValue = 10.0, Min = 0.0, Max = 1000.0, Description = "仅在 Steger 海森特征模式下生效的最小边缘响应强度过滤阈值（0~1000，其余三种模式下不参与计算）。")]
 public class SubpixelEdgeDetectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.SubpixelEdgeDetection;

@@ -19,20 +19,32 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "触发", "到料", "帧差", "视频流", "连续采集", "软触发", "去重", "冷却", "trigger", "arrival", "frame change", "continuous", "video" },
     Version = "1.0.1"
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "输出图像", PortDataType.Image)]
-[OutputPort("Triggered", "是否触发", PortDataType.Boolean)]
-[OutputPort("ChangeScore", "变化比例", PortDataType.Float)]
-[OutputPort("ChangedPixels", "变化像素数", PortDataType.Integer)]
-[OutputPort("Reason", "判定原因", PortDataType.String)]
-[OutputPort("BaselineReady", "基线已建立", PortDataType.Boolean)]
-[OutputPort("TotalPixels", "有效像素数", PortDataType.Integer)]
-[OutputPort("CooldownRemainingMs", "剩余冷却时间(ms)", PortDataType.Integer)]
-[OutputPort("EffectivePixelThreshold", "有效像素差阈值", PortDataType.Integer)]
-[OutputPort("EffectiveMinChangeRatio", "有效最小变化比例", PortDataType.Float)]
+[AlgorithmInfo(
+    Name = "基于 ROI 灰度帧差、参考背景更新与边沿冷却的视频流到料软触发",
+    CoreApi = "FrameChangeTriggerKernel.BuildGrayRoi / Evaluate + ExecutionStateKey + OperatorExecutionOutput.ShortCircuit",
+    ImplementationStrategy = "按算子实例维护参考灰度 ROI 状态机，提取并可选模糊/亮度归一化当前帧 ROI，与上一帧、稳定背景或 EMA 参考帧做绝对灰度差分及可选形态学开运算，结合像素数/占比双门限、连续变化帧确认、上升沿锁定与冷却窗口判定到料；未触发且开启跳过开关时直接发出 ShortCircuit 短路下游推理。",
+    TimeComplexity = "O(W_roi * H_roi)，与检测区域像素面积呈线性关系",
+    TypicalLatency = "0.5~3 ms（典型 1080p 局部或全幅 ROI）",
+    SpaceComplexity = "O(W_roi * H_roi) 每活跃算子实例（缓存参考帧与克隆透传帧）",
+    SuitableUseCases = new[] { "连续视频流采集中检测传送带端子/工件进入视野并仅在到料上升沿放行下游深度学习检测。", "存在轻微环境光照波动或机械微颤现场的抗噪到料去重触发。" },
+    UnsuitableUseCases = new[] { "相机本身处于运动扫描状态导致全幅背景剧烈位移的场景。", "单帧离线静态图片批处理（首帧仅用于建立基线 BaselineReady=false，默认不会触发）。" },
+    KnownLimitations = new[] { "首帧进入时需建立参考基线（BaselineReady=false），在启用检测时首帧不会触发放行。", "空闲超过 30 分钟（StateTtl）未执行的实例状态会被后台清理，再次运行时将重新经历首帧建基线过程。" },
+    Dependencies = new[] { "OpenCvSharp4" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "连续采集的当前帧输入图像（非空 Mat），用于 ROI 帧差分析并在放行时克隆透传。")]
+[OutputPort("Image", "输出图像", PortDataType.Image, Description = "原样克隆透传的当前帧图像，供触发放行后的下游视觉或 AI 算子继续处理。")]
+[OutputPort("Triggered", "是否触发", PortDataType.Boolean, Description = "本帧是否满足到料变化、边沿与冷却条件并触发放行（关闭启用检测时恒为 true）。")]
+[OutputPort("ChangeScore", "变化比例", PortDataType.Float, Description = "当前检测 ROI 内超过有效灰度差阈值的变化像素占总像素比例（0.0~1.0）。")]
+[OutputPort("ChangedPixels", "变化像素数", PortDataType.Integer, Description = "当前检测 ROI 内超过有效灰度差阈值的变化像素总个数。")]
+[OutputPort("Reason", "判定原因", PortDataType.String, Description = "本帧触发或抑制的内部状态码说明（如 baseline_init、cooldown、below_threshold、triggered、disabled 等）。")]
+[OutputPort("BaselineReady", "基线已建立", PortDataType.Boolean, Description = "当前实例是否已完成参考基线帧初始化并具备帧差比对条件。")]
+[OutputPort("TotalPixels", "有效像素数", PortDataType.Integer, Description = "实际生效的裁剪后检测 ROI 区域总像素数量（宽 × 高）。")]
+[OutputPort("CooldownRemainingMs", "剩余冷却时间(ms)", PortDataType.Integer, Description = "前一次触发后当前仍处于重复触发抑制窗口的剩余毫秒数（未处于冷却期时为 0）。")]
+[OutputPort("EffectivePixelThreshold", "有效像素差阈值", PortDataType.Integer, Description = "本帧实际生效的单像素灰度差阈值（开启自适应像素阈值时可能动态调整）。")]
+[OutputPort("EffectiveMinChangeRatio", "有效最小变化比例", PortDataType.Float, Description = "本帧实际生效的最小变化像素占比门限。")]
 [OperatorParam("Enabled", "启用检测", "bool", Description = "关闭后图像直接放行，不做帧差判断。", DefaultValue = true)]
 [OperatorParam("ShortCircuitWhenNotTriggered", "未触发时跳过本轮", "bool", Description = "开启后，未检测到到料变化时短路当前流程，不执行后续 YOLO 和结果输出。", DefaultValue = true)]
-[OperatorParam("Profile", "参数配置档", "enum", Description = "默认 line_fast_default；line_noise_guard 和 line_low_contrast 必须作为证据 profile 显式启用。", DefaultValue = "line_fast_default", Options = new[] { "line_fast_default", "line_noise_guard", "line_low_contrast" })]
+[OperatorParam("Profile", "参数配置档", "enum", Description = "默认 line_fast_default；line_noise_guard 和 line_low_contrast 必须作为证据 profile 显式启用。", DefaultValue = "line_fast_default", Options = new[] { "line_fast_default|快速默认档(line_fast_default)", "line_noise_guard|抗噪保护档(line_noise_guard)", "line_low_contrast|低对比增强档(line_low_contrast)" })]
 [OperatorParam("PixelThreshold", "像素差阈值", "int", Description = "单个像素灰度差超过该值才计入变化区域。现场反光/抖动多时可适当调高。", DefaultValue = 30, Min = 1, Max = 255)]
 [OperatorParam("MinChangeRatio", "最小变化比例", "double", Description = "ROI 内变化像素占比达到该值才认为到料。误触发多时调高，漏检时调低。", DefaultValue = 0.02, Min = 0.0, Max = 1.0)]
 [OperatorParam("MinChangePixels", "最小变化像素数", "int", Description = "ROI 内变化像素数量下限，用于过滤小面积噪声。", DefaultValue = 500, Min = 0)]
@@ -43,8 +55,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("RoiH", "检测区域高度", "int", Description = "到料检测 ROI 高度；0 表示从 Y 到图像下边界。", DefaultValue = 0, Min = 0)]
 [OperatorParam("BlurSize", "降噪模糊核", "int", Description = "0 表示关闭；开启时必须为 3 到 15 的奇数。", DefaultValue = 0, Min = 0, Max = 15)]
 [OperatorParam("MorphOpenSize", "开运算核", "int", Description = "0 表示关闭；开启时必须为 3 到 15 的奇数，用于去除孤立噪声。", DefaultValue = 0, Min = 0, Max = 15)]
-[OperatorParam("NormalizeMode", "亮度归一化", "enum", Description = "None、MeanShift 或 PercentileClip。", DefaultValue = "None", Options = new[] { "None", "MeanShift", "PercentileClip" })]
-[OperatorParam("ReferenceUpdateMode", "参考帧更新", "enum", Description = "PreviousFrame、StableBackground 或 ExponentialMovingAverage。", DefaultValue = "PreviousFrame", Options = new[] { "PreviousFrame", "StableBackground", "ExponentialMovingAverage" })]
+[OperatorParam("NormalizeMode", "亮度归一化", "enum", Description = "None、MeanShift 或 PercentileClip。", DefaultValue = "None", Options = new[] { "None|不归一化", "MeanShift|均值对齐", "PercentileClip|分位数截断" })]
+[OperatorParam("ReferenceUpdateMode", "参考帧更新", "enum", Description = "PreviousFrame、StableBackground 或 ExponentialMovingAverage。", DefaultValue = "PreviousFrame", Options = new[] { "PreviousFrame|上一帧差分", "StableBackground|稳定背景更新", "ExponentialMovingAverage|指数滑动平均(EMA)" })]
 [OperatorParam("ReferenceUpdateAlpha", "参考更新系数", "double", Description = "仅 ExponentialMovingAverage 使用，范围 0 到 1。", DefaultValue = 0.05, Min = 0.0, Max = 1.0)]
 [OperatorParam("AdaptivePixelThreshold", "自适应像素阈值", "bool", Description = "默认关闭；低对比 evidence profile 可显式启用。", DefaultValue = false)]
 [OperatorParam("MinConsecutiveChangedFrames", "连续变化帧数", "int", Description = "至少连续多少帧达到变化阈值才触发，用于抑制单帧闪烁。", DefaultValue = 1, Min = 1)]

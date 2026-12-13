@@ -18,13 +18,37 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "intersection",
     Keywords = new[] { "intersection", "cross point", "line angle" }
 )]
-[InputPort("Line1", "Line 1", PortDataType.LineData, IsRequired = true)]
-[InputPort("Line2", "Line 2", PortDataType.LineData, IsRequired = true)]
-[OutputPort("Point", "Point", PortDataType.Point)]
-[OutputPort("Angle", "Angle", PortDataType.Float)]
-[OutputPort("HasIntersection", "Has Intersection", PortDataType.Boolean)]
-[OutputPort("SegmentsIntersect", "Segments Intersect", PortDataType.Boolean)]
-[OperatorParam("IntersectionMode", "Intersection Mode", "enum", DefaultValue = "InfiniteLine", Options = new[] { "InfiniteLine|InfiniteLine", "SegmentOnly|SegmentOnly" })]
+[AlgorithmInfo(
+    Name = "二维直线与线段解析求交",
+    CoreApi = "二维向量叉积行列式求交 + 方向余弦锐角计算 + 跨立试验线段相交判定",
+    ImplementationStrategy = "将两条非退化线段转换为方向向量，利用向量点积求取 0~90° 锐角/直角夹角，通过二阶行列式解析计算无限延长线交点，并结合叉积方向（Orientation）与包围盒边界判定有限线段是否实际相交。",
+    TimeComplexity = "O(1)（常数级解析几何计算）",
+    TypicalLatency = "< 0.05 ms（纯标量几何运算）",
+    SpaceComplexity = "O(1)（常数额外空间）",
+    SuitableUseCases = new[]
+    {
+        "两条拟合边线或卡尺边缘直线的角点定位与拐角夹角测量。",
+        "零件基准边延长线虚拟交点构造及下游位姿基准点提取。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "两条近乎平行或共线边线的交点定位（行列式接近零时交点数值对噪声极敏感）。",
+        "多条直线簇的全局最小二乘交点拟合（本算子仅处理两条输入直线）。"
+    },
+    KnownLimitations = new[]
+    {
+        "当两直线平行或重合（行列式绝对值 <= 1e-9）时，HasIntersection 为 false，Point 固定输出 (0, 0)。",
+        "SegmentOnly 模式下即使有限线段不相交（HasIntersection=false），Point 仍携带无限延长线理论交点坐标。",
+        "输出夹角 Angle 始终折算到 [0°, 90°] 区间，不区分有向旋转方向。"
+    }
+)]
+[InputPort("Line1", "直线1", PortDataType.LineData, IsRequired = true, Description = "第一条输入直线段（支持 LineData 或含 StartX/StartY/EndX/EndY 的字典），长度须大于 1e-6。")]
+[InputPort("Line2", "直线2", PortDataType.LineData, IsRequired = true, Description = "第二条输入直线段（支持 LineData 或含 StartX/StartY/EndX/EndY 的字典），长度须大于 1e-6。")]
+[OutputPort("Point", "Point", PortDataType.Point, Description = "两条直线无限延长线的交点坐标 Position(X, Y)；两线平行时输出 (0, 0)。")]
+[OutputPort("Angle", "Angle", PortDataType.Float, Description = "两条直线之间的锐角或直角夹角（单位：°，范围 0~90）。")]
+[OutputPort("HasIntersection", "是否相交", PortDataType.Boolean, Description = "在当前 IntersectionMode 规则下是否存在有效交点（无限直线非平行或有限线段实际相交）。")]
+[OutputPort("SegmentsIntersect", "线段是否相交", PortDataType.Boolean, Description = "两条输入有限线段在各自端点范围内是否实际相交（含端点接触）。")]
+[OperatorParam("IntersectionMode", "Intersection Mode", "enum", DefaultValue = "InfiniteLine", Options = new[] { "InfiniteLine|无限延长线", "SegmentOnly|仅限线段内" }, Description = "交点有效性判定模式：InfiniteLine 按无限延长线判定，SegmentOnly 要求交点落在两线段内部。")]
 public class EdgeIntersectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.EdgeIntersection;

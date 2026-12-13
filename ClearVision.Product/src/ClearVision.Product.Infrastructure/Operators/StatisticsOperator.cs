@@ -19,19 +19,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "stats",
     Version = "1.0.1"
 )]
-[InputPort("Value", "Input Value", PortDataType.Float, IsRequired = true)]
-[OutputPort("Mean", "Mean", PortDataType.Float)]
-[OutputPort("StdDev", "StdDev", PortDataType.Float)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OutputPort("Min", "Min", PortDataType.Float)]
-[OutputPort("Max", "Max", PortDataType.Float)]
-[OutputPort("Cpk", "Cpk", PortDataType.Float)]
-[OutputPort("IsCapable", "Is Capable", PortDataType.Boolean)]
-[OperatorParam("USL", "Upper Specification Limit", "double", DefaultValue = "", Description = "Optional. Cpk is calculated when both USL and LSL are provided.")]
-[OperatorParam("LSL", "Lower Specification Limit", "double", DefaultValue = "", Description = "Optional. Cpk is calculated when both USL and LSL are provided.")]
-[OperatorParam("WindowSize", "Window Size", "int", DefaultValue = 1000, Min = 2, Max = 50000)]
-[OperatorParam("StateTtlMinutes", "State TTL Minutes", "int", DefaultValue = 120, Min = 1, Max = 10080)]
-[OperatorParam("Reset", "Reset History", "bool", DefaultValue = false)]
+[AlgorithmInfo(
+    Name = "基于单调双端队列与增量平方和的滚动窗口 SPC 过程能力统计",
+    CoreApi = "ExecutionStateKey 状态隔离 + 单调链表 O(1) 极值维护 + 样本标准差与 Cp/Cpk 计算",
+    ImplementationStrategy = "按算子实例 ID 维护线程安全的滑动窗口队列、累加和/平方和及单调极值候选链表，O(1) 均摊更新均值、无偏样本标准差与极值；当同时配置 USL/LSL 且样本数 >= 2、标准差 > 0 时计算 Cpk 并以 1.33 判定过程能力，后台定期清理过期 TTL 状态。",
+    TimeComplexity = "单次样本更新均摊 O(1)；触发每 5 分钟一次的过期状态扫描时 O(M)",
+    TypicalLatency = "< 0.1 ms",
+    SpaceComplexity = "O(W)，W 为滚动窗口容量 WindowSize",
+    SuitableUseCases = new[] { "产线关键尺寸在线 SPC 滚动监控、均值漂移跟踪与 Cpk 过程能力实时评估。", "长周期连续检测下的滑动窗口极值与波动率（样本标准差）统计。" },
+    UnsuitableUseCases = new[] { "需要跨进程重启持久化的历史统计（内存状态在应用重启后清空）。", "超大窗口且数值量级极高但波动极微小时的高精度方差分析（一趟平方和公式存在浮点灾难性抵消风险）。" },
+    KnownLimitations = new[] { "仅当同时配置合法 USL > LSL、样本数 Count >= 2 且 StdDev > 0 时，输出字典中才会包含 Cpk 与 IsCapable 字段。", "Reset 参数若保持为 true，每次执行都会先清空历史队列，导致窗口样本数始终为 1 且无法产出 Cpk。" }
+)]
+[InputPort("Value", "输入数值", PortDataType.Float, IsRequired = true, Description = "当前检测周期追加进滚动统计窗口的样本测量数值。")]
+[OutputPort("Mean", "Mean", PortDataType.Float, Description = "当前滑动窗口内所有有效历史样本的算术平均值。")]
+[OutputPort("StdDev", "标准差", PortDataType.Float, Description = "当前滑动窗口样本的无偏样本标准差（分母为 N-1）；单样本时输出 0。")]
+[OutputPort("Count", "样本数", PortDataType.Integer, Description = "当前滑动窗口内累计的有效样本数量（不超过 WindowSize）。")]
+[OutputPort("Min", "最小值", PortDataType.Float, Description = "当前滑动窗口内历史样本的最小值。")]
+[OutputPort("Max", "最大值", PortDataType.Float, Description = "当前滑动窗口内历史样本的最大值。")]
+[OutputPort("Cpk", "Cpk指数", PortDataType.Float, Description = "制程能力指数 min(CPU, CPL)，四舍五入保留 4 位小数；未同时配置 USL/LSL 或样本不足/零方差时不输出此键。")]
+[OutputPort("IsCapable", "过程能力达标", PortDataType.Boolean, Description = "制程能力是否达标（Cpk >= 1.33 时为 true）；仅在成功计算出 Cpk 时包含此输出键。")]
+[OperatorParam("USL", "Upper Specification Limit", "double", DefaultValue = "", Description = "可选规格上限（需严格大于 LSL）；仅当 USL 与 LSL 同时配置且有效样本数 >= 2 时计算 Cpk。")]
+[OperatorParam("LSL", "Lower Specification Limit", "double", DefaultValue = "", Description = "可选规格下限（需严格小于 USL）；仅当 USL 与 LSL 同时配置且有效样本数 >= 2 时计算 Cpk。")]
+[OperatorParam("WindowSize", "Window Size", "int", DefaultValue = 1000, Min = 2, Max = 50000, Description = "滚动历史统计窗口保留的最大样本容量（范围 2~50000），超出后按先进先出淘汰最旧样本。")]
+[OperatorParam("StateTtlMinutes", "State TTL Minutes", "int", DefaultValue = 120, Min = 1, Max = 10080, Description = "算子内存统计状态的空闲存活时长（分钟，范围 1~10080），超时未触发将被后台自动回收。")]
+[OperatorParam("Reset", "Reset History", "bool", DefaultValue = false, Description = "为 true 时在写入本次样本前先清空该节点的全部滚动历史累计数据。")]
 public class StatisticsOperator : OperatorBase
 {
     private static readonly ConcurrentDictionary<ExecutionStateKey, RollingHistoryState> HistoryByScope = new();

@@ -16,26 +16,38 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "Fisheye", "Calibration", "Distortion", "Kannala-Brandt", "Chessboard", "CircleGrid", "SB", "MAD" },
     Version = "1.2.0"
 )]
+[AlgorithmInfo(
+    Name = "Kannala-Brandt 鱼眼相机标定（融合 SB 检测、病态视图剥离与迭代 MAD 剔除）",
+    CoreApi = "Cv2.FindChessboardCornersSB / Cv2.FindCirclesGrid -> Cv2.FishEye.Calibrate -> Cv2.FishEye.ProjectPoints",
+    ImplementationStrategy = "针对大畸变鱼眼图像禁用基于直线假设的 FastCheck 棋盘格误筛，预过滤共线/退化平面角点视图；优先采用单应性内参初值调用 Cv2.FishEye.Calibrate 求解 Kannala-Brandt 四参数模型（k1~k4），支持自动剥离触发 CALIB_CHECK_COND 的病态样本与迭代 MAD 离群重求解，最终通过重投影误差与可选覆盖率健康度门禁输出 CalibrationBundleV2。",
+    TimeComplexity = "单图预览 O(W*H)；文件夹标定 O(N*W*H + R*K*M^2)，N 为样本图像数，R 为病态剥离与离群重标定轮数",
+    TypicalLatency = "单图预览约 20~90 ms；20 张鱼眼样本文件夹完整标定约 0.8~3.5 s",
+    SpaceComplexity = "O(W*H + N*P)，P 为单板角点数量",
+    SuitableUseCases = new[] { "140°~195° 大视场广角及鱼眼镜头的内参矩阵与 Kannala-Brandt 等距投影畸变参数（k1~k4）高精度标定。", "单图模式下验证鱼眼边缘强桶形弯曲区域的棋盘格或圆点阵角点检出效果。" },
+    UnsuitableUseCases = new[] { "窄视场常规工业镜头（鱼眼等距模型在弱畸变窄视场下雅可比条件数较差，请改用 CameraCalibration）。", "有效样本少于 12 张或标定板姿态过于单一导致海森矩阵病态的数据集。" },
+    KnownLimitations = new[] { "SingleImage 模式仅输出预览诊断包（Accepted=false），正式去畸变必须使用 FolderCalibration 模式生成的通过门禁标定包。", "要求目录内全部图像分辨率严格一致且有效非退化图像不少于 12 张。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(CameraCalibrationHealthEvaluator))]
 [OperatorGenerationDependency(typeof(FisheyeCalibrationCore))]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("CalibrationData", "Calibration Data", PortDataType.String)]
-[OutputPort("CalibrationAssetId", "Calibration Asset Id", PortDataType.String)]
-[OutputPort("CalibrationAssetCandidate", "Calibration Asset Candidate", PortDataType.Boolean)]
-[OutputPort("CalibrationContentHash", "Calibration Content Hash", PortDataType.String)]
-[OperatorParam("PatternType", "Pattern Type", "enum", DefaultValue = "Chessboard", Options = new[] { "Chessboard|Chessboard", "CircleGrid|CircleGrid", "AsymmetricCircleGrid|AsymmetricCircleGrid" })]
-[OperatorParam("BoardWidth", "Board Width", "int", DefaultValue = 9, Min = 2, Max = 30)]
-[OperatorParam("BoardHeight", "Board Height", "int", DefaultValue = 6, Min = 2, Max = 30)]
-[OperatorParam("SquareSize", "Square Size(mm)", "double", DefaultValue = 25.0, Min = 0.1, Max = 1000.0)]
-[OperatorParam("Mode", "Mode", "enum", DefaultValue = "SingleImage", Options = new[] { "SingleImage|SingleImage", "FolderCalibration|FolderCalibration" })]
-[OperatorParam("DetectorMode", "Detector Mode", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "SectorBasedSB|SectorBasedSB", "Classic|Classic" })]
-[OperatorParam("OutlierRejectionMode", "Outlier Rejection", "enum", DefaultValue = "IterativeMad", Options = new[] { "IterativeMad|IterativeMad", "SinglePassLegacy|SinglePassLegacy" })]
-[OperatorParam("EnableHealthGate", "Enable Health Gate", "bool", DefaultValue = false)]
-[OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "")]
-[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "")]
-[OperatorParam("RecomputeExtrinsic", "Recompute Extrinsic", "bool", DefaultValue = true)]
-[OperatorParam("CheckConditions", "Check Conditions", "bool", DefaultValue = true)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "SingleImage 单图预览模式下的待检测鱼眼标定板图像（FolderCalibration 模式下从 ImageFolder 读取图像集）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加了检出角点连线、重投影误差与质量门禁判定结果的可视化图像。")]
+[OutputPort("CalibrationData", "标定数据", PortDataType.String, Description = "序列化后的 FisheyeIntrinsics 类型（Kannala-Brandt 模型）CalibrationBundleV2 JSON 字符串。")]
+[OutputPort("CalibrationAssetId", "标定资产ID", PortDataType.String, Description = "关联的标定资产标识符，用于工程级鱼眼标定资产归档与追踪。")]
+[OutputPort("CalibrationAssetCandidate", "可作候选资产", PortDataType.Boolean, Description = "指示本次输出是否具备非空资产 ID 与有效标定负载，可注册为候选标定资产。")]
+[OutputPort("CalibrationContentHash", "标定内容哈希", PortDataType.String, Description = "CalibrationData JSON 文本的 SHA-256 内容哈希值，供下游 LUT 缓存键与资产版本校验使用。")]
+[OperatorParam("PatternType", "Pattern Type", "enum", DefaultValue = "Chessboard", Options = new[] { "Chessboard|棋盘格", "CircleGrid|对称圆点阵", "AsymmetricCircleGrid|非对称圆点阵" }, Description = "标定板图案类型：支持黑白棋盘格、对称圆点阵与非对称交错圆点阵。")]
+[OperatorParam("BoardWidth", "Board Width", "int", DefaultValue = 9, Min = 2, Max = 30, Description = "标定板水平方向的内角点数（棋盘格）或每行圆心列数（圆点阵），取值范围 2~30。")]
+[OperatorParam("BoardHeight", "Board Height", "int", DefaultValue = 6, Min = 2, Max = 30, Description = "标定板垂直方向的内角点数（棋盘格）或圆点行数（圆点阵），取值范围 2~30。")]
+[OperatorParam("SquareSize", "Square Size(mm)", "double", DefaultValue = 25.0, Min = 0.1, Max = 1000.0, Description = "相邻内角点或基准圆心之间的物理尺寸间距（单位：mm），取值范围 0.1~1000.0。")]
+[OperatorParam("Mode", "Mode", "enum", DefaultValue = "SingleImage", Options = new[] { "SingleImage|单图预览", "FolderCalibration|文件夹标定" }, Description = "运行模式：SingleImage 仅预览单帧鱼眼角点检测结果；FolderCalibration 批量读取目录图像求解鱼眼内参。")]
+[OperatorParam("DetectorMode", "Detector Mode", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动优选", "SectorBasedSB|SB扇区检测", "Classic|传统亚像素" }, Description = "棋盘格角点检测器：Auto 优先使用 SB 扇区算法并在回退时禁用直线 FastCheck 以保护鱼眼边缘弯曲板。")]
+[OperatorParam("OutlierRejectionMode", "Outlier Rejection", "enum", DefaultValue = "IterativeMad", Options = new[] { "IterativeMad|迭代MAD稳健剔除", "SinglePassLegacy|单轮均值倍率剔除" }, Description = "离群样本视图剔除模式：IterativeMad 基于每视图重投影误差的中位数绝对偏差多轮稳健剔除异常图。")]
+[OperatorParam("EnableHealthGate", "Enable Health Gate", "bool", DefaultValue = false, Description = "是否启用视场覆盖率与板倾角健康度硬门禁；启用后覆盖不足时即使重投影误差达标也会将 Accepted 置为 false。")]
+[OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "", Description = "FolderCalibration 模式下存放鱼眼标定图像的文件夹路径（需至少包含 12 张同尺寸有效样本）。")]
+[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", Description = "可选的鱼眼标定资产唯一标识字符串，用于生成资产候选标记与哈希追踪。")]
+[OperatorParam("RecomputeExtrinsic", "Recompute Extrinsic", "bool", DefaultValue = true, Description = "是否在每次鱼眼内参优化迭代后重新计算各视图外参（CALIB_RECOMPUTE_EXTRINSIC），建议保持开启以提升收敛精度。")]
+[OperatorParam("CheckConditions", "Check Conditions", "bool", DefaultValue = true, Description = "是否启用雅可比条件数检查（CALIB_CHECK_COND），用于自动识别并剥离导致数值发散的病态姿态视图。")]
 [OperatorParameterRule("DetectorMode", DisabledWhenAll = new[] { "PatternType!=Chessboard" }, HiddenWhenAll = new[] { "PatternType!=Chessboard" }, IgnoredWhenAll = new[] { "PatternType!=Chessboard" }, ReasonCode = "FISHEYE_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD")]
 [OperatorParameterRule("OutlierRejectionMode", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("EnableHealthGate", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "FISHEYE_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]

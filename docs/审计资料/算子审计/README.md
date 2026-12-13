@@ -4,6 +4,7 @@
 
 ## 当前入口
 
+- [视觉算子科学性与稳定性分析报告（2026-12）](./ClearVision_视觉算子科学性与稳定性分析报告.md)
 - [算子库质量审计报告（2026-08-25）](./operator-library-quality-audit-2026-08-25.md)
 - [算子库质量审计矩阵（158/158）](./operator-library-quality-audit-matrix-2026-08-25.csv)
 - [算子库质量审计记录（机器可读）](./operator-library-quality-audit-record-2026-08-25.json)

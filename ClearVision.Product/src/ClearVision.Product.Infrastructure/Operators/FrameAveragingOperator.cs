@@ -20,11 +20,23 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "frame", "averaging", "multi-frame", "denoise" },
     Version = "1.0.1"
 )]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("FrameCount", "Frame Count", PortDataType.Integer)]
-[OperatorParam("FrameCount", "Frame Count", "int", DefaultValue = 8, Min = 1, Max = 64)]
-[OperatorParam("Mode", "Mode", "enum", DefaultValue = "Mean", Options = new[] { "Mean|Mean", "Median|Median" })]
+[AlgorithmInfo(
+    Name = "多帧滑动窗口时域均值与中值融合",
+    CoreApi = "Cv2.Add / Cv2.Subtract / Mat.ConvertTo / Parallel.For + QuickSelect(SelectKthInPlace)",
+    ImplementationStrategy = "按算子实例 ID 维护带 30 分钟 TTL 清理的线程安全滑动帧队列：Mean 模式维护 CV_32F 增量累加器做入队加、出队减并缩放回原位深；Median 模式将缓存帧展平后按行并行执行原地快速选择（QuickSelect）提取逐像素时域中值。",
+    TimeComplexity = "Mean 模式增量更新为 O(W×H×C)；Median 模式为 O(W×H×C×N)，N 为缓存帧数",
+    TypicalLatency = "Mean 模式仅含单帧加减转换，通常 1~3 毫秒；Median 模式随缓存帧数 N 线性增长，大帧数下耗时显著高于 Mean",
+    SpaceComplexity = "O(N×W×H×C)",
+    SuitableUseCases = new[] { "相机与被测工件静止状态下的弱光高感光度传感器热噪声无损抑制（信噪比约提升 √N 倍）", "固定机位连续采集中利用时域中值融合剔除飞虫、粉尘掠过或偶发频闪等瞬态异常干扰" },
+    UnsuitableUseCases = new[] { "流水线高速运动目标在线检测（多帧时域叠加会产生严重运动拖影与轮廓重影）", "单次孤立拍照且无连续历史帧输入的静态单张离线图片处理（N=1 时退化为原图克隆）" },
+    KnownLimitations = new[] { "输入图像分辨率或 MatType 发生改变时会自动清空已有历史帧缓存重新累积；超过 30 分钟未访问的窗口状态会被定时回收", "Mean 模式仅支持 1~4 通道图像；Median 模式仅支持 CV_8U、CV_16U、CV_32F 和 CV_64F 位深（不支持有符号整数位深如 CV_16S）" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "按时间顺序送入滑动窗口的当前帧图像；要求连续帧尺寸与类型一致，变化时会自动重置窗口缓存。")]
+[OutputPort("Image", "输出图像", PortDataType.Image, Description = "当前滑动窗口内已缓存帧经时域均值或时域中值融合后的降噪图像，保持与输入帧一致的通道数与位深。")]
+[OutputPort("FrameCount", "Frame Count", PortDataType.Integer, Description = "本次融合计算实际使用的窗口缓存帧数（冷启动填充期间从 1 递增至配置的 FrameCount 上限）。")]
+[OperatorParam("FrameCount", "Frame Count", "int", Description = "滑动时间窗口缓存的最大连续帧数（单位 帧，范围 1~64），帧数越多静态降噪越强但内存占用与状态滞后越大。", DefaultValue = 8, Min = 1, Max = 64)]
+[OperatorParam("Mode", "Mode", "enum", Description = "多帧时域融合算法：Mean 用增量浮点累加求均值，Median 用逐像素快速选择求时域中值。", DefaultValue = "Mean", Options = new[] { "Mean|时域均值", "Median|时域中值" })]
 public class FrameAveragingOperator : OperatorBase, IDisposable
 {
     private static readonly TimeSpan StateTtl = TimeSpan.FromMinutes(30);

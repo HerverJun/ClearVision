@@ -27,58 +27,70 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.1.3"
 )]
 [AlgorithmInfo(
-    Name = "Feature homography planar matching",
-    CoreApi = "ORB/AKAZE/BRISK DetectAndCompute -> BFMatcher ratio test -> HomographyVerificationHelper -> multi-scale score selection",
-    ImplementationStrategy = "Extracts binary local features from template and search ROI, applies descriptor matching and Lowe ratio filtering, estimates and verifies homography with geometric checks, and reports score, corners, inliers, and diagnostics.",
-    TimeComplexity = "O(S*(F log F + M + R*I))",
-    TypicalLatency = "No dedicated golden benchmark yet; covered by planar matching regression and operator tests",
-    SpaceComplexity = "O(F + M + W*H)",
-    SuitableUseCases = new[] { "Textured planar objects under perspective change where homography is a valid geometric model.", "Inspection flows that need match score, projected corners, inlier metrics, and failure diagnostics." },
-    UnsuitableUseCases = new[] { "Non-planar, strongly deformable, or textureless targets.", "Scenes with many repeated local features unless ROI, detector, and score thresholds are constrained." },
-    KnownLimitations = new[] { "Detector support is limited to ORB, AKAZE, and BRISK.", "Multi-scale search uses a small fixed scale candidate set rather than exhaustive scale-space optimization." },
+    Name = "多特征单应性平面匹配",
+    CoreApi = "ORB/AKAZE/BRISK DetectAndCompute -> BFMatcher 比值测试 -> HomographyVerificationHelper -> 多尺度评分优选 (OpenCvSharp)",
+    ImplementationStrategy = "从模板与搜索图像（或 ROI）提取二进制局部特征描述子，应用最近邻/次近邻距离比值过滤匹配对，在可选多尺度候选集上通过 RANSAC 估计并执行单应性矩阵几何校验，择优输出综合评分、投影角点、单应矩阵与内点诊断指标。",
+    TimeComplexity = "O(S*(F log F + M + R*I))，其中 S 为搜索尺度数，F 为特征点数，M 为描述子匹配复杂度，R*I 为 RANSAC 采样开销",
+    TypicalLatency = "暂无独立 Golden 基准数据；已由平面特征匹配回归与算子单测覆盖",
+    SpaceComplexity = "O(F + M + W*H)，另加容量上限为 20 的静态模板特征缓存",
+    SuitableUseCases = new[]
+    {
+        "存在透视倾斜、平面旋转或轻微尺度变化、满足平面单应性几何模型的纹理目标定位。",
+        "需要同时获取匹配分数、3x3 单应矩阵、四角投影点、内点指标与失败原因诊断的检测流程。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "非平面三维立体表面、强柔性非刚性形变或缺乏纹理的纯色目标。",
+        "未加 ROI 约束或阈值过宽的密集重复纹理场景。"
+    },
+    KnownLimitations = new[]
+    {
+        "特征检测器仅支持 ORB、AKAZE 与 BRISK 三种免专利二进制特征算法。",
+        "多尺度搜索在 [1 - ScaleRange, 1 + ScaleRange] 内采用最多 5 个固定离散尺度候选，而非连续尺度空间寻优。"
+    },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "Search Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "Template Image", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("IsMatch", "Is Match", PortDataType.Boolean)]
-[OutputPort("Score", "Score", PortDataType.Float)]
-[OutputPort("MatchCount", "Match Count", PortDataType.Integer)]
-[OutputPort("Method", "Method", PortDataType.String)]
-[OutputPort("FailureReason", "Failure Reason", PortDataType.String)]
-[OutputPort("CandidateScore", "Candidate Score", PortDataType.Float)]
-[OutputPort("InlierCount", "Inlier Count", PortDataType.Integer)]
-[OutputPort("InlierRatio", "Inlier Ratio", PortDataType.Float)]
-[OutputPort("MeanReprojectionError", "Mean Reprojection Error", PortDataType.Float)]
-[OutputPort("MaxReprojectionError", "Max Reprojection Error", PortDataType.Float)]
-[OutputPort("AreaRatio", "Area Ratio", PortDataType.Float)]
-[OutputPort("CornersInsideCount", "Corners Inside Count", PortDataType.Integer)]
-[OutputPort("ProjectedCenterInside", "Projected Center Inside", PortDataType.Boolean)]
-[OutputPort("HomographyFailureReason", "Homography Failure Reason", PortDataType.String)]
-[OutputPort("VerificationPassed", "Verification Passed", PortDataType.Boolean)]
-[OutputPort("MatchResult", "Match Result", PortDataType.Any)]
-[OutputPort("Homography", "Homography Matrix", PortDataType.Any)]
-[OutputPort("Corners", "Detected Corners", PortDataType.PointList)]
-[OperatorParam("TemplatePath", "Template Image Path", "file", DefaultValue = "")]
-[OperatorParam("DetectorType", "Feature Detector", "enum", DefaultValue = "ORB", Options = new[] { "ORB|ORB", "AKAZE|AKAZE", "BRISK|BRISK" })]
-[OperatorParam("MaxFeatures", "Max Features", "int", DefaultValue = 1000, Min = 100, Max = 5000)]
-[OperatorParam("ScaleFactor", "Scale Factor", "double", DefaultValue = 1.2, Min = 1.01, Max = 2.0)]
-[OperatorParam("NLevels", "Pyramid Levels", "int", DefaultValue = 8, Min = 1, Max = 16)]
-[OperatorParam("MatchRatio", "Match Ratio (Lowe's)", "double", DefaultValue = 0.75, Min = 0.5, Max = 0.95)]
-[OperatorParam("RansacThreshold", "RANSAC Threshold (px)", "double", DefaultValue = 3.0, Min = 0.5, Max = 10.0)]
-[OperatorParam("MinMatchCount", "Min Match Count", "int", DefaultValue = 10, Min = 4, Max = 100)]
-[OperatorParam("MinInliers", "Min Inliers", "int", DefaultValue = 8, Min = 4, Max = 100)]
-[OperatorParam("MinInlierRatio", "Min Inlier Ratio", "double", DefaultValue = 0.25, Min = 0.1, Max = 1.0)]
-[OperatorParam("ScoreThreshold", "Score Threshold", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0)]
-[OperatorParam("AllowCenterOnlyProjection", "Allow Center-Only Projection", "bool", DefaultValue = false)]
-[OperatorParam("UseRoi", "Use ROI", "bool", DefaultValue = false)]
-[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0)]
-[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0)]
-[OperatorParam("RoiWidth", "ROI Width", "int", DefaultValue = 0)]
-[OperatorParam("RoiHeight", "ROI Height", "int", DefaultValue = 0)]
-[OperatorParam("EnableMultiScale", "Enable Multi-Scale", "bool", DefaultValue = true)]
-[OperatorParam("ScaleRange", "Scale Range (±)", "double", DefaultValue = 0.2, Min = 0.0, Max = 1.0)]
-[OperatorParam("EnableEarlyExit", "Enable Early Exit", "bool", DefaultValue = false)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持灰度图或彩色图，可配合 UseRoi 限定局部搜索区域。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数实时提取模板局部特征。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了平面目标透视投影四边形、中心点以及匹配分数、内点比与耗时叠加文本的可视化图像。")]
+[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "单应性几何校验通过且综合得分达到 ScoreThreshold 时为 true，否则为 false。")]
+[OutputPort("Score", "Score", PortDataType.Float, Description = "融合特征匹配质量与单应性几何校验的综合匹配得分（范围 0~1）。")]
+[OutputPort("MatchCount", "匹配数量", PortDataType.Integer, Description = "检出的有效平面目标数量（匹配成功时为 1，失败时为 0）。")]
+[OutputPort("Method", "Method", PortDataType.String, Description = "实际执行的特征单应性方法标识字符串（如 FeatureHomography:ORB）。")]
+[OutputPort("FailureReason", "失败原因", PortDataType.String, Description = "平面匹配未通过时的顶层失败原因诊断说明，匹配成功时为空字符串。")]
+[OutputPort("CandidateScore", "候选特征得分", PortDataType.Float, Description = "单应性几何校验前基于特征匹配数量与描述子距离计算的初筛候选分数（0~1）。")]
+[OutputPort("InlierCount", "内点数量", PortDataType.Integer, Description = "RANSAC 单应性矩阵拟合后满足重投影误差阈值的有效内点匹配对数。")]
+[OutputPort("InlierRatio", "内点比例", PortDataType.Float, Description = "单应性拟合内点数占通过比值测试候选匹配对总数的比例（0~1）。")]
+[OutputPort("MeanReprojectionError", "平均重投影误差", PortDataType.Float, Description = "所有单应性内点投影坐标与实际特征点之间的平均重投影距离误差（单位：px）。")]
+[OutputPort("MaxReprojectionError", "最大重投影误差", PortDataType.Float, Description = "单应性内点集合中的最大单点重投影距离误差（单位：px）。")]
+[OutputPort("AreaRatio", "投影面积比", PortDataType.Float, Description = "投影四边形面积与模板原始面积的比值，用于监控异常透视压缩或膨胀。")]
+[OutputPort("CornersInsideCount", "视场内角点数", PortDataType.Integer, Description = "模板四角投影后位于搜索图像有效边界内的角点数量（0~4）。")]
+[OutputPort("ProjectedCenterInside", "投影中心在视场内", PortDataType.Boolean, Description = "模板中心经单应性矩阵投影后是否落在搜索图像边界内。")]
+[OutputPort("HomographyFailureReason", "单应性失败原因", PortDataType.String, Description = "单应性矩阵估计或凸性/面积/重投影校验失败的具体原因，通过时为空字符串。")]
+[OutputPort("VerificationPassed", "几何校验通过", PortDataType.Boolean, Description = "RANSAC 单应性矩阵及其内点数、内点率与投影几何合法性校验是否全部通过。")]
+[OutputPort("MatchResult", "匹配结果详情", PortDataType.Any, Description = "聚合了中心坐标、角点、单应矩阵、评分及各项特征与内点统计字段的结构化字典。")]
+[OutputPort("Homography", "单应性矩阵", PortDataType.Any, Description = "从模板平面映射到场景图像全局坐标系的 3x3 单应性变换矩阵（double[3][3]）。")]
+[OutputPort("Corners", "投影角点", PortDataType.PointList, Description = "模板四个角点映射至场景图像全局坐标系的像素坐标列表（4 个 Position 点）。")]
+[OperatorParam("TemplatePath", "Template Image Path", "file", DefaultValue = "", Description = "离线模板图像文件路径；未连接 Template 端口时加载并支持最多 20 项进程内特征缓存。")]
+[OperatorParam("DetectorType", "Feature Detector", "enum", DefaultValue = "ORB", Options = new[] { "ORB|ORB特征", "AKAZE|AKAZE特征", "BRISK|BRISK特征" }, Description = "局部二进制特征检测与描述子算法类型：ORB 速度最快，AKAZE/BRISK 对模糊与尺度更稳健。")]
+[OperatorParam("MaxFeatures", "Max Features", "int", DefaultValue = 1000, Min = 100, Max = 5000, Description = "从模板与搜索图像中提取并保留的最大局部特征点数量上限（100~5000）。")]
+[OperatorParam("ScaleFactor", "Scale Factor", "double", DefaultValue = 1.2, Min = 1.01, Max = 2.0, Description = "特征检测器内部图像金字塔相邻层之间的尺度缩放倍率（1.01~2.0，主要作用于 ORB）。")]
+[OperatorParam("NLevels", "Pyramid Levels", "int", DefaultValue = 8, Min = 1, Max = 16, Description = "特征检测器构建的多尺度图像金字塔层数（1~16 层，主要作用于 ORB/BRISK）。")]
+[OperatorParam("MatchRatio", "Match Ratio (Lowe's)", "double", DefaultValue = 0.75, Min = 0.5, Max = 0.95, Description = "Lowe 最近邻与次近邻描述子距离比值阈值（0.5~0.95），越小过滤越严格。")]
+[OperatorParam("RansacThreshold", "RANSAC Threshold (px)", "double", DefaultValue = 3.0, Min = 0.5, Max = 10.0, Description = "RANSAC 估计单应性矩阵时判定匹配对为内点的最大重投影误差阈值（0.5~10.0 px）。")]
+[OperatorParam("MinMatchCount", "Min Match Count", "int", DefaultValue = 10, Min = 4, Max = 100, Description = "进入单应性矩阵拟合所需的最小有效特征匹配对数量阈值（4~100）。")]
+[OperatorParam("MinInliers", "Min Inliers", "int", DefaultValue = 8, Min = 4, Max = 100, Description = "单应性几何校验通过所需的最小 RANSAC 内点绝对数量阈值（4~100）。")]
+[OperatorParam("MinInlierRatio", "Min Inlier Ratio", "double", DefaultValue = 0.25, Min = 0.1, Max = 1.0, Description = "单应性几何校验通过所需的最小内点占比阈值（0.1~1.0）。")]
+[OperatorParam("ScoreThreshold", "Score Threshold", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0, Description = "判定平面匹配最终成功（IsMatch=true）的最低综合匹配分数阈值（0.0~1.0）。")]
+[OperatorParam("AllowCenterOnlyProjection", "Allow Center-Only Projection", "bool", DefaultValue = false, Description = "目标部分超出视野边界时，是否允许仅要求投影中心位于图像内即放行边界校验。")]
+[OperatorParam("UseRoi", "Use ROI", "bool", DefaultValue = false, Description = "是否仅在指定矩形 ROI 内提取场景特征并执行匹配，匹配角点会自动折算回原图全局坐标。")]
+[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Description = "启用 UseRoi 时，搜索区域左上角在原图中的 X 像素坐标（单位：px）。")]
+[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Description = "启用 UseRoi 时，搜索区域左上角在原图中的 Y 像素坐标（单位：px）。")]
+[OperatorParam("RoiWidth", "ROI Width", "int", DefaultValue = 0, Description = "启用 UseRoi 时搜索区域的像素宽度（单位：px，大于 0 时生效）。")]
+[OperatorParam("RoiHeight", "ROI Height", "int", DefaultValue = 0, Description = "启用 UseRoi 时搜索区域的像素高度（单位：px，大于 0 时生效）。")]
+[OperatorParam("EnableMultiScale", "Enable Multi-Scale", "bool", DefaultValue = true, Description = "是否在 [1-ScaleRange, 1+ScaleRange] 区间构建多组缩放搜索图以增强大尺度变化鲁棒性。")]
+[OperatorParam("ScaleRange", "Scale Range (±)", "double", DefaultValue = 0.2, Min = 0.0, Max = 1.0, Description = "启用多尺度搜索时相对于原始尺寸的对称缩放浮动比例范围（0.0~1.0，例如 0.2 表示 ±20%）。")]
+[OperatorParam("EnableEarlyExit", "Enable Early Exit", "bool", DefaultValue = false, Description = "多尺度遍历中一旦某个候选尺度通过几何校验且达到 ScoreThreshold，是否立即提前结束搜索。")]
 public class PlanarMatchingOperator : OperatorBase
 {
     private static readonly string[] SupportedDetectorTypes = { "ORB", "AKAZE", "BRISK" };

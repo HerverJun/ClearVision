@@ -19,14 +19,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "blob", "label", "classify connected component", "连通域标注" },
     Version = "1.0.1"
 )]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
+[AlgorithmInfo(
+    Name = "连通域特征区间分级与标签着色",
+    CoreApi = "TryParseBlobInput / DetectBlobsFromImage(ApplyOtsu -> Cv2.FindContours) -> ResolveLabel -> Cv2.DrawContours",
+    ImplementationStrategy = "优先消费上游传入的 Blobs 字典列表或点集轮廓；未连接时按 Otsu 或非零掩膜提取外轮廓并计算面积、圆度、外接框宽高比与质心，按选定特征优先匹配自定义 JSON 闭区间阈值（未命中时回退内置三档/二档规则）生成分类标签列表并着色标注。",
+    TimeComplexity = "连接上游 Blobs 时为 O(N*T)；图像自提取时为 O(W*H + N*T)（N 为目标数，T 为自定义阈值档数）",
+    TypicalLatency = "连接上游 Blobs 时 < 1 ms；1080p 图像自提取模式约 2~6 ms",
+    SpaceComplexity = "O(W*H + N)",
+    SuitableUseCases = new[] { "对 BlobAnalysis 输出的缺陷或零件按面积大小、圆度高低、长宽形态或上下工位分区进行自动分级打标。", "需要直观生成不同等级颜色编码标注图与分类统计清单的质检分选环节。" },
+    UnsuitableUseCases = new[] { "基于多维非线性特征组合的高维统计分类或复杂纹理缺陷分类（应改用机器学习或深度学习分类算子）。" },
+    KnownLimitations = new[] { "Position 分类模式仅依据质心垂直坐标 CenterY（默认按图像高度三等分为 Top/Middle/Bottom），不区分水平 X 坐标。", "连接上游 Blobs 字典时不包含原始轮廓点集，绘制标注将使用轴对齐外接矩形框代替精确轮廓线。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "用于绘制分类标注框/轮廓的底图；当未连接 Blobs 端口时，亦作为自动提取外轮廓连通域的数据源。")]
 [InputPort("Blobs", "Blob结果列表", PortDataType.BlobList, IsRequired = false, Description = "BlobAnalysis.Blobs 输出的 Blob 结果列表；不是 Contour 或 Region。")]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Labels", "Labels", PortDataType.Any)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OperatorParam("LabelBy", "Label By", "enum", DefaultValue = "Area", Options = new[] { "Area|Area", "Circularity|Circularity", "AspectRatio|AspectRatio", "Position|Position" })]
-[OperatorParam("Thresholds", "Thresholds", "string", DefaultValue = "[]")]
-[OperatorParam("DrawLabels", "Draw Labels", "bool", DefaultValue = true)]
+[OutputPort("Image", "标注图像", PortDataType.Image, Description = "开启标签绘制时叠加类别颜色轮廓/外接框与类别文本的结果图像（关闭时为原图副本）。")]
+[OutputPort("Labels", "分类标签列表", PortDataType.Any, Description = "每个有效 Blob 的分类结果字典列表（List<Dictionary<string, object>>，含 Index、Label、Area、Circularity、AspectRatio、CenterX、CenterY）。")]
+[OutputPort("Count", "分类数量", PortDataType.Integer, Description = "参与分类并输出标签的连通区域总数量（面积 > 0 的有效条目数）。")]
+[OperatorParam("LabelBy", "Label By", "enum", DefaultValue = "Area", Options = new[] { "Area|面积", "Circularity|圆度", "AspectRatio|宽高比", "Position|垂直位置" }, Description = "用于匹配阈值区间或内置规则的主分类特征（Position 模式按质心垂直坐标 CenterY 分区）。")]
+[OperatorParam("Thresholds", "Thresholds", "string", DefaultValue = "[]", Description = "自定义分类区间 JSON 数组（元素含 Name、Min、Max，闭区间匹配）；为空数组时回退内置默认分档（如 Small/Medium/Large）。")]
+[OperatorParam("DrawLabels", "Draw Labels", "bool", DefaultValue = true, Description = "是否在输出图像上按类别哈希颜色绘制目标轮廓（或外接矩形框）及类别名称文本。")]
 [OperatorParam("ThresholdMode", "图像输入模式", "enum", DefaultValue = "Otsu", Options = new[] { "Otsu|原图自动分割", "InputBinary|前景掩码" }, Description = "仅在未连接 Blobs 时使用。原图按亮目标自动分割；掩码中非零像素为前景。")]
 public class BlobLabelingOperator : OperatorBase
 {

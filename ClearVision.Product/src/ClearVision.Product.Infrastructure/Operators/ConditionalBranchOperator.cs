@@ -27,18 +27,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "branch",
     Keywords = new[] { "条件", "分支", "判断", "如果", "否则", "IF", "Branch", "Condition", "Switch" }
 )]
-[InputPort("Value", "判断值", PortDataType.Any, IsRequired = true)]
-[OutputPort("True", "True分支", PortDataType.Any)]
-[OutputPort("False", "False分支", PortDataType.Any)]
-[OutputPort("EvaluationSuccess", "Evaluation Success", PortDataType.Boolean)]
-[OutputPort("EvaluationError", "Evaluation Error", PortDataType.String)]
-[OperatorParam("Condition", "条件", "enum", DefaultValue = "GreaterThan", Options = new[] { "GreaterThan|大于", "GreaterThanOrEqual|大于等于", "LessThan|小于", "LessThanOrEqual|小于等于", "Equal|等于", "NotEqual|不等于", "InRange|范围内", "Between|介于", "NotInRange|范围外", "InList|列表内", "NotInList|列表外", "Contains|包含", "StartsWith|开头是", "EndsWith|结尾是", "Matches|正则匹配", "IsTrue|为真/OK", "IsFalse|为假/NG", "IsEmpty|为空", "IsNotEmpty|非空" })]
-[OperatorParam("CompareValue", "比较值", "string", DefaultValue = "0")]
+[AlgorithmInfo(
+    Name = "多模态字段路径寻址与二路互斥分支短路路由",
+    CoreApi = "TryResolveFieldPath 点号/下标寻址 + EvaluateCondition 19 类谓词求值 + True/False 互斥输出",
+    ImplementationStrategy = "支持从输入对象、字典或 JSON 中按点号与数组下标路径提取实际值与动态比较值，针对数值容差、区间、分隔列表、子串、正则、工业布尔及空值执行求值，并将原始输入引用安全地透传至命中的 True 或 False 分支（另一侧置 null 以驱动下游短路跳过）。",
+    TimeComplexity = "常规比较 O(D + L)，列表匹配 O(M)，正则匹配取决于模式复杂度",
+    TypicalLatency = "< 0.15 ms",
+    SpaceComplexity = "O(1)（列表切分时 O(M)）",
+    SuitableUseCases = new[] { "依据上游 OK/NG 结果、尺寸范围、类别白名单或通信状态码将工作流路由至合格或异常处理分支。", "不增加前置提取节点，直接按点号/数组路径提取上游字典或 JSON 子字段完成分支判断并透传原对象。" },
+    UnsuitableUseCases = new[] { "超过两路的多路 Switch-Case 分发（需级联多个条件分支算子）。", "不依赖分支短路、仅需汇总多个子项合规统计指标的纯业务判定（应使用结果判定算子）。" },
+    KnownLimitations = new[] { "当 FailOnEvaluationError=false（默认）时，类型不匹配等求值错误不会中断算子，而是返回 EvaluationSuccess=false 并走 False 分支。", "未命中的分支端口在输出字典中值为 null，依赖 FlowExecutionService 识别 True/False 端口语义跳过未激活下游。" }
+)]
+[InputPort("Value", "判断值", PortDataType.Any, IsRequired = true, Description = "待判定的上游主输入数据（标量、字典、JSON、对象或图像），判定完成后将原值透传至命中的分支端口。")]
+[OutputPort("True", "True分支", PortDataType.Any, Description = "条件判定为 true 时透传原始 Value（图像自动增加引用计数）；条件为 false 时置为 null。")]
+[OutputPort("False", "False分支", PortDataType.Any, Description = "条件判定为 false（或求值失败且未启用报错中断）时透传原始 Value；条件为 true 时置为 null。")]
+[OutputPort("EvaluationSuccess", "Evaluation Success", PortDataType.Boolean, Description = "条件表达式本身是否无类型或语法错误地完成了有效求值。")]
+[OutputPort("EvaluationError", "Evaluation Error", PortDataType.String, Description = "条件求值发生类型不兼容或正则错误时的诊断文本；正常求值时为空字符串。")]
+[OperatorParam("Condition", "条件", "enum", DefaultValue = "GreaterThan", Options = new[] { "GreaterThan|大于", "GreaterThanOrEqual|大于等于", "LessThan|小于", "LessThanOrEqual|小于等于", "Equal|等于", "NotEqual|不等于", "InRange|范围内", "Between|介于", "NotInRange|范围外", "InList|列表内", "NotInList|列表外", "Contains|包含", "StartsWith|开头是", "EndsWith|结尾是", "Matches|正则匹配", "IsTrue|为真/OK", "IsFalse|为假/NG", "IsEmpty|为空", "IsNotEmpty|非空" }, Description = "分支路由判定条件，涵盖数值大小与区间、集合归属、字符串前后缀/包含/正则以及布尔/空值检查。")]
+[OperatorParam("CompareValue", "比较值", "string", DefaultValue = "0", Description = "未连线动态 Compare 端口时使用的静态基准值、正则模式、分隔列表或形如 min~max 的区间文本。")]
 [OperatorParam("CompareListDelimiter", "Compare List Delimiter", "string", Description = "列表条件使用的主分隔符。", DefaultValue = ",")]
 [OperatorParam("CompareListDelimiters", "Additional Compare List Delimiters", "string", Description = "列表条件使用的附加分隔符，多个值用 | 分隔。", DefaultValue = "")]
-[OperatorParam("FieldName", "字段名", "string", DefaultValue = "")]
-[OutputPort("ActualSource", "Actual Source", PortDataType.String)]
-[InputPort("Compare", "Compare Value", PortDataType.Any, IsRequired = false)]
+[OperatorParam("FieldName", "字段名", "string", DefaultValue = "", Description = "可选的实际值提取路径（如 Score 或 Items[0].Label），用于从复合 Value 输入中定位待比较子字段。")]
+[OutputPort("ActualSource", "Actual Source", PortDataType.String, Description = "本次参与比较的实际值来源标识（Value、Field 或字段未命中回退时的 ValueFallback）。")]
+[InputPort("Compare", "Compare Value", PortDataType.Any, IsRequired = false, Description = "可选的动态比较基准输入；连线且非 null 时优先于静态参数 CompareValue。")]
 [OperatorParam("CompareFieldName", "Compare Field Name", "string", Description = "从 Compare 输入或当前 Value 中读取比较值的字段路径。", DefaultValue = "")]
 [OperatorParam("FailOnMissingField", "Fail On Missing Field", "bool", Description = "启用后，FieldName 字段缺失时执行失败。", DefaultValue = false)]
 [OperatorParam("FailOnEvaluationError", "Fail On Evaluation Error", "bool", Description = "启用后，条件计算错误时执行失败。", DefaultValue = false)]

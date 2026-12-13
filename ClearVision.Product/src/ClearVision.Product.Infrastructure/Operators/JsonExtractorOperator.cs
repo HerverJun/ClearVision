@@ -15,13 +15,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "json"
 )]
-[InputPort("Json", "JSON字符串", PortDataType.String, IsRequired = true)]
-[OutputPort("Value", "提取值", PortDataType.Any)]
-[OutputPort("IsSuccess", "是否命中路径", PortDataType.Boolean)]
-[OperatorParam("JsonPath", "JSONPath", "string", DefaultValue = "$.data")]
-[OperatorParam("OutputType", "输出类型", "string", DefaultValue = "Any")]
-[OperatorParam("DefaultValue", "默认值", "string", DefaultValue = "")]
-[OperatorParam("Required", "是否必需", "bool", DefaultValue = false)]
+[AlgorithmInfo(
+    Name = "基于 JsonNode 的轻量级路径寻址与类型转换提取",
+    CoreApi = "System.Text.Json.Nodes.JsonNode.Parse + 点号/下标分段导航 + InvariantCulture 类型转换",
+    ImplementationStrategy = "使用 JsonNode.Parse 解析输入 JSON 文本，剥离可选前缀 $. 后按点号和单层数组下标 [i] 逐级遍历 JsonObject/JsonArray，并将命中节点或回退默认值转换为目标 CLR 标量类型。",
+    TimeComplexity = "O(L + D)，L 为 JSON 文本长度，D 为路径层级深度",
+    TypicalLatency = "< 0.3 ms（常规千字节级报文）",
+    SpaceComplexity = "O(L)",
+    SuitableUseCases = new[] { "从 HTTP 接口响应、MES 报文或 TCP JSON 负载中提取指定业务字段。", "将提取出的 JSON 节点直接强类型化为 Float/Double/Integer/Boolean 供下游判定。" },
+    UnsuitableUseCases = new[] { "包含通配符（*）、递归下降（..）或谓词过滤表达式（?[...]）的复杂标准 JSONPath 查询。", "超大流式 JSON 文件的零拷贝增量解析。" },
+    KnownLimitations = new[] { "路径解析仅支持以 . 分隔的属性名及每段最多一个非负整数数组下标（如 $.items[0].value），不支持多维连续下标如 a[0][1]。", "当路径未命中且 Required=false 时，DefaultValue 也必须能合法转换为所配置的 OutputType，否则仍会返回失败。" }
+)]
+[InputPort("Json", "JSON字符串", PortDataType.String, IsRequired = true, Description = "待解析的合法 JSON 格式文本输入，不能为空或纯空白字符串。")]
+[OutputPort("Value", "提取值", PortDataType.Any, Description = "按 OutputType 转换后的提取结果；路径未命中且非必需时输出转换后的默认值。")]
+[OutputPort("IsSuccess", "是否命中路径", PortDataType.Boolean, Description = "JSONPath 对应节点存在且非 null 时为 true；未命中回退默认值时为 false。")]
+[OperatorParam("JsonPath", "JSONPath", "string", DefaultValue = "$.data", Description = "目标字段提取路径，支持 $ 根节点、点号属性层级与单层数组索引（如 $.data.items[0].score）。")]
+[OperatorParam("OutputType", "输出类型", "string", DefaultValue = "Any", Description = "提取结果的目标转换类型，支持 Any、String、Float、Double、Integer/Int、Boolean/Bool。")]
+[OperatorParam("DefaultValue", "默认值", "string", DefaultValue = "", Description = "当目标路径不存在且 Required 为 false 时使用的回退文本值，会同步按 OutputType 执行类型转换。")]
+[OperatorParam("Required", "是否必需", "bool", DefaultValue = false, Description = "为 true 时若指定 JSONPath 未找到对应节点或节点为 null，算子直接返回失败而非回退默认值。")]
 public class JsonExtractorOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.JsonExtractor;

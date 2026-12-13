@@ -20,15 +20,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1",
     Keywords = new[] { "script", "custom", "code", "expression", "formula" }
 )]
-[InputPort("Input1", "Input 1", PortDataType.Any, IsRequired = false)]
-[InputPort("Input2", "Input 2", PortDataType.Any, IsRequired = false)]
-[InputPort("Input3", "Input 3", PortDataType.Any, IsRequired = false)]
-[InputPort("Input4", "Input 4", PortDataType.Any, IsRequired = false)]
-[OutputPort("Output1", "Output 1", PortDataType.Any)]
-[OutputPort("Output2", "Output 2", PortDataType.Any)]
-[OperatorParam("ScriptLanguage", "Script Language", "enum", DefaultValue = "CSharpExpression", Options = new[] { "CSharpExpression|CSharpExpression" })]
-[OperatorParam("Code", "Code", "string", DefaultValue = "Input1 + Input2")]
-[OperatorParam("Timeout", "Timeout (ms)", "int", DefaultValue = 5000, Min = 1, Max = 120000)]
+[AlgorithmInfo(
+    Name = "受限沙箱多语句赋值与 DataTable.Compute 算术逻辑表达式求值",
+    CoreApi = "语句分号/换行切分 + 标识符白名单静态校验 + System.Data.DataTable.Compute",
+    ImplementationStrategy = "将 Input1~Input4 注入忽略大小写的变量上下文（未提供时默认 0），按换行或分号拆分多条语句，解析可选的中间变量或 Output1/Output2 赋值目标，拦截任意函数调用与未定义变量后执行字面量替换与算术/布尔表达式求值。",
+    TimeComplexity = "O(S * V)，S 为语句条数，V 为上下文变量数",
+    TypicalLatency = "< 0.5 ms",
+    SpaceComplexity = "O(S + V)",
+    SuitableUseCases = new[] { "多路测量数值的线性组合、公差换算公式及布尔条件组合求值。", "通过中间变量分步赋值同时计算并产出 Output1 与 Output2 两路标量结果。" },
+    UnsuitableUseCases = new[] { "调用 Math.Sin 等任意方法、访问对象属性成员、循环控制流或完整 Roslyn C# 脚本。", "字符串插值拼接或复杂集合/图像对象操作。" },
+    KnownLimitations = new[] { "严格仅支持 CSharpExpression 模式，显式禁止任何带括号的函数调用（触发 SCRIPT_FUNCTION_UNSUPPORTED）。", "参与复合算术表达式的变量需可转换为双精度浮点数；字符串字面量仅支持整句直接赋值或透传。" }
+)]
+[InputPort("Input1", "输入 1", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input1；未连线时在求值上下文中默认初始化为数值 0。")]
+[InputPort("Input2", "输入 2", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input2；未连线时在求值上下文中默认初始化为数值 0。")]
+[InputPort("Input3", "输入 3", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input3；未连线时在求值上下文中默认初始化为数值 0。")]
+[InputPort("Input4", "输入 4", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input4；未连线时在求值上下文中默认初始化为数值 0。")]
+[OutputPort("Output1", "输出 1", PortDataType.Any, Description = "主输出端口；接收显式赋给 Output1 的值，或最后一条无赋值目标表达式的求值结果（未赋值时为空字符串）。")]
+[OutputPort("Output2", "输出 2", PortDataType.Any, Description = "第二输出端口；仅当语句显式对 Output2 赋值时产出对应结果，否则输出空字符串。")]
+[OperatorParam("ScriptLanguage", "Script Language", "enum", DefaultValue = "CSharpExpression", Options = new[] { "CSharpExpression|C#表达式" }, Description = "表达式求值语言模式，当前受控沙箱仅支持精确匹配 CSharpExpression。")]
+[OperatorParam("Code", "Code", "string", DefaultValue = "Input1 + Input2", Description = "待求值的单条或多条表达式语句（以分号或换行分隔），支持变量赋值、四则运算、比较及 and/or/not 逻辑。")]
+[OperatorParam("Timeout", "Timeout (ms)", "int", DefaultValue = 5000, Min = 1, Max = 120000, Description = "单次表达式语句序列求值的取消超时时间（毫秒，范围 1~120000）。")]
 public class ScriptOperator : OperatorBase
 {
     internal const string UnsupportedLanguageCode = "SCRIPT_LANGUAGE_UNSUPPORTED";

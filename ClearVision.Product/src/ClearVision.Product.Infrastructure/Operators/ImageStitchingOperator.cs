@@ -17,13 +17,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "stitch",
     Keywords = new[] { "stitch", "panorama", "merge image" }
 )]
-[InputPort("Image1", "Image 1", PortDataType.Image, IsRequired = true)]
-[InputPort("Image2", "Image 2", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("OverlapRatio", "Overlap Ratio", PortDataType.Float)]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "FeatureBased", Options = new[] { "FeatureBased|FeatureBased", "Manual|Manual" })]
-[OperatorParam("OverlapPercent", "Overlap Percent", "double", DefaultValue = 20.0, Min = 0.0, Max = 90.0)]
-[OperatorParam("BlendMode", "Blend Mode", "enum", DefaultValue = "Linear", Options = new[] { "Linear|Linear", "MultiBand|MultiBand" })]
+[AlgorithmInfo(
+    Name = "基于 ORB 特征单应性配准与距离羽化/多频段金字塔融合的双图拼接",
+    CoreApi = "ORB.DetectAndCompute / BFMatcher.KnnMatch / Cv2.FindHomography / Cv2.WarpPerspective / Cv2.DistanceTransform / Cv2.PyrDown / Cv2.PyrUp",
+    ImplementationStrategy = "FeatureBased 模式提取最多 1200 个 ORB 特征点，经汉明距离 KNN 与 0.75 比率筛选及 RANSAC 单应性矩阵估计（至少 8 对有效匹配，失败自动回退手动水平重叠拼接）将两图透视投影至联合包围盒画布；再使用欧氏距离变换羽化或最高 5 层拉普拉斯金字塔多频段融合消除接缝。",
+    TimeComplexity = "O(F² + W_out×H_out×C)",
+    TypicalLatency = "含 ORB 特征匹配、托管像素级距离权重循环及金字塔构建，百万像素双图拼接通常在数十至上百毫秒量级",
+    SpaceComplexity = "O(W_out×H_out×C)",
+    SuitableUseCases = new[] { "大尺寸 PCB、长条形铝型材或宽幅卷材的双相机重叠视场全景拼图", "表面具有丰富角点与纹理特征且近似处于同一平面的相邻工位局部图像无缝合成" },
+    UnsuitableUseCases = new[] { "大面积纯色、高反光无纹理或高重复规则网格表面在 FeatureBased 模式下的自动配准（特征不足或误匹配将回退或错位）", "存在显著三维景深视差的非平面大角度多视角图像拼接（单一平面单应性矩阵无法消除视差重影）" },
+    KnownLimitations = new[] { "特征配准失败时不会直接报错，而是自动降级为按 OverlapPercent 计算水平重叠的左右手动平移拼接（ManualHorizontalStitch）", "融合实现仅支持 1 通道或 3 通道图像（不支持 4 通道 BGRA），且有效掩膜通过灰度阈值 >1 判定，画面边缘纯黑区域（灰度<=1）会被视为背景空洞" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1 通道灰度或 3 通道 BGR 图像。")]
+[InputPort("Image2", "输入图像2", PortDataType.Image, IsRequired = true, Description = "待配准投影或向右拼接的第二幅输入图像，通道数与位深须与输入图像1保持一致。")]
+[OutputPort("Image", "拼接图像", PortDataType.Image, Description = "完成几何配准与重叠区接缝融合后的全景拼接图像，保持与输入图像一致的通道数与位深。")]
+[OutputPort("OverlapRatio", "重叠比例", PortDataType.Float, Description = "两幅图像有效区域的实际重叠率（0.0~1.0）：特征模式下为有效掩膜交并比，手动模式下为重叠宽度占较窄图宽度的比例。")]
+[OperatorParam("Method", "Method", "enum", Description = "配准拼接方式：FeatureBased 使用 ORB 特征与单应性矩阵自动配准（失败时回退手动拼接），Manual 按固定重叠率水平左右拼接。", DefaultValue = "FeatureBased", Options = new[] { "FeatureBased|特征点自动配准", "Manual|手动水平拼接" })]
+[OperatorParam("OverlapPercent", "Overlap Percent", "double", Description = "手动模式（或特征配准失败回退时）两图水平重叠宽度占较窄图像宽度的百分比（单位 %，范围 0.0~90.0）。", DefaultValue = 20.0, Min = 0.0, Max = 90.0)]
+[OperatorParam("BlendMode", "Blend Mode", "enum", Description = "重叠区域接缝融合策略：Linear 采用掩膜距离变换线性羽化过渡，MultiBand 采用拉普拉斯金字塔多频段融合抑制鬼影与曝光差。", DefaultValue = "Linear", Options = new[] { "Linear|距离羽化融合", "MultiBand|多频段金字塔融合" })]
 public class ImageStitchingOperator : OperatorBase
 {
     private const string LinearBlendImplementation = "FeatherDistanceBlend";

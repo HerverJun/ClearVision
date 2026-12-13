@@ -16,12 +16,12 @@
 
 - [进行中总入口](./进行中/README.md)
 - [当前计划](./进行中/当前计划/README.md)
-- [ClearVision 未尽事项统一补齐 TODO](./进行中/当前计划/ClearVision-未尽事项统一补齐TODO-2026-08-28.md)
+- [近期进度与远程协作交接](./进行中/当前计划/2026-12-06-近期进度与远程协作交接.md)
+- [同类算子修复接手方案](./进行中/当前计划/同类算子修复接手方案-2026-12-01.md)
+- [StudioFrontend 全量迁移评估与实施顺序](./进行中/当前计划/StudioFrontend全量迁移评估与实施顺序-2026-12-05.md)
 - [Studio 2.0](./进行中/Studio2/README.md)
 - [未闭环事项](./进行中/未闭环事项/README.md)
 - [待复核索引](./进行中/待复核/索引.md)
-- [T01-G01B-R3 UI 契约回归闭环计划](./进行中/当前计划/测试治理/ClearVision_T01_G01B_R3_UI契约回归闭环计划_2026-08-28.md)
-- [Preview 执行安全与自动预览治理计划](./进行中/当前计划/Preview-执行安全与自动预览治理计划-2026-08-28.md)
 
 ## 算子资料
 
@@ -42,7 +42,8 @@
 - [系统审计](./审计资料/系统审计/README.md)
 - [审计报告](./审计资料/报告/README.md)
 - [AI 功能代码级与项目级整改闭环记录（2026-09）](./审计资料/报告/AI功能代码级与项目级整改闭环记录-2026-09.md)
-- [Operator quality matrix](../quality/evals/reports/operator_quality_matrix.md)
+- [Operator quality four-axis report](../quality/evals/reports/operator_quality_four_axis.md)
+- [Operator quality matrix (historical)](../quality/evals/reports/operator_quality_matrix.md)
 - [CI and quality gates](./engineering/ci-quality-gates.md)
 - [Evidence and temporary artifacts](./engineering/evidence-artifacts.md)
 

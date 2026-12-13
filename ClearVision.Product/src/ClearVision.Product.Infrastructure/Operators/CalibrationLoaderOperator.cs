@@ -14,10 +14,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "file-open",
     Keywords = new[] { "calibration", "bundle", "json", "v2" }
 )]
-[OutputPort("CalibrationData", "Calibration Data", PortDataType.String)]
-[OutputPort("CalibrationBundle", "Calibration Bundle", PortDataType.Any)]
-[OutputPort("Accepted", "Accepted", PortDataType.Boolean)]
-[OperatorParam("FilePath", "Calibration File Path", "file", DefaultValue = "")]
+[AlgorithmInfo(
+    Name = "CalibrationBundleV2 标定包加载与契约反序列化",
+    CoreApi = "File.ReadAllText -> CalibrationBundleV2Json.TryDeserialize",
+    ImplementationStrategy = "从本地磁盘读取 UTF-8 JSON 标定包文件，校验并反序列化为强类型 CalibrationBundleV2 对象，同时输出原始 JSON 文本、强类型标定包与质量门禁通过标记（Quality.Accepted）。",
+    TimeComplexity = "O(L)（L 为标定 JSON 文件字节长度）",
+    TypicalLatency = "< 1 ms（本地小文件同步读取与 JSON 解析）",
+    SpaceComplexity = "O(L)（存储原始 JSON 字符串与反序列化标定包对象）",
+    SuitableUseCases = new[] { "在运行时视觉检测流程中加载离线生成的相机内参、鱼眼、双目、平面二维或手眼标定包。", "多算子共享同一份 CalibrationBundleV2 标定资产的入口节点。" },
+    UnsuitableUseCases = new[] { "直接解析旧版非 CalibrationBundleV2 契约的自定义标定文件或第三方原始 YAML/XML 标定文件。" },
+    KnownLimitations = new[] { "仅验证 JSON Schema 与字段合法性，不强制阻断 Quality.Accepted 为 false 的预览包（需由下游算子或 Accepted 端口判定）。", "每次执行直接读取磁盘文件，未内置跨帧内存文件缓存。" },
+    Dependencies = new[] { "System.Text.Json" }
+)]
+[OutputPort("CalibrationData", "标定数据", PortDataType.String, Description = "符合 CalibrationBundleV2 契约的原始 JSON 标定数据字符串，可直接连入去畸变或坐标变换算子。")]
+[OutputPort("CalibrationBundle", "标定包对象", PortDataType.Any, Description = "反序列化后的 CalibrationBundleV2 强类型实例，包含标定类型、变换矩阵、畸变参数与质量元数据。")]
+[OutputPort("Accepted", "质量达标", PortDataType.Boolean, Description = "标定包内 Quality.Accepted 质量验收标记；仅当为 true 时才允许被下游坐标变换或去畸变算子正式使用。")]
+[OperatorParam("FilePath", "Calibration File Path", "file", DefaultValue = "", Description = "待加载的 CalibrationBundleV2 格式标定 JSON 文件本地路径，不能为空且文件必须存在。")]
 public class CalibrationLoaderOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.CalibrationLoader;

@@ -16,25 +16,38 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1"
 )]
 [AlgorithmInfo(
-    Name = "Directional contour extrema scan",
-    CoreApi = "contour points -> scalar projection/distance -> deterministic extrema ordering -> visualization",
-    ImplementationStrategy = "Projects every contour point onto the selected axis or distance metric, then selects minimum and maximum points with stable tie-breaking for repeatable measurement output.",
-    TimeComplexity = "O(N log N)",
-    TypicalLatency = "Avg 0.244 ms, max 1.171 ms over 22 synthetic golden cases",
-    SpaceComplexity = "O(N)",
-    SuitableUseCases = new[] { "Finding left/right, top/bottom, or nearest/farthest points on a known contour.", "Stable downstream measurement where deterministic tie-breaking matters for collinear or duplicate extrema." },
-    UnsuitableUseCases = new[] { "Extracting the contour from an image; use FindContours before this operator.", "Subpixel contour fitting or curvature extrema estimation beyond the provided contour points." },
-    KnownLimitations = new[] { "Direction defaults to horizontal for unknown direction strings.", "Distance mode requires a reference point and reports Euclidean distance extrema only." }
+    Name = "定向轮廓极值扫描",
+    CoreApi = "轮廓点集 -> 坐标轴投影/参考点欧氏距离 -> 确定性平局排序 -> 可视化绘制 (OpenCvSharp)",
+    ImplementationStrategy = "将每个轮廓点投影到选定坐标轴或计算其到参考点的欧氏距离，并通过稳定的多级次序打破平局以提取极小值点与极大值点，保证重复测量的一致性。",
+    TimeComplexity = "O(N log N)，其中 N 为输入轮廓点数",
+    TypicalLatency = "22 个合成 Golden 基准用例平均 0.244 ms，最大 1.171 ms",
+    SpaceComplexity = "O(N)，另加轮廓包围盒尺寸的可视化画布内存",
+    SuitableUseCases = new[]
+    {
+        "在已知轮廓点集上提取最左/最右、最上/最下或距参考点最近/最远的边界极值点。",
+        "存在共线或重复极值点、需要确定性平局决胜规则的下游几何尺寸测量。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "直接从原始图像提取轮廓（须先串联轮廓检测算子输出轮廓点集）。",
+        "超出离散轮廓采样点精度的亚像素曲线拟合或曲率极值估计。"
+    },
+    KnownLimitations = new[]
+    {
+        "当 Direction 未提供或为未知字符串时，默认按水平方向（horizontal / X 轴）计算极值。",
+        "distance 模式必须提供 ReferencePoint 输入，且仅计算点到参考点的欧氏距离极值。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Contour", "Input Contour (Points)", PortDataType.Any, IsRequired = true)]
-[InputPort("Direction", "Search Direction", PortDataType.String, IsRequired = false)]
-[InputPort("ReferencePoint", "Reference Point (optional)", PortDataType.Any, IsRequired = false)]
-[OutputPort("ExtremaPoints", "Extremal Points", PortDataType.Any)]
-[OutputPort("MinPoint", "Minimum Point", PortDataType.Any)]
-[OutputPort("MaxPoint", "Maximum Point", PortDataType.Any)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
-[OutputPort("MinValue", "Minimum Value", PortDataType.Float)]
-[OutputPort("MaxValue", "Maximum Value", PortDataType.Float)]
+[InputPort("Contour", "输入轮廓", PortDataType.Any, IsRequired = true, Description = "非空轮廓点集，支持 Point[]、Point2f[]、IEnumerable<Point> 或 IEnumerable<Point2f>。")]
+[InputPort("Direction", "搜索方向", PortDataType.String, IsRequired = false, Description = "极值统计方向字符串，支持 horizontal（或 x，默认）、vertical（或 y）及 distance（到参考点距离）。")]
+[InputPort("ReferencePoint", "参考点", PortDataType.Any, IsRequired = false, Description = "可选参考点（Point 或 Point2f）；当 Direction 为 distance 时必填，用于计算最近与最远轮廓点。")]
+[OutputPort("ExtremaPoints", "极值点列表", PortDataType.Any, Description = "极值点列表（List<Point2f>），依次包含极小值点与极大值点（两点重合时仅含 1 个点）。")]
+[OutputPort("MinPoint", "极小值点", PortDataType.Any, Description = "选定方向或距离度量下的极小值轮廓点坐标（Point2f）。")]
+[OutputPort("MaxPoint", "极大值点", PortDataType.Any, Description = "选定方向或距离度量下的极大值轮廓点坐标（Point2f）。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "按轮廓包围盒自适应生成的黑底可视化图，绘制轮廓折线并标注红/绿 MIN 与 MAX 极值点。")]
+[OutputPort("MinValue", "极小值", PortDataType.Float, Description = "极小值点对应的投影坐标值或到参考点的最小欧氏距离（单位：px）。")]
+[OutputPort("MaxValue", "极大值", PortDataType.Float, Description = "极大值点对应的投影坐标值或到参考点的最大欧氏距离（单位：px）。")]
 public class ContourExtremaOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ContourExtrema;

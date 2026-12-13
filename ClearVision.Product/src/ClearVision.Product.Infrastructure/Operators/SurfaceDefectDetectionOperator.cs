@@ -18,43 +18,69 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Tags = new[] { "experimental", "industrial-remediation", "surface-defect" },
     Version = "2.0.1"
 )]
+[AlgorithmInfo(
+    Name = "多模式传统表面缺陷响应增强与连通域精筛",
+    CoreApi = "OpenCvSharp (Sobel 梯度幅值 / PhaseCorrelate 平移配准差分 / CLAHE + 高斯背景差分) + Otsu/稳健统计阈值 + 形态学与形状响应多级过滤",
+    ImplementationStrategy = "支持三种缺陷响应构建路径：GradientMagnitude（背景归一化后计算 Sobel 梯度幅值并按原始截断/极值/分位数映射为 8 位响应）、ReferenceDiff（对无缺陷参考图做相位相关亚像素平移配准与差值改善校验后求归一化绝对差）及 LocalContrast（可选 CLAHE 增强后与大核高斯背景求绝对差）；随后经手动、Otsu 或参考均值/MAD 稳健统计阈值分割与形态学清理，并按面积、区域响应门限、细长比、紧凑纹理圆度/填充率及局部环形响应显著度筛除背景纹理伪影。",
+    TimeComplexity = "GradientMagnitude/LocalContrast 约为 O(W*H*K)（高斯背景滤波与连通域统计）；ReferenceDiff 另加相位相关 FFT 开销 O(W*H log(W*H))",
+    TypicalLatency = "通常 3~25 ms（取决于图像分辨率、BackgroundKernelSize 核尺寸及候选连通域数量）",
+    SpaceComplexity = "O(W*H)，用于归一化灰度图、8 位响应图、二值掩膜及配准中间缓冲",
+    SuitableUseCases = new[]
+    {
+        "金属、玻璃、薄膜、注塑件等均匀或缓变背景表面的划痕、脏污、凹坑、异物检测。",
+        "具备标准无缺陷 Golden 模板且仅存在刚性纯平移偏移的配准差分检测（ReferenceDiff + PhaseCorrelation）。",
+        "存在微弱颗粒背景噪声、需利用细长比与紧凑圆度/局部环形显著度保留细划痕并抑制噪点的场景。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "待检图与参考图之间存在明显旋转、缩放或非刚性形变的 ReferenceDiff 模式（PhaseCorrelation 仅补偿纯平移）。",
+        "背景本身含有复杂随机图案或高语义类别差异、传统灰度梯度难以区分的缺陷（宜结合深度学习缺陷分割）。"
+    },
+    KnownLimitations = new[]
+    {
+        "ReferenceDiff 模式必须提供有效 Reference 图像；若相位相关配准响应异常、平移超限或配准后平均差值反而恶化，算子会直接返回执行失败并给出拒绝原因。",
+        "Auto 阈值模式在 ReferenceDiff 下自动解析为 ReferenceStats（均值/稳健中位数 + Sigma 倍标准差并以 Threshold 为保底下限），在其余两种方法下自动解析为 Otsu。",
+        "非 8 位高比特输入图像在内部经 OperatorImageDepthHelper 统一转换至单通道灰度处理，响应图最终输出为 8 位单通道图像。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorImageContractProvider(typeof(SurfaceDefectDetectionImageContractProvider))]
 [OperatorGenerationDependency(typeof(SurfaceDefectDetectionCore))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Reference", "Reference", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("DefectMask", "Defect Mask", PortDataType.Image)]
-[OutputPort("ResponseImage", "Response Image", PortDataType.Image)]
-[OutputPort("DefectCount", "Defect Count", PortDataType.Integer)]
-[OutputPort("DefectArea", "Defect Area", PortDataType.Float)]
-[OutputPort("AlignmentScore", "Alignment Score", PortDataType.Float)]
-[OutputPort("RejectedReason", "Rejected Reason", PortDataType.String)]
-[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any)]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "GradientMagnitude", Options = new[] { "GradientMagnitude|GradientMagnitude", "ReferenceDiff|ReferenceDiff", "LocalContrast|LocalContrast" })]
-[OperatorParam("Threshold", "Threshold", "double", DefaultValue = 35.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 20, Min = 0, Max = 10000000)]
-[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 1000000, Min = 0, Max = 10000000)]
-[OperatorParam("MorphCleanSize", "Morph Clean Size", "int", DefaultValue = 3, Min = 1, Max = 301)]
-[OperatorParam("MorphMode", "Morph Mode", "enum", DefaultValue = "OpenClose", Options = new[] { "None|None", "OpenClose|Open then close", "CloseOpen|Close then open", "CloseOnly|Close only" })]
-[OperatorParam("AlignmentMode", "Alignment Mode", "enum", DefaultValue = "PhaseCorrelation", Options = new[] { "None|None", "PhaseCorrelation|PhaseCorrelation" })]
-[OperatorParam("NormalizationMode", "Normalization Mode", "enum", DefaultValue = "LocalMean", Options = new[] { "None|None", "LocalMean|LocalMean", "ClaheLocalMean|CLAHE + LocalMean" })]
-[OperatorParam("ThresholdMode", "Threshold Mode", "enum", DefaultValue = "Auto", Options = new[] { "Auto|Auto", "Manual|Manual", "Otsu|Otsu", "ReferenceStats|ReferenceStats" })]
-[OperatorParam("BackgroundKernelSize", "Background Kernel Size", "int", DefaultValue = 31, Min = 3, Max = 301)]
-[OperatorParam("ClaheClipLimit", "CLAHE Clip Limit", "double", DefaultValue = 2.0, Min = 0.1, Max = 40.0)]
-[OperatorParam("ClaheTileGridSize", "CLAHE Tile Grid Size", "int", DefaultValue = 8, Min = 2, Max = 64)]
-[OperatorParam("ReferenceStatsSigma", "Reference Stats Sigma", "double", DefaultValue = 2.5, Min = 0.1, Max = 10.0)]
-[OperatorParam("RobustReferenceStats", "Robust Reference Stats", "bool", DefaultValue = false)]
-[OperatorParam("ResponseNormalizeMode", "Response Normalize Mode", "enum", DefaultValue = "RawClamp", Options = new[] { "RawClamp|Raw clamp", "MinMax|Min/max", "PercentileClip|Percentile clip" })]
-[OperatorParam("ComponentFilterMode", "Component Filter Mode", "enum", DefaultValue = "AreaOnly", Options = new[] { "AreaOnly|Area only", "ResponseStats|Response statistics", "ShapeAndResponseStats|Shape and response statistics" })]
-[OperatorParam("SmallNoiseAreaMax", "Small Noise Area Max", "int", DefaultValue = 0, Min = 0, Max = 10000000)]
-[OperatorParam("MinElongationForSmallComponent", "Min Elongation For Small Component", "double", DefaultValue = 0.0, Min = 0.0, Max = 50.0)]
-[OperatorParam("CompactNoiseAreaMax", "Compact Noise Area Max", "int", DefaultValue = 0, Min = 0, Max = 10000000)]
-[OperatorParam("CompactNoiseCircularityMin", "Compact Noise Circularity Min", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("CompactNoiseFillRatioMin", "Compact Noise Fill Ratio Min", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0)]
-[OperatorParam("MinLocalResponseProminence", "Min Local Response Prominence", "double", DefaultValue = 0.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("EnableCandidateProfile", "Enable Candidate Profile", "bool", DefaultValue = false)]
-[OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|Default", "taxonomy_v2|Surface taxonomy v2" })]
+[InputPort("Image", "待检图像", PortDataType.Image, IsRequired = true, Description = "待检测表面缺陷的输入图像，支持灰度图、彩色图及高比特位深图像。")]
+[InputPort("Reference", "参考图像", PortDataType.Image, IsRequired = false, Description = "无缺陷标准参考图像；在 Method 为 ReferenceDiff 时必填，尺寸不一致时内部自动缩放对齐。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "在彩色化原图上以红色矩形框标注检出缺陷区域并叠加缺陷数、面积、生效阈值与配准分的可视化图像。")]
+[OutputPort("DefectMask", "缺陷掩膜", PortDataType.Image, Description = "检出有效缺陷连通域填充为白色（255）、背景为黑色（0）的 8 位单通道二值掩膜图像。")]
+[OutputPort("ResponseImage", "Response Image", PortDataType.Image, Description = "阈值分割前生成的 8 位单通道缺陷显著性响应灰度图像，便于观察缺陷信噪比与调参。")]
+[OutputPort("DefectCount", "缺陷数量", PortDataType.Integer, Description = "通过面积区间及响应/形状多级筛选后保留的有效表面缺陷连通域数量。")]
+[OutputPort("DefectArea", "缺陷总面积", PortDataType.Float, Description = "所有保留有效缺陷轮廓的累计像素总面积（单位：px²）。")]
+[OutputPort("AlignmentScore", "Alignment Score", PortDataType.Float, Description = "ReferenceDiff 模式下相位相关平移配准响应得分（未启用配准时为 1.0，非差分模式为 0）。")]
+[OutputPort("RejectedReason", "Rejected Reason", PortDataType.String, Description = "配准或校验拒绝原因说明字符串（正常通过时为空字符串；差分模式拒绝时会直接触发算子失败）。")]
+[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any, Description = "包含实际生效阈值、配准偏移量、形态学前后像素面积及各级连通域剔除计数的完整诊断字典。")]
+[OperatorParam("Method", "Method", "enum", DefaultValue = "GradientMagnitude", Options = new[] { "GradientMagnitude|梯度幅值", "ReferenceDiff|参考图差分", "LocalContrast|局部对比度" }, Description = "表面缺陷响应构建方法：梯度幅值适合边缘陡峭划痕，参考图差分适合固定图案，局部对比度适合斑块脏污。")]
+[OperatorParam("Threshold", "Threshold", "double", DefaultValue = 35.0, Min = 0.0, Max = 255.0, Description = "缺陷响应二值化灰度阈值（0~255）；Manual 模式下直接作为分割阈值，ReferenceStats 下作为最低保底阈值。")]
+[OperatorParam("MinArea", "Min Area", "int", DefaultValue = 20, Min = 0, Max = 10000000, Description = "判定为有效表面缺陷连通域的最小轮廓像素面积下限（单位：px²，须不大于 MaxArea）。")]
+[OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 1000000, Min = 0, Max = 10000000, Description = "判定为有效表面缺陷连通域的最大轮廓像素面积上限（单位：px²，须大于 0 且不小于 MinArea）。")]
+[OperatorParam("MorphCleanSize", "Morph Clean Size", "int", DefaultValue = 3, Min = 1, Max = 301, Description = "二值掩膜形态学去噪与桥接的矩形结构元素核尺寸（1~301 px，偶数会自动向上取奇数）。")]
+[OperatorParam("MorphMode", "Morph Mode", "enum", DefaultValue = "OpenClose", Options = new[] { "None|不启用", "OpenClose|先开后闭", "CloseOpen|先闭后开", "CloseOnly|仅闭运算" }, Description = "阈值分割后二值掩膜的形态学清理顺序：先开后闭适合去散点噪点，先闭后开或仅闭运算适合连接断续细划痕。")]
+[OperatorParam("AlignmentMode", "Alignment Mode", "enum", DefaultValue = "PhaseCorrelation", Options = new[] { "None|不配准", "PhaseCorrelation|相位相关平移配准" }, Description = "仅 ReferenceDiff 模式生效：差分前对参考图执行的平移对齐方式，PhaseCorrelation 支持亚像素平移配准与恶化拦截。")]
+[OperatorParam("NormalizationMode", "Normalization Mode", "enum", DefaultValue = "LocalMean", Options = new[] { "None|不归一化", "LocalMean|局部高斯背景差分", "ClaheLocalMean|CLAHE增强+局部背景差分" }, Description = "光照背景归一化模式：通过减去高斯模糊背景抑制缓变光照不均，ClaheLocalMean 先做局部自适应对比度增强。")]
+[OperatorParam("ThresholdMode", "Threshold Mode", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动推导", "Manual|手动固定阈值", "Otsu|Otsu大津法", "ReferenceStats|响应统计自适应" }, Description = "响应图分割阈值策略：Auto 在参考差分下用响应统计自适应、其余方法下用 Otsu，也可显式指定手动或统计阈值。")]
+[OperatorParam("BackgroundKernelSize", "Background Kernel Size", "int", DefaultValue = 31, Min = 3, Max = 301, Description = "估计局部平滑背景的高斯模糊核尺寸（3~301 px，应明显大于目标缺陷宽度，偶数自动取奇数）。")]
+[OperatorParam("ClaheClipLimit", "CLAHE Clip Limit", "double", DefaultValue = 2.0, Min = 0.1, Max = 40.0, Description = "仅 ClaheLocalMean 模式生效：CLAHE 局部直方图均衡对比度限制阈值（0.1~40.0），过大易放大背景底噪。")]
+[OperatorParam("ClaheTileGridSize", "CLAHE Tile Grid Size", "int", DefaultValue = 8, Min = 2, Max = 64, Description = "仅 ClaheLocalMean 模式生效：CLAHE 图像分块网格边长数量（2~64，构建 N×N 局部均衡网格）。")]
+[OperatorParam("ReferenceStatsSigma", "Reference Stats Sigma", "double", DefaultValue = 2.5, Min = 0.1, Max = 10.0, Description = "ReferenceStats 阈值模式下叠加在响应均值（或稳健中位数）之上的标准差倍数系数（0.1~10.0）。")]
+[OperatorParam("RobustReferenceStats", "Robust Reference Stats", "bool", DefaultValue = false, Description = "ReferenceStats 阈值模式下是否改用直方图中位数与 MAD 稳健标准差估计，防止大面积缺陷拉高自适应阈值。")]
+[OperatorParam("ResponseNormalizeMode", "Response Normalize Mode", "enum", DefaultValue = "RawClamp", Options = new[] { "RawClamp|原始截断(0-255)", "MinMax|全局极值拉伸", "PercentileClip|1%-99%分位数拉伸" }, Description = "仅 GradientMagnitude 模式生效：将 32 位浮点 Sobel 梯度幅值转换为 8 位响应灰度图的归一化方式。")]
+[OperatorParam("ComponentFilterMode", "Component Filter Mode", "enum", DefaultValue = "AreaOnly", Options = new[] { "AreaOnly|仅面积过滤", "ResponseStats|面积+响应强度统计", "ShapeAndResponseStats|面积+形状与局部显著度" }, Description = "候选连通域精筛级别：支持仅按面积过滤、叠加区域均值/峰值响应门限，或进一步启用细长比与紧凑纹理噪点剔除。")]
+[OperatorParam("SmallNoiseAreaMax", "Small Noise Area Max", "int", DefaultValue = 0, Min = 0, Max = 10000000, Description = "仅 ShapeAndResponseStats 模式生效：需校验最小细长比的小面积连通域上限（px²，0 表示禁用细小非细长噪点剔除）。")]
+[OperatorParam("MinElongationForSmallComponent", "Min Elongation For Small Component", "double", DefaultValue = 0.0, Min = 0.0, Max = 50.0, Description = "仅 ShapeAndResponseStats 模式生效：面积不大于 SmallNoiseAreaMax 的小连通域保留所需的最小长宽细长比（0~50）。")]
+[OperatorParam("CompactNoiseAreaMax", "Compact Noise Area Max", "int", DefaultValue = 0, Min = 0, Max = 10000000, Description = "仅 ShapeAndResponseStats 模式生效：参与紧凑圆形纹理噪点剔除与局部环形显著度检验的最大面积上限（px²，0 为禁用）。")]
+[OperatorParam("CompactNoiseCircularityMin", "Compact Noise Circularity Min", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "仅 ShapeAndResponseStats 模式生效：判定小连通域为紧凑纹理伪影的最小圆度阈值（0.0~1.0，与填充率同时达标时剔除）。")]
+[OperatorParam("CompactNoiseFillRatioMin", "Compact Noise Fill Ratio Min", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "仅 ShapeAndResponseStats 模式生效：判定小连通域为紧凑纹理伪影的最小外接旋转矩形填充率阈值（0.0~1.0）。")]
+[OperatorParam("MinLocalResponseProminence", "Min Local Response Prominence", "double", DefaultValue = 0.0, Min = 0.0, Max = 255.0, Description = "仅 ShapeAndResponseStats 模式生效：面积不超 CompactNoiseAreaMax 的候选峰值相对周围膨胀环均值的最小显著度差值（0~255）。")]
+[OperatorParam("EnableCandidateProfile", "Enable Candidate Profile", "bool", DefaultValue = false, Description = "是否启用预设候选参数配置方案（开启并选定 taxonomy_v2 时自动覆盖为局部对比度与形状响应精筛组合）。")]
+[OperatorParam("CandidateProfile", "Candidate Profile", "enum", DefaultValue = "default", Options = new[] { "default|默认配置", "taxonomy_v2|表面缺陷分类配置v2" }, Description = "预设表面缺陷候选参数方案：taxonomy_v2 针对微弱纹理表面启用 CLAHE 局部对比度与多维形状显著度去噪。")]
 [OperatorParameterRule(
     "Threshold",
     DisabledWhenAll = new[] { "EnableCandidateProfile==false", "ThresholdMode!=Manual", "ThresholdMode!=ReferenceStats" },

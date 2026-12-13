@@ -22,24 +22,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Region morphology opening",
+    Name = "游程编码区域形态学开运算",
     CoreApi = "MorphologyKernel.GetOffsets -> Erode -> Dilate -> Region",
-    ImplementationStrategy = "Runs one erosion pass followed by one dilation pass with the same discrete structuring element to suppress small foreground noise.",
-    TimeComplexity = "O(P*K*log Rrow + P' * K)",
-    TypicalLatency = "Avg 0.437 ms, max 3.141 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(P+P'+K)",
-    SuitableUseCases = new[] { "Removing isolated foreground pixels or small protrusions while retaining larger region structure." },
-    UnsuitableUseCases = new[] { "Preserving tiny defects that are smaller than the selected structuring element." },
-    KnownLimitations = new[] { "Opening can delete thin components or narrow bridges when the kernel is larger than the feature.", "The operation uses a single erosion+dilation pair; repeated opening requires explicit workflow repetition." }
+    ImplementationStrategy = "使用同一离散结构元素对输入 RLE 区域先执行一次腐蚀剥离细小毛刺与孤立噪点，再对存活区域执行一次膨胀恢复主体轮廓尺寸。",
+    TimeComplexity = "O(P*K*log Rrow + P'*K)（P、P' 为腐蚀前后像素数，K 为核偏移点数，Rrow 为单行游程数）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.437 ms，最大 3.141 ms",
+    SpaceComplexity = "O(P + P' + K)",
+    SuitableUseCases = new[] { "滤除孤立前景噪点、削平区域边缘细小突起毛刺并断开纤细粘连桥，同时保持大块主体区域面积基本不变。" },
+    UnsuitableUseCases = new[] { "需要保留尺寸小于所选结构元素的微小真实缺陷（如针孔、细裂纹）的检测场景。" },
+    KnownLimitations = new[] { "当结构元素尺寸大于窄桥或细长目标宽度时，开运算会将其彻底抹除或截断。", "单次执行仅包含一轮先腐蚀后膨胀；多轮开运算需在流程中显式串联。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "区域开运算的主输入，必须是 Region/像素区域；Image 或 Contour 不能直接替代。")]
 [InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "仅用于参考图和结果可视化，不参与区域开运算计算，也不是主输入。")]
 [OutputPort("Region", "开运算后区域", PortDataType.Region, Description = "开运算得到的 Region/像素区域。")]
 [OutputPort("Image", "可视化图像", PortDataType.Image, Description = "在参考图或区域底图上绘制的预览结果。")]
-[OutputPort("Area", "Opened Area", PortDataType.Integer)]
-[OperatorParam("KernelShape", "Structuring Element Shape", "enum", DefaultValue = "Rectangle", Options = new[] { "Rectangle|Rectangle", "Ellipse|Ellipse", "Cross|Cross" })]
-[OperatorParam("KernelWidth", "Kernel Width", "int", DefaultValue = 3, Min = 1, Max = 99)]
-[OperatorParam("KernelHeight", "Kernel Height", "int", DefaultValue = 3, Min = 1, Max = 99)]
+[OutputPort("Area", "开运算后面积", PortDataType.Integer, Description = "开运算去噪后输出 Region 包含的前景像素总面积（像素²）。")]
+[OperatorParam("KernelShape", "Structuring Element Shape", "enum", DefaultValue = "Rectangle", Options = new[] { "Rectangle|矩形", "Ellipse|椭圆形", "Cross|十字形" }, Description = "离散结构元素的几何形状：椭圆形适合圆滑过渡区域外轮廓，矩形适合平直边缘毛刺修整，十字形仅抑制四邻域单点突起。")]
+[OperatorParam("KernelWidth", "Kernel Width", "int", DefaultValue = 3, Min = 1, Max = 99, Description = "结构元素的水平宽度（1~99 px），水平宽度小于该尺寸的突起或噪点将被滤除。")]
+[OperatorParam("KernelHeight", "Kernel Height", "int", DefaultValue = 3, Min = 1, Max = 99, Description = "结构元素的垂直高度（1~99 px），垂直高度小于该尺寸的突起或噪点将被滤除。")]
 public class RegionOpeningOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionOpening;

@@ -21,23 +21,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.2"
 )]
 [AlgorithmInfo(
-    Name = "Bounded run-length complement",
-    CoreApi = "Region.RunLengths -> ClipRunToBounds -> row gap emission -> Region",
-    ImplementationStrategy = "Clips input runs to the explicit image bounds, groups valid runs by row, and emits the gaps in each row as the complement region.",
-    TimeComplexity = "O(R log R + H + K)",
-    TypicalLatency = "Avg 0.186 ms, max 4.522 ms over 100 synthetic golden cases",
-    SpaceComplexity = "O(R+H+K)",
-    SuitableUseCases = new[] { "Building background masks or inverse ROIs inside a known image width and height." },
-    UnsuitableUseCases = new[] { "Unbounded geometric complement without a finite image domain." },
-    KnownLimitations = new[] { "Explicit ImageWidth/ImageHeight or a reference image should be supplied for deterministic output bounds.", "Input runs outside the explicit bounds are clipped or ignored before complement generation." }
+    Name = "有界游程编码区域补集计算",
+    CoreApi = "Region.RunLengths -> ClipRunToBounds -> 逐行间隙游程发射 -> Region.MergeAdjacentRuns",
+    ImplementationStrategy = "将输入区域的水平游程裁剪至目标图像宽高边界内并按行分组排序，逐行扫描发射未被前景覆盖的空隙区间及整行空白行，合并生成相对于有界图像域的补集 Region。",
+    TimeComplexity = "O(R log R + H + K)（R 为输入游程数，H 为图像高度，K 为输出补集游程数）",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 0.186 ms，最大 4.522 ms",
+    SpaceComplexity = "O(R + H + K)",
+    SuitableUseCases = new[] { "在已知图像宽高域内构建背景区域掩膜，或将目标前景反转为屏蔽区后的剩余待检 ROI。" },
+    UnsuitableUseCases = new[] { "缺少明确有限图像尺寸边界的无界几何补集计算。" },
+    KnownLimitations = new[] { "为获得确定性的补集边界，应显式提供 ImageWidth/ImageHeight 或连接参考图像（均未提供时退化为区域外接框右下角加 10 px 边距）。", "超出目标宽高边界（负坐标或越界）的输入游程会在求补前被裁剪或忽略。" },
+    Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Region", "Input Region", PortDataType.Region, IsRequired = true)]
-[InputPort("ImageWidth", "Image Width", PortDataType.Integer, IsRequired = false)]
-[InputPort("ImageHeight", "Image Height", PortDataType.Integer, IsRequired = false)]
-[InputPort("Image", "Reference Image (optional)", PortDataType.Image, IsRequired = false)]
-[OutputPort("Region", "Complement Region", PortDataType.Region)]
-[OutputPort("Image", "Visualization", PortDataType.Image)]
-[OutputPort("Area", "Complement Area", PortDataType.Integer)]
+[InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "待求补集的源像素区域（RLE Region）。")]
+[InputPort("ImageWidth", "图像宽度", PortDataType.Integer, IsRequired = false, Description = "可选的全集域水平像素宽度（px）；若同时连接了参考图像，显式传入的正整数宽度会覆盖参考图宽度。")]
+[InputPort("ImageHeight", "图像高度", PortDataType.Integer, IsRequired = false, Description = "可选的全集域垂直像素高度（px）；若未提供且无参考图像，默认取输入区域边界框底边加 10 px。")]
+[InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "可选参考图像，用于在未显式指定 ImageWidth/ImageHeight 时自动提取全集图像宽高尺寸。")]
+[OutputPort("Region", "补集区域", PortDataType.Region, Description = "有界图像矩形域内不属于输入区域的所有背景像素构成的补集 Region。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "黑底可视化预览图（蓝色半透明填充表示原输入区域，绿色轮廓线与文字表示补集区域及面积）。")]
+[OutputPort("Area", "补集面积", PortDataType.Integer, Description = "补集 Region 包含的像素总面积（像素²，等于有界总面积减去边界内原区域面积）。")]
 public class RegionComplementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionComplement;

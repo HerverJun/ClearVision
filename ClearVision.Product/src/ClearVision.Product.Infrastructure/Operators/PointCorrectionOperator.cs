@@ -20,19 +20,42 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "correction", "compensation", "robot", "pick place", "点位修正" },
     Version = "1.0.4"
 )]
-[InputPort("DetectedPoint", "Detected Point", PortDataType.Point, IsRequired = true)]
-[InputPort("DetectedAngle", "Detected Angle", PortDataType.Float, IsRequired = false)]
-[InputPort("ReferencePoint", "Reference Point", PortDataType.Point, IsRequired = true)]
-[InputPort("ReferenceAngle", "Reference Angle", PortDataType.Float, IsRequired = false)]
-[OutputPort("CorrectionX", "Correction X", PortDataType.Float)]
-[OutputPort("CorrectionY", "Correction Y", PortDataType.Float)]
-[OutputPort("CorrectionAngle", "Correction Angle", PortDataType.Float)]
-[OutputPort("TransformMatrix", "Transform Matrix", PortDataType.Any)]
-[OutputPort("TransformUnit", "Transform Unit", PortDataType.String)]
-[OperatorParam("CorrectionMode", "Correction Mode", "enum", DefaultValue = "TranslationOnly", Options = new[] { "TranslationOnly|TranslationOnly", "TranslationRotation|TranslationRotation" })]
-[OperatorParam("OutputUnit", "Output Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|Pixel", "mm|mm" })]
-[OperatorParam("PixelSize", "Pixel Size", "double", DefaultValue = 1.0, Min = 1E-09, Max = 1000000.0)]
-[OperatorParam("MaxAllowedDistance", "Max Allowed Distance", "double", DefaultValue = 0.0, Min = 0.0, Max = 1000000.0)]
+[AlgorithmInfo(
+    Name = "二维平面刚性位姿纠偏计算",
+    CoreApi = "二维平移/旋转刚性变换矩阵求解 + [-180°, 180°) 角度归一化 + 最大纠偏行程超限保护",
+    ImplementationStrategy = "校验检测点与参考点间距不超过 MaxAllowedDistance 后，在 TranslationOnly 模式下计算直接平移差值，在 TranslationRotation 模式下按归一化角度差（ReferenceAngle - DetectedAngle）求解将检测点映射至参考点的二维刚性变换矩阵，并按 OutputUnit 输出补偿量。",
+    TimeComplexity = "O(1)（常数级刚性矩阵求解）",
+    TypicalLatency = "< 0.05 ms（纯标量与三角函数计算）",
+    SpaceComplexity = "O(1)（仅 2x3 矩阵与标量输出）",
+    SuitableUseCases = new[]
+    {
+        "平面视觉引导中将当前检测点与角度对齐至示教参考位姿的二维平移或平移+旋转补偿计算。",
+        "带有最大允许纠偏距离防呆拦截（MaxAllowedDistance）的上下游点位纠偏流程。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "图像坐标系与机械手坐标系存在旋转夹角、镜像或透视倾斜且尚未做九点手眼标定的直接物理引导。",
+        "三维空间六自由度（6-DoF）位姿变换补偿。"
+    },
+    KnownLimitations = new[]
+    {
+        "TranslationRotation 模式以像素坐标系原点 (0, 0) 为旋转基准构造 R*detected + t = reference；若机构绕自定义工具中心旋转，需注意旋转中心差异。",
+        "即使 OutputUnit 选为 mm，TransformMatrix 仍固定保持像素空间矩阵，且 TransformUnit 恒输出 Pixel。"
+    }
+)]
+[InputPort("DetectedPoint", "检测点", PortDataType.Point, IsRequired = true, Description = "当前实测特征点像素坐标（支持 Position、OpenCvSharp 点类型或含有限数值 X/Y 的字典）。")]
+[InputPort("DetectedAngle", "检测角度", PortDataType.Float, IsRequired = false, Description = "当前实测目标旋转角度（单位：°），未连接时默认取 0°。")]
+[InputPort("ReferencePoint", "参考点", PortDataType.Point, IsRequired = true, Description = "示教基准参考点像素坐标（支持 Position、OpenCvSharp 点类型或含有限数值 X/Y 的字典）。")]
+[InputPort("ReferenceAngle", "Reference Angle", PortDataType.Float, IsRequired = false, Description = "示教基准参考角度（单位：°），未连接时默认取 0°。")]
+[OutputPort("CorrectionX", "X补偿量", PortDataType.Float, Description = "将检测点纠偏至参考点所需的 X 轴平移补偿量（单位由 OutputUnit 决定）。")]
+[OutputPort("CorrectionY", "Y补偿量", PortDataType.Float, Description = "将检测点纠偏至参考点所需的 Y 轴平移补偿量（单位由 OutputUnit 决定）。")]
+[OutputPort("CorrectionAngle", "角度补偿量", PortDataType.Float, Description = "归一化到 [-180°, 180°) 的旋转补偿角度（单位：°，仅平移模式下固定为 0）。")]
+[OutputPort("TransformMatrix", "变换矩阵", PortDataType.Any, Description = "将检测点映射至参考点的像素空间 2x3 二维刚性仿射变换矩阵（double[2][3]）。")]
+[OutputPort("TransformUnit", "变换矩阵单位", PortDataType.String, Description = "TransformMatrix 所在的坐标空间单位标识，固定输出为 Pixel。")]
+[OperatorParam("CorrectionMode", "Correction Mode", "enum", DefaultValue = "TranslationOnly", Options = new[] { "TranslationOnly|仅平移", "TranslationRotation|平移加旋转" }, Description = "位姿纠偏模式：TranslationOnly 仅计算平移差，TranslationRotation 同时计算旋转与平移刚性变换。")]
+[OperatorParam("OutputUnit", "Output Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|像素", "mm|毫米" }, Description = "CorrectionX、CorrectionY 及距离防呆阈值的单位：Pixel 为像素，mm 按 PixelSize 换算为毫米。")]
+[OperatorParam("PixelSize", "Pixel Size", "double", DefaultValue = 1.0, Min = 1E-09, Max = 1000000.0, Description = "单像素对应的物理毫米当量（单位：mm/px，正有限数），在 OutputUnit 为 mm 时生效。")]
+[OperatorParam("MaxAllowedDistance", "Max Allowed Distance", "double", DefaultValue = 0.0, Min = 0.0, Max = 1000000.0, Description = "检测点与参考点间允许的最大安全距离（单位同 OutputUnit）；0 表示不限制，超限则执行报错拦截。")]
 public class PointCorrectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PointCorrection;

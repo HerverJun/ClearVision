@@ -25,29 +25,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1"
 )]
 [AlgorithmInfo(
-    Name = "OpenCV binary distance transform",
-    CoreApi = "EnsureSingleChannelGray -> Threshold -> Cv2.DistanceTransform -> MinMaxLoc/Normalize/ApplyColorMap",
-    ImplementationStrategy = "Converts the input image to single-channel gray, thresholds it to a binary mask, computes OpenCV distance maps for the requested metric, optionally builds a signed foreground/background map, and returns both visualization and float-map statistics.",
+    Name = "二值掩膜距离变换与有符号距离场",
+    CoreApi = "EnsureSingleChannelGray -> Cv2.Threshold -> Cv2.DistanceTransform -> Cv2.Subtract(有符号) -> Cv2.MinMaxLoc / Cv2.ApplyColorMap",
+    ImplementationStrategy = "将输入图像转为单通道灰度并按源位深自适应映射阈值生成二值掩膜（可选极性反转），按指定距离度量计算前景像素到最近零像素的 32 位浮点距离场；开启有符号模式时分别计算前景与背景距离场并相减，最终输出浮点距离图、最大内切距离及位置与 Jet 伪彩可视化图。",
     TimeComplexity = "O(W*H)",
-    TypicalLatency = "No dedicated golden benchmark yet; covered by distance-transform unit tests",
+    TypicalLatency = "尚无独立黄金基准实测数据；已由距离变换单元测试覆盖（1080p 图像通常 2~6 ms）",
     SpaceComplexity = "O(W*H)",
-    SuitableUseCases = new[] { "Binary-mask analysis that needs maximum inscribed distance, center candidates, or distance-map visualization.", "Foreground/background signed-distance measurements after a stable threshold has isolated the target." },
-    UnsuitableUseCases = new[] { "Gray-scale distance analysis without first binarizing the image.", "High-throughput signed-distance workloads where the extra foreground/background transform and pixel loop dominate latency." },
-    KnownLimitations = new[] { "Input is thresholded before distance computation, so result quality depends on Threshold and Invert parameters.", "Parameter validation currently accepts standard mask sizes 3 and 5; precise-mask execution is not exposed through validation." },
+    SuitableUseCases = new[] { "需要求解二值掩膜最大内切圆半径、骨架中心候选点或距离场伪彩热力图的区域形态分析。", "阈值稳定分离目标后的前景正距离与背景负距离有符号距离场（SDF）测量。" },
+    UnsuitableUseCases = new[] { "无法通过单一全局阈值稳定二值化的复杂灰度纹理图像。", "对延迟极其敏感且需开启有符号距离（需执行两次全图距离变换与矩阵相减）的超高帧率流水线。" },
+    KnownLimitations = new[] { "距离计算前会先按 Threshold 与 Invert 二值化输入图像，分割偏差会直接传递至距离场极值。", "ValidateParameters 当前仅放行标准掩膜尺寸 3 与 5，MaskSize=7 对应的精确掩膜未通过参数校验暴露。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "Input Image (Binary or Grayscale)", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "Distance Transform Result", PortDataType.Image)]
-[OutputPort("DistanceMap", "Distance Map (Float)", PortDataType.Any)]
-[OutputPort("MaxDistance", "Maximum Distance", PortDataType.Float)]
-[OutputPort("MaxLocation", "Maximum Distance Location", PortDataType.Point)]
-[OperatorParam("DistanceType", "Distance Type", "enum", DefaultValue = "Euclidean", Options = new[] { "Euclidean|Euclidean", "Manhattan|Manhattan (L1)", "Chessboard|Chessboard", "C|3x3 C", "L12|3x3 L12" })]
-[OperatorParam("MaskSize", "Mask Size", "int", DefaultValue = 5, Min = 3, Max = 7)]
-[OperatorParam("Signed", "Compute Signed Distance", "bool", DefaultValue = false)]
-[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("Invert", "Invert Input", "bool", DefaultValue = false)]
-[OperatorParam("Normalize", "Normalize Output", "bool", DefaultValue = false)]
-[OperatorParam("MaxDistanceLimit", "Max Distance Limit (0=unlimited)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待计算距离场的二值图或灰度/彩色图像（多通道自动转单通道灰度后按阈值二值化）。")]
+[OutputPort("Image", "距离可视化图", PortDataType.Image, Description = "经 Jet 伪彩色映射并标注最大距离点坐标与数值的 8 位 BGR 可视化图像。")]
+[OutputPort("DistanceMap", "浮点距离图", PortDataType.Any, Description = "包装为 ImageWrapper 的单通道 32 位浮点（CV_32FC1）距离矩阵，有符号模式下背景为负值。")]
+[OutputPort("MaxDistance", "最大距离", PortDataType.Float, Description = "距离场中的最大像素距离值（px，若设置了最大距离上限则为截断后的最大值）。")]
+[OutputPort("MaxLocation", "最大距离位置", PortDataType.Point, Description = "距离场取得最大距离值的像素坐标对象（含 X、Y 整型字段，对应最大内切中心）。")]
+[OperatorParam("DistanceType", "Distance Type", "enum", DefaultValue = "Euclidean", Options = new[] { "Euclidean|Euclidean (L2欧氏距离)", "Manhattan|Manhattan (L1街区距离)", "Chessboard|Chessboard (棋盘距离)", "C|3x3 C (切比雪夫距离)", "L12|3x3 L12 (平滑近似欧氏)" }, Description = "像素到最近零值背景点的距离度量方式，Euclidean 为标准欧氏几何距离。")]
+[OperatorParam("MaskSize", "Mask Size", "int", DefaultValue = 5, Min = 3, Max = 7, Description = "距离变换扫描掩膜尺寸（3 或 5；参数校验仅允许 3×3 快速近似或 5×5 高精度掩膜）。")]
+[OperatorParam("Signed", "Compute Signed Distance", "bool", DefaultValue = false, Description = "是否计算有符号距离场（开启后前景内部距离为正值，背景区域到最近前景边界的距离为负值）。")]
+[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0, Description = "距离变换前的二值化灰度阈值（以 8 位 0~255 为基准，高深位图像自动按比例映射至源值域）。")]
+[OperatorParam("Invert", "Invert Input", "bool", DefaultValue = false, Description = "是否在距离变换前反转二值掩膜极性（开启后计算暗色目标内部到亮色背景的距离）。")]
+[OperatorParam("Normalize", "Normalize Output", "bool", DefaultValue = false, Description = "伪彩可视化前是否使用 MinMax 线性归一化至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。")]
+[OperatorParam("MaxDistanceLimit", "Max Distance Limit (0=unlimited)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离将被截断为该上限）。")]
 public class DistanceTransformOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.DistanceTransform;

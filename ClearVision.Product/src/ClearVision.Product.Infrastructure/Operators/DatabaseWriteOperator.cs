@@ -21,14 +21,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "database",
     Keywords = new[] { "数据库", "写入", "存储", "SQL", "SQLite", "SQLServer", "MySQL", "Upsert" },
     Version = "1.1.0")]
-[InputPort("Data", "数据", PortDataType.Any, IsRequired = true)]
-[InputPort("RecordId", "记录ID", PortDataType.String, IsRequired = false)]
-[OutputPort("Status", "状态", PortDataType.Boolean)]
-[OutputPort("RecordId", "记录ID", PortDataType.String)]
-[OperatorParam("ProfileId", "数据库Profile", "string", DefaultValue = "")]
-[OperatorParam("ConnectionString", "连接字符串", "string", DefaultValue = "")]
-[OperatorParam("TableName", "表名", "string", DefaultValue = "InspectionResults")]
-[OperatorParam("DbType", "数据库类型", "enum", DefaultValue = "SQLite", Options = new[] { "SQLite|SQLite", "SQLServer|SQLServer", "MySQL|MySQL" })]
+[AlgorithmInfo(
+    Name = "受服务端数据库 Profile 管控的多方言自动建表与幂等 Upsert 持久化",
+    CoreApi = "IExecutionResourceProfileResolver.ResolveDatabase + IDatabaseWriteProvider(SQLite/SQLServer/MySQL) + JsonSerializer",
+    ImplementationStrategy = "通过服务端 ProfileId 与表名白名单解析权威连接字符串、数据库方言与合法标识符表名，将输入 Data 序列化为紧凑 JSON 并生成或校验不超过 128 字符的 RecordId；利用 SHA-256 键控的有界建表缓存（上限 512）与引用计数互斥锁按需初始化结果表，并以最多 3 次线性退避重试处理瞬态异常执行参数化 Upsert。",
+    TimeComplexity = "O(L)，L 为输入对象 JSON 序列化字节长度，受数据库磁盘或网络事务 I/O 主导",
+    TypicalLatency = "本地 SQLite 通常 1~10 ms；局域网 SQL Server / MySQL 通常 3~30 ms",
+    SpaceComplexity = "O(L) 序列化缓冲 + 最多 512 条静态建表状态缓存",
+    SuitableUseCases = new[] { "将每件产品的视觉检测汇总指标、条码与时间戳以主键幂等更新（Upsert）方式持久化至本地 SQLite 或工厂关系型数据库。", "利用外部传入的工件条码或流水号作为 RecordId 防止重检时产生重复脏记录。" },
+    UnsuitableUseCases = new[] { "直接将未压缩原始大图（ImageWrapper/Mat）塞入 Data 写入关系表 JSON 字段（图像落盘应使用图像保存算子，数据库仅存路径）。", "需要自定义多列宽表 Schema 映射的复杂报表写入（本算子统一写入标准 RecordId/DataJson/Timestamp 结构表）。" },
+    KnownLimitations = new[] { "运行时实际使用的连接字符串、数据库类型与授权表名均由服务端 ProfileId 解析决定，表名仅允许字母或下划线开头并由字母、数字、下划线组成。", "显式传入非 null 的 RecordId 时不得为空白字符串，且最大长度不能超过 128 个字符。" },
+    Dependencies = new[] { "Microsoft.Data.Sqlite", "Microsoft.Data.SqlClient", "MySqlConnector" }
+)]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = true, Description = "待持久化的必填检测结果对象或字典，写入前自动序列化为紧凑 JSON 文本。")]
+[InputPort("RecordId", "记录ID", PortDataType.String, IsRequired = false, Description = "可选的业务唯一主键（最长 128 字符，如产品条码）；未连接或为 null 时自动生成 32 位无连字符 GUID。")]
+[OutputPort("Status", "状态", PortDataType.Boolean, Description = "记录成功通过建表校验并完成数据库 Upsert 提交时输出 true。")]
+[OutputPort("RecordId", "记录ID", PortDataType.String, Description = "本次实际写入数据库的记录主键值（透传外部传入的 RecordId 或回显自动生成的 GUID）。")]
+[OperatorParam("ProfileId", "数据库Profile", "string", DefaultValue = "", Description = "服务端预授权的数据库连接 Profile 标识（必填，运行时以此解析连接凭据、数据库类型与表名白名单）。")]
+[OperatorParam("ConnectionString", "连接字符串", "string", DefaultValue = "", Description = "兼容保留的连接配置项；受控执行环境下实际连接串由服务端 ProfileId 安全托管下发，避免流程明文泄露凭据。")]
+[OperatorParam("TableName", "表名", "string", DefaultValue = "InspectionResults", Description = "请求写入的目标数据表名（仅限字母/下划线开头加字母数字下划线，且须通过服务端 Profile 授权；留空默认 InspectionResults）。")]
+[OperatorParam("DbType", "数据库类型", "enum", DefaultValue = "SQLite", Options = new[] { "SQLite|SQLite轻量库", "SQLServer|SQL Server数据库", "MySQL|MySQL数据库" }, Description = "目标关系型数据库引擎方言类型（运行时与所选服务端数据库 Profile 配置保持一致）。")]
 public sealed class DatabaseWriteOperator : OperatorBase
 {
     private const int CommandTimeoutSeconds = 5;

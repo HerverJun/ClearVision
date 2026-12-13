@@ -20,15 +20,27 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "add"
 )]
-[InputPort("Image1", "图像1", PortDataType.Image, IsRequired = true)]
-[InputPort("Image2", "图像2", PortDataType.Image, IsRequired = true)]
-[OutputPort("Image", "合成图像", PortDataType.Image)]
-[OperatorParam("Scale1", "图像1权重", "double", DefaultValue = 1.0, Min = 0, Max = 10.0)]
-[OperatorParam("Scale2", "图像2权重", "double", DefaultValue = 1.0, Min = 0, Max = 10.0)]
-[OperatorParam("Offset", "亮度偏移", "double", DefaultValue = 0, Min = -255, Max = 255)]
-[OperatorParam("SizeMismatchPolicy", "尺寸不一致策略", "enum", DefaultValue = "Resize", Options = new[] { "Resize|Resize", "Fail|Fail", "Crop|CropToOverlap", "AnchorPaste|AnchorPaste" })]
-[OperatorParam("OffsetX", "图像2偏移X", "int", DefaultValue = 0, Min = -100000, Max = 100000)]
-[OperatorParam("OffsetY", "图像2偏移Y", "int", DefaultValue = 0, Min = -100000, Max = 100000)]
+[AlgorithmInfo(
+    Name = "双图像对齐与线性加权叠加",
+    CoreApi = "Cv2.CvtColor / Mat.ConvertTo / Cv2.Resize / Cv2.AddWeighted",
+    ImplementationStrategy = "以 Image1 为基准尺寸、通道与位深，自动将 Image2 转换对齐通道（1/3/4 通道互转）与位深，按 SizeMismatchPolicy 执行缩放、报错、左上角重叠区裁剪或带偏移锚点粘贴后，调用 Cv2.AddWeighted 计算饱和线性加权和。",
+    TimeComplexity = "O(W_1×H_1×C_1)",
+    TypicalLatency = "常规百万像素图像叠加耗时约 1~4 毫秒（若触发跨尺寸 Resize 或位深/通道转换则略增）",
+    SpaceComplexity = "O(W_1×H_1×C_1)",
+    SuitableUseCases = new[] { "多光源或多曝光采集图像的线性亮度补偿叠加与特征增强合并", "将局部掩膜、标记图层或辅助纹理按指定偏移坐标（AnchorPaste）叠加至基准画布" },
+    UnsuitableUseCases = new[] { "需要保留超出位深上限溢出的无饱和高精度累积（整数位深下 AddWeighted 会做饱和截断，如 8U 截断至 255）", "存在未配准几何旋转或视差的双相机图像直接叠加（会产生重影，需先做几何变换或拼接配准）" },
+    KnownLimitations = new[] { "输出图像的分辨率、通道数与位深始终以 Image1 为基准；尺寸相同时忽略偏移量直接叠加（仅尺寸不同且选 AnchorPaste 时应用 OffsetX/OffsetY）", "通道自动对齐仅支持 1、3、4 通道之间的转换，双通道（如复数频谱）与其他通道数混用会返回失败" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image1", "图像1", PortDataType.Image, IsRequired = true, Description = "作为输出画布尺寸、通道数（1/3/4）与数值位深基准的第一幅输入图像。")]
+[InputPort("Image2", "图像2", PortDataType.Image, IsRequired = true, Description = "待与图像1叠加的第二幅输入图像，通道数（1/3/4）或位深不一致时会自动向图像1对齐。")]
+[OutputPort("Image", "合成图像", PortDataType.Image, Description = "按 dst = saturate(Image1×Scale1 + Image2×Scale2 + Offset) 计算得到的合成图像，尺寸与类型同图像1。")]
+[OperatorParam("Scale1", "图像1权重", "double", Description = "第一幅图像（Image1）的线性乘性权重系数（范围 0~10.0，1.0 表示原强度叠加）。", DefaultValue = 1.0, Min = 0, Max = 10.0)]
+[OperatorParam("Scale2", "图像2权重", "double", Description = "第二幅图像（Image2）对齐后的线性乘性权重系数（范围 0~10.0，1.0 表示原强度叠加）。", DefaultValue = 1.0, Min = 0, Max = 10.0)]
+[OperatorParam("Offset", "亮度偏移", "double", Description = "两幅图像加权求和后附加的全局标量亮度偏置值（范围 -255~255）。", DefaultValue = 0, Min = -255, Max = 255)]
+[OperatorParam("SizeMismatchPolicy", "尺寸不一致策略", "enum", Description = "两图宽高不一致时的对齐策略：Resize 缩放图像2至图像1尺寸，Fail 直接报错，Crop 取左上重叠区，AnchorPaste 按偏移粘贴。", DefaultValue = "Resize", Options = new[] { "Resize|缩放对齐", "Fail|严格报错", "Crop|重叠区裁剪", "AnchorPaste|锚点偏移粘贴" })]
+[OperatorParam("OffsetX", "图像2偏移X", "int", Description = "尺寸不一致且策略为 AnchorPaste 时，图像2相对于图像1左上角原点的水平 X 偏移量（单位 px，正值向右）。", DefaultValue = 0, Min = -100000, Max = 100000)]
+[OperatorParam("OffsetY", "图像2偏移Y", "int", Description = "尺寸不一致且策略为 AnchorPaste 时，图像2相对于图像1左上角原点的垂直 Y 偏移量（单位 px，正值向下）。", DefaultValue = 0, Min = -100000, Max = 100000)]
 public class ImageAddOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageAdd;

@@ -15,22 +15,46 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "angle-measure",
     Keywords = new[] { "Angle", "ThreePoint", "LineAngle", "Degree", "Radian" }
 )]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Point1", "Point 1", PortDataType.Point, IsRequired = false)]
-[InputPort("Point2", "Point 2", PortDataType.Point, IsRequired = false)]
-[InputPort("Point3", "Point 3", PortDataType.Point, IsRequired = false)]
-[InputPort("Line1", "Line 1", PortDataType.LineData, IsRequired = false)]
-[InputPort("Line2", "Line 2", PortDataType.LineData, IsRequired = false)]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("Angle", "Angle", PortDataType.Float)]
-[OutputPort("Vertex", "Vertex", PortDataType.Point)]
-[OperatorParam("Point1X", "Point1 X", "int", DefaultValue = 0)]
-[OperatorParam("Point1Y", "Point1 Y", "int", DefaultValue = 0)]
-[OperatorParam("Point2X", "Point2 X", "int", DefaultValue = 100)]
-[OperatorParam("Point2Y", "Point2 Y", "int", DefaultValue = 100)]
-[OperatorParam("Point3X", "Point3 X", "int", DefaultValue = 200)]
-[OperatorParam("Point3Y", "Point3 Y", "int", DefaultValue = 0)]
-[OperatorParam("Unit", "Angle Unit", "enum", DefaultValue = "Degree", Options = new[] { "Degree|Degree", "Radian|Radian" })]
+[AlgorithmInfo(
+    Name = "二维三点/双线矢量夹角测量与不确定度传播",
+    CoreApi = "MeasurementGeometryHelper.AngleBetweenLineDirections / ThreePointAngleRadians / PropagateThreePointAngleUncertaintyDegrees（夹角与不确定度传播）, Cv2.Line/Circle/PutText",
+    ImplementationStrategy = "优先解析 Line1/Line2 双直线模式（求无限延长线交点为顶点并计算方向夹角），否则解析三点输入或回退坐标参数；执行零长度退化臂校验后计算夹角，并基于端点定位标准差进行一阶角度不确定度传播与可视化叠加。",
+    TimeComplexity = "O(1)（几何解析与误差传播）+ O(W*H)（结果图像克隆与绘制）",
+    TypicalLatency = "纯几何计算 < 0.1 ms，含 2MP 图像克隆与叠加约 1~3 ms",
+    SpaceComplexity = "O(W*H)（克隆输出可视化图像）",
+    SuitableUseCases = new[]
+    {
+        "上游卡尺或直线拟合输出的两条边缘直线夹角测量（如倒角、折弯角、V 型槽角度）。",
+        "基于三个亚像素特征点或标定点的局部几何夹角计算与不确定度评估。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "未经过边缘或特征提取的原始图像直接测角（本算子不直接从图像搜索边缘）。",
+        "存在显著透视畸变且未做相机标定与平面校正的三维空间真实角度测量。"
+    },
+    KnownLimitations = new[]
+    {
+        "两线模式计算无向直线方向夹角（0°~90°），三点模式计算有向顶点内角（0°~180°），需按几何语义选择输入模式。",
+        "任一测角臂长度小于 1e-9 px 时将判定为退化几何并返回失败；未提供上游定位方差时回退采用 0.5 px 默认点位标准差估计不确定度。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "用于绘制测量角度几何叠加层的输入图像。")]
+[InputPort("Point1", "点 1", PortDataType.Point, IsRequired = false, Description = "三点测角模式的第一臂端点（像素坐标 px），未连接时回退使用 Point1X/Point1Y 参数。")]
+[InputPort("Point2", "点 2", PortDataType.Point, IsRequired = false, Description = "三点测角模式的夹角顶点（像素坐标 px），未连接时回退使用 Point2X/Point2Y 参数。")]
+[InputPort("Point3", "点 3", PortDataType.Point, IsRequired = false, Description = "三点测角模式的第二臂端点（像素坐标 px），未连接时回退使用 Point3X/Point3Y 参数。")]
+[InputPort("Line1", "直线 1", PortDataType.LineData, IsRequired = false, Description = "两线测角模式的第一条输入直线（像素域 LineData），与 Line2 同时提供时优先启用两线测角。")]
+[InputPort("Line2", "直线 2", PortDataType.LineData, IsRequired = false, Description = "两线测角模式的第二条输入直线（像素域 LineData），与 Line1 同时提供时优先启用两线测角。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了测角顶点、边线及角度读数的可视化图像。")]
+[OutputPort("Angle", "Angle", PortDataType.Float, Description = "测得的夹角数值，单位由 Unit 参数决定（角度 ° 或弧度 rad）。")]
+[OutputPort("Vertex", "顶点", PortDataType.Point, Description = "夹角顶点的亚像素图像坐标（px）；两线平行无交点时取两线段中点的均值位置。")]
+[OperatorParam("Point1X", "Point1 X", "int", DefaultValue = 0, Description = "未连接 Point1 输入端口时使用的第一臂端点 X 像素坐标（px）。")]
+[OperatorParam("Point1Y", "Point1 Y", "int", DefaultValue = 0, Description = "未连接 Point1 输入端口时使用的第一臂端点 Y 像素坐标（px）。")]
+[OperatorParam("Point2X", "Point2 X", "int", DefaultValue = 100, Description = "未连接 Point2 输入端口时使用的夹角顶点 X 像素坐标（px）。")]
+[OperatorParam("Point2Y", "Point2 Y", "int", DefaultValue = 100, Description = "未连接 Point2 输入端口时使用的夹角顶点 Y 像素坐标（px）。")]
+[OperatorParam("Point3X", "Point3 X", "int", DefaultValue = 200, Description = "未连接 Point3 输入端口时使用的第二臂端点 X 像素坐标（px）。")]
+[OperatorParam("Point3Y", "Point3 Y", "int", DefaultValue = 0, Description = "未连接 Point3 输入端口时使用的第二臂端点 Y 像素坐标（px）。")]
+[OperatorParam("Unit", "Angle Unit", "enum", DefaultValue = "Degree", Options = new[] { "Degree|角度 (°)", "Radian|弧度 (rad)" }, Description = "输出角度的计量单位，支持角度制（°，0~180）或弧度制（rad，0~π）。")]
 public class AngleMeasurementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.AngleMeasurement;

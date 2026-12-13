@@ -22,6 +22,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "fit", "line fit", "circle fit", "ellipse fit", "ransac", "taubin", "tukey", "subpixel" },
     Version = "1.2.0"
 )]
+[AlgorithmInfo(
+    Name = "多源亚像素点云与正交几何距离 IRLS 鲁棒图元拟合",
+    CoreApi = "DevernaySubpixelEdgeEngine, GeometricFittingEngine (FitLine 正交TLS / FitCircle 加权Taubin+阻尼Gauss-Newton / FitEllipse 加权Halíř-Flusser+Sampson IRLS), Cv2.FindContours",
+    ImplementationStrategy = "支持三类点集来源：ThresholdContour（4x 二值轮廓兼容路径）、SubpixelEdges（1x 原分辨率 Devernay 连续高斯导数亚像素边缘链）及 InputPoints（上游亚像素点云直通）；按最大长度、拟合内点 RMSE 最优或合并全轮廓策略筛选点集后，调用纯托管几何拟合引擎执行 L2、RANSAC 或基于正交几何距离的 Huber/Tukey Biweight 单调 IRLS（含 RANSAC 初值引导）拟合直线、圆或正定椭圆，并输出内点比例、残差统计与不确定度。",
+    TimeComplexity = "点集拟合为 O((R + I) * N)（R 为 RANSAC 迭代数，I 为 IRLS 轮数，N 为拟合点数）；含图像边缘/轮廓提取时附加 O(W*H)",
+    TypicalLatency = "InputPoints 点云直通（数百点）约 0.1~1.5 ms；含 2MP 图像 Devernay 亚像素边缘提取约 8~25 ms",
+    SpaceComplexity = "InputPoints 模式为 O(W*H + N)（结果可视化图像与点云权重缓冲）；SubpixelEdges 模式附加 O(W*H) 双精度梯度场缓冲",
+    SuitableUseCases = new[]
+    {
+        "承接卡尺、圆弧卡尺或亚像素边缘算子输出的点集（InputPoints），对含局部毛刺、遮挡离群点的直线、圆弧或椭圆进行高精度鲁棒几何拟合。",
+        "直接从灰度图开启 SubpixelEdges + RansacGeoTukey，在原分辨率下提取 Devernay 连续亚像素边缘链并拟合最优残差几何图元。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "圆弧或椭圆有效角度覆盖极短（如低于 30°）且伴随高噪声的场景，此时代数与几何圆锥曲线参数病态易导致半径或长短轴发散。",
+        "同一合并点云（AllContours）中包含多个分离目标且目标点数相当、未通过上游 ROI 隔离的多实例同时拟合（本算子单次拟合单个最优图元）。"
+    },
+    KnownLimitations = new[]
+    {
+        "直线至少需 2 点、圆至少需 3 点、椭圆至少需 5 个非共线有效点，点数低于理论下限或 MinPoints 时返回 DegenerateGeometry 失败。",
+        "默认 PointSource=ThresholdContour 与 RobustMethod=LeastSquares 为历史流程兼容配置，高精度工业计量建议切换为 SubpixelEdges 或 InputPoints 并配合 GeoTukey / RansacGeoTukey。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(GeometricFittingEngine))]
 [OperatorGenerationDependency(typeof(GeometricFittingMath))]
 [OperatorGenerationDependency(typeof(GeometricFittingLineSolver))]
@@ -34,22 +58,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("EdgeLowThreshold", DisabledWhenAll = new[] { "PointSource!=SubpixelEdges" }, HiddenWhenAll = new[] { "PointSource!=SubpixelEdges" }, IgnoredWhenAll = new[] { "PointSource!=SubpixelEdges" }, ReasonCode = "GEOFIT_EDGE_LOW_ONLY_IN_SUBPIXEL_MODE")]
 [OperatorParameterRule("EdgeHighThreshold", DisabledWhenAll = new[] { "PointSource!=SubpixelEdges" }, HiddenWhenAll = new[] { "PointSource!=SubpixelEdges" }, IgnoredWhenAll = new[] { "PointSource!=SubpixelEdges" }, ReasonCode = "GEOFIT_EDGE_HIGH_ONLY_IN_SUBPIXEL_MODE")]
 [OperatorParameterRule("ContourSelection", DisabledWhenAll = new[] { "PointSource==InputPoints" }, HiddenWhenAll = new[] { "PointSource==InputPoints" }, IgnoredWhenAll = new[] { "PointSource==InputPoints" }, ReasonCode = "GEOFIT_CONTOUR_SELECTION_NOT_USED_FOR_INPUT_POINTS")]
-[InputPort("Image", "Input Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Points", "Input Points", PortDataType.PointList, IsRequired = false, Description = "可选上游亚像素点集输入（PointSource=InputPoints 时直接拟合该点集并在输入图像上绘制结果）。")]
-[OutputPort("Image", "Result Image", PortDataType.Image)]
-[OutputPort("FitResult", "Fit Result", PortDataType.Any)]
-[OperatorParam("FitType", "Fit Type", "enum", DefaultValue = "Circle", Options = new[] { "Line|Line", "Circle|Circle", "Ellipse|Ellipse" })]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "用于提取二值轮廓或 Devernay 亚像素边缘链、以及绘制拟合几何叠加层的输入图像。")]
+[InputPort("Points", "输入点集", PortDataType.PointList, IsRequired = false, Description = "可选上游亚像素点集输入（PointSource=InputPoints 时直接拟合该点集并在输入图像上绘制结果）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了拟合几何图元（直线/圆/椭圆）及内点/离群点权重着色的可视化图像。")]
+[OutputPort("FitResult", "拟合结果", PortDataType.Any, Description = "结构化拟合结果字典（Dictionary<string, object>，含 Geometry 几何参数字典、InlierCount/InlierRatio、ResidualMean/ResidualRmse/ResidualMax、UncertaintyPx 与 Confidence）。")]
+[OperatorParam("FitType", "Fit Type", "enum", DefaultValue = "Circle", Options = new[] { "Line|直线", "Circle|圆", "Ellipse|椭圆" }, Description = "待拟合的目标二维几何图元类型：直线（至少 2 点）、圆（至少 3 点）或椭圆（至少 5 点）。")]
 [OperatorParam("PointSource", "Point Source", "enum", DefaultValue = "ThresholdContour", Options = new[] { "ThresholdContour|Threshold Contour (兼容二值轮廓)", "SubpixelEdges|Subpixel Edges (1x Devernay亚像素边缘)", "InputPoints|Input Points (上游点集直通)" }, Description = "ThresholdContour 保持默认 4x 二值轮廓兼容路径；SubpixelEdges 采用 1x 原分辨率 Devernay 连续高斯导数提取亚像素边缘链；InputPoints 直接拟合上游输入点集。")]
-[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0)]
-[OperatorParam("MinArea", "Min Contour Area", "int", DefaultValue = 100, Min = 0)]
+[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0, Description = "ThresholdContour 模式下的固定二值化灰度阈值（范围 0~255），用于分割提取前景轮廓。")]
+[OperatorParam("MinArea", "Min Contour Area", "int", DefaultValue = 100, Min = 0, Description = "ThresholdContour 模式下允许参与拟合的候选轮廓最小像素面积（px²，设为 0 表示不限制）。")]
 [OperatorParam("EdgeSigma", "Subpixel Edge Sigma", "double", DefaultValue = 1.2, Min = 0.2, Max = 10.0, Description = "SubpixelEdges 模式下 Devernay 高斯一阶导数平滑尺度。")]
 [OperatorParam("EdgeLowThreshold", "Edge Low Threshold", "double", DefaultValue = 25.0, Min = 1.0, Max = 255.0, Description = "SubpixelEdges 模式下滞后阈值低门限（Sobel 等效梯度量纲）。")]
 [OperatorParam("EdgeHighThreshold", "Edge High Threshold", "double", DefaultValue = 60.0, Min = 1.0, Max = 255.0, Description = "SubpixelEdges 模式下滞后阈值高门限（Sobel 等效梯度量纲）。")]
-[OperatorParam("MinPoints", "Min Points", "int", DefaultValue = 5, Min = 3, Max = 10000)]
-[OperatorParam("ContourSelection", "Contour Selection", "enum", DefaultValue = "BestResidual", Options = new[] { "LargestContour|Largest Contour", "BestResidual|Best Residual", "AllContours|All Contours" })]
-[OperatorParam("RobustMethod", "Robust Method", "enum", DefaultValue = "LeastSquares", Options = new[] { "LeastSquares|LeastSquares", "Ransac|Ransac", "GeoHuber|GeoHuber (几何正交Huber)", "GeoTukey|GeoTukey (几何正交Tukey)", "RansacGeoTukey|RansacGeoTukey (RANSAC+几何Tukey)" })]
-[OperatorParam("RansacIterations", "Ransac Iterations", "int", DefaultValue = 200, Min = 10, Max = 5000)]
-[OperatorParam("RansacInlierThreshold", "Ransac Inlier Threshold", "double", DefaultValue = 2.0, Min = 0.1, Max = 100.0)]
+[OperatorParam("MinPoints", "Min Points", "int", DefaultValue = 5, Min = 3, Max = 10000, Description = "允许执行几何拟合的最少有效采样点数量下限（范围 3~10000），不足时返回退化几何失败。")]
+[OperatorParam("ContourSelection", "Contour Selection", "enum", DefaultValue = "BestResidual", Options = new[] { "LargestContour|最大轮廓/最长边缘链", "BestResidual|拟合残差最优轮廓", "AllContours|合并全部候选轮廓" }, Description = "多候选轮廓或亚像素边缘链的筛选方式：取最长链、按目标图元拟合内点 RMSE 择优或合并全部点集。")]
+[OperatorParam("RobustMethod", "Robust Method", "enum", DefaultValue = "LeastSquares", Options = new[] { "LeastSquares|L2 最小二乘", "Ransac|RANSAC 随机抽样一致", "GeoHuber|GeoHuber (几何正交Huber)", "GeoTukey|GeoTukey (几何正交Tukey)", "RansacGeoTukey|RansacGeoTukey (RANSAC+几何Tukey)" }, Description = "鲁棒几何拟合估计器；存在局部毛刺、缺口或强离群点时推荐使用 RansacGeoTukey 或 GeoTukey。")]
+[OperatorParam("RansacIterations", "Ransac Iterations", "int", DefaultValue = 200, Min = 10, Max = 5000, Description = "RANSAC 或 RansacGeoTukey 模式下随机最小样本集抽样的最大迭代轮数（范围 10~5000）。")]
+[OperatorParam("RansacInlierThreshold", "Ransac Inlier Threshold", "double", DefaultValue = 2.0, Min = 0.1, Max = 100.0, Description = "RANSAC 判定数据点属于一致内点的最大正交几何距离阈值（px，范围 0.1~100.0）。")]
 public class GeometricFittingOperator : OperatorBase
 {
     private const int ContourUpscale = 4;

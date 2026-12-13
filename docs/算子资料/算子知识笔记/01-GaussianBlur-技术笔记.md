@@ -1,7 +1,7 @@
 # GaussianBlur 技术笔记
 
-> **对应算子**: `GaussianBlurOperator` / `OperatorType.Filtering`
-> **OperatorType**: `Filtering`（仓库枚举里同时存在 `GaussianBlur`，但当前类返回的是 `Filtering`）
+> **对应算子**: `GaussianBlurOperator` / 现行正式枚举 `OperatorType.Filtering`（`GaussianBlur` 仅保留为 `legacy-alias`）
+> **正式算子名片**: [`../算子名片/Filtering.md`](../算子名片/Filtering.md)
 > **代码依据**: `ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/GaussianBlurOperator.cs`
 > **相关算子**: [MedianBlur](./02-MedianBlur-技术笔记.md)、[BilateralFilter](./03-BilateralFilter-技术笔记.md)、[CannyEdge](./06-CannyEdge-技术笔记.md)
 > **阅读前置**: 灰度图、卷积、噪声的基本概念

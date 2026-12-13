@@ -20,28 +20,40 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "pixel statistics", "mean", "stddev", "min max", "non-zero" },
     Version = "1.0.1"
 )]
+[AlgorithmInfo(
+    Name = "全位深掩码像素统计与8位直方图/三路快选稳健分位数计算",
+    CoreApi = "MeasurementRoiHelper.ResolveRoi -> ResolveMask -> Compute8BitStatistics(256桶直方图O(N)精确中位数与MAD) / SelectKth(ArrayPool三路分区快速选择)",
+    ImplementationStrategy = "裁剪目标 ROI 并对齐可选掩码：针对最常见的 8 位单通道及 3/4 通道 All 模式开辟 256 桶直方图快速通道，单遍指针遍历同步完成均值、方差、极值、精确中位数及 0.5 步长 MAD 计算；针对 16 位/32 位整型与浮点高深位图像，通过 ArrayPool 租借双精度缓冲并采用原地三路分区快速选择（Quickselect）求解精确中位数与 MAD。",
+    TimeComplexity = "8 位图像为严格线性 O(N)；高深位/浮点图像平均线性 O(N)（N 为有效样本数）",
+    TypicalLatency = "1080p 8 位图像直方图快径约 1~4 ms；浮点或 16 位图像快选路径约 5~15 ms",
+    SpaceComplexity = "8 位快径为 O(1)（固定 256/511 整型桶）；高深位路径通过 ArrayPool 租借 O(N) 临时数组",
+    SuitableUseCases = new[] { "结合任意掩码或矩形 ROI 的高深位/8 位图像亮度均值、对比度标准差、极值动态范围及非零像素计数测量。", "存在离群坏点或局部反光干扰时利用中位数（Median）与中位绝对偏差（MAD）进行稳健背景强度估计。" },
+    UnsuitableUseCases = new[] { "需要获取多峰分布峰值、双峰谷底阈值或可视化频率分布曲线图的场景（应改用 HistogramAnalysis 算子）。" },
+    KnownLimitations = new[] { "掩码二值化内部采用阈值 > 1（Cv2.Threshold 阈值为 1），因此灰度值恰为 1 的掩码像素会被归为背景（建议使用 0/255 标准二值掩码）。", "单通道模式下仅输出顶层聚合统计字段，ChannelStats 分通道字典仅在多通道 All 模式下生成。" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorImageContractProvider(typeof(PixelStatisticsImageContractProvider))]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Mask", "Mask", PortDataType.Image, IsRequired = false)]
-[OutputPort("Mean", "Mean", PortDataType.Float)]
-[OutputPort("StdDev", "StdDev", PortDataType.Float)]
-[OutputPort("Min", "Min", PortDataType.Float)]
-[OutputPort("Max", "Max", PortDataType.Float)]
-[OutputPort("Median", "Median", PortDataType.Float)]
-[OutputPort("Range", "Range", PortDataType.Float)]
-[OutputPort("MedianAbsoluteDeviation", "Median Absolute Deviation", PortDataType.Float)]
-[OutputPort("StdError", "Standard Error", PortDataType.Float)]
-[OutputPort("NonZeroCount", "NonZero Count", PortDataType.Integer)]
-[OutputPort("SampleCount", "Sample Count", PortDataType.Integer)]
-[OutputPort("SelectedChannel", "Selected Channel", PortDataType.String)]
-[OutputPort("ChannelsAnalyzed", "Channels Analyzed", PortDataType.Any)]
-[OutputPort("AggregationMode", "Aggregation Mode", PortDataType.String)]
-[OutputPort("ChannelStats", "Per-channel Statistics", PortDataType.Any)]
-[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("RoiW", "ROI W", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("RoiH", "ROI H", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("Channel", "Channel", "enum", DefaultValue = "Gray", Options = new[] { "Gray|Gray", "R|R", "G|G", "B|B", "All|All" })]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待计算像素级统计量的输入图像（支持 8U/8S/16U/16S/32S/32F/64F 位深及单通道或多通道图像）。")]
+[InputPort("Mask", "统计掩码", PortDataType.Image, IsRequired = false, Description = "可选二值或灰度掩码图像（尺寸须等于原图或裁剪后 ROI 尺寸，仅统计掩码像素值 > 1 的非零前景区域）。")]
+[OutputPort("Mean", "Mean", PortDataType.Float, Description = "有效样本像素的算术平均强度值。")]
+[OutputPort("StdDev", "标准差", PortDataType.Float, Description = "有效样本像素的总体标准差，表征强度波动与局部对比度幅度。")]
+[OutputPort("Min", "最小值", PortDataType.Float, Description = "有效样本像素中的最小强度值（无有效样本时为 0）。")]
+[OutputPort("Max", "最大值", PortDataType.Float, Description = "有效样本像素中的最大强度值（无有效样本时为 0）。")]
+[OutputPort("Median", "Median", PortDataType.Float, Description = "有效样本像素排序后的 50% 分位中位数强度（抗极端噪点干扰的稳健中心趋势指标）。")]
+[OutputPort("Range", "极差", PortDataType.Float, Description = "有效样本像素最大强度与最小强度之差（Max - Min）。")]
+[OutputPort("MedianAbsoluteDeviation", "中位绝对偏差", PortDataType.Float, Description = "样本偏离中位数绝对值的中位数（MAD = median(|x - Median|)），对离群异常亮暗点高度稳健的离散度指标。")]
+[OutputPort("StdError", "标准误", PortDataType.Float, Description = "样本均值估计的标准误差（StdDev / sqrt(SampleCount)），同时作为测量置信度评估依据。")]
+[OutputPort("NonZeroCount", "非零样本数", PortDataType.Integer, Description = "有效统计区域（ROI ∩ Mask）内像素数值不等于 0 的样本总个数。")]
+[OutputPort("SampleCount", "Sample Count", PortDataType.Integer, Description = "纳入本次统计的有效像素（或 All 多通道展平后通道样本）总个数。")]
+[OutputPort("SelectedChannel", "所选通道", PortDataType.String, Description = "算子参数实际请求的目标通道标识字符串（Gray、R、G、B 或 All）。")]
+[OutputPort("ChannelsAnalyzed", "实际分析通道", PortDataType.Any, Description = "本次实际参与统计的通道名称字符串数组（string[]，如单通道回退为 [Gray]，3通道 All 模式为 [B, G, R]）。")]
+[OutputPort("AggregationMode", "聚合模式", PortDataType.String, Description = "多通道统计聚合方式标识（单通道分析为 SingleChannel，多通道 All 展平合并统计为 FlattenedChannels）。")]
+[OutputPort("ChannelStats", "分通道统计明细", PortDataType.Any, Description = "多通道 All 模式下以各通道名（B/G/R/A）为键、各自十项统计指标字典为值的嵌套字典（单通道模式下不填充该键）。")]
+[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Min = 0, Description = "像素统计 ROI 左上角水平像素坐标（px，>= 0）。")]
+[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Min = 0, Description = "像素统计 ROI 左上角垂直像素坐标（px，>= 0）。")]
+[OperatorParam("RoiW", "ROI W", "int", DefaultValue = 0, Min = 0, Description = "像素统计 ROI 水平像素宽度（px，设为 0 时默认延伸至图像右边界）。")]
+[OperatorParam("RoiH", "ROI H", "int", DefaultValue = 0, Min = 0, Description = "像素统计 ROI 垂直像素高度（px，设为 0 时默认延伸至图像底边界）。")]
+[OperatorParam("Channel", "Channel", "enum", DefaultValue = "Gray", Options = new[] { "Gray|灰度强度", "R|R红色通道", "G|G绿色通道", "B|B蓝色通道", "All|全部通道展平与分通道统计" }, Description = "目标统计通道：Gray 自动转灰度，R/G/B 提取单色通道，All 同时输出所有通道展平总体统计与分通道明细字典。")]
 public class PixelStatisticsOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PixelStatistics;

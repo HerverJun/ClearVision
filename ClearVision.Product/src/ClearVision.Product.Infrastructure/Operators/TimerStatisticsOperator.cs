@@ -20,15 +20,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "timer", "elapsed", "cycle time", "ct", "statistics" },
     Version = "1.0.2"
 )]
-[InputPort("Trigger", "Trigger", PortDataType.Any, IsRequired = false)]
-[OutputPort("ElapsedMs", "Elapsed (ms)", PortDataType.Float)]
-[OutputPort("TotalMs", "Total (ms)", PortDataType.Float)]
-[OutputPort("AverageMs", "Average (ms)", PortDataType.Float)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OperatorParam("Mode", "Mode", "enum", DefaultValue = "SingleShot", Options = new[] { "SingleShot|SingleShot", "Cumulative|Cumulative" })]
-[OperatorParam("ResetInterval", "Reset Interval", "int", DefaultValue = 0, Min = 0, Max = 1000000)]
-[OperatorParam("StateTtlMinutes", "State TTL Minutes", "int", DefaultValue = 120, Min = 0, Max = 10080)]
-[OperatorParam("Reset", "Reset History", "bool", DefaultValue = false)]
+[AlgorithmInfo(
+    Name = "基于 Stopwatch 与实例状态隔离的触发周期计时统计",
+    CoreApi = "System.Diagnostics.Stopwatch + ExecutionStateKey 内存状态表 + TTL 过期清理",
+    ImplementationStrategy = "按算子实例 ID 维护独立 Stopwatch 状态机：首次触发启动计时器并输出 0ms，后续每次触发读取距上次触发的间隔毫秒数并重启秒表；在 Cumulative 模式下累加总耗时与平均节拍（CT），支持按定长次数自动归零或手动重置。",
+    TimeComplexity = "单次计时 O(1)；附带惰性扫描过期实例状态 O(M)",
+    TypicalLatency = "< 0.05 ms",
+    SpaceComplexity = "O(1) 每算子实例",
+    SuitableUseCases = new[] { "在线测量工作流相邻两次循环触发之间的产线节拍时间（Cycle Time）与平均吞吐耗时。", "按固定批次间隔（ResetInterval）统计阶段性总耗时与平均间隔。" },
+    UnsuitableUseCases = new[] { "测量单个算子内部执行耗时（本算子测量的是该节点前后两次被调用的时间差，首次调用恒为 0）。", "需要持久化跨会话节拍日志的审计归档。" },
+    KnownLimitations = new[] { "首次执行（或 Reset=true 清空状态后的首次执行）因尚无前序参考时刻，ElapsedMs 固定输出 0。", "当 Reset=true 时本次执行直接移除状态并返回全 0 计数，需恢复为 false 后才重新开始计时。" }
+)]
+[InputPort("Trigger", "触发信号", PortDataType.Any, IsRequired = false, Description = "可选上游触发数据；连接后确保算子按数据流顺序触发，并将原值透传至输出字典 Trigger 键。")]
+[OutputPort("ElapsedMs", "单次间隔(ms)", PortDataType.Float, Description = "距该节点上一次触发所经过的时间间隔（毫秒）；首次触发或重置当次输出 0。")]
+[OutputPort("TotalMs", "累计耗时(ms)", PortDataType.Float, Description = "Cumulative 模式下累计的总间隔毫秒数；SingleShot 模式下等于本次 ElapsedMs。")]
+[OutputPort("AverageMs", "平均间隔(ms)", PortDataType.Float, Description = "Cumulative 模式下累计总耗时除以触发次数的平均周期（毫秒）；SingleShot 模式下等于 ElapsedMs。")]
+[OutputPort("Count", "触发次数", PortDataType.Integer, Description = "Cumulative 模式下的当前周期累计触发次数（含首次启动帧）；SingleShot 模式下恒为 1，重置当次为 0。")]
+[OperatorParam("Mode", "Mode", "enum", DefaultValue = "SingleShot", Options = new[] { "SingleShot|单次间隔", "Cumulative|累计统计" }, Description = "计时统计模式：SingleShot 仅输出相邻两次触发间隔，Cumulative 持续累加总耗时与平均节拍。")]
+[OperatorParam("ResetInterval", "Reset Interval", "int", DefaultValue = 0, Min = 0, Max = 1000000, Description = "Cumulative 模式下的自动清零周期次数（0~1000000）；填 0 表示不自动清零，达到设定次数当帧输出后归零。")]
+[OperatorParam("StateTtlMinutes", "State TTL Minutes", "int", DefaultValue = 120, Min = 0, Max = 10080, Description = "计时器内存状态的空闲保留时长（分钟，0~10080），超时未访问的其他实例状态将被自动清理。")]
+[OperatorParam("Reset", "Reset History", "bool", DefaultValue = false, Description = "为 true 时立即移除当前节点的计时器历史状态并输出全零统计结果。")]
 public class TimerStatisticsOperator : OperatorBase
 {
     private readonly ConcurrentDictionary<ExecutionStateKey, TimerState> _states = new();

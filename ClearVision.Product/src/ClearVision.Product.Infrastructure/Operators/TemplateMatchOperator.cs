@@ -23,6 +23,32 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "模板匹配", "定位", "找图", "Template", "Match", "Locate", "NGVC", "GradientVector" },
     Version = "1.3.0"
 )]
+[AlgorithmInfo(
+    Name = "多域模板匹配与归一化梯度向量匹配（NGVC）",
+    CoreApi = "OpenCvSharp.Cv2.MatchTemplate (Gray/Edge/Gradient) + 逐像素单位梯度向量互相关 (NGVC) + 二次曲面亚像素插值 + IoU NMS",
+    ImplementationStrategy = "将源图像与模板转换至指定匹配域（原始灰度、Otsu 自适应 Canny 边缘、Sobel 归一化梯度幅值或逐像素单位归一化梯度向量场 NGVC），支持固定位姿滑动相关或启用 EnablePoseSearch 执行空间-姿态金字塔旋转尺度粗精搜索；对响应峰进行局部二次插值提取亚像素偏移与峰曲率，并以 IoU 非极大值抑制输出最多 MaxMatches 个目标。",
+    TimeComplexity = "固定位姿约为 O(W*H log(W*H))（OpenCV 频域/滑动卷积）；启用姿态搜索约为 O(sum_l(A_l * S_l * P_l))",
+    TypicalLatency = "固定位姿通常 1~10 ms；启用旋转尺度姿态金字塔搜索视姿态网格大小约 10~80 ms",
+    SpaceComplexity = "O(W*H + W_t*H_t)，用于特征域特征图、双通道梯度向量场与响应矩阵",
+    SuitableUseCases = new[]
+    {
+        "位移为主或小范围旋转缩放下的印刷标识、丝印图案、电子元器件与基准 Mark 点高精度定位。",
+        "存在局部镜面反光、非均匀照明或低对比度衰减的场景（推荐使用 GradientVector 归一化梯度向量域）。",
+        "需要同时输出规范化分数、亚像素峰值偏移、响应峰曲率及多目标列表的定量定位任务。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "存在显著三维透视倾斜或局部柔性形变的目标（应改用平面特征匹配或局部可变形匹配算子）。",
+        "大角度全周（0°~360°）加宽尺度范围的高速稀疏轮廓定位（推荐优先使用旋转尺度模板匹配的 SparseGradient 模式）。"
+    },
+    KnownLimitations = new[]
+    {
+        "模板图像宽高不得超过源图像或有效搜索 ROI 尺寸，否则直接返回执行失败。",
+        "当 Domain 选为 GradientVector 时，底层固定采用归一化梯度向量点积相关，Method 参数不参与计算。",
+        "SqDiff 与 SqDiffNormed 原始响应越小越优，算子已将其统一映射为越大越优的 NormalizedScore（0~1）与 Threshold 比较。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorParameterRule("Method", DisabledWhenAll = new[] { "Domain==GradientVector" }, HiddenWhenAll = new[] { "Domain==GradientVector" }, IgnoredWhenAll = new[] { "Domain==GradientVector" }, ReasonCode = "TEMPLATE_MATCHING_METHOD_FIXED_FOR_GRADIENT_VECTOR")]
 [OperatorParameterRule("RoiX", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
 [OperatorParameterRule("RoiY", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
@@ -37,56 +63,56 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("ScaleMax", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
 [OperatorParameterRule("ScaleStep", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
 [OperatorParameterRule("PyramidLevels", DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true)]
-[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = true)]
-[InputPort("Mask", "搜索掩膜", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Position", "匹配位置", PortDataType.Point)]
-[OutputPort("Score", "匹配分数", PortDataType.Float)]
-[OutputPort("NormalizedScore", "规范化分数", PortDataType.Float)]
-[OutputPort("RawResponse", "原始响应值", PortDataType.Float)]
-[OutputPort("SubpixelOffsetX", "亚像素峰值 X 偏移", PortDataType.Float)]
-[OutputPort("SubpixelOffsetY", "亚像素峰值 Y 偏移", PortDataType.Float)]
-[OutputPort("PeakCurvature", "响应峰曲率", PortDataType.Float)]
-[OutputPort("Angle", "匹配角度", PortDataType.Float)]
-[OutputPort("Scale", "匹配尺度", PortDataType.Float)]
-[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean)]
-[OutputPort("Matches", "匹配列表", PortDataType.Any)]
-[OutputPort("MatchCount", "匹配数量", PortDataType.Integer)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检索的源图像，尺寸必须不小于模板图像，支持灰度图或彩色图。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = true, Description = "用于滑动比对的目标模板图像，宽高不得大于源图像或有效搜索 ROI。")]
+[InputPort("Mask", "搜索掩膜", PortDataType.Image, IsRequired = false, Description = "可选搜索区域或模板有效像素掩膜图像（非零区域参与匹配或允许峰值落点）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "标注了所有检出目标绿色矩形框、红色参考点十字与规范化分数的可视化图像。")]
+[OutputPort("Position", "匹配位置", PortDataType.Point, Description = "最优匹配目标按 OriginMode 折算并叠加亚像素偏移后的参考点坐标 Position(X, Y)。")]
+[OutputPort("Score", "匹配分数", PortDataType.Float, Description = "最优匹配目标的主匹配分数（与 NormalizedScore 一致，范围 0~1，越大越相似）。")]
+[OutputPort("NormalizedScore", "规范化分数", PortDataType.Float, Description = "将各类匹配方法统一映射到 [0, 1] 区间且单调递增的规范化相似度得分。")]
+[OutputPort("RawResponse", "原始响应值", PortDataType.Float, Description = "底层相关矩阵或梯度点积在最佳匹配峰值处的未归一化原始数值响应。")]
+[OutputPort("SubpixelOffsetX", "亚像素峰值 X 偏移", PortDataType.Float, Description = "基于响应面邻域二次插值估计的峰值相对于整像素网格点的 X 亚像素偏移（单位：px）。")]
+[OutputPort("SubpixelOffsetY", "亚像素峰值 Y 偏移", PortDataType.Float, Description = "基于响应面邻域二次插值估计的峰值相对于整像素网格点的 Y 亚像素偏移（单位：px）。")]
+[OutputPort("PeakCurvature", "响应峰曲率", PortDataType.Float, Description = "最佳匹配点局部响应面的二阶曲率指标，反映相关峰的尖锐度与定位确定性。")]
+[OutputPort("Angle", "匹配角度", PortDataType.Float, Description = "最优匹配目标的旋转角度（单位：°；未启用姿态搜索时固定为 0）。")]
+[OutputPort("Scale", "匹配尺度", PortDataType.Float, Description = "最优匹配目标的缩放尺度倍率（未启用姿态搜索时固定为 1.0）。")]
+[OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "是否至少检出 1 个规范化分数不低于 Threshold 阈值的有效匹配目标。")]
+[OutputPort("Matches", "匹配列表", PortDataType.Any, Description = "经 IoU NMS 去重后的匹配目标字典列表，含 Position、Center、TopLeft、Score、Angle、Scale 及亚像素指标。")]
+[OutputPort("MatchCount", "匹配数量", PortDataType.Integer, Description = "达到分数阈值并通过 NMS 去重保留的有效匹配目标总数量。")]
 [OperatorParam("Method", "匹配方法", "enum", DefaultValue = "CCoeffNormed", Options = new[]
 {
-    "CCoeffNormed|CCoeffNormed",
-    "SqDiff|SqDiff",
-    "SqDiffNormed|SqDiffNormed",
-    "CCorr|CCorr",
-    "CCorrNormed|CCorrNormed",
-    "CCoeff|CCoeff"
-})]
+    "CCoeffNormed|归一化相关系数",
+    "SqDiff|平方差",
+    "SqDiffNormed|归一化平方差",
+    "CCorr|互相关",
+    "CCorrNormed|归一化互相关",
+    "CCoeff|相关系数"
+}, Description = "OpenCV 经典滑动模板相似度度量方法；在 GradientVector 域下自动隐藏并由向量点积接管。")]
 [OperatorParam("Domain", "匹配域", "enum", DefaultValue = "Gray", Options = new[]
 {
-    "Gray|Gray",
-    "Edge|Edge",
-    "Gradient|Gradient",
-    "GradientVector|GradientVector"
-})]
-[OperatorParam("Threshold", "匹配分数阈值", "double", DefaultValue = 0.8, Min = 0.0, Max = 1.0)]
-[OperatorParam("MaxMatches", "最大匹配数", "int", DefaultValue = 1, Min = 1, Max = 100)]
-[OperatorParam("UseRoi", "使用 ROI", "bool", DefaultValue = false)]
-[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("RoiWidth", "ROI Width", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("RoiHeight", "ROI Height", "int", DefaultValue = 0, Min = 0)]
-[OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|Center", "TopLeft|TopLeft", "Custom|Custom" })]
-[OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0)]
-[OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0)]
-[OperatorParam("EnablePoseSearch", "启用姿态搜索", "bool", DefaultValue = false)]
-[OperatorParam("AngleStart", "角度起点", "double", DefaultValue = 0.0, Min = -180.0, Max = 180.0)]
-[OperatorParam("AngleExtent", "角度范围", "double", DefaultValue = 0.0, Min = 0.0, Max = 360.0)]
-[OperatorParam("AngleStep", "角度步长", "double", DefaultValue = 1.0, Min = 0.1, Max = 45.0)]
-[OperatorParam("ScaleMin", "最小尺度", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0)]
-[OperatorParam("ScaleMax", "最大尺度", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0)]
-[OperatorParam("ScaleStep", "尺度步长", "double", DefaultValue = 0.05, Min = 0.01, Max = 1.0)]
-[OperatorParam("PyramidLevels", "姿态搜索金字塔层数", "int", DefaultValue = 1, Min = 1, Max = 4)]
+    "Gray|灰度域",
+    "Edge|边缘域",
+    "Gradient|梯度幅值域",
+    "GradientVector|归一化梯度向量域(NGVC)"
+}, Description = "参与匹配计算的特征表示空间：Gray 为灰度，Edge 为边缘，Gradient 为梯度幅值，GradientVector 为抗高光单位梯度向量。")]
+[OperatorParam("Threshold", "匹配分数阈值", "double", DefaultValue = 0.8, Min = 0.0, Max = 1.0, Description = "判定目标匹配有效的最低规范化分数阈值（0.0~1.0）。")]
+[OperatorParam("MaxMatches", "最大匹配数", "int", DefaultValue = 1, Min = 1, Max = 100, Description = "经 IoU 非极大值抑制后单帧最多输出的匹配目标数量上限（1~100）。")]
+[OperatorParam("UseRoi", "使用 ROI", "bool", DefaultValue = false, Description = "是否仅在 RoiX、RoiY、RoiWidth、RoiHeight 指定的矩形子区域内搜索模板。")]
+[OperatorParam("RoiX", "ROI X", "int", DefaultValue = 0, Min = 0, Description = "启用 UseRoi 时，搜索区域左上角在输入图像中的 X 像素坐标（单位：px）。")]
+[OperatorParam("RoiY", "ROI Y", "int", DefaultValue = 0, Min = 0, Description = "启用 UseRoi 时，搜索区域左上角在输入图像中的 Y 像素坐标（单位：px）。")]
+[OperatorParam("RoiWidth", "ROI Width", "int", DefaultValue = 0, Min = 0, Description = "启用 UseRoi 时搜索区域的像素宽度（单位：px，须不小于模板宽度）。")]
+[OperatorParam("RoiHeight", "ROI Height", "int", DefaultValue = 0, Min = 0, Description = "启用 UseRoi 时搜索区域的像素高度（单位：px，须不小于模板高度）。")]
+[OperatorParam("OriginMode", "Origin Mode", "enum", DefaultValue = "Center", Options = new[] { "Center|中心", "TopLeft|左上角", "Custom|自定义" }, Description = "输出 Position 参考点在模板图像坐标系中的基准原点模式（中心、左上角或自定义坐标）。")]
+[OperatorParam("OriginX", "Origin X", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考点在模板图像中的 X 像素坐标（单位：px）。")]
+[OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考点在模板图像中的 Y 像素坐标（单位：px）。")]
+[OperatorParam("EnablePoseSearch", "启用姿态搜索", "bool", DefaultValue = false, Description = "是否开启旋转角度与缩放尺度的金字塔多姿态联合搜索（关闭时仅做纯平移快速匹配）。")]
+[OperatorParam("AngleStart", "角度起点", "double", DefaultValue = 0.0, Min = -180.0, Max = 180.0, Description = "启用姿态搜索时的旋转搜索起始角度（单位：°，范围 -180~180）。")]
+[OperatorParam("AngleExtent", "角度范围", "double", DefaultValue = 0.0, Min = 0.0, Max = 360.0, Description = "启用姿态搜索时从 AngleStart 正向延伸的旋转角度总跨度（单位：°，范围 0~360）。")]
+[OperatorParam("AngleStep", "角度步长", "double", DefaultValue = 1.0, Min = 0.1, Max = 45.0, Description = "启用姿态搜索时在最细层上的旋转角度采样步长（单位：°，0.1~45.0）。")]
+[OperatorParam("ScaleMin", "最小尺度", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0, Description = "启用姿态搜索时的最小缩放倍率下限（0.2~3.0，须不大于 ScaleMax）。")]
+[OperatorParam("ScaleMax", "最大尺度", "double", DefaultValue = 1.0, Min = 0.2, Max = 3.0, Description = "启用姿态搜索时的最大缩放倍率上限（0.2~3.0，须不小于 ScaleMin）。")]
+[OperatorParam("ScaleStep", "尺度步长", "double", DefaultValue = 0.05, Min = 0.01, Max = 1.0, Description = "启用姿态搜索时在最细层上的缩放尺度采样间隔（0.01~1.0）。")]
+[OperatorParam("PyramidLevels", "姿态搜索金字塔层数", "int", DefaultValue = 1, Min = 1, Max = 4, Description = "启用姿态搜索时由粗到精加速搜索构建的图像金字塔层数（1~4 层）。")]
 public class TemplateMatchOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.TemplateMatching;

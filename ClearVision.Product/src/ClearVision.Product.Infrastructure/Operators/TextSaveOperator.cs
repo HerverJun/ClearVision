@@ -22,16 +22,27 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "save text", "export csv", "log", "json export" },
     Version = "1.0.2"
 )]
+[AlgorithmInfo(
+    Name = "基于固定分片文件锁条带与防公式注入的线程安全文本/CSV/JSON 异步落盘",
+    CoreApi = "256 路哈希分片 SemaphoreSlim 文件锁 + CsvSanitizer.FormatField + JsonSerializer + 异步 FileStream/StreamWriter",
+    ImplementationStrategy = "展开路径模板中的 {date}/{time} 占位符并规范化为绝对路径，按 Text/CSV（含单元格防注入清洗）/JSON 构造行文本并可选注入本地时间戳，自动创建父目录后，按规范化路径哈希映射至固定 256 路静态信号量条带串行加锁，以 UTF-8 或 GBK（代码页 936）编码异步追加或覆盖写入磁盘。",
+    TimeComplexity = "O(L)，L 为格式化后的文本长度，受磁盘文件系统 I/O 与同条带并发锁等待约束",
+    TypicalLatency = "单条记录异步追加落盘通常 0.5~5 ms",
+    SpaceComplexity = "O(L) 文本缓冲 + 进程级恒定 256 个信号量对象（零动态路径键内存泄漏）",
+    SuitableUseCases = new[] { "按日期（output_{date}.csv）将每周期测量数值、条码与判定结论逐行追加写入本地生产追溯 CSV 或日志文件。", "将结构化检测对象导出为 UTF-8 或兼容国产旧版 Excel 直开的 GBK 编码文本。" },
+    UnsuitableUseCases = new[] { "在 AppendMode=true 追加模式下向同一 .json 文件反复写入（会生成多段并列 JSON 块而非单个合法根 JSON 数组）。", "高并发多客户端结构化事务查询与主键去重更新（应使用数据库写入算子）。" },
+    KnownLimitations = new[] { "GBK 编码依赖运行环境已注册代码页 936 提供程序；若当前运行时未注册 936 代码页将自动安全回退为 UTF-8 编码。", "CSV 模式不会在新建文件时自动推断写入列头（Header），仅将传入的可枚举集合按逗号拼接为单行数据追加。" }
+)]
 [OperatorParameterRule("FilePath", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ResourceKind = OperatorResourceKind.OutputFile, ReasonCode = "TEXT_SAVE_FILE_PATH_REQUIRED")]
-[InputPort("Data", "Data", PortDataType.Any, IsRequired = false)]
-[InputPort("Text", "Text", PortDataType.String, IsRequired = false)]
-[OutputPort("FilePath", "File Path", PortDataType.String)]
-[OutputPort("Success", "Success", PortDataType.Boolean)]
-[OperatorParam("FilePath", "File Path", "file", DefaultValue = "output_{date}_{time}.txt")]
-[OperatorParam("Format", "Format", "enum", DefaultValue = "Text", Options = new[] { "Text|Text", "CSV|CSV", "JSON|JSON" })]
-[OperatorParam("AppendMode", "Append Mode", "bool", DefaultValue = true)]
-[OperatorParam("AddTimestamp", "Add Timestamp", "bool", DefaultValue = true)]
-[OperatorParam("Encoding", "Encoding", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF8", "GBK|GBK" })]
+[InputPort("Data", "数据", PortDataType.Any, IsRequired = false, Description = "可选的结构化对象、字典或可枚举序列（CSV 模式下列表元素自动展开为一行逗号分隔单元格）。")]
+[InputPort("Text", "Text", PortDataType.String, IsRequired = false, Description = "可选的纯文本输入；在 Text 格式下非空时优先写入该文本，在 JSON/CSV 下当 Data 为空时作为备用数据源。")]
+[OutputPort("FilePath", "File Path", PortDataType.String, Description = "展开 {date}、{time} 占位符并解析为完整绝对路径后的实际写入文件路径。")]
+[OutputPort("Success", "保存成功", PortDataType.Boolean, Description = "文本内容通过分片文件锁成功刷入磁盘文件时输出 true。")]
+[OperatorParam("FilePath", "File Path", "file", DefaultValue = "output_{date}_{time}.txt", Description = "目标保存文件路径模板（必填），支持 {date}（yyyyMMdd）与 {time}（HHmmss）动态占位符，父目录自动创建。")]
+[OperatorParam("Format", "Format", "enum", DefaultValue = "Text", Options = new[] { "Text|纯文本", "CSV|CSV表格", "JSON|JSON格式" }, Description = "落盘文件的数据组织格式：Text 按行输出文本，CSV 按单元格防注入转义拼接，JSON 输出缩进序列化对象。")]
+[OperatorParam("AppendMode", "Append Mode", "bool", DefaultValue = true, Description = "为 true 时在已有文件末尾追加新行（适合连续日志与 CSV 台账）；为 false 时每次覆盖重写整个文件。")]
+[OperatorParam("AddTimestamp", "Add Timestamp", "bool", DefaultValue = true, Description = "为 true 时自动附加本地时间（yyyy-MM-dd HH:mm:ss）：Text/CSV 加在行首方括号，JSON 包裹在顶层 Timestamp 字段。")]
+[OperatorParam("Encoding", "Encoding", "enum", DefaultValue = "UTF8", Options = new[] { "UTF8|UTF-8编码", "GBK|GBK中文编码" }, Description = "文件写入字符编码：跨平台通用推荐 UTF8，需在简体中文 Windows 旧版 Excel 直接双击打开 CSV 时可选 GBK。")]
 public class TextSaveOperator : OperatorBase
 {
     // A fixed stripe table gives every canonical path a stable serialization gate without retaining

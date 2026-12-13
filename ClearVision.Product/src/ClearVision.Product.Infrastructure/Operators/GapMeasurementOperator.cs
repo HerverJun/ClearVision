@@ -19,25 +19,49 @@ namespace ClearVision.Product.Infrastructure.Operators;
     IconName = "gap",
     Keywords = new[] { "gap", "spacing", "pitch", "distance" }
 )]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = false)]
-[InputPort("Points", "Points", PortDataType.PointList, IsRequired = false)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OutputPort("Gaps", "Gaps", PortDataType.Any)]
-[OutputPort("MeanGap", "Mean Gap", PortDataType.Float)]
-[OutputPort("MinGap", "Min Gap", PortDataType.Float)]
-[OutputPort("MaxGap", "Max Gap", PortDataType.Float)]
-[OutputPort("P95Gap", "P95 Gap", PortDataType.Float)]
-[OutputPort("StdDev", "StdDev", PortDataType.Float)]
-[OutputPort("ValidSampleRate", "Valid Sample Rate", PortDataType.Float)]
-[OutputPort("Count", "Count", PortDataType.Integer)]
-[OperatorParam("Direction", "Direction", "enum", DefaultValue = "Auto", Options = new[] { "Horizontal|Horizontal", "Vertical|Vertical", "Auto|Auto" })]
-[OperatorParam("MinGap", "Min Gap", "double", DefaultValue = 0.0, Min = 0.0, Max = 1000000.0)]
-[OperatorParam("MaxGap", "Max Gap", "double", DefaultValue = 0.0, Min = 0.0, Max = 1000000.0)]
-[OperatorParam("ExpectedCount", "Expected Count", "int", DefaultValue = 0, Min = 0, Max = 10000)]
-[OperatorParam("RobustMode", "Robust Mode", "bool", DefaultValue = true)]
-[OperatorParam("OutlierSigmaK", "Outlier Sigma K", "double", DefaultValue = 3.0, Min = 0.5, Max = 10.0)]
-[OperatorParam("MinValidSamples", "Min Valid Samples", "int", DefaultValue = 0, Min = 0, Max = 256)]
-[OperatorParam("MultiScanCount", "Multi Scan Count", "int", DefaultValue = 8, Min = 1, Max = 64)]
+[AlgorithmInfo(
+    Name = "点集主轴差分与多子带聚合投影卡尺间隙统计",
+    CoreApi = "Cv2.Reduce (分段行/列均值投影), IndustrialCaliperKernel.EstimateEdgeThreshold / DetectEdges / BuildPairs / DetectBrightStripeCenters, MAD 离群滤波",
+    ImplementationStrategy = "支持双输入路径：当提供不少于 2 个特征点时，按指定方向或最大坐标跨度主轴排序并计算相邻正差分；当仅输入图像时，按 MultiScanCount 划分子带调用 Cv2.Reduce 聚合一维灰度剖面（Auto 下对比横纵投影方差择优），通过 IndustrialCaliperKernel 配对亮/暗条带边缘并择优选取方差更稳定的条带间净间隙（无配对时回退至亮条带中心节距），最后执行上下界过滤、MAD 鲁棒离群剔除及低对比度/过曝诊断。",
+    TimeComplexity = "点集模式 O(P log P)（P 为输入点数）；图像投影模式 O(W*H + L log L)（L 为主轴像素长度）",
+    TypicalLatency = "点集模式 < 0.2 ms；2MP 图像多子带投影模式约 1.5~5 ms",
+    SpaceComplexity = "O(W*H + L)（灰度/可视化图像缓冲及一维聚合投影数组）",
+    SuitableUseCases = new[]
+    {
+        "连接器排针、引脚阵列、光栅条纹或散热鳍片的周期性相邻间隙均值、P95 与一致性标准差统计。",
+        "接收上游多目标定位点列表（Points），直接计算水平或垂直排布特征的相邻像素间距分布。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "目标呈显著任意倾斜角度（非水平/垂直对齐）且未经旋转校正的图像直投测距。",
+        "视野内包含大面积复杂无关背景干扰、未裁剪至周期性目标局部区域的整图投影。"
+    },
+    KnownLimitations = new[]
+    {
+        "点集与图像投影均沿正交像素轴（水平 X 或垂直 Y）度量间距，倾斜排列目标会引入余弦投影偏差。",
+        "图像模式下若条带边缘无法成对闭合，将自动回退为相邻亮条带中心距（节距 Pitch）作为间隙估计。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "图像多子带投影测距模式的输入图像，或在提供 Points 输入时作为可视化绘制底图（与 Points 至少提供一个）。")]
+[InputPort("Points", "特征点列表", PortDataType.PointList, IsRequired = false, Description = "直接参与间距计算的特征点集合（IEnumerable<Position> 等，单位 px）；不少于 2 点时优先执行点集测距。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了排序点连线或投影边缘位置线及间隙统计摘要的可视化图像。")]
+[OutputPort("Gaps", "间隙列表", PortDataType.Any, Description = "经范围过滤与鲁棒离群剔除后保留的有效相邻像素间隙列表（List<double>，单位 px）。")]
+[OutputPort("MeanGap", "平均间隙", PortDataType.Float, Description = "所有有效间隙样本的算术平均值（px）。")]
+[OutputPort("MinGap", "Min Gap", PortDataType.Float, Description = "所有有效间隙样本中的最小像素间距（px）。")]
+[OutputPort("MaxGap", "Max Gap", PortDataType.Float, Description = "所有有效间隙样本中的最大像素间距（px）。")]
+[OutputPort("P95Gap", "P95 间隙", PortDataType.Float, Description = "有效间隙样本升序排列后的第 95 百分位像素间距（px）。")]
+[OutputPort("StdDev", "标准差", PortDataType.Float, Description = "有效间隙样本的样本标准差（px），用于衡量多间隙排布的均匀度。")]
+[OutputPort("ValidSampleRate", "有效样本率", PortDataType.Float, Description = "过滤与离群剔除后保留的有效间隙数占原始检出间隙数的比例（范围 0~1）。")]
+[OutputPort("Count", "有效数量", PortDataType.Integer, Description = "最终保留的有效间隙样本数量。")]
+[OperatorParam("Direction", "Direction", "enum", DefaultValue = "Auto", Options = new[] { "Horizontal|水平方向", "Vertical|垂直方向", "Auto|自动主轴" }, Description = "间隙度量与投影扫描方向；Auto 按点集最大跨度或横纵投影方差自动选择主轴。")]
+[OperatorParam("MinGap", "Min Gap", "double", DefaultValue = 0.0, Min = 0.0, Max = 1000000.0, Description = "允许保留的最小像素间隙下界（px）；设为 0 表示不限制最小间隙。")]
+[OperatorParam("MaxGap", "Max Gap", "double", DefaultValue = 0.0, Min = 0.0, Max = 1000000.0, Description = "允许保留的最大像素间隙上界（px）；设为 0 表示不限制最大间隙。")]
+[OperatorParam("ExpectedCount", "Expected Count", "int", DefaultValue = 0, Min = 0, Max = 10000, Description = "最多截取保留的前 N 个间隙样本数量上限（0~10000）；设为 0 表示保留全部有效样本。")]
+[OperatorParam("RobustMode", "Robust Mode", "bool", DefaultValue = true, Description = "是否启用 MAD 鲁棒离群间隙剔除，并在图像投影边缘检测中采用更稳健的高斯平滑（σ=1.6）。")]
+[OperatorParam("OutlierSigmaK", "Outlier Sigma K", "double", DefaultValue = 3.0, Min = 0.5, Max = 10.0, Description = "RobustMode 开启时基于 MAD 鲁棒标准差（1.4826×MAD）剔除异常间隙的 σ 倍数阈值（0.5~10.0）。")]
+[OperatorParam("MinValidSamples", "Min Valid Samples", "int", DefaultValue = 0, Min = 0, Max = 256, Description = "判定测量有效所需的最少间隙样本数门禁（0~256）；设为 0 表示不强制要求最少样本数。")]
+[OperatorParam("MultiScanCount", "Multi Scan Count", "int", DefaultValue = 8, Min = 1, Max = 64, Description = "图像投影模式下沿正交方向划分平行子带分段投影求均值的条带数（1~64），用于平滑局部噪声。")]
 public class GapMeasurementOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.GapMeasurement;

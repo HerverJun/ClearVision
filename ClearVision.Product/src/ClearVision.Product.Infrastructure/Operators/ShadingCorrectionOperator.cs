@@ -21,38 +21,50 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "shading", "flat field", "illumination", "background", "polynomial", "vignetting" },
     Version = "1.1.0"
 )]
+[AlgorithmInfo(
+    Name = "多模型平场照度补偿与阴影暗角校正",
+    CoreApi = "ShadingCorrectionEngine.FitRobustPolynomialBackground / ShadingCorrectionEngine.ApplySafeFlatFieldDivision / Cv2.GaussianBlur / Cv2.MorphologyEx",
+    ImplementationStrategy = "单通道直接处理，三通道按 ColorMode 在 YUV 亮度通道（LumaOnly）或逐通道（PerChannel）估计背景照度场（支持外部白板背景、大核高斯、最高 64 维网格 6 轮迭代鲁棒 2/3 阶多项式曲面、降采样形态学开/闭包络及形态学顶帽），除顶帽外统一在 32F/64F 浮点域执行扣除暗偏置与最大增益限幅的安全平场除法并还原位深。",
+    TimeComplexity = "平场/多项式曲面展开约 O(W×H×C)，降采样形态学约 O((W/D)×(H/D)×(K/D)² + W×H)，大核高斯约 O(W×H×K)",
+    TypicalLatency = "PolynomialSurface（64 维网格拟合）与带 DownsampleFactor 的 MorphologicalBackground 在百万像素图像上通常仅需数毫秒至十余毫秒；大核原分辨率高斯/顶帽随 KernelSize 增大而升高",
+    SpaceComplexity = "O(W×H×C)",
+    SuitableUseCases = new[] { "广角镜头四周暗角（Vignetting）、单侧斜射光源渐变阴影或线阵相机横向照度衰减的平场均匀化补偿", "无参考白板图时在含局部缺陷或字符的工作图上直接通过鲁棒多项式曲面或降采样形态学包络拟合并消除低频背景起伏" },
+    UnsuitableUseCases = new[] { "前景目标占据画面绝大部分面积且无足够真实背景区域可供采样时的无参考单图背景估计（应改用预先采集的标准白板走 DivideByBackground 模式）", "镜面金属局部强烈过曝饱和区域（像素已截断到满量程，平场除法无法恢复丢失的高光纹理细节）" },
+    KnownLimitations = new[] { "仅支持 1 通道或 3 通道图像（CV_8U/CV_16U/CV_32F/CV_64F 且拒绝 NaN/Infinity），其中双精度三通道 CV_64FC3 不支持 LumaOnly 模式（需改用 PerChannel）", "Background 输入端口仅在 Method=DivideByBackground 时必填且要求分辨率与位深严格一致；在其他 4 种自估计模式下若连接传入了 Background 图像会直接报错拒绝" },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
 [OperatorGenerationDependency(typeof(ShadingCorrectionEngine))]
 [OperatorImageContractProvider(typeof(ShadingCorrectionExactImageContractProvider))]
-[InputPort("Image", "Image", PortDataType.Image, IsRequired = true)]
-[InputPort("Background", "Background", PortDataType.Image, IsRequired = false)]
-[OutputPort("Image", "Image", PortDataType.Image)]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "GaussianModel", Options = new[]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待补偿光照不均与暗角的输入图像，支持 CV_8U、CV_16U、CV_32F 或 CV_64F 位深的 1 通道或 3 通道图像（拒绝 NaN/Infinity；CV_64FC3 仅支持 PerChannel）。")]
+[InputPort("Background", "背景图像", PortDataType.Image, IsRequired = false, Description = "仅在 Method 为 DivideByBackground 时必填的参考白板/平场背景图（尺寸与位深须与输入图像一致，3 通道输入可配 1 或 3 通道背景）；其他模式下严禁传入。")]
+[OutputPort("Image", "校正图像", PortDataType.Image, Description = "完成照度均匀化或顶帽背景扣除后的输出图像，保留输入图像的分辨率、通道数与数值位深。")]
+[OperatorParam("Method", "Method", "enum", Description = "背景照度建模与校正方法：支持外部白板平场除法、大核高斯背景、形态学顶帽差值、鲁棒二维多项式曲面拟合及降采样形态学背景包络。", DefaultValue = "GaussianModel", Options = new[]
 {
-    "DivideByBackground|DivideByBackground",
-    "GaussianModel|GaussianModel",
-    "MorphologicalTopHat|MorphologicalTopHat",
-    "PolynomialSurface|PolynomialSurface",
-    "MorphologicalBackground|MorphologicalBackground"
+    "DivideByBackground|背景平场除法",
+    "GaussianModel|高斯背景模型",
+    "MorphologicalTopHat|形态学顶帽",
+    "PolynomialSurface|鲁棒多项式曲面",
+    "MorphologicalBackground|降采样形态学背景"
 })]
-[OperatorParam("KernelSize", "Kernel Size", "int", DefaultValue = 51, Min = 3, Max = 501)]
-[OperatorParam("ColorMode", "Color Mode", "enum", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|LumaOnly", "PerChannel|PerChannel" })]
-[OperatorParam("PolynomialOrder", "Polynomial Order", "enum", DefaultValue = "2", Options = new[] { "2|2阶曲面", "3|3阶曲面" })]
-[OperatorParam("ForegroundPolarity", "Foreground Polarity", "enum", DefaultValue = "DarkForeground", Options = new[]
+[OperatorParam("KernelSize", "Kernel Size", "int", Description = "高斯模型、形态学顶帽或形态学背景在原图尺度下的背景窗口尺寸（单位 px，范围 3~501，偶数自动加 1 转为奇数），应大于待保留前景目标宽度。", DefaultValue = 51, Min = 3, Max = 501)]
+[OperatorParam("ColorMode", "Color Mode", "enum", Description = "三通道彩色图像校正策略：LumaOnly 仅转换至 YUV 对亮度通道校正以保持色调，PerChannel 对 BGR 三通道分别独立校正（可同时校正光源色温梯度）。", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|仅亮度通道", "PerChannel|逐通道独立处理" })]
+[OperatorParam("PolynomialOrder", "Polynomial Order", "enum", Description = "仅鲁棒多项式曲面模式生效的二维照度曲面阶数：2 阶适合对称镜头暗角与线性渐变，3 阶适合含拐点的非对称复杂照明分布。", DefaultValue = "2", Options = new[] { "2|2阶曲面", "3|3阶曲面" })]
+[OperatorParam("ForegroundPolarity", "Foreground Polarity", "enum", Description = "仅鲁棒多项式曲面与形态学背景生效的前景目标极性先验，用于在拟合时抑制暗目标（闭运算/非对称权重）、亮目标（开运算）或自动判断。", DefaultValue = "DarkForeground", Options = new[]
 {
     "DarkForeground|暗目标(亮背景)",
     "BrightForeground|亮目标(暗背景)",
     "Auto|自动双侧"
 })]
-[OperatorParam("MaxGain", "Max Gain", "double", DefaultValue = 4.0, Min = 1.0, Max = 20.0)]
-[OperatorParam("DarkOffset", "Dark Offset", "double", DefaultValue = 0.0, Min = 0.0, Max = 65535.0)]
-[OperatorParam("TargetLevelMode", "Target Level Mode", "enum", DefaultValue = "BackgroundMedian", Options = new[]
+[OperatorParam("MaxGain", "Max Gain", "double", Description = "非顶帽模式平场除法允许的最大像素放大增益上限（单位 倍，范围 1.0~20.0），防止极暗阴影区补偿过度导致噪声失控。", DefaultValue = 4.0, Min = 1.0, Max = 20.0)]
+[OperatorParam("DarkOffset", "Dark Offset", "double", Description = "非顶帽模式平场除法中从源像素和背景像素同步扣除的暗场基底偏置值（范围 0~65535.0，对应无光暗电流电平）。", DefaultValue = 0.0, Min = 0.0, Max = 65535.0)]
+[OperatorParam("TargetLevelMode", "Target Level Mode", "enum", Description = "非顶帽模式平场校正后的目标基准背景电平确定方式：可自动对齐估计背景的中位数、均值，或映射至用户指定的固定电平。", DefaultValue = "BackgroundMedian", Options = new[]
 {
     "BackgroundMedian|背景中位数",
     "BackgroundMean|背景均值",
     "Fixed|固定电平"
 })]
-[OperatorParam("TargetLevel", "Target Level", "double", DefaultValue = 180.0, Min = 0.000001, Max = 65535.0)]
-[OperatorParam("DownsampleFactor", "Downsample Factor", "int", DefaultValue = 4, Min = 1, Max = 16)]
+[OperatorParam("TargetLevel", "Target Level", "double", Description = "当 TargetLevelMode 为 Fixed 时平场校正映射的目标背景亮度值（范围 0.000001~65535.0，必须严格大于 DarkOffset）。", DefaultValue = 180.0, Min = 0.000001, Max = 65535.0)]
+[OperatorParam("DownsampleFactor", "Downsample Factor", "int", Description = "仅降采样形态学背景模式生效的空间降采样倍率（范围 1~16，1 表示原尺寸），在缩小图上执行大核开闭包络提取以大幅降低耗时。", DefaultValue = 4, Min = 1, Max = 16)]
 [OperatorParameterRule("KernelSize", DisabledWhenAny = new[] { "Method==DivideByBackground", "Method==PolynomialSurface" }, HiddenWhenAny = new[] { "Method==DivideByBackground", "Method==PolynomialSurface" }, IgnoredWhenAny = new[] { "Method==DivideByBackground", "Method==PolynomialSurface" }, ReasonCode = "SHADING_KERNEL_ONLY_FOR_LOCAL_METHODS")]
 [OperatorParameterRule("PolynomialOrder", DisabledWhenAll = new[] { "Method!=PolynomialSurface" }, HiddenWhenAll = new[] { "Method!=PolynomialSurface" }, IgnoredWhenAll = new[] { "Method!=PolynomialSurface" }, ReasonCode = "SHADING_POLY_ORDER_ONLY_FOR_POLYNOMIAL")]
 [OperatorParameterRule("ForegroundPolarity", DisabledWhenAll = new[] { "Method!=PolynomialSurface", "Method!=MorphologicalBackground" }, HiddenWhenAll = new[] { "Method!=PolynomialSurface", "Method!=MorphologicalBackground" }, IgnoredWhenAll = new[] { "Method!=PolynomialSurface", "Method!=MorphologicalBackground" }, ReasonCode = "SHADING_POLARITY_ONLY_FOR_ROBUST_BG")]

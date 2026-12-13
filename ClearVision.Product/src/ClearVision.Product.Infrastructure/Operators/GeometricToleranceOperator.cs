@@ -29,23 +29,47 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Version = "1.0.1"
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false)]
-[InputPort("FeaturePrimary", "Primary Feature", PortDataType.Any, IsRequired = true)]
-[InputPort("DatumA", "Datum A", PortDataType.Any, IsRequired = true)]
-[InputPort("DatumB", "Datum B", PortDataType.Any, IsRequired = false)]
-[InputPort("DatumC", "Datum C", PortDataType.Any, IsRequired = false)]
-[OutputPort("Image", "结果图像", PortDataType.Image)]
-[OutputPort("Tolerance", "公差带", PortDataType.Float)]
-[OutputPort("ZoneDeviation", "偏离公差带", PortDataType.Float)]
-[OutputPort("AngularDeviationDeg", "角度偏差(度)", PortDataType.Float)]
-[OutputPort("LinearBand", "线性偏差带(像素)", PortDataType.Float)]
-[OutputPort("MeasurementModel", "测量模型", PortDataType.String)]
-[OutputPort("Accepted", "Accepted", PortDataType.Boolean)]
-[OperatorParam("ToleranceType", "Tolerance Type", "enum", DefaultValue = "Parallelism", Options = new[] { "Parallelism|平行度", "Perpendicularity|垂直度", "Position|位置度", "Concentricity|同心度" })]
-[OperatorParam("ZoneSize", "Zone Size", "double", DefaultValue = 2.0, Min = 0.0)]
-[OperatorParam("EvaluationMode", "Evaluation Mode", "enum", DefaultValue = "CircularZone", Options = new[] { "CircularZone|Circular Zone", "RectangularZone|Rectangular Zone", "Projected2D|Projected 2D" })]
-[OperatorParam("NominalX", "Nominal X", "double", DefaultValue = 0.0)]
-[OperatorParam("NominalY", "Nominal Y", "double", DefaultValue = 0.0)]
+[AlgorithmInfo(
+    Name = "二维基准系构建与受限 GD&T 几何公差带数值评定",
+    CoreApi = "MeasurementGeometryHelper（AngleBetweenLineDirections / TryGetInfiniteLineIntersection / PropagateCustomCoordinateUncertainty 基准投影与不确定度传播）, Cv2.Line/Circle/PutText",
+    ImplementationStrategy = "解析被测主特征与基准元素并执行零长度非退化校验：平行度与垂直度分别计算被测线段首尾端点在基准直线法向或切向上的投影跨度带宽；位置度以 DatumA 与 DatumB 交点为原点并经施密特正交化建立二维基准坐标系，按圆形(L2)、矩形(L∞)或二维投影(L1)公差带计算相对标称坐标的偏离量；同心度计算两圆心欧氏偏移；最后通过数值偏导传播定位不确定度并输出合格判定。",
+    TimeComplexity = "O(1)（二维基准变换、公差带计算与数值不确定度传播），提供可选底图时可视化克隆为 O(W*H)",
+    TypicalLatency = "纯公差计算 < 0.1 ms；含图像叠加绘制约 1~3 ms",
+    SpaceComplexity = "无输入图像时 O(1)，含可视化图像输出时 O(W*H)",
+    SuitableUseCases = new[]
+    {
+        "机加工件或冲压件正交平面视图中边缘平行度、直角边垂直度、孔位相对双基准边位置度及内外圆同心度的在线合格判定。",
+        "上游几何提取算子输出字典附带 UncertaintyPx 时，联合评估公差裕量（ToleranceMargin）与判定置信度的质量门禁。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "需要三维空间平面度、圆柱度、跳动公差或最大/最小实体要求（MMC/LMC）补偿的完整三维 ASME/ISO GD&T 计量。",
+        "存在显著相机透视倾斜且未经平面单应性校正的图像直接替代物理毫米级形位公差评定。"
+    },
+    KnownLimitations = new[]
+    {
+        "采用二维图像像素域公差模型（DatumZone2D），ZoneSize、NominalX、NominalY 均以像素（px）为单位，需预先按标定当量换算。",
+        "平行度与垂直度通过被测线段端点 Start/End 投影差度量线性偏差带，输入线段端点必须真实覆盖被测特征跨度；DatumC 当前为预留端口，未参与二维平面基准系构建。"
+    },
+    Dependencies = new[] { "OpenCvSharp" }
+)]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选可视化底图；提供时在图像上叠加绘制基准元素、被测主特征及 PASS/FAIL 判定标识。")]
+[InputPort("FeaturePrimary", "被测主特征", PortDataType.Any, IsRequired = true, Description = "待评定公差的几何特征（平行度/垂直度需输入直线 LineData；位置度需输入点或圆；同心度需输入圆 CircleData，单位 px）。")]
+[InputPort("DatumA", "第一基准 A", PortDataType.Any, IsRequired = true, Description = "第一基准几何元素（平行度/垂直度/位置度需输入非退化直线 LineData；同心度需输入基准圆 CircleData，单位 px）。")]
+[InputPort("DatumB", "第二基准 B", PortDataType.Any, IsRequired = false, Description = "位置度（Position）模式下与 DatumA 相交以构建二维正交基准坐标系的第二基准直线（LineData，单位 px）。")]
+[InputPort("DatumC", "第三基准 C", PortDataType.Any, IsRequired = false, Description = "预留的辅助第三基准端口（当前二维 DatumZone2D 模型仅使用 DatumA 与 DatumB）。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了绿色基准 A、青黄色基准 B、红色被测特征及 PASS/FAIL 偏差读数的可视化图像。")]
+[OutputPort("Tolerance", "公差带", PortDataType.Float, Description = "当前设定的公差带尺寸配置值 ZoneSize（px）。")]
+[OutputPort("ZoneDeviation", "偏离公差带", PortDataType.Float, Description = "实测特征相对于基准的公差偏离量（px）：平行度/垂直度为端点投影带宽，位置度/同心度为中心偏移度量。")]
+[OutputPort("AngularDeviationDeg", "角度偏差(度)", PortDataType.Float, Description = "平行度（相对 0°）或垂直度（相对 90°）的方向角度偏差绝对值（deg）；位置度与同心度下固定为 0。")]
+[OutputPort("LinearBand", "线性偏差带(像素)", PortDataType.Float, Description = "被测特征在公差敏感方向上展开的线性偏差带宽或中心偏移距离（px）。")]
+[OutputPort("MeasurementModel", "测量模型", PortDataType.String, Description = "当前二维几何公差评定所使用的数学模型标识（固定为 DatumZone2D）。")]
+[OutputPort("Accepted", "判定通过", PortDataType.Boolean, Description = "几何公差合格判定结果：平行度/垂直度要求偏离量 ≤ ZoneSize，位置度/同心度要求偏移度量 ≤ ZoneSize/2。")]
+[OperatorParam("ToleranceType", "Tolerance Type", "enum", DefaultValue = "Parallelism", Options = new[] { "Parallelism|平行度", "Perpendicularity|垂直度", "Position|位置度", "Concentricity|同心度" }, Description = "二维形位公差评定项目：平行度、垂直度（线对线）、位置度（点/圆对双线基准系）或同心度（圆对圆）。")]
+[OperatorParam("ZoneSize", "Zone Size", "double", DefaultValue = 2.0, Min = 0.0, Description = "允许的公差带尺寸（px，≥0）：平行度/垂直度下为全带宽上限，位置度/同心度下为直径公差带（允许半宽 ZoneSize/2）。")]
+[OperatorParam("EvaluationMode", "Evaluation Mode", "enum", DefaultValue = "CircularZone", Options = new[] { "CircularZone|圆形公差带 (L2)", "RectangularZone|矩形公差带 (L∞)", "Projected2D|二维投影公差带 (L1)" }, Description = "位置度（Position）偏差合成模式：圆形（欧氏径向偏移）、矩形（双轴最大偏移）或二维投影绝对偏移之和。")]
+[OperatorParam("NominalX", "Nominal X", "double", DefaultValue = 0.0, Description = "位置度模式下被测特征中心在 DatumA-DatumB 二维基准坐标系中的理论标称 X 像素坐标（px）。")]
+[OperatorParam("NominalY", "Nominal Y", "double", DefaultValue = 0.0, Description = "位置度模式下被测特征中心在 DatumA-DatumB 二维基准坐标系中的理论标称 Y 像素坐标（px）。")]
 public class GeometricToleranceOperator : OperatorBase
 {
     private const string MeasurementModel = "DatumZone2D";
