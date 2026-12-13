@@ -56,7 +56,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   let previewAbort: AbortController | null = null;
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let flowSnapshotProvider: (() => ProjectFlowData | null) | null = null;
-  let inflightSave: { projectId: string; promise: Promise<SaveProjectResult> } | null = null;
+  const inflightSaveCounts = new Map<string, number>();
+  const syncSavingState = (): void => {
+    const id = currentProject.value?.id;
+    saving.value = Boolean(id && (inflightSaveCounts.get(id) ?? 0) > 0);
+  };
   const projectDraft = createProjectDraftController({
     userProvider: () => useAuthStore().user,
     getProject: () => currentProject.value,
@@ -134,7 +138,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persistenceRevision.value = null;
     savedGlobalVariablesSignature.value = '';
     dirty.value = false;
-    inflightSave = null;
     saving.value = false;
     saveError.value = null;
     conflictMessage.value = null;
@@ -265,7 +268,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const detail = await apiClient.get<ProjectDetail>(`/projects/${projectId}`);
       if (requestSeq !== openRequestSequence) return null;
       applyProjectDetail(detail);
-      saving.value = inflightSave?.projectId === detail.id;
+      syncSavingState();
       dirty.value = false;
       flowRevision.value = 0;
       const auth = useAuthStore();
@@ -378,26 +381,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }, AUTO_PREVIEW_DEBOUNCE_MS);
   }
 
-  function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
-    const projectId = currentProject.value?.id;
-    if (projectId && inflightSave && inflightSave.projectId === projectId && options.expectedRevisionOverride === undefined) {
-      return inflightSave.promise;
-    }
-    const entry: { projectId: string; promise: Promise<SaveProjectResult> } = {
-      projectId: projectId ?? '',
-      promise: null as unknown as Promise<SaveProjectResult>,
-    };
-    entry.promise = executeSaveProject(options).finally(() => {
-      if (inflightSave === entry) {
-        inflightSave = null;
-        saving.value = false;
-      }
-    });
-    if (projectId) inflightSave = entry;
-    return entry.promise;
-  }
-
-  async function executeSaveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
+  async function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
     const project = currentProject.value;
     if (!project) throw new ApiError('当前未打开工程');
 
@@ -405,7 +389,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const saveSnap = captureApiSessionSnapshot();
     const stepOpts = { sessionEpoch: saveSnap.sessionEpoch, authToken: saveSnap.authToken, suppressUnauthorizedHandler: true };
 
-    saving.value = true;
+    inflightSaveCounts.set(project.id, (inflightSaveCounts.get(project.id) ?? 0) + 1);
+    syncSavingState();
     saveError.value = null;
     conflictMessage.value = null;
 
@@ -496,6 +481,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         saveError.value = message;
       }
       throw error;
+    } finally {
+      const remaining = (inflightSaveCounts.get(project.id) ?? 1) - 1;
+      if (remaining > 0) inflightSaveCounts.set(project.id, remaining);
+      else inflightSaveCounts.delete(project.id);
+      syncSavingState();
     }
   }
 

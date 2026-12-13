@@ -403,4 +403,43 @@ describe('workspace store persistence revision, preview cost policy & concurrenc
     expect(store.dirty).toBe(true); expect(store.persistenceRevision).toBe(5);
     expect(store.currentProject?.flow?.decisionConfiguration).toEqual(cfg2); expect(store.currentProject?.globalVariables).toEqual(gv);
   });
+
+  it('does not coalesce concurrent saveProject calls so newer edits rely on expectedPersistenceRevision instead of resolving as saved', async () => {
+    let releaseFirstMetaPut!: (r: Response) => void;
+    let metaPutCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input), method = init?.method ?? 'GET';
+      if (method === 'GET' && url.endsWith('/projects/proj-race')) {
+        return jsonResponse({ id: 'proj-race', name: 'Race', persistenceRevision: 2, flow: { operators: [], connections: [] } });
+      }
+      if (method === 'PUT' && url.endsWith('/projects/proj-race')) {
+        metaPutCalls += 1;
+        if (metaPutCalls === 1) return await new Promise<Response>((r) => { releaseFirstMetaPut = r; });
+        return jsonResponse({ code: 'PSV011', message: '版本冲突' }, 409);
+      }
+      if (method === 'PUT' && url.endsWith('/projects/proj-race/flow')) {
+        return jsonResponse({ projectId: 'proj-race', persistenceRevision: 4, flow: { operators: [], connections: [] } });
+      }
+      return jsonResponse({}, 404);
+    }));
+
+    const store = useWorkspaceStore();
+    await store.openProject('proj-race');
+    store.markDirty(1);
+
+    const firstSave = store.saveProject();
+    await vi.waitFor(() => expect(releaseFirstMetaPut).toBeTypeOf('function'));
+
+    store.markDirty(2);
+    const secondSave = store.saveProject();
+    expect(secondSave).not.toBe(firstSave);
+    await expect(secondSave).rejects.toMatchObject({ status: 409, code: 'PSV011' });
+    expect(store.saving).toBe(true);
+
+    releaseFirstMetaPut(jsonResponse({ id: 'proj-race', name: 'Race', persistenceRevision: 3 }));
+    expect((await firstSave).revision).toBe(4);
+    expect(metaPutCalls).toBe(2);
+    expect(store.saving).toBe(false);
+    expect(store.dirty).toBe(true);
+  });
 });

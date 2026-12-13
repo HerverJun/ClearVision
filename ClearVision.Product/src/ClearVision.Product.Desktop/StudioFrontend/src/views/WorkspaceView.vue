@@ -208,6 +208,11 @@ async function handleUnsavedSaveAndContinue(): Promise<void> {
   unsavedGuardSaving.value = true;
   try {
     const { revision } = await workspace.saveProject();
+    if (workspace.dirty) {
+      pushToast(`工程已保存（rev #${revision ?? '--'}），期间产生的新修改待再次保存`, 'warning');
+      resolveUnsavedGuard(false);
+      return;
+    }
     pushToast(`工程已保存（rev #${revision ?? '--'}）`, 'success');
     resolveUnsavedGuard(true);
   } catch (err) {
