@@ -67,7 +67,8 @@ public sealed class ContinuousInspectionWorker
         IProjectVariableSession? projectVariableSession = null,
         ProjectVariableBindingIndex? projectVariableBindingIndex = null,
         ProjectVariableCommitHandler? projectVariableCommitHandler = null,
-        ProjectSaveCoordinator? projectSaveCoordinator = null)
+        ProjectSaveCoordinator? projectSaveCoordinator = null,
+        Func<IProjectVariableSession?>? resolveProjectVariableSession = null)
     {
         ArgumentNullException.ThrowIfNull(executionSnapshot);
         if (mode != ContinuousInspectionMode.Primary ||
@@ -260,7 +261,10 @@ public sealed class ContinuousInspectionWorker
                 : await projectSaveCoordinator.AcquireProjectAccessAsync(projectId, cancellationToken);
             await using (access)
             {
-                validation = await flowExecution.ValidateSnapshotAsync(executionSnapshot, cancellationToken);
+                using (access?.EnterHeldScope())
+                {
+                    validation = await flowExecution.ValidateSnapshotAsync(executionSnapshot, cancellationToken);
+                }
                 if (!validation.IsValid)
                 {
                     throw new InvalidOperationException(
@@ -303,14 +307,15 @@ public sealed class ContinuousInspectionWorker
                                      (envelope, ct) =>
                                      {
                                          var inputs = new Dictionary<string, object> { ["ProvidedFrameEnvelope"] = envelope };
-                                         if (projectVariableSession == null || projectVariableBindingIndex == null)
+                                         var activeVariableSession = resolveProjectVariableSession?.Invoke() ?? projectVariableSession;
+                                         if (activeVariableSession == null || projectVariableBindingIndex == null)
                                          {
                                             return flowExecution.ExecuteWithSnapshotAsync(executionSnapshot, inputs, cancellationToken: ct);
                                          }
 
                                         var isPreview = mode != ContinuousInspectionMode.Primary;
                                         var context = new ProjectVariableExecutionContext(
-                                            projectVariableSession,
+                                            activeVariableSession,
                                             projectVariableBindingIndex,
                                             Guid.NewGuid(),
                                             isPreview,

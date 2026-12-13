@@ -45,9 +45,11 @@ public sealed class AgentV2SessionManager
         JsonElement? initialCanvasFlow = null,
         string? sampleImagePath = null,
         string? projectId = null,
-        string? canvasFlowHash = null)
+        string? canvasFlowHash = null,
+        string? ownerUserId = null)
     {
         CleanupExpiredSessions();
+        ValidateLocalImagePath(sampleImagePath);
 
         var tempId = Guid.NewGuid().ToString("N");
         var artifactDir = Path.Combine(_sessionsRootDir, tempId);
@@ -62,12 +64,12 @@ public sealed class AgentV2SessionManager
             state.LastSyncedCanvasFlowHash = ResolveCanvasHash(canvasFlowHash, initialCanvasFlow);
         }
 
-        var managed = new ManagedAgentSession(state);
+        var managed = new ManagedAgentSession(state, ownerUserId);
         _sessions[state.SessionId] = managed;
         return managed;
     }
 
-    public ManagedAgentSession? GetSession(string sessionId)
+    public ManagedAgentSession? GetSession(string sessionId, string? ownerUserId = null)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
@@ -76,6 +78,11 @@ public sealed class AgentV2SessionManager
 
         if (_sessions.TryGetValue(sessionId.Trim(), out var managed))
         {
+            if (!managed.IsOwnedBy(ownerUserId))
+            {
+                return null;
+            }
+
             managed.Touch();
             return managed;
         }
@@ -85,9 +92,25 @@ public sealed class AgentV2SessionManager
 
     public AgentV2ImageArtifact RegisterImageFile(ManagedAgentSession managed, string localFilePath, string? displayFileName = null)
     {
+        ValidateLocalImagePath(localFilePath);
         var artifact = managed.State.RegisterSampleImageFromFile(localFilePath, displayFileName);
         managed.Touch();
         return artifact;
+    }
+
+    private static void ValidateLocalImagePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var trimmed = path.Trim();
+        if (trimmed.StartsWith(@"\\", StringComparison.Ordinal) ||
+            trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("不允许使用 UNC 网络路径作为本地样本图。", nameof(path));
+        }
     }
 
     public async Task<AgentV2ImageArtifact> SaveUploadedImageBytesAsync(
@@ -137,10 +160,10 @@ public sealed class AgentV2SessionManager
         return removed;
     }
 
-    public bool TryGetImageArtifact(string sessionId, string imageId, out AgentV2ImageArtifact? artifact)
+    public bool TryGetImageArtifact(string sessionId, string imageId, out AgentV2ImageArtifact? artifact, string? ownerUserId = null)
     {
         artifact = null;
-        if (!_sessions.TryGetValue(sessionId, out var managed))
+        if (!_sessions.TryGetValue(sessionId, out var managed) || !managed.IsOwnedBy(ownerUserId))
         {
             return false;
         }
@@ -154,9 +177,9 @@ public sealed class AgentV2SessionManager
         return false;
     }
 
-    public bool CancelActiveTurn(string sessionId)
+    public bool CancelActiveTurn(string sessionId, string? ownerUserId = null)
     {
-        if (_sessions.TryGetValue(sessionId, out var managed))
+        if (_sessions.TryGetValue(sessionId, out var managed) && managed.IsOwnedBy(ownerUserId))
         {
             return managed.CancelActiveTurn();
         }
@@ -515,14 +538,27 @@ public sealed class AgentV2SessionManager
         private string? _boundModelFingerprint;
 
         public AgentV2SessionState State { get; }
+        public string? OwnerUserId { get; }
         public SemaphoreSlim TurnLock { get; } = new(1, 1);
         public DateTimeOffset LastTouchedUtc { get; private set; } = DateTimeOffset.UtcNow;
         public ChatClientAgent? Agent { get; private set; }
         public AgentSession? AgentSession { get; private set; }
 
-        public ManagedAgentSession(AgentV2SessionState state)
+        public ManagedAgentSession(AgentV2SessionState state, string? ownerUserId = null)
         {
             State = state;
+            OwnerUserId = string.IsNullOrWhiteSpace(ownerUserId) ? null : ownerUserId.Trim();
+        }
+
+        public bool IsOwnedBy(string? userId)
+        {
+            if (string.IsNullOrWhiteSpace(OwnerUserId))
+            {
+                return true;
+            }
+
+            return !string.IsNullOrWhiteSpace(userId) &&
+                   string.Equals(OwnerUserId, userId.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         public void Touch() => LastTouchedUtc = DateTimeOffset.UtcNow;

@@ -671,6 +671,8 @@ public class CameraProviderAdapter : IIndustrialCamera
     private string _currentHardwareTriggerSource = CameraHardwareTriggerSourceExtensions.DefaultHardwareTriggerSource;
     private bool _providerTriggerModeKnown;
     private int _disposed;
+    private int _providerDisposed;
+    private int _deferDisposeToAcquisitionLoop;
 
     public string CameraId => _cameraId;
     public string Name => _provider.CurrentDevice?.UserDefinedName ?? _cameraId;
@@ -840,13 +842,27 @@ public class CameraProviderAdapter : IIndustrialCamera
             finally
             {
                 _isAcquiring = false;
+                if (Volatile.Read(ref _deferDisposeToAcquisitionLoop) != 0)
+                {
+                    _providerGate.Wait();
+                    try
+                    {
+                        DisposeProviderOnce();
+                    }
+                    finally
+                    {
+                        _providerGate.Release();
+                    }
+                }
             }
         }, token);
 
         return Task.CompletedTask;
     }
 
-    public async Task StopContinuousAcquisitionAsync()
+    public Task StopContinuousAcquisitionAsync() => StopContinuousAcquisitionCoreAsync();
+
+    private async Task<bool> StopContinuousAcquisitionCoreAsync()
     {
         _isAcquiring = false;
 
@@ -855,6 +871,7 @@ public class CameraProviderAdapter : IIndustrialCamera
             _acquisitionCts.Cancel();
         }
 
+        var acquisitionStopped = true;
         if (_acquisitionTask != null)
         {
             try
@@ -866,6 +883,7 @@ public class CameraProviderAdapter : IIndustrialCamera
             }
             catch (TimeoutException ex)
             {
+                acquisitionStopped = false;
                 _logger.LogWarning(ex, "[CameraProviderAdapter] 停止采集等待超时，将继续释放调用方。CameraId={CameraId}", _cameraId);
             }
             catch (Exception ex)
@@ -883,7 +901,7 @@ public class CameraProviderAdapter : IIndustrialCamera
         if (!await _providerGate.WaitAsync(TimeSpan.FromSeconds(2)))
         {
             _logger.LogWarning("[CameraProviderAdapter] 停止采集时等待 SDK 门锁超时，跳过 StopGrabbing。CameraId={CameraId}", _cameraId);
-            return;
+            return false;
         }
 
         try
@@ -897,6 +915,8 @@ public class CameraProviderAdapter : IIndustrialCamera
         {
             _providerGate.Release();
         }
+
+        return acquisitionStopped;
     }
 
     public async Task SetExposureTimeAsync(double exposureTime)
@@ -1011,14 +1031,52 @@ public class CameraProviderAdapter : IIndustrialCamera
             return;
         }
 
+        var acquisitionStopped = true;
         try
         {
-            StopContinuousAcquisitionAsync().GetAwaiter().GetResult();
+            acquisitionStopped = StopContinuousAcquisitionCoreAsync().GetAwaiter().GetResult();
         }
         finally
         {
+            if (acquisitionStopped)
+            {
+                _providerGate.Wait();
+                try
+                {
+                    DisposeProviderOnce();
+                }
+                finally
+                {
+                    _providerGate.Release();
+                }
+            }
+            else
+            {
+                Interlocked.Exchange(ref _deferDisposeToAcquisitionLoop, 1);
+                if (_providerGate.Wait(TimeSpan.FromMilliseconds(200)))
+                {
+                    try
+                    {
+                        DisposeProviderOnce();
+                    }
+                    finally
+                    {
+                        _providerGate.Release();
+                    }
+                }
+                else
+                {
+                    _logger.LogWarning("[CameraProviderAdapter] 释放相机时采集线程仍占用 SDK 门锁，延后至采集线程退出后释放。CameraId={CameraId}", _cameraId);
+                }
+            }
+        }
+    }
+
+    private void DisposeProviderOnce()
+    {
+        if (Interlocked.Exchange(ref _providerDisposed, 1) == 0)
+        {
             _provider.Dispose();
-            _providerGate.Dispose();
         }
     }
 

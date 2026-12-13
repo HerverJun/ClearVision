@@ -1002,8 +1002,11 @@ public class InspectionService : IInspectionService
                 : await _projectSaveCoordinator.AcquireProjectAccessAsync(projectId, cancellationToken);
             await using (access)
             {
-                ThrowIfSnapshotValidationRejected(
-                    await _flowExecutionService.ValidateSnapshotAsync(snapshot, cancellationToken));
+                using (access?.EnterHeldScope())
+                {
+                    ThrowIfSnapshotValidationRejected(
+                        await _flowExecutionService.ValidateSnapshotAsync(snapshot, cancellationToken));
+                }
                 var authoritativeCameraBindingId = ResolveAuthoritativeExternalCameraBinding(snapshot);
                 if (!string.Equals(authoritativeCameraBindingId, cameraId, StringComparison.OrdinalIgnoreCase))
                 {

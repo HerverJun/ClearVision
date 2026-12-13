@@ -374,9 +374,20 @@ public class PhaseClosureOperator : OperatorBase
         Cv2.CvtColor(discontinuities, discontinuityColor, ColorConversionCodes.GRAY2BGR);
 
         var combined = new Mat(wrapped.Rows, wrapped.Cols * 3, MatType.CV_8UC3, Scalar.Black);
-        wrappedVis.CopyTo(new Mat(combined, new Rect(0, 0, wrapped.Cols, wrapped.Rows)));
-        unwrappedVis.CopyTo(new Mat(combined, new Rect(wrapped.Cols, 0, wrapped.Cols, wrapped.Rows)));
-        Cv2.AddWeighted(unwrappedVis, 0.7, discontinuityColor, 0.5, 0, new Mat(combined, new Rect(wrapped.Cols * 2, 0, wrapped.Cols, wrapped.Rows)));
+        using (var roi0 = new Mat(combined, new Rect(0, 0, wrapped.Cols, wrapped.Rows)))
+        {
+            wrappedVis.CopyTo(roi0);
+        }
+
+        using (var roi1 = new Mat(combined, new Rect(wrapped.Cols, 0, wrapped.Cols, wrapped.Rows)))
+        {
+            unwrappedVis.CopyTo(roi1);
+        }
+
+        using (var roi2 = new Mat(combined, new Rect(wrapped.Cols * 2, 0, wrapped.Cols, wrapped.Rows)))
+        {
+            Cv2.AddWeighted(unwrappedVis, 0.7, discontinuityColor, 0.5, 0, roi2);
+        }
 
         Cv2.PutText(combined, "Wrapped", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
         Cv2.PutText(combined, "Unwrapped", new Point(wrapped.Cols + 10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);

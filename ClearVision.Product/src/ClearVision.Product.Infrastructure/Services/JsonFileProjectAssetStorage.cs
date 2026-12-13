@@ -169,8 +169,16 @@ public sealed class JsonFileProjectAssetStorage : IProjectAssetStorage
             SaveId = saveId,
             SavedAtUtc = DateTimeOffset.UtcNow
         };
-        var json = JsonSerializer.Serialize(metadata, ProjectAssetJson.Options);
-        await File.WriteAllTextAsync(GetMetadataPath(projectId), json, new UTF8Encoding(false));
+        var metadataPath = GetMetadataPath(projectId);
+        var tempPath = metadataPath + ".tmp";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(metadata, ProjectAssetJson.Options);
+        await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            await stream.WriteAsync(bytes);
+            stream.Flush(flushToDisk: true);
+        }
+
+        File.Move(tempPath, metadataPath, overwrite: true);
     }
 
     private static bool TryDeserializeAssets(string json, out ProjectAssetsDto assets)

@@ -271,6 +271,29 @@ public sealed class PointCloud : IDisposable
         if (cameraMatrix.Rows != 3 || cameraMatrix.Cols != 3)
             throw new ArgumentException("Camera matrix must be 3x3.", nameof(cameraMatrix));
 
+        double fx;
+        double fy;
+        double cx;
+        double cy;
+        if (cameraMatrix.Type() == MatType.CV_32FC1)
+        {
+            fx = cameraMatrix.At<float>(0, 0);
+            fy = cameraMatrix.At<float>(1, 1);
+            cx = cameraMatrix.At<float>(0, 2);
+            cy = cameraMatrix.At<float>(1, 2);
+        }
+        else if (cameraMatrix.Type() == MatType.CV_64FC1)
+        {
+            fx = cameraMatrix.At<double>(0, 0);
+            fy = cameraMatrix.At<double>(1, 1);
+            cx = cameraMatrix.At<double>(0, 2);
+            cy = cameraMatrix.At<double>(1, 2);
+        }
+        else
+        {
+            throw new ArgumentException("cameraMatrix must be CV_32FC1 or CV_64FC1.", nameof(cameraMatrix));
+        }
+
         var p = pool ?? MatPool.Shared;
         int width = depth.Cols;
         int height = depth.Rows;
@@ -297,20 +320,6 @@ public sealed class PointCloud : IDisposable
         try
         {
             var points = p.Rent(width: 3, height: n, type: MatType.CV_32FC1);
-
-            double fx = cameraMatrix.At<double>(0, 0);
-            double fy = cameraMatrix.At<double>(1, 1);
-            double cx = cameraMatrix.At<double>(0, 2);
-            double cy = cameraMatrix.At<double>(1, 2);
-
-            // Support float camera matrices too.
-            if (fx == 0 && cameraMatrix.Type() == MatType.CV_32FC1)
-            {
-                fx = cameraMatrix.At<float>(0, 0);
-                fy = cameraMatrix.At<float>(1, 1);
-                cx = cameraMatrix.At<float>(0, 2);
-                cy = cameraMatrix.At<float>(1, 2);
-            }
 
             var dIdx = depthF.GetGenericIndexer<float>();
             var pIdx = points.GetGenericIndexer<float>();

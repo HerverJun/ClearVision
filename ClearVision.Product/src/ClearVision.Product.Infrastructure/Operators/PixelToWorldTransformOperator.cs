@@ -850,7 +850,8 @@ public class PixelToWorldTransformOperator : OperatorBase
         }
         else
         {
-            visualization = DrawVisualization(new Mat(480, 640, MatType.CV_8UC3, Scalar.Black), inputPoints, outputPoints, transformMode);
+            using var blankCanvas = new Mat(480, 640, MatType.CV_8UC3, Scalar.Black);
+            visualization = DrawVisualization(blankCanvas, inputPoints, outputPoints, transformMode);
         }
 
         return OperatorExecutionOutput.Success(CreateImageOutput(visualization, resultData));
@@ -2358,7 +2359,11 @@ public class PixelToWorldTransformOperator : OperatorBase
                 Cv2.UndistortPoints(srcPoints, undistortedPoints, cameraMatrix, distCoeffs);
                 break;
             case DistortionModelV2.KannalaBrandt:
-                Cv2.FishEye.UndistortPoints(srcPoints, undistortedPoints, cameraMatrix, distCoeffs, new Mat(), new Mat());
+                using (var emptyR = new Mat())
+                using (var emptyP = new Mat())
+                {
+                    Cv2.FishEye.UndistortPoints(srcPoints, undistortedPoints, cameraMatrix, distCoeffs, emptyR, emptyP);
+                }
                 break;
             default:
                 error = $"Unsupported distortion model in ray-plane normalization: {distortion.Model}.";
@@ -2448,13 +2453,14 @@ public class PixelToWorldTransformOperator : OperatorBase
         using var zeroTvec = new Mat(3, 1, MatType.CV_64FC1, Scalar.All(0));
         using var imagePoints = new Mat();
 
+        using var emptyJacobian = new Mat();
         switch (distortion.Model)
         {
             case DistortionModelV2.BrownConrady:
-                Cv2.ProjectPoints(objectPoints, zeroRvec, zeroTvec, cameraMatrix, distCoeffs, imagePoints, new Mat(), 0.0);
+                Cv2.ProjectPoints(objectPoints, zeroRvec, zeroTvec, cameraMatrix, distCoeffs, imagePoints, emptyJacobian, 0.0);
                 break;
             case DistortionModelV2.KannalaBrandt:
-                Cv2.FishEye.ProjectPoints(objectPoints, imagePoints, zeroRvec, zeroTvec, cameraMatrix, distCoeffs, 0.0, new Mat());
+                Cv2.FishEye.ProjectPoints(objectPoints, imagePoints, zeroRvec, zeroTvec, cameraMatrix, distCoeffs, 0.0, emptyJacobian);
                 break;
             default:
                 error = $"Unsupported distortion model in projection path: {distortion.Model}.";

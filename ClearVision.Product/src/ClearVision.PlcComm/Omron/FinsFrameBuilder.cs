@@ -250,8 +250,14 @@ public class FinsFrameBuilder
             return (false, null, $"FINS响应SRC不匹配: 预期 0x{expectedSrc.Value:X2}，实际 0x{src:X2}");
 
         var endCode = BinaryPrimitives.ReadUInt16BigEndian(response.AsSpan(offset + 12, 2));
-        // FINS 规范：Main/Sub 结束码的 bit 7（0x80/0x0080）为非致命警告标志（如继电器/电池预警），屏蔽后为 0 视为正常完成
-        var fatalCode = (ushort)(endCode & 0x7F7F);
+        // FINS 规范 (W342/W421)：
+        // - MRES bit 7 (0x8000): Network Relay Error（网络中继错误，响应体还会附带 2 字节路由错误字段）
+        // - SRES bit 7 (0x0080): Fatal CPU Error（PLC 致命故障）
+        // - SRES bit 6 (0x0040): Non-fatal CPU Warning（非致命警告，如电池欠压，仅此位可忽略）
+        if ((endCode & 0x8000) != 0)
+            return (false, null, $"FINS网络中继错误: 0x{endCode:X4}");
+
+        var fatalCode = (ushort)(endCode & 0xFFBF);
         if (fatalCode != 0x0000)
             return (false, null, $"FINS结束码错误: 0x{endCode:X4} - {GetErrorMessage(mrc, src, fatalCode)}");
 

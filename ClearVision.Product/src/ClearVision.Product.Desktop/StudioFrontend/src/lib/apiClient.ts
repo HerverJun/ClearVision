@@ -32,7 +32,7 @@ export function isPersistenceConflictError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
   if (error.status === 409) {
     const code = error.code.toUpperCase();
-    return code === '' || code === 'PSV011' || code.includes('CONFLICT') || code.includes('REVISION');
+    return code === 'PSV011' || code.includes('REVISION');
   }
   return false;
 }
@@ -66,6 +66,10 @@ export function describeApiError(error: unknown, fallback = '操作失败'): str
     return '当前账号没有执行该操作的权限。';
   }
   if (isNotFoundError(error)) {
+    const msg = error instanceof ApiError ? error.message.trim() : '';
+    if (msg && !/^请求失败 \(HTTP 404\)$/.test(msg) && msg.toLowerCase() !== 'not found') {
+      return msg;
+    }
     return '工程不存在或已被删除。';
   }
   if (error instanceof ApiError && error.status === 0) {
@@ -300,6 +304,8 @@ async function executeRequest(
       parsed?.Detail ??
       parsed?.message ??
       parsed?.Message ??
+      parsed?.publicMessage ??
+      parsed?.PublicMessage ??
       `请求失败 (HTTP ${response.status})`
     );
 

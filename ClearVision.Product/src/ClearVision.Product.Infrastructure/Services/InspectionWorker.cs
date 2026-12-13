@@ -641,7 +641,10 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                     projectVariableSession,
                     projectVariableBindingIndex,
                     CreateProjectVariableCommitHandler(projectId, projectVariableSessions),
-                    projectSaveCoordinator);
+                    projectSaveCoordinator,
+                    resolveProjectVariableSession: projectVariableSession == null || projectVariableSessions == null
+                        ? null
+                        : () => projectVariableSessions.GetOrCreate(projectId, snapshot.CreateGlobalVariables()));
                 return;
             }
         }
@@ -1121,7 +1124,13 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 : await projectSaveCoordinator.AcquireProjectAccessAsync(projectId, ct);
             await using (access)
             {
-                if (!await TryValidateSnapshotAsync(flowExecution, executionSnapshot, "cycle", ct))
+                bool snapshotValid;
+                using (access?.EnterHeldScope())
+                {
+                    snapshotValid = await TryValidateSnapshotAsync(flowExecution, executionSnapshot, "cycle", ct);
+                }
+
+                if (!snapshotValid)
                 {
                     throw new InvalidOperationException(
                         "ADMISSION_EXECUTION_SNAPSHOT_INVALID: Execution snapshot changed before camera acquisition.");
@@ -1198,14 +1207,18 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                 }
             }
 
-            // 执行流程
-            var flowResult = projectVariableSession == null || projectVariableBindingIndex == null
+            // 执行流程（每轮从 Registry 获取当前权威变量会话，避免复用已提交后的过期版本快照）
+            var activeProjectVariableSession = projectVariableSession == null
+                ? null
+                : projectVariableSessions?.GetOrCreate(projectId, executionSnapshot.CreateGlobalVariables())
+                  ?? projectVariableSession;
+            var flowResult = activeProjectVariableSession == null || projectVariableBindingIndex == null
                 ? await flowExecution.ExecuteWithSnapshotAsync(executionSnapshot, inputData, cancellationToken: ct)
                 : await flowExecution.ExecuteWithSnapshotAsync(
                     executionSnapshot,
                     inputData,
                     new ProjectVariableExecutionContext(
-                        projectVariableSession,
+                        activeProjectVariableSession,
                         projectVariableBindingIndex,
                         Guid.NewGuid(),
                         commitHandler: CreateProjectVariableCommitHandler(projectId, projectVariableSessions)),
@@ -1268,7 +1281,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
                     inputData,
                     flowExecution,
                     outcome,
-                    projectVariableSession,
+                    activeProjectVariableSession,
                     projectVariableBindingIndex,
                     ct);
             }

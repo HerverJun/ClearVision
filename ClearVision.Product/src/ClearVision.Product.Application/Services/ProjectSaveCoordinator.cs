@@ -20,6 +20,7 @@ public sealed class ProjectSaveCoordinator
     private const string ProjectAssetsFileName = "project-assets.json";
     private const string ManifestFileName = "manifest.json";
     private static readonly ConcurrentDictionary<Guid, ProjectGate> ProjectGates = new();
+    private static readonly AsyncLocal<ProjectAccessLease?> HeldAccessScope = new();
     private static readonly ConcurrentDictionary<Guid, string> RecoveryRequired = new();
     private static readonly ConcurrentDictionary<Guid, byte> HiddenCreates = new();
     private static readonly ConcurrentDictionary<Guid, ProjectAccessState> ProjectStates = new();
@@ -71,6 +72,23 @@ public sealed class ProjectSaveCoordinator
         {
             throw new InvalidOperationException($"PSV001: project '{projectId}' requires save recovery before access: {reason}");
         }
+    }
+
+    public static bool IsProjectAccessHeldInCurrentScope(Guid projectId) =>
+        HeldAccessScope.Value is { } activeLease && activeLease.IsActiveFor(projectId);
+
+    internal static IDisposable EnterHeldAccessScope(ProjectAccessLease lease)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        lease.EnsureActiveFor(lease.ProjectId);
+        var previous = HeldAccessScope.Value;
+        HeldAccessScope.Value = lease;
+        return new HeldAccessScopeRestorer(previous);
+    }
+
+    internal static void RestoreHeldAccessScope(ProjectAccessLease? previous)
+    {
+        HeldAccessScope.Value = previous;
     }
 
     public async Task<ProjectAccessLease> AcquireProjectAccessAsync(Guid projectId, CancellationToken cancellationToken = default)
@@ -593,7 +611,27 @@ public sealed class ProjectSaveCoordinator
             return new ProjectSaveRecoveryDirectoryResult(0, 1);
         }
 
-        var manifest = DeserializeFile<ProjectSaveManifest>(manifestPath);
+        ProjectSaveManifest manifest;
+        try
+        {
+            manifest = DeserializeFile<ProjectSaveManifest>(manifestPath);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException or IOException)
+        {
+            var projectId = Guid.TryParse(Path.GetFileName(Path.GetDirectoryName(saveDirectory)), out var parsedProjectId)
+                ? parsedProjectId
+                : Guid.Empty;
+            var saveId = Guid.TryParse(Path.GetFileName(saveDirectory), out var parsedSaveId)
+                ? parsedSaveId
+                : Guid.Empty;
+            if (projectId != Guid.Empty)
+            {
+                RecoveryRequired[projectId] = $"PSV016: save manifest is corrupt: {ex.Message}";
+                ProjectStates[projectId] = ProjectAccessState.RecoveryRequired;
+            }
+
+            throw new ProjectSaveRecoveryProjectException(projectId, saveId, ProjectSavePhase.CommitIntended, ex);
+        }
         if (manifest.Operation == ProjectSaveOperation.Create && manifest.Phase != ProjectSavePhase.Completed)
         {
             HiddenCreates[manifest.ProjectId] = 0;
@@ -1360,7 +1398,13 @@ public sealed class ProjectSaveCoordinator
     {
         var path = Path.Combine(saveDirectory, ManifestFileName);
         var tempPath = path + ".tmp";
-        File.WriteAllBytes(tempPath, SerializeToBytes(manifest));
+        var bytes = SerializeToBytes(manifest);
+        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(bytes);
+            stream.Flush(flushToDisk: true);
+        }
+
         File.Move(tempPath, path, overwrite: true);
     }
 
@@ -1626,13 +1670,19 @@ public sealed class ProjectAccessLease : IAsyncDisposable, IDisposable
 {
     private readonly Guid _projectId;
     private readonly Action _release;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     internal ProjectAccessLease(Guid projectId, Action release)
     {
         _projectId = projectId;
         _release = release;
     }
+
+    internal Guid ProjectId => _projectId;
+
+    internal bool IsActiveFor(Guid projectId) => !_disposed && projectId == _projectId;
+
+    public IDisposable EnterHeldScope() => ProjectSaveCoordinator.EnterHeldAccessScope(this);
 
     internal void EnsureActiveFor(Guid projectId)
     {
@@ -1657,6 +1707,28 @@ public sealed class ProjectAccessLease : IAsyncDisposable, IDisposable
     {
         Dispose();
         return ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class HeldAccessScopeRestorer : IDisposable
+{
+    private readonly ProjectAccessLease? _previous;
+    private bool _disposed;
+
+    public HeldAccessScopeRestorer(ProjectAccessLease? previous)
+    {
+        _previous = previous;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        ProjectSaveCoordinator.RestoreHeldAccessScope(_previous);
     }
 }
 

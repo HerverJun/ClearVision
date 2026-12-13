@@ -466,6 +466,19 @@ public class HikvisionCamera : ICameraProvider
         return ip;
     }
 
+    private void EnsureFrameBufferCapacity(int fallbackSize = 0)
+    {
+        uint payloadSize = 0;
+        int payloadResult = MV_CC_GetIntValue(_handle, "PayloadSize", ref payloadSize);
+        int requiredSize = (payloadResult == MV_OK && payloadSize > 0)
+            ? checked((int)payloadSize)
+            : fallbackSize;
+        if (requiredSize > 0 && (_frameBufferPtr == IntPtr.Zero || requiredSize > _frameBufferSize))
+        {
+            AllocateFrameBuffer(requiredSize);
+        }
+    }
+
     private void AllocateFrameBuffer(int bufferSize)
     {
         FreeFrameBuffer();
@@ -521,10 +534,7 @@ public class HikvisionCamera : ICameraProvider
                 return false;
             }
 
-            uint payloadSize = 0;
-            int payloadResult = MV_CC_GetIntValue(_handle, "PayloadSize", ref payloadSize);
-            int bufferSize = (payloadResult == MV_OK && payloadSize > 0) ? checked((int)payloadSize) : 4096 * 3000 * 3;
-            AllocateFrameBuffer(bufferSize);
+            EnsureFrameBufferCapacity(fallbackSize: 4096 * 3000 * 3);
 
             _isConnected = true;
             _currentDevice = _cachedDevices.FirstOrDefault(device =>
@@ -578,6 +588,7 @@ public class HikvisionCamera : ICameraProvider
         if (_isGrabbing)
             return true;
 
+        EnsureFrameBufferCapacity();
         int result = MV_CC_StartGrabbing(_handle);
         _isGrabbing = result == MV_OK;
         Debug.WriteLine($"[HikvisionCamera] StartGrabbing: {(_isGrabbing ? "OK" : $"Failed 0x{result:X8}")}");
@@ -670,7 +681,11 @@ public class HikvisionCamera : ICameraProvider
             return false;
 
         var symbol = CameraPixelFormatExtensions.Normalize(pixelFormat.ToConfigValue()).ToConfigValue();
-        return MV_CC_SetEnumValueByString(_handle, "PixelFormat", symbol) == MV_OK;
+        if (MV_CC_SetEnumValueByString(_handle, "PixelFormat", symbol) != MV_OK)
+            return false;
+
+        EnsureFrameBufferCapacity();
+        return true;
     }
 
     public bool SetTriggerMode(CameraTriggerMode mode, string? hardwareTriggerSource = null)

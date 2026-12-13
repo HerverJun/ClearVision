@@ -133,31 +133,43 @@ public sealed class StationSyncHostedService : BackgroundService
             while (!stoppingToken.IsCancellationRequested)
             {
                 var didWork = false;
-                if (!CanRunSync())
+                try
                 {
-                    MarkUnregistered();
-                    await _hubClient.DisconnectAsync(stoppingToken);
-                }
-                else if (!await _hubClient.EnsureConnectedAsync(stoppingToken))
-                {
-                    MarkUnregistered();
-                }
-                else
-                {
-                    if (_isRegistered && _registeredConnectionEpoch != _hubClient.ConnectionEpoch)
+                    if (!CanRunSync())
+                    {
+                        MarkUnregistered();
+                        await _hubClient.DisconnectAsync(stoppingToken);
+                    }
+                    else if (!await _hubClient.EnsureConnectedAsync(stoppingToken))
                     {
                         MarkUnregistered();
                     }
+                    else
+                    {
+                        if (_isRegistered && _registeredConnectionEpoch != _hubClient.ConnectionEpoch)
+                        {
+                            MarkUnregistered();
+                        }
 
-                    didWork |= await TryRegisterAsync(stoppingToken);
-                    didWork |= await TryPushSnapshotAsync(stoppingToken);
-                    didWork |= await TryReportResultGapAsync(stoppingToken);
-                    didWork |= await TryPushPendingCommandResultsAsync(stoppingToken);
-                    didWork |= await TryPushPendingResultsAsync(stoppingToken);
-                    didWork |= await TryPushHealthAsync(stoppingToken);
-                    didWork |= await TryPushPendingLogsAsync(stoppingToken);
-                    didWork |= await TryPushHeartbeatAsync(stoppingToken);
-                    didWork |= await TryPollAndExecuteCommandAsync(stoppingToken);
+                        didWork |= await TryRegisterAsync(stoppingToken);
+                        didWork |= await TryPushSnapshotAsync(stoppingToken);
+                        didWork |= await TryReportResultGapAsync(stoppingToken);
+                        didWork |= await TryPushPendingCommandResultsAsync(stoppingToken);
+                        didWork |= await TryPushPendingResultsAsync(stoppingToken);
+                        didWork |= await TryPushHealthAsync(stoppingToken);
+                        didWork |= await TryPushPendingLogsAsync(stoppingToken);
+                        didWork |= await TryPushHeartbeatAsync(stoppingToken);
+                        didWork |= await TryPollAndExecuteCommandAsync(stoppingToken);
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Station sync loop iteration failed; retrying after backoff.");
+                    didWork = false;
                 }
 
                 if (!didWork)

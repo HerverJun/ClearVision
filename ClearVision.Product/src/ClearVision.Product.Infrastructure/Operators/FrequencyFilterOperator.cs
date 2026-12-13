@@ -90,7 +90,7 @@ public class FrequencyFilterOperator : OperatorBase
             })));
         }
 
-        if (!TryResolveComplexSpectrum(spectrumInput, out var complexSpectrum, out var resolveError))
+        if (!TryResolveComplexSpectrum(spectrumInput, out var complexSpectrum, out var resolveError) || complexSpectrum == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(resolveError));
         }
@@ -114,39 +114,58 @@ public class FrequencyFilterOperator : OperatorBase
         })));
     }
 
-    private static bool TryResolveComplexSpectrum(object value, out Mat spectrum, out string error)
+    private static bool TryResolveComplexSpectrum(object value, out Mat? spectrum, out string error)
     {
-        spectrum = new Mat();
+        spectrum = null;
         error = string.Empty;
 
-        if (!ImageWrapper.TryGetFromObject(value, out var wrapper) || wrapper == null)
+        if (!ImageWrapper.TryGetFromObject(value, out var wrapper, out var ownsWrapper) || wrapper == null)
         {
             error = "Spectrum must be Complex[] or a 2-channel complex image.";
             return false;
         }
 
-        var mat = wrapper.GetMat();
-        if (mat.Empty())
+        try
         {
-            error = "Spectrum image is empty.";
-            return false;
-        }
+            var mat = wrapper.GetMat();
+            if (mat.Empty())
+            {
+                error = "Spectrum image is empty.";
+                return false;
+            }
 
-        if (mat.Channels() != 2)
+            if (mat.Channels() != 2)
+            {
+                error = "Spectrum image must be a 2-channel complex spectrum.";
+                return false;
+            }
+
+            if (mat.Type() == MatType.CV_32FC2)
+            {
+                spectrum = mat.Clone();
+                return true;
+            }
+
+            var converted = new Mat();
+            try
+            {
+                mat.ConvertTo(converted, MatType.CV_32FC2);
+                spectrum = converted;
+                return true;
+            }
+            catch
+            {
+                converted.Dispose();
+                throw;
+            }
+        }
+        finally
         {
-            error = "Spectrum image must be a 2-channel complex spectrum.";
-            return false;
+            if (ownsWrapper)
+            {
+                wrapper.Release();
+            }
         }
-
-        if (mat.Type() == MatType.CV_32FC2)
-        {
-            spectrum = mat.Clone();
-            return true;
-        }
-
-        spectrum = new Mat();
-        mat.ConvertTo(spectrum, MatType.CV_32FC2);
-        return true;
     }
 
     private static Mat ApplyComplexMask(Mat complexSpectrum, Mat mask)
@@ -230,8 +249,8 @@ public class FrequencyFilterOperator : OperatorBase
             return 0.0;
         }
 
-        var ratio = Math.Pow(normalizedFrequency / safeCutoff, 2 * order);
-        return ratio / (1.0 + ratio);
+        var exponent = 2.0 * Math.Clamp(order, 1, 32);
+        return 1.0 / (1.0 + Math.Pow(safeCutoff / normalizedFrequency, exponent));
     }
 
     private static double NormalizeCutoff(double cutoff)

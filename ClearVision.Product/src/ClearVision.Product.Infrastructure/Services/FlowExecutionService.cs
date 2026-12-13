@@ -2213,12 +2213,17 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 port = op.OutputPorts[0];
             }
 
-            int fanOut = port != null
-                ? fanOutDegrees.GetValueOrDefault((op.Id, port.Id), 1)
-                : 1;
+            int actualFanOut = port != null
+                ? fanOutDegrees.GetValueOrDefault((op.Id, port.Id), 0)
+                : 0;
+            int fanOut = actualFanOut > 0 ? actualFanOut : 1;
 
-            // 输出初始引用已为 1，只为额外消费者补 AddRef。
-            for (int i = 1; i < fanOut; i++)
+            // 输出初始引用已为 1，只为额外消费者补 AddRef；
+            // ResultOutput / ResultJudgment 存在下游消费者时，再保留 1 份给流程最终输出归一化，并在 finally 统一释放。
+            bool reserveForFlowOutput = actualFanOut > 0 &&
+                op.Type is OperatorType.ResultOutput or OperatorType.ResultJudgment;
+            int extraRefs = (fanOut - 1) + (reserveForFlowOutput ? 1 : 0);
+            for (int i = 0; i < extraRefs; i++)
             {
                 img.AddRef();
             }

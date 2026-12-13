@@ -56,6 +56,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   let previewAbort: AbortController | null = null;
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let flowSnapshotProvider: (() => ProjectFlowData | null) | null = null;
+  let inflightSave: { projectId: string; promise: Promise<SaveProjectResult> } | null = null;
   const projectDraft = createProjectDraftController({
     userProvider: () => useAuthStore().user,
     getProject: () => currentProject.value,
@@ -133,6 +134,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persistenceRevision.value = null;
     savedGlobalVariablesSignature.value = '';
     dirty.value = false;
+    inflightSave = null;
     saving.value = false;
     saveError.value = null;
     conflictMessage.value = null;
@@ -263,6 +265,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const detail = await apiClient.get<ProjectDetail>(`/projects/${projectId}`);
       if (requestSeq !== openRequestSequence) return null;
       applyProjectDetail(detail);
+      saving.value = inflightSave?.projectId === detail.id;
       dirty.value = false;
       flowRevision.value = 0;
       const auth = useAuthStore();
@@ -375,19 +378,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }, AUTO_PREVIEW_DEBOUNCE_MS);
   }
 
-  async function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
-    const project = currentProject.value;
-    if (!project) {
-      throw new ApiError('当前未打开工程');
+  function saveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
+    const projectId = currentProject.value?.id;
+    if (projectId && inflightSave && inflightSave.projectId === projectId && options.expectedRevisionOverride === undefined) {
+      return inflightSave.promise;
     }
+    const entry: { projectId: string; promise: Promise<SaveProjectResult> } = {
+      projectId: projectId ?? '',
+      promise: null as unknown as Promise<SaveProjectResult>,
+    };
+    entry.promise = executeSaveProject(options).finally(() => {
+      if (inflightSave === entry) {
+        inflightSave = null;
+        saving.value = false;
+      }
+    });
+    if (projectId) inflightSave = entry;
+    return entry.promise;
+  }
+
+  async function executeSaveProject(options: SaveProjectOptions = {}): Promise<SaveProjectResult> {
+    const project = currentProject.value;
+    if (!project) throw new ApiError('当前未打开工程');
 
     const auth = useAuthStore();
     const saveSnap = captureApiSessionSnapshot();
-    const stepOpts = {
-      sessionEpoch: saveSnap.sessionEpoch,
-      authToken: saveSnap.authToken,
-      suppressUnauthorizedHandler: true,
-    };
+    const stepOpts = { sessionEpoch: saveSnap.sessionEpoch, authToken: saveSnap.authToken, suppressUnauthorizedHandler: true };
 
     saving.value = true;
     saveError.value = null;
@@ -395,57 +411,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     const startFlowRevision = flowRevision.value;
     const liveFlow = mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), project.flow);
-    const expectedRevision =
-      options.expectedRevisionOverride !== undefined
-        ? options.expectedRevisionOverride
-        : persistenceRevision.value;
-
+    const expectedRevision = options.expectedRevisionOverride !== undefined ? options.expectedRevisionOverride : persistenceRevision.value;
     let completedSteps = 0;
+    const syncRevision = (rev: number) => {
+      const cur = currentProject.value;
+      if (!cur || cur.id !== project.id || !Number.isFinite(rev)) return;
+      persistenceRevision.value = rev;
+      currentProject.value = { ...cur, persistenceRevision: rev };
+    };
 
     try {
       const projectPayload: Record<string, unknown> = {
         name: project.name,
         description: project.description ?? '',
-        ...(expectedRevision !== null && Number.isFinite(expectedRevision)
-          ? { expectedPersistenceRevision: expectedRevision }
-          : {}),
+        ...(expectedRevision !== null && Number.isFinite(expectedRevision) ? { expectedPersistenceRevision: expectedRevision } : {}),
       };
-
-      const savedMeta = await apiClient.put<Record<string, unknown>>(
-        `/projects/${project.id}`,
-        projectPayload,
-        stepOpts
-      );
+      const savedMeta = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}`, projectPayload, stepOpts);
       completedSteps = 1;
-      let nextRevision = readPersistenceRevision(savedMeta) ?? expectedRevision;
+      let nextRevision = expectedRevision;
+      const metaRev = readPersistenceRevision(savedMeta);
+      if (metaRev !== null) { nextRevision = metaRev; syncRevision(metaRev); }
 
       let savedFlowResponse: Record<string, unknown> | null = null;
       if (liveFlow) {
-        savedFlowResponse = await apiClient.put<Record<string, unknown>>(
-          `/projects/${project.id}/flow`,
-          toUpdateFlowRequest(liveFlow, nextRevision),
-          stepOpts
-        );
+        savedFlowResponse = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}/flow`, toUpdateFlowRequest(liveFlow, nextRevision), stepOpts);
         completedSteps = 2;
-        nextRevision = readPersistenceRevision(savedFlowResponse) ?? nextRevision;
+        const flowRev = readPersistenceRevision(savedFlowResponse);
+        if (flowRev !== null) { nextRevision = flowRev; syncRevision(flowRev); }
       }
 
       const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
       if (project.globalVariables && currentGvSig !== savedGlobalVariablesSignature.value) {
         const gvPayload: Record<string, unknown> = {
           schema: project.globalVariables,
-          ...(nextRevision !== null && Number.isFinite(nextRevision)
-            ? { expectedPersistenceRevision: nextRevision }
-            : {}),
+          ...(nextRevision !== null && Number.isFinite(nextRevision) ? { expectedPersistenceRevision: nextRevision } : {}),
         };
-        const savedGv = await apiClient.put<Record<string, unknown>>(
-          `/projects/${project.id}/global-variables`,
-          gvPayload,
-          stepOpts
-        );
+        const savedGv = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}/global-variables`, gvPayload, stepOpts);
         completedSteps = 3;
-        nextRevision = readPersistenceRevision(savedGv) ?? nextRevision;
-        savedGlobalVariablesSignature.value = currentGvSig;
+        const gvRev = readPersistenceRevision(savedGv);
+        if (gvRev !== null) { nextRevision = gvRev; syncRevision(gvRev); }
+        if (currentProject.value?.id === project.id) savedGlobalVariablesSignature.value = currentGvSig;
       }
 
       const mergedFlow =
@@ -453,10 +458,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         (savedFlowResponse?.Flow as ProjectFlowData | undefined) ??
         liveFlow ??
         project.flow;
-      const baseProject = currentProject.value?.id === project.id ? currentProject.value : project;
-      const hasConcurrentEdit = flowRevision.value !== startFlowRevision;
-
-      currentProject.value = {
+      const isSameProject = currentProject.value?.id === project.id;
+      const baseProject = isSameProject && currentProject.value ? currentProject.value : project;
+      const hasConcurrentEdit = isSameProject && flowRevision.value !== startFlowRevision;
+      const savedProject: ProjectDetail = {
         ...baseProject,
         name: String(savedMeta?.name ?? savedMeta?.Name ?? baseProject.name),
         description: String(savedMeta?.description ?? savedMeta?.Description ?? baseProject.description ?? ''),
@@ -464,40 +469,33 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         persistenceRevision: nextRevision ?? undefined,
         flow: hasConcurrentEdit ? baseProject.flow : mergedFlow,
       };
-      persistenceRevision.value = nextRevision;
-      if (!hasConcurrentEdit) {
-        dirty.value = false;
-        pendingLocalDraft.value = null;
+      if (isSameProject) {
+        currentProject.value = savedProject;
+        persistenceRevision.value = nextRevision;
+        if (!hasConcurrentEdit) {
+          dirty.value = false;
+          pendingLocalDraft.value = null;
+          projectDraft.clear(project.id);
+        }
+      } else {
         projectDraft.clear(project.id);
       }
-      useProjectsStore().upsertProjectSummary(currentProject.value);
+      useProjectsStore().upsertProjectSummary(savedProject);
 
       return { revision: nextRevision };
     } catch (error) {
-      if (isStaleSessionError(error)) {
-        throw error;
-      }
-
+      if (isStaleSessionError(error)) throw error;
       if (error instanceof ApiError && error.status === 401) {
-        const notice =
-          completedSteps > 0
-            ? '保存中途登录状态失效，部分修改可能已写入，请重新登录后打开工程核对保存结果。'
-            : undefined;
-        auth.handleUnauthorized({
-          sessionEpoch: saveSnap.sessionEpoch,
-          notice,
-        });
+        const notice = completedSteps > 0 ? '保存中途登录状态失效，部分修改可能已写入，请重新登录后打开工程核对保存结果。' : undefined;
+        auth.handleUnauthorized({ sessionEpoch: saveSnap.sessionEpoch, notice });
         throw error;
       }
-
       const message = describeApiError(error, '保存工程失败');
-      if (isPersistenceConflictError(error)) {
-        conflictMessage.value = message;
+      if (currentProject.value?.id === project.id) {
+        if (isPersistenceConflictError(error)) conflictMessage.value = message;
+        saveError.value = message;
       }
-      saveError.value = message;
       throw error;
-    } finally {
-      saving.value = false;
     }
   }
 
