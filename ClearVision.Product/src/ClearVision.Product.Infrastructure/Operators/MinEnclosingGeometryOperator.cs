@@ -1,7 +1,6 @@
 // MinEnclosingGeometryOperator.cs
 // 最小外接几何体与圆弧拟合算子
 // 对标 Halcon: smallest_circle / smallest_rectangle2 / fit_circle_contour_xld (圆弧)
-// 作者：AI Assistant
 
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
@@ -23,12 +22,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "enclosing-geometry",
     Keywords = new[] { "MinEnclosing", "SmallestCircle", "MinAreaRect", "ArcFit", "RANSAC", "Geometry" },
-    Version = "1.0.1"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合",
-    CoreApi = "Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse, RANSAC/MSAC 圆弧拟合",
-    ImplementationStrategy = "对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、角度跨度受限的 RANSAC 圆弧拟合、MSAC+Kåsa 最小二乘鲁棒圆拟合或 Fitzgibbon 直接椭圆拟合，并可选计算矩阵条件数评估数值稳定性。",
+    CoreApi = "MinEnclosingGeometryCore, Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse",
+    ImplementationStrategy = "对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、基于确定性种子与循环最大角间隙补角的 RANSAC/MSAC 圆弧拟合、MSAC+归一化 Kåsa 最小二乘鲁棒圆拟合或非共线校验后的 Fitzgibbon 直接椭圆拟合，并可选计算纯托管矩阵条件数评估数值稳定性。",
     TimeComplexity = "包围几何与凸包为 O(W*H + P log P)；RANSAC/MSAC 鲁棒拟合为 O(W*H + I*P)（P 为选中轮廓点数，I 为迭代次数）",
     TypicalLatency = "暂无独立 Golden 基准数据；已由几何算子单测套件覆盖验证（常规图像约 1~8 ms）",
     SpaceComplexity = "O(W*H + P)（二值掩膜、可视化结果图像及选中轮廓点集缓冲）",
@@ -49,6 +48,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorGenerationDependency(typeof(MinEnclosingGeometryCore))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行阈值外轮廓提取与最小包围几何体计算或鲁棒圆弧拟合的输入图像。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了候选外轮廓、最小包围几何图元（或拟合圆弧/圆/椭圆）及尺寸读数的可视化图像。")]
 [OutputPort("GeometryResult", "几何测量结果", PortDataType.Any, Description = "结构化几何结果字典（Dictionary<string, object>，含 Success、GeometryType 及对应图元的 Center/Radius/Size/Vertices/Area/InlierRatio/ConditionNumber 等指标）。")]
@@ -70,6 +71,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("MaxArcAngle", "Max Arc Angle (degrees)", "double", DefaultValue = 330.0, Min = 10.0, Max = 360.0, Description = "FitArc 圆弧拟合模式下允许接受的内点最大圆心角跨度上限（°，范围 10°~360°）。")]
 [OperatorParam("OutlierRatio", "Expected Outlier Ratio", "double", DefaultValue = 0.3, Min = 0.0, Max = 0.9, Description = "FitArc 与 FitCircleRobust 模式下预期容忍的离群点比例（0~0.9），用于评估最终内点率 IsValid。")]
 [OperatorParam("CheckConditionNumber", "Check Condition Number", "bool", DefaultValue = true, Description = "是否计算点集分布或圆/椭圆拟合的矩阵条件数（ConditionNumber）并输出数值稳定性评级。")]
+[OperatorParameterRule("RansacIterations", DisabledWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, HiddenWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, IgnoredWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, ReasonCode = "MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC")]
+[OperatorParameterRule("RansacInlierThreshold", DisabledWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, HiddenWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, IgnoredWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, ReasonCode = "MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC")]
+[OperatorParameterRule("MinArcAngle", DisabledWhenAll = new[] { "Operation!=FitArc" }, HiddenWhenAll = new[] { "Operation!=FitArc" }, IgnoredWhenAll = new[] { "Operation!=FitArc" }, ReasonCode = "MIN_ENCLOSING_ARC_ANGLE_ONLY_IN_FIT_ARC")]
+[OperatorParameterRule("MaxArcAngle", DisabledWhenAll = new[] { "Operation!=FitArc" }, HiddenWhenAll = new[] { "Operation!=FitArc" }, IgnoredWhenAll = new[] { "Operation!=FitArc" }, ReasonCode = "MIN_ENCLOSING_ARC_ANGLE_ONLY_IN_FIT_ARC")]
+[OperatorParameterRule("OutlierRatio", DisabledWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, HiddenWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, IgnoredWhenAll = new[] { "Operation!=FitArc", "Operation!=FitCircleRobust" }, ReasonCode = "MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC")]
 public class MinEnclosingGeometryOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.MinEnclosingGeometry;
@@ -83,119 +89,106 @@ public class MinEnclosingGeometryOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var operation = GetStringParam(@operator, "Operation", "SmallestCircle");
-        var threshold = GetDoubleParam(@operator, "Threshold", 127.0, 0.0, 255.0);
-        var minArea = GetIntParam(@operator, "MinArea", 100, 0);
-        var contourSelection = GetStringParam(@operator, "ContourSelection", "LargestContour");
-        var ransacIterations = GetIntParam(@operator, "RansacIterations", 500, 10, 5000);
-        var ransacThreshold = GetDoubleParam(@operator, "RansacInlierThreshold", 2.0, 0.1, 50.0);
-        var minArcAngle = GetDoubleParam(@operator, "MinArcAngle", 30.0, 5.0, 350.0);
-        var maxArcAngle = GetDoubleParam(@operator, "MaxArcAngle", 330.0, 10.0, 360.0);
-        var outlierRatio = GetDoubleParam(@operator, "OutlierRatio", 0.3, 0.0, 0.9);
-        var checkConditionNumber = GetBoolParam(@operator, "CheckConditionNumber", true);
+        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
+
+        if (!MinEnclosingGeometryCore.TryResolveAndValidateParameters(@operator, out var config, out var validation))
+        {
+            var errorMessage = validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid MinEnclosingGeometry parameters.";
+            return Task.FromResult(OperatorExecutionOutput.Failure(errorMessage));
+        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
-        {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
-        }
 
-        var resultImage = src.Clone();
-
-        using var gray = new Mat();
-        if (src.Channels() == 1)
-            src.CopyTo(gray);
-        else
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
         using var binary = new Mat();
-        Cv2.Threshold(gray, binary, threshold, 255, ThresholdTypes.Binary);
+        Cv2.Threshold(gray, binary, config.Threshold, 255, ThresholdTypes.Binary);
 
-        Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-        var validContours = contours.Where(c => Cv2.ContourArea(c) >= minArea).ToList();
-
+        var approxMode = config.Operation is "FitArc" or "FitCircleRobust" or "FitEllipseDirect"
+            ? ContourApproximationModes.ApproxNone
+            : ContourApproximationModes.ApproxSimple;
+        Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, approxMode);
+        var validContours = contours.Where(c => Cv2.ContourArea(c) >= config.MinArea).ToList();
         if (validContours.Count == 0)
-        {
-            return Task.FromResult(CreateFailureOutput(resultImage, "No valid contour found.", operation));
-        }
+            return Task.FromResult(CreateFailureOutput(src, "No valid contour found.", config.Operation));
 
-        var selectedContours = SelectContours(validContours, contourSelection);
-        var allPoints = selectedContours
-            .SelectMany(c => c)
-            .Select(p => new Point2f(p.X, p.Y))
-            .ToArray();
-
+        var selectedContours = SelectContours(validContours, config.ContourSelection);
+        var allPoints = selectedContours.SelectMany(c => c).Select(p => new Point2f(p.X, p.Y)).ToArray();
         if (allPoints.Length < 3)
-        {
-            return Task.FromResult(CreateFailureOutput(resultImage, "Insufficient points (need at least 3).", operation));
-        }
+            return Task.FromResult(CreateFailureOutput(src, "Insufficient points (need at least 3).", config.Operation));
 
-        var result = operation.ToLowerInvariant() switch
-        {
-            "smallestcircle" => ComputeSmallestCircle(allPoints, resultImage, checkConditionNumber),
-            "minarearect" => ComputeMinAreaRect(allPoints, resultImage),
-            "minareatriangle" => ComputeMinAreaTriangle(allPoints, resultImage),
-            "convexhull" => ComputeConvexHull(allPoints, resultImage),
-            "fitarc" => FitArcRansac(allPoints, resultImage, ransacIterations, ransacThreshold, minArcAngle, maxArcAngle, outlierRatio),
-            "fitcirclerobust" => FitCircleRobust(allPoints, resultImage, ransacIterations, ransacThreshold, outlierRatio, checkConditionNumber),
-            "fitellipsedirect" => FitEllipseDirect(allPoints, resultImage, checkConditionNumber),
-            _ => ComputeSmallestCircle(allPoints, resultImage, checkConditionNumber)
-        };
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // 绘制轮廓
-        for (var i = 0; i < selectedContours.Count; i++)
-        {
-            Cv2.DrawContours(resultImage, selectedContours, i, new Scalar(255, 0, 0), 1);
-        }
-
-        var outputData = new Dictionary<string, object>
-        {
-            { "GeometryResult", result },
-            { "Operation", operation },
-            { "PointCount", allPoints.Length },
-            { "ContourCount", selectedContours.Count }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData)));
-    }
-
-    private Dictionary<string, object> ComputeSmallestCircle(Point2f[] points, Mat resultImage, bool checkCondition)
-    {
-        var result = new Dictionary<string, object>
-        {
-            { "Success", true },
-            { "GeometryType", "SmallestCircle" }
-        };
-
+        Mat? resultImage = null;
         try
         {
-            // OpenCV 最小外接圆 (Welzl算法实现)
-            Cv2.MinEnclosingCircle(points, out var center, out var radius);
-
-            // 数值稳定性检查：验证点分布
-            if (checkCondition)
+            resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
+            var result = config.Operation switch
             {
-                var conditionNumber = CalculatePointDistributionCondition(points);
-                result["ConditionNumber"] = conditionNumber;
-                result["Quality"] = conditionNumber > 1e6 ? "Poor" : conditionNumber > 1e4 ? "Fair" : "Good";
+                "SmallestCircle" => ComputeSmallestCircle(allPoints, resultImage, config.CheckConditionNumber),
+                "MinAreaRect" => ComputeMinAreaRect(allPoints, resultImage),
+                "MinAreaTriangle" => ComputeMinAreaTriangle(allPoints, resultImage),
+                "ConvexHull" => ComputeConvexHull(allPoints, selectedContours, resultImage),
+                "FitArc" => FitArcRansac(allPoints, resultImage, config, cancellationToken),
+                "FitCircleRobust" => FitCircleRobust(allPoints, resultImage, config, cancellationToken),
+                "FitEllipseDirect" => FitEllipseDirect(allPoints, resultImage, config.CheckConditionNumber),
+                _ => ComputeSmallestCircle(allPoints, resultImage, config.CheckConditionNumber)
+            };
+
+            for (var i = 0; i < selectedContours.Count; i++)
+                Cv2.DrawContours(resultImage, selectedContours, i, new Scalar(255, 0, 0), 1);
+
+            if (result.TryGetValue("Success", out var okObj) && okObj is false &&
+                result.TryGetValue("Error", out var errObj) && errObj is string errText)
+            {
+                Cv2.PutText(resultImage, $"NG: {errText}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
             }
 
-            // 绘制结果
-            var centerPoint = new Point((int)center.X, (int)center.Y);
-            Cv2.Circle(resultImage, centerPoint, (int)radius, new Scalar(0, 255, 0), 2);
+            var outputData = new Dictionary<string, object>
+            {
+                { "GeometryResult", result },
+                { "Operation", config.Operation },
+                { "PointCount", allPoints.Length },
+                { "ContourCount", selectedContours.Count }
+            };
+
+            var imageOutput = CreateImageOutput(resultImage, outputData);
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(imageOutput));
+        }
+        catch
+        {
+            resultImage?.Dispose();
+            throw;
+        }
+    }
+
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        MinEnclosingGeometryCore.ValidateParameters(@operator);
+
+    private static Dictionary<string, object> ComputeSmallestCircle(Point2f[] points, Mat resultImage, bool checkCondition) =>
+        RunGeometry("SmallestCircle", result =>
+        {
+            Cv2.MinEnclosingCircle(points, out var center, out var radius);
+            if (checkCondition)
+            {
+                var cond = MinEnclosingGeometryCore.CalculatePointDistributionCondition(ToCorePoints(points));
+                result["ConditionNumber"] = cond;
+                result["Quality"] = FormatConditionQuality(cond);
+            }
+
+            var centerPoint = ToPoint(center.X, center.Y);
+            Cv2.Circle(resultImage, centerPoint, (int)Math.Round(radius), new Scalar(0, 255, 0), 2);
             Cv2.Circle(resultImage, centerPoint, 4, new Scalar(0, 0, 255), -1);
             Cv2.PutText(resultImage, $"C:({center.X:F1},{center.Y:F1}) R:{radius:F1}",
-                new Point(centerPoint.X + 10, centerPoint.Y - 10),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+                new Point(centerPoint.X + 10, centerPoint.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
-            // 计算包围率（多少点被包含）
             var enclosedCount = points.Count(p =>
-                Math.Sqrt(Math.Pow(p.X - center.X, 2) + Math.Pow(p.Y - center.Y, 2)) <= radius + 1);
+                Math.Sqrt(((p.X - center.X) * (p.X - center.X)) + ((p.Y - center.Y) * (p.Y - center.Y))) <= radius + 1);
             var enclosureRatio = (double)enclosedCount / points.Length;
 
             result["Center"] = new Position(center.X, center.Y);
@@ -203,50 +196,24 @@ public class MinEnclosingGeometryOperator : OperatorBase
             result["EnclosedPoints"] = enclosedCount;
             result["EnclosureRatio"] = enclosureRatio;
             result["IsValid"] = enclosureRatio > 0.95;
-        }
-        catch (Exception ex)
-        {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
-        }
+        });
 
-        return result;
-    }
-
-    private Dictionary<string, object> ComputeMinAreaRect(Point2f[] points, Mat resultImage)
-    {
-        var result = new Dictionary<string, object>
+    private static Dictionary<string, object> ComputeMinAreaRect(Point2f[] points, Mat resultImage) =>
+        RunGeometry("MinAreaRect", result =>
         {
-            { "Success", true },
-            { "GeometryType", "MinAreaRect" }
-        };
-
-        try
-        {
-            // 最小面积旋转矩形
             var rotatedRect = Cv2.MinAreaRect(points);
-
-            // 绘制矩形
             var vertices = rotatedRect.Points();
-            for (int i = 0; i < 4; i++)
-            {
-                var pt1 = new Point((int)vertices[i].X, (int)vertices[i].Y);
-                var pt2 = new Point((int)vertices[(i + 1) % 4].X, (int)vertices[(i + 1) % 4].Y);
-                Cv2.Line(resultImage, pt1, pt2, new Scalar(0, 255, 0), 2);
-            }
+            for (var i = 0; i < 4; i++)
+                Cv2.Line(resultImage, ToPoint(vertices[i].X, vertices[i].Y), ToPoint(vertices[(i + 1) % 4].X, vertices[(i + 1) % 4].Y), new Scalar(0, 255, 0), 2);
 
-            // 标记中心
             var center = rotatedRect.Center;
-            Cv2.Circle(resultImage, (Point)center, 4, new Scalar(0, 0, 255), -1);
+            var centerPt = ToPoint(center.X, center.Y);
+            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
 
-            // 计算矩形属性
-            var width = rotatedRect.Size.Width;
-            var height = rotatedRect.Size.Height;
+            float width = rotatedRect.Size.Width, height = rotatedRect.Size.Height;
             var aspectRatio = Math.Max(width, height) / Math.Max(Math.Min(width, height), 1e-6);
-
-            Cv2.PutText(resultImage, $"W:{width:F1} H:{height:F1} A:{rotatedRect.Angle:F1}°",
-                new Point((int)center.X + 10, (int)center.Y - 10),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            Cv2.PutText(resultImage, $"W:{width:F1} H:{height:F1} A:{rotatedRect.Angle:F1}deg",
+                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             result["Center"] = new Position(center.X, center.Y);
             result["Size"] = new { Width = width, Height = height };
@@ -254,811 +221,283 @@ public class MinEnclosingGeometryOperator : OperatorBase
             result["AspectRatio"] = aspectRatio;
             result["Area"] = width * height;
             result["Vertices"] = vertices.Select(v => new Position(v.X, v.Y)).ToList();
-        }
-        catch (Exception ex)
-        {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
-        }
+        });
 
-        return result;
-    }
-
-    private Dictionary<string, object> ComputeMinAreaTriangle(Point2f[] points, Mat resultImage)
-    {
-        var result = new Dictionary<string, object>
+    private static Dictionary<string, object> ComputeMinAreaTriangle(Point2f[] points, Mat resultImage) =>
+        RunGeometry("MinAreaTriangle", result =>
         {
-            { "Success", true },
-            { "GeometryType", "MinAreaTriangle" }
-        };
-
-        try
-        {
-            // 计算凸包
             var hull = Cv2.ConvexHull(points);
-
-            if (hull.Length < 3)
+            if (hull.Length < 3 || Cv2.ContourArea(hull) <= 1e-6)
             {
-                result["Success"] = false;
-                result["Error"] = "Need at least 3 points for triangle";
-                return result;
+                FailGeometry(result, "Need at least 3 non-collinear points for triangle");
+                return;
             }
 
-            // 使用旋转卡壳法找到最小面积包围三角形
             var (triangle, area) = FindMinEnclosingTriangle(hull);
-
-            // 绘制三角形
-            for (int i = 0; i < 3; i++)
+            if (area <= 1e-6 || !double.IsFinite(area))
             {
-                var pt1 = new Point((int)triangle[i].X, (int)triangle[i].Y);
-                var pt2 = new Point((int)triangle[(i + 1) % 3].X, (int)triangle[(i + 1) % 3].Y);
-                Cv2.Line(resultImage, pt1, pt2, new Scalar(255, 0, 255), 2);
+                FailGeometry(result, "Degenerate collinear points for enclosing triangle");
+                return;
             }
 
-            // 标记顶点
-            foreach (var pt in triangle)
+            for (var i = 0; i < 3; i++)
             {
-                Cv2.Circle(resultImage, (Point)pt, 4, new Scalar(255, 255, 0), -1);
+                var pt1 = ToPoint(triangle[i].X, triangle[i].Y);
+                Cv2.Line(resultImage, pt1, ToPoint(triangle[(i + 1) % 3].X, triangle[(i + 1) % 3].Y), new Scalar(255, 0, 255), 2);
+                Cv2.Circle(resultImage, pt1, 4, new Scalar(255, 255, 0), -1);
             }
 
             Cv2.PutText(resultImage, $"Area:{area:F1}",
-                new Point((int)triangle[0].X, (int)triangle[0].Y - 10),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 0, 255), 1);
+                new Point((int)Math.Round(triangle[0].X), (int)Math.Round(triangle[0].Y) - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 0, 255), 1);
 
             result["Vertices"] = triangle.Select(p => new Position(p.X, p.Y)).ToList();
             result["Area"] = area;
-        }
-        catch (Exception ex)
-        {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
-        }
+        });
 
-        return result;
-    }
-
-    private Dictionary<string, object> ComputeConvexHull(Point2f[] points, Mat resultImage)
-    {
-        var result = new Dictionary<string, object>
-        {
-            { "Success", true },
-            { "GeometryType", "ConvexHull" }
-        };
-
-        try
+    private static Dictionary<string, object> ComputeConvexHull(Point2f[] points, List<Point[]> selectedContours, Mat resultImage) =>
+        RunGeometry("ConvexHull", result =>
         {
             var hull = Cv2.ConvexHull(points);
+            for (var i = 0; i < hull.Length; i++)
+                Cv2.Line(resultImage, ToPoint(hull[i].X, hull[i].Y), ToPoint(hull[(i + 1) % hull.Length].X, hull[(i + 1) % hull.Length].Y), new Scalar(255, 255, 0), 2);
 
-            // 绘制凸包
-            for (int i = 0; i < hull.Length; i++)
-            {
-                var pt1 = new Point((int)hull[i].X, (int)hull[i].Y);
-                var pt2 = new Point((int)hull[(i + 1) % hull.Length].X, (int)hull[(i + 1) % hull.Length].Y);
-                Cv2.Line(resultImage, pt1, pt2, new Scalar(255, 255, 0), 2);
-            }
-
-            // 计算面积和周长
             var hullArea = Cv2.ContourArea(hull);
             var hullPerimeter = Cv2.ArcLength(hull, true);
-            var originalArea = Cv2.ContourArea(points);
-            var convexity = originalArea / Math.Max(hullArea, 1e-6);
+            var originalArea = selectedContours.Sum(c => Cv2.ContourArea(c));
+            var convexity = hullArea <= 1e-6 ? 0.0 : Math.Clamp(originalArea / hullArea, 0.0, 1.0);
 
             Cv2.PutText(resultImage, $"Hull Area:{hullArea:F1} Peri:{hullPerimeter:F1}",
-                new Point(10, resultImage.Height - 20),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 0), 1);
+                new Point(10, resultImage.Height - 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 0), 1);
 
             result["HullVertices"] = hull.Select(p => new Position(p.X, p.Y)).ToList();
             result["HullArea"] = hullArea;
             result["HullPerimeter"] = hullPerimeter;
             result["Convexity"] = convexity;
             result["VertexCount"] = hull.Length;
-        }
-        catch (Exception ex)
+        });
+
+    private static Dictionary<string, object> FitArcRansac(Point2f[] points, Mat resultImage, MinEnclosingParameters config, CancellationToken cancellationToken) =>
+        RunGeometry("ArcFit", result =>
         {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
-        }
-
-        return result;
-    }
-
-    private Dictionary<string, object> FitArcRansac(
-        Point2f[] points, Mat resultImage,
-        int iterations, double threshold, double minArcAngle, double maxArcAngle,
-        double outlierRatio)
-    {
-        var result = new Dictionary<string, object>
-        {
-            { "Success", true },
-            { "GeometryType", "ArcFit" }
-        };
-
-        if (points.Length < 5)
-        {
-            result["Success"] = false;
-            result["Error"] = "Need at least 5 points for arc fitting";
-            return result;
-        }
-
-        try
-        {
-            // RANSAC圆弧拟合
-            var (circle, inliers, startAngle, endAngle, arcAngle) = FitArcWithRansac(
-                points, iterations, threshold, minArcAngle, maxArcAngle);
-
-            if (circle.Radius <= 0 || inliers.Length < 5)
+            var fit = MinEnclosingGeometryCore.FitArcRansac(
+                ToCorePoints(points), config.RansacIterations, config.RansacInlierThreshold,
+                config.MinArcAngle, config.MaxArcAngle, cancellationToken);
+            if (!fit.Success)
             {
-                result["Success"] = false;
-                result["Error"] = "Failed to fit arc - insufficient inliers";
-                return result;
+                FailGeometry(result, fit.Error ?? "Failed to fit arc - insufficient inliers");
+                return;
             }
 
-            var inlierRatio = (double)inliers.Length / points.Length;
-            var center = new Point((int)circle.Center.X, (int)circle.Center.Y);
+            double cx = fit.Circle.CenterX, cy = fit.Circle.CenterY;
+            var radius = (float)fit.Circle.Radius;
+            var inlierRatio = (double)fit.Inliers.Length / points.Length;
+            var centerPt = ToPoint(cx, cy);
 
-            // 绘制完整圆（虚线表示）
-            Cv2.Circle(resultImage, center, (int)circle.Radius, new Scalar(100, 100, 100), 1, LineTypes.Link8);
+            Cv2.Circle(resultImage, centerPt, (int)Math.Round(radius), new Scalar(100, 100, 100), 1, LineTypes.Link8);
+            DrawArc(resultImage, cx, cy, radius, fit.StartAngle, fit.ArcAngle, new Scalar(0, 255, 0), 2);
+            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
 
-            // 绘制圆弧部分（实线）
-            DrawArc(resultImage, circle.Center, circle.Radius, startAngle, endAngle, new Scalar(0, 255, 0), 2);
+            double startX = cx + (radius * Math.Cos(fit.StartAngle * Math.PI / 180.0));
+            double startY = cy + (radius * Math.Sin(fit.StartAngle * Math.PI / 180.0));
+            double endX = cx + (radius * Math.Cos(fit.EndAngle * Math.PI / 180.0));
+            double endY = cy + (radius * Math.Sin(fit.EndAngle * Math.PI / 180.0));
+            Cv2.Circle(resultImage, ToPoint(startX, startY), 4, new Scalar(255, 0, 0), -1);
+            Cv2.Circle(resultImage, ToPoint(endX, endY), 4, new Scalar(255, 0, 0), -1);
 
-            // 绘制端点和中心
-            Cv2.Circle(resultImage, center, 4, new Scalar(0, 0, 255), -1);
+            Cv2.PutText(resultImage, $"Arc: R={radius:F1} Span={fit.ArcAngle:F1}deg",
+                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            Cv2.PutText(resultImage, $"Inliers: {fit.Inliers.Length}/{points.Length} ({inlierRatio:P0})",
+                new Point(centerPt.X + 10, centerPt.Y + 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
-            var startPt = new Point(
-                (int)(center.X + circle.Radius * Math.Cos(startAngle * Math.PI / 180)),
-                (int)(center.Y + circle.Radius * Math.Sin(startAngle * Math.PI / 180)));
-            var endPt = new Point(
-                (int)(center.X + circle.Radius * Math.Cos(endAngle * Math.PI / 180)),
-                (int)(center.Y + circle.Radius * Math.Sin(endAngle * Math.PI / 180)));
-
-            Cv2.Circle(resultImage, startPt, 4, new Scalar(255, 0, 0), -1);
-            Cv2.Circle(resultImage, endPt, 4, new Scalar(255, 0, 0), -1);
-
-            // 标注信息
-            Cv2.PutText(resultImage, $"Arc: R={circle.Radius:F1} ∠={arcAngle:F1}°",
-                new Point(center.X + 10, center.Y - 10),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-            Cv2.PutText(resultImage, $"Inliers: {inliers.Length}/{points.Length} ({inlierRatio:P0})",
-                new Point(center.X + 10, center.Y + 20),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-
-            result["Center"] = new Position(circle.Center.X, circle.Center.Y);
-            result["Radius"] = circle.Radius;
-            result["StartAngle"] = startAngle;
-            result["EndAngle"] = endAngle;
-            result["ArcAngle"] = arcAngle;
-            result["InlierCount"] = inliers.Length;
+            result["Center"] = new Position(cx, cy);
+            result["Radius"] = radius;
+            result["StartAngle"] = fit.StartAngle;
+            result["EndAngle"] = fit.EndAngle;
+            result["ArcAngle"] = fit.ArcAngle;
+            result["InlierCount"] = fit.Inliers.Length;
             result["InlierRatio"] = inlierRatio;
-            result["StartPoint"] = new Position(startPt.X, startPt.Y);
-            result["EndPoint"] = new Position(endPt.X, endPt.Y);
-            result["IsValid"] = inlierRatio > (1 - outlierRatio - 0.1);
-        }
-        catch (Exception ex)
+            result["StartPoint"] = new Position(startX, startY);
+            result["EndPoint"] = new Position(endX, endY);
+            result["IsValid"] = inlierRatio > (1.0 - config.OutlierRatio - 0.1);
+        });
+
+    private static Dictionary<string, object> FitCircleRobust(Point2f[] points, Mat resultImage, MinEnclosingParameters config, CancellationToken cancellationToken) =>
+        RunGeometry("RobustCircleFit", result =>
         {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
-        }
-
-        return result;
-    }
-
-    private Dictionary<string, object> FitCircleRobust(
-        Point2f[] points, Mat resultImage,
-        int iterations, double threshold, double outlierRatio,
-        bool checkCondition)
-    {
-        var result = new Dictionary<string, object>
-        {
-            { "Success", true },
-            { "GeometryType", "RobustCircleFit" }
-        };
-
-        if (points.Length < 5)
-        {
-            result["Success"] = false;
-            result["Error"] = "Need at least 5 points for robust fitting";
-            return result;
-        }
-
-        try
-        {
-            // 使用MSAC (M-estimator Sample Consensus) 改进的RANSAC
-            var (bestCircle, inliers, meanResidual, maxResidual) = FitCircleMsac(points, iterations, threshold);
-
-            if (bestCircle.Radius <= 0 || inliers.Length < 5)
+            var fit = MinEnclosingGeometryCore.FitCircleRobustMsac(
+                ToCorePoints(points), config.RansacIterations, config.RansacInlierThreshold, cancellationToken);
+            if (!fit.Success)
             {
-                result["Success"] = false;
-                result["Error"] = "Failed to fit circle - insufficient inliers";
-                return result;
+                FailGeometry(result, fit.Error ?? "Failed to fit circle - insufficient inliers");
+                return;
             }
 
-            var inlierRatio = (double)inliers.Length / points.Length;
-            var center = new Point((int)bestCircle.Center.X, (int)bestCircle.Center.Y);
-
-            // 使用内点进行最小二乘精修
-            var refined = RefineCircleLeastSquares(inliers);
-            if (refined.Radius > 0)
+            if (config.CheckConditionNumber)
             {
-                bestCircle = refined;
-                center = new Point((int)bestCircle.Center.X, (int)bestCircle.Center.Y);
+                var cond = MinEnclosingGeometryCore.CalculateCircleFitCondition(fit.Inliers, fit.Circle);
+                result["ConditionNumber"] = cond;
+                result["FitQuality"] = FormatConditionQuality(cond);
             }
 
-            // 数值稳定性检查
+            double cx = fit.Circle.CenterX, cy = fit.Circle.CenterY;
+            var radius = (float)fit.Circle.Radius;
+            var inlierRatio = (double)fit.Inliers.Length / points.Length;
+            var centerPt = ToPoint(cx, cy);
+
+            Cv2.Circle(resultImage, centerPt, (int)Math.Round(radius), new Scalar(0, 255, 0), 2);
+            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
+            for (var i = 0; i < points.Length; i++)
+            {
+                var color = i < fit.InlierMask.Length && fit.InlierMask[i] ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
+                Cv2.Circle(resultImage, ToPoint(points[i].X, points[i].Y), 2, color, -1);
+            }
+
+            Cv2.PutText(resultImage, $"R={radius:F2}",
+                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            Cv2.PutText(resultImage, $"Inliers:{fit.Inliers.Length}/{points.Length}",
+                new Point(centerPt.X + 10, centerPt.Y + 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+
+            result["Center"] = new Position(cx, cy);
+            result["Radius"] = radius;
+            result["InlierCount"] = fit.Inliers.Length;
+            result["OutlierCount"] = points.Length - fit.Inliers.Length;
+            result["InlierRatio"] = inlierRatio;
+            result["MeanResidual"] = fit.MeanResidual;
+            result["MaxResidual"] = fit.MaxResidual;
+            result["IsValid"] = inlierRatio > (1.0 - config.OutlierRatio - 0.1) && fit.MeanResidual < (config.RansacInlierThreshold * 2.0);
+        });
+
+    private static Dictionary<string, object> FitEllipseDirect(Point2f[] points, Mat resultImage, bool checkCondition) =>
+        RunGeometry("DirectEllipseFit", result =>
+        {
+            if (!MinEnclosingGeometryCore.TryValidateEllipsePoints(ToCorePoints(points), out var distinctCore, out var validationError))
+            {
+                FailGeometry(result, validationError);
+                return;
+            }
+
+            var rotatedRect = Cv2.FitEllipse(distinctCore.Select(p => new Point2f((float)p.X, (float)p.Y)).ToArray());
+            if (!float.IsFinite(rotatedRect.Center.X) || !float.IsFinite(rotatedRect.Center.Y) ||
+                !float.IsFinite(rotatedRect.Size.Width) || !float.IsFinite(rotatedRect.Size.Height) ||
+                !float.IsFinite(rotatedRect.Angle) || rotatedRect.Size.Width <= 1e-3f || rotatedRect.Size.Height <= 1e-3f)
+            {
+                FailGeometry(result, "Invalid ellipse parameters");
+                return;
+            }
+
+            var majorAxis = Math.Max(rotatedRect.Size.Width, rotatedRect.Size.Height);
+            var minorAxis = Math.Min(rotatedRect.Size.Width, rotatedRect.Size.Height);
             if (checkCondition)
             {
-                var conditionNumber = CalculateCircleFitCondition(inliers, bestCircle);
-                result["ConditionNumber"] = conditionNumber;
-                result["FitQuality"] = conditionNumber > 1e6 ? "Poor" : conditionNumber > 1e4 ? "Fair" : "Good";
+                var cond = MinEnclosingGeometryCore.CalculateEllipseCondition(majorAxis, minorAxis);
+                result["ConditionNumber"] = cond;
+                result["FitQuality"] = FormatConditionQuality(cond);
             }
 
-            // 绘制结果
-            Cv2.Circle(resultImage, center, (int)bestCircle.Radius, new Scalar(0, 255, 0), 2);
-            Cv2.Circle(resultImage, center, 4, new Scalar(0, 0, 255), -1);
-
-            // 绘制内点（绿色）和外点（红色）
-            foreach (var pt in points)
-            {
-                var isInlier = inliers.Any(i => Math.Abs(i.X - pt.X) < 0.1 && Math.Abs(i.Y - pt.Y) < 0.1);
-                var color = isInlier ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
-                Cv2.Circle(resultImage, (Point)pt, 2, color, -1);
-            }
-
-            Cv2.PutText(resultImage, $"R={bestCircle.Radius:F2}",
-                new Point(center.X + 10, center.Y - 10),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-            Cv2.PutText(resultImage, $"Inliers:{inliers.Length}/{points.Length}",
-                new Point(center.X + 10, center.Y + 20),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-
-            result["Center"] = new Position(bestCircle.Center.X, bestCircle.Center.Y);
-            result["Radius"] = bestCircle.Radius;
-            result["InlierCount"] = inliers.Length;
-            result["OutlierCount"] = points.Length - inliers.Length;
-            result["InlierRatio"] = inlierRatio;
-            result["MeanResidual"] = meanResidual;
-            result["MaxResidual"] = maxResidual;
-            result["IsValid"] = inlierRatio > (1 - outlierRatio - 0.1) && meanResidual < threshold * 2;
-        }
-        catch (Exception ex)
-        {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
-        }
-
-        return result;
-    }
-
-    private Dictionary<string, object> FitEllipseDirect(Point2f[] points, Mat resultImage, bool checkCondition)
-    {
-        var result = new Dictionary<string, object>
-        {
-            { "Success", true },
-            { "GeometryType", "DirectEllipseFit" }
-        };
-
-        if (points.Length < 5)
-        {
-            result["Success"] = false;
-            result["Error"] = "Need at least 5 points for ellipse fitting";
-            return result;
-        }
-
-        try
-        {
-            // Fitzgibbon的直接最小二乘椭圆拟合（已归一化）
-            var rotatedRect = Cv2.FitEllipse(points);
-
-            // 数值稳定性：检查椭圆参数
-            if (checkCondition)
-            {
-                var condition = CalculateEllipseCondition(points, rotatedRect);
-                result["ConditionNumber"] = condition;
-                result["FitQuality"] = condition > 1e6 ? "Poor" : condition > 1e4 ? "Fair" : "Good";
-            }
-
-            // 验证椭圆有效性
-            if (rotatedRect.Size.Width <= 0 || rotatedRect.Size.Height <= 0 ||
-                double.IsNaN(rotatedRect.Angle))
-            {
-                result["Success"] = false;
-                result["Error"] = "Invalid ellipse parameters";
-                return result;
-            }
-
-            // 绘制椭圆
             Cv2.Ellipse(resultImage, rotatedRect, new Scalar(0, 255, 0), 2);
-            Cv2.Circle(resultImage, (Point)rotatedRect.Center, 4, new Scalar(0, 0, 255), -1);
+            var centerPt = ToPoint(rotatedRect.Center.X, rotatedRect.Center.Y);
+            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
 
-            // 计算几何属性
-            var a = rotatedRect.Size.Width / 2;  // 半长轴
-            var b = rotatedRect.Size.Height / 2; // 半短轴
-            var eccentricity = Math.Sqrt(1 - Math.Min(a, b) * Math.Min(a, b) / (Math.Max(a, b) * Math.Max(a, b)));
-
-            Cv2.PutText(resultImage, $"A:{rotatedRect.Size.Width:F1} B:{rotatedRect.Size.Height:F1}",
-                new Point((int)rotatedRect.Center.X + 10, (int)rotatedRect.Center.Y - 10),
-                HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            double a = majorAxis / 2.0, b = minorAxis / 2.0;
+            var eccentricity = Math.Sqrt(Math.Max(0.0, 1.0 - ((b * b) / (a * a))));
+            Cv2.PutText(resultImage, $"A:{majorAxis:F1} B:{minorAxis:F1}",
+                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             result["Center"] = new Position(rotatedRect.Center.X, rotatedRect.Center.Y);
-            result["MajorAxis"] = rotatedRect.Size.Width;
-            result["MinorAxis"] = rotatedRect.Size.Height;
+            result["MajorAxis"] = majorAxis;
+            result["MinorAxis"] = minorAxis;
             result["Angle"] = rotatedRect.Angle;
             result["Eccentricity"] = eccentricity;
             result["Area"] = Math.PI * a * b;
+        });
+
+    private static Dictionary<string, object> RunGeometry(string geometryType, Action<Dictionary<string, object>> populate)
+    {
+        var result = new Dictionary<string, object> { ["Success"] = true, ["GeometryType"] = geometryType };
+        try
+        {
+            populate(result);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            result["Success"] = false;
-            result["Error"] = ex.Message;
+            FailGeometry(result, ex.Message);
         }
 
         return result;
     }
 
-    #region Helper Methods
-
-    private (Circle circle, Point2f[] inliers, double meanResidual, double maxResidual) FitCircleMsac(
-        Point2f[] points, int iterations, double threshold)
+    private static void FailGeometry(Dictionary<string, object> result, string error)
     {
-        var random = new Random(points.Length * 397);
-        Circle bestCircle = default;
-        var bestInliers = Array.Empty<Point2f>();
-        var bestScore = double.MaxValue;
-        var bestMeanResidual = 0.0;
-        var bestMaxResidual = 0.0;
-
-        for (int i = 0; i < iterations; i++)
-        {
-            // 随机采样3点
-            if (!TryPickDistinctIndices(random, points.Length, out var i1, out var i2, out var i3))
-                continue;
-
-            if (!TryCreateCircleModel(points[i1], points[i2], points[i3], out var circle))
-                continue;
-
-            // 计算所有点的残差
-            var residuals = points.Select(p => Math.Abs(DistancePointToCircle(p, circle))).ToArray();
-            var inlierIndices = residuals.Select((r, idx) => new { r, idx })
-                .Where(x => x.r <= threshold)
-                .Select(x => x.idx)
-                .ToArray();
-
-            if (inlierIndices.Length < 5)
-                continue;
-
-            // MSAC评分：内点用残差，外点用惩罚常数
-            var inlierResidualSum = inlierIndices.Sum(idx => residuals[idx]);
-            var outlierPenalty = (points.Length - inlierIndices.Length) * threshold;
-            var score = inlierResidualSum + outlierPenalty;
-
-            if (score < bestScore)
-            {
-                bestScore = score;
-                bestCircle = circle;
-                bestInliers = inlierIndices.Select(idx => points[idx]).ToArray();
-                bestMeanResidual = inlierIndices.Average(idx => residuals[idx]);
-                bestMaxResidual = inlierIndices.Max(idx => residuals[idx]);
-            }
-        }
-
-        return (bestCircle, bestInliers, bestMeanResidual, bestMaxResidual);
+        result["Success"] = false;
+        result["Error"] = error;
     }
 
-    private (Circle circle, Point2f[] inliers, double startAngle, double endAngle, double arcAngle) FitArcWithRansac(
-        Point2f[] points, int iterations, double threshold, double minArcAngle, double maxArcAngle)
+    private static (Point2f[] Triangle, double Area) FindMinEnclosingTriangle(Point2f[] hull)
     {
-        var random = new Random(points.Length * 733);
-        Circle bestCircle = default;
-        var bestInliers = Array.Empty<Point2f>();
-        double bestStartAngle = 0, bestEndAngle = 0, bestArcAngle = 0;
-        var bestScore = double.MaxValue;
-
-        for (int i = 0; i < iterations; i++)
-        {
-            if (!TryPickDistinctIndices(random, points.Length, out var i1, out var i2, out var i3))
-                continue;
-
-            if (!TryCreateCircleModel(points[i1], points[i2], points[i3], out var circle))
-                continue;
-
-            // 计算所有点的角度和残差
-            var angleResiduals = points.Select(p => new
-            {
-                Point = p,
-                Angle = Math.Atan2(p.Y - circle.Center.Y, p.X - circle.Center.X) * 180 / Math.PI,
-                Residual = Math.Abs(DistancePointToCircle(p, circle))
-            }).ToArray();
-
-            // 找到内点
-            var inliers = angleResiduals.Where(ar => ar.Residual <= threshold).ToArray();
-            if (inliers.Length < 5)
-                continue;
-
-            // 计算角度范围
-            var angles = inliers.Select(a => NormalizeAngle(a.Angle)).OrderBy(a => a).ToArray();
-            var (startAngle, endAngle, arcAngle) = CalculateArcAngle(angles);
-
-            // 检查圆弧角度约束
-            if (arcAngle < minArcAngle || arcAngle > maxArcAngle)
-                continue;
-
-            // 评分：考虑内点数和角度范围
-            var score = -inliers.Length * arcAngle; // 内点多且角度大的得分高
-
-            if (score < bestScore)
-            {
-                bestScore = score;
-                bestCircle = circle;
-                bestInliers = inliers.Select(a => a.Point).ToArray();
-                bestStartAngle = startAngle;
-                bestEndAngle = endAngle;
-                bestArcAngle = arcAngle;
-            }
-        }
-
-        return (bestCircle, bestInliers, bestStartAngle, bestEndAngle, bestArcAngle);
-    }
-
-    private Circle RefineCircleLeastSquares(Point2f[] points)
-    {
-        // Kasa算法（简化版最小二乘圆拟合）
-        var n = points.Length;
-        double sumX = 0, sumY = 0, sumX2 = 0, sumY2 = 0, sumXY = 0;
-        double sumX3 = 0, sumY3 = 0, sumX2Y = 0, sumXY2 = 0;
-
-        for (int i = 0; i < n; i++)
-        {
-            var x = points[i].X;
-            var y = points[i].Y;
-            sumX += x;
-            sumY += y;
-            sumX2 += x * x;
-            sumY2 += y * y;
-            sumXY += x * y;
-            sumX3 += x * x * x;
-            sumY3 += y * y * y;
-            sumX2Y += x * x * y;
-            sumXY2 += x * y * y;
-        }
-
-        var a = 2 * (sumX * sumX - n * sumX2);
-        var b = 2 * (sumX * sumY - n * sumXY);
-        var c = 2 * (sumY * sumY - n * sumY2);
-        var d = sumX2 * sumX + sumY2 * sumX - n * sumX3 - n * sumXY2;
-        var e = sumX2 * sumY + sumY2 * sumY - n * sumX2Y - n * sumY3;
-
-        var det = a * c - b * b;
-        if (Math.Abs(det) < 1e-10)
-            return default;
-
-        var cx = (d * c - b * e) / det;
-        var cy = (a * e - b * d) / det;
-        var r = Math.Sqrt(sumX2 / n - 2 * cx * sumX / n + cx * cx + sumY2 / n - 2 * cy * sumY / n + cy * cy);
-
-        return new Circle(new Point2f((float)cx, (float)cy), (float)r);
-    }
-
-    private (Point2f[] triangle, double area) FindMinEnclosingTriangle(Point2f[] hull)
-    {
-        if (hull == null || hull.Length == 0)
-        {
-            return (new Point2f[3], 0.0);
-        }
-
-        if (hull.Length == 1)
-        {
-            return (new[] { hull[0], hull[0], hull[0] }, 0.0);
-        }
-
-        if (hull.Length == 2)
-        {
-            return (new[] { hull[0], hull[1], hull[1] }, 0.0);
-        }
-
-        // 调用 OpenCV O'Rourke O(N) 旋转卡壳精确最小外切三角形求解器
         using var input = InputArray.Create(hull);
         using var triangleMat = new Mat();
         var area = Cv2.MinEnclosingTriangle(input, triangleMat);
-        var count = Math.Max(triangleMat.Rows, triangleMat.Cols);
-        if (triangleMat.Empty() || count < 3 || !double.IsFinite(area))
+        if (triangleMat.Empty() || Math.Max(triangleMat.Rows, triangleMat.Cols) < 3 || !double.IsFinite(area))
         {
-            var fallback = new[] { hull[0], hull[1], hull[2] };
-            return (fallback, CalculateTriangleArea(fallback));
+            var fb = new[] { hull[0], hull[1], hull[2] };
+            var fbArea = Math.Abs(((fb[1].X - fb[0].X) * (fb[2].Y - fb[0].Y)) - ((fb[2].X - fb[0].X) * (fb[1].Y - fb[0].Y))) * 0.5;
+            return (fb, fbArea);
         }
 
-        var triangle = new[]
+        return ([triangleMat.At<Point2f>(0), triangleMat.At<Point2f>(1), triangleMat.At<Point2f>(2)], area);
+    }
+
+    private static void DrawArc(Mat image, double cx, double cy, double radius, double startAngleDeg, double arcAngleDeg, Scalar color, int thickness)
+    {
+        var steps = Math.Clamp((int)Math.Ceiling(Math.Max(arcAngleDeg, 1.0) / 5.0), 1, 72);
+        var prevRad = startAngleDeg * Math.PI / 180.0;
+        var prevPt = ToPoint(cx + (radius * Math.Cos(prevRad)), cy + (radius * Math.Sin(prevRad)));
+        for (var s = 1; s <= steps; s++)
         {
-            triangleMat.At<Point2f>(0),
-            triangleMat.At<Point2f>(1),
-            triangleMat.At<Point2f>(2)
-        };
-        return (triangle, area);
-    }
-
-    private double CalculateTriangleArea(Point2f[] triangle)
-    {
-        if (triangle.Length != 3)
-            return 0;
-        var a = triangle[0];
-        var b = triangle[1];
-        var c = triangle[2];
-        return Math.Abs((b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y)) / 2;
-    }
-
-    private bool IsPointInTriangle(Point2f p, Point2f[] triangle)
-    {
-        var (a, b, c) = (triangle[0], triangle[1], triangle[2]);
-
-        var denom = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
-        if (Math.Abs(denom) < 1e-10)
-            return false;
-
-        var w1 = ((b.Y - c.Y) * (p.X - c.X) + (c.X - b.X) * (p.Y - c.Y)) / denom;
-        var w2 = ((c.Y - a.Y) * (p.X - c.X) + (a.X - c.X) * (p.Y - c.Y)) / denom;
-        var w3 = 1 - w1 - w2;
-
-        return w1 >= 0 && w2 >= 0 && w3 >= 0;
-    }
-
-    private void DrawArc(Mat image, Point2f center, float radius, double startAngle, double endAngle, Scalar color, int thickness)
-    {
-        // OpenCV的ellipse函数绘制圆弧
-        var angleStep = (endAngle - startAngle) / 36; // 每10度一个点
-        if (angleStep == 0)
-            angleStep = 10;
-
-        var prevPt = new Point(
-            (int)(center.X + radius * Math.Cos(startAngle * Math.PI / 180)),
-            (int)(center.Y + radius * Math.Sin(startAngle * Math.PI / 180)));
-
-        for (double angle = startAngle + Math.Abs(angleStep);
-             (angleStep > 0 ? angle <= endAngle : angle >= endAngle);
-             angle += angleStep)
-        {
-            var pt = new Point(
-                (int)(center.X + radius * Math.Cos(angle * Math.PI / 180)),
-                (int)(center.Y + radius * Math.Sin(angle * Math.PI / 180)));
+            var rad = (startAngleDeg + (arcAngleDeg * s / steps)) * Math.PI / 180.0;
+            var pt = ToPoint(cx + (radius * Math.Cos(rad)), cy + (radius * Math.Sin(rad)));
             Cv2.Line(image, prevPt, pt, color, thickness);
             prevPt = pt;
         }
-
-        // 最后一段
-        var lastPt = new Point(
-            (int)(center.X + radius * Math.Cos(endAngle * Math.PI / 180)),
-            (int)(center.Y + radius * Math.Sin(endAngle * Math.PI / 180)));
-        Cv2.Line(image, prevPt, lastPt, color, thickness);
     }
 
-    private (double startAngle, double endAngle, double arcAngle) CalculateArcAngle(double[] sortedAngles)
+    private static List<Point[]> SelectContours(List<Point[]> validContours, string contourSelection) => contourSelection switch
     {
-        if (sortedAngles.Length == 0)
-            return (0, 0, 0);
-        if (sortedAngles.Length == 1)
-            return (sortedAngles[0], sortedAngles[0], 0);
+        "AllContours" => validContours,
+        "FirstContour" => validContours.Take(1).ToList(),
+        _ => validContours.OrderByDescending(c => Cv2.ContourArea(c)).Take(1).ToList()
+    };
 
-        // 找到最大间隙
-        var maxGap = 0.0;
-        var maxGapIndex = 0;
+    private static GeometryPoint2D[] ToCorePoints(Point2f[] points)
+    {
+        var converted = new GeometryPoint2D[points.Length];
+        for (var i = 0; i < points.Length; i++)
+            converted[i] = new GeometryPoint2D(points[i].X, points[i].Y);
+        return converted;
+    }
 
-        for (int i = 0; i < sortedAngles.Length; i++)
+    private static Point ToPoint(double x, double y) => new((int)Math.Round(x), (int)Math.Round(y));
+    private static string FormatConditionQuality(double cond) => cond > 1e6 ? "Poor" : cond > 1e4 ? "Fair" : "Good";
+
+    private OperatorExecutionOutput CreateFailureOutput(Mat src, string message, string operation)
+    {
+        Mat? output = null;
+        try
         {
-            var next = (i + 1) % sortedAngles.Length;
-            var gap = next == 0 ? sortedAngles[0] + 360 - sortedAngles[i] : sortedAngles[next] - sortedAngles[i];
-            if (gap > maxGap)
-            {
-                maxGap = gap;
-                maxGapIndex = i;
-            }
+            output = OperatorImageDepthHelper.EnsureBgrColor(src);
+            Cv2.PutText(output, $"NG: {message}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
+            var data = CreateImageOutput(output, new Dictionary<string, object> { ["Success"] = false, ["Operation"] = operation, ["Error"] = message });
+            output = null;
+            return OperatorExecutionOutput.Success(data);
         }
-
-        // 圆弧在最大间隙的对面
-        var startIdx = (maxGapIndex + 1) % sortedAngles.Length;
-        var endIdx = maxGapIndex;
-
-        var startAngle = sortedAngles[startIdx];
-        var endAngle = sortedAngles[endIdx];
-        var arcAngle = 360 - maxGap;
-
-        return (startAngle, endAngle, arcAngle);
-    }
-
-    private double NormalizeAngle(double angle)
-    {
-        while (angle < 0)
-            angle += 360;
-        while (angle >= 360)
-            angle -= 360;
-        return angle;
-    }
-
-    private double CalculatePointDistributionCondition(Point2f[] points)
-    {
-        // 计算点分布的条件数（用于评估最小外接圆的稳定性）
-        var meanX = points.Average(p => p.X);
-        var meanY = points.Average(p => p.Y);
-
-        double sxx = 0, syy = 0, sxy = 0;
-        foreach (var p in points)
+        catch
         {
-            var dx = p.X - meanX;
-            var dy = p.Y - meanY;
-            sxx += dx * dx;
-            syy += dy * dy;
-            sxy += dx * dy;
+            output?.Dispose();
+            throw;
         }
-
-        var trace = sxx + syy;
-        var det = sxx * syy - sxy * sxy;
-        if (det < 1e-10)
-            return double.MaxValue;
-
-        var e1 = (trace + Math.Sqrt(trace * trace - 4 * det)) / 2;
-        var e2 = (trace - Math.Sqrt(trace * trace - 4 * det)) / 2;
-
-        return Math.Max(e1, e2) / Math.Max(e2, 1e-10);
     }
-
-    private double CalculateCircleFitCondition(Point2f[] points, Circle circle)
-    {
-        // 计算圆拟合的条件数（基于雅可比矩阵）
-        var n = points.Length;
-        var jtj = new double[3, 3]; // J^T * J 近似
-
-        for (int i = 0; i < n; i++)
-        {
-            var dx = points[i].X - circle.Center.X;
-            var dy = points[i].Y - circle.Center.Y;
-            var r = Math.Sqrt(dx * dx + dy * dy);
-            if (r < 1e-6)
-                continue;
-
-            // 关于(cx, cy, r)的导数
-            var dfdc = -dx / r;
-            var dfdy = -dy / r;
-            var dfdr = -1;
-
-            jtj[0, 0] += dfdc * dfdc;
-            jtj[0, 1] += dfdc * dfdy;
-            jtj[0, 2] += dfdc * dfdr;
-            jtj[1, 1] += dfdy * dfdy;
-            jtj[1, 2] += dfdy * dfdr;
-            jtj[2, 2] += dfdr * dfdr;
-        }
-
-        jtj[1, 0] = jtj[0, 1];
-        jtj[2, 0] = jtj[0, 2];
-        jtj[2, 1] = jtj[1, 2];
-
-        // 计算条件数
-        using var mat = new Mat(3, 3, MatType.CV_64FC1, jtj);
-        using var w = new Mat();
-        using var u = new Mat();
-        using var vt = new Mat();
-        Cv2.SVDecomp(mat, w, u, vt);
-        var singularValues = ReadVector(w);
-
-        if (singularValues.Length < 3 || singularValues[^1] < 1e-10)
-            return double.MaxValue;
-        return singularValues[0] / singularValues[^1];
-    }
-
-    private double CalculateEllipseCondition(Point2f[] points, RotatedRect ellipse)
-    {
-        // 简化版：基于长短轴比
-        var ratio = Math.Max(ellipse.Size.Width, ellipse.Size.Height) /
-                    Math.Max(Math.Min(ellipse.Size.Width, ellipse.Size.Height), 1);
-        return ratio * ratio; // 条件数近似
-    }
-
-    private List<Point[]> SelectContours(List<Point[]> validContours, string contourSelection)
-    {
-        return contourSelection.ToLowerInvariant() switch
-        {
-            "allcontours" => validContours,
-            "firstcontour" => validContours.Take(1).ToList(),
-            _ => validContours
-                .OrderByDescending(contour => Cv2.ContourArea(contour))
-                .Take(1)
-                .ToList()
-        };
-    }
-
-    private static bool TryPickDistinctIndices(Random random, int upperExclusive, out int i1, out int i2, out int i3)
-    {
-        i1 = random.Next(upperExclusive);
-        i2 = random.Next(upperExclusive);
-        i3 = random.Next(upperExclusive);
-        return i1 != i2 && i1 != i3 && i2 != i3;
-    }
-
-    private static bool TryCreateCircleModel(Point2f p1, Point2f p2, Point2f p3, out Circle circle)
-    {
-        circle = default;
-        var x1 = p1.X;
-        var y1 = p1.Y;
-        var x2 = p2.X;
-        var y2 = p2.Y;
-        var x3 = p3.X;
-        var y3 = p3.Y;
-
-        var a = x1 * (y2 - y3) - y1 * (x2 - x3) + x2 * y3 - x3 * y2;
-        if (Math.Abs(a) < 1e-6)
-            return false;
-
-        var x1Sq = x1 * x1 + y1 * y1;
-        var x2Sq = x2 * x2 + y2 * y2;
-        var x3Sq = x3 * x3 + y3 * y3;
-
-        var cx = (x1Sq * (y3 - y2) + x2Sq * (y1 - y3) + x3Sq * (y2 - y1)) / (2 * a);
-        var cy = (x1Sq * (x2 - x3) + x2Sq * (x3 - x1) + x3Sq * (x1 - x2)) / (2 * a);
-        var r = Math.Sqrt((x1 - cx) * (x1 - cx) + (y1 - cy) * (y1 - cy));
-
-        if (double.IsNaN(r) || r <= 0)
-            return false;
-
-        circle = new Circle(new Point2f((float)cx, (float)cy), (float)r);
-        return true;
-    }
-
-    private static double DistancePointToCircle(Point2f point, Circle circle)
-    {
-        var distToCenter = Math.Sqrt(
-            Math.Pow(point.X - circle.Center.X, 2) +
-            Math.Pow(point.Y - circle.Center.Y, 2));
-        return distToCenter - circle.Radius;
-    }
-
-    private OperatorExecutionOutput CreateFailureOutput(Mat input, string message, string operation)
-    {
-        var output = input.Clone();
-        Cv2.PutText(output, $"NG: {message}", new Point(10, 30),
-            HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
-
-        return OperatorExecutionOutput.Success(CreateImageOutput(output, new Dictionary<string, object>
-        {
-            { "Success", false },
-            { "Operation", operation },
-            { "Error", message }
-        }));
-    }
-
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var threshold = GetDoubleParam(@operator, "Threshold", 127.0);
-        if (threshold < 0 || threshold > 255)
-            return ValidationResult.Invalid("Threshold must be between 0 and 255.");
-
-        var ransacIterations = GetIntParam(@operator, "RansacIterations", 500);
-        if (ransacIterations < 10 || ransacIterations > 5000)
-            return ValidationResult.Invalid("RANSAC iterations must be between 10 and 5000.");
-
-        var ransacThreshold = GetDoubleParam(@operator, "RansacInlierThreshold", 2.0);
-        if (ransacThreshold <= 0 || ransacThreshold > 50)
-            return ValidationResult.Invalid("RANSAC threshold must be between 0 and 50.");
-
-        return ValidationResult.Valid();
-    }
-
-    private readonly record struct Circle(Point2f Center, float Radius);
-
-    private static double[] ReadVector(Mat mat)
-    {
-        if (mat.Empty())
-        {
-            return Array.Empty<double>();
-        }
-
-        var count = mat.Rows * mat.Cols;
-        var values = new double[count];
-        for (var i = 0; i < count; i++)
-        {
-            var row = mat.Rows == 1 ? 0 : i;
-            var col = mat.Rows == 1 ? i : 0;
-            values[i] = mat.At<double>(row, col);
-        }
-
-        return values;
-    }
-
-    #endregion
 }
