@@ -1,0 +1,240 @@
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Operators;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using OpenCvSharp;
+
+namespace ClearVision.Product.Tests.Operators;
+
+[TestClassification(TestDomain.Matching, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "operator-quality")]
+public sealed class GradientShapeMatchOperatorTests
+{
+    [Fact]
+    public async Task ExecuteAsync_RotatedTarget_ShouldMatchPositionAndAngleAccurately()
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(61, 61);
+        using var rotatedPatch = RotatePatch(templateMat, clockwiseAngleDeg: 35.0);
+        using var sceneMat = new Mat(220, 240, MatType.CV_8UC3, Scalar.Black);
+
+        const int targetTopLeftX = 95;
+        const int targetTopLeftY = 75;
+        using (var targetSub = new Mat(sceneMat, new Rect(targetTopLeftX, targetTopLeftY, rotatedPatch.Width, rotatedPatch.Height)))
+        {
+            rotatedPatch.CopyTo(targetSub);
+        }
+
+        var op = new Operator("grad_rot", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("AngleRange", 60, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 65.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        try
+        {
+            Convert.ToBoolean(result.OutputData!["IsMatch"]).Should().BeTrue();
+            var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            pos.X.Should().BeApproximately(targetTopLeftX + (templateMat.Width / 2), 3.0);
+            pos.Y.Should().BeApproximately(targetTopLeftY + (templateMat.Height / 2), 3.0);
+            Convert.ToDouble(result.OutputData["Angle"]).Should().BeApproximately(35.0, 5.0);
+            result.OutputData.Should().ContainKey("BoundingBox");
+            result.OutputData.Should().ContainKey("Corners");
+        }
+        finally
+        {
+            (result.OutputData?["Image"] as ImageWrapper)?.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUseRoiEnabled_ShouldSearchLocallyRestoreSceneCoordinatesAndRenderOnFullImage()
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(49, 49);
+        using var sceneMat = new Mat(220, 260, MatType.CV_8UC3, Scalar.Black);
+
+        // 在 ROI 外放置完全相同的干扰物 (20, 20)，在 ROI 内放置真实目标 (160, 120)
+        using (var distractor = new Mat(sceneMat, new Rect(20, 20, templateMat.Width, templateMat.Height)))
+        {
+            templateMat.CopyTo(distractor);
+        }
+
+        using (var target = new Mat(sceneMat, new Rect(160, 120, templateMat.Width, templateMat.Height)))
+        {
+            templateMat.CopyTo(target);
+        }
+
+        // ROI 右下角故意超出图像边界 (140+150=290 > 260, 100+150=250 > 220)，验证边界裁剪与坐标还原
+        var op = new Operator("grad_roi", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("UseRoi", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiX", 140, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiY", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiWidth", 150, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiHeight", 150, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleRange", 15, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 70.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            // 结果图必须为完整原图尺寸而非裁剪后的 ROI 子图
+            outImage.Width.Should().Be(sceneMat.Width);
+            outImage.Height.Should().Be(sceneMat.Height);
+
+            var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            pos.X.Should().BeApproximately(160 + (templateMat.Width / 2), 2.0);
+            pos.Y.Should().BeApproximately(120 + (templateMat.Height / 2), 2.0);
+
+            var searchRegion = result.OutputData["SearchRegion"].Should().BeOfType<Dictionary<string, object>>().Subject;
+            searchRegion["Enabled"].Should().Be(true);
+            searchRegion["X"].Should().Be(140);
+            searchRegion["Y"].Should().Be(100);
+            searchRegion["Width"].Should().Be(120);
+            searchRegion["Height"].Should().Be(120);
+        }
+        finally
+        {
+            outImage.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(10, 10, 30, 30)]   // ROI 小于 56x56 模板
+    [InlineData(240, 200, 60, 60)] // ROI 完全越界
+    [InlineData(10, 10, 0, 60)]    // RoiWidth <= 0
+    public async Task ExecuteAsync_WithInvalidOrUndersizedRoi_ShouldFailSafely(int roiX, int roiY, int roiWidth, int roiHeight)
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(56, 56);
+        using var sceneMat = new Mat(180, 200, MatType.CV_8UC3, Scalar.Black);
+
+        var op = new Operator("grad_bad_roi", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("UseRoi", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiX", roiX, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiY", roiY, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiWidth", roiWidth, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiHeight", roiHeight, "int"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task ExecuteAsync_WithUncachedModeAndVariousChannels_ShouldNotPopulateCacheOrLeak(int channels)
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var baseTemplate = CreateAsymmetricLTemplate(48, 48);
+        using var templateMat = ConvertChannels(baseTemplate, channels);
+        using var sceneMat = ConvertChannels(baseTemplate, channels);
+
+        var op = new Operator("grad_uncached", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("EnableCache", false, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleRange", 10, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 70.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            sut.CachedMatcherCount.Should().Be(0);
+            Convert.ToBoolean(result.OutputData["IsMatch"]).Should().BeTrue();
+            outImage.Channels.Should().Be(3);
+        }
+        finally
+        {
+            outImage.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCancelled_ShouldPropagateOperationCanceledException()
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(48, 48);
+        using var sceneMat = new Mat(160, 160, MatType.CV_8UC3, Scalar.Black);
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+
+        var op = new Operator("grad_cancel", OperatorType.GradientShapeMatch, 0, 0);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => sut.ExecuteAsync(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Image"] = sceneWrapper.AddRef(),
+                ["Template"] = templateWrapper.AddRef()
+            },
+            cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static Mat CreateAsymmetricLTemplate(int width, int height)
+    {
+        var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(mat, new Rect(10, 8, 8, height - 18), Scalar.White, -1);
+        Cv2.Rectangle(mat, new Rect(10, height - 18, width - 22, 8), Scalar.White, -1);
+        Cv2.Circle(mat, new Point(width - 16, 16), 5, Scalar.White, -1);
+        return mat;
+    }
+
+    private static Mat RotatePatch(Mat src, double clockwiseAngleDeg)
+    {
+        var center = new Point2f((src.Width - 1) * 0.5f, (src.Height - 1) * 0.5f);
+        using var rotMat = Cv2.GetRotationMatrix2D(center, -clockwiseAngleDeg, 1.0);
+        var dst = new Mat();
+        Cv2.WarpAffine(src, dst, rotMat, src.Size(), InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+        return dst;
+    }
+
+    private static Mat ConvertChannels(Mat bgr, int channels)
+    {
+        if (channels == 3)
+            return bgr.Clone();
+
+        var dst = new Mat();
+        Cv2.CvtColor(bgr, dst, channels == 1 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGR2BGRA);
+        return dst;
+    }
+}
