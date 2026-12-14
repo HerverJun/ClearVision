@@ -148,6 +148,11 @@ public sealed class PyramidShapeMatchCoreTests
         Assert.Equal(1.0f, PyramidShapeMatchCore.ComputeSafeScaleRatio(0.0, 0.0));
         Assert.Equal(2.0f, PyramidShapeMatchCore.ComputeSafeScaleRatio(0.0, 0.0, templatePerimeter: 40.0, candidatePerimeter: 80.0), 3);
         Assert.Equal(1.5f, PyramidShapeMatchCore.ComputeSafeScaleRatio(100.0, 225.0), 3);
+
+        var huA = PyramidShapeMatchCore.TransformHuMoments(new[] { 0.28, 0.021, 0.013, 0.0011, 2.3e-6, 1.6e-4, -6.5e-7 });
+        var huB = PyramidShapeMatchCore.TransformHuMoments(new[] { 0.28, 0.021, 0.013, 0.0011, 2.3e-6, 1.6e-4, +1.5e-8 });
+        var nearZeroFlipDist = PyramidShapeMatchCore.ComputeHuDistance(huA, huB);
+        Assert.InRange(nearZeroFlipDist, 0.0, 0.40);
     }
 
     [Theory]

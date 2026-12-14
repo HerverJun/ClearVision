@@ -254,7 +254,7 @@ internal static class GapMeasurementCore
         var robustSigma = mad * MeasurementStatisticsHelper.NormalConsistencyMadScaleFactor;
         if (robustSigma < 1e-6)
         {
-            if (maxDeviation < 1e-6) return gaps.ToList();
+            if (maxDeviation < 1e-6 || gaps.Count <= 3) return gaps.ToList();
 
             var sortedDeviations = (double[])absDeviations.Clone();
             Array.Sort(sortedDeviations);

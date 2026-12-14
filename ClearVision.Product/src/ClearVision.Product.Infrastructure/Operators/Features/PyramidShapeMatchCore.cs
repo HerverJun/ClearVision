@@ -138,7 +138,7 @@ internal static class PyramidShapeMatchCore
         for (var i = 0; i < Math.Min(7, rawHuMoments.Length); i++)
         {
             var v = rawHuMoments[i];
-            result[i] = !double.IsFinite(v) || v == 0.0 ? 0.0 : Math.Sign(v) * Math.Log10(Math.Abs(v) + 1e-10);
+            result[i] = !double.IsFinite(v) || v == 0.0 ? 0.0 : Math.Sign(v) * Math.Log10(1.0 + (Math.Abs(v) / 1e-7));
         }
         return result;
     }
@@ -188,7 +188,7 @@ internal static class PyramidShapeMatchCore
     }
 
     public static double ComputeHuDistance(ReadOnlySpan<double> templateHu, ReadOnlySpan<double> candidateHu) =>
-        templateHu.Length < 7 || candidateHu.Length < 7 ? double.PositiveInfinity : ComputeEuclidean(templateHu, candidateHu, 7, false);
+        templateHu.Length < 7 || candidateHu.Length < 7 ? double.PositiveInfinity : ComputeEuclidean(templateHu, candidateHu, 7, true);
 
     public static double ComputeFourierDistance(ReadOnlySpan<double> templateFourier, ReadOnlySpan<double> candidateFourier)
     {

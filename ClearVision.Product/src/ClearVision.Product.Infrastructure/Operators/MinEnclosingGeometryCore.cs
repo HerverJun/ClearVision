@@ -264,6 +264,14 @@ internal static class MinEnclosingGeometryCore
         var bestInliers = Array.Empty<GeometryPoint2D>();
         double bestStart = 0, bestEnd = 0, bestArc = 0, bestScore = double.MaxValue;
 
+        if (TryRefineCircleLeastSquares(points, out var fullArcSeed) &&
+            TryEvaluateArcCandidate(points, fullArcSeed, threshold, minArcAngle, maxArcAngle,
+                out var seedInliers, out var seedStart, out var seedEnd, out var seedArc, out var seedScore))
+        {
+            (bestScore, bestCircle, bestInliers, bestStart, bestEnd, bestArc) =
+                (seedScore, fullArcSeed, seedInliers, seedStart, seedEnd, seedArc);
+        }
+
         for (var iter = 0; iter < iterations; iter++)
         {
             if ((iter & 31) == 0)
@@ -282,12 +290,18 @@ internal static class MinEnclosingGeometryCore
         if (bestCircle.Radius <= 0 || bestInliers.Length < 5)
             return new ArcFitResult2D(false, default, [], 0, 0, 0, "Failed to fit arc - insufficient inliers");
 
-        if (TryRefineCircleLeastSquares(bestInliers, out var refined) &&
-            TryEvaluateArcCandidate(points, refined, threshold, minArcAngle, maxArcAngle,
-                out var refInliers, out var refStart, out var refEnd, out var refArc, out var refScore) &&
-            (refScore <= bestScore || refInliers.Length >= bestInliers.Length))
+        for (var pass = 0; pass < 4; pass++)
         {
-            (bestCircle, bestInliers, bestStart, bestEnd, bestArc) = (refined, refInliers, refStart, refEnd, refArc);
+            if (!TryRefineCircleLeastSquares(bestInliers, out var refined) ||
+                !TryEvaluateArcCandidate(points, refined, threshold, minArcAngle, maxArcAngle,
+                    out var refInliers, out var refStart, out var refEnd, out var refArc, out var refScore) ||
+                (refScore > bestScore && refInliers.Length <= bestInliers.Length))
+                break;
+
+            var converged = refInliers.Length == bestInliers.Length && Math.Abs(refScore - bestScore) <= 1e-9;
+            (bestScore, bestCircle, bestInliers, bestStart, bestEnd, bestArc) = (refScore, refined, refInliers, refStart, refEnd, refArc);
+            if (converged)
+                break;
         }
 
         return new ArcFitResult2D(true, bestCircle, bestInliers, bestStart, bestEnd, bestArc);
@@ -363,50 +377,145 @@ internal static class MinEnclosingGeometryCore
         if (!double.IsFinite(scale) || scale < 1e-9)
             return false;
 
-        double sumU = 0, sumV = 0, sumU2 = 0, sumV2 = 0, sumUV = 0, sumUZ = 0, sumVZ = 0;
+        double mxx = 0, myy = 0, mxy = 0, mxz = 0, myz = 0, mzz = 0;
         for (var i = 0; i < n; i++)
         {
             var u = (points[i].X - meanX) / scale;
             var v = (points[i].Y - meanY) / scale;
             var z = (u * u) + (v * v);
-            sumU += u;
-            sumV += v;
-            sumU2 += u * u;
-            sumV2 += v * v;
-            sumUV += u * v;
-            sumUZ += u * z;
-            sumVZ += v * z;
+            mxx += u * u;
+            myy += v * v;
+            mxy += u * v;
+            mxz += u * z;
+            myz += v * z;
+            mzz += z * z;
         }
 
-        var sumZ = sumU2 + sumV2;
-        var suu = sumU2 - ((sumU * sumU) / n);
-        var suv = sumUV - ((sumU * sumV) / n);
-        var svv = sumV2 - ((sumV * sumV) / n);
-        var det = (suu * svv) - (suv * suv);
+        mxx /= n; myy /= n; mxy /= n; mxz /= n; myz /= n; mzz /= n;
+        var mz = mxx + myy;
+        var covXy = (mxx * myy) - (mxy * mxy);
+        var varZ = mzz - (mz * mz);
+        var a3 = 4.0 * mz;
+        var a2 = (-3.0 * mz * mz) - mzz;
+        var a1 = (varZ * mz) + (4.0 * covXy * mz) - (mxz * mxz) - (myz * myz);
+        var a0 = (mxz * ((mxz * myy) - (myz * mxy))) + (myz * ((myz * mxx) - (mxz * mxy))) - (varZ * covXy);
+
+        var eta = 0.0;
+        for (var iter = 0; iter < 20; iter++)
+        {
+            var f = a0 + (eta * (a1 + (eta * (a2 + (eta * a3)))));
+            var df = a1 + (eta * ((2.0 * a2) + (eta * 3.0 * a3)));
+            if (!double.IsFinite(f) || !double.IsFinite(df) || Math.Abs(df) < 1e-18)
+                break;
+            var nextEta = Math.Max(0.0, eta - (f / df));
+            if (Math.Abs(nextEta - eta) < 1e-12)
+            {
+                eta = nextEta;
+                break;
+            }
+            eta = nextEta;
+        }
+
+        var det = ((mxx - eta) * (myy - eta)) - (mxy * mxy);
         if (!double.IsFinite(det) || Math.Abs(det) < 1e-12)
             return false;
 
-        var bu = 0.5 * (sumUZ - ((sumU * sumZ) / n));
-        var bv = 0.5 * (sumVZ - ((sumV * sumZ) / n));
-        var uc = ((bu * svv) - (bv * suv)) / det;
-        var vc = ((suu * bv) - (suv * bu)) / det;
+        var uc = ((mxz * (myy - eta)) - (myz * mxy)) / (2.0 * det);
+        var vc = ((myz * (mxx - eta)) - (mxz * mxy)) / (2.0 * det);
+        var rNormSq = (uc * uc) + (vc * vc) + mz;
+        if (!double.IsFinite(rNormSq) || rNormSq <= 0.0)
+            return false;
 
-        double rNormSq = 0;
-        for (var i = 0; i < n; i++)
-        {
-            var du = ((points[i].X - meanX) / scale) - uc;
-            var dv = ((points[i].Y - meanY) / scale) - vc;
-            rNormSq += (du * du) + (dv * dv);
-        }
-
-        var radius = Math.Sqrt(rNormSq / n) * scale;
         var cx = meanX + (uc * scale);
         var cy = meanY + (vc * scale);
+        var radius = Math.Sqrt(rNormSq) * scale;
+        RefineCircleGeometricLm(points, ref cx, ref cy, ref radius);
         if (!double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(radius) || radius <= 0.0 || radius > MaxReasonableCircleRadius)
             return false;
 
         circle = new CircleModel2D(cx, cy, radius);
         return true;
+    }
+
+    private static void RefineCircleGeometricLm(IReadOnlyList<GeometryPoint2D> points, ref double cx, ref double cy, ref double r)
+    {
+        var lambda = 1e-3;
+        var currentCost = ComputeOrthogonalCircleCost(points, cx, cy, r);
+        if (!double.IsFinite(currentCost))
+            return;
+
+        for (var iter = 0; iter < 20; iter++)
+        {
+            double h00 = lambda, h01 = 0, h02 = 0, h11 = lambda, h12 = 0, h22 = lambda;
+            double g0 = 0, g1 = 0, g2 = 0;
+            for (var i = 0; i < points.Count; i++)
+            {
+                var dx = points[i].X - cx;
+                var dy = points[i].Y - cy;
+                var dist = Math.Sqrt((dx * dx) + (dy * dy));
+                if (dist <= 1e-9 || !double.IsFinite(dist))
+                    continue;
+                var j0 = -dx / dist;
+                var j1 = -dy / dist;
+                var res = dist - r;
+                h00 += j0 * j0; h01 += j0 * j1; h02 -= j0;
+                h11 += j1 * j1; h12 -= j1; h22 += 1.0;
+                g0 += j0 * res; g1 += j1 * res; g2 -= res;
+            }
+
+            if (!TrySolveSymmetric3x3(h00, h01, h02, h11, h12, h22, -g0, -g1, -g2, out var dCx, out var dCy, out var dR))
+                break;
+
+            var nextCx = cx + dCx;
+            var nextCy = cy + dCy;
+            var nextR = r + dR;
+            if (nextR > 0.0 && nextR <= MaxReasonableCircleRadius)
+            {
+                var nextCost = ComputeOrthogonalCircleCost(points, nextCx, nextCy, nextR);
+                if (nextCost < currentCost)
+                {
+                    (cx, cy, r, currentCost) = (nextCx, nextCy, nextR, nextCost);
+                    lambda = Math.Max(1e-9, lambda * 0.3);
+                    if (((dCx * dCx) + (dCy * dCy) + (dR * dR)) < 1e-16)
+                        break;
+                    continue;
+                }
+            }
+            lambda = Math.Min(1e6, lambda * 3.0);
+        }
+    }
+
+    private static double ComputeOrthogonalCircleCost(IReadOnlyList<GeometryPoint2D> points, double cx, double cy, double r)
+    {
+        double cost = 0.0;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var dx = points[i].X - cx;
+            var dy = points[i].Y - cy;
+            var res = Math.Sqrt((dx * dx) + (dy * dy)) - r;
+            cost += res * res;
+        }
+        return cost;
+    }
+
+    private static bool TrySolveSymmetric3x3(
+        double a00, double a01, double a02, double a11, double a12, double a22,
+        double b0, double b1, double b2, out double x0, out double x1, out double x2)
+    {
+        (x0, x1, x2) = (0, 0, 0);
+        var c00 = (a11 * a22) - (a12 * a12);
+        var c01 = (a02 * a12) - (a01 * a22);
+        var c02 = (a01 * a12) - (a02 * a11);
+        var det = (a00 * c00) + (a01 * c01) + (a02 * c02);
+        if (!double.IsFinite(det) || Math.Abs(det) < 1e-15)
+            return false;
+        var c11 = (a00 * a22) - (a02 * a02);
+        var c12 = (a01 * a02) - (a00 * a12);
+        var c22 = (a00 * a11) - (a01 * a01);
+        x0 = ((c00 * b0) + (c01 * b1) + (c02 * b2)) / det;
+        x1 = ((c01 * b0) + (c11 * b1) + (c12 * b2)) / det;
+        x2 = ((c02 * b0) + (c12 * b1) + (c22 * b2)) / det;
+        return double.IsFinite(x0) && double.IsFinite(x1) && double.IsFinite(x2);
     }
 
     public static double CalculatePointDistributionCondition(IReadOnlyList<GeometryPoint2D> points)
@@ -512,6 +621,7 @@ internal static class MinEnclosingGeometryCore
         var inlierPoints = new List<GeometryPoint2D>(points.Count);
         inlierMask = new bool[points.Count];
         double inlierSum = 0.0;
+        var thresholdSq = threshold * threshold;
         msacScore = 0.0;
         maxResidual = 0.0;
 
@@ -523,13 +633,13 @@ internal static class MinEnclosingGeometryCore
                 inlierMask[i] = true;
                 inlierPoints.Add(points[i]);
                 inlierSum += residual;
-                msacScore += residual;
+                msacScore += residual * residual;
                 if (residual > maxResidual)
                     maxResidual = residual;
             }
             else
             {
-                msacScore += threshold;
+                msacScore += thresholdSq;
             }
         }
 

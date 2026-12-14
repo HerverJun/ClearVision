@@ -61,6 +61,9 @@ public class GapMeasurementCoreTests
         var filteredOneThird = GapMeasurementCore.ApplyGapOutlierFilter(oneThirdOutliers, sigmaK: 3.0);
         filteredOneThird.Should().HaveCount(8);
         filteredOneThird.Should().OnlyContain(v => Math.Abs(v - 20.0) < 1e-9);
+
+        double[] threeGapsTwoEqual = [10.0, 15.0, 15.0];
+        GapMeasurementCore.ApplyGapOutlierFilter(threeGapsTwoEqual, sigmaK: 3.0).Should().Equal(10.0, 15.0, 15.0);
     }
 
     [Theory]
