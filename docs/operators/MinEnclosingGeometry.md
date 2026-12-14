@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `Measurement` |
 | 分类 (Category) | 测量 |
 | 分类顺序 (CategoryOrder) | 7 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、角度跨度受限的 RANSAC 圆弧拟合、MSAC+Kåsa 最小二乘鲁棒圆拟合或 Fitzgibbon 直接椭圆拟合，并可选计算矩阵条件数评估数值稳定性。
+- 核心实现策略：对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、基于确定性种子与循环最大角间隙补角的 RANSAC/MSAC 圆弧拟合、MSAC+归一化 Kåsa 最小二乘鲁棒圆拟合或非共线校验后的 Fitzgibbon 直接椭圆拟合，并可选计算纯托管矩阵条件数评估数值稳定性。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 10 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -37,20 +37,20 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse, RANSAC/MSAC 圆弧拟合`
-- `OperatorBase.Get*Param(...)`
+- `MinEnclosingGeometryCore, Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse`
 - `Cv2.Threshold`
 - `Cv2.FindContours`
 - `Cv2.MinEnclosingCircle`
-- `Cv2.CvtColor`
 - `Cv2.ContourArea`
 - `Cv2.DrawContours`
-- `Cv2.Circle`
 - `Cv2.PutText`
+- `Cv2.Circle`
 - `Cv2.MinAreaRect`
 - `Cv2.Line`
 - `Cv2.ConvexHull`
 - `Cv2.ArcLength`
+- `Cv2.FitEllipse`
+- `Cv2.Ellipse`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -82,7 +82,11 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `MaxArcAngle` | metadata; - | visible: -; hidden: ALL(Operation != FitArc) | enabled: -; disabled: ALL(Operation != FitArc) | ALL(Operation != FitArc) | - | - | `MIN_ENCLOSING_ARC_ANGLE_ONLY_IN_FIT_ARC` |
+| `MinArcAngle` | metadata; - | visible: -; hidden: ALL(Operation != FitArc) | enabled: -; disabled: ALL(Operation != FitArc) | ALL(Operation != FitArc) | - | - | `MIN_ENCLOSING_ARC_ANGLE_ONLY_IN_FIT_ARC` |
+| `OutlierRatio` | metadata; - | visible: -; hidden: ALL(Operation != FitArc && Operation != FitCircleRobust) | enabled: -; disabled: ALL(Operation != FitArc && Operation != FitCircleRobust) | ALL(Operation != FitArc && Operation != FitCircleRobust) | - | - | `MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC` |
+| `RansacInlierThreshold` | metadata; - | visible: -; hidden: ALL(Operation != FitArc && Operation != FitCircleRobust) | enabled: -; disabled: ALL(Operation != FitArc && Operation != FitCircleRobust) | ALL(Operation != FitArc && Operation != FitCircleRobust) | - | - | `MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC` |
+| `RansacIterations` | metadata; - | visible: -; hidden: ALL(Operation != FitArc && Operation != FitCircleRobust) | enabled: -; disabled: ALL(Operation != FitArc && Operation != FitCircleRobust) | ALL(Operation != FitArc && Operation != FitCircleRobust) | - | - | `MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -101,8 +105,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EDE7F0FAFD338AC5E688D8F3D0235754CFC9C37AC414664F886AE7894B0C6290`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`C7A388C3FC3A616E014A37C2EF5AD34E0F0B3F1DD588498E9B94319D07D09783`
+- `type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -157,7 +162,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：二值分割后零件的最小外接圆包络半径、最小面积旋转矩形长宽/姿态角、最小外接三角形或凸包凸度测量。
@@ -175,4 +180,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

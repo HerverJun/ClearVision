@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `CalibrationAndCoordinates` |
 | 分类 (Category) | 标定与坐标 |
 | 分类顺序 (CategoryOrder) | 8 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -39,7 +39,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `Cv2.FishEye.EstimateNewCameraMatrixForUndistortRectify -> Cv2.FishEye.InitUndistortRectifyMap -> Cv2.Remap`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.FishEye`
 - `Cv2.Remap`
 - `ImageWrapper`
@@ -71,7 +70,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `LutCacheSize` | metadata; - | visible: -; hidden: ALL(UseLut == false) | enabled: -; disabled: ALL(UseLut == false) | ALL(UseLut == false) | - | - | `FISHEYE_UNDISTORT_CACHE_SIZE_ONLY_WHEN_LUT_ENABLED` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -90,8 +89,12 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5CF767E2FA751F0EE411EF748A1ABEECB4E63CE1FDB8EFD638DEAB38F2D7F60A`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`FE085F4B76AB691F580716BF596512E454E6AF04998C1F0DFCA33FDB8BFB7DB9`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
+- `type:ClearVision.Product.Infrastructure.Calibration.IntrinsicsCalibrationRuntimeFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -119,7 +122,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：广角及鱼眼工业相机（Kannala-Brandt 模型）的透视平面展开与桶形畸变校正。
@@ -138,4 +141,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-14 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
