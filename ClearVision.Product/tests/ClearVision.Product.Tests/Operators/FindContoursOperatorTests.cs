@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -144,5 +145,121 @@ public class FindContoursOperatorTests
 
         hierarchy.Should().Contain(item => Convert.ToInt32(item["Child"]) == 1);
         hierarchy.Should().Contain(item => Convert.ToInt32(item["Parent"]) == 0);
+    }
+
+    [Theory]
+    [InlineData("AdaptiveMean")]
+    [InlineData("AdaptiveGaussian")]
+    public async Task ExecuteAsync_WithAdaptiveModesAndIgnoredInvalidThreshold_ShouldExtractContoursAndSerializeCleanly(string adaptiveMode)
+    {
+        var op = new Operator("contours-adaptive", OperatorType.ContourDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ThresholdMode", adaptiveMode, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("AdaptiveBlockSize", 21, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AdaptiveC", -10.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", "NaN", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 10000, "int"));
+
+        using var mat = new Mat(140, 180, MatType.CV_8UC4, new Scalar(20, 20, 20, 255));
+        Cv2.Rectangle(mat, new Rect(50, 40, 40, 40), new Scalar(230, 230, 230, 255), -1);
+        using var image = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImage.MatReadOnly.Type().Should().Be(MatType.CV_8UC3);
+        Convert.ToInt32(result.OutputData["ContourCount"]).Should().BeGreaterThanOrEqualTo(1);
+        double.IsFinite(Convert.ToDouble(result.OutputData["AppliedThreshold"])).Should().BeTrue();
+
+        var jsonSafePayload = result.OutputData
+            .Where(kvp => kvp.Key != "Image")
+            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+        var act = () => JsonSerializer.Serialize(jsonSafePayload);
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSinglePixelLineDegenerateContour_ShouldComputeNonOriginCentroid()
+    {
+        var op = new Operator("contours-degenerate-line", OperatorType.ContourDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 0, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 5000, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("DrawContours", true, "bool"));
+
+        using var mat = new Mat(140, 180, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Line(mat, new Point(30, 70), new Point(110, 70), Scalar.White, 1);
+        using var image = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        Convert.ToInt32(result.OutputData["ContourCount"]).Should().Be(1);
+
+        var summaries = result.OutputData["ContourSummaries"]
+            .Should().BeAssignableTo<IEnumerable<Dictionary<string, object>>>().Subject.ToList();
+        summaries.Should().ContainSingle();
+        Convert.ToDouble(summaries[0]["Area"]).Should().Be(0.0);
+        Convert.ToDouble(summaries[0]["CenterX"]).Should().BeApproximately(70.0, 0.5);
+        Convert.ToDouble(summaries[0]["CenterY"]).Should().BeApproximately(70.0, 0.5);
+        outImage.MatReadOnly.At<Vec3b>(70, 70).Item2.Should().Be(255);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_With16BitUnsignedImage_ShouldQuantizeAndReturn8BitBgrVisualization()
+    {
+        var op = new Operator("contours-16u", OperatorType.ContourDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ThresholdMode", "Otsu", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("AdaptiveBlockSize", 4, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 200, "int"));
+
+        using var mat16 = new Mat(120, 160, MatType.CV_16UC1, new Scalar(1000));
+        Cv2.Rectangle(mat16, new Rect(30, 25, 60, 50), new Scalar(52000), -1);
+        using var image = new ImageWrapper(mat16.Clone());
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImage.MatReadOnly.Type().Should().Be(MatType.CV_8UC3);
+        Convert.ToInt32(result.OutputData["ContourCount"]).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("AdaptiveMean", "AdaptiveBlockSize", 4)]
+    [InlineData("AdaptiveGaussian", "AdaptiveC", "Infinity")]
+    [InlineData("Manual", "Threshold", "NaN")]
+    [InlineData("Manual", "MaxValue", "NaN")]
+    [InlineData("Manual", "Mode", "flooded")]
+    [InlineData("Manual", "MinArea", 500000)]
+    public async Task ExecuteAsync_WithInvalidParameters_ShouldReturnInvalidParameterFailure(
+        string thresholdMode,
+        string paramName,
+        object invalidValue)
+    {
+        var op = new Operator("contours-invalid-exec", OperatorType.ContourDetection, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ThresholdMode", thresholdMode, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter(paramName, invalidValue, "string"));
+
+        using var mat = new Mat(64, 64, MatType.CV_8UC1, Scalar.Black);
+        using var image = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("[InvalidParameter]");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCancelledToken_ShouldThrowOperationCanceledException()
+    {
+        var op = new Operator("contours-cancel", OperatorType.ContourDetection, 0, 0);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = async () => await _operator.ExecuteAsync(op, null, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
     }
 }
