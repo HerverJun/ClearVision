@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T03:31:03.4141505+00:00",
-  "generationFingerprint": "D33348541BC84D186ECA6E6DD5096139B19222FD27FC834B867EBD72EE87A207",
+  "generatedAt": "2026-12-15T03:42:51.0432589+00:00",
+  "generationFingerprint": "1116F7AF8BE69DFA51ABC8D49440D438583D544DC812156523DFD6A90C269360",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -39706,7 +39706,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.IntrinsicsCalibrationRuntimeFactory",
         "type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortCore"
       ],
-      "generationFingerprint": "5238669056EFFA48A385A6D5E68D37EBF8AE67EF307F09B8D23D585B7C2F9901",
+      "generationFingerprint": "B39626F344AE8C0D360F3BAD9C3C53BAB855B1F4465AEFDE9B3CDFD8EAD99594",
       "docPath": "算子资料/算子名片/FisheyeUndistort.md"
     },
     {

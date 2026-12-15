@@ -68,6 +68,7 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
 
     internal int CachedLutCount => _mapCache.Count;
     internal int RetiredCacheEntryCount => _mapCache.RetiredCount;
+    internal int TrackedLutAccessKeyCount => _lutAccessOrder.Count;
 
     public override OperatorType OperatorType => OperatorType.FisheyeUndistort;
 
@@ -202,20 +203,27 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
 
     private void TrimExcessCacheEntries(string activeKey, int maxEntries)
     {
-        if (_mapCache.Count <= maxEntries) return;
-        var keepSet = _mapCache.Keys
-            .Where(key => !string.Equals(key, activeKey, StringComparison.Ordinal))
-            .OrderByDescending(key => _lutAccessOrder.TryGetValue(key, out var seq) ? seq : 0L)
-            .Take(Math.Max(0, maxEntries - 1))
-            .ToHashSet(StringComparer.Ordinal);
-        keepSet.Add(activeKey);
+        var currentCacheCount = _mapCache.Count;
+        if (currentCacheCount <= maxEntries && _lutAccessOrder.Count <= currentCacheCount)
+            return;
 
-        _mapCache.RetireWhere(key =>
+        if (currentCacheCount > maxEntries)
         {
-            if (keepSet.Contains(key)) return false;
-            _lutAccessOrder.TryRemove(key, out _);
-            return true;
-        });
+            var keepSet = _mapCache.Keys
+                .Where(key => !string.Equals(key, activeKey, StringComparison.Ordinal))
+                .OrderByDescending(key => _lutAccessOrder.TryGetValue(key, out var seq) ? seq : 0L)
+                .Take(Math.Max(0, maxEntries - 1))
+                .ToHashSet(StringComparer.Ordinal);
+            keepSet.Add(activeKey);
+            _mapCache.RetireWhere(key => !keepSet.Contains(key));
+        }
+
+        var liveKeys = _mapCache.Keys.ToHashSet(StringComparer.Ordinal);
+        foreach (var trackedKey in _lutAccessOrder.Keys)
+        {
+            if (!liveKeys.Contains(trackedKey))
+                _lutAccessOrder.TryRemove(trackedKey, out _);
+        }
     }
 
     private static (Mat Map1, Mat Map2) CreateFisheyeMaps(

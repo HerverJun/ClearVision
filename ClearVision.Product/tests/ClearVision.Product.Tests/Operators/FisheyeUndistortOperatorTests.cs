@@ -156,8 +156,8 @@ public class FisheyeUndistortOperatorTests : IDisposable
 
         _operator.CachedLutCount.Should().Be(1);
 
-        // 2. Switching Balance (0.0 -> 0.5 and 0.5 -> 0.50004) refreshes LUT without hitting stale map
-        foreach (var balance in new[] { 0.5, 0.50004 })
+        // 2. Switching Balance across >3 values under lutCacheSize=3 refreshes LUT and bounds both cache and access-order tracking
+        foreach (var balance in new[] { 0.25, 0.5, 0.50004 })
         {
             var opSwitch = CreateConfiguredOperator(useLut: true, lutCacheSize: 3, balance: balance, sizeFactor: 1.0);
             using var img = CreateCheckerPatternImage(160, 120, MatType.CV_8UC3);
@@ -172,8 +172,9 @@ public class FisheyeUndistortOperatorTests : IDisposable
         }
 
         _operator.CachedLutCount.Should().Be(3);
+        _operator.TrackedLutAccessKeyCount.Should().Be(3);
 
-        // 3. Dynamically shrinking LutCacheSize from 3 -> 1 on an ALREADY cached key must trim excess entries immediately
+        // 3. Dynamically shrinking LutCacheSize from 3 -> 1 on an ALREADY cached key must trim excess entries and access-order keys immediately
         var opShrinkOnHit = CreateConfiguredOperator(useLut: true, lutCacheSize: 1, balance: 0.50004, sizeFactor: 1.0);
         using (var img = CreateCheckerPatternImage(160, 120, MatType.CV_8UC3))
         {
@@ -187,6 +188,7 @@ public class FisheyeUndistortOperatorTests : IDisposable
         }
 
         _operator.CachedLutCount.Should().Be(1);
+        _operator.TrackedLutAccessKeyCount.Should().Be(1);
         _operator.RetiredCacheEntryCount.Should().Be(0);
 
         // 4. UseLut=false bypasses LUT cache and ignores out-of-range LutCacheSize
