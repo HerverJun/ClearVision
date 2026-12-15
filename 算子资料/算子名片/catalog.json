@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T00:27:39.7463243+00:00",
-  "generationFingerprint": "9FE751D0D0F19529C56F6BAB526AFB137A79C0CEC0866D24DC09F044CB1F74DF",
+  "generatedAt": "2026-12-15T03:31:03.4141505+00:00",
+  "generationFingerprint": "D33348541BC84D186ECA6E6DD5096139B19222FD27FC834B867EBD72EE87A207",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1854,7 +1854,7 @@
           "name": "ClipLimit",
           "displayName": "裁剪限制",
           "dataType": "double",
-          "description": "局部直方图对比度放大限幅阈值（范围 (0, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。",
+          "description": "局部直方图对比度放大限幅阈值（范围 [0.01, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。",
           "defaultValue": "2",
           "min": "0.01",
           "max": "40",
@@ -2098,7 +2098,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
       ],
-      "generationFingerprint": "622F1759B31DDF4F76AFD30EAEACBD356F02E5397414AF35DBAB27B372135CE0",
+      "generationFingerprint": "3D586D3E05332394E3489405748C02306046F717D82E8C55C8847FE3F6AEE112",
       "docPath": "算子资料/算子名片/ClaheEnhancement.md"
     },
     {
@@ -24765,7 +24765,7 @@
         "type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint",
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore"
       ],
-      "generationFingerprint": "ABD5AA9AA24D4B4E3FC325BFD9FFECEB6BA50E53AF4C7F5A64652D9326F495E9",
+      "generationFingerprint": "85E2189BA0EEE20527C1576CAE78CE4C32F5B23002324A6EFCE99BB415DAAB09",
       "docPath": "算子资料/算子名片/PyramidShapeMatch.md"
     },
     {
@@ -37144,7 +37144,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "9A613E74555FDFEFAD1BCB84FD970868765C3A2B91D337E05BB4E6B82486EEA7",
+      "generationFingerprint": "9C2B721D99DDA16FE0A1394E2BFC0235CB3B0729521972524B22D2A5F70507E0",
       "docPath": "算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -39706,7 +39706,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.IntrinsicsCalibrationRuntimeFactory",
         "type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortCore"
       ],
-      "generationFingerprint": "FE085F4B76AB691F580716BF596512E454E6AF04998C1F0DFCA33FDB8BFB7DB9",
+      "generationFingerprint": "5238669056EFFA48A385A6D5E68D37EBF8AE67EF307F09B8D23D585B7C2F9901",
       "docPath": "算子资料/算子名片/FisheyeUndistort.md"
     },
     {

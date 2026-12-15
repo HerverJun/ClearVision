@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、基于确定性种子与循环最大角间隙补角的 RANSAC/MSAC 圆弧拟合、MSAC+归一化 Kåsa 最小二乘鲁棒圆拟合或非共线校验后的 Fitzgibbon 直接椭圆拟合，并可选计算纯托管矩阵条件数评估数值稳定性。
+- 核心实现策略：对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、基于确定性种子与循环最大角间隙补角的 RANSAC/MSAC 圆弧拟合、MSAC + Taubin 代数初值与阻尼 Levenberg-Marquardt 正交几何精化鲁棒圆拟合或非共线校验后的 Fitzgibbon 直接椭圆拟合，并可选计算纯托管矩阵条件数评估数值稳定性。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 10 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -105,7 +105,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`9A613E74555FDFEFAD1BCB84FD970868765C3A2B91D337E05BB4E6B82486EEA7`
+- 组合指纹 (Generation Fingerprint)：`9C2B721D99DDA16FE0A1394E2BFC0235CB3B0729521972524B22D2A5F70507E0`
 - `type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 

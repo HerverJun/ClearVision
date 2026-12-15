@@ -27,7 +27,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [AlgorithmInfo(
     Name = "轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合",
     CoreApi = "MinEnclosingGeometryCore, Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse",
-    ImplementationStrategy = "对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、基于确定性种子与循环最大角间隙补角的 RANSAC/MSAC 圆弧拟合、MSAC+归一化 Kåsa 最小二乘鲁棒圆拟合或非共线校验后的 Fitzgibbon 直接椭圆拟合，并可选计算纯托管矩阵条件数评估数值稳定性。",
+    ImplementationStrategy = "对输入图像执行固定灰度阈值分割并提取外部轮廓（External），按面积过滤与轮廓选择策略汇集点集后，分派执行 Welzl 最小外接圆、旋转卡壳最小面积矩形/O'Rourke 最小外接三角形、凸包、基于确定性种子与循环最大角间隙补角的 RANSAC/MSAC 圆弧拟合、MSAC + Taubin 代数初值与阻尼 Levenberg-Marquardt 正交几何精化鲁棒圆拟合或非共线校验后的 Fitzgibbon 直接椭圆拟合，并可选计算纯托管矩阵条件数评估数值稳定性。",
     TimeComplexity = "包围几何与凸包为 O(W*H + P log P)；RANSAC/MSAC 鲁棒拟合为 O(W*H + I*P)（P 为选中轮廓点数，I 为迭代次数）",
     TypicalLatency = "暂无独立 Golden 基准数据；已由几何算子单测套件覆盖验证（常规图像约 1~8 ms）",
     SpaceComplexity = "O(W*H + P)（二值掩膜、可视化结果图像及选中轮廓点集缓冲）",

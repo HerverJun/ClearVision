@@ -180,6 +180,16 @@ public class MinEnclosingGeometryCoreTests
         second.Circle.Should().Be(first.Circle);
         second.MeanResidual.Should().Be(first.MeanResidual);
         second.MaxResidual.Should().Be(first.MaxResidual);
+
+        // 单侧近阈值非对称边缘扰动 + 低迭代次数下，迭代重拟合不得因相同内点数而接受更差的 MSAC 代价
+        var asymmetric = new List<GeometryPoint2D>(points.Take(48));
+        asymmetric.Add(new GeometryPoint2D(trueCx + trueRadius + 1.42, trueCy));
+        asymmetric.Add(new GeometryPoint2D(trueCx + trueRadius + 1.45, trueCy + 2.0));
+        var asymFit = MinEnclosingGeometryCore.FitCircleRobustMsac(asymmetric, iterations: 10, threshold: 1.5);
+        asymFit.Success.Should().BeTrue();
+        asymFit.Circle.CenterX.Should().BeApproximately(trueCx, 0.25);
+        asymFit.Circle.CenterY.Should().BeApproximately(trueCy, 0.25);
+        asymFit.Circle.Radius.Should().BeApproximately(trueRadius, 0.25);
     }
 
     [Fact]

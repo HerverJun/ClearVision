@@ -50,8 +50,8 @@
 - `Cv2.BoundingRect`
 - `Cv2.Moments`
 - `File.Exists`
+- `File.OpenRead`
 - `File.ReadAllBytes`
-- `OperatorExecutionOutput.Success(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -125,7 +125,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`ABD5AA9AA24D4B4E3FC325BFD9FFECEB6BA50E53AF4C7F5A64652D9326F495E9`
+- 组合指纹 (Generation Fingerprint)：`85E2189BA0EEE20527C1576CAE78CE4C32F5B23002324A6EFCE99BB415DAAB09`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.LineModShapeMatcher`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeDescriptorMatcher`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeMatchResult`

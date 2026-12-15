@@ -49,7 +49,7 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ClipLimit` | 裁剪限制 | `double` | 2 | [0.01, 40] | Yes | 局部直方图对比度放大限幅阈值（范围 (0, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。 |
+| `ClipLimit` | 裁剪限制 | `double` | 2 | [0.01, 40] | Yes | 局部直方图对比度放大限幅阈值（范围 [0.01, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。 |
 | `TileWidth` | 网格宽度 | `int` | 8 | [2, 64] | Yes | 水平方向划分的局部上下文网格列数（范围 2~64），决定单个均衡化子块的水平尺寸。 |
 | `TileHeight` | 网格高度 | `int` | 8 | [2, 64] | Yes | 垂直方向划分的局部上下文网格行数（范围 2~64），决定单个均衡化子块的垂直尺寸。 |
 | `ColorSpace` | 颜色空间 | `enum` | Lab | Lab/Lab - L通道；HSV/HSV - V通道；Gray/灰度；All/所有通道 | Yes | Channel 设为 Auto 时彩色图像的转换空间：Lab/HSV 仅增强亮度分量以保持色调，Gray 转灰度增强，All 逐通道增强。 |
@@ -91,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`622F1759B31DDF4F76AFD30EAEACBD356F02E5397414AF35DBAB27B372135CE0`
+- 组合指纹 (Generation Fingerprint)：`3D586D3E05332394E3489405748C02306046F717D82E8C55C8847FE3F6AEE112`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

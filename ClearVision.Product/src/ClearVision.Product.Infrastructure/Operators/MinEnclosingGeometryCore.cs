@@ -294,14 +294,15 @@ internal static class MinEnclosingGeometryCore
         {
             if (!TryRefineCircleLeastSquares(bestInliers, out var refined) ||
                 !TryEvaluateArcCandidate(points, refined, threshold, minArcAngle, maxArcAngle,
-                    out var refInliers, out var refStart, out var refEnd, out var refArc, out var refScore) ||
-                (refScore > bestScore && refInliers.Length <= bestInliers.Length))
+                    out var refInliers, out var refStart, out var refEnd, out var refArc, out var refScore))
                 break;
 
-            var converged = refInliers.Length == bestInliers.Length && Math.Abs(refScore - bestScore) <= 1e-9;
-            (bestScore, bestCircle, bestInliers, bestStart, bestEnd, bestArc) = (refScore, refined, refInliers, refStart, refEnd, refArc);
-            if (converged)
+            var improvesMsac = refScore < bestScore - 1e-12 ||
+                               (Math.Abs(refScore - bestScore) <= 1e-12 && refInliers.Length > bestInliers.Length);
+            if (!improvesMsac)
                 break;
+
+            (bestScore, bestCircle, bestInliers, bestStart, bestEnd, bestArc) = (refScore, refined, refInliers, refStart, refEnd, refArc);
         }
 
         return new ArcFitResult2D(true, bestCircle, bestInliers, bestStart, bestEnd, bestArc);
@@ -322,6 +323,12 @@ internal static class MinEnclosingGeometryCore
         var bestMask = Array.Empty<bool>();
         double bestScore = double.MaxValue, bestMean = 0, bestMax = 0;
 
+        if (TryRefineCircleLeastSquares(points, out var fullCircleSeed) &&
+            TryEvaluateCircleCandidate(points, fullCircleSeed, threshold, out var seedInliers, out var seedMask, out var seedMean, out var seedMax, out var seedScore))
+        {
+            (bestScore, bestCircle, bestInliers, bestMask, bestMean, bestMax) = (seedScore, fullCircleSeed, seedInliers, seedMask, seedMean, seedMax);
+        }
+
         for (var iter = 0; iter < iterations; iter++)
         {
             if ((iter & 31) == 0)
@@ -339,11 +346,18 @@ internal static class MinEnclosingGeometryCore
         if (bestCircle.Radius <= 0 || bestInliers.Length < 5)
             return new RobustCircleFitResult2D(false, default, [], [], 0, 0, "Failed to fit circle - insufficient inliers");
 
-        if (TryRefineCircleLeastSquares(bestInliers, out var refined) &&
-            TryEvaluateCircleCandidate(points, refined, threshold, out var refInliers, out var refMask, out var refMean, out var refMax, out var refScore) &&
-            (refScore <= bestScore || refInliers.Length >= bestInliers.Length))
+        for (var pass = 0; pass < 4; pass++)
         {
-            (bestCircle, bestInliers, bestMask, bestMean, bestMax) = (refined, refInliers, refMask, refMean, refMax);
+            if (!TryRefineCircleLeastSquares(bestInliers, out var refined) ||
+                !TryEvaluateCircleCandidate(points, refined, threshold, out var refInliers, out var refMask, out var refMean, out var refMax, out var refScore))
+                break;
+
+            var improvesMsac = refScore < bestScore - 1e-12 ||
+                               (Math.Abs(refScore - bestScore) <= 1e-12 && refInliers.Length > bestInliers.Length);
+            if (!improvesMsac)
+                break;
+
+            (bestScore, bestCircle, bestInliers, bestMask, bestMean, bestMax) = (refScore, refined, refInliers, refMask, refMean, refMax);
         }
 
         return new RobustCircleFitResult2D(true, bestCircle, bestInliers, bestMask, bestMean, bestMax);

@@ -31,7 +31,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待增强局部对比度的输入图像，支持 CV_8U 或 CV_16U 位深的单通道灰度图、三通道 BGR 或四通道 BGRA 图像。")]
 [OutputPort("Image", "增强图像", PortDataType.Image, Description = "完成局部自适应对比度增强后的输出图像；除 Gray 模式输出单通道灰度图外，其余模式保持原通道数与位深（4 通道 BGRA 保留原 Alpha 通道）。")]
-[OperatorParam("ClipLimit", "裁剪限制", "double", Description = "局部直方图对比度放大限幅阈值（范围 (0, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。", DefaultValue = 2.0, Min = 0.01, Max = 40)]
+[OperatorParam("ClipLimit", "裁剪限制", "double", Description = "局部直方图对比度放大限幅阈值（范围 [0.01, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。", DefaultValue = 2.0, Min = 0.01, Max = 40)]
 [OperatorParam("TileWidth", "网格宽度", "int", Description = "水平方向划分的局部上下文网格列数（范围 2~64），决定单个均衡化子块的水平尺寸。", DefaultValue = 8, Min = 2, Max = 64)]
 [OperatorParam("TileHeight", "网格高度", "int", Description = "垂直方向划分的局部上下文网格行数（范围 2~64），决定单个均衡化子块的垂直尺寸。", DefaultValue = 8, Min = 2, Max = 64)]
 [OperatorParam("ColorSpace", "颜色空间", "enum", Description = "Channel 设为 Auto 时彩色图像的转换空间：Lab/HSV 仅增强亮度分量以保持色调，Gray 转灰度增强，All 逐通道增强。", DefaultValue = "Lab", Options = new[] { "Lab|Lab - L通道", "HSV|HSV - V通道", "Gray|灰度", "All|所有通道" })]

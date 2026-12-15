@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -61,6 +62,8 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
         },
         comparer: StringComparer.Ordinal);
 
+    private readonly ConcurrentDictionary<string, long> _lutAccessOrder = new(StringComparer.Ordinal);
+    private long _lutAccessSequence;
     private int _disposed;
 
     internal int CachedLutCount => _mapCache.Count;
@@ -135,6 +138,7 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
                         cacheKey,
                         _ => CreateFisheyeMaps(runtime, outputSize, parameters.Balance),
                         capacityOverride: parameters.LutCacheSize);
+                    _lutAccessOrder[cacheKey] = Interlocked.Increment(ref _lutAccessSequence);
                     TrimExcessCacheEntries(cacheKey, parameters.LutCacheSize);
                     Cv2.Remap(src, dst, lease.Resource.Map1, lease.Resource.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
                 }
@@ -199,12 +203,17 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
     private void TrimExcessCacheEntries(string activeKey, int maxEntries)
     {
         if (_mapCache.Count <= maxEntries) return;
-        var maxOtherKeysToKeep = Math.Max(0, maxEntries - 1);
-        var keptOtherKeys = 0;
+        var keepSet = _mapCache.Keys
+            .Where(key => !string.Equals(key, activeKey, StringComparison.Ordinal))
+            .OrderByDescending(key => _lutAccessOrder.TryGetValue(key, out var seq) ? seq : 0L)
+            .Take(Math.Max(0, maxEntries - 1))
+            .ToHashSet(StringComparer.Ordinal);
+        keepSet.Add(activeKey);
+
         _mapCache.RetireWhere(key =>
         {
-            if (string.Equals(key, activeKey, StringComparison.Ordinal)) return false;
-            if (keptOtherKeys < maxOtherKeysToKeep) { keptOtherKeys++; return false; }
+            if (keepSet.Contains(key)) return false;
+            _lutAccessOrder.TryRemove(key, out _);
             return true;
         });
     }
@@ -256,6 +265,7 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
     {
         Interlocked.Exchange(ref _disposed, 1);
         _mapCache.Dispose();
+        _lutAccessOrder.Clear();
         GC.SuppressFinalize(this);
     }
 }

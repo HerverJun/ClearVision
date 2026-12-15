@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -97,7 +98,7 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 var templateKey = templateFromInput != null
                     ? $"input:{ResourceFingerprint.ComputeMatPixelHash(templateFromInput)}"
-                    : ResourceFingerprint.BuildFileMetadataKey(p.TemplatePath);
+                    : BuildTemplateFileKey(p.TemplatePath);
                 var cacheKey = PyramidShapeMatchCore.BuildCacheKey(p, templateKey);
 
                 string? failureMessage = null;
@@ -206,6 +207,13 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
             WeakThreshold = (float)p.WeakThreshold, StrongThreshold = (float)p.StrongThreshold,
             NumFeatures = p.NumFeatures, SpreadT = p.SpreadT, MagnitudeThreshold = p.MagnitudeThreshold
         });
+    }
+
+    private static string BuildTemplateFileKey(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var sha = Convert.ToHexString(SHA256.HashData(stream));
+        return $"{ResourceFingerprint.BuildFileMetadataKey(path)}|{sha}";
     }
 
     private static Mat? ReadTemplateImage(string path)

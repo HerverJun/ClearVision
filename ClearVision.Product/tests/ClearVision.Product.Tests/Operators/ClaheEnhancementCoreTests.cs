@@ -32,6 +32,7 @@ public class ClaheEnhancementCoreTests
 
     [Theory]
     [InlineData("ClipLimit", 0.0)]
+    [InlineData("ClipLimit", 0.005)]
     [InlineData("ClipLimit", -0.5)]
     [InlineData("ClipLimit", 40.01)]
     [InlineData("ClipLimit", "NaN")]

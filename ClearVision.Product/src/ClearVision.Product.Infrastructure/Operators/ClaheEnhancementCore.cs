@@ -32,9 +32,9 @@ internal static class ClaheEnhancementCore
     {
         parameters = default;
         if (!TryReadStrictDoubleParam(@operator, "ClipLimit", DefaultClipLimit, out var clipLimit) ||
-            !double.IsFinite(clipLimit) || clipLimit <= 0.0 || clipLimit > MaxClipLimit)
+            !double.IsFinite(clipLimit) || clipLimit < MinClipLimit || clipLimit > MaxClipLimit)
         {
-            error = "ClipLimit must be a finite number in (0, 40].";
+            error = "ClipLimit must be a finite number in [0.01, 40].";
             return false;
         }
 

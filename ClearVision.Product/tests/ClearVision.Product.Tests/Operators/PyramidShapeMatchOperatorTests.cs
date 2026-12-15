@@ -228,6 +228,76 @@ public sealed class PyramidShapeMatchOperatorTests
             }, cts.Token));
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WhenTemplateBmpOverwrittenWithSameSizeAndTimestamp_ShouldRefreshCacheByContentHash()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cv-pyr-bmp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var bmpPath = Path.Combine(tempDir, "same_size.bmp");
+        try
+        {
+            using var lTemplate = CreateLShapeTemplate(80, 80);
+            using var circleTemplate = new Mat(80, 80, MatType.CV_8UC3, Scalar.Black);
+            Cv2.Circle(circleTemplate, new Point(40, 40), 26, Scalar.White, -1);
+
+            using var circleScene = new Mat(200, 220, MatType.CV_8UC3, Scalar.Black);
+            using (var roi = new Mat(circleScene, new Rect(70, 60, 80, 80)))
+                circleTemplate.CopyTo(roi);
+
+            Cv2.ImWrite(bmpPath, lTemplate);
+            var frozenTimeUtc = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(bmpPath, frozenTimeUtc);
+            var firstLength = new FileInfo(bmpPath).Length;
+
+            using var sut = new PyramidShapeMatchOperator(NullLogger<PyramidShapeMatchOperator>.Instance);
+            var op = CreateOperator(
+                ("MatchMode", "ShapeDescriptor", "enum"),
+                ("DescriptorTypes", "Hu+Fourier", "enum"),
+                ("TemplatePath", bmpPath, "file"),
+                ("MinScore", 85.0, "double"));
+
+            var firstRun = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = new ImageWrapper(circleScene.Clone())
+            });
+            try
+            {
+                Assert.True(firstRun.IsSuccess, firstRun.ErrorMessage);
+                Assert.False((bool)firstRun.OutputData!["IsMatch"]);
+            }
+            finally
+            {
+                ReleaseOutputImages(firstRun.OutputData);
+            }
+
+            // 原地覆写相同分辨率未压缩 BMP，并强制锁死完全相同的字节长度与 LastWriteTimeUtc
+            Cv2.ImWrite(bmpPath, circleTemplate);
+            File.SetLastWriteTimeUtc(bmpPath, frozenTimeUtc);
+            Assert.Equal(firstLength, new FileInfo(bmpPath).Length);
+            Assert.Equal(frozenTimeUtc, File.GetLastWriteTimeUtc(bmpPath));
+
+            var secondRun = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = new ImageWrapper(circleScene.Clone())
+            });
+            try
+            {
+                Assert.True(secondRun.IsSuccess, secondRun.ErrorMessage);
+                Assert.True((bool)secondRun.OutputData!["IsMatch"]);
+                Assert.Equal(2, sut.CachedMatcherCount);
+            }
+            finally
+            {
+                ReleaseOutputImages(secondRun.OutputData);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static Mat CreateLShapeTemplate(int width, int height)
     {
         var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
