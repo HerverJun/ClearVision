@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -14,7 +15,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "使用标定数据校正鱼眼镜头畸变，并支持 LUT 加速。",
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "fisheye-undistort",
-    Keywords = new[] { "Fisheye", "Undistort", "Distortion", "LUT", "Kannala-Brandt" }
+    Keywords = new[] { "Fisheye", "Undistort", "Distortion", "LUT", "Kannala-Brandt" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射",
@@ -28,6 +30,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "严格要求输入图像分辨率与标定包 ImageSize 一致。", "当视场角接近或超过 180° 且 Balance 较大时，透视投影边缘会出现剧烈拉伸伪影与黑边区域。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorGenerationDependency(typeof(FisheyeUndistortCore))]
+[OperatorGenerationDependency(typeof(IntrinsicsCalibrationRuntimeFactory))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Helpers))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待校正的原始鱼眼相机图像，其宽高必须与鱼眼标定包中的 ImageSize 完全一致。")]
 [InputPort("CalibrationData", "标定数据", PortDataType.String, IsRequired = false, Description = "FisheyeIntrinsics 类型（Kannala-Brandt 模型）的 CalibrationBundleV2 JSON 字符串；未连接时回退读取同名内联参数。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "鱼眼去畸变后的主输出图像，供下游标准图像算子直接连接。")]
@@ -36,10 +43,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("LutCacheSize", "LUT Cache Size", "int", DefaultValue = 10, Min = 1, Max = 100, Description = "LUT 重映射表缓存的最大条目数（1~100），多相机或多组 Balance 参数切换时可适当调大。")]
 [OperatorParam("Balance", "Balance", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "视场保留与黑边裁剪平衡系数（0.0~1.0）：0.0 裁剪全部无效黑边像素，1.0 保留全部原始鱼眼视场像素。")]
 [OperatorParam("NewImageSizeFactor", "New Image Size Factor", "double", DefaultValue = 1.0, Min = 0.1, Max = 2.0, Description = "输出去畸变图像相对于输入图像宽高的缩放倍率（0.1~2.0），1.0 表示保持原分辨率输出。")]
+[OperatorParameterRule(
+    "LutCacheSize",
+    DisabledWhenAll = new[] { "UseLut==false" },
+    HiddenWhenAll = new[] { "UseLut==false" },
+    IgnoredWhenAll = new[] { "UseLut==false" },
+    ReasonCode = "FISHEYE_UNDISTORT_CACHE_SIZE_ONLY_WHEN_LUT_ENABLED")]
 public class FisheyeUndistortOperator : OperatorBase, IDisposable
 {
+    private static readonly DistortionModelV2[] FisheyeDistortionModels = [DistortionModelV2.KannalaBrandt];
+
     private readonly RefCountedResourceCache<string, (Mat Map1, Mat Map2)> _mapCache = new(
-        defaultCapacity: 10,
+        defaultCapacity: FisheyeUndistortCore.DefaultLutCacheSize,
         disposeResource: static maps =>
         {
             maps.Map1.Dispose();
@@ -47,7 +62,13 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
         },
         comparer: StringComparer.Ordinal);
 
+    private readonly ConcurrentDictionary<string, long> _lutAccessOrder = new(StringComparer.Ordinal);
+    private long _lutAccessSequence;
+    private int _disposed;
+
+    internal int CachedLutCount => _mapCache.Count;
     internal int RetiredCacheEntryCount => _mapCache.RetiredCount;
+    internal int TrackedLutAccessKeyCount => _lutAccessOrder.Count;
 
     public override OperatorType OperatorType => OperatorType.FisheyeUndistort;
 
@@ -60,68 +81,71 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
-        }
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryResolveCalibrationData(@operator, inputs, out var calibrationData, out var resolveError))
-        {
+        if (!FisheyeUndistortCore.TryParseParameters(@operator, out var parameters, out var paramError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+
+        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
+
+        if (!FisheyeUndistortCore.TryResolveCalibrationData(@operator, inputs, out var calibrationData, out var resolveError))
             return Task.FromResult(OperatorExecutionOutput.Failure(resolveError));
-        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
-        {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
-        }
 
-        if (!IntrinsicsCalibrationRuntimeFactory.TryCreate(
-                calibrationData!,
-                CalibrationKindV2.FisheyeIntrinsics,
-                new[] { DistortionModelV2.KannalaBrandt },
-                out var runtime,
-                out var parseError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid fisheye CalibrationBundleV2: {parseError}"));
-        }
+        if (!FisheyeUndistortCore.TryValidateFisheyeCalibrationJson(calibrationData, out var bundle, out var bundleError))
+            return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid fisheye CalibrationBundleV2: {bundleError}"));
+
+        if (!FisheyeUndistortCore.TryValidateInputImageSize(bundle.ImageSize!.Width, bundle.ImageSize.Height, src.Width, src.Height, out var sizeError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(sizeError));
+
+        if (!FisheyeUndistortCore.TryComputeOutputSize(src.Width, src.Height, parameters.NewImageSizeFactor, out var outWidth, out var outHeight, out var outSizeError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(outSizeError));
+
+        var created = IntrinsicsCalibrationRuntimeFactory.TryCreate(
+            calibrationData!,
+            CalibrationKindV2.FisheyeIntrinsics,
+            FisheyeDistortionModels,
+            out var runtime,
+            out var parseError);
 
         using (runtime)
         {
-            if (!IntrinsicsCalibrationRuntimeFactory.TryRequireExactImageSize(runtime, src.Size(), out var sizeError))
-            {
-                return Task.FromResult(OperatorExecutionOutput.Failure(sizeError));
-            }
+            if (!created)
+                return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid fisheye CalibrationBundleV2: {parseError}"));
 
-            var useLut = GetBoolParam(@operator, "UseLut", true);
-            var lutCacheSize = GetIntParam(@operator, "LutCacheSize", 10, 1, 100);
-            var balance = GetDoubleParam(@operator, "Balance", 0.0, 0.0, 1.0);
-            var newImageSizeFactor = GetDoubleParam(@operator, "NewImageSizeFactor", 1.0, 0.1, 2.0);
-            var outputSize = new Size(
-                Math.Max(1, (int)Math.Round(src.Width * newImageSizeFactor)),
-                Math.Max(1, (int)Math.Round(src.Height * newImageSizeFactor)));
+            var outputSize = new Size(outWidth, outHeight);
+            var cacheKey = FisheyeUndistortCore.BuildLutCacheKey(
+                bundle.Intrinsics!.CameraMatrix,
+                bundle.Distortion!.Coefficients,
+                src.Width,
+                src.Height,
+                outputSize.Width,
+                outputSize.Height,
+                parameters.Balance,
+                parameters.NewImageSizeFactor);
 
-            var cacheKey = IntrinsicsCalibrationRuntimeFactory.BuildCacheKey(
-                runtime,
-                profile: "undistort-fisheye",
-                outputSize: outputSize,
-                balance: balance,
-                sizeFactor: newImageSizeFactor);
-
+            cancellationToken.ThrowIfCancellationRequested();
             var dst = new Mat();
             try
             {
-                if (useLut)
+                if (parameters.UseLut)
                 {
                     using var lease = _mapCache.GetOrAdd(
                         cacheKey,
-                        _ => CreateFisheyeMaps(runtime, outputSize, balance),
-                        capacityOverride: lutCacheSize);
+                        _ => CreateFisheyeMaps(runtime, outputSize, parameters.Balance),
+                        capacityOverride: parameters.LutCacheSize);
+                    _lutAccessOrder[cacheKey] = Interlocked.Increment(ref _lutAccessSequence);
+                    TrimExcessCacheEntries(cacheKey, parameters.LutCacheSize);
                     Cv2.Remap(src, dst, lease.Resource.Map1, lease.Resource.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
                 }
                 else
                 {
-                    var (map1, map2) = CreateFisheyeMaps(runtime, outputSize, balance);
+                    var (map1, map2) = CreateFisheyeMaps(runtime, outputSize, parameters.Balance);
                     try
                     {
                         Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
@@ -142,7 +166,7 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
             var diagnostics = runtime.Bundle.Quality.Diagnostics?.Count > 0
                 ? string.Join("; ", runtime.Bundle.Quality.Diagnostics)
                 : "No diagnostics";
-            var runtimeMonitoring = IntrinsicsCalibrationRuntimeFactory.BuildRuntimeMonitoringOutput(runtime);
+            var output = IntrinsicsCalibrationRuntimeFactory.BuildRuntimeMonitoringOutput(runtime);
             var gateStatus = runtime.RuntimeQualityAssessment.Status;
 
             if (!string.Equals(gateStatus, "pass", StringComparison.Ordinal))
@@ -155,82 +179,54 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
                     runtime.RuntimeQualityAssessment.Summary);
             }
 
-            var output = runtimeMonitoring;
             output["Applied"] = true;
             output["Accepted"] = runtime.Bundle.Quality.Accepted;
             output["CalibrationKind"] = runtime.Bundle.CalibrationKind.ToString();
             output["DistortionModel"] = runtime.Bundle.Distortion?.Model.ToString() ?? DistortionModelV2.None.ToString();
-            output["UseLutAcceleration"] = useLut;
+            output["UseLutAcceleration"] = parameters.UseLut;
             output["OriginalSize"] = new { Width = src.Width, Height = src.Height };
             output["OutputSize"] = new { Width = outputSize.Width, Height = outputSize.Height };
-            output["Balance"] = balance;
+            output["Balance"] = parameters.Balance;
             output["Diagnostics"] = diagnostics;
             output["Message"] = "Fisheye undistortion applied using CalibrationBundleV2.";
 
             var resultData = CreateImageOutput(dst, output);
             if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper primaryWrapper)
-            {
                 resultData["UndistortedImage"] = primaryWrapper.CreateSharedView();
-            }
 
             return Task.FromResult(OperatorExecutionOutput.Success(resultData));
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        FisheyeUndistortCore.ValidateParameters(@operator);
+
+    private void TrimExcessCacheEntries(string activeKey, int maxEntries)
     {
-        var balance = GetDoubleParam(@operator, "Balance", 0.0);
-        if (balance < 0.0 || balance > 1.0)
+        var currentCacheCount = _mapCache.Count;
+        if (currentCacheCount <= maxEntries && _lutAccessOrder.Count <= currentCacheCount)
+            return;
+
+        if (currentCacheCount > maxEntries)
         {
-            return ValidationResult.Invalid("Balance must be between 0.0 and 1.0.");
+            var keepSet = _mapCache.Keys
+                .Where(key => !string.Equals(key, activeKey, StringComparison.Ordinal))
+                .OrderByDescending(key => _lutAccessOrder.TryGetValue(key, out var seq) ? seq : 0L)
+                .Take(Math.Max(0, maxEntries - 1))
+                .ToHashSet(StringComparer.Ordinal);
+            keepSet.Add(activeKey);
+            _mapCache.RetireWhere(key => !keepSet.Contains(key));
         }
 
-        var newImageSizeFactor = GetDoubleParam(@operator, "NewImageSizeFactor", 1.0);
-        if (newImageSizeFactor < 0.1 || newImageSizeFactor > 2.0)
+        var liveKeys = _mapCache.Keys.ToHashSet(StringComparer.Ordinal);
+        foreach (var trackedKey in _lutAccessOrder.Keys)
         {
-            return ValidationResult.Invalid("NewImageSizeFactor must be between 0.1 and 2.0.");
+            if (!liveKeys.Contains(trackedKey))
+                _lutAccessOrder.TryRemove(trackedKey, out _);
         }
-
-        var lutCacheSize = GetIntParam(@operator, "LutCacheSize", 10);
-        if (lutCacheSize < 1 || lutCacheSize > 100)
-        {
-            return ValidationResult.Invalid("LutCacheSize must be between 1 and 100.");
-        }
-
-        return ValidationResult.Valid();
     }
 
-    private bool TryResolveCalibrationData(
-        Operator @operator,
-        Dictionary<string, object>? inputs,
-        out string? calibrationData,
-        out string error)
-    {
-        calibrationData = null;
-        error = "Calibration data is required.";
-
-        if (inputs != null &&
-            inputs.TryGetValue("CalibrationData", out var calibrationObj) &&
-            calibrationObj is string calibrationText &&
-            !string.IsNullOrWhiteSpace(calibrationText))
-        {
-            calibrationData = calibrationText;
-            error = string.Empty;
-            return true;
-        }
-
-        var inlineParameterData = GetStringParam(@operator, "CalibrationData", "");
-        if (string.IsNullOrWhiteSpace(inlineParameterData))
-        {
-            return false;
-        }
-
-        calibrationData = inlineParameterData;
-        error = string.Empty;
-        return true;
-    }
-
-    private static (Mat map1, Mat map2) CreateFisheyeMaps(
+    private static (Mat Map1, Mat Map2) CreateFisheyeMaps(
         IntrinsicsCalibrationRuntime runtime,
         Size outputSize,
         double balance)
@@ -238,33 +234,46 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
         using var rotation = Mat.Eye(3, 3, MatType.CV_64FC1);
         using var newCameraMatrix = new Mat();
         Cv2.FishEye.EstimateNewCameraMatrixForUndistortRectify(
-            runtime.CameraMatrix,
-            runtime.DistCoeffs,
-            runtime.CalibrationImageSize,
-            rotation,
-            newCameraMatrix,
-            balance,
-            outputSize,
-            1.0);
+            runtime.CameraMatrix, runtime.DistCoeffs, runtime.CalibrationImageSize,
+            rotation, newCameraMatrix, balance, outputSize, 1.0);
+
+        if (!IsValidEstimatedCameraMatrix(newCameraMatrix))
+            throw new InvalidOperationException("Estimated fisheye projection matrix is singular or non-finite.");
 
         var map1 = new Mat();
         var map2 = new Mat();
-        Cv2.FishEye.InitUndistortRectifyMap(
-            runtime.CameraMatrix,
-            runtime.DistCoeffs,
-            rotation,
-            newCameraMatrix,
-            outputSize,
-            MatType.CV_32FC1,
-            map1,
-            map2);
+        try
+        {
+            Cv2.FishEye.InitUndistortRectifyMap(
+                runtime.CameraMatrix, runtime.DistCoeffs, rotation, newCameraMatrix,
+                outputSize, MatType.CV_32FC1, map1, map2);
+            return (map1, map2);
+        }
+        catch
+        {
+            map1.Dispose();
+            map2.Dispose();
+            throw;
+        }
+    }
 
-        return (map1, map2);
+    private static bool IsValidEstimatedCameraMatrix(Mat matrix)
+    {
+        if (matrix.Empty() || matrix.Rows != 3 || matrix.Cols != 3) return false;
+        for (var r = 0; r < 3; r++)
+            for (var c = 0; c < 3; c++)
+                if (!double.IsFinite(matrix.At<double>(r, c))) return false;
+
+        var fx = matrix.At<double>(0, 0);
+        var fy = matrix.At<double>(1, 1);
+        return fx > 0.0 && fy > 0.0 && double.IsFinite(1.0 / fx) && double.IsFinite(1.0 / fy);
     }
 
     public void Dispose()
     {
+        Interlocked.Exchange(ref _disposed, 1);
         _mapCache.Dispose();
+        _lutAccessOrder.Clear();
         GC.SuppressFinalize(this);
     }
 }

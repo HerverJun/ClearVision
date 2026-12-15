@@ -1,21 +1,28 @@
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Tests.TestData;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OpenCvSharp;
 
 namespace ClearVision.Product.Tests.Operators;
 
 [TestClassification(TestDomain.Calibration, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "operator-quality")]
-public class FisheyeUndistortOperatorTests
+public class FisheyeUndistortOperatorTests : IDisposable
 {
     private readonly FisheyeUndistortOperator _operator;
 
     public FisheyeUndistortOperatorTests()
     {
         _operator = new FisheyeUndistortOperator(Substitute.For<ILogger<FisheyeUndistortOperator>>());
+    }
+
+    public void Dispose()
+    {
+        _operator.Dispose();
     }
 
     [Fact]
@@ -52,8 +59,16 @@ public class FisheyeUndistortOperatorTests
         inputs["CalibrationData"] = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true);
 
         var result = await _operator.ExecuteAsync(op, inputs);
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        result.OutputData.Should().ContainKey("Image");
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            result.OutputData.Should().ContainKey("Image");
+            result.OutputData.Should().ContainKey("UndistortedImage");
+        }
+        finally
+        {
+            DisposeImageOutputs(result);
+        }
     }
 
     [Fact]
@@ -65,15 +80,21 @@ public class FisheyeUndistortOperatorTests
         inputs["CalibrationData"] = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true);
 
         var result = await _operator.ExecuteAsync(op, inputs);
-
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        var outputData = result.OutputData!;
-        outputData["RuntimeQualityGatePassed"].Should().Be(true);
-        outputData["RuntimeQualityGateStatus"].Should().Be("pass");
-        outputData["RuntimeDriftRisk"].Should().Be("low");
-        outputData["RuntimeQualityMonitoringMode"].Should().Be("heuristic-baseline-only");
-        outputData["CalibrationMeanError"].Should().Be(0.11);
-        outputData["CalibrationMaxError"].Should().Be(0.23);
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var outputData = result.OutputData!;
+            outputData["RuntimeQualityGatePassed"].Should().Be(true);
+            outputData["RuntimeQualityGateStatus"].Should().Be("pass");
+            outputData["RuntimeDriftRisk"].Should().Be("low");
+            outputData["RuntimeQualityMonitoringMode"].Should().Be("heuristic-baseline-only");
+            outputData["CalibrationMeanError"].Should().Be(0.11);
+            outputData["CalibrationMaxError"].Should().Be(0.23);
+        }
+        finally
+        {
+            DisposeImageOutputs(result);
+        }
     }
 
     [Fact]
@@ -85,15 +106,21 @@ public class FisheyeUndistortOperatorTests
         inputs["CalibrationData"] = CreateFisheyeBundleWithQuality(meanError: 0.40, maxError: 0.70);
 
         var result = await _operator.ExecuteAsync(op, inputs);
-
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        var outputData = result.OutputData!;
-        outputData["RuntimeQualityGatePassed"].Should().Be(false);
-        outputData["RuntimeQualityGateStatus"].Should().Be("fail");
-        outputData["RuntimeDriftRisk"].Should().Be("high");
-        ((string[])outputData["RuntimeQualitySignals"])
-            .Should()
-            .Contain(signal => signal.Contains("fail threshold", StringComparison.Ordinal));
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var outputData = result.OutputData!;
+            outputData["RuntimeQualityGatePassed"].Should().Be(false);
+            outputData["RuntimeQualityGateStatus"].Should().Be("fail");
+            outputData["RuntimeDriftRisk"].Should().Be("high");
+            ((string[])outputData["RuntimeQualitySignals"])
+                .Should()
+                .Contain(signal => signal.Contains("fail threshold", StringComparison.Ordinal));
+        }
+        finally
+        {
+            DisposeImageOutputs(result);
+        }
     }
 
     [Fact]
@@ -106,6 +133,175 @@ public class FisheyeUndistortOperatorTests
 
         var result = await _operator.ExecuteAsync(op, inputs);
         result.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LutHitBalanceRefreshDynamicShrinkAndBypass_ShouldManageCacheDeterministically()
+    {
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 160, height: 120);
+
+        // 1. First execution with Balance=0.0 populates 1 LUT entry; second execution hits existing entry
+        for (var i = 0; i < 2; i++)
+        {
+            var opHit = CreateConfiguredOperator(useLut: true, lutCacheSize: 3, balance: 0.0, sizeFactor: 1.0);
+            using var img = CreateCheckerPatternImage(160, 120, MatType.CV_8UC3);
+            var res = await _operator.ExecuteAsync(opHit, new Dictionary<string, object>
+            {
+                ["Image"] = img.AddRef(),
+                ["CalibrationData"] = calibJson
+            });
+            res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+            DisposeImageOutputs(res);
+        }
+
+        _operator.CachedLutCount.Should().Be(1);
+
+        // 2. Switching Balance across >3 values under lutCacheSize=3 refreshes LUT and bounds both cache and access-order tracking
+        foreach (var balance in new[] { 0.25, 0.5, 0.50004 })
+        {
+            var opSwitch = CreateConfiguredOperator(useLut: true, lutCacheSize: 3, balance: balance, sizeFactor: 1.0);
+            using var img = CreateCheckerPatternImage(160, 120, MatType.CV_8UC3);
+            var res = await _operator.ExecuteAsync(opSwitch, new Dictionary<string, object>
+            {
+                ["Image"] = img.AddRef(),
+                ["CalibrationData"] = calibJson
+            });
+            res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+            res.OutputData!["Balance"].Should().Be(balance);
+            DisposeImageOutputs(res);
+        }
+
+        _operator.CachedLutCount.Should().Be(3);
+        _operator.TrackedLutAccessKeyCount.Should().Be(3);
+
+        // 3. Dynamically shrinking LutCacheSize from 3 -> 1 on an ALREADY cached key must trim excess entries and access-order keys immediately
+        var opShrinkOnHit = CreateConfiguredOperator(useLut: true, lutCacheSize: 1, balance: 0.50004, sizeFactor: 1.0);
+        using (var img = CreateCheckerPatternImage(160, 120, MatType.CV_8UC3))
+        {
+            var res = await _operator.ExecuteAsync(opShrinkOnHit, new Dictionary<string, object>
+            {
+                ["Image"] = img.AddRef(),
+                ["CalibrationData"] = calibJson
+            });
+            res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+            DisposeImageOutputs(res);
+        }
+
+        _operator.CachedLutCount.Should().Be(1);
+        _operator.TrackedLutAccessKeyCount.Should().Be(1);
+        _operator.RetiredCacheEntryCount.Should().Be(0);
+
+        // 4. UseLut=false bypasses LUT cache and ignores out-of-range LutCacheSize
+        var opNoLut = CreateConfiguredOperator(useLut: false, lutCacheSize: 0, balance: 1.0, sizeFactor: 1.0);
+        using (var img = CreateCheckerPatternImage(160, 120, MatType.CV_8UC3))
+        {
+            var res = await _operator.ExecuteAsync(opNoLut, new Dictionary<string, object>
+            {
+                ["Image"] = img.AddRef(),
+                ["CalibrationData"] = calibJson
+            });
+            res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+            res.OutputData!["UseLutAcceleration"].Should().Be(false);
+            DisposeImageOutputs(res);
+        }
+
+        _operator.CachedLutCount.Should().Be(1, "UseLut=false must not add new entries to LUT cache");
+    }
+
+    [Theory]
+    [InlineData(1, 1.0, 160, 120)]
+    [InlineData(3, 0.5, 80, 60)]
+    [InlineData(4, 1.5, 240, 180)]
+    public async Task ExecuteAsync_SingleAndMultiChannelImages_ShouldPreserveChannelsAndApplySizeFactor(
+        int channels,
+        double sizeFactor,
+        int expectedWidth,
+        int expectedHeight)
+    {
+        var matType = channels switch
+        {
+            1 => MatType.CV_8UC1,
+            3 => MatType.CV_8UC3,
+            _ => MatType.CV_8UC4
+        };
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 160, height: 120);
+        var op = CreateConfiguredOperator(useLut: true, lutCacheSize: 4, balance: 0.25, sizeFactor: sizeFactor);
+        using var src = CreateCheckerPatternImage(160, 120, matType);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.AddRef(),
+            ["CalibrationData"] = calibJson
+        });
+
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            var outShared = result.OutputData["UndistortedImage"].Should().BeOfType<ImageWrapper>().Subject;
+
+            outImage.MatReadOnly.Width.Should().Be(expectedWidth);
+            outImage.MatReadOnly.Height.Should().Be(expectedHeight);
+            outImage.MatReadOnly.Channels().Should().Be(channels);
+            outShared.MatReadOnly.Size().Should().Be(new Size(expectedWidth, expectedHeight));
+        }
+        finally
+        {
+            DisposeImageOutputs(result);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidIntrinsicsDistortionOrDegenerateOutputSize_ShouldReturnFailure()
+    {
+        using var image = TestHelpers.CreateTestImage(width: 160, height: 120);
+        var validJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 160, height: 120);
+
+        // Non-positive focal length fx <= 0
+        var nonPositiveFxJson = validJson.Replace("[500.0, 0.0, 80]", "[-500.0, 0.0, 80]", StringComparison.Ordinal);
+        var resBadFx = await _operator.ExecuteAsync(
+            new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0),
+            new Dictionary<string, object> { ["Image"] = image.AddRef(), ["CalibrationData"] = nonPositiveFxJson });
+        resBadFx.IsSuccess.Should().BeFalse();
+
+        // Singular / non-upper-triangular camera matrix
+        var singularKJson = validJson
+            .Replace("[500.0, 0.0, 80]", "[500.0, 500.0, 80]", StringComparison.Ordinal)
+            .Replace("[0.0, 500.0, 60]", "[500.0, 500.0, 60]", StringComparison.Ordinal);
+        var resSingular = await _operator.ExecuteAsync(
+            new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0),
+            new Dictionary<string, object> { ["Image"] = image.AddRef(), ["CalibrationData"] = singularKJson });
+        resSingular.IsSuccess.Should().BeFalse();
+
+        // Non-4 Kannala-Brandt distortion vector
+        var badDistJson = validJson.Replace("[0.1,0.01,0.0,0.0]", "[0.1,0.01,0.0]", StringComparison.Ordinal);
+        var resBadDist = await _operator.ExecuteAsync(
+            new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0),
+            new Dictionary<string, object> { ["Image"] = image.AddRef(), ["CalibrationData"] = badDistJson });
+        resBadDist.IsSuccess.Should().BeFalse();
+
+        // Degenerate output target size rounding to 0 (4x4 image * 0.1 = 0.4 -> 0)
+        using var tinyImage = TestHelpers.CreateTestImage(width: 4, height: 4);
+        var tinyCalibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 4, height: 4);
+        var tinyOp = CreateConfiguredOperator(useLut: true, lutCacheSize: 2, balance: 0.0, sizeFactor: 0.1);
+        var resDegenerate = await _operator.ExecuteAsync(
+            tinyOp,
+            new Dictionary<string, object> { ["Image"] = tinyImage.AddRef(), ["CalibrationData"] = tinyCalibJson });
+        resDegenerate.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCancelledToken_ShouldThrowOperationCanceledException()
+    {
+        var op = new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0);
+        using var image = TestHelpers.CreateTestImage(width: 160, height: 120);
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["CalibrationData"] = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 160, height: 120);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Func<Task> act = () => _operator.ExecuteAsync(op, inputs, cts.Token);
+        await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
@@ -125,6 +321,42 @@ public class FisheyeUndistortOperatorTests
 
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
+
+    private static Operator CreateConfiguredOperator(bool useLut, int lutCacheSize, double balance, double sizeFactor)
+    {
+        var op = new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("UseLut", useLut, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("LutCacheSize", lutCacheSize, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("Balance", balance, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("NewImageSizeFactor", sizeFactor, "double"));
+        return op;
+    }
+
+    private static ImageWrapper CreateCheckerPatternImage(int width, int height, MatType matType)
+    {
+        var mat = new Mat(height, width, matType, Scalar.All(30));
+        Cv2.Rectangle(mat, new Rect(width / 4, height / 4, width / 2, height / 2), Scalar.All(220), -1);
+        return new ImageWrapper(mat);
+    }
+
+    private static void DisposeImageOutputs(OperatorExecutionOutput result)
+    {
+        if (result.OutputData == null)
+        {
+            return;
+        }
+
+        if (result.OutputData.TryGetValue("UndistortedImage", out var undistorted) && undistorted is ImageWrapper sharedView)
+        {
+            sharedView.Dispose();
+        }
+
+        if (result.OutputData.TryGetValue("Image", out var primary) && primary is ImageWrapper rootImage)
+        {
+            rootImage.Dispose();
+        }
+    }
+
     private static string CreateFisheyeBundleWithQuality(double meanError, double maxError)
     {
         var meanText = meanError.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);

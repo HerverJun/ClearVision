@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `Measurement` |
 | 分类 (Category) | 测量 |
 | 分类顺序 (CategoryOrder) | 7 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：支持双输入路径：当提供不少于 2 个特征点时，按指定方向或最大坐标跨度主轴排序并计算相邻正差分；当仅输入图像时，按 MultiScanCount 划分子带调用 Cv2.Reduce 聚合一维灰度剖面（Auto 下对比横纵投影方差择优），通过 IndustrialCaliperKernel 配对亮/暗条带边缘并择优选取方差更稳定的条带间净间隙（无配对时回退至亮条带中心节距），最后执行上下界过滤、MAD 鲁棒离群剔除及低对比度/过曝诊断。
+- 核心实现策略：支持双输入路径：当提供不少于 2 个特征点时，按指定方向或最大坐标跨度主轴排序并计算相邻正差分；当仅输入图像时，按 MultiScanCount 划分无重叠非空子带调用 Cv2.Reduce 聚合一维灰度剖面（Auto 下对比横纵投影方差择优），通过 IndustrialCaliperKernel 配对亮/暗条带边缘并择优选取方差更稳定的条带间净间隙（无配对时回退至亮/暗条带中心节距），最后执行上下界过滤、带量化下限保护的 MAD 鲁棒离群剔除及低对比度/过曝诊断。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Image`、`Points`。
 - 参数解析覆盖 8 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,20 +37,19 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Cv2.Reduce (分段行/列均值投影), IndustrialCaliperKernel.EstimateEdgeThreshold / DetectEdges / BuildPairs / DetectBrightStripeCenters, MAD 离群滤波`
-- `OperatorBase.Get*Param(...)`
+- `GapMeasurementCore, Cv2.Reduce (分段行/列均值投影), IndustrialCaliperKernel, MeasurementStatisticsHelper, OperatorImageDepthHelper`
 - `Cv2.Reduce`
 - `Cv2.PutText`
-- `Cv2.CvtColor`
 - `Cv2.MeanStdDev`
 - `Cv2.Threshold`
 - `Cv2.CountNonZero`
 - `Cv2.Line`
 - `Cv2.Circle`
-- `IndustrialCaliperKernel.EstimateEdgeThreshold`
-- `IndustrialCaliperKernel.DetectEdges`
-- `IndustrialCaliperKernel.BuildPairs`
-- `IndustrialCaliperKernel.DetectBrightStripeCenters`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
+- `OperatorImageDepthHelper.ConvertSingleChannelToByte`
+- `OperatorImageDepthHelper.EnsureBgrColor`
+- `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -88,7 +87,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `OutlierSigmaK` | metadata; - | visible: -; hidden: ALL(RobustMode == false) | enabled: -; disabled: ALL(RobustMode == false) | ALL(RobustMode == false) | - | - | `GAP_OUTLIER_SIGMA_ONLY_IN_ROBUST_MODE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -107,8 +106,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`65DB51EF6A85716440FCF99F4BAF57B15A56ABE30C17C30907D091B177387160`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`4A6B25B9324F2040B03175700E52D4D339687A6ED9B590CD87F2FEE772BA6317`
+- `type:ClearVision.Product.Infrastructure.Operators.GapMeasurementCore`
+- `type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel`
+- `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -135,7 +137,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：连接器排针、引脚阵列、光栅条纹或散热鳍片的周期性相邻间隙均值、P95 与一致性标准差统计。
@@ -145,11 +147,11 @@
 
 ## 已知限制 / Known Limitations
 1. 点集与图像投影均沿正交像素轴（水平 X 或垂直 Y）度量间距，倾斜排列目标会引入余弦投影偏差。
-2. 图像模式下若条带边缘无法成对闭合，将自动回退为相邻亮条带中心距（节距 Pitch）作为间隙估计。
+2. 图像模式下若条带边缘无法成对闭合，将自动回退为相邻亮/暗条带中心距（节距 Pitch）作为间隙估计。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

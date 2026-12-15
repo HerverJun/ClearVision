@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -39,14 +39,19 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `基于 OpenCvSharp.Mat 的 TemplateMatcher (LINEMOD) 或 ShapeDescriptorMatcher (Hu矩/傅里叶描述符)`
-- `OperatorBase.Get*Param(...)`
-- `Cv2.ImRead`
+- `Cv2.ImDecode`
 - `Cv2.Rectangle`
 - `Cv2.DrawMarker`
 - `Cv2.PutText`
+- `Cv2.Canny`
+- `Cv2.FindContours`
+- `Cv2.ContourArea`
+- `Cv2.ArcLength`
+- `Cv2.BoundingRect`
+- `Cv2.Moments`
 - `File.Exists`
-- `OperatorExecutionOutput.Success(...)`
-- `OperatorExecutionOutput.Failure(...)`
+- `File.OpenRead`
+- `File.ReadAllBytes`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -87,7 +92,18 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `AngleRange` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `AngleStep` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `AreaTolerance` | metadata; - | visible: -; hidden: ANY(MatchMode != ShapeDescriptor \|\| PreFilterArea == false) | enabled: -; disabled: ANY(MatchMode != ShapeDescriptor \|\| PreFilterArea == false) | ANY(MatchMode != ShapeDescriptor \|\| PreFilterArea == false) | - | - | `PYRAMID_SHAPE_MATCH_AREA_TOLERANCE_REQUIRES_PREFILTER` |
+| `DescriptorTypes` | metadata; - | visible: -; hidden: ALL(MatchMode != ShapeDescriptor) | enabled: -; disabled: ALL(MatchMode != ShapeDescriptor) | ALL(MatchMode != ShapeDescriptor) | - | - | `PYRAMID_SHAPE_MATCH_SHAPE_DESCRIPTOR_ONLY` |
+| `MagnitudeThreshold` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `NumFeatures` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `PreFilterArea` | metadata; - | visible: -; hidden: ALL(MatchMode != ShapeDescriptor) | enabled: -; disabled: ALL(MatchMode != ShapeDescriptor) | ALL(MatchMode != ShapeDescriptor) | - | - | `PYRAMID_SHAPE_MATCH_SHAPE_DESCRIPTOR_ONLY` |
+| `PyramidLevels` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `SpreadT` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `StrongThreshold` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
+| `TemplatePath` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | template_resource | Template | `PYRAMID_SHAPE_MATCH_TEMPLATE_RESOURCE_OPTIONAL` |
+| `WeakThreshold` | metadata; - | visible: -; hidden: ALL(MatchMode != Template) | enabled: -; disabled: ALL(MatchMode != Template) | ALL(MatchMode != Template) | - | - | `PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -109,8 +125,13 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C0B3E996FA9341644F55A0080334ACA671B24EC31A485E55041CABBF1D257CC2`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`85E2189BA0EEE20527C1576CAE78CE4C32F5B23002324A6EFCE99BB415DAAB09`
+- `type:ClearVision.Product.Infrastructure.ImageProcessing.LineModShapeMatcher`
+- `type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeDescriptorMatcher`
+- `type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeMatchResult`
+- `type:ClearVision.Product.Infrastructure.ImageProcessing.TemplateMatcher`
+- `type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint`
+- `type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -131,10 +152,10 @@
 | 内存特征 (Memory Profile) | O(P + F)，用于图像金字塔、方向扩散响应图、旋转模板特征及最多 8 项引用计数缓存。 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：边缘梯度方向比原始灰度亮度更稳定的刚性轮廓零件快速粗定位。
@@ -157,4 +178,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

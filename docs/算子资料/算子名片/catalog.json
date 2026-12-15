@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13T23:28:29.4768758+08:00",
-  "generationFingerprint": "3DBEBDDA5B0972A0D480946BF531337F1D719C8B1C8B62189F8D8A13A1057783",
+  "generatedAt": "2026-12-15T03:42:51.0432589+00:00",
+  "generationFingerprint": "1116F7AF8BE69DFA51ABC8D49440D438583D544DC812156523DFD6A90C269360",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1056,8 +1056,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -1068,7 +1068,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "affine",
         "rotate",
@@ -1222,84 +1222,378 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "Angle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "AFFINE_RST_ONLY_IN_ROTATE_SCALE_TRANSLATE_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DstPoints",
+          "requiredPolicy": "metadata",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "AFFINE_POINTS_ONLY_IN_THREE_POINT_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Scale",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "AFFINE_RST_ONLY_IN_ROTATE_SCALE_TRANSLATE_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SrcPoints",
+          "requiredPolicy": "metadata",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "AFFINE_POINTS_ONLY_IN_THREE_POINT_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "ThreePoint"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "TranslateX",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "AFFINE_RST_ONLY_IN_ROTATE_SCALE_TRANSLATE_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "TranslateY",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "AFFINE_RST_ONLY_IN_ROTATE_SCALE_TRANSLATE_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "RotateScaleTranslate"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 6,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "Cv2.WarpAffine linear interpolation does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8SC1",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_32SC1",
+                "CV_32SC3",
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Cv2.WarpAffine resamples 1/3/4-channel images natively while preserving depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
-                "CV_16SC2",
                 "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain; out-of-bounds pixels fill with constant zero.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Cv2.WarpAffine resamples 1/3/4-channel images natively while preserving depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain; out-of-bounds pixels fill with constant zero.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "49A58D1C195243C592EB5A18DB69FC192BE39FFBD81C607F616ADFE002CEC656",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.AffineTransformCore",
+        "type:ClearVision.Product.Infrastructure.Operators.AffineTransformImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
+      ],
+      "generationFingerprint": "6958E68EF78D58D8B5E70C02D25437C4A0DF83C5CFC7DEEAFFFCCBA4B2E47C71",
       "docPath": "算子资料/算子名片/AffineTransform.md"
     },
     {
@@ -1512,8 +1806,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -1524,7 +1818,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -1543,7 +1837,7 @@
           "displayName": "图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待增强局部对比度的输入图像，支持 CV_8U 或 CV_16U 位深的单通道灰度图或三通道 BGR 彩色图。"
+          "description": "待增强局部对比度的输入图像，支持 CV_8U 或 CV_16U 位深的单通道灰度图、三通道 BGR 或四通道 BGRA 图像。"
         }
       ],
       "outputPorts": [
@@ -1552,7 +1846,7 @@
           "displayName": "增强图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "完成局部自适应对比度增强后的输出图像；除 Gray 模式输出单通道灰度图外，其余模式保持原通道数。"
+          "description": "完成局部自适应对比度增强后的输出图像；除 Gray 模式输出单通道灰度图外，其余模式保持原通道数与位深（4 通道 BGRA 保留原 Alpha 通道）。"
         }
       ],
       "parameters": [
@@ -1560,9 +1854,9 @@
           "name": "ClipLimit",
           "displayName": "裁剪限制",
           "dataType": "double",
-          "description": "局部直方图对比度放大限幅阈值（范围 0~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。",
+          "description": "局部直方图对比度放大限幅阈值（范围 [0.01, 40]，建议 0.1~40），用于截断过高直方图峰值以抑制平坦区域噪声过度放大。",
           "defaultValue": "2",
-          "min": "0",
+          "min": "0.01",
           "max": "40",
           "isRequired": true,
           "options": null
@@ -1621,7 +1915,7 @@
           "name": "Channel",
           "displayName": "目标通道",
           "dataType": "enum",
-          "description": "指定均衡化处理分支：Auto 遵循颜色空间参数，L/V/Y 分别强制在 Lab/HSV/YCrCb 亮度通道处理，All 对 BGR 全通道独立处理。",
+          "description": "指定均衡化处理分支：Auto 遵循颜色空间参数，L/V/Y 分别强制在 Lab/HSV/YCrCb 亮度通道处理，All 对 BGR 彩色通道独立处理。",
           "defaultValue": "Auto",
           "min": null,
           "max": null,
@@ -1650,54 +1944,127 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "ColorSpace",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Channel",
+                "comparison": "not-equals",
+                "value": "Auto"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CLAHE_COLOR_SPACE_ONLY_WHEN_CHANNEL_AUTO",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Channel",
+                "comparison": "not-equals",
+                "value": "Auto"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Channel",
+                "comparison": "not-equals",
+                "value": "Auto"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 6,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 4,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 22,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "8U/16U C1 runs directly; 8U C3/C4 supports Lab/HSV/YCrCb/Gray/All; 16U C3/C4 supports YCrCb/Gray/All and rejects Lab/HSV fail-closed; C4 preserves Alpha.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_16UC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "Enhance luminance or BGR channels without depth scaling; 4-channel BGRA preserves Alpha untouched.",
+              "outputDepthPolicy": "Preserve source depth; preserve channel count except Gray mode (1-channel).",
+              "dynamicRangePolicy": "Native 8-bit [0..255] or 16-bit [0..65535] intensity domain without implicit rescaling.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_MODE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "8U/16U C1 runs directly; 8U C3/C4 supports Lab/HSV/YCrCb/Gray/All; 16U C3/C4 supports YCrCb/Gray/All and rejects Lab/HSV fail-closed; C4 preserves Alpha.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC3",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "Enhance luminance or BGR channels without depth scaling; 4-channel BGRA preserves Alpha untouched.",
+              "outputDepthPolicy": "Preserve source depth; preserve channel count except Gray mode (1-channel).",
+              "dynamicRangePolicy": "Native 8-bit [0..255] or 16-bit [0..65535] intensity domain without implicit rescaling.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_MODE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CLAHE supports 1, 3, or 4 channels.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "OpenCV CLAHE only supports CV_8U and CV_16U.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -1716,18 +2083,22 @@
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "25507FEAB2EF4678D2D654485659E3FF47A0980014DCABAAB235981F213AEDD0",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
+      ],
+      "generationFingerprint": "3D586D3E05332394E3489405748C02306046F717D82E8C55C8847FE3F6AEE112",
       "docPath": "算子资料/算子名片/ClaheEnhancement.md"
     },
     {
@@ -14988,8 +15359,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -15000,7 +15371,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "Boundary",
         "Contour",
@@ -15028,7 +15399,7 @@
           "displayName": "图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待提取轮廓的灰度图、二值图或彩色图（多通道自动转为单通道灰度后按指定阈值模式二值化）。"
+          "description": "待提取轮廓的灰度图、二值图或彩色图（支持 8U/16U/32F 的 1/3/4 通道输入，自动转为 8 位单通道二值掩膜）。"
         }
       ],
       "outputPorts": [
@@ -15105,7 +15476,7 @@
           "dataType": "int",
           "description": "保留轮廓的最小有向围合面积下限（像素²，>= 0，小于该面积的细碎噪点轮廓将被剔除）。",
           "defaultValue": "100",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -15116,7 +15487,7 @@
           "dataType": "int",
           "description": "保留轮廓的最大围合面积上限（像素²，必须大于最小面积，用于过滤整幅图像外框或大块背景轮廓）。",
           "defaultValue": "100000",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -15127,8 +15498,8 @@
           "dataType": "double",
           "description": "Manual 手动全局阈值模式下的二值化灰度分割阈值（0~255）。",
           "defaultValue": "127",
-          "min": null,
-          "max": null,
+          "min": "0",
+          "max": "255",
           "isRequired": true,
           "options": null
         },
@@ -15138,8 +15509,8 @@
           "dataType": "double",
           "description": "二值化中间掩膜的前景非零灰度上限值（0~255，轮廓提取将所有非零像素视为前景）。",
           "defaultValue": "255",
-          "min": null,
-          "max": null,
+          "min": "0",
+          "max": "255",
           "isRequired": true,
           "options": null
         },
@@ -15210,7 +15581,7 @@
           "name": "AdaptiveBlockSize",
           "displayName": "Adaptive Block Size",
           "dataType": "int",
-          "description": "AdaptiveMean 或 AdaptiveGaussian 模式下计算局部阈值的邻域窗口尺寸（3~301 px，偶数会自动加 1 转为奇数）。",
+          "description": "AdaptiveMean 或 AdaptiveGaussian 模式下计算局部阈值的奇数邻域窗口尺寸（3~301 px 的奇数）。",
           "defaultValue": "31",
           "min": "3",
           "max": "301",
@@ -15229,54 +15600,263 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "AdaptiveBlockSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveMean"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveGaussian"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CONTOUR_ADAPTIVE_PARAMS_ONLY_IN_ADAPTIVE_MODES",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveMean"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveGaussian"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveMean"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveGaussian"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "AdaptiveC",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveMean"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveGaussian"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CONTOUR_ADAPTIVE_PARAMS_ONLY_IN_ADAPTIVE_MODES",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveMean"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveGaussian"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveMean"
+              },
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "AdaptiveGaussian"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Threshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CONTOUR_THRESHOLD_ONLY_IN_MANUAL_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 8,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Input is converted to grayscale and quantized to CV_8UC1 before thresholding and contour tracing.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 (InputBinary preserves exact non-zero mask).",
+              "outputDepthPolicy": "Output Image is CV_8UC3 visualization; Contours and summaries are pixel geometry.",
+              "dynamicRangePolicy": "8-bit 0..255 threshold working domain.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Input is converted to grayscale and quantized to CV_8UC1 before thresholding and contour tracing.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 (InputBinary preserves exact non-zero mask).",
+              "outputDepthPolicy": "Output Image is CV_8UC3 visualization; Contours and summaries are pixel geometry.",
+              "dynamicRangePolicy": "8-bit 0..255 threshold working domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Input is converted to grayscale and quantized to CV_8UC1 before thresholding and contour tracing.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 (InputBinary preserves exact non-zero mask).",
+              "outputDepthPolicy": "Output Image is CV_8UC3 visualization; Contours and summaries are pixel geometry.",
+              "dynamicRangePolicy": "8-bit 0..255 threshold working domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for contour thresholding.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -15285,28 +15865,28 @@
                 "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
                 "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "0CB96E4AA98E17531F1A694697CAD15555039CD25606065A69B7B903BD6A6972",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.FindContoursCore",
+        "type:ClearVision.Product.Infrastructure.Operators.FindContoursImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
+      ],
+      "generationFingerprint": "98C3756AE75F052AB1D2DD8BC7DD013393BA9C05E77A3D9C64B1D8302E535DBE",
       "docPath": "算子资料/算子名片/ContourDetection.md"
     },
     {
@@ -17727,7 +18307,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "blur",
         "focus",
@@ -17844,7 +18424,7 @@
           "dataType": "int",
           "description": "对焦评估 ROI 左上角水平像素坐标（px）。",
           "defaultValue": "0",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -17855,7 +18435,7 @@
           "dataType": "int",
           "description": "对焦评估 ROI 左上角垂直像素坐标（px）。",
           "defaultValue": "0",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -17866,7 +18446,7 @@
           "dataType": "int",
           "description": "对焦评估 ROI 水平像素宽度（px，设为 0 时默认使用从 RoiX 到图像右边界的宽度；Brenner 模式要求宽度 >= 3）。",
           "defaultValue": "0",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -17877,7 +18457,7 @@
           "dataType": "int",
           "description": "对焦评估 ROI 垂直像素高度（px，设为 0 时默认使用从 RoiY 到图像底边界的高度；SMD 模式要求宽高均 >= 2）。",
           "defaultValue": "0",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -17907,7 +18487,52 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "Threshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "SHARPNESS_THRESHOLD_ONLY_IN_MANUAL_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "ThresholdMode",
+                "comparison": "not-equals",
+                "value": "Manual"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [
         {
           "output": "Image",
@@ -19391,9 +20016,14 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.SharpnessEvaluationCore",
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "D6F2515ED87A639EE553BA867114EC4754F26235679F882334AD007F95268AA9",
+      "generationFingerprint": "9A551170D8933C317E185F83716AF69194BDD0C5750FB79D780D4FC81F077770",
       "docPath": "算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -20357,7 +20987,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -20392,7 +21022,7 @@
           "displayName": "结果图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "标注了各匹配目标中心十字、矩形包围框、匹配分数百分比与旋转角的可视化图像。"
+          "description": "标注了各匹配目标中心十字、旋转包围框、匹配分数百分比与旋转角的可视化图像。"
         },
         {
           "name": "Position",
@@ -20427,7 +21057,7 @@
           "displayName": "匹配列表",
           "dataType": "Any",
           "isRequired": false,
-          "description": "按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle 与 Score 字段。"
+          "description": "按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle、Score、BoundingBox 与 Corners 字段。"
         }
       ],
       "parameters": [
@@ -20457,7 +21087,7 @@
           "name": "TopK",
           "displayName": "返回候选数",
           "dataType": "int",
-          "description": "经过位置非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。",
+          "description": "经过方向椭圆非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。",
           "defaultValue": "1",
           "min": "1",
           "max": "10",
@@ -20564,7 +21194,221 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "RoiHeight",
+          "requiredPolicy": "metadata",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": true
+              }
+            ],
+            "any": null
+          },
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RoiWidth",
+          "requiredPolicy": "metadata",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": true
+              }
+            ],
+            "any": null
+          },
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RoiX",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RoiY",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "UseRoi",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "TemplatePath",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": "template_resource",
+          "reasonCode": "GRADIENT_SHAPE_MATCH_TEMPLATE_FROM_PORT_OR_FILE",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Template"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -20710,9 +21554,24 @@
           ]
         }
       ],
-      "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "80A21378866E7878AFA33D1B55D69330054D626CBC092D2C82A05D9FD8F0DED9",
+      "resourceRequirements": [
+        {
+          "parameter": "TemplatePath",
+          "resourceKind": "template_resource",
+          "reasonCode": "GRADIENT_SHAPE_MATCH_TEMPLATE_FROM_PORT_OR_FILE",
+          "atLeastOneGroup": null,
+          "requiredWhen": null,
+          "satisfiedByInputPorts": [
+            "Template"
+          ]
+        }
+      ],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint",
+        "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchCore",
+        "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatcher"
+      ],
+      "generationFingerprint": "81B775E63E8096CA0E7A2116D79B4CE14B21ECF09D36627627699286A13A7A00",
       "docPath": "算子资料/算子名片/GradientShapeMatch.md"
     },
     {
@@ -22966,7 +23825,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -23221,7 +24080,526 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "AngleRange",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "AngleStep",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "AreaTolerance",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              },
+              {
+                "parameter": "PreFilterArea",
+                "comparison": "equals",
+                "value": false
+              }
+            ]
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_AREA_TOLERANCE_REQUIRES_PREFILTER",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              },
+              {
+                "parameter": "PreFilterArea",
+                "comparison": "equals",
+                "value": false
+              }
+            ]
+          },
+          "ignoredWhen": {
+            "all": null,
+            "any": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              },
+              {
+                "parameter": "PreFilterArea",
+                "comparison": "equals",
+                "value": false
+              }
+            ]
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "DescriptorTypes",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_SHAPE_DESCRIPTOR_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MagnitudeThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "NumFeatures",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "PreFilterArea",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_SHAPE_DESCRIPTOR_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "ShapeDescriptor"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "PyramidLevels",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SpreadT",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "StrongThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "TemplatePath",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": "template_resource",
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_RESOURCE_OPTIONAL",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Template"
+          ]
+        },
+        {
+          "parameter": "WeakThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_ONLY",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MatchMode",
+                "comparison": "not-equals",
+                "value": "Template"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -23367,9 +24745,27 @@
           ]
         }
       ],
-      "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "C0B3E996FA9341644F55A0080334ACA671B24EC31A485E55041CABBF1D257CC2",
+      "resourceRequirements": [
+        {
+          "parameter": "TemplatePath",
+          "resourceKind": "template_resource",
+          "reasonCode": "PYRAMID_SHAPE_MATCH_TEMPLATE_RESOURCE_OPTIONAL",
+          "atLeastOneGroup": null,
+          "requiredWhen": null,
+          "satisfiedByInputPorts": [
+            "Template"
+          ]
+        }
+      ],
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.ImageProcessing.LineModShapeMatcher",
+        "type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeDescriptorMatcher",
+        "type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeMatchResult",
+        "type:ClearVision.Product.Infrastructure.ImageProcessing.TemplateMatcher",
+        "type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint",
+        "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore"
+      ],
+      "generationFingerprint": "85E2189BA0EEE20527C1576CAE78CE4C32F5B23002324A6EFCE99BB415DAAB09",
       "docPath": "算子资料/算子名片/PyramidShapeMatch.md"
     },
     {
@@ -31168,8 +32564,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -31180,7 +32576,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "2.0.0",
+      "version": "2.1.0",
       "keywords": [
         "color",
         "deltaE",
@@ -31204,7 +32600,7 @@
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待执行 ROI 颜色统计或色差测量的输入图像（支持单通道灰度、BGR 或 BGRA 图像）。"
+          "description": "待执行 ROI 颜色统计或色差测量的输入图像（支持 CV_8U / CV_16U / CV_32F 的单通道灰度、BGR 或 BGRA 图像）。"
         },
         {
           "name": "ReferenceColor",
@@ -31262,7 +32658,7 @@
           "displayName": "色调有效",
           "dataType": "Boolean",
           "isRequired": false,
-          "description": "指示 HsvStats 模式下是否存在满足最小饱和度与明度门限（S≥12 且 V≥12）的有效色调像素。"
+          "description": "指示 HsvStats 模式下是否存在满足最小饱和度与明度门限（S≥12/255 且 V≥12/255）的有效色调像素。"
         },
         {
           "name": "Image",
@@ -31341,7 +32737,7 @@
           "dataType": "int",
           "description": "颜色测量矩形 ROI 的像素宽度（px）；设为 0 表示从 RoiX 自动延伸至图像右边界。",
           "defaultValue": "0",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -31352,7 +32748,7 @@
           "dataType": "int",
           "description": "颜色测量矩形 ROI 的像素高度（px）；设为 0 表示从 RoiY 自动延伸至图像下边界。",
           "defaultValue": "0",
-          "min": null,
+          "min": "0",
           "max": null,
           "isRequired": true,
           "options": null
@@ -31363,8 +32759,8 @@
           "dataType": "double",
           "description": "未连接完整 ReferenceColor 输入时的参考 CIE L* 明度分量（标准范围 0~100）。",
           "defaultValue": "0",
-          "min": null,
-          "max": null,
+          "min": "0",
+          "max": "100",
           "isRequired": true,
           "options": null
         },
@@ -31391,54 +32787,215 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "DeltaEMethod",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "COLOR_MEAS_LAB_PARAMS_ONLY_IN_LAB_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RefA",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "COLOR_MEAS_LAB_PARAMS_ONLY_IN_LAB_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": [
+            "ReferenceColor"
+          ]
+        },
+        {
+          "parameter": "RefB",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "COLOR_MEAS_LAB_PARAMS_ONLY_IN_LAB_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": [
+            "ReferenceColor"
+          ]
+        },
+        {
+          "parameter": "RefL",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "COLOR_MEAS_LAB_PARAMS_ONLY_IN_LAB_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "MeasurementMode",
+                "comparison": "not-equals",
+                "value": "LabDeltaE"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": [
+            "ReferenceColor"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 3,
+          "verifiedConversionVariantCount": 6,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "Signed integer and 64-bit float depths do not have a verified sRGB colorimetric input contract.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -31447,28 +33004,112 @@
                 "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
                 "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Two-channel images have no defined BGR/grayscale colorimetric interpretation.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Verified 8-bit, 16-bit unsigned, and 32-bit float grayscale, BGR, and BGRA color-measurement inputs.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C1 -> BGR and C4 -> BGR preserving source depth; physical sRGB scaling (/255 for 8U, /65535 for 16U, [0,1] for 32F).",
+              "outputDepthPolicy": "Passthrough shared view preserves source depth and channels; scalar color metrics are double precision.",
+              "dynamicRangePolicy": "CV_8U uses [0,255], CV_16U uses [0,65535], and CV_32F uses [0.0,1.0] sRGB domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Verified 8-bit, 16-bit unsigned, and 32-bit float grayscale, BGR, and BGRA color-measurement inputs.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "C1 -> BGR and C4 -> BGR preserving source depth; physical sRGB scaling (/255 for 8U, /65535 for 16U, [0,1] for 32F).",
+              "outputDepthPolicy": "Passthrough shared view preserves source depth and channels; scalar color metrics are double precision.",
+              "dynamicRangePolicy": "CV_8U uses [0,255], CV_16U uses [0,65535], and CV_32F uses [0.0,1.0] sRGB domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Verified 8-bit, 16-bit unsigned, and 32-bit float grayscale, BGR, and BGRA color-measurement inputs.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C1 -> BGR and C4 -> BGR preserving source depth; physical sRGB scaling (/255 for 8U, /65535 for 16U, [0,1] for 32F).",
+              "outputDepthPolicy": "Passthrough shared view preserves source depth and channels; scalar color metrics are double precision.",
+              "dynamicRangePolicy": "CV_8U uses [0,255], CV_16U uses [0,65535], and CV_32F uses [0.0,1.0] sRGB domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_NUMERICAL_ORACLE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Verified 8-bit, 16-bit unsigned, and 32-bit float grayscale, BGR, and BGRA color-measurement inputs.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C1 -> BGR and C4 -> BGR preserving source depth; physical sRGB scaling (/255 for 8U, /65535 for 16U, [0,1] for 32F).",
+              "outputDepthPolicy": "Passthrough shared view preserves source depth and channels; scalar color metrics are double precision.",
+              "dynamicRangePolicy": "CV_8U uses [0,255], CV_16U uses [0,65535], and CV_32F uses [0.0,1.0] sRGB domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_NUMERICAL_ORACLE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "737766915D103B0A8FE379FAB1E19A14A53DE0AEE85BD05C272F81477FA10327",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.ImageProcessing.CieLabConverter",
+        "type:ClearVision.Product.Infrastructure.Operators.ColorMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ColorMeasurementImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
+      ],
+      "generationFingerprint": "D5184825042912C00B1090C3F4A23411AFE3855C06C13D9AD037334D936AD1AE",
       "docPath": "算子资料/算子名片/ColorMeasurement.md"
     },
     {
@@ -31714,7 +33355,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "distance",
         "gap",
@@ -31916,7 +33557,52 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "OutlierSigmaK",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "RobustMode",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "GAP_OUTLIER_SIGMA_ONLY_IN_ROBUST_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "RobustMode",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "RobustMode",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -31992,8 +33678,13 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "65DB51EF6A85716440FCF99F4BAF57B15A56ABE30C17C30907D091B177387160",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.GapMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
+      ],
+      "generationFingerprint": "4A6B25B9324F2040B03175700E52D4D339687A6ED9B590CD87F2FEE772BA6317",
       "docPath": "算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -34908,7 +36599,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "ArcFit",
         "Geometry",
@@ -35107,7 +36798,273 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "MaxArcAngle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "MIN_ENCLOSING_ARC_ANGLE_ONLY_IN_FIT_ARC",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinArcAngle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "MIN_ENCLOSING_ARC_ANGLE_ONLY_IN_FIT_ARC",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "OutlierRatio",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RansacInlierThreshold",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RansacIterations",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "MIN_ENCLOSING_RANSAC_ONLY_IN_ROBUST_CIRCLE_OR_ARC",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitArc"
+              },
+              {
+                "parameter": "Operation",
+                "comparison": "not-equals",
+                "value": "FitCircleRobust"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -35183,8 +37140,11 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "EDE7F0FAFD338AC5E688D8F3D0235754CFC9C37AC414664F886AE7894B0C6290",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
+      ],
+      "generationFingerprint": "9C2B721D99DDA16FE0A1394E2BFC0235CB3B0729521972524B22D2A5F70507E0",
       "docPath": "算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -37521,7 +39481,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "Distortion",
         "Fisheye",
@@ -37618,7 +39578,52 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "LutCacheSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "UseLut",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "FISHEYE_UNDISTORT_CACHE_SIZE_ONLY_WHEN_LUT_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "UseLut",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "UseLut",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
@@ -37694,8 +39699,14 @@
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "5CF767E2FA751F0EE411EF748A1ABEECB4E63CE1FDB8EFD638DEAB38F2D7F60A",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json",
+        "type:ClearVision.Product.Infrastructure.Calibration.IntrinsicsCalibrationRuntimeFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortCore"
+      ],
+      "generationFingerprint": "B39626F344AE8C0D360F3BAD9C3C53BAB855B1F4465AEFDE9B3CDFD8EAD99594",
       "docPath": "算子资料/算子名片/FisheyeUndistort.md"
     },
     {

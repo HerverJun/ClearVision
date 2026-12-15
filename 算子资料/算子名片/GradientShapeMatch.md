@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将模板边缘梯度方向量化为 8 个方向区间并按角度步长预训练旋转模板库，在场景或 ROI 内按方向一致率打分检索峰值；支持 TopK 多目标位置 NMS 以及基于 SHA256 指纹的引用计数 LRU 模板缓存。
+- 核心实现策略：将模板边缘梯度方向量化为 8 个方向区间，围绕 (W-1)*0.5 几何中心按包含 0° 基准的对称角度网格预训练旋转模板库，在全图或裁剪后的有效 ROI 子图内按方向一致率检索峰值并还原至原图坐标；支持 TopK 方向椭圆 NMS 以及基于 SHA256 指纹的引用计数 LRU 模板缓存。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Template`。
 - 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -38,13 +38,17 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `自研 GradientShapeMatcher（OpenCvSharp.Mat 梯度计算、8 方向区间量化、由粗到精峰值搜索与位置 NMS）`
-- `OperatorBase.Get*Param(...)`
+- `GradientShapeMatchCore + OpenCvSharp.Cv2.Sobel（8 方向区间量化、零点锚定旋转模板库、由粗到精峰值搜索与方向椭圆 NMS）`
+- `Cv2.Sobel`
+- `Cv2.ImDecode`
+- `Cv2.CvtColor`
 - `Cv2.Rectangle`
+- `Cv2.Polylines`
 - `Cv2.DrawMarker`
 - `Cv2.PutText`
-- `Cv2.ImRead`
 - `File.Exists`
+- `File.ReadAllBytes`
+- `File.OpenRead`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -53,7 +57,7 @@
 |--------|------|------|--------|------|------|------|
 | `TemplatePath` | 模板路径 | `file` | "" | - | Yes | 离线模板图像文件路径；仅在未连接 Template 输入端口时加载，支持文件指纹缓存刷新。 |
 | `MinScore` | 最小分数(%) | `double` | 80 | [0, 100] | Yes | 判定有效匹配的最低梯度方向一致率百分比阈值（0~100%）。 |
-| `TopK` | 返回候选数 | `int` | 1 | [1, 10] | Yes | 经过位置非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。 |
+| `TopK` | 返回候选数 | `int` | 1 | [1, 10] | Yes | 经过方向椭圆非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。 |
 | `AngleRange` | 角度范围(度) | `int` | 180 | [0, 180] | Yes | 对称旋转搜索半范围（单位：°，0~180），实际训练与搜索区间为 [-AngleRange, +AngleRange]。 |
 | `AngleStep` | 角度步长 | `int` | 1 | [1, 10] | Yes | 构建旋转梯度模板库的角度采样间隔（单位：°，1~10），步长越小角度越准但模板数越多。 |
 | `MagnitudeThreshold` | 梯度阈值 | `int` | 30 | [0, 255] | Yes | 提取有效边缘梯度特征点的最小梯度幅值阈值（0~255），用于滤除平坦区域噪声。 |
@@ -74,18 +78,22 @@
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 结果图像 | `Image` | 标注了各匹配目标中心十字、矩形包围框、匹配分数百分比与旋转角的可视化图像。 |
+| `Image` | 结果图像 | `Image` | 标注了各匹配目标中心十字、旋转包围框、匹配分数百分比与旋转角的可视化图像。 |
 | `Position` | 匹配位置 | `Point` | 最优匹配目标在场景图像中的中心像素坐标 Position(X, Y)；未匹配时输出 (0, 0)。 |
 | `Angle` | 旋转角度 | `Float` | 最优匹配目标相对于模板的估计旋转角度（单位：°）。 |
 | `IsMatch` | 是否匹配 | `Boolean` | 场景中是否至少检出 1 个达到 MinScore 分数阈值的有效目标。 |
 | `Score` | 匹配分数 | `Float` | 最优匹配目标的梯度方向一致率得分（单位：%，范围 0~100）。 |
-| `Matches` | 匹配列表 | `Any` | 按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle 与 Score 字段。 |
+| `Matches` | 匹配列表 | `Any` | 按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle、Score、BoundingBox 与 Corners 字段。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `RoiHeight` | metadata; ALL(UseRoi == true) | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiWidth` | metadata; ALL(UseRoi == true) | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiX` | metadata; - | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiY` | metadata; - | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `TemplatePath` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | template_resource | Template | `GRADIENT_SHAPE_MATCH_TEMPLATE_FROM_PORT_OR_FILE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -107,13 +115,17 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`80A21378866E7878AFA33D1B55D69330054D626CBC092D2C82A05D9FD8F0DED9`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`81B775E63E8096CA0E7A2116D79B4CE14B21ECF09D36627627699286A13A7A00`
+- `type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint`
+- `type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchCore`
+- `type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatcher`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
+| `BoundingBox` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
 | `CacheEnabled` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `Corners` | `Any` | 源码通过顶层输出字典索引赋值写入。 |
 | `DisplayHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `DisplayWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `Enabled` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
@@ -133,15 +145,15 @@
 | 内存特征 (Memory Profile) | O(R * T) 旋转模板特征存储，另加最多 8 个条目的引用计数 LRU 缓存 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 10 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：中等光照变化下轮廓边缘清晰的刚性零件或标识定位。
 - 适合 (Suitable)：目标具有明确梯度结构且旋转对称性可控的旋转不变匹配。
-- 适合 (Suitable)：配合 TopK 与位置 NMS 的同视野多实例形状检出。
+- 适合 (Suitable)：配合 TopK 与方向椭圆 NMS 的同视野多实例（含窄长目标）形状检出。
 - 不适合 (Not Suitable)：有效梯度特征点少于 10 个的空白或极低纹理模板。
 - 不适合 (Not Suitable)：存在显著尺度缩放变化的场景（本算子仅支持固定尺度匹配）。
 - 不适合 (Not Suitable)：要求亚像素位姿与亚度级旋转拟合的高精度计量流程。
@@ -159,4 +171,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

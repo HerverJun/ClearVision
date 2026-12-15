@@ -1,5 +1,6 @@
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.ImageProcessing;
 using ClearVision.Product.Infrastructure.Operators;
@@ -86,6 +87,183 @@ public class ColorMeasurementOperatorTests
         var sut = CreateSut();
         var op = CreateOperator(new Dictionary<string, object> { ["MeasurementMode"] = "RGB" });
         sut.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LabDeltaEMode_ShouldKeepBgra16BitAndFloat32ColorimetricallyConsistent()
+    {
+        var sut = CreateSut();
+        const byte b8 = 30, g8 = 110, r8 = 210;
+        var referenceLab = CieLabConverter.BgrToLab(20, 90, 180);
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasurementMode"] = "LabDeltaE",
+            ["DeltaEMethod"] = "CIEDE2000",
+            ["RefL"] = referenceLab.L,
+            ["RefA"] = referenceLab.A,
+            ["RefB"] = referenceLab.B
+        });
+
+        using var bgr8 = new ImageWrapper(new Mat(32, 32, MatType.CV_8UC3, new Scalar(b8, g8, r8)));
+        using var bgra8 = new ImageWrapper(new Mat(32, 32, MatType.CV_8UC4, new Scalar(b8, g8, r8, 128)));
+        using var bgr16 = new ImageWrapper(new Mat(32, 32, MatType.CV_16UC3, new Scalar(b8 * 257, g8 * 257, r8 * 257)));
+        using var bgr32F = new ImageWrapper(new Mat(32, 32, MatType.CV_32FC3, new Scalar(b8 / 255.0, g8 / 255.0, r8 / 255.0)));
+
+        var res8 = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(bgr8));
+        var resBgra = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(bgra8));
+        var res16 = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(bgr16));
+        var res32F = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(bgr32F));
+
+        try
+        {
+            res8.IsSuccess.Should().BeTrue(res8.ErrorMessage);
+            resBgra.IsSuccess.Should().BeTrue(resBgra.ErrorMessage);
+            res16.IsSuccess.Should().BeTrue(res16.ErrorMessage);
+            res32F.IsSuccess.Should().BeTrue(res32F.ErrorMessage);
+
+            var deltaE8 = Convert.ToDouble(res8.OutputData!["DeltaE"]);
+            Convert.ToDouble(resBgra.OutputData!["DeltaE"]).Should().BeApproximately(deltaE8, 1e-9);
+            Convert.ToDouble(res16.OutputData!["DeltaE"]).Should().BeApproximately(deltaE8, 1e-9);
+            Convert.ToDouble(res32F.OutputData!["DeltaE"]).Should().BeApproximately(deltaE8, 1e-4);
+        }
+        finally
+        {
+            DisposeOutputImage(res8);
+            DisposeOutputImage(resBgra);
+            DisposeOutputImage(res16);
+            DisposeOutputImage(res32F);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_HsvStatsMode_With16BitFloat32AndAchromaticGray_ShouldScaleConsistentlyAndIgnoreInvalidLabParams()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasurementMode"] = "HsvStats",
+            ["DeltaEMethod"] = "UNSUPPORTED_METHOD",
+            ["RefL"] = "NaN",
+            ["RefA"] = "Infinity"
+        });
+
+        // Pure orange-red (B=30, G=120, R=210) -> Hue = 30 deg, S = 180/210 * 100, V = 210/255 * 100
+        using var bgr16 = new ImageWrapper(new Mat(24, 24, MatType.CV_16UC3, new Scalar(30 * 257, 120 * 257, 210 * 257)));
+        using var bgr32F = new ImageWrapper(new Mat(24, 24, MatType.CV_32FC3, new Scalar(30 / 255.0, 120 / 255.0, 210 / 255.0)));
+        using var gray16 = new ImageWrapper(new Mat(24, 24, MatType.CV_16UC1, new Scalar(128 * 257)));
+
+        var res16 = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(bgr16));
+        var res32F = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(bgr32F));
+        var resGray16 = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(gray16));
+
+        try
+        {
+            res16.IsSuccess.Should().BeTrue(res16.ErrorMessage);
+            res32F.IsSuccess.Should().BeTrue(res32F.ErrorMessage);
+            resGray16.IsSuccess.Should().BeTrue(resGray16.ErrorMessage);
+
+            res16.OutputData!["HueValid"].Should().Be(true);
+            Convert.ToDouble(res16.OutputData["HueMean"]).Should().BeApproximately(30.0, 1e-4);
+            Convert.ToDouble(res32F.OutputData!["HueMean"]).Should().BeApproximately(30.0, 1e-4);
+            Convert.ToDouble(res16.OutputData["SaturationMean"]).Should().BeApproximately((180.0 / 210.0) * 100.0, 1e-4);
+            Convert.ToDouble(res32F.OutputData["SaturationMean"]).Should().BeApproximately((180.0 / 210.0) * 100.0, 1e-3);
+            Convert.ToDouble(res16.OutputData["ValueMean"]).Should().BeApproximately((210.0 / 255.0) * 100.0, 1e-4);
+
+            resGray16.OutputData!["HueValid"].Should().Be(false);
+            double.IsNaN(Convert.ToDouble(resGray16.OutputData["HueMean"])).Should().BeTrue();
+            Convert.ToDouble(resGray16.OutputData["SaturationMean"]).Should().BeApproximately(0.0, 1e-9);
+        }
+        finally
+        {
+            DisposeOutputImage(res16);
+            DisposeOutputImage(res32F);
+            DisposeOutputImage(resGray16);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithoutReferenceColorOrExplicitRefParams_ShouldDefaultReferenceToZeroLab()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasurementMode"] = "LabDeltaE",
+            ["DeltaEMethod"] = "CIE76"
+        });
+
+        using var white = CreateSolidColorImage(new Scalar(255, 255, 255));
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(white));
+
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var refLab = result.OutputData!["ReferenceLab"].Should().BeOfType<Dictionary<string, object>>().Subject;
+            Convert.ToDouble(refLab["L"]).Should().Be(0.0);
+            Convert.ToDouble(refLab["A"]).Should().Be(0.0);
+            Convert.ToDouble(refLab["B"]).Should().Be(0.0);
+            Convert.ToDouble(result.OutputData["DeltaE"]).Should().BeApproximately(100.0, 0.05);
+        }
+        finally
+        {
+            DisposeOutputImage(result);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOutOfBoundsOrNegativeRoiOrNonFiniteRef_ShouldReturnFailure()
+    {
+        var sut = CreateSut();
+
+        using var img1 = CreateSolidColorImage(new Scalar(50, 100, 150));
+        var outOfBoundsOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["RoiX"] = 80,
+            ["RoiY"] = 80,
+            ["RoiW"] = 20,
+            ["RoiH"] = 20
+        });
+        var outOfBoundsResult = await sut.ExecuteAsync(outOfBoundsOp, TestHelpers.CreateImageInputs(img1));
+        outOfBoundsResult.IsSuccess.Should().BeFalse();
+
+        using var img2 = CreateSolidColorImage(new Scalar(50, 100, 150));
+        var negativeRoiOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["RoiW"] = -10
+        });
+        var negativeRoiResult = await sut.ExecuteAsync(negativeRoiOp, TestHelpers.CreateImageInputs(img2));
+        negativeRoiResult.IsSuccess.Should().BeFalse();
+
+        using var img3 = CreateSolidColorImage(new Scalar(50, 100, 150));
+        var nonFiniteRefOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["MeasurementMode"] = "LabDeltaE",
+            ["RefL"] = "Infinity"
+        });
+        var nonFiniteResult = await sut.ExecuteAsync(nonFiniteRefOp, TestHelpers.CreateImageInputs(img3));
+        nonFiniteResult.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCancelledToken_ShouldThrowOperationCanceledException()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator();
+        using var image = CreateSolidColorImage(new Scalar(30, 30, 200));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var act = async () => await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image), cts.Token);
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static void DisposeOutputImage(OperatorExecutionOutput result)
+    {
+        if (result.OutputData != null &&
+            result.OutputData.TryGetValue("Image", out var outImg) &&
+            outImg is ImageWrapper wrapper)
+        {
+            wrapper.Dispose();
+        }
     }
 
     private static ColorMeasurementOperator CreateSut()

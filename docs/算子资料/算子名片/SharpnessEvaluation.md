@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `FeatureExtraction` |
 | 分类 (Category) | 特征提取 |
 | 分类顺序 (CategoryOrder) | 4 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -36,20 +36,20 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `MeasurementRoiHelper.ResolveRoi -> ConvertTo(CV_64FC1) -> Laplacian方差 / Brenner / Tenengrad(Sobel) / SMD -> ComputeTileScores(最多4x4分块标准误)`
+- `MeasurementRoiHelper.ClipToImage -> OperatorImageDepthHelper.EnsureSingleChannelGray -> ConvertTo(CV_64FC1) -> Laplacian方差 / Brenner / Tenengrad(Sobel) / SMD -> ComputeTileScores(最多4x4分块标准误)`
 - `OperatorBase.Get*Param(...)`
-- `Cv2.CvtColor`
-- `Cv2.Rectangle`
-- `Cv2.PutText`
 - `Cv2.Laplacian`
 - `Cv2.MeanStdDev`
 - `Cv2.Sobel`
-- `MeasurementRoiHelper.ResolveRoi`
+- `Cv2.Multiply`
+- `Cv2.Mean`
+- `Cv2.Rectangle`
+- `Cv2.PutText`
+- `MeasurementRoiHelper.ClipToImage`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `MeasurementStatisticsHelper.ComputePopulationStdDev`
 - `MeasurementStatisticsHelper.ComputeStandardError`
 - `MeasurementStatisticsHelper.ComputeConfidenceFromUncertainty`
-- `ImageWrapper`
-- `OperatorExecutionOutput.Success(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -57,10 +57,10 @@
 | `Method` | 方法 | `enum` | Laplacian | Laplacian/Laplacian二阶导方差；Brenner/Brenner隔像素水平平方梯度；Tenengrad/Tenengrad双向Sobel梯度平方均值；SMD/SMD邻域灰度绝对差分均值 | Yes | 对焦清晰度评价算子：Laplacian 对高频细节极敏感，Tenengrad 抗噪均衡适合边缘丰富场景，Brenner/SMD 计算轻量适合实时自动对焦。 |
 | `ThresholdMode` | 阈值模式 | `enum` | PerMethodDefault | PerMethodDefault/按算法8位默认经验阈值；Manual/手动指定阈值 | Yes | 清晰判定阈值来源：默认经验阈值仅针对 8 位图像校准（16 位等高深位图像未开启手动阈值时跳过布尔判定）。 |
 | `Threshold` | 阈值 | `double` | 100 | >= 0 | Yes | Manual 手动阈值模式下的清晰度合格最低评分下限（>= 0，实测 Score >= 该值时判定 IsSharp 为 true）。 |
-| `RoiX` | ROIX | `int` | 0 | - | Yes | 对焦评估 ROI 左上角水平像素坐标（px）。 |
-| `RoiY` | ROIY | `int` | 0 | - | Yes | 对焦评估 ROI 左上角垂直像素坐标（px）。 |
-| `RoiW` | ROI宽度 | `int` | 0 | - | Yes | 对焦评估 ROI 水平像素宽度（px，设为 0 时默认使用从 RoiX 到图像右边界的宽度；Brenner 模式要求宽度 >= 3）。 |
-| `RoiH` | ROI高度 | `int` | 0 | - | Yes | 对焦评估 ROI 垂直像素高度（px，设为 0 时默认使用从 RoiY 到图像底边界的高度；SMD 模式要求宽高均 >= 2）。 |
+| `RoiX` | ROIX | `int` | 0 | >= 0 | Yes | 对焦评估 ROI 左上角水平像素坐标（px）。 |
+| `RoiY` | ROIY | `int` | 0 | >= 0 | Yes | 对焦评估 ROI 左上角垂直像素坐标（px）。 |
+| `RoiW` | ROI宽度 | `int` | 0 | >= 0 | Yes | 对焦评估 ROI 水平像素宽度（px，设为 0 时默认使用从 RoiX 到图像右边界的宽度；Brenner 模式要求宽度 >= 3）。 |
+| `RoiH` | ROI高度 | `int` | 0 | >= 0 | Yes | 对焦评估 ROI 垂直像素高度（px，设为 0 时默认使用从 RoiY 到图像底边界的高度；SMD 模式要求宽高均 >= 2）。 |
 | `OutputImagePolicy` | Output Image Policy | `enum` | FullOverlay | FullOverlay/绘制ROI与清晰度叠加图；Passthrough/零拷贝直通共享原图；None/不输出图像（纯数据模式） | Yes | 输出图像生成策略：高频在线自动对焦推荐使用 Passthrough 或 None 以消除整图克隆与文字绘制开销。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -80,7 +80,7 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `Threshold` | metadata; - | visible: -; hidden: ALL(ThresholdMode != Manual) | enabled: -; disabled: ALL(ThresholdMode != Manual) | ALL(ThresholdMode != Manual) | - | - | `SHARPNESS_THRESHOLD_ONLY_IN_MANUAL_MODE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -185,7 +185,12 @@
 | `Image` | ALL(OutputImagePolicy != None) | `SHARPNESS_IMAGE_POLICY` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D6F2515ED87A639EE553BA867114EC4754F26235679F882334AD007F95268AA9`
+- 组合指纹 (Generation Fingerprint)：`9A551170D8933C317E185F83716AF69194BDD0C5750FB79D780D4FC81F077770`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.SharpnessEvaluationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -205,7 +210,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：工业镜头安装调焦辅助、电动变倍镜头自动对焦（AF）闭环寻优及产线振动失焦/镜头起雾实时在线监控。
@@ -222,4 +227,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

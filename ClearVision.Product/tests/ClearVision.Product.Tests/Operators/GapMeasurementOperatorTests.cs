@@ -198,6 +198,112 @@ public class GapMeasurementOperatorTests
         Convert.ToDouble(result.OutputData["ValidSampleRate"]).Should().BeApproximately(1.0, 1e-6);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithSmallOrthogonalHeightBelowMultiScanCount_ShouldMeasureAccuratelyWithoutSubBandDistortion()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "MultiScanCount", 32 },
+            { "RobustMode", true }
+        });
+
+        using var tinyStrip = new Mat(3, 150, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(tinyStrip, new Rect(20, 0, 10, 3), new Scalar(230), -1);
+        Cv2.Rectangle(tinyStrip, new Rect(50, 0, 10, 3), new Scalar(230), -1);
+        Cv2.Rectangle(tinyStrip, new Rect(80, 0, 10, 3), new Scalar(230), -1);
+        Cv2.Rectangle(tinyStrip, new Rect(110, 0, 10, 3), new Scalar(230), -1);
+
+        using var image = new ImageWrapper(tinyStrip.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var gaps = result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject;
+        gaps.Should().HaveCount(3);
+        gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+        using var outWrapper = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outWrapper.GetMat().Channels().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithBgraMultiChannelInputAndZeroMadMissingStripeOutlier_ShouldRejectOutlierGap()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "RobustMode", true },
+            { "OutlierSigmaK", 3.0 }
+        });
+
+        using var bgra = new Mat(60, 260, MatType.CV_8UC4, new Scalar(10, 10, 10, 255));
+        int[] stripeXs = [15, 45, 75, 105, 135, 195]; // four 20px gaps + one 50px missing-stripe outlier (MAD == 0)
+        foreach (var x in stripeXs)
+        {
+            Cv2.Rectangle(bgra, new Rect(x, 6, 10, 48), new Scalar(235, 235, 235, 255), -1);
+        }
+
+        using var image = new ImageWrapper(bgra.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var gaps = result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject;
+        gaps.Should().HaveCount(4);
+        gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+        using var outWrapper = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outWrapper.GetMat().Channels().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidActiveParametersOrCanceledToken_ShouldFailOrCancelAndIgnoreInactiveOutlierSigmaK()
+    {
+        var sut = CreateSut();
+        using var baseMat = new Mat(60, 120, MatType.CV_8UC3, new Scalar(0, 0, 0));
+        Cv2.Rectangle(baseMat, new Rect(20, 8, 10, 44), new Scalar(230, 230, 230), -1);
+        Cv2.Rectangle(baseMat, new Rect(50, 8, 10, 44), new Scalar(230, 230, 230), -1);
+        Cv2.Rectangle(baseMat, new Rect(80, 8, 10, 44), new Scalar(230, 230, 230), -1);
+
+        // Inactive OutlierSigmaK when RobustMode == false must be ignored and succeed on BGR input
+        using (var okImg = new ImageWrapper(baseMat.Clone()))
+        {
+            var nonRobustOp = CreateOperator(new Dictionary<string, object>
+            {
+                { "Direction", "Horizontal" },
+                { "RobustMode", false },
+                { "OutlierSigmaK", "NaN" }
+            });
+            var ok = await sut.ExecuteAsync(nonRobustOp, new Dictionary<string, object> { { "Image", okImg } });
+            ok.IsSuccess.Should().BeTrue(ok.ErrorMessage);
+        }
+
+        // Invalid cross-parameter MinGap > MaxGap and non-finite MinGap must fail in ExecuteAsync
+        using (var badImg = new ImageWrapper(baseMat.Clone()))
+        {
+            var badRangeOp = CreateOperator(new Dictionary<string, object>
+            {
+                { "MinGap", 40.0 },
+                { "MaxGap", 15.0 }
+            });
+            var badRange = await sut.ExecuteAsync(badRangeOp, new Dictionary<string, object> { { "Image", badImg } });
+            badRange.IsSuccess.Should().BeFalse();
+        }
+
+        using (var nanImg = new ImageWrapper(baseMat.Clone()))
+        {
+            var nanOp = CreateOperator(new Dictionary<string, object> { { "MinGap", "NaN" } });
+            var nanRes = await sut.ExecuteAsync(nanOp, new Dictionary<string, object> { { "Image", nanImg } });
+            nanRes.IsSuccess.Should().BeFalse();
+        }
+
+        // Pre-canceled CancellationToken must throw OperationCanceledException
+        using var cancelImg = new ImageWrapper(baseMat.Clone());
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            sut.ExecuteAsync(CreateOperator(), new Dictionary<string, object> { { "Image", cancelImg } }, cts.Token));
+    }
+
     private static GapMeasurementOperator CreateSut()
     {
         return new GapMeasurementOperator(Substitute.For<ILogger<GapMeasurementOperator>>());
