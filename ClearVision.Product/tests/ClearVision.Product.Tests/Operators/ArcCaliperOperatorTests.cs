@@ -50,7 +50,7 @@ public class ArcCaliperOperatorTests
         meanRadius.Should().BeApproximately(trueRadius, 0.2);
         points.Should().OnlyContain(p => Math.Abs(p.Radius - trueRadius) < 0.35);
 
-        var visWrapper = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        using var visWrapper = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
         visWrapper.MatReadOnly.Type().Should().Be(MatType.CV_8UC3);
     }
 
@@ -73,7 +73,8 @@ public class ArcCaliperOperatorTests
         });
 
         fullResult.IsSuccess.Should().BeTrue(fullResult.ErrorMessage);
-        var fullPoints = fullResult.OutputData!["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
+        using var fullVis = fullResult.OutputData!["Image"] as IDisposable;
+        var fullPoints = fullResult.OutputData["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
         fullPoints.Should().HaveCount(72);
         fullPoints[0].Angle.Should().BeApproximately(0.0, 1e-9);
         fullPoints[^1].Angle.Should().BeApproximately(355.0, 1e-9);
@@ -102,7 +103,8 @@ public class ArcCaliperOperatorTests
         });
 
         openResult.IsSuccess.Should().BeTrue(openResult.ErrorMessage);
-        var openPoints = openResult.OutputData!["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
+        using var openVis = openResult.OutputData!["Image"] as IDisposable;
+        var openPoints = openResult.OutputData["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
         openPoints.Should().HaveCount(19);
         openPoints[0].Angle.Should().BeApproximately(0.0, 1e-9);
         openPoints[^1].Angle.Should().BeApproximately(90.0, 1e-9);
@@ -138,7 +140,8 @@ public class ArcCaliperOperatorTests
         });
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
-        var points = result.OutputData!["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
+        using var ringVis = result.OutputData!["Image"] as IDisposable;
+        var points = result.OutputData["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
         points.Should().HaveCount(36);
         points.Average(static p => p.Radius).Should().BeApproximately(expectedRadius, 0.35);
     }
@@ -218,7 +221,8 @@ public class ArcCaliperOperatorTests
                 ["Radius"] = 40
             });
             flatResult.IsSuccess.Should().BeTrue(flatResult.ErrorMessage);
-            Convert.ToInt32(flatResult.OutputData!["Count"]).Should().Be(0);
+            using var flatVis = flatResult.OutputData!["Image"] as IDisposable;
+            Convert.ToInt32(flatResult.OutputData["Count"]).Should().Be(0);
         }
     }
 

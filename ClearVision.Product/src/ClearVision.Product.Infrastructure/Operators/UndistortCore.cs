@@ -253,9 +253,17 @@ internal static class UndistortCore
             case long l and >= int.MinValue and <= int.MaxValue: value = (int)l; return true;
             case uint ui and <= int.MaxValue: value = (int)ui; return true;
             case ulong ul and <= int.MaxValue: value = (int)ul; return true;
-            case double d when !double.IsFinite(d): return false;
-            case float f when !double.IsFinite(f): return false;
-            case JsonElement { ValueKind: JsonValueKind.Number } jn: return jn.TryGetInt32(out value);
+            case double d when double.IsFinite(d) && d is >= int.MinValue and <= int.MaxValue && d == Math.Truncate(d): value = (int)d; return true;
+            case float f when float.IsFinite(f) && f is >= int.MinValue and <= int.MaxValue && f == MathF.Truncate(f): value = (int)f; return true;
+            case decimal dec when dec is >= int.MinValue and <= int.MaxValue && dec == decimal.Truncate(dec): value = (int)dec; return true;
+            case JsonElement { ValueKind: JsonValueKind.Number } jn:
+                if (jn.TryGetInt32(out value)) return true;
+                if (jn.TryGetDouble(out var jd) && double.IsFinite(jd) && jd is >= int.MinValue and <= int.MaxValue && jd == Math.Truncate(jd))
+                {
+                    value = (int)jd;
+                    return true;
+                }
+                return false;
             case string str: return TryParseStrictIntString(str, out value);
             case JsonElement { ValueKind: JsonValueKind.String } js: return TryParseStrictIntString(js.GetString(), out value);
             default: return false;

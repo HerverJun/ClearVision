@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-15 03:42:51 +00:00`
+> 生成时间 / Generated At: `2026-12-15 08:58:30 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -15,7 +15,7 @@
 | `OperatorType.FFT1D` | 信号/图像傅里叶变换（FFT） | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.0` |
 | `OperatorType.Filtering` | 滤波 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.2.0` |
 | `OperatorType.FrameAveraging` | 帧平均 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.1` |
-| `OperatorType.FrequencyFilter` | 频域滤波 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.0` |
+| `OperatorType.FrequencyFilter` | 频域滤波 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.1.0` |
 | `OperatorType.HistogramEqualization` | 直方图均衡化 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.0` |
 | `OperatorType.ImageAdd` | 图像加法 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.0` |
 | `OperatorType.ImageBlend` | 图像融合 | `ImagePreprocessing` | 图像预处理 | `Stable` | `1.0.0` |
@@ -72,7 +72,7 @@
 | `OperatorType.LocalDeformableMatching` | 局部可变形匹配 | `MatchingAndLocalization` | 匹配与定位 | `Experimental` | `1.1.1` |
 | `OperatorType.OrbFeatureMatch` | ORB特征匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.0` |
 | `OperatorType.ParallelLineFind` | 平行线查找 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.0` |
-| `OperatorType.PlanarMatching` | 平面特征匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.1.3` |
+| `OperatorType.PlanarMatching` | 平面特征匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.2.0` |
 | `OperatorType.PointAlignment` | 点位偏差计算 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.4` |
 | `OperatorType.PointCorrection` | 点位刚性补偿 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.4` |
 | `OperatorType.PositionCorrection` | ROI位姿补偿（像素） | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.0.3` |
@@ -84,10 +84,10 @@
 | `OperatorType.TemplateMatching` | 模板匹配 | `MatchingAndLocalization` | 匹配与定位 | `Stable` | `1.3.0` |
 | `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `DefectDetection` | 缺陷检测 | `Experimental` | `1.0.1` |
 | `OperatorType.DualModalVoting` | 双模态投票 | `DefectDetection` | 缺陷检测 | `Stable` | `1.0.1` |
-| `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `DefectDetection` | 缺陷检测 | `Stable` | `1.0.1` |
+| `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `DefectDetection` | 缺陷检测 | `Stable` | `1.1.0` |
 | `OperatorType.SurfaceDefectDetection` | 表面缺陷检测 | `DefectDetection` | 缺陷检测 | `Experimental` | `2.0.1` |
 | `OperatorType.AngleMeasurement` | 角度测量 | `Measurement` | 测量 | `Stable` | `1.0.0` |
-| `OperatorType.ArcCaliper` | 圆弧卡尺 | `Measurement` | 测量 | `Stable` | `1.0.1` |
+| `OperatorType.ArcCaliper` | 圆弧卡尺 | `Measurement` | 测量 | `Stable` | `1.1.0` |
 | `OperatorType.CaliperTool` | 卡尺工具 | `Measurement` | 测量 | `Stable` | `1.3.0` |
 | `OperatorType.CircleMeasurement` | 圆测量 | `Measurement` | 测量 | `Stable` | `1.2.0` |
 | `OperatorType.ColorMeasurement` | 颜色测量 | `Measurement` | 测量 | `Stable` | `2.1.0` |
@@ -114,7 +114,7 @@
 | `OperatorType.PixelToWorldTransform` | 像素世界映射 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.0.1` |
 | `OperatorType.StereoCalibration` | 双目标定 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.1.0` |
 | `OperatorType.TranslationRotationCalibration` | 平移旋转标定 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.2.0` |
-| `OperatorType.Undistort` | 畸变校正 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.0.0` |
+| `OperatorType.Undistort` | 畸变校正 | `CalibrationAndCoordinates` | 标定与坐标 | `Stable` | `1.1.0` |
 | `OperatorType.AnomalyDetection` | 异常检测 | `AiInference` | AI推理 | `Experimental` | `1.2.0` |
 | `OperatorType.DeepLearning` | 深度学习 | `AiInference` | AI推理 | `Stable` | `1.1.1` |
 | `OperatorType.OcrRecognition` | OCR 识别 | `AiInference` | AI推理 | `Stable` | `1.0.0` |
@@ -291,6 +291,7 @@
 ### OperatorType.ArcCaliper / 圆弧卡尺
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-15T08:58:30.7708277+00:00` | `E063217B5ACE` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `742C32E97C4F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-07-15T11:26:25.6098568+08:00` | `AFD3C81A2B7C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-07-14T15:07:23.3198726+08:00` | `489A8C2635A9` | `operator-runtime-metadata-v2` |
@@ -976,6 +977,7 @@
 ### OperatorType.EdgePairDefect / 边缘间距缺陷检测
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-15T08:58:30.7708277+00:00` | `0C3A440FB080` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `60CF95131148` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-07-15T11:26:25.6098568+08:00` | `F562034673B4` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-07-14T15:07:23.3198726+08:00` | `396A9FF1EA5B` | `operator-runtime-metadata-v2` |
@@ -1143,6 +1145,7 @@
 ### OperatorType.FrequencyFilter / 频域滤波
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-15T08:58:30.7708277+00:00` | `21383E38AEC9` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `8B7C28FD80E5` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `52A0030491EE` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `82374D249D1B` | `legacy-source-only` |
@@ -2146,6 +2149,7 @@
 ### OperatorType.PlanarMatching / 平面特征匹配
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.2.0` | `2026-12-15T08:58:30.7708277+00:00` | `EBB5EFB303C7` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.3` | `2026-12-13T23:24:13.0645499+08:00` | `D83D48063B0F` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.3` | `2026-07-15T11:26:25.6098568+08:00` | `3C07D1FA4807` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.1.3` | `2026-07-14T15:07:23.3198726+08:00` | `7FDE7A98936E` | `operator-runtime-metadata-v2` |
@@ -3110,6 +3114,7 @@
 ### OperatorType.Undistort / 畸变校正
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-15T08:58:30.7708277+00:00` | `0B0B91ABE17A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `159F0F8DF046` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-15T11:26:25.6098568+08:00` | `ACE830793818` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `D439F93A5C8A` | `operator-runtime-metadata-v2` |

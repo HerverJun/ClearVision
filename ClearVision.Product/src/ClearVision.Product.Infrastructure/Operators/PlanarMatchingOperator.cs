@@ -54,6 +54,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(PlanarMatchingImageContractProvider))]
 [OperatorGenerationDependency(typeof(HomographyVerificationHelper))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
 [OperatorParameterRule("TemplatePath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ResourceKind = OperatorResourceKind.TemplateResource, SatisfiedByInputPorts = new[] { "Template" }, ReasonCode = "PLANAR_MATCHING_TEMPLATE_FROM_PORT_OR_FILE")]
 [OperatorParameterRule("ScaleFactor", DisabledWhenAll = new[] { "DetectorType!=ORB" }, HiddenWhenAll = new[] { "DetectorType!=ORB" }, IgnoredWhenAll = new[] { "DetectorType!=ORB" }, ReasonCode = "PLANAR_MATCHING_ORB_PYRAMID_PARAMS_ONLY")]

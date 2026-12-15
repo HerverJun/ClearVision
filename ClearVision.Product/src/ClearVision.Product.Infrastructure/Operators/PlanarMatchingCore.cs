@@ -355,11 +355,28 @@ internal static class PlanarMatchingCore
             case int i: value = i; return true;
             case long l when l is >= int.MinValue and <= int.MaxValue: value = (int)l; return true;
             case short s: value = s; return true;
+            case ushort us: value = us; return true;
             case byte b: value = b; return true;
+            case sbyte sb: value = sb; return true;
+            case uint ui when ui <= int.MaxValue: value = (int)ui; return true;
+            case ulong ul when ul <= int.MaxValue: value = (int)ul; return true;
+            case double d when double.IsFinite(d) && d is >= int.MinValue and <= int.MaxValue && d == Math.Truncate(d):
+                value = (int)d; return true;
+            case float f when float.IsFinite(f) && f is >= int.MinValue and <= int.MaxValue && f == MathF.Truncate(f):
+                value = (int)f; return true;
+            case decimal dec when dec is >= int.MinValue and <= int.MaxValue && dec == decimal.Truncate(dec):
+                value = (int)dec; return true;
             case string text when int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
                 value = parsed; return true;
-            case JsonElement { ValueKind: JsonValueKind.Number } je when je.TryGetInt32(out var ji):
-                value = ji; return true;
+            case JsonElement { ValueKind: JsonValueKind.Number } je:
+                if (je.TryGetInt32(out var ji)) { value = ji; return true; }
+                if (je.TryGetDouble(out var jd) && double.IsFinite(jd) && jd is >= int.MinValue and <= int.MaxValue && jd == Math.Truncate(jd))
+                {
+                    value = (int)jd;
+                    return true;
+                }
+                value = default;
+                return false;
             case JsonElement { ValueKind: JsonValueKind.String } je when
                 int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsi):
                 value = jsi; return true;

@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.1.3` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：从模板与搜索图像（或 ROI）提取二进制局部特征描述子，应用最近邻/次近邻距离比值过滤匹配对，在可选多尺度候选集上通过 RANSAC 估计并执行单应性矩阵几何校验，择优输出综合评分、投影角点、单应矩阵与内点诊断指标。
+- 核心实现策略：将模板与搜索图像（或有效 ROI）统一转换至 8 位单通道灰度域提取二进制局部特征描述子，应用双向最近邻/次近邻距离比值过滤与稳定次级排序，在可选多尺度候选集上将缩放特征点按像素中心对齐还原至真实 ROI 像素空间后执行 RANSAC 单应性估计与几何门禁校验，择优折算至全局图像坐标系并输出综合评分、投影角点、单应矩阵与内点诊断指标。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Template`。
 - 参数解析覆盖 20 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -38,29 +38,29 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ORB/AKAZE/BRISK DetectAndCompute -> BFMatcher 比值测试 -> HomographyVerificationHelper -> 多尺度评分优选 (OpenCvSharp)`
-- `OperatorBase.Get*Param(...)`
+- `ORB/AKAZE/BRISK DetectAndCompute -> BFMatcher 双向比值测试 -> 像素中心反缩放 -> HomographyVerificationHelper -> 多尺度评分优选 (OpenCvSharp)`
 - `Cv2.Resize`
-- `Cv2.CvtColor`
-- `Cv2.ImRead`
+- `Cv2.ImDecode`
 - `Cv2.Line`
 - `Cv2.Circle`
 - `Cv2.PutText`
-- `Cv2.MatchTemplate`
 - `Cv2.MinMaxLoc`
 - `File.Exists`
-- `File.OpenRead`
+- `File.ReadAllBytes`
 - `HomographyVerificationHelper.TryEstimateAndVerify`
 - `HomographyVerificationHelper.ComputeVerificationScore`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
+- `OperatorImageDepthHelper.ConvertSingleChannelToByte`
+- `OperatorImageDepthHelper.EnsureBgrColor`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `TemplatePath` | 模板图像路径 | `file` | "" | - | Yes | 离线模板图像文件路径；未连接 Template 端口时加载并支持最多 20 项进程内特征缓存。 |
+| `TemplatePath` | 模板图像路径 | `file` | "" | - | Yes | 离线模板图像文件路径；未连接 Template 端口时加载并支持最多 20 项引用计数 LRU 特征缓存。 |
 | `DetectorType` | 特征检测器 | `enum` | ORB | ORB/ORB特征；AKAZE/AKAZE特征；BRISK/BRISK特征 | Yes | 局部二进制特征检测与描述子算法类型：ORB 速度最快，AKAZE/BRISK 对模糊与尺度更稳健。 |
 | `MaxFeatures` | 最大特征数 | `int` | 1000 | [100, 5000] | Yes | 从模板与搜索图像中提取并保留的最大局部特征点数量上限（100~5000）。 |
-| `ScaleFactor` | 缩放因子 | `double` | 1.2 | [1.01, 2] | Yes | 特征检测器内部图像金字塔相邻层之间的尺度缩放倍率（1.01~2.0，主要作用于 ORB）。 |
-| `NLevels` | 金字塔层级 | `int` | 8 | [1, 16] | Yes | 特征检测器构建的多尺度图像金字塔层数（1~16 层，主要作用于 ORB/BRISK）。 |
+| `ScaleFactor` | 缩放因子 | `double` | 1.2 | [1.01, 2] | Yes | ORB 检测器内部图像金字塔相邻层之间的尺度缩放倍率（1.01~2.0，仅在 ORB 模式下生效）。 |
+| `NLevels` | 金字塔层级 | `int` | 8 | [1, 16] | Yes | ORB 检测器构建的多尺度图像金字塔层数（1~16 层，仅在 ORB 模式下生效）。 |
 | `MatchRatio` | 匹配比率（Lowe） | `double` | 0.75 | [0.5, 0.95] | Yes | Lowe 最近邻与次近邻描述子距离比值阈值（0.5~0.95），越小过滤越严格。 |
 | `RansacThreshold` | RANSAC阈值（px） | `double` | 3 | [0.5, 10] | Yes | RANSAC 估计单应性矩阵时判定匹配对为内点的最大重投影误差阈值（0.5~10.0 px）。 |
 | `MinMatchCount` | 最小匹配数量 | `int` | 10 | [4, 100] | Yes | 进入单应性矩阵拟合所需的最小有效特征匹配对数量阈值（4~100）。 |
@@ -69,10 +69,10 @@
 | `ScoreThreshold` | 分数阈值 | `double` | 0.5 | [0, 1] | Yes | 判定平面匹配最终成功（IsMatch=true）的最低综合匹配分数阈值（0.0~1.0）。 |
 | `AllowCenterOnlyProjection` | Allow Center-Only Projection | `bool` | false | - | Yes | 目标部分超出视野边界时，是否允许仅要求投影中心位于图像内即放行边界校验。 |
 | `UseRoi` | 使用ROI | `bool` | false | - | Yes | 是否仅在指定矩形 ROI 内提取场景特征并执行匹配，匹配角点会自动折算回原图全局坐标。 |
-| `RoiX` | ROIX | `int` | 0 | - | Yes | 启用 UseRoi 时，搜索区域左上角在原图中的 X 像素坐标（单位：px）。 |
-| `RoiY` | ROIY | `int` | 0 | - | Yes | 启用 UseRoi 时，搜索区域左上角在原图中的 Y 像素坐标（单位：px）。 |
-| `RoiWidth` | ROI宽度 | `int` | 0 | - | Yes | 启用 UseRoi 时搜索区域的像素宽度（单位：px，大于 0 时生效）。 |
-| `RoiHeight` | ROI高度 | `int` | 0 | - | Yes | 启用 UseRoi 时搜索区域的像素高度（单位：px，大于 0 时生效）。 |
+| `RoiX` | ROIX | `int` | 0 | [-100000, 100000] | Yes | 启用 UseRoi 时，搜索区域左上角在原图中的 X 像素坐标（单位：px）。 |
+| `RoiY` | ROIY | `int` | 0 | [-100000, 100000] | Yes | 启用 UseRoi 时，搜索区域左上角在原图中的 Y 像素坐标（单位：px）。 |
+| `RoiWidth` | ROI宽度 | `int` | 0 | [0, 100000] | Yes | 启用 UseRoi 时搜索区域的像素宽度（单位：px，启用 ROI 时必须大于 0）。 |
+| `RoiHeight` | ROI高度 | `int` | 0 | [0, 100000] | Yes | 启用 UseRoi 时搜索区域的像素高度（单位：px，启用 ROI 时必须大于 0）。 |
 | `EnableMultiScale` | 启用多尺度 | `bool` | true | - | Yes | 是否在 [1-ScaleRange, 1+ScaleRange] 区间构建多组缩放搜索图以增强大尺度变化鲁棒性。 |
 | `ScaleRange` | Scale Range (±) | `double` | 0.2 | [0, 1] | Yes | 启用多尺度搜索时相对于原始尺寸的对称缩放浮动比例范围（0.0~1.0，例如 0.2 表示 ±20%）。 |
 | `EnableEarlyExit` | 启用提前退出 | `bool` | false | - | Yes | 多尺度遍历中一旦某个候选尺度通过几何校验且达到 ScoreThreshold，是否立即提前结束搜索。 |
@@ -81,13 +81,13 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 搜索图像 | `Image` | Yes | 待检索的场景图像，支持灰度图或彩色图，可配合 UseRoi 限定局部搜索区域。 |
-| `Template` | 模板图像 | `Image` | No | 可选在线模板图像；连接后优先于 TemplatePath 参数实时提取模板局部特征。 |
+| `Image` | 搜索图像 | `Image` | Yes | 待检索的场景图像（支持 8U/16U/32F 的 1/3/4 通道输入），可配合 UseRoi 限定局部搜索区域。 |
+| `Template` | 模板图像 | `Image` | No | 可选在线模板图像（支持 8U/16U/32F 的 1/3/4 通道输入）；连接后优先于 TemplatePath 参数实时提取模板局部特征。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 结果图像 | `Image` | 绘制了平面目标透视投影四边形、中心点以及匹配分数、内点比与耗时叠加文本的可视化图像。 |
+| `Image` | 结果图像 | `Image` | 绘制了平面目标透视投影四边形、中心点以及匹配分数、内点比与耗时叠加文本的 8 位 BGR 可视化图像。 |
 | `IsMatch` | 是否匹配 | `Boolean` | 单应性几何校验通过且综合得分达到 ScoreThreshold 时为 true，否则为 false。 |
 | `Score` | 分数 | `Float` | 融合特征匹配质量与单应性几何校验的综合匹配得分（范围 0~1）。 |
 | `MatchCount` | 匹配数量 | `Integer` | 检出的有效平面目标数量（匹配成功时为 1，失败时为 0）。 |
@@ -111,21 +111,35 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `EnableEarlyExit` | metadata; - | visible: -; hidden: ALL(EnableMultiScale == false) | enabled: -; disabled: ALL(EnableMultiScale == false) | ALL(EnableMultiScale == false) | - | - | `PLANAR_MATCHING_MULTISCALE_PARAMS_ONLY_WHEN_ENABLED` |
+| `NLevels` | metadata; - | visible: -; hidden: ALL(DetectorType != ORB) | enabled: -; disabled: ALL(DetectorType != ORB) | ALL(DetectorType != ORB) | - | - | `PLANAR_MATCHING_ORB_PYRAMID_PARAMS_ONLY` |
+| `RoiHeight` | metadata; ALL(UseRoi == true) | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `PLANAR_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiWidth` | metadata; ALL(UseRoi == true) | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `PLANAR_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiX` | metadata; - | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `PLANAR_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiY` | metadata; - | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `PLANAR_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `ScaleFactor` | metadata; - | visible: -; hidden: ALL(DetectorType != ORB) | enabled: -; disabled: ALL(DetectorType != ORB) | ALL(DetectorType != ORB) | - | - | `PLANAR_MATCHING_ORB_PYRAMID_PARAMS_ONLY` |
+| `ScaleRange` | metadata; - | visible: -; hidden: ALL(EnableMultiScale == false) | enabled: -; disabled: ALL(EnableMultiScale == false) | ALL(EnableMultiScale == false) | - | - | `PLANAR_MATCHING_MULTISCALE_PARAMS_ONLY_WHEN_ENABLED` |
+| `TemplatePath` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | template_resource | Template | `PLANAR_MATCHING_TEMPLATE_FROM_PORT_OR_FILE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Template` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Verified support for 8U/16U/32F grayscale, BGR, and BGRA inputs. | Explicit color-to-gray conversion and per-image affine range quantization to CV_8UC1 before feature extraction. | Visualization Image output is always CV_8UC3. | 8-bit 0..255 feature extraction domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Template` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Verified support for 8U/16U/32F grayscale, BGR, and BGRA inputs. | Explicit color-to-gray conversion and per-image affine range quantization to CV_8UC1 before feature extraction. | Visualization Image output is always CV_8UC3. | 8-bit 0..255 feature extraction domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
-| `Template` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Template` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1 | Input is converted to grayscale and quantized to CV_8UC1 before binary feature extraction. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 before ORB/AKAZE/BRISK feature detection. | Output Image is CV_8UC3 visualization; Homography and Corners are pixel geometry. | 8-bit 0..255 feature extraction working domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | Input is converted to grayscale and quantized to CV_8UC1 before binary feature extraction. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 before ORB/AKAZE/BRISK feature detection. | Output Image is CV_8UC3 visualization; Homography and Corners are pixel geometry. | 8-bit 0..255 feature extraction working domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | Input is converted to grayscale and quantized to CV_8UC1 before binary feature extraction. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 before ORB/AKAZE/BRISK feature detection. | Output Image is CV_8UC3 visualization; Homography and Corners are pixel geometry. | 8-bit 0..255 feature extraction working domain. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_32FC2 | Unsupported 2-channel image layout. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | Unsupported bit depth for planar feature matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8UC1 | Input is converted to grayscale and quantized to CV_8UC1 before binary feature extraction. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 before ORB/AKAZE/BRISK feature detection. | Output Image is CV_8UC3 visualization; Homography and Corners are pixel geometry. | 8-bit 0..255 feature extraction working domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | Input is converted to grayscale and quantized to CV_8UC1 before binary feature extraction. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 before ORB/AKAZE/BRISK feature detection. | Output Image is CV_8UC3 visualization; Homography and Corners are pixel geometry. | 8-bit 0..255 feature extraction working domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | Input is converted to grayscale and quantized to CV_8UC1 before binary feature extraction. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1 before ORB/AKAZE/BRISK feature detection. | Output Image is CV_8UC3 visualization; Homography and Corners are pixel geometry. | 8-bit 0..255 feature extraction working domain. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8UC2, CV_16UC2, CV_32FC2 | Unsupported 2-channel image layout. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | Unsupported bit depth for planar feature matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -133,8 +147,13 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D83D48063B0F8B2DE1EA263AF943E9AD3E405EBE81E8854CBCC7E8FC95C099A8`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`EBB5EFB303C7057ADFC304DDA7340EA7180DC25328521FA7C20F61A4D8CD7EC1`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingCore`
+- `type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -155,13 +174,13 @@
 |------|------|
 | 时间复杂度 (Time Complexity) | O(S*(F log F + M + R*I))，其中 S 为搜索尺度数，F 为特征点数，M 为描述子匹配复杂度，R*I 为 RANSAC 采样开销 |
 | 典型耗时 (Typical Latency) | 暂无独立 Golden 基准数据；已由平面特征匹配回归与算子单测覆盖 |
-| 内存特征 (Memory Profile) | O(F + M + W*H)，另加容量上限为 20 的静态模板特征缓存 |
+| 内存特征 (Memory Profile) | O(F + M + W*H)，另加容量上限为 20 的引用计数 LRU 模板特征缓存 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：存在透视倾斜、平面旋转或轻微尺度变化、满足平面单应性几何模型的纹理目标定位。
@@ -176,8 +195,9 @@
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 6. 外部文件、网络、PLC、数据库或消息系统不可用时，算子结果会受环境状态影响。
+7. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.3 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
