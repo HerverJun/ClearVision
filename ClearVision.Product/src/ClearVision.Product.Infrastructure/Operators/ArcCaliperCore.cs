@@ -85,8 +85,8 @@ internal static class ArcCaliperCore
 
         var normalizedStartAngle = NormalizeAngleDegrees(startAngle);
         var arcSpan = ComputePositiveArcSpanDegrees(startAngle, endAngle);
-        if (arcSpan <= AngleEpsilon)
-            return Fail("Arc span must be greater than zero.", out error);
+        if (!double.IsFinite(normalizedStartAngle) || !double.IsFinite(arcSpan) || arcSpan <= AngleEpsilon)
+            return Fail("Arc span must be a finite angle greater than zero.", out error);
 
         if (!TryReadString(FindRawInput(inputs, "Transition"), DefaultTransition, out var rawTransition) ||
             !TryParseTransitionPolarity(rawTransition, out var polarity))
@@ -134,13 +134,16 @@ internal static class ArcCaliperCore
 
     public static double NormalizeAngleDegrees(double angle)
     {
+        if (!double.IsFinite(angle)) return double.NaN;
         var normalized = angle % 360.0;
         return normalized < 0.0 ? normalized + 360.0 : normalized;
     }
 
     public static double ComputePositiveArcSpanDegrees(double startAngle, double endAngle)
     {
+        if (!double.IsFinite(startAngle) || !double.IsFinite(endAngle)) return double.NaN;
         var rawSpan = endAngle - startAngle;
+        if (!double.IsFinite(rawSpan)) return double.NaN;
         if (Math.Abs(rawSpan) <= AngleEpsilon) return 0.0;
         if (Math.Abs(rawSpan) > 360.0)
         {

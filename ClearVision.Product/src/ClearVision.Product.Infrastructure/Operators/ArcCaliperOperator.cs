@@ -53,6 +53,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("SelectionMode", "边缘选择策略", "enum", DefaultValue = "Strongest", Options = new[] { "Strongest|最强对比度", "Innermost|最靠圆心(内侧)", "Outermost|最远圆心(外侧)", "ClosestToNominal|最贴近标称半径" }, Description = "单条径向扫描线上检出多个候选边缘时的选取策略：最强对比度、最靠圆心(内侧)、最远圆心(外侧)或最贴近标称半径。")]
 public class ArcCaliperOperator : OperatorBase
 {
+    private const int SafeFixedPointDrawLimit = 16_384;
+
     public override OperatorType OperatorType => OperatorType.ArcCaliper;
 
     public ArcCaliperOperator(ILogger<ArcCaliperOperator> logger) : base(logger) { }
@@ -166,6 +168,7 @@ public class ArcCaliperOperator : OperatorBase
                     scanInputs.Radius,
                     scanInputs.NormalizedStartAngle,
                     scanInputs.NormalizedStartAngle + scanInputs.ArcSpan,
+                    sampleAngles,
                     points);
 
                 var output = CreateImageOutput(vis, new Dictionary<string, object>
@@ -267,6 +270,7 @@ public class ArcCaliperOperator : OperatorBase
         int radius,
         double start,
         double end,
+        IReadOnlyList<double> sampleAngles,
         IReadOnlyList<ArcCaliperPoint> points)
     {
         Mat vis;
@@ -282,8 +286,21 @@ public class ArcCaliperOperator : OperatorBase
 
         try
         {
-            Cv2.Ellipse(vis, new Point(cx, cy), new Size(radius, radius), 0, start, end, new Scalar(0, 255, 255), 1);
-            Cv2.Circle(vis, new Point(cx, cy), 3, new Scalar(0, 0, 255), -1);
+            if (Math.Abs((long)cx) <= SafeFixedPointDrawLimit &&
+                Math.Abs((long)cy) <= SafeFixedPointDrawLimit &&
+                radius <= SafeFixedPointDrawLimit)
+            {
+                Cv2.Ellipse(vis, new Point(cx, cy), new Size(radius, radius), 0, start, end, new Scalar(0, 255, 255), 1);
+            }
+            else
+            {
+                DrawLargeRadiusArcOverlay(vis, cx, cy, radius, sampleAngles);
+            }
+
+            if (cx >= -16 && cy >= -16 && cx < vis.Width + 16 && cy < vis.Height + 16)
+            {
+                Cv2.Circle(vis, new Point(cx, cy), 3, new Scalar(0, 0, 255), -1);
+            }
 
             foreach (var pt in points)
             {
@@ -297,6 +314,28 @@ public class ArcCaliperOperator : OperatorBase
         {
             vis.Dispose();
             throw;
+        }
+    }
+
+    private static void DrawLargeRadiusArcOverlay(Mat vis, int cx, int cy, int radius, IReadOnlyList<double> sampleAngles)
+    {
+        Point? previous = null;
+        for (var i = 0; i < sampleAngles.Count; i++)
+        {
+            var rad = sampleAngles[i] * Math.PI / 180.0;
+            var px = cx + (radius * Math.Cos(rad));
+            var py = cy + (radius * Math.Sin(rad));
+            if (px < -SafeFixedPointDrawLimit || px > SafeFixedPointDrawLimit ||
+                py < -SafeFixedPointDrawLimit || py > SafeFixedPointDrawLimit)
+            {
+                previous = null;
+                continue;
+            }
+
+            var current = new Point((int)Math.Round(px), (int)Math.Round(py));
+            if (previous.HasValue)
+                Cv2.Line(vis, previous.Value, current, new Scalar(0, 255, 255), 1);
+            previous = current;
         }
     }
 }

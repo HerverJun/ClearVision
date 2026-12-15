@@ -476,4 +476,24 @@ public class PlanarMatchingCoreTests
             .ResolveStates(metadata, overrides)
             .ToDictionary(state => state.Constraint.Parameter, StringComparer.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void TryParseParameters_WhenMinMatchCountBelowEightAndMinInliersOmitted_ShouldClampDefaultMinInliersAndFormatLowScoreReason()
+    {
+        var op = new Operator("planar-low-min-match", OperatorType.PlanarMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MinMatchCount", 6));
+
+        Assert.True(PlanarMatchingCore.TryParseParameters(op, out var parsed, out var error), error);
+        Assert.Equal(6, parsed.MinMatchCount);
+        Assert.Equal(6, parsed.MinInliers);
+
+        var lowScoreReason = PlanarMatchingCore.ResolveTopLevelFailureReason(
+            verificationPassed: true,
+            score: 0.612,
+            scoreThreshold: 0.95,
+            candidateFailureReason: string.Empty);
+        Assert.Contains("below threshold", lowScoreReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("0.612", lowScoreReason, StringComparison.Ordinal);
+        Assert.Contains("0.950", lowScoreReason, StringComparison.Ordinal);
+    }
 }

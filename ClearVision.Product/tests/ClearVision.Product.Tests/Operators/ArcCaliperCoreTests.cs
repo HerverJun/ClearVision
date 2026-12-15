@@ -373,4 +373,18 @@ public class ArcCaliperCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void TryResolveInputs_WhenExtremeFiniteAnglesOverflowDifferenceToInfinity_ShouldFailClosedInsteadOfNaNBypass()
+    {
+        double.IsNaN(ArcCaliperCore.ComputePositiveArcSpanDegrees(-1e308, 1e308)).Should().BeTrue();
+
+        var inputs = new Dictionary<string, object>
+        {
+            ["StartAngle"] = -1e308,
+            ["EndAngle"] = 1e308
+        };
+        ArcCaliperCore.TryResolveInputs(inputs, 200, 200, out _, out var error).Should().BeFalse();
+        error.Should().Contain("span");
+    }
 }

@@ -372,4 +372,38 @@ public class EdgePairDefectCoreTests
             .ResolveStates(metadata, overrides)
             .ToDictionary(s => s.Constraint.Parameter, StringComparer.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void TryInspectEdgePair_ShouldRejectZeroOrOverflowDimensions_AndPreventNarrowPairCrossEdgeLatching()
+    {
+        var line1 = new LineData(10, 20, 90, 20);
+        var line2 = new LineData(10, 24, 90, 24);
+
+        Assert.False(EdgePairDefectCore.TryInspectEdgePair(
+            ReadOnlySpan<byte>.Empty, 0, 0, line1, line2, 4.0, 0.5, 11, CancellationToken.None, out _, out _));
+        Assert.False(EdgePairDefectCore.TryInspectEdgePair(
+            new byte[16], 50_000, 50_000, line1, line2, 4.0, 0.5, 11, CancellationToken.None, out _, out _));
+
+        // Narrow 4px stripe (y=20 and y=24) where Line1 has an outward 3px bump to y=17 on [40..60]:
+        // Without cross-edge guard, Line1's inward pass at +3 (3x3 window y=22..24) would falsely latch onto Line2 (y=24) and measure width=0.
+        const int width = 100;
+        const int height = 50;
+        var narrowEdgeMap = new byte[width * height];
+        for (var x = 10; x <= 90; x++)
+        {
+            var yTop = (x >= 40 && x <= 60) ? 17 : 20;
+            narrowEdgeMap[(yTop * width) + x] = 255;
+            narrowEdgeMap[(24 * width) + x] = 255;
+        }
+
+        Assert.True(EdgePairDefectCore.TryInspectEdgePair(
+            narrowEdgeMap, width, height, line1, line2,
+            expectedWidth: 4.0, tolerance: 0.5, sampleCount: 41, CancellationToken.None,
+            out var narrowResult, out var narrowErr), narrowErr);
+
+        Assert.Equal(0, narrowResult.MissingEdgeSampleCount);
+        Assert.Equal(1, narrowResult.DefectCount);
+        Assert.Equal(3.0, narrowResult.MaxDeviation, 3);
+        Assert.Equal(3.0, narrowResult.DefectSegments[0].PeakSignedDeviation, 3);
+    }
 }

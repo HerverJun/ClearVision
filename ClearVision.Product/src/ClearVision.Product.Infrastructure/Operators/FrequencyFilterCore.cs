@@ -53,6 +53,12 @@ internal static class FrequencyFilterCore
                 error = $"CutoffHigh must be a finite number in [{MinCutoff}, {MaxNormalizedCutoff}].";
                 return false;
             }
+
+            if (cutoffLow > cutoffHigh)
+            {
+                error = "CutoffLow must not exceed CutoffHigh for bandpass and bandstop filters.";
+                return false;
+            }
         }
         else
         {
@@ -112,7 +118,8 @@ internal static class FrequencyFilterCore
         }
         else
         {
-            requestedHigh = TryReadStrictDouble(FindRawParameterValue(@operator, "CutoffHigh"), DefaultCutoffHigh, out var paramHigh)
+            requestedHigh = TryReadStrictDouble(FindRawParameterValue(@operator, "CutoffHigh"), DefaultCutoffHigh, out var paramHigh) &&
+                            paramHigh is >= MinCutoff and <= MaxNormalizedCutoff
                 ? paramHigh
                 : DefaultCutoffHigh;
         }
@@ -123,12 +130,19 @@ internal static class FrequencyFilterCore
             return false;
         }
 
-        var effectiveLow = NormalizeCutoff(requestedLow);
-        var effectiveHigh = NormalizeCutoff(requestedHigh);
+        var clampedLow = NormalizeCutoff(requestedLow);
+        var clampedHigh = NormalizeCutoff(requestedHigh);
         var effectiveOrder = (int)Math.Clamp(requestedOrder, MinOrder, MaxOrder);
-        var wasClamped = effectiveLow != requestedLow ||
-                         ((IsBandFilter(filterType) || hasHighInput) && effectiveHigh != requestedHigh) ||
+        var wasClamped = clampedLow != requestedLow ||
+                         ((IsBandFilter(filterType) || hasHighInput) && clampedHigh != requestedHigh) ||
                          effectiveOrder != requestedOrder;
+
+        var effectiveLow = clampedLow;
+        var effectiveHigh = clampedHigh;
+        if (IsBandFilter(filterType) && effectiveLow > effectiveHigh)
+        {
+            (effectiveLow, effectiveHigh) = (effectiveHigh, effectiveLow);
+        }
 
         options = new FrequencyFilterRuntimeOptions(filterType, effectiveLow, effectiveHigh, effectiveOrder, wasClamped);
         error = string.Empty;
@@ -378,7 +392,11 @@ internal static class FrequencyFilterCore
             case int i: value = i; return true;
             case long l: value = l; return true;
             case short s16: value = s16; return true;
+            case ushort u16: value = u16; return true;
             case byte u8: value = u8; return true;
+            case sbyte s8: value = s8; return true;
+            case uint u32: value = u32; return true;
+            case ulong u64: value = u64; return true;
             case decimal dec: value = (double)dec; return double.IsFinite(value);
             case string s when double.TryParse(s.Trim(), styles, CultureInfo.InvariantCulture, out var parsed):
                 value = parsed; return double.IsFinite(parsed);
@@ -417,7 +435,9 @@ internal static class FrequencyFilterCore
             case int i: value = i; return true;
             case long l: value = l; return true;
             case short s16: value = s16; return true;
+            case ushort u16: value = u16; return true;
             case byte u8: value = u8; return true;
+            case sbyte s8: value = s8; return true;
             case uint u32: value = u32; return true;
             case ulong u64: value = u64 > long.MaxValue ? long.MaxValue : (long)u64; return true;
             case double d when double.IsFinite(d) && Math.Abs(d - Math.Truncate(d)) == 0.0:
@@ -467,6 +487,18 @@ internal static class FrequencyFilterCore
         return false;
     }
 
-    private static bool TryParseJsonIntegralLong(JsonElement element, out long value) =>
-        element.TryGetInt64(out value) || TryParseIntegralLong(element.GetRawText(), out value);
+    private static bool TryParseJsonIntegralLong(JsonElement element, out long value)
+    {
+        if (element.TryGetInt64(out value) || TryParseIntegralLong(element.GetRawText(), out value))
+            return true;
+
+        if (element.TryGetDouble(out var jd) && double.IsFinite(jd) && Math.Abs(jd - Math.Truncate(jd)) == 0.0)
+        {
+            value = jd >= long.MaxValue ? long.MaxValue : jd <= long.MinValue ? long.MinValue : (long)jd;
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
 }

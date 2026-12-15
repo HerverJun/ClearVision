@@ -388,4 +388,41 @@ public class FrequencyFilterCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void BandCutoffOrdering_JsonIntegralFloatOrder_AndIgnoredCutoffHighIsolation_ShouldBehaveConsistently()
+    {
+        // 1. Static ValidateParameters rejects CutoffLow > CutoffHigh in bandpass/bandstop
+        var invertedBandOp = CreateOperator(
+            ("FilterType", "bandpass"),
+            ("CutoffLow", 0.35),
+            ("CutoffHigh", 0.15));
+        FrequencyFilterCore.ValidateParameters(invertedBandOp).IsValid.Should().BeFalse();
+
+        // 2. JsonElement integral float (e.g. 5.0) is accepted for Order
+        using var doc = JsonDocument.Parse("""{"order": 5.0}""");
+        var floatIntOrderOp = CreateOperator(("Order", doc.RootElement.GetProperty("order").Clone()));
+        FrequencyFilterCore.TryParseParameters(floatIntOrderOp, out var parsedOrder, out var orderErr).Should().BeTrue(orderErr);
+        parsedOrder.Order.Should().Be(5);
+
+        // 3. Out-of-range ignored CutoffHigh parameter in lowpass does not pollute EffectiveCutoffHigh
+        var lowpassIgnoredHighOp = CreateOperator(
+            ("FilterType", "lowpass"),
+            ("CutoffLow", 0.18),
+            ("CutoffHigh", -5.0));
+        FrequencyFilterCore.TryResolveRuntimeOptions(lowpassIgnoredHighOp, null, out var lowpassRuntime, out var lowpassErr).Should().BeTrue(lowpassErr);
+        lowpassRuntime.EffectiveCutoffHigh.Should().Be(FrequencyFilterCore.DefaultCutoffHigh);
+        lowpassRuntime.WasClamped.Should().BeFalse();
+
+        // 4. Runtime port override with inverted CutoffLow/CutoffHigh in bandpass reports ordered EffectiveCutoffLow <= EffectiveCutoffHigh
+        var runtimeInvertedInputs = new Dictionary<string, object>
+        {
+            ["FilterType"] = "bandpass",
+            ["CutoffLow"] = 0.36,
+            ["CutoffHigh"] = 0.12
+        };
+        FrequencyFilterCore.TryResolveRuntimeOptions(CreateOperator(), runtimeInvertedInputs, out var bandRuntime, out var bandErr).Should().BeTrue(bandErr);
+        bandRuntime.EffectiveCutoffLow.Should().BeApproximately(0.12, 1e-12);
+        bandRuntime.EffectiveCutoffHigh.Should().BeApproximately(0.36, 1e-12);
+    }
 }

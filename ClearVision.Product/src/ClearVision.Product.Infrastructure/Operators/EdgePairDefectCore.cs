@@ -172,7 +172,7 @@ internal static class EdgePairDefectCore
         out EdgePairInspectionResult result, out string error)
     {
         result = null!;
-        if (width < 0 || height < 0 || edgeMap.Length < width * height)
+        if (width <= 0 || height <= 0 || edgeMap.Length < (long)width * height)
             return Fail("Edge map buffer dimensions are invalid.", out error);
         if (sampleCount < 1)
             return Fail("Sample count must be positive.", out error);
@@ -203,8 +203,8 @@ internal static class EdgePairDefectCore
                 predictedFirst.X + (normalStep * normal.X),
                 predictedFirst.Y + (normalStep * normal.Y));
 
-            var foundFirst = TryFindLocalEdgePoint(edgeMap, width, height, predictedFirst, normal, searchRadius, out var localFirst);
-            var foundSecond = TryFindLocalEdgePoint(edgeMap, width, height, predictedSecond, normal, searchRadius, out var localSecond);
+            var foundFirst = TryFindLocalEdgePoint(edgeMap, width, height, predictedFirst, normal, searchRadius, normalStep, out var localFirst);
+            var foundSecond = TryFindLocalEdgePoint(edgeMap, width, height, predictedSecond, normal, searchRadius, -normalStep, out var localSecond);
             var firstPoint = foundFirst ? localFirst : predictedFirst;
             var secondPoint = foundSecond ? localSecond : predictedSecond;
             if (!foundFirst || !foundSecond) missingEdgeCount++;
@@ -383,6 +383,12 @@ internal static class EdgePairDefectCore
         switch (raw)
         {
             case int i: value = i; return true;
+            case short s16: value = s16; return true;
+            case ushort u16: value = u16; return true;
+            case byte u8: value = u8; return true;
+            case sbyte s8: value = s8; return true;
+            case uint u32 when u32 <= int.MaxValue: value = (int)u32; return true;
+            case ulong u64 when u64 <= int.MaxValue: value = (int)u64; return true;
             case long l when l is >= int.MinValue and <= int.MaxValue: value = (int)l; return true;
             case double d when double.IsFinite(d) && d is >= int.MinValue and <= int.MaxValue && d == Math.Truncate(d):
                 value = (int)d; return true;
@@ -421,10 +427,12 @@ internal static class EdgePairDefectCore
 
     private static bool TryFindLocalEdgePoint(
         ReadOnlySpan<byte> edgeMap, int width, int height,
-        EdgePairPoint2D predictedPoint, EdgePairPoint2D normal, int searchRadius, out EdgePairPoint2D edgePoint)
+        EdgePairPoint2D predictedPoint, EdgePairPoint2D normal, int searchRadius, double stepToOppositeEdge,
+        out EdgePairPoint2D edgePoint)
     {
         edgePoint = default;
         if (width <= 0 || height <= 0) return false;
+        var oppositeDistance = Math.Abs(stepToOppositeEdge);
 
         for (var delta = 0; delta <= searchRadius; delta++)
         {
@@ -432,6 +440,14 @@ internal static class EdgePairDefectCore
             for (var pass = 0; pass < passes; pass++)
             {
                 var signedDelta = pass == 0 ? delta : -delta;
+                if (delta > 0 &&
+                    oppositeDistance > 1.5 &&
+                    (signedDelta * stepToOppositeEdge) > 0.0 &&
+                    delta >= oppositeDistance - 1.5)
+                {
+                    continue;
+                }
+
                 var roundedX = (int)Math.Round(predictedPoint.X + (normal.X * signedDelta));
                 var roundedY = (int)Math.Round(predictedPoint.Y + (normal.Y * signedDelta));
 

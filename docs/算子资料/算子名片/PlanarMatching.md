@@ -147,7 +147,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EBB5EFB303C7057ADFC304DDA7340EA7180DC25328521FA7C20F61A4D8CD7EC1`
+- 组合指纹 (Generation Fingerprint)：`68BBEA449932CDE7386544E64243C63670DE4B2F003A68F95E402FA66BF6D6B8`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

@@ -57,12 +57,6 @@ namespace ClearVision.Product.Infrastructure.Operators;
     ReasonCode = "UNDISTORT_CACHE_SIZE_ONLY_WHEN_LUT_ENABLED")]
 public class UndistortOperator : OperatorBase, IDisposable
 {
-    private static readonly DistortionModelV2[] PinholeDistortionModels =
-    [
-        DistortionModelV2.BrownConrady,
-        DistortionModelV2.None
-    ];
-
     private readonly RefCountedResourceCache<string, (Mat Map1, Mat Map2)> _mapCache = new(
         defaultCapacity: UndistortCore.DefaultLutCacheSize,
         disposeResource: static maps =>
@@ -113,93 +107,79 @@ public class UndistortOperator : OperatorBase, IDisposable
         if (!UndistortCore.TryValidateInputImageSize(bundle.ImageSize!.Width, bundle.ImageSize.Height, src.Width, src.Height, out var sizeError))
             return Task.FromResult(OperatorExecutionOutput.Failure(sizeError));
 
-        var runtimeJson = calibrationData!;
-        if (bundle.Distortion!.Model == DistortionModelV2.None && bundle.Distortion.Coefficients.Length > 0)
+        var cameraMatrixData = bundle.Intrinsics!.CameraMatrix;
+        var distortionModel = bundle.Distortion!.Model;
+        var effectiveCoeffs = distortionModel == DistortionModelV2.None
+            ? Array.Empty<double>()
+            : bundle.Distortion.Coefficients;
+        var imageSize = src.Size();
+        var cacheKey = UndistortCore.BuildLutCacheKey(
+            cameraMatrixData,
+            effectiveCoeffs,
+            src.Width,
+            src.Height,
+            distortionModel);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var dst = new Mat();
+        try
         {
-            bundle.Distortion.Coefficients = Array.Empty<double>();
-            runtimeJson = CalibrationBundleV2Json.Serialize(bundle);
-        }
-
-        var created = IntrinsicsCalibrationRuntimeFactory.TryCreate(
-            runtimeJson,
-            CalibrationKindV2.CameraIntrinsics,
-            PinholeDistortionModels,
-            out var runtime,
-            out var parseError);
-
-        using (runtime)
-        {
-            if (!created)
-                return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid CalibrationBundleV2 for Undistort: {parseError}"));
-
-            var imageSize = src.Size();
-            var cacheKey = UndistortCore.BuildLutCacheKey(
-                bundle.Intrinsics!.CameraMatrix,
-                bundle.Distortion.Coefficients,
-                src.Width,
-                src.Height,
-                bundle.Distortion.Model);
-
-            cancellationToken.ThrowIfCancellationRequested();
-            var dst = new Mat();
-            try
+            if (parameters.UseLut)
             {
-                if (parameters.UseLut)
+                using var lease = _mapCache.GetOrAdd(
+                    cacheKey,
+                    _ => CreateUndistortMaps(cameraMatrixData, effectiveCoeffs, imageSize),
+                    capacityOverride: parameters.LutCacheSize);
+                _lutAccessOrder[cacheKey] = Interlocked.Increment(ref _lutAccessSequence);
+                TrimExcessCacheEntries(cacheKey, parameters.LutCacheSize);
+                Cv2.Remap(src, dst, lease.Resource.Map1, lease.Resource.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+            }
+            else
+            {
+                var (map1, map2) = CreateUndistortMaps(cameraMatrixData, effectiveCoeffs, imageSize);
+                try
                 {
-                    using var lease = _mapCache.GetOrAdd(
-                        cacheKey,
-                        _ => CreateUndistortMaps(runtime.CameraMatrix, runtime.DistCoeffs, imageSize),
-                        capacityOverride: parameters.LutCacheSize);
-                    _lutAccessOrder[cacheKey] = Interlocked.Increment(ref _lutAccessSequence);
-                    TrimExcessCacheEntries(cacheKey, parameters.LutCacheSize);
-                    Cv2.Remap(src, dst, lease.Resource.Map1, lease.Resource.Map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+                    Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
                 }
-                else
+                finally
                 {
-                    var (map1, map2) = CreateUndistortMaps(runtime.CameraMatrix, runtime.DistCoeffs, imageSize);
-                    try
-                    {
-                        Cv2.Remap(src, dst, map1, map2, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
-                    }
-                    finally
-                    {
-                        map1.Dispose();
-                        map2.Dispose();
-                    }
+                    map1.Dispose();
+                    map2.Dispose();
                 }
             }
-            catch
-            {
-                dst.Dispose();
-                throw;
-            }
-
-            var diagnostics = runtime.Bundle.Quality.Diagnostics?.Count > 0
-                ? string.Join("; ", runtime.Bundle.Quality.Diagnostics)
-                : "No diagnostics";
-            var output = IntrinsicsCalibrationRuntimeFactory.BuildRuntimeMonitoringOutput(runtime);
-            var gateStatus = runtime.RuntimeQualityAssessment.Status;
-
-            if (!string.Equals(gateStatus, "pass", StringComparison.Ordinal))
-            {
-                Logger.LogWarning(
-                    "Undistort runtime quality gate status={Status}. Mean={MeanError:F4}px, Max={MaxError:F4}px. {Summary}",
-                    gateStatus,
-                    runtime.RuntimeQualityAssessment.BaselineMeanError,
-                    runtime.RuntimeQualityAssessment.BaselineMaxError,
-                    runtime.RuntimeQualityAssessment.Summary);
-            }
-
-            output["Applied"] = true;
-            output["Accepted"] = runtime.Bundle.Quality.Accepted;
-            output["CalibrationKind"] = runtime.Bundle.CalibrationKind.ToString();
-            output["DistortionModel"] = runtime.Bundle.Distortion?.Model.ToString() ?? DistortionModelV2.None.ToString();
-            output["UseLutAcceleration"] = parameters.UseLut;
-            output["Message"] = "Undistortion applied using CalibrationBundleV2.";
-            output["Diagnostics"] = diagnostics;
-
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, output)));
         }
+        catch
+        {
+            dst.Dispose();
+            throw;
+        }
+
+        var qualityAssessment = IntrinsicsCalibrationRuntimeFactory.AssessRuntimeQuality(bundle);
+        var diagnostics = bundle.Quality.Diagnostics?.Count > 0
+            ? string.Join("; ", bundle.Quality.Diagnostics)
+            : "No diagnostics";
+        var output = UndistortCore.BuildRuntimeMonitoringOutput(qualityAssessment);
+        var gateStatus = qualityAssessment.Status;
+
+        if (!string.Equals(gateStatus, "pass", StringComparison.Ordinal))
+        {
+            Logger.LogWarning(
+                "Undistort runtime quality gate status={Status}. Mean={MeanError:F4}px, Max={MaxError:F4}px. {Summary}",
+                gateStatus,
+                qualityAssessment.BaselineMeanError,
+                qualityAssessment.BaselineMaxError,
+                qualityAssessment.Summary);
+        }
+
+        output["Applied"] = true;
+        output["Accepted"] = bundle.Quality.Accepted;
+        output["CalibrationKind"] = bundle.CalibrationKind.ToString();
+        output["DistortionModel"] = distortionModel.ToString();
+        output["UseLutAcceleration"] = parameters.UseLut;
+        output["Message"] = "Undistortion applied using CalibrationBundleV2.";
+        output["Diagnostics"] = diagnostics;
+
+        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, output)));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator) =>
@@ -231,10 +211,12 @@ public class UndistortOperator : OperatorBase, IDisposable
     }
 
     private static (Mat Map1, Mat Map2) CreateUndistortMaps(
-        Mat cameraMatrix,
-        Mat distCoeffs,
+        double[][] cameraMatrixData,
+        double[] distCoeffsData,
         Size imageSize)
     {
+        using var cameraMatrix = CalibrationBundleV2Helpers.ToMat(cameraMatrixData);
+        using var distCoeffs = CreateDistortionMat(distCoeffsData);
         var map1 = new Mat();
         var map2 = new Mat();
         try
@@ -257,6 +239,17 @@ public class UndistortOperator : OperatorBase, IDisposable
             map2.Dispose();
             throw;
         }
+    }
+
+    private static Mat CreateDistortionMat(double[] coefficients)
+    {
+        if (coefficients.Length == 0)
+            return new Mat();
+
+        var mat = new Mat(coefficients.Length, 1, MatType.CV_64FC1);
+        for (var i = 0; i < coefficients.Length; i++)
+            mat.Set(i, 0, coefficients[i]);
+        return mat;
     }
 
     public void Dispose()

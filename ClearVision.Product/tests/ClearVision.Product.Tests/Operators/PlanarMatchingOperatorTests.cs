@@ -586,4 +586,33 @@ public class PlanarMatchingOperatorTests
 
         return new ImageWrapper(mat);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenVerificationPassesButScoreBelowThreshold_ShouldReportZeroMatchCountAndNonEmptyFailureReason()
+    {
+        var op = new Operator("PlanarMatching_HighThreshold", OperatorType.PlanarMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("DetectorType", "ORB"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchCount", 6));
+        op.Parameters.Add(TestHelpers.CreateParameter("ScoreThreshold", 1.0));
+
+        using var template = CreateFeatureRichImage();
+        using var scene = WarpIntoScene(template.MatReadOnly);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(scene),
+            ["Template"] = template
+        });
+        using var outImg = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(false);
+        Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
+        result.OutputData["VerificationPassed"].Should().Be(true);
+        result.OutputData["HomographyFailureReason"].Should().Be(string.Empty);
+        result.OutputData["FailureReason"].Should().BeOfType<string>()
+            .Which.Should().Contain("below threshold");
+        Convert.ToInt32(result.OutputData["TemplateFeatures"]).Should().BeGreaterThan(0);
+        Convert.ToInt32(result.OutputData["SearchFeatures"]).Should().BeGreaterThan(0);
+    }
 }

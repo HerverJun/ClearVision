@@ -525,4 +525,27 @@ public class UndistortCoreTests
             TotalSampleCount = 24
         }
     };
+
+    [Fact]
+    public void BuildRuntimeMonitoringOutput_ShouldEmitAllTwelveMonitoringKeysWithoutNativeMatAllocation()
+    {
+        var bundle = CreateValidPinholeBundle();
+        var assessment = IntrinsicsCalibrationRuntimeFactory.AssessRuntimeQuality(bundle);
+        var output = UndistortCore.BuildRuntimeMonitoringOutput(assessment);
+
+        output.Should().HaveCount(12);
+        output["CalibrationMeanError"].Should().Be(0.11);
+        output["CalibrationMaxError"].Should().Be(0.23);
+        output["RuntimeQualityGatePassed"].Should().Be(true);
+        output["RuntimeQualityGateStatus"].Should().Be("pass");
+        output["RuntimeDriftRisk"].Should().Be("low");
+        output["RuntimeQualityMonitoringMode"].Should().Be("heuristic-baseline-only");
+        output.Should().ContainKeys(
+            "RuntimeQualityGateSummary",
+            "RuntimeQualitySignals",
+            "RuntimeQualityMeanThresholdUsage",
+            "RuntimeQualityMaxThresholdUsage",
+            "RuntimeQualityWorstThresholdUsage",
+            "RuntimeQualityGateThresholds");
+    }
 }

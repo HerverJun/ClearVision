@@ -13,7 +13,7 @@ internal readonly record struct UndistortParameters(bool UseLut, int LutCacheSiz
 
 /// <summary>
 /// 针孔相机去畸变纯托管核心逻辑（零 OpenCV 原生依赖）：
-/// 负责文化无关严格参数解析、针孔标定包契约核验、尺寸一致性校验及全精度 round-trip LUT 缓存键构建。
+/// 负责文化无关严格参数解析、针孔标定包契约核验、尺寸一致性校验、运行时质量监控字典生成及全精度 round-trip LUT 缓存键构建。
 /// </summary>
 internal static class UndistortCore
 {
@@ -215,6 +215,32 @@ internal static class UndistortCore
         return string.Create(
             CultureInfo.InvariantCulture,
             $"undistort-pinhole-v2|size={imageWidth}x{imageHeight}|m={distortionModel}|K={kText}|D={dText}");
+    }
+
+    internal static Dictionary<string, object> BuildRuntimeMonitoringOutput(IntrinsicsRuntimeQualityAssessment assessment)
+    {
+        ArgumentNullException.ThrowIfNull(assessment);
+        return new Dictionary<string, object>
+        {
+            ["CalibrationMeanError"] = assessment.BaselineMeanError,
+            ["CalibrationMaxError"] = assessment.BaselineMaxError,
+            ["RuntimeQualityGatePassed"] = assessment.GatePassed,
+            ["RuntimeQualityGateStatus"] = assessment.Status,
+            ["RuntimeDriftRisk"] = assessment.DriftRisk,
+            ["RuntimeQualityGateSummary"] = assessment.Summary,
+            ["RuntimeQualitySignals"] = assessment.Signals.ToArray(),
+            ["RuntimeQualityMeanThresholdUsage"] = assessment.MeanThresholdUsage,
+            ["RuntimeQualityMaxThresholdUsage"] = assessment.MaxThresholdUsage,
+            ["RuntimeQualityWorstThresholdUsage"] = assessment.WorstThresholdUsage,
+            ["RuntimeQualityGateThresholds"] = new Dictionary<string, double>
+            {
+                ["MeanWarning"] = assessment.MeanWarningThreshold,
+                ["MeanFailure"] = assessment.MeanFailureThreshold,
+                ["MaxWarning"] = assessment.MaxWarningThreshold,
+                ["MaxFailure"] = assessment.MaxFailureThreshold
+            },
+            ["RuntimeQualityMonitoringMode"] = "heuristic-baseline-only"
+        };
     }
 
     internal static bool TryReadStrictBoolParam(Operator @operator, string paramName, bool defaultValue, out bool value)

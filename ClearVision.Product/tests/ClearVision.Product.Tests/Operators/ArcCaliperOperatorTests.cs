@@ -308,4 +308,31 @@ public class ArcCaliperOperatorTests
             }
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithFarOffScreenCenterAndLargeRadius_ShouldMeasureAndRenderWithoutFixedPointOverflow()
+    {
+        using var mat = new Mat(220, 220, MatType.CV_8UC1, new Scalar(30));
+        Cv2.Rectangle(mat, new Rect(0, 0, 112, 220), new Scalar(220), -1);
+        using var wrapper = new ImageWrapper(mat.Clone());
+
+        var op = CreateOperator(("AngleStep", 0.1), ("SearchHalfLength", 6.0));
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = wrapper,
+            ["CenterX"] = -40000,
+            ["CenterY"] = 110,
+            ["Radius"] = 40112,
+            ["StartAngle"] = -0.05,
+            ["EndAngle"] = 0.05,
+            ["Transition"] = "negative"
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var vis = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        vis.MatReadOnly.Type().Should().Be(MatType.CV_8UC3);
+        var points = result.OutputData["Points"].Should().BeOfType<List<ArcCaliperPoint>>().Subject;
+        points.Should().NotBeEmpty();
+        points[0].Radius.Should().BeApproximately(40111.5, 1.5);
+    }
 }

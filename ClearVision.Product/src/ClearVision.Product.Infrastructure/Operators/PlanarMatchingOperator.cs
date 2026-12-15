@@ -220,8 +220,13 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
             if (bestMatch != null && bestMatch.VerificationPassed && bestMatch.Score >= parameters.ScoreThreshold)
                 return Task.FromResult(CreateSuccessOutput(searchImage, bestMatch, processingTime, detectorDiagnostics));
 
-            var failureReason = bestMatch?.FailureReason ?? "No valid match found.";
-            return Task.FromResult(CreateDetailedFailureOutput(searchImage, failureReason, bestMatch, processingTime, detectorDiagnostics));
+            var failureReason = PlanarMatchingCore.ResolveTopLevelFailureReason(
+                bestMatch?.VerificationPassed ?? false,
+                bestMatch?.Score ?? 0.0,
+                parameters.ScoreThreshold,
+                bestMatch?.FailureReason);
+            return Task.FromResult(CreateDetailedFailureOutput(
+                searchImage, failureReason, bestMatch, templateFeatures.KeyPoints.Length, processingTime, detectorDiagnostics));
         }
         finally
         {
@@ -252,6 +257,7 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
             {
                 Method = method,
                 FailureReason = "Insufficient features in search image.",
+                TemplateFeatures = templateFeatures.KeyPoints.Length,
                 SearchFeatures = searchFeatures?.KeyPoints.Length ?? 0
             };
         }
@@ -536,6 +542,10 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
 
             return new TemplateFeaturesLease(lease, null);
         }
+        catch (ObjectDisposedException)
+        {
+            throw;
+        }
         catch (InvalidOperationException ex) when (ex.Message is "__INVALID_TEMPLATE__" or "__EMPTY_TEMPLATE_FEATURES__")
         {
             Logger.LogWarning("Failed to load or extract template features: {Path}", templatePath);
@@ -555,8 +565,11 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
         try
         {
             var corners = match.Corners;
-            for (var i = 0; i < 4; i++)
-                Cv2.Line(resultImage, ToSafeDrawPoint(corners[i]), ToSafeDrawPoint(corners[(i + 1) % 4]), new Scalar(0, 255, 0), 3);
+            if (corners.Length == 4)
+            {
+                for (var i = 0; i < 4; i++)
+                    Cv2.Line(resultImage, ToSafeDrawPoint(corners[i]), ToSafeDrawPoint(corners[(i + 1) % 4]), new Scalar(0, 255, 0), 3);
+            }
 
             Cv2.Circle(resultImage, ToSafeDrawPoint(match.Center), 5, new Scalar(0, 0, 255), -1);
             Cv2.PutText(resultImage, $"Score: {match.Score:F3}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 255, 0), 2);
@@ -642,7 +655,12 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
     }
 
     private OperatorExecutionOutput CreateDetailedFailureOutput(
-        Mat image, string reason, MatchResult? match, long processingTime, IReadOnlyDictionary<string, object> detectorDiagnostics)
+        Mat image,
+        string reason,
+        MatchResult? match,
+        int fallbackTemplateFeatureCount,
+        long processingTime,
+        IReadOnlyDictionary<string, object> detectorDiagnostics)
     {
         var resultImage = CreateVisualizationBgrImage(image);
         try
@@ -655,28 +673,44 @@ public class PlanarMatchingOperator : OperatorBase, IDisposable
             }
 
             var method = match?.Method ?? "FeatureHomography";
+            var verificationPassed = match?.VerificationPassed ?? false;
+            var homographyFailureReason = verificationPassed
+                ? string.Empty
+                : !string.IsNullOrWhiteSpace(match?.FailureReason)
+                    ? match.FailureReason
+                    : reason;
             var resultData = new Dictionary<string, object>
             {
                 ["IsMatch"] = false,
                 ["Method"] = method,
                 ["FailureReason"] = reason,
                 ["ProcessingTimeMs"] = processingTime,
-                ["MatchCount"] = match?.MatchCount ?? 0,
+                ["MatchCount"] = 0,
                 ["CandidateScore"] = match?.CandidateScore ?? 0.0,
                 ["VerificationScore"] = match?.VerificationScore ?? 0.0,
                 ["InlierCount"] = match?.InlierCount ?? 0,
                 ["InlierRatio"] = match?.InlierRatio ?? 0.0,
-                ["VerificationPassed"] = false,
+                ["VerificationPassed"] = verificationPassed,
                 ["FeatureMatchCount"] = match?.FeatureMatchCount ?? 0,
+                ["TemplateFeatures"] = match?.TemplateFeatures ?? fallbackTemplateFeatureCount,
+                ["SearchFeatures"] = match?.SearchFeatures ?? 0,
                 ["Score"] = match?.Score ?? 0.0,
                 ["MeanReprojectionError"] = match?.MeanReprojectionError ?? double.PositiveInfinity,
                 ["MaxReprojectionError"] = match?.MaxReprojectionError ?? double.PositiveInfinity,
                 ["AreaRatio"] = match?.AreaRatio ?? 0.0,
                 ["CornersInsideCount"] = match?.CornersInsideCount ?? 0,
                 ["ProjectedCenterInside"] = match?.ProjectedCenterInside ?? false,
-                ["HomographyFailureReason"] = reason,
+                ["HomographyFailureReason"] = homographyFailureReason,
                 ["DetectorParameterDiagnostics"] = new Dictionary<string, object>(detectorDiagnostics),
-                ["MatchResult"] = BuildMatchResultPayload(method, match?.CandidateScore ?? 0.0, match?.VerificationScore ?? 0.0, match?.InlierCount ?? 0, match?.InlierRatio ?? 0.0, false, reason, detectorDiagnostics),
+                ["MatchResult"] = BuildMatchResultPayload(
+                    method,
+                    match?.CandidateScore ?? 0.0,
+                    match?.VerificationScore ?? 0.0,
+                    match?.InlierCount ?? 0,
+                    match?.InlierRatio ?? 0.0,
+                    verificationPassed,
+                    reason,
+                    detectorDiagnostics),
                 ["Message"] = reason
             };
 

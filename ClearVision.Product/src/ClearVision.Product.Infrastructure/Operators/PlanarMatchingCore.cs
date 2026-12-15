@@ -75,7 +75,7 @@ internal static class PlanarMatchingCore
             return Fail("RansacThreshold must be a finite number between 0.5 and 10.0.", out error);
         if (!TryReadStrictIntParam(@operator, "MinMatchCount", DefaultMinMatchCount, out var minMatchCount) || minMatchCount is < 4 or > 100)
             return Fail("MinMatchCount must be between 4 and 100.", out error);
-        if (!TryReadStrictIntParam(@operator, "MinInliers", DefaultMinInliers, out var minInliers) || minInliers is < 4 or > 100)
+        if (!TryReadStrictIntParam(@operator, "MinInliers", Math.Min(DefaultMinInliers, minMatchCount), out var minInliers) || minInliers is < 4 or > 100)
             return Fail("MinInliers must be between 4 and 100.", out error);
         if (!TryReadStrictDoubleParam(@operator, "MinInlierRatio", DefaultMinInlierRatio, out var minInlierRatio) || minInlierRatio is < 0.1 or > 1.0)
             return Fail("MinInlierRatio must be a finite number between 0.1 and 1.0.", out error);
@@ -295,6 +295,20 @@ internal static class PlanarMatchingCore
     public static double CombineMatchScore(double candidateScore, double verificationScore) =>
         Math.Clamp((candidateScore * 0.35) + (verificationScore * 0.65), 0.0, 1.0);
 
+    public static string ResolveTopLevelFailureReason(
+        bool verificationPassed,
+        double score,
+        double scoreThreshold,
+        string? candidateFailureReason)
+    {
+        if (verificationPassed && score < scoreThreshold)
+            return string.Create(CultureInfo.InvariantCulture, $"Match score below threshold ({score:F3} < {scoreThreshold:F3}).");
+
+        return !string.IsNullOrWhiteSpace(candidateFailureReason)
+            ? candidateFailureReason
+            : "No valid match found.";
+    }
+
     public static int CompareMatchCandidates(PlanarMatchRankingKey left, PlanarMatchRankingKey right)
     {
         var cmp = left.VerificationPassed.CompareTo(right.VerificationPassed);
@@ -393,6 +407,12 @@ internal static class PlanarMatchingCore
             case float f: value = f; return double.IsFinite(value);
             case int i: value = i; return true;
             case long l: value = l; return true;
+            case short s: value = s; return true;
+            case ushort us: value = us; return true;
+            case byte b: value = b; return true;
+            case sbyte sb: value = sb; return true;
+            case uint ui: value = ui; return true;
+            case ulong ul: value = ul; return true;
             case decimal dec: value = (double)dec; return double.IsFinite(value);
             case string text when double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed):
                 value = parsed; return double.IsFinite(parsed);

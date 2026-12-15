@@ -43,6 +43,7 @@
 - `Cv2.Ellipse`
 - `Cv2.Circle`
 - `Cv2.PutText`
+- `Cv2.Line`
 - `IndustrialCaliperKernel.SampleBandProfile`
 - `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `IndustrialCaliperKernel.EstimateEdgeThreshold`
@@ -51,7 +52,6 @@
 - `OperatorImageDepthHelper.EnsureBgrColor`
 - `OperatorImageDepthHelper.ConvertSingleChannelToByte`
 - `OperatorExecutionOutput.Success(...)`
-- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -106,7 +106,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E063217B5ACE0338263E3133784088B70D35E9F0C4CD0311A8F6448007595BB9`
+- 组合指纹 (Generation Fingerprint)：`296218CE80312A15D48C32CC8CBE90DD2DBC1654C24C8EEA0B7B9B0604478BFC`
 - `type:ClearVision.Product.Infrastructure.Operators.ArcCaliperCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ArcCaliperImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel`

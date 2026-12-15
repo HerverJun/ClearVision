@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T08:58:30.7708277+00:00",
-  "generationFingerprint": "33708D60DC136B5D59431B4B1438E1417721BE6BB2DA00E2B0498D797838D698",
+  "generatedAt": "2026-12-15T10:19:40.1379856+00:00",
+  "generationFingerprint": "AA65C58566D15B3D849C04EF6B6DCC5358D6A6ECFD51108ACB634BD3DC2F36F1",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -3947,7 +3947,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.FrequencyFilterCore"
       ],
-      "generationFingerprint": "21383E38AEC9339B85C3589EC3DBF691282F45ED0E65CE59C35EB00BA427D125",
+      "generationFingerprint": "06F691B69E25B657221DD35F6F2B78BA1A364BC3991C8BC72B829720BD68C99D",
       "docPath": "算子资料/算子名片/FrequencyFilter.md"
     },
     {
@@ -23938,7 +23938,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingCore",
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingImageContractProvider"
       ],
-      "generationFingerprint": "EBB5EFB303C7057ADFC304DDA7340EA7180DC25328521FA7C20F61A4D8CD7EC1",
+      "generationFingerprint": "68BBEA449932CDE7386544E64243C63670DE4B2F003A68F95E402FA66BF6D6B8",
       "docPath": "算子资料/算子名片/PlanarMatching.md"
     },
     {
@@ -28863,7 +28863,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.EdgePairDefectImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0C3A440FB0803EA25BC60BC567C6658C16642B7ED10757A070519F58E68F2587",
+      "generationFingerprint": "443169F14959B7C71C4935C6E9463C8559C4B9351FFC7D0823C3F5D6A770525D",
       "docPath": "算子资料/算子名片/EdgePairDefect.md"
     },
     {
@@ -30930,7 +30930,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "E063217B5ACE0338263E3133784088B70D35E9F0C4CD0311A8F6448007595BB9",
+      "generationFingerprint": "296218CE80312A15D48C32CC8CBE90DD2DBC1654C24C8EEA0B7B9B0604478BFC",
       "docPath": "算子资料/算子名片/ArcCaliper.md"
     },
     {
@@ -42831,7 +42831,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.UndistortCore",
         "type:ClearVision.Product.Infrastructure.Operators.UndistortImageContractProvider"
       ],
-      "generationFingerprint": "0B0B91ABE17A32F38C8BA0A491F27FA3C2772CE5A785135F6BB7DA02EB4F361B",
+      "generationFingerprint": "CE10FCB643819B286C643BB5854A72057F01D1161F7161E817099225CC205514",
       "docPath": "算子资料/算子名片/Undistort.md"
     },
     {
