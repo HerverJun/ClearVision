@@ -118,6 +118,81 @@ public sealed class GradientShapeMatchOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_NonSquare100x20TemplateRotated45DegreesIn86x86Roi_ShouldMatchAndRejectWhenAngleRangeExcludesFit()
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = new Mat(20, 100, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(templateMat, new Rect(6, 7, 88, 6), Scalar.White, -1);
+        Cv2.Rectangle(templateMat, new Rect(10, 3, 10, 14), Scalar.White, -1);
+        Cv2.Circle(templateMat, new Point(86, 10), 4, Scalar.White, -1);
+
+        // 将 100x20 模板顺时针旋转 45° 后绘制到 86x86 贴片中心 (42.5, 42.5)，并嵌入 150x150 场景的 ROI (25, 30, 86, 86)
+        using var rotated86 = new Mat(86, 86, MatType.CV_8UC3, Scalar.Black);
+        var srcCenter = new Point2f((templateMat.Width - 1) * 0.5f, (templateMat.Height - 1) * 0.5f);
+        using (var rotMat = Cv2.GetRotationMatrix2D(srcCenter, -45.0, 1.0))
+        {
+            rotMat.Set(0, 2, rotMat.At<double>(0, 2) + (42.5 - srcCenter.X));
+            rotMat.Set(1, 2, rotMat.At<double>(1, 2) + (42.5 - srcCenter.Y));
+            Cv2.WarpAffine(templateMat, rotated86, rotMat, new Size(86, 86), InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
+        }
+
+        using var sceneMat = new Mat(150, 150, MatType.CV_8UC3, Scalar.Black);
+        using (var roiSub = new Mat(sceneMat, new Rect(25, 30, 86, 86)))
+        {
+            rotated86.CopyTo(roiSub);
+        }
+
+        var matchOp = new Operator("grad_100x20_rot45", OperatorType.GradientShapeMatch, 0, 0);
+        matchOp.AddParameter(TestHelpers.CreateParameter("UseRoi", true, "bool"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("RoiX", 25, "int"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("RoiY", 30, "int"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("RoiWidth", 86, "int"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("RoiHeight", 86, "int"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("AngleRange", 45, "int"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+        matchOp.AddParameter(TestHelpers.CreateParameter("MinScore", 60.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var okResult = await sut.ExecuteAsync(matchOp, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        okResult.IsSuccess.Should().BeTrue(okResult.ErrorMessage);
+        try
+        {
+            Convert.ToBoolean(okResult.OutputData!["IsMatch"]).Should().BeTrue();
+            var pos = okResult.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            pos.X.Should().BeApproximately(25 + 43, 3.0);
+            pos.Y.Should().BeApproximately(30 + 43, 3.0);
+            Convert.ToDouble(okResult.OutputData["Angle"]).Should().BeApproximately(45.0, 5.0);
+        }
+        finally
+        {
+            (okResult.OutputData?["Image"] as ImageWrapper)?.Dispose();
+        }
+
+        // 当 AngleRange=0 时，唯一许可的 0° 模型宽度 (~90) 超过 86x86 搜索区域，应安全失败
+        var rejectOp = new Operator("grad_100x20_rot0_reject", OperatorType.GradientShapeMatch, 0, 0);
+        rejectOp.AddParameter(TestHelpers.CreateParameter("UseRoi", true, "bool"));
+        rejectOp.AddParameter(TestHelpers.CreateParameter("RoiX", 25, "int"));
+        rejectOp.AddParameter(TestHelpers.CreateParameter("RoiY", 30, "int"));
+        rejectOp.AddParameter(TestHelpers.CreateParameter("RoiWidth", 86, "int"));
+        rejectOp.AddParameter(TestHelpers.CreateParameter("RoiHeight", 86, "int"));
+        rejectOp.AddParameter(TestHelpers.CreateParameter("AngleRange", 0, "int"));
+        rejectOp.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+
+        var rejectResult = await sut.ExecuteAsync(rejectOp, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+        rejectResult.IsSuccess.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(10, 10, 30, 30)]   // ROI 小于 56x56 模板
     [InlineData(240, 200, 60, 60)] // ROI 完全越界

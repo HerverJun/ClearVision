@@ -141,7 +141,7 @@ public sealed class GradientShapeMatchCoreTests
         var (evenGx, evenGy) = BuildSyntheticLShapeGradients(20, 20, offsetX: 4, offsetY: 4);
         var evenModel = GradientShapeMatchCore.TrainModel(evenGx, evenGy, 20, 20, magnitudeThreshold: 30, angleRange: 180, angleStep: 15);
 
-        GradientShapeMatchCore.TryValidateSearchRegionForModel(new GradientSearchRoi(0, 0, 16, 16), evenModel, out var smallRoiErr)
+        GradientShapeMatchCore.TryValidateSearchRegionForModel(new GradientSearchRoi(0, 0, 10, 10), evenModel, out var smallRoiErr)
             .Should().BeFalse();
         smallRoiErr.Should().Contain("小于");
 
@@ -232,6 +232,65 @@ public sealed class GradientShapeMatchCoreTests
         {
             CultureInfo.CurrentCulture = previousCulture;
         }
+    }
+
+    [Fact]
+    public void TryValidateSearchRegionForModel_NonSquareRotatedTemplate_ShouldUsePermittedRotatedBoundsAndMatchIn86x86Region()
+    {
+        // 100x20 窄长非方形模板：未旋转包络约 94x14（无法放入 86x86），但旋转 45° 后包络约 76x76（可放入 86x86）
+        var (tplGx, tplGy) = BuildSyntheticLShapeGradients(100, 20, offsetX: 3, offsetY: 3);
+        var model45 = GradientShapeMatchCore.TrainModel(tplGx, tplGy, 100, 20, magnitudeThreshold: 30, angleRange: 45, angleStep: 5);
+
+        GradientShapeMatchCore.TryValidateSearchRegionForModel(new GradientSearchRoi(0, 0, 86, 86), model45, out var fitErr)
+            .Should().BeTrue(fitErr);
+
+        // 将 45° 旋转模型的方向特征放置到 86x86 场景中心 (43, 43)，验证纯托管检索可正常命中
+        var rot45 = model45.RotatedModels.Single(m => m.Angle == 45.0);
+        var sceneGx = new short[86 * 86];
+        var sceneGy = new short[86 * 86];
+        // 先填充 1px 邻域模拟 3x3 Sobel 边缘响应宽度（供步长 2 粗搜命中），再写入精确中心特征点使 (43, 43) 取得唯一满分峰值
+        for (var i = 0; i < rot45.Directions.Length; i++)
+        {
+            int sx = 43 + rot45.OffsetX[i];
+            int sy = 43 + rot45.OffsetY[i];
+            double theta = rot45.Directions[i] * (Math.PI / 4.0);
+            short gx = (short)Math.Round(90.0 * Math.Cos(theta));
+            short gy = (short)Math.Round(90.0 * Math.Sin(theta));
+            foreach (var (nx, ny) in new[] { (sx + 1, sy), (sx, sy + 1), (sx + 1, sy + 1) })
+            {
+                if ((uint)nx < 86u && (uint)ny < 86u)
+                {
+                    sceneGx[(ny * 86) + nx] = gx;
+                    sceneGy[(ny * 86) + nx] = gy;
+                }
+            }
+        }
+
+        for (var i = 0; i < rot45.Directions.Length; i++)
+        {
+            int sx = 43 + rot45.OffsetX[i];
+            int sy = 43 + rot45.OffsetY[i];
+            double theta = rot45.Directions[i] * (Math.PI / 4.0);
+            sceneGx[(sy * 86) + sx] = (short)Math.Round(180.0 * Math.Cos(theta));
+            sceneGy[(sy * 86) + sx] = (short)Math.Round(180.0 * Math.Sin(theta));
+        }
+
+        var matches = GradientShapeMatchCore.SearchScene(sceneGx, sceneGy, 86, 86, model45, magnitudeThreshold: 30, minScore: 80.0, topK: 1);
+        matches.Should().ContainSingle();
+        matches[0].LocalX.Should().Be(43);
+        matches[0].LocalY.Should().Be(43);
+        matches[0].Angle.Should().Be(45.0);
+
+        // AngleRange=0 仅允许 0° 模型（宽度 > 86），在 86x86 区域内必须拒绝
+        var model0 = GradientShapeMatchCore.TrainModel(tplGx, tplGy, 100, 20, magnitudeThreshold: 30, angleRange: 0, angleStep: 5);
+        GradientShapeMatchCore.TryValidateSearchRegionForModel(new GradientSearchRoi(0, 0, 86, 86), model0, out var zeroRangeErr)
+            .Should().BeFalse();
+        zeroRangeErr.Should().Contain("小于");
+
+        // 即使 AngleRange=45，当搜索区域缩小到 60x60（小于任意许可旋转角度包络）时仍必须拒绝
+        GradientShapeMatchCore.TryValidateSearchRegionForModel(new GradientSearchRoi(0, 0, 60, 60), model45, out var undersizedErr)
+            .Should().BeFalse();
+        undersizedErr.Should().Contain("小于");
     }
 
     [Fact]

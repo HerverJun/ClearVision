@@ -109,14 +109,35 @@ internal static class GradientShapeMatchCore
     {
         ArgumentNullException.ThrowIfNull(model);
         error = string.Empty;
-        var fitsTemplate = model.AngleRange < 45
-            ? searchRoi.Width >= model.TemplateWidth && searchRoi.Height >= model.TemplateHeight
-            : Math.Max(searchRoi.Width, searchRoi.Height) >= Math.Max(model.TemplateWidth, model.TemplateHeight) &&
-              Math.Min(searchRoi.Width, searchRoi.Height) >= Math.Min(model.TemplateWidth, model.TemplateHeight);
+        if (model.RotatedModels.Count == 0)
+            return Fail("模型未包含任何可检索的旋转模板", out error);
 
-        return fitsTemplate && model.RotatedModels.Any(m => m.Width <= searchRoi.Width && m.Height <= searchRoi.Height)
-            ? true
-            : Fail($"有效搜索区域 ({searchRoi.Width}x{searchRoi.Height}) 小于旋转模板尺寸 ({model.TemplateWidth}x{model.TemplateHeight})", out error);
+        if (model.RotatedModels.Any(m => TryGetSearchBounds(m, searchRoi.Width, searchRoi.Height, out _, out _, out _, out _)))
+            return true;
+
+        var minSample = model.RotatedModels
+            .OrderBy(static m => Math.Max(m.Width, m.Height))
+            .ThenBy(static m => m.Width * m.Height)
+            .First();
+        return Fail(
+            $"有效搜索区域 ({searchRoi.Width}x{searchRoi.Height}) 小于当前角度范围内可检索的最小旋转模板包络 ({minSample.Width}x{minSample.Height}，原始模板 {model.TemplateWidth}x{model.TemplateHeight})",
+            out error);
+    }
+
+    internal static bool TryGetSearchBounds(
+        GradientRotatedModel rotated,
+        int sceneWidth,
+        int sceneHeight,
+        out int startX,
+        out int endX,
+        out int startY,
+        out int endY)
+    {
+        startX = Math.Max(0, -rotated.MinX);
+        startY = Math.Max(0, -rotated.MinY);
+        endX = Math.Min(sceneWidth, sceneWidth - rotated.MaxX);
+        endY = Math.Min(sceneHeight, sceneHeight - rotated.MaxY);
+        return sceneWidth > 0 && sceneHeight > 0 && startX < endX && startY < endY;
     }
 
     public static double[] BuildAngleGrid(int angleRange, int angleStep)
@@ -195,9 +216,7 @@ internal static class GradientShapeMatchCore
         Parallel.ForEach(model.RotatedModels, new ParallelOptions { CancellationToken = cancellationToken }, rotated =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int startX = Math.Max(0, -rotated.MinX), startY = Math.Max(0, -rotated.MinY);
-            int endX = Math.Min(sceneWidth, sceneWidth - rotated.MaxX), endY = Math.Min(sceneHeight, sceneHeight - rotated.MaxY);
-            if (startX >= endX || startY >= endY) return;
+            if (!TryGetSearchBounds(rotated, sceneWidth, sceneHeight, out var startX, out var endX, out var startY, out var endY)) return;
 
             double bestCoarse = 0.0;
             int bestX = -1, bestY = -1;

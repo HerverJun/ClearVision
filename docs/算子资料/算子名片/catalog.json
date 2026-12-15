@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T10:12:42.2707335+00:00",
-  "generationFingerprint": "23B7E68AA9D1F68BE0ACFF39D0C7102D83F7732D3FCEC26E3EB9591E94683D7E",
+  "generatedAt": "2026-12-15T00:27:39.7463243+00:00",
+  "generationFingerprint": "9FE751D0D0F19529C56F6BAB526AFB137A79C0CEC0866D24DC09F044CB1F74DF",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -21571,7 +21571,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatcher"
       ],
-      "generationFingerprint": "B4C0A5A4B7D5A84F3ED28D84286FB86ADC67C9B3352E57575B1E0DF2132AF676",
+      "generationFingerprint": "81B775E63E8096CA0E7A2116D79B4CE14B21ECF09D36627627699286A13A7A00",
       "docPath": "算子资料/算子名片/GradientShapeMatch.md"
     },
     {
