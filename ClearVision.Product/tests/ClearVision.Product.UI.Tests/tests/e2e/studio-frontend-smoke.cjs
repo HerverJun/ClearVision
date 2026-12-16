@@ -334,6 +334,29 @@ async function main() {
           path.basename(runTmpDir),
           { timeout: 15000 }
         );
+      } else if (tab === 'ai') {
+        await page.locator('[data-testid="ai-provider-workspace"]').waitFor({ state: 'visible', timeout: 10000 });
+        const initialProviderCount = await page.locator('[data-testid^="ai-provider-item-"]').count();
+        await page.locator('[data-testid="btn-add-provider"]').click();
+        await page.locator('[data-testid="ai-preset-card-openai"]').click();
+        await page.locator('[data-testid="ai-create-apikey"]').fill('sk-smoke-openai-key');
+        await page.locator('[data-testid="btn-confirm-create-provider"]').click();
+        await page.waitForFunction(
+          () => document.querySelector('[data-testid="ai-workspace-provider-name"]')?.textContent?.trim() === 'OpenAI',
+          null,
+          { timeout: 10000 }
+        );
+        assert(
+          (await page.locator('[data-testid^="ai-provider-item-"]').count()) === initialProviderCount + 1,
+          'Expected provider count to increase by 1 after catalog creation'
+        );
+        await page.locator('[data-testid="btn-delete-provider"]').click();
+        await page.locator('[data-testid="btn-confirm-delete-provider"]').click();
+        await page.waitForFunction(
+          (expected) => document.querySelectorAll('[data-testid^="ai-provider-item-"]').length === expected,
+          initialProviderCount,
+          { timeout: 10000 }
+        );
       } else if (tab === 'station') {
         await page.locator('[data-testid="station-saved-summary"]').waitFor({ state: 'visible', timeout: 10000 });
         await page.locator('[data-testid="station-running-summary"]').waitFor({ state: 'visible', timeout: 10000 });

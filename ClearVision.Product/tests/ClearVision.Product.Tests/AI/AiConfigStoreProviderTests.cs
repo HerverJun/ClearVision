@@ -112,7 +112,7 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void Update_WithoutProviderId_ShouldWriteConnectionThroughToSharedProvider()
+    public void Update_Model_ShouldNotWriteConnectionThroughToSharedProvider()
     {
         var store = CreateStore();
         var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "s1" });
@@ -124,17 +124,24 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
 
         store.Update(added[0].Id, new AiModelConfig
         {
-            Name = "m1",
+            Name = "m1-renamed",
             Provider = "OpenAI Compatible",
             Model = "m-1",
             BaseUrl = "https://changed/v1",
-            TimeoutMs = 120000,
+            ApiKey = "hijack-key",
+            TimeoutMs = 90000,
             IsEnabled = true
         });
 
+        Assert.Equal("m1-renamed", store.GetById(added[0].Id)!.Name);
+        Assert.Equal(90000, store.GetById(added[0].Id)!.TimeoutMs);
         Assert.All(
             store.GetAll().Where(m => m.ProviderId == provider.Id),
-            m => Assert.Equal("https://changed/v1", m.BaseUrl));
+            m =>
+            {
+                Assert.Equal("https://a/v1", m.BaseUrl);
+                Assert.Equal("s1", m.ApiKey);
+            });
     }
     [Fact]
     public void ProviderIds_ForUnmigratedV2Document_ShouldStayStableAcrossReloads()
@@ -164,16 +171,55 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void Delete_LastModelOfProvider_ShouldRemoveProviderAndItsSecret()
+    public void Delete_LastModelOfProvider_ShouldKeepProviderAndCascadeDeleteRemovesBoth()
     {
         var store = CreateStore();
-        var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "orphan-secret" });
+        var provider = store.AddProvider(new AiProviderConfig { Name = "P", BaseUrl = "https://a/v1", ApiKey = "provider-secret" });
         var added = store.AddModelsBatch(provider.Id, new[] { new AiModelConfig { Name = "m", Model = "m-1" } })!;
 
         Assert.True(store.Delete(added[0].Id));
 
+        Assert.NotNull(store.GetProviderById(provider.Id));
+        Assert.Equal("provider-secret", CreateStore().GetProviderById(provider.Id)!.ApiKey);
+
+        store.AddModelsBatch(provider.Id, new[] { new AiModelConfig { Name = "m2", Model = "m-2" } });
+        Assert.True(store.DeleteProvider(provider.Id, cascade: true));
         Assert.Null(store.GetProviderById(provider.Id));
-        Assert.Null(CreateStore().GetProviderById(provider.Id));
+        Assert.DoesNotContain(CreateStore().GetAll(), m => m.ProviderId == provider.Id);
+    }
+
+    [Fact]
+    public void AddProvider_WithPresetId_AndRoleRouting_ShouldApplyCatalogDefaultsAndClearableRoles()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig { PresetId = "deepseek", ApiKey = "ds-key" });
+        Assert.Equal("DeepSeek", provider.Name);
+        Assert.Equal("https://api.deepseek.com", provider.BaseUrl);
+        Assert.Equal(AiModelConfig.ProtocolOpenAiCompatible, provider.Protocol);
+
+        var added = store.AddModelsBatch(provider.Id, new[]
+        {
+            new AiModelConfig { Name = "chat", Model = "deepseek-chat" },
+            new AiModelConfig { Name = "reasoner", Model = "deepseek-reasoner" }
+        })!;
+
+        var routed = store.UpdateRoleRouting(new AiRoleRoutingUpdate(
+            ActiveModelId: added[0].Id,
+            UpdatePlanner: true,
+            PlannerModelId: added[1].Id,
+            UpdateFallback: true,
+            FallbackModelId: added[0].Id));
+        Assert.Equal(added[0].Id, routed.ActiveModelId);
+        Assert.Equal(added[1].Id, routed.PlannerModelId);
+        Assert.Equal(added[0].Id, routed.FallbackModelId);
+
+        var cleared = store.UpdateRoleRouting(new AiRoleRoutingUpdate(
+            UpdatePlanner: true,
+            PlannerModelId: null,
+            UpdateFallback: true,
+            FallbackModelId: null));
+        Assert.Null(cleared.PlannerModelId);
+        Assert.Null(cleared.FallbackModelId);
     }
 
     [Fact]
@@ -277,7 +323,6 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
                 Priority = 5,
                 IsEnabled = true
             },
-            AiApiKeyUpdateMode.Keep,
             updateIsEnabled: false);
 
         Assert.NotNull(updated);
@@ -289,5 +334,34 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
         Assert.Equal("do-not-wipe", updated.Remark);
         Assert.False(updated.IsEnabled);
         Assert.Equal(5, updated.Priority);
+    }
+
+    [Fact]
+    public void UpdateProvider_ShouldPreserveRedactedBaseUrlRespectKeepModeAndClearKeyForNoAuth()
+    {
+        var store = CreateStore();
+        var provider = store.AddProvider(new AiProviderConfig
+        {
+            Name = "Gateway",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            BaseUrl = "https://proxy.example/company-internal-openai-proxy/v1?api_key=real-secret",
+            ApiKey = "sk-keep-me"
+        });
+
+        var redactedUrl = AiSecretSanitizer.Redact(provider.BaseUrl!);
+        var kept = store.UpdateProvider(
+            provider.Id,
+            new AiProviderConfig { Name = "Gateway 2", BaseUrl = redactedUrl, ApiKey = "SHOULD_NOT_OVERWRITE" },
+            AiApiKeyUpdateMode.Keep)!;
+        Assert.Equal(provider.BaseUrl, kept.BaseUrl);
+        Assert.Equal("sk-keep-me", kept.ApiKey);
+
+        var switchedToOllama = store.UpdateProvider(
+            provider.Id,
+            new AiProviderConfig { Protocol = AiModelConfig.ProtocolOllamaNative },
+            AiApiKeyUpdateMode.Keep)!;
+        Assert.Equal(AiModelConfig.AuthModeNone, switchedToOllama.AuthMode);
+        Assert.Equal(string.Empty, switchedToOllama.ApiKey);
+        Assert.Equal(string.Empty, CreateStore().GetProviderById(provider.Id)!.ApiKey);
     }
 }

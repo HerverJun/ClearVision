@@ -116,13 +116,14 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void Delete_LastModel_ThrowsException()
+    public void Delete_LastModel_ShouldAllowEmptyModelListAndReloadCleanly()
     {
         var store = CreateStore();
         var defaultModel = store.GetAll().First();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => store.Delete(defaultModel.Id));
-        Assert.Equal("至少需保留一个模型配置", ex.Message);
+        Assert.True(store.Delete(defaultModel.Id));
+        Assert.Empty(store.GetAll());
+        Assert.Empty(CreateStore().GetAll());
     }
 
     [Fact]
@@ -147,10 +148,10 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void Delete_ModelWithApiKey_ShouldPruneSecretForFutureReloads()
+    public void DeleteProviderCascade_WithApiKey_ShouldPruneSecretForFutureReloads()
     {
         var store = CreateStore();
-        store.Add(new AiModelConfig
+        var added = store.Add(new AiModelConfig
         {
             Id = "delete-secret",
             Name = "Delete Secret",
@@ -159,7 +160,7 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
             Model = "gpt-4o-mini"
         });
 
-        store.Delete("delete-secret");
+        Assert.True(store.DeleteProvider(added.ProviderId!, cascade: true));
 
         store.Add(new AiModelConfig
         {
@@ -303,7 +304,7 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void Update_WhenLockedThinkingModelIsTurnedOff_ShouldThrow()
+    public void Update_WithAnyReasoningOption_ShouldPersistNormalizedChoiceWithoutFamilyBlocking()
     {
         var store = CreateStore();
         store.Add(new AiModelConfig
@@ -314,114 +315,20 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
             Model = "deepseek-reasoner"
         });
 
-        var ex = Assert.Throws<InvalidOperationException>(() => store.Update("deepseek-reasoner", new AiModelConfig
+        var updated = store.Update("deepseek-reasoner", new AiModelConfig
         {
             Name = "DeepSeek Reasoner",
-            Provider = "OpenAI Compatible",
             Model = "deepseek-reasoner",
             Reasoning = new AiReasoningSettings
             {
                 Mode = AiReasoningModes.Off,
-                Effort = AiReasoningEfforts.Medium
-            }
-        }));
-        Assert.Contains("不支持关闭 reasoning / thinking", ex.Message);
-    }
-
-    [Fact]
-    public void Update_WhenValidationFails_ShouldNotMutateStoredModel()
-    {
-        var store = CreateStore();
-        store.Add(new AiModelConfig
-        {
-            Id = "gpt-5-legacy",
-            Name = "GPT 5 Legacy",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-5.4",
-            Reasoning = new AiReasoningSettings
-            {
-                Mode = AiReasoningModes.On,
-                Effort = AiReasoningEfforts.High
-            }
-        });
-
-        var ex = Assert.Throws<InvalidOperationException>(() => store.Update("gpt-5-legacy", new AiModelConfig
-        {
-            Name = "GPT 5 Legacy",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-5.4",
-            Reasoning = new AiReasoningSettings
-            {
-                Mode = AiReasoningModes.Off,
-                Effort = AiReasoningEfforts.Medium
-            }
-        }));
-
-        Assert.Contains("不支持关闭 reasoning / thinking", ex.Message);
-        var persisted = store.GetById("gpt-5-legacy");
-        Assert.NotNull(persisted);
-        Assert.Equal(AiReasoningModes.On, persisted!.Reasoning!.Mode);
-        Assert.Equal(AiReasoningEfforts.High, persisted.Reasoning!.Effort);
-    }
-
-    [Fact]
-    public void Update_WhenGpt51ReasoningIsTurnedOff_ShouldAllowNoneMode()
-    {
-        var store = CreateStore();
-        store.Add(new AiModelConfig
-        {
-            Id = "gpt-5-1",
-            Name = "GPT 5.1",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-5.1"
-        });
-
-        var updated = store.Update("gpt-5-1", new AiModelConfig
-        {
-            Name = "GPT 5.1",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-5.1",
-            Reasoning = new AiReasoningSettings
-            {
-                Mode = AiReasoningModes.Off,
-                Effort = AiReasoningEfforts.Medium
+                Effort = AiReasoningEfforts.Low
             }
         });
 
         Assert.NotNull(updated);
         Assert.Equal(AiReasoningModes.Off, updated!.Reasoning!.Mode);
-    }
-
-    [Fact]
-    public void Update_WhenGpt5ProUsesNonHighEffort_ShouldThrow()
-    {
-        var store = CreateStore();
-        store.Add(new AiModelConfig
-        {
-            Id = "gpt-5-pro",
-            Name = "GPT 5 Pro",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-5-pro",
-            Reasoning = new AiReasoningSettings
-            {
-                Mode = AiReasoningModes.On,
-                Effort = AiReasoningEfforts.High
-            }
-        });
-
-        var ex = Assert.Throws<InvalidOperationException>(() => store.Update("gpt-5-pro", new AiModelConfig
-        {
-            Name = "GPT 5 Pro",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-5-pro",
-            Reasoning = new AiReasoningSettings
-            {
-                Mode = AiReasoningModes.On,
-                Effort = AiReasoningEfforts.Medium
-            }
-        }));
-
-        Assert.Contains("仅支持 High 思考强度", ex.Message);
+        Assert.Equal(AiReasoningEfforts.Low, updated.Reasoning.Effort);
     }
 
     [Fact]
@@ -488,10 +395,10 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void Update_WithExplicitReplaceAndClearApiKey_ShouldApplyKeyOperation()
+    public void UpdateProvider_WithExplicitReplaceAndClearApiKey_ShouldApplyKeyOperation()
     {
         var store = CreateStore();
-        store.Add(new AiModelConfig
+        var model = store.Add(new AiModelConfig
         {
             Id = "key-model",
             Name = "Key Model",
@@ -500,24 +407,21 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
             ApiKey = "old-secret"
         });
 
-        var replaced = store.Update("key-model", new AiModelConfig
-        {
-            Name = "Key Model",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-4o-mini",
-            ApiKey = "new-secret"
-        }, AiApiKeyUpdateMode.Replace);
+        var replacedProvider = store.UpdateProvider(
+            model.ProviderId!,
+            new AiProviderConfig { ApiKey = "new-secret" },
+            AiApiKeyUpdateMode.Replace);
 
-        Assert.Equal("new-secret", replaced!.ApiKey);
+        Assert.Equal("new-secret", replacedProvider!.ApiKey);
+        Assert.Equal("new-secret", store.GetById("key-model")!.ApiKey);
 
-        var cleared = store.Update("key-model", new AiModelConfig
-        {
-            Name = "Key Model",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-4o-mini"
-        }, AiApiKeyUpdateMode.Clear);
+        var clearedProvider = store.UpdateProvider(
+            model.ProviderId!,
+            new AiProviderConfig(),
+            AiApiKeyUpdateMode.Clear);
 
-        Assert.Equal(string.Empty, cleared!.ApiKey);
+        Assert.Equal(string.Empty, clearedProvider!.ApiKey);
+        Assert.Equal(string.Empty, store.GetById("key-model")!.ApiKey);
         Assert.DoesNotContain("new-secret", File.ReadAllText(_testModelsFile));
     }
 

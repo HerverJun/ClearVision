@@ -114,11 +114,6 @@ public class AiModelConfig
         return (Capabilities?.Clone() ?? AiModelCapabilities.Infer(Provider, Model)).Normalize();
     }
 
-    public AiReasoningSupportInfo GetReasoningSupport()
-    {
-        return AiReasoningModelFamilyCatalog.Resolve(this);
-    }
-
     public void NormalizeAdvancedFields()
     {
         var protocol = NormalizeProtocol(Protocol, Provider);
@@ -145,33 +140,6 @@ public class AiModelConfig
         ExtraQuery = NormalizeStringMap(ExtraQuery);
         ExtraBody = NormalizeJsonMap(ExtraBody);
         Reasoning = (Reasoning?.Clone() ?? new AiReasoningSettings()).Normalize();
-        var reasoningSupport = GetReasoningSupport();
-        Reasoning.Mode = reasoningSupport.NormalizeMode(Reasoning.Mode);
-        Reasoning.Effort = reasoningSupport.NormalizeEffort(Reasoning.Effort);
-    }
-
-    public void ValidateReasoningConfiguration()
-    {
-        var normalizedReasoning = (Reasoning?.Clone() ?? new AiReasoningSettings()).Normalize();
-        var support = GetReasoningSupport();
-        if (!support.AllowsMode(normalizedReasoning.Mode))
-        {
-            if (normalizedReasoning.Mode == AiReasoningModes.Off && support.IsModelLockedOn)
-            {
-                throw new InvalidOperationException(
-                    $"{support.FamilyName} 当前按固定思考模型处理，不支持关闭 reasoning / thinking。");
-            }
-
-            throw new InvalidOperationException(
-                $"{support.FamilyName} 当前仅支持 {string.Join(" / ", support.AllowedModes.Select(FormatModeLabel))} 推理模式。");
-        }
-
-        if (normalizedReasoning.Mode != AiReasoningModes.Off &&
-            !support.AllowsEffort(normalizedReasoning.Effort))
-        {
-            throw new InvalidOperationException(
-                $"{support.FamilyName} 当前仅支持 {string.Join(" / ", support.AllowedEfforts.Select(FormatEffortLabel))} 思考强度。");
-        }
     }
 
     public static string NormalizeProtocol(string? protocol, string? provider)
@@ -401,26 +369,5 @@ public class AiModelConfig
         }
 
         return result;
-    }
-
-    private static string FormatModeLabel(string mode)
-    {
-        return AiReasoningModes.Normalize(mode) switch
-        {
-            AiReasoningModes.Off => "Off",
-            AiReasoningModes.On => "On",
-            _ => "Auto"
-        };
-    }
-
-    private static string FormatEffortLabel(string effort)
-    {
-        return AiReasoningEfforts.Normalize(effort) switch
-        {
-            AiReasoningEfforts.Low => "Low",
-            AiReasoningEfforts.High => "High",
-            AiReasoningEfforts.XHigh => "XHigh",
-            _ => "Medium"
-        };
     }
 }

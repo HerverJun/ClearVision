@@ -458,23 +458,74 @@ public class AiProviderEndpointsTests
     }
 
     [Fact]
-    public async Task EndpointPreview_ShouldReturnResolvedUrlsFromSingleRuleSource()
+    public async Task CatalogKeyValidationAndCascadeDelete_ShouldFollowProviderFirstContract()
     {
         await using var host = await AiModelEndpointTestHost.CreateAsync();
 
-        using var response = await host.Client.PostAsync("/api/ai/endpoint-preview", Json(new
+        using var catalogResp = await host.Client.GetAsync("/api/ai/catalog");
+        catalogResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var catalogDoc = JsonDocument.Parse(await catalogResp.Content.ReadAsStringAsync());
+        catalogDoc.RootElement.GetProperty("presets").GetArrayLength().Should().BeGreaterOrEqualTo(10);
+        catalogDoc.RootElement.GetProperty("customProtocols").GetArrayLength().Should().Be(4);
+
+        using var badKeyResp = await host.Client.PostAsync("/api/ai/providers", Json(new
         {
-            protocol = "openai_compatible",
-            baseUrl = "https://open.bigmodel.cn/api/paas/v4"
+            presetId = "deepseek",
+            apiKey = "DEEPSEEK_API_KEY=sk-oops"
+        }));
+        badKeyResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        using var createResp = await host.Client.PostAsync("/api/ai/providers", Json(new
+        {
+            presetId = "deepseek",
+            apiKey = "sk-deepseek-real"
+        }));
+        createResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var createdDoc = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync());
+        var providerId = createdDoc.RootElement.GetProperty("id").GetString()!;
+        createdDoc.RootElement.GetProperty("presetId").GetString().Should().Be("deepseek");
+        createdDoc.RootElement.GetProperty("baseUrl").GetString().Should().Be("https://api.deepseek.com");
+
+        await host.Client.PostAsync($"/api/ai/providers/{providerId}/models/batch", Json(new
+        {
+            models = new[] { new { model = "deepseek-chat" } }
+        }));
+
+        using var cascadeDelete = await host.Client.DeleteAsync($"/api/ai/providers/{providerId}?cascade=true");
+        cascadeDelete.StatusCode.Should().Be(HttpStatusCode.OK);
+        host.AiConfigStore.GetProviderById(providerId).Should().BeNull();
+        host.AiConfigStore.GetAll().Should().NotContain(m => m.ProviderId == providerId);
+    }
+
+    [Fact]
+    public async Task DiscoverModels_WhenReusingSavedCredentials_ShouldIgnoreRequestPresetIdAndExtraHeaders()
+    {
+        HttpRequestMessage? captured = null;
+        await using var host = await AiModelEndpointTestHost.CreateAsync((req, _) =>
+        {
+            captured = req;
+            return Task.FromResult(JsonResponse("{\"data\":[{\"id\":\"gpt-4o\"}]}"));
+        });
+        var provider = host.AiConfigStore.AddProvider(new AiProviderConfig
+        {
+            Name = "Default OpenAI",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            BaseUrl = null,
+            ApiKey = "sk-openai-real"
+        });
+
+        using var response = await host.Client.PostAsync("/api/ai/providers/discover", Json(new
+        {
+            useSavedCredentials = true,
+            providerId = provider.Id,
+            presetId = "deepseek",
+            baseUrl = "",
+            extraHeaders = new Dictionary<string, string> { ["X-Injected"] = "evil" }
         }));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        document.RootElement.GetProperty("chatUrl").GetString()
-            .Should().Be("https://open.bigmodel.cn/api/paas/v4/chat/completions");
-        document.RootElement.GetProperty("modelsUrl").GetString()
-            .Should().Be("https://open.bigmodel.cn/api/paas/v4/models");
-        document.RootElement.GetProperty("modelsSupported").GetBoolean().Should().BeTrue();
+        captured!.RequestUri!.Host.Should().Be("api.openai.com");
+        captured.Headers.Contains("X-Injected").Should().BeFalse();
     }
 
     [Fact]

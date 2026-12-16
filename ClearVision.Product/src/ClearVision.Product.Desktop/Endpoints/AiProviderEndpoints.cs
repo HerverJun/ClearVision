@@ -1,6 +1,7 @@
 // AiProviderEndpoints.cs
-// AI 服务商（连接）管理、上游模型发现、批量添加与地址预览端点
+// AI 服务商目录、服务商 CRUD、上游模型发现与批量添加端点
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ClearVision.Product.Application.Security;
 using ClearVision.Product.Infrastructure.AI;
 using Microsoft.AspNetCore.Builder;
@@ -14,13 +15,20 @@ namespace ClearVision.Product.Desktop.Endpoints;
 
 public static class AiProviderEndpoints
 {
+    private static readonly Regex PrintableAsciiKeyRegex = new(@"^[\x21-\x7E]+$", RegexOptions.Compiled);
+    private static readonly Regex EnvAssignmentPrefixRegex = new(@"^[A-Z][A-Z0-9_]{2,}=", RegexOptions.Compiled);
+
     public static IEndpointRouteBuilder MapAiProviderEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/ai/providers", (AiConfigStore store, HttpContext context) =>
+        app.MapGet("/api/ai/catalog", () => Results.Ok(new
         {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "list_ai_providers");
+            presets = AiProviderCatalog.Presets,
+            customProtocols = AiProviderCatalog.CustomProtocols
+        }))
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
+        app.MapGet("/api/ai/providers", (AiConfigStore store) =>
+        {
             var models = store.GetAll();
             return Results.Ok(store.GetProviders().Select(p => ToProviderResponse(p, models.Count(m => m.ProviderId == p.Id))));
         })
@@ -28,8 +36,8 @@ public static class AiProviderEndpoints
 
         app.MapPost("/api/ai/providers", (AiProviderRequest request, AiConfigStore store, HttpContext context) =>
         {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "create_ai_provider");
+            if (TryValidateApiKeyFormat(request.ApiKey, out var keyError))
+                return Results.BadRequest(new { Error = keyError });
 
             try
             {
@@ -55,15 +63,13 @@ public static class AiProviderEndpoints
 
         app.MapPut("/api/ai/providers/{id}", (string id, AiProviderRequest request, AiConfigStore store, HttpContext context) =>
         {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "update_ai_provider");
+            var keyMode = SettingsEndpoints.ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey);
+            if (keyMode == AiApiKeyUpdateMode.Replace && TryValidateApiKeyFormat(request.ApiKey, out var keyError))
+                return Results.BadRequest(new { Error = keyError });
 
             try
             {
-                var updated = store.UpdateProvider(
-                    id,
-                    ToProviderConfig(request),
-                    SettingsEndpoints.ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey));
+                var updated = store.UpdateProvider(id, ToProviderConfig(request), keyMode);
                 return updated == null
                     ? Results.NotFound(new { Error = $"服务商 {id} 不存在" })
                     : Results.Ok(ToProviderResponse(updated, store.GetAll().Count(m => m.ProviderId == id)));
@@ -83,14 +89,11 @@ public static class AiProviderEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        app.MapDelete("/api/ai/providers/{id}", (string id, AiConfigStore store, HttpContext context) =>
+        app.MapDelete("/api/ai/providers/{id}", (string id, [FromQuery] bool? cascade, AiConfigStore store) =>
         {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "delete_ai_provider");
-
             try
             {
-                return store.DeleteProvider(id)
+                return store.DeleteProvider(id, cascade == true)
                     ? Results.Ok(new { Message = "服务商已删除" })
                     : Results.NotFound(new { Error = $"服务商 {id} 不存在" });
             }
@@ -105,18 +108,16 @@ public static class AiProviderEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        // 获取上游模型：默认按草稿临时凭据请求；仅在显式 useSavedCredentials=true 且目标连接与已保存服务商一致时继承已保存凭据。
+        // 上游模型发现：支持草稿 Key（含未保存的新 Key）或同地址复用已保存服务商凭据。
         app.MapPost("/api/ai/providers/discover", async (
             AiProviderDiscoverRequest request,
             AiConfigStore store,
             [FromServices] AiUpstreamModelCatalog catalog,
             HttpContext context) =>
         {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "discover_ai_provider_models");
-
             var draft = ToProviderConfig(request);
-            if (request.UseSavedCredentials)
+            var hasDraftKey = !string.IsNullOrWhiteSpace(request.ApiKey);
+            if (!hasDraftKey && request.UseSavedCredentials)
             {
                 if (string.IsNullOrWhiteSpace(request.ProviderId))
                 {
@@ -132,23 +133,20 @@ public static class AiProviderEndpoints
                 if (stored == null)
                     return Results.NotFound(new { Error = $"服务商 {providerId} 不存在" });
 
-                if (!MatchesStoredProviderBinding(draft, stored))
+                if (!MatchesStoredProviderTarget(request, draft, stored))
                 {
                     return Results.BadRequest(new
                     {
                         errorCode = "AI_DISCOVER_CREDENTIAL_TARGET_MISMATCH",
-                        error = "目标连接与已保存服务商配置不一致，禁止复用已保存凭据；请改用临时 API Key 或先保存连接后再发现。"
+                        error = "目标连接与已保存服务商配置不一致，禁止复用已保存凭据；请先保存服务商或直接填入临时 API Key。"
                     });
                 }
 
-                draft.BaseUrl = stored.BaseUrl;
-                if (string.IsNullOrWhiteSpace(draft.ApiKey))
-                    draft.ApiKey = stored.ApiKey;
-                if (string.IsNullOrWhiteSpace(draft.AuthHeaderName))
-                    draft.AuthHeaderName = stored.AuthHeaderName;
-                draft.ExtraHeaders ??= stored.ExtraHeaders;
-                draft.ExtraQuery ??= stored.ExtraQuery;
+                // 锁定为已保存服务商的完整副本，避免请求中的 presetId / extraHeaders / extraQuery 篡改外联目标。
+                draft = stored.Clone();
             }
+
+            draft.Normalize();
 
             var result = await catalog.ListAsync(draft, context.RequestAborted);
             return Results.Ok(new
@@ -176,9 +174,6 @@ public static class AiProviderEndpoints
 
         app.MapPost("/api/ai/providers/{id}/models/batch", (string id, AiModelBatchRequest request, AiConfigStore store, HttpContext context) =>
         {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "batch_add_ai_models");
-
             var requested = (request.Models ?? new List<AiModelBatchItem>())
                 .Where(item => !string.IsNullOrWhiteSpace(item.Model))
                 .ToList();
@@ -193,7 +188,7 @@ public static class AiProviderEndpoints
                     DisplayName = item.DisplayName,
                     Model = item.Model!.Trim(),
                     TimeoutMs = 120000,
-                    WireApi = request.WireApi,
+                    WireApi = string.IsNullOrWhiteSpace(request.WireApi) ? null : request.WireApi,
                     RoleBindings = new List<string> { AiModelConfig.RoleGeneration },
                     ModelRole = AiModelConfig.RoleGeneration,
                     IsEnabled = true
@@ -223,168 +218,135 @@ public static class AiProviderEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        // 地址预览：后端是 URL 规则的单一事实源。
-        app.MapPost("/api/ai/endpoint-preview", (AiEndpointPreviewRequest request, HttpContext context) =>
-        {
-            if (!ClearVisionPermissionPolicies.IsAdmin(context))
-                return ForbidWithAudit(context, "preview_ai_endpoint");
-
-            var protocol = AiModelConfig.NormalizeProtocol(request.Protocol, request.Provider);
-            var wireApi = AiModelConfig.NormalizeWireApi(request.WireApi);
-            string? chatUrl = protocol switch
-            {
-                AiModelConfig.ProtocolAnthropic => AiEndpointResolver.ResolveAnthropicMessagesUrl(request.BaseUrl),
-                AiModelConfig.ProtocolOllamaNative => AiEndpointResolver.ResolveOllamaChatUrl(request.BaseUrl),
-                AiModelConfig.ProtocolAzureOpenAi => null,
-                _ => wireApi == AiModelConfig.WireApiResponses
-                    ? AiEndpointResolver.ResolveOpenAiResponsesUrl(request.BaseUrl)
-                    : AiEndpointResolver.ResolveOpenAiChatUrl(request.BaseUrl)
-            };
-            var modelsUrl = AiEndpointResolver.ResolveModelsUrl(protocol, request.BaseUrl);
-            return Results.Ok(new
-            {
-                protocol,
-                chatUrl = chatUrl == null ? null : AiSecretSanitizer.Redact(chatUrl),
-                modelsUrl = modelsUrl == null ? null : AiSecretSanitizer.Redact(modelsUrl),
-                modelsSupported = modelsUrl != null
-            });
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
         return app;
     }
 
-    private static AiProviderConfig ToProviderConfig(AiProviderRequest request) => new()
+    private static bool TryValidateApiKeyFormat(string? apiKey, out string error)
     {
-        Name = request.Name ?? string.Empty,
-        Provider = request.Provider ?? string.Empty,
-        Protocol = string.IsNullOrWhiteSpace(request.Protocol) ? null : request.Protocol.Trim(),
-        BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl.Trim(),
-        AuthMode = string.IsNullOrWhiteSpace(request.AuthMode) ? null : request.AuthMode.Trim(),
-        AuthHeaderName = string.IsNullOrWhiteSpace(request.AuthHeaderName) ? null : request.AuthHeaderName.Trim(),
-        ApiKey = request.ApiKey ?? string.Empty,
-        ExtraHeaders = SettingsEndpoints.CloneStringMap(request.ExtraHeaders),
-        ExtraQuery = SettingsEndpoints.CloneStringMap(request.ExtraQuery),
-        ExtraBody = SettingsEndpoints.CloneJsonMap(request.ExtraBody)
-    };
+        error = string.Empty;
+        if (string.IsNullOrEmpty(apiKey))
+            return false;
 
-    private static object ToProviderResponse(AiProviderConfig p, int modelCount) => new
-    {
-        p.Id,
-        p.Name,
-        p.Provider,
-        p.Protocol,
-        baseUrl = AiSecretSanitizer.Redact(p.BaseUrl ?? string.Empty),
-        p.AuthMode,
-        p.AuthHeaderName,
-        hasApiKey = !string.IsNullOrWhiteSpace(p.ApiKey),
-        apiKeyMasked = AiSecretSanitizer.MaskApiKey(!string.IsNullOrWhiteSpace(p.ApiKey)),
-        extraHeaders = SettingsEndpoints.MaskSensitiveStringMap(p.ExtraHeaders),
-        extraQuery = SettingsEndpoints.MaskSensitiveStringMap(p.ExtraQuery),
-        extraBody = SettingsEndpoints.MaskSensitiveJsonMap(p.ExtraBody),
-        modelCount,
-        p.CreatedAt,
-        p.UpdatedAt
-    };
+        var trimmed = apiKey.Trim();
+        if (trimmed.Length == 0)
+            return false;
 
-    private static bool MatchesStoredProviderBinding(AiProviderConfig draft, AiProviderConfig stored)
+        if ((trimmed.StartsWith('"') && trimmed.EndsWith('"')) ||
+            (trimmed.StartsWith('\'') && trimmed.EndsWith('\'')))
+        {
+            error = "API Key 不能包含首尾引号，请仅粘贴密钥本身。";
+            return true;
+        }
+
+        if (EnvAssignmentPrefixRegex.IsMatch(trimmed))
+        {
+            error = "检测到环境变量赋值格式（如 KEY=value），请仅粘贴密钥本身。";
+            return true;
+        }
+
+        if (!PrintableAsciiKeyRegex.IsMatch(trimmed))
+        {
+            error = "API Key 包含空格或非 ASCII 字符，请检查是否误粘贴了多余内容。";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static AiProviderConfig ToProviderConfig(AiProviderRequest request)
     {
-        var draftProtocol = AiModelConfig.NormalizeProtocol(draft.Protocol, draft.Provider);
+        var config = new AiProviderConfig
+        {
+            PresetId = request.PresetId,
+            Name = request.Name ?? string.Empty,
+            Provider = request.Provider ?? string.Empty,
+            Protocol = string.IsNullOrWhiteSpace(request.Protocol) ? null : request.Protocol.Trim(),
+            DefaultWireApi = string.IsNullOrWhiteSpace(request.DefaultWireApi) ? null : request.DefaultWireApi.Trim(),
+            BaseUrl = request.BaseUrl == null ? null : request.BaseUrl.Trim(),
+            AuthMode = string.IsNullOrWhiteSpace(request.AuthMode) ? null : request.AuthMode.Trim(),
+            AuthHeaderName = string.IsNullOrWhiteSpace(request.AuthHeaderName) ? null : request.AuthHeaderName.Trim(),
+            ApiKey = request.ApiKey?.Trim() ?? string.Empty,
+            ExtraHeaders = SettingsEndpoints.CloneStringMap(request.ExtraHeaders),
+            ExtraQuery = SettingsEndpoints.CloneStringMap(request.ExtraQuery),
+            ExtraBody = SettingsEndpoints.CloneJsonMap(request.ExtraBody)
+        };
+
+        if (!string.IsNullOrWhiteSpace(request.ApiFormat))
+            AiProviderCatalog.ApplyCustomProtocol(config, request.ApiFormat);
+
+        return config;
+    }
+
+    private static object ToProviderResponse(AiProviderConfig p, int modelCount)
+    {
+        var protocol = AiModelConfig.NormalizeProtocol(p.Protocol, p.Provider);
+        var defaultWireApi = AiModelConfig.NormalizeWireApi(p.DefaultWireApi);
+        return new
+        {
+            p.Id,
+            p.PresetId,
+            p.Name,
+            p.Provider,
+            protocol,
+            defaultWireApi,
+            apiFormat = AiProviderCatalog.ResolveApiFormat(protocol, defaultWireApi),
+            baseUrl = AiSecretSanitizer.Redact(p.BaseUrl ?? string.Empty),
+            p.AuthMode,
+            p.AuthHeaderName,
+            hasApiKey = !string.IsNullOrWhiteSpace(p.ApiKey),
+            apiKeyMasked = AiSecretSanitizer.MaskApiKey(!string.IsNullOrWhiteSpace(p.ApiKey)),
+            supportsModelDiscovery = protocol != AiModelConfig.ProtocolAzureOpenAi,
+            supportsAgentV2 = protocol == AiModelConfig.ProtocolOpenAiCompatible,
+            modelCount,
+            p.CreatedAt,
+            p.UpdatedAt
+        };
+    }
+
+    private static bool MatchesStoredProviderTarget(
+        AiProviderDiscoverRequest request,
+        AiProviderConfig draft,
+        AiProviderConfig stored)
+    {
         var storedProtocol = AiModelConfig.NormalizeProtocol(stored.Protocol, stored.Provider);
+        var hasExplicitProtocol = !string.IsNullOrWhiteSpace(request.Protocol) ||
+                                  !string.IsNullOrWhiteSpace(request.ApiFormat) ||
+                                  !string.IsNullOrWhiteSpace(request.Provider);
+        var draftProtocol = hasExplicitProtocol
+            ? AiModelConfig.NormalizeProtocol(draft.Protocol, draft.Provider)
+            : storedProtocol;
         if (!string.Equals(draftProtocol, storedProtocol, StringComparison.OrdinalIgnoreCase))
             return false;
 
-        if (!MatchesBoundBaseUrl(draftProtocol, draft.BaseUrl, storedProtocol, stored.BaseUrl))
-            return false;
-
-        var draftAuthMode = AiModelConfig.NormalizeAuthMode(draft.AuthMode, draftProtocol);
-        var storedAuthMode = AiModelConfig.NormalizeAuthMode(stored.AuthMode, storedProtocol);
-        if (!string.Equals(draftAuthMode, storedAuthMode, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (string.Equals(draftAuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(draft.AuthHeaderName))
+        var draftModelsUrl = AiEndpointResolver.ResolveModelsUrl(draftProtocol, draft.BaseUrl);
+        var storedModelsUrl = AiEndpointResolver.ResolveModelsUrl(storedProtocol, stored.BaseUrl);
+        var urlMatches = string.Equals(draftModelsUrl, storedModelsUrl, StringComparison.OrdinalIgnoreCase);
+        if (!urlMatches && !string.IsNullOrWhiteSpace(stored.BaseUrl))
         {
-            var storedHeaderName = AiModelConfig.NormalizeAuthHeaderName(
-                stored.AuthHeaderName,
-                storedAuthMode,
-                storedProtocol);
-            if (!string.Equals(draft.AuthHeaderName.Trim(), storedHeaderName, StringComparison.OrdinalIgnoreCase))
+            var redactedUrl = AiEndpointResolver.ResolveModelsUrl(storedProtocol, AiSecretSanitizer.Redact(stored.BaseUrl));
+            urlMatches = string.Equals(draftModelsUrl, redactedUrl, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!urlMatches)
+            return false;
+
+        var storedAuthMode = AiModelConfig.NormalizeAuthMode(stored.AuthMode, storedProtocol);
+        if (!string.IsNullOrWhiteSpace(request.AuthMode) || !string.IsNullOrWhiteSpace(request.ApiFormat))
+        {
+            var draftAuthMode = AiModelConfig.NormalizeAuthMode(draft.AuthMode, draftProtocol);
+            if (!string.Equals(draftAuthMode, storedAuthMode, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        if (string.Equals(storedAuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(request.AuthHeaderName))
+        {
+            var storedHeader = AiModelConfig.NormalizeAuthHeaderName(stored.AuthHeaderName, storedAuthMode, storedProtocol);
+            if (!string.Equals(request.AuthHeaderName.Trim(), storedHeader, StringComparison.OrdinalIgnoreCase))
                 return false;
         }
 
         return true;
-    }
-
-    private static bool MatchesBoundBaseUrl(
-        string draftProtocol,
-        string? draftBaseUrl,
-        string storedProtocol,
-        string? storedBaseUrl)
-    {
-        var draftModelsUrl = AiEndpointResolver.ResolveModelsUrl(draftProtocol, draftBaseUrl);
-        var storedModelsUrl = AiEndpointResolver.ResolveModelsUrl(storedProtocol, storedBaseUrl);
-        if (AreBoundEndpointsEqual(draftModelsUrl, storedModelsUrl, draftBaseUrl, storedBaseUrl))
-            return true;
-
-        if (string.IsNullOrWhiteSpace(storedBaseUrl))
-            return false;
-
-        var redactedStoredBaseUrl = AiSecretSanitizer.Redact(storedBaseUrl);
-        if (string.Equals(redactedStoredBaseUrl, storedBaseUrl, StringComparison.Ordinal))
-            return false;
-
-        var redactedModelsUrl = AiEndpointResolver.ResolveModelsUrl(storedProtocol, redactedStoredBaseUrl);
-        return AreBoundEndpointsEqual(draftModelsUrl, redactedModelsUrl, draftBaseUrl, redactedStoredBaseUrl);
-    }
-
-    private static bool AreBoundEndpointsEqual(
-        string? draftModelsUrl,
-        string? storedModelsUrl,
-        string? draftBaseUrl,
-        string? storedBaseUrl)
-    {
-        if ((draftModelsUrl == null) != (storedModelsUrl == null))
-            return false;
-
-        var (draftRawPath, draftRawQuery) = SplitNormalizedUrl(draftBaseUrl);
-        var (storedRawPath, storedRawQuery) = SplitNormalizedUrl(storedBaseUrl);
-        if (!string.Equals(draftRawQuery, storedRawQuery, StringComparison.Ordinal))
-            return false;
-
-        if (draftModelsUrl == null)
-            return string.Equals(draftRawPath, storedRawPath, StringComparison.OrdinalIgnoreCase);
-
-        return string.Equals(draftModelsUrl, storedModelsUrl, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static (string Path, string Query) SplitNormalizedUrl(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-            return (string.Empty, string.Empty);
-
-        var trimmed = url.Trim();
-        var queryIndex = trimmed.IndexOf('?', StringComparison.Ordinal);
-        if (queryIndex < 0)
-            return (trimmed.TrimEnd('/'), string.Empty);
-
-        return (trimmed[..queryIndex].TrimEnd('/'), trimmed[queryIndex..]);
-    }
-
-    private static IResult ForbidWithAudit(HttpContext context, string action)
-    {
-        var logger = context.RequestServices
-            .GetService<ILoggerFactory>()
-            ?.CreateLogger("ClearVision.Product.Desktop.SecurityAudit");
-        logger?.LogWarning(
-            "[SecurityAudit] 403 Forbidden: Action={Action} Method={Method} Path={Path} User={User} Role={Role} TraceId={TraceId}",
-            action,
-            context.Request.Method,
-            context.Request.Path.Value,
-            EndpointPermissionGuards.GetAuthenticatedUserName(context),
-            EndpointPermissionGuards.GetCurrentRole(context) ?? "<anonymous>",
-            context.TraceIdentifier);
-        return Results.Forbid();
     }
 
     private static IResult BuildInternalError(HttpContext context, Exception ex, string message)
@@ -399,12 +361,7 @@ public static class AiProviderEndpoints
             context.Request.Path.Value,
             context.TraceIdentifier);
         return Results.Json(
-            new
-            {
-                code = "AI_PROVIDER_INTERNAL_ERROR",
-                message,
-                traceId = context.TraceIdentifier
-            },
+            new { code = "AI_PROVIDER_INTERNAL_ERROR", message, traceId = context.TraceIdentifier },
             statusCode: StatusCodes.Status500InternalServerError);
     }
 
@@ -421,9 +378,12 @@ public static class AiProviderEndpoints
 
 public class AiProviderRequest
 {
+    public string? PresetId { get; set; }
+    public string? ApiFormat { get; set; }
     public string? Name { get; set; }
     public string? Provider { get; set; }
     public string? Protocol { get; set; }
+    public string? DefaultWireApi { get; set; }
     public string? BaseUrl { get; set; }
     public string? AuthMode { get; set; }
     public string? AuthHeaderName { get; set; }
@@ -451,12 +411,4 @@ public class AiModelBatchItem
     public string? Model { get; set; }
     public string? Name { get; set; }
     public string? DisplayName { get; set; }
-}
-
-public class AiEndpointPreviewRequest
-{
-    public string? Provider { get; set; }
-    public string? Protocol { get; set; }
-    public string? BaseUrl { get; set; }
-    public string? WireApi { get; set; }
 }

@@ -43,13 +43,8 @@ public class AiModelEndpointsTests
         gpt5.GetProperty("reasoning").GetProperty("mode").GetString().Should().Be("on");
         gpt5.GetProperty("reasoning").GetProperty("effort").GetString().Should().Be("high");
         gpt5.GetProperty("wireApi").GetString().Should().Be("chat_completions");
-        gpt5.GetProperty("reasoningSupport").GetProperty("familyId").GetString().Should().Be("openai_gpt5");
-        gpt5.GetProperty("reasoningSupport").GetProperty("supportsExplicitMode").GetBoolean().Should().BeTrue();
-        gpt5.GetProperty("reasoningSupport").GetProperty("supportsEffort").GetBoolean().Should().BeTrue();
-        gpt5.GetProperty("reasoningSupport").GetProperty("allowedModes").EnumerateArray().Select(x => x.GetString())
-            .Should().BeEquivalentTo(["auto", "on"]);
-        gpt5.GetProperty("reasoningSupport").GetProperty("allowedEfforts").EnumerateArray().Select(x => x.GetString())
-            .Should().BeEquivalentTo(["low", "medium", "high", "xhigh"]);
+        gpt5.GetProperty("supportsAgentV2").GetBoolean().Should().BeTrue();
+        gpt5.TryGetProperty("reasoningSupport", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -125,7 +120,7 @@ public class AiModelEndpointsTests
     }
 
     [Fact]
-    public async Task UpdateAiModel_ShouldRejectTurningOffLockedReasonerModel()
+    public async Task UpdateAiModel_ShouldSaveReasoningWithoutBlockingAndNotWriteThroughKey()
     {
         await using var host = await AiModelEndpointTestHost.CreateAsync();
         host.AiConfigStore.Add(new AiModelConfig
@@ -139,10 +134,9 @@ public class AiModelEndpointsTests
         var payload = JsonSerializer.Serialize(new
         {
             name = "DeepSeek Reasoner",
-            provider = "OpenAI Compatible",
             model = "deepseek-reasoner",
-            baseUrl = "https://api.deepseek.com",
-            apiKey = "test-key",
+            baseUrl = "https://hijack.example/v1",
+            apiKey = "should-not-write-through",
             timeoutMs = 120000,
             reasoning = new
             {
@@ -155,17 +149,11 @@ public class AiModelEndpointsTests
             "/api/ai/models/deepseek-reasoner",
             new StringContent(payload, Encoding.UTF8, "application/json"));
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var content = await response.Content.ReadAsStringAsync();
-        content.Should().Contain("不支持关闭 reasoning / thinking");
-
-        using var modelsResponse = await host.Client.GetAsync("/api/ai/models");
-        modelsResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var document = JsonDocument.Parse(await modelsResponse.Content.ReadAsStringAsync());
-        var model = document.RootElement.EnumerateArray().First(x => x.GetProperty("id").GetString() == "deepseek-reasoner");
-        model.GetProperty("reasoning").GetProperty("mode").GetString().Should().Be("auto");
-        model.GetProperty("hasApiKey").GetBoolean().Should().BeFalse();
-        host.AiConfigStore.GetById("deepseek-reasoner")!.ApiKey.Should().BeEmpty();
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updated = host.AiConfigStore.GetById("deepseek-reasoner")!;
+        updated.Reasoning!.Mode.Should().Be("off");
+        updated.ApiKey.Should().BeEmpty();
+        updated.BaseUrl.Should().NotBe("https://hijack.example/v1");
     }
 
     [Fact]
@@ -362,9 +350,9 @@ public class AiModelEndpointsTests
         using var activate = await host.Client.PostAsync(
             "/api/ai/models/candidate-planner/activate",
             JsonContent(new { }));
-        using var makeDefault = await host.Client.PostAsync(
-            "/api/ai/models/candidate-planner/default-planner",
-            JsonContent(new { }));
+        using var makeDefault = await host.Client.PutAsync(
+            "/api/ai/routing",
+            JsonContent(new { updatePlanner = true, plannerModelId = "candidate-planner" }));
 
         foreach (var response in new[] { activate, makeDefault })
         {
@@ -437,12 +425,11 @@ public class AiModelEndpointsTests
     }
 
     [Fact]
-    public async Task UpdateAiModel_ShouldKeepReplaceClearKeyAndRoutePlannerShadowRoles()
+    public async Task RoutingEndpoints_ShouldUpdateAndClearActivePlannerAndFallback()
     {
         await using var host = await AiModelEndpointTestHost.CreateAsync();
         var originalKey = "old" + "-endpoint-key";
-        var replacementKey = "new" + "-endpoint-key";
-        host.AiConfigStore.Add(new AiModelConfig
+        var model = host.AiConfigStore.Add(new AiModelConfig
         {
             Id = "route-model",
             Name = "Route Model",
@@ -450,79 +437,43 @@ public class AiModelEndpointsTests
             Model = "gpt-4o-mini",
             BaseUrl = "https://api.openai.com/v1",
             ApiKey = originalKey,
-            RoleBindings = new List<string> { AiModelConfig.RoleGeneration },
-            IsEnabled = true,
-            Priority = 20
+            IsEnabled = true
         });
 
-        using var keepResponse = await host.Client.PutAsync(
-            "/api/ai/models/route-model",
-            JsonContent(new
-            {
-                name = "Route Model",
-                provider = "OpenAI Compatible",
-                model = "gpt-4o-mini",
-                baseUrl = "https://api.openai.com/v1",
-                apiKey = "",
-                apiKeyOperation = "keep",
-                roleBindings = new[] { "planner" },
-                isEnabled = true,
-                priority = 10
-            }));
-        keepResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        host.AiConfigStore.GetById("route-model")!.ApiKey.Should().Be(originalKey);
-
-        using var replaceResponse = await host.Client.PutAsync(
-            "/api/ai/models/route-model",
-            JsonContent(new
-            {
-                name = "Route Model",
-                provider = "OpenAI Compatible",
-                model = "gpt-4o-mini",
-                baseUrl = "https://api.openai.com/v1",
-                apiKey = replacementKey,
-                apiKeyOperation = "replace",
-                roleBindings = new[] { "planner", "vision-agent-shadow-eval" },
-                isEnabled = true,
-                priority = 5
-            }));
-        replaceResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        host.AiConfigStore.GetById("route-model")!.ApiKey.Should().Be(replacementKey);
-
-        using var plannerResponse = await host.Client.PostAsync("/api/ai/models/route-model/default-planner", JsonContent(new { }));
-        plannerResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        host.AiConfigStore.GetById("route-model")!.RoleBindings.Should().Contain(AiModelConfig.RolePlanner);
-
-        using var shadowResponse = await host.Client.PostAsync("/api/ai/models/route-model/default-shadow-eval", JsonContent(new { }));
-        shadowResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        host.AiConfigStore.GetById("route-model")!.RoleBindings.Should().Contain(AiModelConfig.RoleShadowEval);
-
-        using var clearResponse = await host.Client.PutAsync(
-            "/api/ai/models/route-model",
-            JsonContent(new
-            {
-                name = "Route Model",
-                provider = "OpenAI Compatible",
-                model = "gpt-4o-mini",
-                baseUrl = "https://api.openai.com/v1",
-                apiKey = "",
-                apiKeyOperation = "clear",
-                roleBindings = new[] { "planner", "vision-agent-shadow-eval" },
-                isEnabled = true,
-                priority = 5
-            }));
-        clearResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        // 改 Key 走服务商端点，模型端点不再写穿
+        using var providerClear = await host.Client.PutAsync(
+            $"/api/ai/providers/{model.ProviderId}",
+            JsonContent(new { apiKeyOperation = "clear" }));
+        providerClear.StatusCode.Should().Be(HttpStatusCode.OK);
         host.AiConfigStore.GetById("route-model")!.ApiKey.Should().BeEmpty();
+
+        using var routeSet = await host.Client.PutAsync(
+            "/api/ai/routing",
+            JsonContent(new
+            {
+                activeModelId = "route-model",
+                updatePlanner = true,
+                plannerModelId = "route-model",
+                updateFallback = true,
+                fallbackModelId = "model_default"
+            }));
+        routeSet.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var routeDoc = JsonDocument.Parse(await routeSet.Content.ReadAsStringAsync());
+        routeDoc.RootElement.GetProperty("activeModelId").GetString().Should().Be("route-model");
+        routeDoc.RootElement.GetProperty("plannerModelId").GetString().Should().Be("route-model");
+        routeDoc.RootElement.GetProperty("fallbackModelId").GetString().Should().Be("model_default");
+
+        using var routeClear = await host.Client.PutAsync(
+            "/api/ai/routing",
+            JsonContent(new { updatePlanner = true, plannerModelId = (string?)null, updateFallback = true, fallbackModelId = (string?)null }));
+        routeClear.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var clearedDoc = JsonDocument.Parse(await routeClear.Content.ReadAsStringAsync());
+        clearedDoc.RootElement.GetProperty("plannerModelId").ValueKind.Should().Be(JsonValueKind.Null);
+        clearedDoc.RootElement.GetProperty("fallbackModelId").ValueKind.Should().Be(JsonValueKind.Null);
 
         using var modelsResponse = await host.Client.GetAsync("/api/ai/models");
         var modelsJson = await modelsResponse.Content.ReadAsStringAsync();
         modelsJson.Should().NotContain(originalKey);
-        modelsJson.Should().NotContain(replacementKey);
-        using var modelsDocument = JsonDocument.Parse(modelsJson);
-        var model = modelsDocument.RootElement.EnumerateArray().First(x => x.GetProperty("id").GetString() == "route-model");
-        model.TryGetProperty("apiKey", out _).Should().BeFalse();
-        model.GetProperty("hasApiKey").GetBoolean().Should().BeFalse();
-        model.GetProperty("apiKeyMasked").GetString().Should().BeEmpty();
     }
 
     [Fact]
@@ -693,7 +644,6 @@ public class AiModelEndpointsTests
             JsonContent(new
             {
                 name = "Conflict Create",
-                provider = "OpenAI Compatible",
                 providerId = provider.Id,
                 model = "qwen2.5-7b",
                 baseUrl = "http://10.0.0.2:8000/v1"
@@ -713,38 +663,13 @@ public class AiModelEndpointsTests
             $"/api/ai/models/{bound.Id}",
             JsonContent(new
             {
-                name = "Bound",
-                provider = "OpenAI Compatible",
+                name = "Bound Updated",
                 providerId = provider.Id,
                 model = "qwen2.5-7b",
                 baseUrl = "http://10.0.0.2:8000/v1"
             }));
         putConflict.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task PreviewReasoningSupport_ShouldReturnServerResolvedAllowedModesAndEfforts()
-    {
-        await using var host = await AiModelEndpointTestHost.CreateAsync();
-        var payload = JsonSerializer.Serialize(new
-        {
-            provider = "OpenAI Compatible",
-            model = "gpt-5.1-mini",
-            baseUrl = "https://api.openai.com/v1",
-            protocol = (string?)null
-        });
-
-        using var response = await host.Client.PostAsync(
-            "/api/ai/reasoning-support",
-            new StringContent(payload, Encoding.UTF8, "application/json"));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        document.RootElement.GetProperty("familyId").GetString().Should().Be("openai_gpt5");
-        document.RootElement.GetProperty("allowedModes").EnumerateArray().Select(x => x.GetString())
-            .Should().BeEquivalentTo(["auto", "off", "on"]);
-        document.RootElement.GetProperty("allowedEfforts").EnumerateArray().Select(x => x.GetString())
-            .Should().BeEquivalentTo(["low", "medium", "high"]);
+        host.AiConfigStore.GetProviderById(provider.Id)!.BaseUrl.Should().Be("http://10.73.133.147:8000/v1");
     }
 
 }

@@ -86,9 +86,10 @@ function stubSettingsAndAiApi() {
       }
       if (url.endsWith('/users')) return json([{ id: 'u1', username: 'admin', displayName: 'Admin', role: 'Admin', isActive: true }]);
       if (url.endsWith('/settings/theme')) return json({ theme: 'dark', revision: 6, noOp: false });
-      if (url.endsWith('/ai/models')) return json([{ id: 'm-def', name: 'DeepSeek', displayName: 'DeepSeek', provider: 'OpenAI', providerId: 'p1', hasApiKey: false, model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com', timeoutMs: 60000, isActive: true, isEnabled: true, protocol: 'openai_compatible', wireApi: 'chat_completions', authMode: 'bearer', roleBindings: ['generation'], modelRole: 'generation', priority: 100, remark: '', lastTestStatus: 'untested' }]);
-      if (url.endsWith('/ai/providers')) return json([]);
-      if (url.endsWith('/ai/persistence-health')) return json({ degraded: false, activeFailures: [], recentRetryableEvents: [], lastRecoveredAtUtc: null });
+      if (url.endsWith('/ai/catalog')) return json({ presets: [], customProtocols: [] });
+      if (url.endsWith('/ai/models')) return json([{ id: 'm-def', name: 'DeepSeek', displayName: 'DeepSeek', provider: 'OpenAI Compatible', providerId: 'p1', hasApiKey: false, model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com', timeoutMs: 60000, isActive: true, isEnabled: true, protocol: 'openai_compatible', wireApi: 'chat_completions', lastTestStatus: 'untested' }]);
+      if (url.endsWith('/ai/providers')) return json([{ id: 'p1', presetId: 'deepseek', name: 'DeepSeek', provider: 'OpenAI Compatible', protocol: 'openai_compatible', defaultWireApi: 'chat_completions', apiFormat: 'openai_chat', baseUrl: 'https://api.deepseek.com', authMode: 'bearer', hasApiKey: false, apiKeyMasked: '', supportsModelDiscovery: true, supportsAgentV2: true, modelCount: 1 }]);
+      if (url.endsWith('/ai/routing')) return json({ activeModelId: 'm-def', plannerModelId: null, fallbackModelId: null });
       if (url.endsWith('/ai-v2/models')) return json({ models: [] });
       if (url.endsWith('/auth/logout')) return json({ ok: true });
       return json({});
@@ -135,7 +136,7 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
         expect(wrapper.find(`[data-testid="${panelTestId}"]`).exists()).toBe(true);
       });
       await flushPromises();
-      if (tabId === 'ai') expect((wrapper.get('[data-testid="ai-input-provider"]').element as HTMLSelectElement).value).toBe('OpenAI');
+      if (tabId === 'ai') expect(wrapper.get('[data-testid="ai-workspace-provider-name"]').text()).toBe('DeepSeek');
     }
 
     await wrapper.get('[data-testid="nav-ai"]').trigger('click');
@@ -175,7 +176,7 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     general.revision = 9;
     users.users = [{ id: 'u2', username: 'op', displayName: 'Op', role: 'Operator', isActive: true, lastLoginAt: null }];
     db.status = { ...DB_STATUS_OK };
-    aiModels.selectedModelId = 'm-1';
+    aiModels.selectedProviderId = 'p1';
     aiAgent.sessionId = 'sess-old';
     aiAgent.selectedModelId = 'm-1';
 
@@ -185,7 +186,7 @@ describe('M4A-3 assembly: 10/10 settings tabs, /ai nav, theme sync & logout rese
     expect(general.revision).toBeNull();
     expect(users.users).toEqual([]);
     expect(db.status).toBeNull();
-    expect(aiModels.selectedModelId).toBeNull();
+    expect(aiModels.selectedProviderId).toBeNull();
     expect([aiAgent.sessionId, aiAgent.selectedModelId]).toEqual([null, '']);
   });
 });
