@@ -43,6 +43,7 @@
 - `Cv2.AddWeighted`
 - `Cv2.PutText`
 - `MorphologyKernel.GetOffsets`
+- `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -90,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8FEE1C5391726D8258D1D85559CA9502E6123F17DDD3016735112A308EA55207`
+- 组合指纹 (Generation Fingerprint)：`A1FFDD3ED10BB3FDBFD413D0C6AA67D027650AA214BAFA21E2C9D8E546F9F212`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -131,4 +132,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

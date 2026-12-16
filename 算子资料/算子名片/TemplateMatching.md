@@ -43,7 +43,6 @@
 - `Cv2.Rectangle`
 - `Cv2.DrawMarker`
 - `Cv2.PutText`
-- `Cv2.CvtColor`
 - `Cv2.GaussianBlur`
 - `Cv2.Threshold`
 - `Cv2.Canny`
@@ -51,6 +50,7 @@
 - `Cv2.Magnitude`
 - `Cv2.Normalize`
 - `Cv2.GetStructuringElement`
+- `Cv2.Erode`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -143,7 +143,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`068A0CDF96C174E6CB1815FBB97501A4243E139856531947B92DD8CE3B6352C5`
+- 组合指纹 (Generation Fingerprint)：`F402DCAC5167C02BC73D632B1C09984876735EF9EC94B96E286439309E8DD02C`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -189,4 +189,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

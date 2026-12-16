@@ -43,7 +43,6 @@
 - `CircleCaliperFitV2Kernel.Fit（V2 径向卡尺圆拟合）, GeometryRefinementKernel, IndustrialCaliperKernel, MeasurementStatisticsHelper, MeasurementEvidenceFactory, Cv2.HoughCircles/FitEllipse`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.HoughCircles`
-- `Cv2.CvtColor`
 - `Cv2.Circle`
 - `Cv2.Line`
 - `Cv2.PutText`
@@ -54,6 +53,7 @@
 - `Cv2.ContourArea`
 - `Cv2.ArcLength`
 - `Cv2.FitEllipse`
+- `Cv2.Ellipse`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -154,12 +154,13 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`EA3C09720771692E0256FCBC0584ED3ADBB7A7472DD42493848EBA3E4ED8D5AC`
+- 组合指纹 (Generation Fingerprint)：`E2973EEECAE670562DEFA4022736E56E9A09DEF7D09546F79AFE1CF762C10398`
 - `type:ClearVision.Product.Infrastructure.Operators.CircleCaliperFitV2Kernel`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel`
 - `type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -200,4 +201,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

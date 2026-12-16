@@ -40,12 +40,13 @@
 - `WidthMeasurementCore（BuildReferenceScanPairs / DetectPhysicalStepEdges / SelectConsistentEdgePairsAcrossScans / ComputeSummary 多扫描一致性测宽）, IndustrialCaliperKernel.SampleBandProfile, Cv2.Canny/HoughLinesP`
 - `OperatorBase.Get*Param(...)`
 - `Cv2.Canny`
-- `Cv2.CvtColor`
 - `Cv2.HoughLinesP`
 - `Cv2.Line`
 - `Cv2.Circle`
 - `Cv2.PutText`
 - `IndustrialCaliperKernel.SampleBandProfile`
+- `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `IndustrialCaliperKernel.InterpolatePosition`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -106,10 +107,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E25D21C288849C821832CC0E6B438CE05B3085306639CCFFD971ED6C6E046249`
+- 组合指纹 (Generation Fingerprint)：`8347B6CC563E079915AEF6151DFA9679DD9D5DA22E81ADDB8896B15089F49D10`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -155,4 +157,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

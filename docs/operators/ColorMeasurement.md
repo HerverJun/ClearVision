@@ -107,7 +107,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D5184825042912C00B1090C3F4A23411AFE3855C06C13D9AD037334D936AD1AE`
+- 组合指纹 (Generation Fingerprint)：`98ECDBD5A960ABBC945F86391E0A80310BA44F852B5BF21BD4B1969432B9C192`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.CieLabConverter`
 - `type:ClearVision.Product.Infrastructure.Operators.ColorMeasurementCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ColorMeasurementImageContractProvider`
@@ -161,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.1.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

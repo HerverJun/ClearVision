@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-16T01:15:36.1809979+00:00",
-  "generationFingerprint": "1CA7CAF358CDA9931E57A174E12575B1F2372EC461773229A7023DBB9F5D692B",
+  "generatedAt": "2026-12-16T06:49:14.9511484+00:00",
+  "generationFingerprint": "312CCCA033AC8DAB84CB130616DAC8EA522998753D696BD275FF0CC1C0D618B7",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1593,7 +1593,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.AffineTransformImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
       ],
-      "generationFingerprint": "6958E68EF78D58D8B5E70C02D25437C4A0DF83C5CFC7DEEAFFFCCBA4B2E47C71",
+      "generationFingerprint": "04F93CBF50CD3A7D36F626C984BC8D975C0843BEFCC8C323154C233EE38812EC",
       "docPath": "算子资料/算子名片/AffineTransform.md"
     },
     {
@@ -1790,7 +1790,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "C9B6766CD07F304540D2E930193AD37490B8E031162FA1B584004749D6F74615",
+      "generationFingerprint": "E0CF1E05E9D3127B98B10130A042E354ABE1954842679C81E3C7E45AB208FFC9",
       "docPath": "算子资料/算子名片/BilateralFilter.md"
     },
     {
@@ -2098,7 +2098,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ClaheEnhancementImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory"
       ],
-      "generationFingerprint": "3D586D3E05332394E3489405748C02306046F717D82E8C55C8847FE3F6AEE112",
+      "generationFingerprint": "C55152916F86E2E2D217501624C7F315477ABC7F4DB451C78D79CB5F10F712B7",
       "docPath": "算子资料/算子名片/ClaheEnhancement.md"
     },
     {
@@ -2107,7 +2107,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "颜色空间转换",
-      "description": "BGR/GRAY/HSV/Lab/YUV等颜色空间转换",
+      "description": "BGR/BGRA/RGBA/GRAY/HSV/Lab/YUV等颜色空间转换",
       "categoryId": "ImagePreprocessing",
       "categoryOrder": 2,
       "category": "图像预处理",
@@ -2128,11 +2128,13 @@
       },
       "version": "1.0.0",
       "keywords": [
+        "BGRA",
         "Color",
         "Convert",
         "Gray",
         "HSV",
         "Lab",
+        "RGBA",
         "灰度",
         "色彩",
         "转换",
@@ -2164,7 +2166,7 @@
           "displayName": "输出图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "转换到目标颜色空间后的输出图像，通道数随目标空间变化（如灰度为 1 通道，BGR/HSV/YUV 为 3 通道，RGBA 为 4 通道）。"
+          "description": "转换到目标颜色空间后的输出图像，通道数随目标空间变化（如灰度为 1 通道，BGR/HSV/Lab/YUV 为 3 通道，BGRA/RGBA 为 4 通道）。"
         }
       ],
       "parameters": [
@@ -2172,7 +2174,7 @@
           "name": "ConversionCode",
           "displayName": "转换类型",
           "dataType": "enum",
-          "description": "指定源空间到目标空间的转换编码（如 BGR2GRAY、BGR2HSV、GRAY2BGR 等），决定色彩映射公式与输出通道数。",
+          "description": "指定源空间到目标空间的转换编码（如 BGR2GRAY、BGRA2BGR、BGRA2GRAY、BGR2HSV、BGR2Lab、GRAY2BGR 等），决定色彩映射公式与输出通道数。",
           "defaultValue": "BGR2GRAY",
           "min": null,
           "max": null,
@@ -2183,24 +2185,80 @@
               "label": "BGR转灰度"
             },
             {
+              "value": "BGRA2BGR",
+              "label": "BGRA转BGR"
+            },
+            {
+              "value": "RGBA2BGR",
+              "label": "RGBA转BGR"
+            },
+            {
+              "value": "BGRA2GRAY",
+              "label": "BGRA转灰度"
+            },
+            {
+              "value": "RGBA2GRAY",
+              "label": "RGBA转灰度"
+            },
+            {
+              "value": "BGR2BGRA",
+              "label": "BGR转BGRA"
+            },
+            {
+              "value": "BGR2RGBA",
+              "label": "BGR转RGBA"
+            },
+            {
               "value": "BGR2HSV",
               "label": "BGR转HSV"
+            },
+            {
+              "value": "HSV2BGR",
+              "label": "HSV转BGR"
             },
             {
               "value": "BGR2Lab",
               "label": "BGR转Lab"
             },
             {
+              "value": "Lab2BGR",
+              "label": "Lab转BGR"
+            },
+            {
               "value": "BGR2YUV",
               "label": "BGR转YUV"
+            },
+            {
+              "value": "YUV2BGR",
+              "label": "YUV转BGR"
             },
             {
               "value": "GRAY2BGR",
               "label": "灰度转BGR"
             },
             {
-              "value": "HSV2BGR",
-              "label": "HSV转BGR"
+              "value": "BGR2RGB",
+              "label": "BGR转RGB"
+            },
+            {
+              "value": "RGB2BGR",
+              "label": "RGB转BGR"
+            },
+            {
+              "value": "BGR2XYZ",
+              "label": "BGR转XYZ"
+            },
+            {
+              "value": "XYZ2BGR",
+              "label": "XYZ转BGR"
+            },
+            {
+              "value": "BGR2HLS",
+              "label": "BGR转HLS"
+            },
+            {
+              "value": "HLS2BGR",
+              "label": "HLS转BGR"
             }
           ]
         },
@@ -2293,7 +2351,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "DCB46351154AC025CC89E2AA391D25A4D6638379796F79A816D431689F3899CA",
+      "generationFingerprint": "994AFFD5F81E296DAAF1F1C0F6ED2C02C479A81EA4F37D648E5F73DA7683F44E",
       "docPath": "算子资料/算子名片/ColorConversion.md"
     },
     {
@@ -3498,7 +3556,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "EC68B0197111B239104470BAFD2A1B04C9797916AEBCFE632AB8CDB7A90C18B2",
+      "generationFingerprint": "B44802D4284E32ADA99010C2E3D550A41166A30191ADFF3E08D84B906C4AF8B8",
       "docPath": "算子资料/算子名片/Filtering.md"
     },
     {
@@ -3999,7 +4057,7 @@
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待增强对比度的源图像，支持单通道灰度或多通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。"
+          "description": "待增强对比度的源图像，支持单通道灰度或 3/4 通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。"
         }
       ],
       "outputPorts": [
@@ -4143,7 +4201,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "22E6658D6985BE1E92148D40E1A777C89CF0F135DCF61F1A8F3F8CECEB9D2F15",
+      "generationFingerprint": "5470FF0724717F7B2600AE8C9FC1AF0A5FB1F878F04F46FDC5715EC298473EB4",
       "docPath": "算子资料/算子名片/HistogramEqualization.md"
     },
     {
@@ -4445,7 +4503,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "C70F883A50D9A62615B13C1F33E92BBA11076C61DF03234D41BC7CDD0F06413A",
+      "generationFingerprint": "977F679CFD3A6FCD362CAEB6231A6C8A964AB263F890950EC0D340338E247A63",
       "docPath": "算子资料/算子名片/ImageAdd.md"
     },
     {
@@ -4747,7 +4805,7 @@
           "displayName": "输入图像1",
           "dataType": "Image",
           "isRequired": true,
-          "description": "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1 通道或 3 通道）。"
+          "description": "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1/3/4 通道）。"
         },
         {
           "name": "Image2",
@@ -5122,7 +5180,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "5447E918FEBC57B9FAEFC16E8FA6C767AB793D112676ADA51D3141757FC614E3",
+      "generationFingerprint": "77CB6CE865E0DFA5CCDC48E37DC8B87DCD6C1B89CC23502E00B7778EF566D1BF",
       "docPath": "算子资料/算子名片/ImageCompose.md"
     },
     {
@@ -5364,7 +5422,7 @@
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待执行范围或统计分布归一化的输入图像，仅支持 1 通道灰度图或 3 通道彩色图（ZScore 模式要求所有像素值有限）。"
+          "description": "待执行范围或统计分布归一化的输入图像，支持 1 通道灰度图或 3/4 通道彩色图（ZScore 模式要求所有像素值有限）。"
         }
       ],
       "outputPorts": [
@@ -5373,7 +5431,7 @@
           "displayName": "输出图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "归一化结果图像：MinMax 保留输入位深，ZScore 输出单精度浮点（CV_32FC1/CV_32FC3），Histogram 输出 8 位无符号图像。"
+          "description": "归一化结果图像：MinMax 保留输入位深与通道数，ZScore 输出单精度浮点，Histogram 输出 8 位无符号图像。"
         },
         {
           "name": "Method",
@@ -5387,21 +5445,21 @@
           "displayName": "实际颜色模式",
           "dataType": "String",
           "isRequired": false,
-          "description": "实际生效的通道归一化模式：单通道输入固定返回 Gray，三通道输入返回 LumaOnly 或 PerChannel。"
+          "description": "实际生效的通道归一化模式：单通道输入固定返回 Gray，多通道彩色输入返回 LumaOnly 或 PerChannel。"
         },
         {
           "name": "Channels",
           "displayName": "输出通道数",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "归一化输出图像的通道数量（1 或 3）。"
+          "description": "归一化输出图像的通道数量（1、3 或 4）。"
         },
         {
           "name": "OutputMatType",
           "displayName": "输出 Mat 类型",
           "dataType": "String",
           "isRequired": false,
-          "description": "输出图像的 OpenCV MatType 类型标识（如 CV_8UC1、CV_16UC3、CV_32FC1、CV_32FC3 等）。"
+          "description": "输出图像的 OpenCV MatType 类型标识（如 CV_8UC1、CV_8UC4、CV_16UC3、CV_32FC1、CV_32FC3 等）。"
         },
         {
           "name": "SigmaDegenerate",
@@ -5462,7 +5520,7 @@
           "name": "ColorMode",
           "displayName": "Color Mode",
           "dataType": "enum",
-          "description": "PerChannel 独立处理三个颜色通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。",
+          "description": "PerChannel 独立处理各通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。",
           "defaultValue": "LumaOnly",
           "min": null,
           "max": null,
@@ -5639,11 +5697,11 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 30,
-          "verifiedSupportVariantCount": 8,
-          "verifiedConversionVariantCount": 22,
+          "allowedVariantCount": 48,
+          "verifiedSupportVariantCount": 12,
+          "verifiedConversionVariantCount": 36,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 6,
+          "verifiedRejectionVariantCount": 12,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -5683,15 +5741,17 @@
             },
             {
               "mode": "Histogram:LumaOnly",
-              "condition": "BGR->YUV luma equalization with explicit 8-bit fallback when required.",
+              "condition": "BGR->YUV luma equalization (preserving Alpha for C4) with explicit 8-bit fallback when required.",
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
                 "CV_8UC3",
-                "CV_16UC3"
+                "CV_8UC4",
+                "CV_16UC3",
+                "CV_16UC4"
               ],
-              "conversionPolicy": "BGR->YUV, explicit 8-bit luma equalization, YUV->BGR.",
-              "outputDepthPolicy": "CV_8UC3 when luma conversion requires the explicit byte domain.",
+              "conversionPolicy": "BGR->YUV, explicit 8-bit luma equalization, YUV->BGR (preserving Alpha for C4).",
+              "outputDepthPolicy": "CV_8U preserving channel count when luma conversion requires the explicit byte domain.",
               "dynamicRangePolicy": "8-bit equalization domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5699,14 +5759,15 @@
             },
             {
               "mode": "Histogram:LumaOnly",
-              "condition": "BGR->YUV luma equalization with explicit 8-bit fallback when required.",
+              "condition": "BGR->YUV luma equalization (preserving Alpha for C4) with explicit 8-bit fallback when required.",
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_32FC3"
+                "CV_32FC3",
+                "CV_32FC4"
               ],
-              "conversionPolicy": "BGR->YUV, explicit 8-bit luma equalization, YUV->BGR.",
-              "outputDepthPolicy": "CV_8UC3 when luma conversion requires the explicit byte domain.",
+              "conversionPolicy": "BGR->YUV, explicit 8-bit luma equalization, YUV->BGR (preserving Alpha for C4).",
+              "outputDepthPolicy": "CV_8U preserving channel count when luma conversion requires the explicit byte domain.",
               "dynamicRangePolicy": "8-bit equalization domain.",
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5718,7 +5779,8 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_64FC3"
+                "CV_64FC3",
+                "CV_64FC4"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -5734,10 +5796,12 @@
               "verification": "VerifiedConversion",
               "exactInputTypes": [
                 "CV_8UC3",
-                "CV_16UC3"
+                "CV_8UC4",
+                "CV_16UC3",
+                "CV_16UC4"
               ],
               "conversionPolicy": "Split, explicit 8-bit histogram normalization, merge.",
-              "outputDepthPolicy": "CV_8UC3.",
+              "outputDepthPolicy": "CV_8U preserving channel count.",
               "dynamicRangePolicy": "Per-channel 8-bit equalization domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5750,10 +5814,12 @@
               "verification": "VerifiedConversion",
               "exactInputTypes": [
                 "CV_32FC3",
-                "CV_64FC3"
+                "CV_32FC4",
+                "CV_64FC3",
+                "CV_64FC4"
               ],
               "conversionPolicy": "Split, explicit 8-bit histogram normalization, merge.",
-              "outputDepthPolicy": "CV_8UC3.",
+              "outputDepthPolicy": "CV_8U preserving channel count.",
               "dynamicRangePolicy": "Per-channel 8-bit equalization domain.",
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5793,15 +5859,17 @@
             },
             {
               "mode": "MinMax:LumaOnly",
-              "condition": "BGR->YUV luma normalization; CvtColor supports 8U/16U/32F.",
+              "condition": "BGR->YUV luma normalization (preserving Alpha for C4); CvtColor supports 8U/16U/32F.",
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
                 "CV_8UC3",
-                "CV_16UC3"
+                "CV_8UC4",
+                "CV_16UC3",
+                "CV_16UC4"
               ],
-              "conversionPolicy": "BGR->YUV, normalize Y, YUV->BGR.",
-              "outputDepthPolicy": "Preserve input depth and C3.",
+              "conversionPolicy": "BGR->YUV, normalize Y, YUV->BGR (preserving Alpha for C4).",
+              "outputDepthPolicy": "Preserve input depth and channel count.",
               "dynamicRangePolicy": "Luma Alpha/Beta target range.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5809,14 +5877,15 @@
             },
             {
               "mode": "MinMax:LumaOnly",
-              "condition": "BGR->YUV luma normalization; CvtColor supports 8U/16U/32F.",
+              "condition": "BGR->YUV luma normalization (preserving Alpha for C4); CvtColor supports 8U/16U/32F.",
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_32FC3"
+                "CV_32FC3",
+                "CV_32FC4"
               ],
-              "conversionPolicy": "BGR->YUV, normalize Y, YUV->BGR.",
-              "outputDepthPolicy": "Preserve input depth and C3.",
+              "conversionPolicy": "BGR->YUV, normalize Y, YUV->BGR (preserving Alpha for C4).",
+              "outputDepthPolicy": "Preserve input depth and channel count.",
               "dynamicRangePolicy": "Luma Alpha/Beta target range.",
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5828,7 +5897,8 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_64FC3"
+                "CV_64FC3",
+                "CV_64FC4"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -5844,10 +5914,12 @@
               "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC3",
-                "CV_16UC3"
+                "CV_8UC4",
+                "CV_16UC3",
+                "CV_16UC4"
               ],
               "conversionPolicy": "Split/normalize/merge without depth conversion.",
-              "outputDepthPolicy": "Preserve input depth and C3.",
+              "outputDepthPolicy": "Preserve input depth and channel count.",
               "dynamicRangePolicy": "Per-channel Alpha/Beta target range.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5860,10 +5932,12 @@
               "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_32FC3",
-                "CV_64FC3"
+                "CV_32FC4",
+                "CV_64FC3",
+                "CV_64FC4"
               ],
               "conversionPolicy": "Split/normalize/merge without depth conversion.",
-              "outputDepthPolicy": "Preserve input depth and C3.",
+              "outputDepthPolicy": "Preserve input depth and channel count.",
               "dynamicRangePolicy": "Per-channel Alpha/Beta target range.",
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5922,9 +5996,13 @@
               "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC3",
+                "CV_8UC4",
                 "CV_16UC3",
+                "CV_16UC4",
                 "CV_32FC3",
-                "CV_64FC3"
+                "CV_32FC4",
+                "CV_64FC3",
+                "CV_64FC4"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -5940,10 +6018,12 @@
               "verification": "VerifiedConversion",
               "exactInputTypes": [
                 "CV_8UC3",
-                "CV_16UC3"
+                "CV_8UC4",
+                "CV_16UC3",
+                "CV_16UC4"
               ],
               "conversionPolicy": "Split, explicit CV_32F conversion, z-score, merge.",
-              "outputDepthPolicy": "CV_32FC3.",
+              "outputDepthPolicy": "CV_32F preserving channel count.",
               "dynamicRangePolicy": "Per-channel mean 0 / population sigma 1 when non-degenerate.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5955,10 +6035,11 @@
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_32FC3"
+                "CV_32FC3",
+                "CV_32FC4"
               ],
               "conversionPolicy": "Split, explicit CV_32F conversion, z-score, merge.",
-              "outputDepthPolicy": "CV_32FC3.",
+              "outputDepthPolicy": "CV_32F preserving channel count.",
               "dynamicRangePolicy": "Per-channel mean 0 / population sigma 1 when non-degenerate.",
               "inputValuePolicy": "RejectNonFinite",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5970,10 +6051,11 @@
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_64FC3"
+                "CV_64FC3",
+                "CV_64FC4"
               ],
               "conversionPolicy": "Split, explicit CV_32F conversion, z-score, merge.",
-              "outputDepthPolicy": "CV_32FC3.",
+              "outputDepthPolicy": "CV_32F preserving channel count.",
               "dynamicRangePolicy": "Per-channel mean 0 / population sigma 1 when non-degenerate.",
               "inputValuePolicy": "RequireFiniteFloat32Representable",
               "failureCode": "IMAGE_NORMALIZE_NONFINITE_INPUT",
@@ -5986,7 +6068,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider"
       ],
-      "generationFingerprint": "12D3143E847F0341F991AE09A33016367DDE7ABBD1EF0C91F7709683E37CD17F",
+      "generationFingerprint": "ACCDB5A5529D0F786FFF3FE2C407B1972F38AC645C2BCD4BFE795DDAD10E5CB5",
       "docPath": "算子资料/算子名片/ImageNormalize.md"
     },
     {
@@ -6204,7 +6286,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "F62BDCB5A3A6979E00E0A0122A292A7757A051124BEA05830D7151D8F8B68D9C",
+      "generationFingerprint": "E12A7790956D1CD60206C37B174240E01A682837794801961889DA019EFCD2AB",
       "docPath": "算子资料/算子名片/ImageResize.md"
     },
     {
@@ -6456,14 +6538,14 @@
           "displayName": "输入图像1",
           "dataType": "Image",
           "isRequired": true,
-          "description": "作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1 通道灰度或 3 通道 BGR 图像。"
+          "description": "作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1/3/4 通道图像。"
         },
         {
           "name": "Image2",
           "displayName": "输入图像2",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待配准投影或向右拼接的第二幅输入图像，通道数与位深须与输入图像1保持一致。"
+          "description": "待配准投影或向右拼接的第二幅输入图像，位深须与输入图像1一致（4 通道或跨通道输入会自动对齐为 3 通道 BGR）。"
         }
       ],
       "outputPorts": [
@@ -6472,7 +6554,7 @@
           "displayName": "拼接图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "完成几何配准与重叠区接缝融合后的全景拼接图像，保持与输入图像一致的通道数与位深。"
+          "description": "完成几何配准与重叠区接缝融合后的全景拼接图像（双单通道输入输出 1 通道，其余输出 3 通道 BGR）。"
         },
         {
           "name": "OverlapRatio",
@@ -6683,7 +6765,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "ABE40CCED89996A1FF8DEC3CB4C5B6748290B320D4B1491E5A6F4FD485D7DE51",
+      "generationFingerprint": "A4E236B543D20CB398A30E1DB138715C6DD9638B6AA2C5287B662BBFD531B47F",
       "docPath": "算子资料/算子名片/ImageStitching.md"
     },
     {
@@ -7559,7 +7641,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider"
       ],
-      "generationFingerprint": "51C5CF7A45D81ABABDBEA48706A8ABDBF20D91EF8A01B1A20589539DDCBF997D",
+      "generationFingerprint": "BC07EC91032BC9AF9F9503AE8DF55DD9E930AD85F16BF4A78384EB7B9E62FD94",
       "docPath": "算子资料/算子名片/LaplacianSharpen.md"
     },
     {
@@ -7736,7 +7818,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "54B9CACB9E03FE49F0AC9888B30D619646090A56E3059A6F6D9148842EC367AE",
+      "generationFingerprint": "850DCA6DE1A7FDD7CF5413310EAE73868C5814BB5BC632DEF81CC5003CF3C7EB",
       "docPath": "算子资料/算子名片/MeanFilter.md"
     },
     {
@@ -7983,7 +8065,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "CC32C8C44DEB063E2164C1B0E2AB334215C452D05681BE7B99D5858A259F0E94",
+      "generationFingerprint": "3E4B1D091B43FA82C7AE904378A5F984D90EBEEEEA92D0D03193A83920B2C9B1",
       "docPath": "算子资料/算子名片/MedianBlur.md"
     },
     {
@@ -12924,7 +13006,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "8FEE1C5391726D8258D1D85559CA9502E6123F17DDD3016735112A308EA55207",
+      "generationFingerprint": "A1FFDD3ED10BB3FDBFD413D0C6AA67D027650AA214BAFA21E2C9D8E546F9F212",
       "docPath": "算子资料/算子名片/RegionClosing.md"
     },
     {
@@ -13415,7 +13497,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "8F608F2744F2130901431FBE10A7C21E4C67418D4DAEC155CB832DB81DA38FFB",
+      "generationFingerprint": "6B7C5BE5BD324731EE09E73C1E1FB8FC779859E87D864763FB2D82B48812D8D9",
       "docPath": "算子资料/算子名片/RegionDilation.md"
     },
     {
@@ -13637,7 +13719,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "A1EE635B8139B7C425B0532F6F7D64D7F6FB5FC41E45553A1FC9F86F123B5C15",
+      "generationFingerprint": "9D68339581671EAA4C154EC1E3ED3C70383077AAA988E515C69EF88B093D84E5",
       "docPath": "算子资料/算子名片/RegionErosion.md"
     },
     {
@@ -13939,7 +14021,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "644E88659C35E5EDDA571C9656FFA5707DA87459CE8468B63F7D6BD28F812D77",
+      "generationFingerprint": "23E18385404B07728891F39A75A476760D6C83E416BA5B95A3405E1A82EA0A71",
       "docPath": "算子资料/算子名片/RegionOpening.md"
     },
     {
@@ -14140,7 +14222,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "FFD8EF950387642655AD3BC0249814A3D57252AB6318BECF9E19886859CCF065",
+      "generationFingerprint": "5DE60F6817748793C4968801925F0208D1A10B2417CC5DE8419CBFB9E83264AC",
       "docPath": "算子资料/算子名片/RegionSkeleton.md"
     },
     {
@@ -14615,7 +14697,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider"
       ],
-      "generationFingerprint": "48FD858B9190667C9A3F80EB4F399B7009273B8125FB624C27CA077E99E855AC",
+      "generationFingerprint": "D86524153EB07C44C630514A9E29DA53AD0F38519C25C5360025F94CAEFA51F3",
       "docPath": "算子资料/算子名片/Thresholding.md"
     },
     {
@@ -15065,7 +15147,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "CB3C17DF21159F2DD784663147D73C74477A50A2620BCC593261D693D7A869A1",
+      "generationFingerprint": "25E132EE7A7A6F79EDC3547C7A74B7FC6AD5924A6FB9104BB59407F6F9762B46",
       "docPath": "算子资料/算子名片/CodeRecognition.md"
     },
     {
@@ -15497,7 +15579,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.ColorDetectionImageContractProvider"
       ],
-      "generationFingerprint": "56CBB45486B2D8374D2489089002FF3B76A24976753D78B0C3DACC32BCF97D6E",
+      "generationFingerprint": "BCD51E1113BB98053F9B1E5D96DDFCF8B216319AA771DD90B5592C02423C7490",
       "docPath": "算子资料/算子名片/ColorDetection.md"
     },
     {
@@ -16040,7 +16122,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FindContoursImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "98C3756AE75F052AB1D2DD8BC7DD013393BA9C05E77A3D9C64B1D8302E535DBE",
+      "generationFingerprint": "4AC4FDF728B181A6442B7CC8C2136B98D7C97528C6866F395B285759270F4BD1",
       "docPath": "算子资料/算子名片/ContourDetection.md"
     },
     {
@@ -16827,7 +16909,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.EdgeDetectionImageContractProvider"
       ],
-      "generationFingerprint": "175DEF4EC1EB7FBEDD0B89FBFD8947A144EAF4FB216BBC2A2F0D770AF1EA90D1",
+      "generationFingerprint": "12A4DE11A98317FEF3E364D202EE8ADECE129A77295A8AF565A0F6F49CBCE68D",
       "docPath": "算子资料/算子名片/EdgeDetection.md"
     },
     {
@@ -17573,7 +17655,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.HistogramImageContractProvider"
       ],
-      "generationFingerprint": "37994666668470E65352C9F9C9D5794E70FFEDEFDC8B62E22E8B464E522F4208",
+      "generationFingerprint": "BC7C1E6C1BDA5FB74183E5274ACA2B6CA67CF4BD4233512F07C56CA80EE632CA",
       "docPath": "算子资料/算子名片/HistogramAnalysis.md"
     },
     {
@@ -18433,7 +18515,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider"
       ],
-      "generationFingerprint": "383BA5301B8A6AF6EB67194CEA32B69481D7A68B1648BAF7BE1EC74ABBA0AF23",
+      "generationFingerprint": "CFEB419913689E131CEE9013AE7F375D8B5AD6DBD31B537FD09AB947E5C6C29C",
       "docPath": "算子资料/算子名片/PixelStatistics.md"
     },
     {
@@ -20177,7 +20259,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessEvaluationCore",
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "9A551170D8933C317E185F83716AF69194BDD0C5750FB79D780D4FC81F077770",
+      "generationFingerprint": "E368799E65E3B2B158E9EB3B706BB84B2CDAF27249A355A978DCE5B112244A8C",
       "docPath": "算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -22007,11 +22089,11 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 2,
+          "allowedVariantCount": 3,
           "verifiedSupportVariantCount": 1,
-          "verifiedConversionVariantCount": 1,
+          "verifiedConversionVariantCount": 2,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 2,
+          "verifiedRejectionVariantCount": 1,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -22019,14 +22101,14 @@
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs.",
+              "condition": "ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs.",
               "admission": "Allowed",
               "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1"
               ],
-              "conversionPolicy": "C3 -> Gray for feature and score computation; no depth scaling.",
-              "outputDepthPolicy": "Visualization and occlusion outputs remain 8-bit.",
+              "conversionPolicy": "C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3.",
+              "outputDepthPolicy": "Visualization output is CV_8UC3; occlusion output remains CV_8UC1.",
               "dynamicRangePolicy": "Legacy 0..255 matching intensity domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NONFINITE_INPUT",
@@ -22034,14 +22116,15 @@
             },
             {
               "mode": "Default",
-              "condition": "ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs.",
+              "condition": "ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs.",
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC3"
+                "CV_8UC3",
+                "CV_8UC4"
               ],
-              "conversionPolicy": "C3 -> Gray for feature and score computation; no depth scaling.",
-              "outputDepthPolicy": "Visualization and occlusion outputs remain 8-bit.",
+              "conversionPolicy": "C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3.",
+              "outputDepthPolicy": "Visualization output is CV_8UC3; occlusion output remains CV_8UC1.",
               "dynamicRangePolicy": "Legacy 0..255 matching intensity domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NONFINITE_INPUT",
@@ -22053,8 +22136,7 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8UC4"
+                "CV_8UC2"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -22068,11 +22150,11 @@
         {
           "inputPort": "Template",
           "contractVersion": "2.1",
-          "allowedVariantCount": 2,
+          "allowedVariantCount": 3,
           "verifiedSupportVariantCount": 1,
-          "verifiedConversionVariantCount": 1,
+          "verifiedConversionVariantCount": 2,
           "legacyCompatibilityVariantCount": 0,
-          "verifiedRejectionVariantCount": 2,
+          "verifiedRejectionVariantCount": 1,
           "unknownVariantCount": 0,
           "hasProductionSupport": true,
           "compatibilityOnly": false,
@@ -22080,14 +22162,14 @@
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs.",
+              "condition": "ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs.",
               "admission": "Allowed",
               "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1"
               ],
-              "conversionPolicy": "C3 -> Gray for feature and score computation; no depth scaling.",
-              "outputDepthPolicy": "Visualization and occlusion outputs remain 8-bit.",
+              "conversionPolicy": "C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3.",
+              "outputDepthPolicy": "Visualization output is CV_8UC3; occlusion output remains CV_8UC1.",
               "dynamicRangePolicy": "Legacy 0..255 matching intensity domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NONFINITE_INPUT",
@@ -22095,14 +22177,15 @@
             },
             {
               "mode": "Default",
-              "condition": "ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs.",
+              "condition": "ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs.",
               "admission": "Allowed",
               "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC3"
+                "CV_8UC3",
+                "CV_8UC4"
               ],
-              "conversionPolicy": "C3 -> Gray for feature and score computation; no depth scaling.",
-              "outputDepthPolicy": "Visualization and occlusion outputs remain 8-bit.",
+              "conversionPolicy": "C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3.",
+              "outputDepthPolicy": "Visualization output is CV_8UC3; occlusion output remains CV_8UC1.",
               "dynamicRangePolicy": "Legacy 0..255 matching intensity domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_NONFINITE_INPUT",
@@ -22114,8 +22197,7 @@
               "admission": "Rejected",
               "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8UC4"
+                "CV_8UC2"
               ],
               "conversionPolicy": "None",
               "outputDepthPolicy": "No output; rejected before the native image call.",
@@ -22131,7 +22213,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMatchingImageContractProvider"
       ],
-      "generationFingerprint": "90B30566DDF9BD8DC50C1970F31319295EBC9ACA019AA897FEF1EE5F1C45E852",
+      "generationFingerprint": "E816AE709393EDC048299D4BAE746BEE4AD51D9A818B7674879EDE83DB4E3F0E",
       "docPath": "算子资料/算子名片/LocalDeformableMatching.md"
     },
     {
@@ -23938,7 +24020,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingCore",
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingImageContractProvider"
       ],
-      "generationFingerprint": "68BBEA449932CDE7386544E64243C63670DE4B2F003A68F95E402FA66BF6D6B8",
+      "generationFingerprint": "109F3F1F15872549C123E37E4E398F1BCC4F244CE44E4C1FCCB14F8773268487",
       "docPath": "算子资料/算子名片/PlanarMatching.md"
     },
     {
@@ -26486,9 +26568,10 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
         "type:ClearVision.Product.Infrastructure.Operators.SparseGradientShapeEngine"
       ],
-      "generationFingerprint": "81D08AF0C0EAE69BF7A9F0DD7A464529639102E7E16884DFA41201CD10638511",
+      "generationFingerprint": "30C57F67DF7FA438A8EEF3607535189F451F7E54DAF183A73274DB7209ABE0BE",
       "docPath": "算子资料/算子名片/ShapeMatching.md"
     },
     {
@@ -27849,7 +27932,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "068A0CDF96C174E6CB1815FBB97501A4243E139856531947B92DD8CE3B6352C5",
+      "generationFingerprint": "F402DCAC5167C02BC73D632B1C09984876735EF9EC94B96E286439309E8DD02C",
       "docPath": "算子资料/算子名片/TemplateMatching.md"
     },
     {
@@ -28245,7 +28328,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "2CDDA1F495084746465635EE5BA5279C048E303865617B1BA84512D93F991A4D",
+      "generationFingerprint": "0C9F98BC26A57A7499597702E840E78B275DC2322AE2B97F61AFE5ABDCECBB65",
       "docPath": "算子资料/算子名片/DetectionSequenceJudge.md"
     },
     {
@@ -28863,7 +28946,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.EdgePairDefectImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "443169F14959B7C71C4935C6E9463C8559C4B9351FFC7D0823C3F5D6A770525D",
+      "generationFingerprint": "D2EAF823B494BFD5A4E451541C95E7F99742F92DFFD7394957F670F0736DF38A",
       "docPath": "算子资料/算子名片/EdgePairDefect.md"
     },
     {
@@ -30338,7 +30421,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SurfaceDefectDetectionImageContractProvider"
       ],
-      "generationFingerprint": "3D7CDD487321FF5DDAEADF571EA1BD3C1B6C2A70691934D526206E7BF18212A2",
+      "generationFingerprint": "D0A9F62158342119F72C03AC75C3F7B08544C5C93B8E261AA10275636A2F87BE",
       "docPath": "算子资料/算子名片/SurfaceDefectDetection.md"
     },
     {
@@ -30930,7 +31013,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "296218CE80312A15D48C32CC8CBE90DD2DBC1654C24C8EEA0B7B9B0604478BFC",
+      "generationFingerprint": "30B4AAAE92ADEB66D93B9394985DEAD918EA6A67EB206D4431C9A37040DF78E8",
       "docPath": "算子资料/算子名片/ArcCaliper.md"
     },
     {
@@ -31822,9 +31905,10 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine"
+        "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "25F765A77DF214E9F553576412C60A76FDD17ADEF2333A2AF82C26F2FE3F786C",
+      "generationFingerprint": "3232AC19C7B4106D52BDDD683A838A136E26F6929B81E0A2C78D6F24E2AD81D3",
       "docPath": "算子资料/算子名片/CaliperTool.md"
     },
     {
@@ -33525,9 +33609,10 @@
         "type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
-        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
+        "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "EA3C09720771692E0256FCBC0584ED3ADBB7A7472DD42493848EBA3E4ED8D5AC",
+      "generationFingerprint": "E2973EEECAE670562DEFA4022736E56E9A09DEF7D09546F79AFE1CF762C10398",
       "docPath": "算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -34088,7 +34173,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
       ],
-      "generationFingerprint": "D5184825042912C00B1090C3F4A23411AFE3855C06C13D9AD037334D936AD1AE",
+      "generationFingerprint": "98ECDBD5A960ABBC945F86391E0A80310BA44F852B5BF21BD4B1969432B9C192",
       "docPath": "算子资料/算子名片/ColorMeasurement.md"
     },
     {
@@ -34663,7 +34748,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "4A6B25B9324F2040B03175700E52D4D339687A6ED9B590CD87F2FEE772BA6317",
+      "generationFingerprint": "3D7E61290DBE6C31C3F005D596B677C6E220D4940E0A9FBB66EC085D507EE62F",
       "docPath": "算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -35774,7 +35859,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "E0B31DB31A7F682C0EA593D5C04D89E10E8EF5AC9983FB79E541A218235F8979",
+      "generationFingerprint": "664BF52732B8EDDF32FDE3CABBC3C0D9DBAFBD16168BC15BCA401D12BB69B456",
       "docPath": "算子资料/算子名片/GeometricTolerance.md"
     },
     {
@@ -36447,7 +36532,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "1ECBBD80EFAF05177FB4839DE10ACEB2D407FF3B82DE1031FD6272FBD2381CAF",
+      "generationFingerprint": "BE9DE05C55A4D39203A350ADFDA9A8B08AF45009E7617E58CBC2B44B93117B1C",
       "docPath": "算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -38123,7 +38208,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "9C2B721D99DDA16FE0A1394E2BFC0235CB3B0729521972524B22D2A5F70507E0",
+      "generationFingerprint": "CE777D31FE1A0179DD7C1978FD25CE91FDA623A0FBF2E7D516D0B5BF164D676B",
       "docPath": "算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -38415,7 +38500,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider"
       ],
-      "generationFingerprint": "1D685390B012341D5D107BA51B043A9F6DB6354D98648248F9C658EBF64EE959",
+      "generationFingerprint": "2E47691F647606F6FAFD3B905D8A976A784CCE0A3C5C3E43858FBAD192E53078",
       "docPath": "算子资料/算子名片/PhaseClosure.md"
     },
     {
@@ -38941,9 +39026,10 @@
         "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
         "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore"
       ],
-      "generationFingerprint": "E25D21C288849C821832CC0E6B438CE05B3085306639CCFFD971ED6C6E046249",
+      "generationFingerprint": "8347B6CC563E079915AEF6151DFA9679DD9D5DA22E81ADDB8896B15089F49D10",
       "docPath": "算子资料/算子名片/WidthMeasurement.md"
     },
     {
@@ -42831,7 +42917,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.UndistortCore",
         "type:ClearVision.Product.Infrastructure.Operators.UndistortImageContractProvider"
       ],
-      "generationFingerprint": "CE10FCB643819B286C643BB5854A72057F01D1161F7161E817099225CC205514",
+      "generationFingerprint": "E1ED5EBDCB99515BFD0657DF3388556D6CA64A129DB5F9DE1EDC613096EC4C58",
       "docPath": "算子资料/算子名片/Undistort.md"
     },
     {
@@ -43662,7 +43748,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider"
       ],
-      "generationFingerprint": "E7591B23C7659A9D26108E09BE97F3E1522B8C5B44BCD73729CC51602A040616",
+      "generationFingerprint": "AD47B212B806B1393DC2A03FE8E07B98D5FFCFD490426FC7CD9591B7810AFC8D",
       "docPath": "算子资料/算子名片/AnomalyDetection.md"
     },
     {
@@ -46005,7 +46091,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "AFFC1923D724D1286E06CCF597169CF848E864A059352090C5EC5464A9CA0118",
+      "generationFingerprint": "75AA58BA54FA6520623820876292B123493C0AB6A63D46E22A9909A3D6F618B6",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -46611,7 +46697,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "8F462A4F8A89196FF2F90B5535CCFBBF1912020841E448C7A30832CCC79FEAFD",
+      "generationFingerprint": "9CC2D75B341E5FC09AAE72F4930573A243CE17BCCF765CC7E9D8795CB5E6EB08",
       "docPath": "算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -49740,7 +49826,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "F41F46C7BB5CA4CB3C76C01A35D8B49CF3445306B9760033B273D125BD6FF426",
+      "generationFingerprint": "083C9A32577DBD88448CC3769D76AFCD0CAFF119C1DA23566748F8D83E0995AA",
       "docPath": "算子资料/算子名片/StringFormat.md"
     },
     {
@@ -52807,7 +52893,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "624A21F3EB034B9D73D1D99D09DB5E11BFABAD836EE96E1A1CDF634AABA1BFD0",
+      "generationFingerprint": "90941C8C972EE5AB506FAA3D1328F724E92331C1F36F6B6EAFF862F302E63C18",
       "docPath": "算子资料/算子名片/HttpRequest.md"
     },
     {
@@ -57398,7 +57484,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "5FEA7B5D5ECE7F86AEF1E5DA91C0CF3A22C539C804EE87741D4DDF3A4D73D993",
+      "generationFingerprint": "2984BB660450E878838DA7F966FC07B0905F7FD27A83A7D19422A0BB8B46D62C",
       "docPath": "算子资料/算子名片/ImageSave.md"
     },
     {
@@ -57446,7 +57532,7 @@
         "分类:OutputAndAuxiliary",
         "分类显示:输出与辅助",
         "生命周期:Stable",
-        "算法类型:自研"
+        "算法类型:基于OpenCV"
       ],
       "algorithm": "工位多路结果汇聚、有界集合归一化渲染与安全防注入文本导出",
       "inputPorts": [
@@ -57675,7 +57761,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "89E007E59DBF28941A4C3ECBEA5D38CA0E6DC200739C52C567ADC1C592BF9A61",
+      "generationFingerprint": "17BC7B469978CD28A90E6B99520EB4E95F5AF7BE66CC98F970FA435672BE140A",
       "docPath": "算子资料/算子名片/ResultOutput.md"
     },
     {

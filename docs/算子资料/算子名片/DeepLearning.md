@@ -188,7 +188,7 @@
 | `TopClassLabel` | ALL(TaskType == ImageClassification) | `DEEP_LEARNING_CLASSIFICATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AFFC1923D724D1286E06CCF597169CF848E864A059352090C5EC5464A9CA0118`
+- 组合指纹 (Generation Fingerprint)：`75AA58BA54FA6520623820876292B123493C0AB6A63D46E22A9909A3D6F618B6`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningTaskResolver`
 - `type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator`
 - `type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver`
@@ -239,4 +239,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
