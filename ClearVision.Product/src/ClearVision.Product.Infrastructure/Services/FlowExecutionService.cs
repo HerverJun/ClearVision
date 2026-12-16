@@ -1756,6 +1756,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         }
 
         result.Errors.AddRange(ValidateConnectedOutputAvailability(flow));
+        result.Errors.AddRange(ValidateConnectedPortTypeCompatibility(flow));
 
         if (!hasInputOperator)
         {
@@ -2330,24 +2331,32 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         {
             foreach (var connection in incomingConnections)
             {
+                var sourceOperator = inputPreparationIndex.GetSourceOperator(connection.SourceOperatorId);
+                var sourcePort = sourceOperator != null
+                    ? inputPreparationIndex.GetSourcePort(connection.SourceOperatorId, connection.SourcePortId)
+                    : null;
+                var targetPort = inputPreparationIndex.GetTargetPort(op.Id, connection.TargetPortId);
+
+                if (sourcePort != null && targetPort != null)
+                {
+                    ValidateConnectedPortStaticCompatibility(sourceOperator, sourcePort, op, targetPort);
+                }
+
                 if (operatorOutputs.TryGetValue(connection.SourceOperatorId, out var sourceOutputs))
                 {
                     // 按源算子类型选择条件分支特殊处理或普通端口映射。
-                    var sourceOperator = inputPreparationIndex.GetSourceOperator(connection.SourceOperatorId);
-
                     if (sourceOperator?.Type == OperatorType.ConditionalBranch)
                     {
                         // 条件分支只向被激活的输出端口传播数据。
-                        var sourcePort = inputPreparationIndex.GetSourcePort(connection.SourceOperatorId, connection.SourcePortId);
                         if (sourcePort != null)
                         {
                             var portName = sourcePort.Name;
-                            var targetPort = inputPreparationIndex.GetTargetPort(op.Id, connection.TargetPortId);
                             // Forward source output data only when the source port produced a non-null value.
                             if (sourceOutputs.TryGetValue(portName, out var portData) && portData != null)
                             {
                                 if (targetPort != null)
                                 {
+                                    ValidateConnectedPortRuntimeValue(sourceOperator, sourcePort, op, targetPort, portData);
                                     inputs[targetPort.Name] = portData;
                                 }
 
@@ -2369,24 +2378,17 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     else
                     {
                         // 普通算子只使用端口元数据做精确映射和受控的单输出图像别名。
-                        Port? sourcePort = null;
-                        Port? targetPort = null;
-                        if (sourceOperator != null)
+                        if (sourceOperator != null && sourcePort != null && targetPort != null)
                         {
-                            sourcePort = inputPreparationIndex.GetSourcePort(connection.SourceOperatorId, connection.SourcePortId);
-                            targetPort = inputPreparationIndex.GetTargetPort(op.Id, connection.TargetPortId);
-
                             // 【Bug 4 修复】基于端口名称的精确映射
-                            if (sourcePort != null && targetPort != null)
+                            // 按源端口解析实际输出数据，兼容 Image/Output/端口名等历史键。
+                            if (TryResolveConnectedSourceOutputData(sourceOutputs, sourceOperator, sourcePort, out var data) && data != null)
                             {
-                                // 按源端口解析实际输出数据，兼容 Image/Output/端口名等历史键。
-                                if (TryResolveConnectedSourceOutputData(sourceOutputs, sourceOperator, sourcePort, out var data) && data != null)
-                                {
-                                    // 按目标端口名写入，避免源/目标端口名不一致时丢输入。
-                                    // 例如：源输出 "Image" -> 目标输入 "Background"
-                                    inputs[targetPort.Name] = data;
-                                    PropagateSpatialContextForConnection(sourceOutputs, connection, sourceOperator, sourcePort, targetPort, inputs);
-                                }
+                                ValidateConnectedPortRuntimeValue(sourceOperator, sourcePort, op, targetPort, data);
+                                // 按目标端口名写入，避免源/目标端口名不一致时丢输入。
+                                // 例如：源输出 "Image" -> 目标输入 "Background"
+                                inputs[targetPort.Name] = data;
+                                PropagateSpatialContextForConnection(sourceOutputs, connection, sourceOperator, sourcePort, targetPort, inputs);
                             }
                         }
 
@@ -2740,6 +2742,74 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         data = null;
         return false;
+    }
+
+    private static void ValidateConnectedPortStaticCompatibility(
+        Operator? sourceOperator,
+        Port sourcePort,
+        Operator targetOperator,
+        Port targetPort)
+    {
+        if (PortDataTypeCompatibility.AreCompatible(sourcePort.DataType, targetPort.DataType))
+        {
+            return;
+        }
+
+        var sourceName = sourceOperator?.Name ?? "Unknown";
+        throw new OperatorInputPreparationException(
+            "PORT_TYPE_MISMATCH",
+            $"算子 '{sourceName}' 输出端口 '{sourcePort.Name}' ({sourcePort.DataType}) 与算子 '{targetOperator.Name}' 输入端口 '{targetPort.Name}' ({targetPort.DataType}) 静态类型不兼容。" +
+            PortDataTypeCompatibility.BuildMismatchMessage(sourcePort.DataType, targetPort.DataType));
+    }
+
+    private static void ValidateConnectedPortRuntimeValue(
+        Operator? sourceOperator,
+        Port sourcePort,
+        Operator targetOperator,
+        Port targetPort,
+        object data)
+    {
+        if (sourcePort.DataType != PortDataType.Any ||
+            targetPort.DataType is PortDataType.Any or PortDataType.String)
+        {
+            return;
+        }
+
+        if (PortRuntimeValueValidator.IsRuntimeValueCompatible(targetPort.DataType, data, out var mismatchReason))
+        {
+            return;
+        }
+
+        var sourceName = sourceOperator?.Name ?? "Unknown";
+        throw new OperatorInputPreparationException(
+            "PORT_RUNTIME_TYPE_MISMATCH",
+            $"算子 '{sourceName}' 通用输出端口 '{sourcePort.Name}' (Any) 传输的运行时值无法绑定到算子 '{targetOperator.Name}' 输入端口 '{targetPort.Name}' ({targetPort.DataType})。{mismatchReason}");
+    }
+
+    private static List<string> ValidateConnectedPortTypeCompatibility(OperatorFlow flow)
+    {
+        var errors = new List<string>();
+        foreach (var connection in flow.Connections)
+        {
+            var sourceOperator = flow.Operators.FirstOrDefault(op => op.Id == connection.SourceOperatorId);
+            var targetOperator = flow.Operators.FirstOrDefault(op => op.Id == connection.TargetOperatorId);
+            var sourcePort = sourceOperator?.OutputPorts.FirstOrDefault(port => port.Id == connection.SourcePortId);
+            var targetPort = targetOperator?.InputPorts.FirstOrDefault(port => port.Id == connection.TargetPortId);
+            if (sourceOperator == null || targetOperator == null || sourcePort == null || targetPort == null)
+            {
+                continue;
+            }
+
+            if (!PortDataTypeCompatibility.AreCompatible(sourcePort.DataType, targetPort.DataType))
+            {
+                errors.Add(
+                    $"PORT_TYPE_MISMATCH: 算子 '{sourceOperator.Name}' 输出端口 '{sourcePort.Name}' ({sourcePort.DataType}) " +
+                    $"与算子 '{targetOperator.Name}' 输入端口 '{targetPort.Name}' ({targetPort.DataType}) 类型不兼容。" +
+                    PortDataTypeCompatibility.BuildMismatchMessage(sourcePort.DataType, targetPort.DataType));
+            }
+        }
+
+        return errors;
     }
 
     private static List<string> ValidateConnectedOutputAvailability(OperatorFlow flow)

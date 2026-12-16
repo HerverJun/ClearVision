@@ -1,8 +1,12 @@
 import type { Edge, Node } from '@vue-flow/core';
 import {
+  arePortTypesCompatible,
   canonicalizeOperatorPortType,
+  findIncompatibleFlowEdges,
   getPortTypeColor,
+  getPortTypeMismatchMessage,
   normalizePortType,
+  type IncompatibleFlowEdgeDiagnostic,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
 import {
   buildOperatorNodeConfig,
@@ -44,6 +48,9 @@ export interface FlowEdgeData {
   sourcePortName: string;
   targetPortName: string;
   dataType: string;
+  targetDataType?: string;
+  isCompatible?: boolean;
+  incompatibilityMessage?: string;
 }
 
 export type StudioFlowNode = Node<OperatorNodeData, Record<string, never>, 'operator'> & {
@@ -233,7 +240,13 @@ export function deserializeFlowToGraph(
 
     if (!sourcePort || !targetPort) continue;
 
-    const stroke = getPortTypeColor(sourcePort.dataType) || '#5ac8fa';
+    const isCompatible = arePortTypesCompatible(sourcePort.dataType, targetPort.dataType);
+    const incompatibilityMessage = isCompatible
+      ? ''
+      : getPortTypeMismatchMessage(sourcePort.dataType, targetPort.dataType);
+    const stroke = isCompatible
+      ? getPortTypeColor(sourcePort.dataType) || '#5ac8fa'
+      : '#ef4444';
     edges.push({
       id,
       source: sourceId,
@@ -242,11 +255,16 @@ export function deserializeFlowToGraph(
       targetHandle: targetPort.id,
       type: 'default',
       animated: false,
-      style: { stroke, strokeWidth: 2 },
+      style: isCompatible
+        ? { stroke, strokeWidth: 2 }
+        : { stroke, strokeWidth: 2, strokeDasharray: '6 4' },
       data: {
         sourcePortName: sourcePort.name,
         targetPortName: targetPort.name,
         dataType: sourcePort.dataType,
+        targetDataType: targetPort.dataType,
+        isCompatible,
+        ...(incompatibilityMessage ? { incompatibilityMessage } : {}),
       },
     });
   }
@@ -388,6 +406,8 @@ export function createOperatorFlowNode(
     },
   };
 }
+
+export { findIncompatibleFlowEdges, type IncompatibleFlowEdgeDiagnostic };
 
 export {
   buildNodeHelpText,

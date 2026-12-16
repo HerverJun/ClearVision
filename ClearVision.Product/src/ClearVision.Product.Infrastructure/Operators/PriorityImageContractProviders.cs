@@ -347,7 +347,7 @@ public sealed class ImageNormalizeImageContractProvider : IOperatorImageContract
         return imageInputPorts.Select(port => new ImageInputContract(
             port,
             Depths,
-            [1, 3],
+            [1, 3, 4],
             Depths,
             "Admission is exact for Method + effective ColorMode + Depth + Channels.",
             "Only explicitly listed normalization conversions are allowed.",
@@ -384,17 +384,17 @@ public sealed class ImageNormalizeImageContractProvider : IOperatorImageContract
     private static void AddMinMaxColorVariants(List<ImageContractVariant> variants)
     {
         variants.AddRange(ImageContractVariantFactory.Allowed(
-            "MinMax:PerChannel", Depths, [3], "Each channel is normalized independently.",
+            "MinMax:PerChannel", Depths, [3, 4], "Each channel is normalized independently.",
             (_, _) => ImageContractVerification.VerifiedSupport,
-            "Split/normalize/merge without depth conversion.", "Preserve input depth and C3.", "Per-channel Alpha/Beta target range.",
+            "Split/normalize/merge without depth conversion.", "Preserve input depth and channel count.", "Per-channel Alpha/Beta target range.",
             "E2_STAGE2_CLOSURE", failureCode: "IMAGE_NORMALIZE_NONFINITE_INPUT"));
         variants.AddRange(ImageContractVariantFactory.Allowed(
-            "MinMax:LumaOnly", ["CV_8U", "CV_16U", "CV_32F"], [3], "BGR->YUV luma normalization; CvtColor supports 8U/16U/32F.",
+            "MinMax:LumaOnly", ["CV_8U", "CV_16U", "CV_32F"], [3, 4], "BGR->YUV luma normalization (preserving Alpha for C4); CvtColor supports 8U/16U/32F.",
             (_, _) => ImageContractVerification.VerifiedConversion,
-            "BGR->YUV, normalize Y, YUV->BGR.", "Preserve input depth and C3.", "Luma Alpha/Beta target range.",
+            "BGR->YUV, normalize Y, YUV->BGR (preserving Alpha for C4).", "Preserve input depth and channel count.", "Luma Alpha/Beta target range.",
             "E2_STAGE2_CLOSURE", failureCode: "IMAGE_NORMALIZE_NONFINITE_INPUT"));
         variants.AddRange(ImageContractVariantFactory.Rejected(
-            "MinMax:LumaOnly", ["CV_64F"], [3],
+            "MinMax:LumaOnly", ["CV_64F"], [3, 4],
             "The installed BGR<->YUV conversion path does not admit CV_64F.",
             "IMAGE_MODE_DEPTH_UNSUPPORTED", "E2_STAGE2_CLOSURE"));
     }
@@ -402,15 +402,15 @@ public sealed class ImageNormalizeImageContractProvider : IOperatorImageContract
     private static void AddZScoreColorVariants(List<ImageContractVariant> variants)
     {
         variants.AddRange(ImageContractVariantFactory.Allowed(
-            "ZScore:PerChannel", Depths, [3], "Each channel is narrowed to CV_32F and standardized independently.",
+            "ZScore:PerChannel", Depths, [3, 4], "Each channel is narrowed to CV_32F and standardized independently.",
             (_, _) => ImageContractVerification.VerifiedConversion,
-            "Split, explicit CV_32F conversion, z-score, merge.", "CV_32FC3.", "Per-channel mean 0 / population sigma 1 when non-degenerate.",
+            "Split, explicit CV_32F conversion, z-score, merge.", "CV_32F preserving channel count.", "Per-channel mean 0 / population sigma 1 when non-degenerate.",
             "E2_STAGE2_CLOSURE", failureCode: "IMAGE_NORMALIZE_NONFINITE_INPUT",
             inputValuePolicy: depth => depth == "CV_64F"
                 ? ImageContractInputValuePolicy.RequireFiniteFloat32Representable
                 : ImageContractVariantFactory.DefaultValuePolicy(depth)));
         variants.AddRange(ImageContractVariantFactory.Rejected(
-            "ZScore:LumaOnly", Depths, [3],
+            "ZScore:LumaOnly", Depths, [3, 4],
             "Color ZScore requires ColorMode=PerChannel.",
             "IMAGE_MODE_UNSUPPORTED", "E2_STAGE1_REGRESSION"));
     }
@@ -418,17 +418,17 @@ public sealed class ImageNormalizeImageContractProvider : IOperatorImageContract
     private static void AddHistogramColorVariants(List<ImageContractVariant> variants)
     {
         variants.AddRange(ImageContractVariantFactory.Allowed(
-            "Histogram:PerChannel", Depths, [3], "Each channel is explicitly converted to and equalized in CV_8U.",
+            "Histogram:PerChannel", Depths, [3, 4], "Each channel is explicitly converted to and equalized in CV_8U.",
             (_, _) => ImageContractVerification.VerifiedConversion,
-            "Split, explicit 8-bit histogram normalization, merge.", "CV_8UC3.", "Per-channel 8-bit equalization domain.",
+            "Split, explicit 8-bit histogram normalization, merge.", "CV_8U preserving channel count.", "Per-channel 8-bit equalization domain.",
             "E2_STAGE2_CLOSURE", failureCode: "IMAGE_NORMALIZE_NONFINITE_INPUT"));
         variants.AddRange(ImageContractVariantFactory.Allowed(
-            "Histogram:LumaOnly", ["CV_8U", "CV_16U", "CV_32F"], [3], "BGR->YUV luma equalization with explicit 8-bit fallback when required.",
+            "Histogram:LumaOnly", ["CV_8U", "CV_16U", "CV_32F"], [3, 4], "BGR->YUV luma equalization (preserving Alpha for C4) with explicit 8-bit fallback when required.",
             (_, _) => ImageContractVerification.VerifiedConversion,
-            "BGR->YUV, explicit 8-bit luma equalization, YUV->BGR.", "CV_8UC3 when luma conversion requires the explicit byte domain.", "8-bit equalization domain.",
+            "BGR->YUV, explicit 8-bit luma equalization, YUV->BGR (preserving Alpha for C4).", "CV_8U preserving channel count when luma conversion requires the explicit byte domain.", "8-bit equalization domain.",
             "E2_STAGE2_CLOSURE", failureCode: "IMAGE_NORMALIZE_NONFINITE_INPUT"));
         variants.AddRange(ImageContractVariantFactory.Rejected(
-            "Histogram:LumaOnly", ["CV_64F"], [3],
+            "Histogram:LumaOnly", ["CV_64F"], [3, 4],
             "The installed BGR<->YUV conversion path does not admit CV_64F.",
             "IMAGE_MODE_DEPTH_UNSUPPORTED", "E2_STAGE2_CLOSURE"));
     }
@@ -600,17 +600,17 @@ public sealed class LocalDeformableMatchingImageContractProvider : IOperatorImag
         return imageInputPorts.Select(port =>
         {
             var variants = ImageContractVariantFactory.Allowed(
-                "Default", ["CV_8U"], [1, 3],
-                "ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs.",
+                "Default", ["CV_8U"], [1, 3, 4],
+                "ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs.",
                 (_, channels) => channels == 1
                     ? ImageContractVerification.VerifiedSupport
                     : ImageContractVerification.VerifiedConversion,
-                "C3 -> Gray for feature and score computation; no depth scaling.",
-                "Visualization and occlusion outputs remain 8-bit.",
+                "C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3.",
+                "Visualization output is CV_8UC3; occlusion output remains CV_8UC1.",
                 "Legacy 0..255 matching intensity domain.",
                 "E2_STAGE12_REGRESSION").ToList();
             variants.AddRange(ImageContractVariantFactory.Rejected(
-                "Default", ["CV_8U"], [2, 4],
+                "Default", ["CV_8U"], [2],
                 "Unsupported image channel count for local deformable matching.",
                 "IMAGE_CHANNELS_UNSUPPORTED",
                 "E2_STAGE12_REGRESSION"));
@@ -618,7 +618,7 @@ public sealed class LocalDeformableMatchingImageContractProvider : IOperatorImag
             return new ImageInputContract(
                 port,
                 ["CV_8U"],
-                [1, 3],
+                [1, 3, 4],
                 ["CV_8U"],
                 "Verified local deformable matching input domain.",
                 "BGR inputs are converted to grayscale for ORB and template scoring.",

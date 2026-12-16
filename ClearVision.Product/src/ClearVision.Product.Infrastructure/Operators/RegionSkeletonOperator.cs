@@ -247,7 +247,7 @@ public class RegionSkeletonOperator : OperatorBase
 
     private Mat CreateVisualization(Mat bg, Region orig, Region skel, List<Point> ends, List<Point> branches)
     {
-        var res = bg.Clone();
+        var res = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(bg);
         using var skelMat = skel.ToMat();
         var bbox = skel.BoundingBox;
         var roi = new Rect(bbox.X, bbox.Y, skelMat.Width, skelMat.Height);

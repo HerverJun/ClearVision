@@ -223,7 +223,7 @@ public class TemplateMatchOperator : OperatorBase
                 return Task.FromResult(CreateNoMatchOutput(src, methodDescriptor, preparedTemplate.Size(), "No match above threshold.", poseSearch));
             }
 
-            var resultImage = src.Clone();
+            var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
             foreach (var match in matches)
             {
                 Cv2.Rectangle(resultImage, match.TopLeft, match.BottomRight, new Scalar(0, 255, 0), 2);
@@ -370,14 +370,7 @@ public class TemplateMatchOperator : OperatorBase
 
     private static Mat ToGray(Mat src)
     {
-        if (src.Channels() == 1)
-        {
-            return src.Clone();
-        }
-
-        var gray = new Mat();
-        Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        return gray;
+        return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
     }
 
     private static Mat BuildEdgeMap(Mat gray)
@@ -1866,7 +1859,7 @@ public class TemplateMatchOperator : OperatorBase
         string failureReason,
         PoseSearchOptions? poseSearchOptions = null)
     {
-        var resultImage = sourceImage.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(sourceImage);
         var position = new Position(0, 0);
         var poseSearchEnabled = poseSearchOptions?.Enabled ?? false;
         var output = new Dictionary<string, object>

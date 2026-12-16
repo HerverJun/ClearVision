@@ -37,6 +37,12 @@ internal static class IndustrialCaliperKernel
         int sampleCount,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(gray);
+        if (gray.Channels() != 1)
+        {
+            throw new ArgumentException("IndustrialCaliperKernel expects a single-channel image.", nameof(gray));
+        }
+
         var profile = new double[Math.Max(sampleCount, 2)];
         var dx = end.X - start.X;
         var dy = end.Y - start.Y;
@@ -397,6 +403,11 @@ internal static class IndustrialCaliperKernel
 
     private static double SampleGrayBilinear(Mat gray, double x, double y)
     {
+        if (gray.Channels() != 1)
+        {
+            throw new ArgumentException("IndustrialCaliperKernel expects a single-channel image.", nameof(gray));
+        }
+
         var clampedX = Math.Clamp(x, 0.0, gray.Width - 1.0);
         var clampedY = Math.Clamp(y, 0.0, gray.Height - 1.0);
         var x0 = (int)Math.Floor(clampedX);
@@ -418,9 +429,15 @@ internal static class IndustrialCaliperKernel
 
     private static double SampleGray(Mat gray, int x, int y)
     {
+        if (gray.Channels() != 1)
+        {
+            throw new ArgumentException("IndustrialCaliperKernel expects a single-channel image.", nameof(gray));
+        }
+
         return gray.Depth() switch
         {
             MatType.CV_8U => gray.At<byte>(y, x),
+            MatType.CV_16U => gray.At<ushort>(y, x),
             MatType.CV_32F => gray.At<float>(y, x),
             MatType.CV_64F => gray.At<double>(y, x),
             _ => gray.At<byte>(y, x)

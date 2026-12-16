@@ -221,4 +221,71 @@ export function canonicalizeOperatorPortType(operatorType, portName, direction, 
     return normalizePortType(declaredType);
 }
 
+export function findIncompatibleFlowEdges(nodes, edges) {
+    if (!Array.isArray(nodes) || !Array.isArray(edges)) {
+        return [];
+    }
+
+    const nodeMap = new Map();
+    for (const node of nodes) {
+        if (node && node.id !== undefined && node.id !== null) {
+            nodeMap.set(String(node.id), node);
+        }
+    }
+
+    const diagnostics = [];
+    for (const edge of edges) {
+        if (!edge) continue;
+        const sourceNode = nodeMap.get(String(edge.source ?? ''));
+        const targetNode = nodeMap.get(String(edge.target ?? ''));
+        if (!sourceNode || !targetNode) continue;
+
+        const outputs = sourceNode.data?.outputs ?? sourceNode.outputs ?? [];
+        const inputs = targetNode.data?.inputs ?? targetNode.inputs ?? [];
+        if (!Array.isArray(outputs) || !Array.isArray(inputs)) continue;
+
+        const sourceHandle = edge.sourceHandle !== undefined && edge.sourceHandle !== null ? String(edge.sourceHandle) : '';
+        const targetHandle = edge.targetHandle !== undefined && edge.targetHandle !== null ? String(edge.targetHandle) : '';
+        const fallbackSourceName = String(edge.data?.sourcePortName ?? '');
+        const fallbackTargetName = String(edge.data?.targetPortName ?? '');
+
+        const sourcePort = outputs.find((p) => String(readPortValue(p, 'id', 'Id') ?? '') === sourceHandle)
+            || (fallbackSourceName ? outputs.find((p) => String(readPortValue(p, 'name', 'Name') ?? '') === fallbackSourceName) : undefined);
+        const targetPort = inputs.find((p) => String(readPortValue(p, 'id', 'Id') ?? '') === targetHandle)
+            || (fallbackTargetName ? inputs.find((p) => String(readPortValue(p, 'name', 'Name') ?? '') === fallbackTargetName) : undefined);
+        if (!sourcePort || !targetPort) continue;
+
+        const sourceOperatorType = String(sourceNode.data?.operatorType ?? sourceNode.type ?? '');
+        const targetOperatorType = String(targetNode.data?.operatorType ?? targetNode.type ?? '');
+        const sourcePortName = String(readPortValue(sourcePort, 'name', 'Name') ?? '');
+        const targetPortName = String(readPortValue(targetPort, 'name', 'Name') ?? '');
+        const rawSourceType = readPortValue(sourcePort, 'dataType', 'DataType', 'type', 'Type') ?? 'Any';
+        const rawTargetType = readPortValue(targetPort, 'dataType', 'DataType', 'type', 'Type') ?? 'Any';
+
+        const sourceType = resolvePortTypeName(
+            canonicalizeOperatorPortType(sourceOperatorType, sourcePortName, 'output', rawSourceType)
+        );
+        const targetType = resolvePortTypeName(
+            canonicalizeOperatorPortType(targetOperatorType, targetPortName, 'input', rawTargetType)
+        );
+
+        if (!arePortTypesCompatible(sourceType, targetType)) {
+            diagnostics.push({
+                edgeId: String(edge.id ?? ''),
+                sourceNodeId: String(edge.source ?? ''),
+                targetNodeId: String(edge.target ?? ''),
+                sourcePortId: String(readPortValue(sourcePort, 'id', 'Id') ?? ''),
+                targetPortId: String(readPortValue(targetPort, 'id', 'Id') ?? ''),
+                sourcePortName,
+                targetPortName,
+                sourceType,
+                targetType,
+                message: getPortTypeMismatchMessage(sourceType, targetType)
+            });
+        }
+    }
+
+    return diagnostics;
+}
+
 export { PORT_TYPE_DEFINITIONS };

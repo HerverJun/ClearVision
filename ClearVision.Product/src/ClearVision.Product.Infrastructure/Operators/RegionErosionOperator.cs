@@ -231,7 +231,7 @@ public class RegionErosionOperator : OperatorBase
 
     private Mat CreateVisualization(Mat background, Region original, Region eroded)
     {
-        var result = background.Clone();
+        var result = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(background);
 
         // 绘制原始区域轮廓（半透明）
         using var originalMat = original.ToMat();

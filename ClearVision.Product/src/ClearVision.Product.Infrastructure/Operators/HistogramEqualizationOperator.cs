@@ -17,7 +17,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [AlgorithmInfo(
     Name = "全局直方图均衡化与自适应局部直方图均衡化",
     CoreApi = "Cv2.EqualizeHist / Cv2.CreateCLAHE / CLAHE.Apply / OperatorImageDepthHelper",
-    ImplementationStrategy = "通过 OperatorImageDepthHelper 将单通道或分解通道转换至 8 位兼容域，按 Method 执行全局 EqualizeHist 或正方形网格 CLAHE 后还原至输入位深；多通道图像默认仅均衡亮度通道（Global 用 YUV-Y，CLAHE 用 Lab-L），也可开启逐通道独立均衡。",
+    ImplementationStrategy = "通过 OperatorImageDepthHelper 将单通道或分解通道转换至 8 位兼容域，按 Method 执行全局 EqualizeHist 或正方形网格 CLAHE 后还原至输入位深；多通道图像默认仅均衡亮度通道（Global 用 YUV-Y，CLAHE 用 Lab-L，4 通道输入先剥离 Alpha 对 BGR 处理后再合并回原 Alpha），也可开启逐通道独立均衡。",
     TimeComplexity = "O(W×H×C)",
     TypicalLatency = "百万像素单通道或亮度通道均衡耗时约数毫秒；非 8U 位深图像额外包含极值统计与位深往返映射开销",
     SpaceComplexity = "O(W×H×C)",
@@ -26,7 +26,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "非 CV_8U 位深输入会先经字节兼容量化在 8 位直方图域完成均衡再映射回原位深，精细灰阶可能存在 8 位桶量化损失", "CLAHE 模式下的网格固定为 TileGridSize×TileGridSize 正方形划分（如需非对称宽高网格可使用 CLAHE增强 算子）" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待增强对比度的源图像，支持单通道灰度或多通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待增强对比度的源图像，支持单通道灰度或 3/4 通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。")]
 [OutputPort("Image", "输出图像", PortDataType.Image, Description = "直方图均衡化后的输出图像，保持与输入图像相同的分辨率、通道数与位深。")]
 [OperatorParam("Method", "方法", "enum", Description = "直方图均衡化算法：Global 执行整图累积分布直方图均衡，CLAHE 执行限幅局部网格自适应直方图均衡。", DefaultValue = "Global", Options = new[] { "Global|全局均衡化", "CLAHE|CLAHE自适应" })]
 [OperatorParam("ClipLimit", "裁剪限制", "double", Description = "仅 CLAHE 模式生效的局部直方图对比度裁剪上限（范围 0.0~100.0），用于抑制局部平坦背景的噪声放大。", DefaultValue = 2.0, Min = 0.0, Max = 100.0)]
@@ -239,6 +239,35 @@ public class HistogramEqualizationOperator : OperatorBase
         ColorConversionCodes fromColorSpace,
         Func<Mat, Mat> processor)
     {
+        if (src.Channels() == 4)
+        {
+            using var bgr = new Mat();
+            Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
+            using var alpha = new Mat();
+            Cv2.ExtractChannel(src, alpha, 3);
+            using var processedBgr = ApplyLumaChannelByteCompatible(bgr, toColorSpace, fromColorSpace, processor);
+
+            Cv2.Split(processedBgr, out var bgrChannels);
+            try
+            {
+                var bgraResult = new Mat();
+                Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], alpha], bgraResult);
+                return bgraResult;
+            }
+            finally
+            {
+                foreach (var mat in bgrChannels)
+                {
+                    mat.Dispose();
+                }
+            }
+        }
+
+        if (src.Channels() != 3)
+        {
+            throw new InvalidOperationException($"Unsupported image channel count for luma equalization: {src.Channels()}. Expected 1, 3, or 4 channels.");
+        }
+
         using var converted = new Mat();
         Cv2.CvtColor(src, converted, toColorSpace);
         Cv2.Split(converted, out var channels);

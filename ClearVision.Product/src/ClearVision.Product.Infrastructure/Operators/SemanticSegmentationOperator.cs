@@ -695,19 +695,7 @@ public sealed class SemanticSegmentationOperator : OperatorBase
 
     private static Mat EnsureThreeChannel(Mat image)
     {
-        if (image.Channels() == 3)
-        {
-            return image.Clone();
-        }
-
-        if (image.Channels() == 1)
-        {
-            var converted = new Mat();
-            Cv2.CvtColor(image, converted, ColorConversionCodes.GRAY2BGR);
-            return converted;
-        }
-
-        throw new InvalidOperationException($"Unsupported image channel count: {image.Channels()}.");
+        return OperatorImageDepthHelper.EnsureBgrColor(image);
     }
 
     private static Mat BuildColoredMap(Mat classMap, int numClasses)
