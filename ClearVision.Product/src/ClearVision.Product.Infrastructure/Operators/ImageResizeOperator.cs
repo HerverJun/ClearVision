@@ -70,7 +70,7 @@ public class ImageResizeOperator : OperatorBase
         }
 
         var dst = new Mat();
-        InterpolationFlags interpFlag = interpolation.ToLower() switch
+        InterpolationFlags interpFlag = interpolation.Trim().ToLowerInvariant() switch
         {
             "nearest" => InterpolationFlags.Nearest,
             "linear" => InterpolationFlags.Linear,

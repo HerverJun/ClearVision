@@ -261,7 +261,7 @@ public class HttpRequestOperator : OperatorBase
         }
 
         var validMethods = new[] { "GET", "POST", "PUT", "DELETE", "PATCH" };
-        if (!validMethods.Contains(method.ToUpper()))
+        if (!validMethods.Contains(method.Trim().ToUpperInvariant()))
         {
             return ValidationResult.Invalid($"Method 必须是以下之一: {string.Join(", ", validMethods)}");
         }

@@ -29,7 +29,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(W×H×C_out)",
     SuitableUseCases = new[] { "边缘检测、阈值分割或模板匹配前将三通道 BGR 彩色图像转换为单通道灰度图像", "颜色分选、色差检测或色相分割前将 BGR 图像转换至 HSV 或 YUV 空间解耦亮度与色度" },
     UnsuitableUseCases = new[] { "需要 ICC 设备特性文件校准的高精度印刷色彩管理转换", "输入图像实际通道数与转换代码源格式不匹配（如对单通道灰度图直接执行 BGR2HSV）" },
-    KnownLimitations = new[] { "当前运行时对转换代码执行 ToUpper() 大写归一化，大小写混合分支（如 BGR2Lab）在 switch 中未大写对齐时会回退至 BGR2GRAY", "SourceChannels 参数仅作参数配置合法性校验，执行期不会自动重塑输入图像的真实通道数" },
+    KnownLimitations = new[] { "SourceChannels 参数仅作参数配置合法性校验，执行期不会自动重塑输入图像的真实通道数" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待转换颜色空间的源图像，其真实通道数（1/3/4 通道）与位深（常见 CV_8U/CV_16U/CV_32F）需符合所选转换方向。")]
@@ -44,6 +44,87 @@ public class ColorConversionOperator : OperatorBase
     {
     }
 
+    internal static bool TryResolveConversionCode(
+        string? rawCode,
+        out ColorConversionCodes code,
+        out string canonicalCode)
+    {
+        if (string.IsNullOrWhiteSpace(rawCode))
+        {
+            code = default;
+            canonicalCode = string.Empty;
+            return false;
+        }
+
+        switch (rawCode.Trim().ToUpperInvariant())
+        {
+            case "BGR2GRAY":
+                code = ColorConversionCodes.BGR2GRAY;
+                canonicalCode = "BGR2GRAY";
+                return true;
+            case "GRAY2BGR":
+                code = ColorConversionCodes.GRAY2BGR;
+                canonicalCode = "GRAY2BGR";
+                return true;
+            case "BGR2HSV":
+                code = ColorConversionCodes.BGR2HSV;
+                canonicalCode = "BGR2HSV";
+                return true;
+            case "HSV2BGR":
+                code = ColorConversionCodes.HSV2BGR;
+                canonicalCode = "HSV2BGR";
+                return true;
+            case "BGR2LAB":
+                code = ColorConversionCodes.BGR2Lab;
+                canonicalCode = "BGR2Lab";
+                return true;
+            case "LAB2BGR":
+                code = ColorConversionCodes.Lab2BGR;
+                canonicalCode = "Lab2BGR";
+                return true;
+            case "BGR2YUV":
+                code = ColorConversionCodes.BGR2YUV;
+                canonicalCode = "BGR2YUV";
+                return true;
+            case "YUV2BGR":
+                code = ColorConversionCodes.YUV2BGR;
+                canonicalCode = "YUV2BGR";
+                return true;
+            case "BGR2RGB":
+                code = ColorConversionCodes.BGR2RGB;
+                canonicalCode = "BGR2RGB";
+                return true;
+            case "RGB2BGR":
+                code = ColorConversionCodes.RGB2BGR;
+                canonicalCode = "RGB2BGR";
+                return true;
+            case "BGR2RGBA":
+                code = ColorConversionCodes.BGR2RGBA;
+                canonicalCode = "BGR2RGBA";
+                return true;
+            case "BGR2XYZ":
+                code = ColorConversionCodes.BGR2XYZ;
+                canonicalCode = "BGR2XYZ";
+                return true;
+            case "XYZ2BGR":
+                code = ColorConversionCodes.XYZ2BGR;
+                canonicalCode = "XYZ2BGR";
+                return true;
+            case "BGR2HLS":
+                code = ColorConversionCodes.BGR2HLS;
+                canonicalCode = "BGR2HLS";
+                return true;
+            case "HLS2BGR":
+                code = ColorConversionCodes.HLS2BGR;
+                canonicalCode = "HLS2BGR";
+                return true;
+            default:
+                code = default;
+                canonicalCode = string.Empty;
+                return false;
+        }
+    }
+
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
@@ -55,34 +136,17 @@ public class ColorConversionOperator : OperatorBase
         }
 
         var conversionCode = GetStringParam(@operator, "ConversionCode", "BGR2GRAY");
-        var srcChannels = GetIntParam(@operator, "SourceChannels", 3, min: 1, max: 4);
+        _ = GetIntParam(@operator, "SourceChannels", 3, min: 1, max: 4);
+        if (!TryResolveConversionCode(conversionCode, out var colorCode, out var canonicalCode))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure($"不支持的颜色转换代码: {conversionCode}"));
+        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
-
-        // 解析颜色转换代码
-        var colorCode = conversionCode.ToUpper() switch
-        {
-            "BGR2GRAY" => ColorConversionCodes.BGR2GRAY,
-            "GRAY2BGR" => ColorConversionCodes.GRAY2BGR,
-            "BGR2HSV" => ColorConversionCodes.BGR2HSV,
-            "HSV2BGR" => ColorConversionCodes.HSV2BGR,
-            "BGR2Lab" => ColorConversionCodes.BGR2Lab,
-            "Lab2BGR" => ColorConversionCodes.Lab2BGR,
-            "BGR2YUV" => ColorConversionCodes.BGR2YUV,
-            "YUV2BGR" => ColorConversionCodes.YUV2BGR,
-            "BGR2RGB" => ColorConversionCodes.BGR2RGB,
-            "RGB2BGR" => ColorConversionCodes.RGB2BGR,
-            "BGR2RGBA" => ColorConversionCodes.BGR2RGBA,
-            "BGR2XYZ" => ColorConversionCodes.BGR2XYZ,
-            "XYZ2BGR" => ColorConversionCodes.XYZ2BGR,
-            "BGR2HLS" => ColorConversionCodes.BGR2HLS,
-            "HLS2BGR" => ColorConversionCodes.HLS2BGR,
-            _ => ColorConversionCodes.BGR2GRAY
-        };
 
         var dst = new Mat();
         Cv2.CvtColor(src, dst, colorCode);
@@ -91,23 +155,15 @@ public class ColorConversionOperator : OperatorBase
         var additionalData = new Dictionary<string, object>
         {
             { "Channels", dst.Channels() },
-            { "ConversionCode", conversionCode }
+            { "ConversionCode", canonicalCode }
         };
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, additionalData)));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var conversionCode = GetStringParam(@operator, "ConversionCode", "BGR2GRAY").ToUpper();
-        var validCodes = new[]
-        {
-            "BGR2GRAY", "GRAY2BGR", "BGR2HSV", "HSV2BGR",
-            "BGR2Lab", "Lab2BGR", "BGR2YUV", "YUV2BGR",
-            "BGR2RGB", "RGB2BGR", "BGR2RGBA", "BGR2XYZ",
-            "XYZ2BGR", "BGR2HLS", "HLS2BGR"
-        };
-
-        if (!validCodes.Contains(conversionCode))
+        var conversionCode = GetStringParam(@operator, "ConversionCode", "BGR2GRAY");
+        if (!TryResolveConversionCode(conversionCode, out _, out _))
         {
             return ValidationResult.Invalid($"不支持的颜色转换代码: {conversionCode}");
         }

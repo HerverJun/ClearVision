@@ -120,7 +120,7 @@ public class ImageAddOperator : OperatorBase
         if (scale2 < 0 || scale2 > 10.0)
             return ValidationResult.Invalid("图像2缩放因子必须在 0-10.0 之间");
 
-        var policy = GetStringParam(@operator, "SizeMismatchPolicy", "Resize");
+        var policy = GetStringParam(@operator, "SizeMismatchPolicy", "Resize").Trim();
         var validPolicies = new[] { "Resize", "Fail", "Crop", "AnchorPaste" };
         if (!validPolicies.Contains(policy, StringComparer.OrdinalIgnoreCase))
             return ValidationResult.Invalid("尺寸不一致策略必须是 Resize / Fail / Crop / AnchorPaste");
@@ -160,6 +160,7 @@ public class ImageAddOperator : OperatorBase
         {
             case "Resize":
             {
+                aligned = new Mat();
                 Cv2.Resize(convertedSource, aligned, reference.Size());
                 message = $"Image2 resized from {convertedSource.Width}x{convertedSource.Height} to {reference.Width}x{reference.Height}.";
                 return true;
@@ -214,19 +215,22 @@ public class ImageAddOperator : OperatorBase
         }
     }
 
-    private static string NormalizePolicy(string policyRaw)
+    internal static string NormalizePolicy(string? policyRaw)
     {
         if (string.IsNullOrWhiteSpace(policyRaw))
         {
             return "Resize";
         }
 
-        if (policyRaw.Equals("CropToOverlap", StringComparison.OrdinalIgnoreCase))
+        return policyRaw.Trim() switch
         {
-            return "Crop";
-        }
-
-        return policyRaw.Trim();
+            var value when value.Equals("Resize", StringComparison.OrdinalIgnoreCase) => "Resize",
+            var value when value.Equals("Fail", StringComparison.OrdinalIgnoreCase) => "Fail",
+            var value when value.Equals("Crop", StringComparison.OrdinalIgnoreCase) => "Crop",
+            var value when value.Equals("CropToOverlap", StringComparison.OrdinalIgnoreCase) => "Crop",
+            var value when value.Equals("AnchorPaste", StringComparison.OrdinalIgnoreCase) => "AnchorPaste",
+            var other => other
+        };
     }
 
     private static Mat? TryConvertToReferenceType(Mat source, Mat reference, out string error)

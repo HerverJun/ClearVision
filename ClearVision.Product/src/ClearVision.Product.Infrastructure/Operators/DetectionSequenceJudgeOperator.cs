@@ -236,8 +236,8 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         }
 
         var expectedLabels = ParseLabels(GetStringParam(@operator, "ExpectedLabels", string.Empty));
-        var sortBy = GetStringParam(@operator, "SortBy", "CenterX");
-        var direction = GetStringParam(@operator, "Direction", "Ascending");
+        var sortBy = NormalizeSortField(GetStringParam(@operator, "SortBy", "CenterX"));
+        var direction = NormalizeDirection(GetStringParam(@operator, "Direction", "Ascending"));
         var groupingMode = NormalizeGroupingMode(GetStringParam(@operator, "GroupingMode", "SingleRow"));
         var configuredExpectedCount = GetIntParam(@operator, "ExpectedCount", 0, 0, 256);
         var minConfidence = GetDoubleParam(@operator, "MinConfidence", 0.0, 0.0, 1.0);
@@ -415,19 +415,19 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var sortBy = GetStringParam(@operator, "SortBy", "CenterX");
+        var sortBy = GetStringParam(@operator, "SortBy", "CenterX").Trim();
         if (!ValidSortBy.Contains(sortBy, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid($"SortBy must be one of: {string.Join(", ", ValidSortBy)}");
         }
 
-        var direction = GetStringParam(@operator, "Direction", "Ascending");
+        var direction = GetStringParam(@operator, "Direction", "Ascending").Trim();
         if (!ValidDirection.Contains(direction, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid($"Direction must be one of: {string.Join(", ", ValidDirection)}");
         }
 
-        var groupingMode = GetStringParam(@operator, "GroupingMode", "SingleRow");
+        var groupingMode = GetStringParam(@operator, "GroupingMode", "SingleRow").Trim();
         if (!ValidGroupingModes.Contains(groupingMode, StringComparer.OrdinalIgnoreCase))
         {
             return ValidationResult.Invalid($"GroupingMode must be one of: {string.Join(", ", ValidGroupingModes)}");
@@ -728,8 +728,13 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         };
     }
 
-    private static string NormalizeGroupingMode(string groupingMode)
+    internal static string NormalizeGroupingMode(string? groupingMode)
     {
+        if (string.IsNullOrWhiteSpace(groupingMode))
+        {
+            return "SingleRow";
+        }
+
         return groupingMode.Trim() switch
         {
             var value when value.Equals("RowCluster", StringComparison.OrdinalIgnoreCase) => "RowCluster",
@@ -739,24 +744,59 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         };
     }
 
-    private static string NormalizeSortBy(string sortBy, string direction)
+    internal static string NormalizeSortField(string? sortBy)
     {
-        if (direction.Equals("TopToBottom", StringComparison.OrdinalIgnoreCase) ||
-            direction.Equals("BottomToTop", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(sortBy))
         {
-            return sortBy.Equals("TopY", StringComparison.OrdinalIgnoreCase)
+            return "CenterX";
+        }
+
+        return sortBy.Trim() switch
+        {
+            var value when value.Equals("TopY", StringComparison.OrdinalIgnoreCase) => "TopY",
+            var value when value.Equals("CenterY", StringComparison.OrdinalIgnoreCase) => "CenterY",
+            var value when value.Equals("Confidence", StringComparison.OrdinalIgnoreCase) => "Confidence",
+            var value when value.Equals("Area", StringComparison.OrdinalIgnoreCase) => "Area",
+            var value when value.Equals("CenterX", StringComparison.OrdinalIgnoreCase) => "CenterX",
+            _ => "CenterX"
+        };
+    }
+
+    internal static string NormalizeDirection(string? direction)
+    {
+        if (string.IsNullOrWhiteSpace(direction))
+        {
+            return "Ascending";
+        }
+
+        return direction.Trim() switch
+        {
+            var value when value.Equals("Descending", StringComparison.OrdinalIgnoreCase) => "Descending",
+            var value when value.Equals("LeftToRight", StringComparison.OrdinalIgnoreCase) => "LeftToRight",
+            var value when value.Equals("RightToLeft", StringComparison.OrdinalIgnoreCase) => "RightToLeft",
+            var value when value.Equals("TopToBottom", StringComparison.OrdinalIgnoreCase) => "TopToBottom",
+            var value when value.Equals("BottomToTop", StringComparison.OrdinalIgnoreCase) => "BottomToTop",
+            _ => "Ascending"
+        };
+    }
+
+    internal static string NormalizeSortBy(string? sortBy, string? direction)
+    {
+        var canonicalSortBy = NormalizeSortField(sortBy);
+        var canonicalDirection = NormalizeDirection(direction);
+        if (canonicalDirection is "TopToBottom" or "BottomToTop")
+        {
+            return canonicalSortBy == "TopY"
                 ? "TopY"
                 : "CenterY";
         }
 
-        return sortBy;
+        return canonicalSortBy;
     }
 
     private static bool IsDescending(string direction)
     {
-        return direction.Equals("Descending", StringComparison.OrdinalIgnoreCase) ||
-               direction.Equals("RightToLeft", StringComparison.OrdinalIgnoreCase) ||
-               direction.Equals("BottomToTop", StringComparison.OrdinalIgnoreCase);
+        return NormalizeDirection(direction) is "Descending" or "RightToLeft" or "BottomToTop";
     }
 
     private static double ResolveRowTolerance(IReadOnlyList<SequenceDetection> detections, double configuredTolerance)

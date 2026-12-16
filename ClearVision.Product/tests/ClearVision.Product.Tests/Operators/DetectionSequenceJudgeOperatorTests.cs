@@ -421,6 +421,93 @@ public class DetectionSequenceJudgeOperatorTests
         result.OutputData["PerspectiveApplied"].Should().Be(true);
     }
 
+    [Theory]
+    [InlineData("topy", "Ascending", "TopY", "Ascending", new[] { "TopFirst", "CenterYFirst", "LeftMost" })]
+    [InlineData("  tOpY  ", "lefttoright", "TopY", "LeftToRight", new[] { "TopFirst", "CenterYFirst", "LeftMost" })]
+    [InlineData("centery", "Ascending", "CenterY", "Ascending", new[] { "CenterYFirst", "TopFirst", "LeftMost" })]
+    [InlineData("confidence", "descending", "Confidence", "Descending", new[] { "CenterYFirst", "LeftMost", "TopFirst" })]
+    [InlineData("  cOnFiDeNcE  ", "Ascending", "Confidence", "Ascending", new[] { "TopFirst", "LeftMost", "CenterYFirst" })]
+    [InlineData("area", "Descending", "Area", "Descending", new[] { "TopFirst", "LeftMost", "CenterYFirst" })]
+    [InlineData("centerx", "righttoleft", "CenterX", "RightToLeft", new[] { "TopFirst", "CenterYFirst", "LeftMost" })]
+    public async Task ExecuteAsync_WithCaseInsensitiveSortByAndDirection_ShouldNotFallbackToCenterX(
+        string rawSortBy,
+        string rawDirection,
+        string expectedSortBy,
+        string expectedDirection,
+        string[] expectedOrder)
+    {
+        var op = CreateOperator(
+            expectedLabels: string.Join(",", expectedOrder),
+            sortBy: rawSortBy,
+            direction: rawDirection);
+
+        _sut.ValidateParameters(op).IsValid.Should().BeTrue();
+
+        // Construct 3 detections whose orders differ across CenterX, CenterY, TopY, Confidence, and Area:
+        // 1) LeftMost:    X=10, Y=60, W=12, H=12 -> CenterX=16, CenterY=66, TopY=60, Area=144,  Conf=0.80
+        // 2) CenterYFirst:X=50, Y=25, W=8,  H=8  -> CenterX=54, CenterY=29, TopY=25, Area=64,   Conf=0.95
+        // 3) TopFirst:    X=90, Y=10, W=20, H=50 -> CenterX=100,CenterY=35, TopY=10, Area=1000, Conf=0.60
+        var detections = CreateDetections(
+            ("LeftMost", 0.80f, 10f, 60f, 12f, 12f),
+            ("CenterYFirst", 0.95f, 50f, 25f, 8f, 8f),
+            ("TopFirst", 0.60f, 90f, 10f, 20f, 50f));
+
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(detections)
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["ActualOrder"].Should().BeEquivalentTo(expectedOrder, options => options.WithStrictOrdering());
+        result.OutputData["IsMatch"].Should().Be(true);
+
+        var diagnostics = result.OutputData["Diagnostics"].Should().BeAssignableTo<Dictionary<string, object>>().Subject;
+        diagnostics["SortBy"].Should().Be(expectedSortBy);
+        diagnostics["Direction"].Should().Be(expectedDirection);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseGroupingModeAndDirection_ShouldMatchCanonicalBehavior()
+    {
+        var op = CreateOperator(
+            expectedLabels: "Wire_BR,Wire_BL,Wire_TR,Wire_TL",
+            sortBy: "centerx",
+            direction: "  bOtToMtOtOp  ",
+            groupingMode: "  rOwClUsTeR  ",
+            rowTolerance: 10.0);
+
+        _sut.ValidateParameters(op).IsValid.Should().BeTrue();
+
+        // Under BottomToTop in RowCluster, bottom row comes first; within each row SortSequenceDetections
+        // maps BottomToTop + non-TopY to CenterY descending, so let's test distinct Y within row or LeftToRight/RightToLeft!
+        var opRightToLeft = CreateOperator(
+            expectedLabels: "Wire_TR,Wire_TL,Wire_BR,Wire_BL",
+            sortBy: "centerx",
+            direction: "  rIgHtToLeFt  ",
+            groupingMode: "  rOwClUsTeR  ",
+            rowTolerance: 10.0);
+
+        _sut.ValidateParameters(opRightToLeft).IsValid.Should().BeTrue();
+
+        var detections = CreateDetections(
+            ("Wire_TL", 0.98f, 10f, 10f, 8f, 8f),
+            ("Wire_BL", 0.96f, 12f, 40f, 8f, 8f),
+            ("Wire_TR", 0.97f, 42f, 12f, 8f, 8f),
+            ("Wire_BR", 0.95f, 44f, 42f, 8f, 8f));
+
+        var result = await _sut.ExecuteAsync(opRightToLeft, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(detections)
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["ActualOrder"].Should().BeEquivalentTo(
+            new[] { "Wire_TR", "Wire_TL", "Wire_BR", "Wire_BL" },
+            options => options.WithStrictOrdering());
+        result.OutputData["IsMatch"].Should().Be(true);
+    }
+
     private static Operator CreateOperator(
         string expectedLabels,
         double minConfidence = 0.0,

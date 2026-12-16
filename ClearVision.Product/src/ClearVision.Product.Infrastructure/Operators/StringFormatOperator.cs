@@ -77,7 +77,7 @@ public class StringFormatOperator : OperatorBase
 
         string result;
 
-        switch (mode.ToLower())
+        switch (mode.Trim().ToLowerInvariant())
         {
             case "template":
                 result = FormatTemplate(template, inputs);
@@ -147,7 +147,7 @@ public class StringFormatOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var mode = GetStringParam(@operator, "Mode", "Template");
+        var mode = GetStringParam(@operator, "Mode", "Template").Trim();
 
         var validModes = new[] { "Template", "Join", "Date" };
         if (!validModes.Contains(mode, StringComparer.OrdinalIgnoreCase))
