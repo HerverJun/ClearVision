@@ -129,7 +129,7 @@ public static class ExecutionSideEffectCatalog
 
         if (@operator.Type == OperatorType.ImageSave || @operator.Type == OperatorType.TextSave ||
             (@operator.Type == OperatorType.ResultOutput && ReadBool(@operator, "SaveToFile")) ||
-            (@operator.Type == OperatorType.AnomalyDetection && HasValue(@operator, "SaveFeatureBankPath")))
+            RequiresAnomalyDetectionFileWrite(@operator))
         {
             capabilities |= ExecutionSideEffect.FileWrite;
         }
@@ -153,6 +153,23 @@ public static class ExecutionSideEffectCatalog
         }
 
         return capabilities;
+    }
+
+    private static bool RequiresAnomalyDetectionFileWrite(Operator @operator)
+    {
+        if (@operator.Type != OperatorType.AnomalyDetection)
+        {
+            return false;
+        }
+
+        if (HasValue(@operator, "SaveFeatureBankPath"))
+        {
+            return true;
+        }
+
+        var mode = NormalizeOption(ReadString(@operator, "Mode", "mode"));
+        return string.Equals(mode, "train", StringComparison.OrdinalIgnoreCase) &&
+               HasValue(@operator, "SaveFeatureBankPath", "FeatureBankPath", "ModelId");
     }
 
     private static bool RequiresOptionalFileRead(Operator @operator)
@@ -188,6 +205,27 @@ public static class ExecutionSideEffectCatalog
             @operator.Type == OperatorType.ResultOutput)
         {
             return "SaveToFile";
+        }
+
+        if (capabilities.HasFlag(ExecutionSideEffect.FileWrite) &&
+            @operator.Type == OperatorType.AnomalyDetection)
+        {
+            if (HasValue(@operator, "SaveFeatureBankPath"))
+            {
+                return "SaveFeatureBankPath";
+            }
+
+            if (HasValue(@operator, "FeatureBankPath"))
+            {
+                return "FeatureBankPath";
+            }
+
+            if (HasValue(@operator, "ModelId"))
+            {
+                return "ModelId";
+            }
+
+            return "Mode";
         }
 
         if (capabilities.HasFlag(ExecutionSideEffect.FileRead) &&

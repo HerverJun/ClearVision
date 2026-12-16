@@ -24,12 +24,12 @@
 | 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:ImagePreprocessing`, `分类显示:图像预处理`, `生命周期:Stable`, `算法类型:基于OpenCV` |
 
 ## 算法原理 / Algorithm Principle
-该算子用于BGR/GRAY/HSV/Lab/YUV等颜色空间转换。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
+该算子用于BGR/BGRA/RGBA/GRAY/HSV/Lab/YUV等颜色空间转换。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
 算法类型以 `图像颜色空间映射转换` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将配置的 ConversionCode 映射为 OpenCV ColorConversionCodes 枚举，调用 Cv2.CvtColor 对输入 Mat 执行逐像素线性或非线性色彩空间变换并附加输出通道数元数据。
+- 核心实现策略：将配置的 ConversionCode 按大小写无关归一化后映射为 OpenCV ColorConversionCodes 枚举，执行前显式校验输入图像实际通道数与源色彩空间所需通道数一致，再调用 Cv2.CvtColor 执行逐像素变换并附加输出通道数元数据。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -44,7 +44,7 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ConversionCode` | 转换类型 | `enum` | BGR2GRAY | BGR2GRAY/BGR转灰度；BGR2HSV/BGR转HSV；BGR2Lab/BGR转Lab；BGR2YUV/BGR转YUV；GRAY2BGR/灰度转BGR；HSV2BGR/HSV转BGR | Yes | 指定源空间到目标空间的转换编码（如 BGR2GRAY、BGR2HSV、GRAY2BGR 等），决定色彩映射公式与输出通道数。 |
+| `ConversionCode` | 转换类型 | `enum` | BGR2GRAY | BGR2GRAY/BGR转灰度；BGRA2BGR/BGRA转BGR；RGBA2BGR/RGBA转BGR；BGRA2GRAY/BGRA转灰度；RGBA2GRAY/RGBA转灰度；BGR2BGRA/BGR转BGRA；BGR2RGBA/BGR转RGBA；BGR2HSV/BGR转HSV；HSV2BGR/HSV转BGR；BGR2Lab/BGR转Lab；Lab2BGR/Lab转BGR；BGR2YUV/BGR转YUV；YUV2BGR/YUV转BGR；GRAY2BGR/灰度转BGR；BGR2RGB/BGR转RGB；RGB2BGR/RGB转BGR；BGR2XYZ/BGR转XYZ；XYZ2BGR/XYZ转BGR；BGR2HLS/BGR转HLS；HLS2BGR/HLS转BGR | Yes | 指定源空间到目标空间的转换编码（如 BGR2GRAY、BGRA2BGR、BGRA2GRAY、BGR2HSV、BGR2Lab、GRAY2BGR 等），决定色彩映射公式与输出通道数。 |
 | `SourceChannels` | 源通道数 | `int` | 3 | [1, 4] | Yes | 输入图像的通道数，用于验证转换类型兼容性 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -56,7 +56,7 @@
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 输出图像 | `Image` | 转换到目标颜色空间后的输出图像，通道数随目标空间变化（如灰度为 1 通道，BGR/HSV/YUV 为 3 通道，RGBA 为 4 通道）。 |
+| `Image` | 输出图像 | `Image` | 转换到目标颜色空间后的输出图像，通道数随目标空间变化（如灰度为 1 通道，BGR/HSV/Lab/YUV 为 3 通道，BGRA/RGBA 为 4 通道）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -81,7 +81,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DCB46351154AC025CC89E2AA391D25A4D6638379796F79A816D431689F3899CA`
+- 组合指纹 (Generation Fingerprint)：`994AFFD5F81E296DAAF1F1C0F6ED2C02C479A81EA4F37D648E5F73DA7683F44E`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -101,17 +101,17 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：边缘检测、阈值分割或模板匹配前将三通道 BGR 彩色图像转换为单通道灰度图像
-- 适合 (Suitable)：颜色分选、色差检测或色相分割前将 BGR 图像转换至 HSV 或 YUV 空间解耦亮度与色度
+- 适合 (Suitable)：边缘检测、阈值分割或模板匹配前将 3/4 通道彩色图像（BGR/BGRA/RGBA）转换为单通道灰度图像或 3 通道 BGR 图像
+- 适合 (Suitable)：颜色分选、色差检测或色相分割前将 BGR 图像转换至 HSV、Lab 或 YUV 空间解耦亮度与色度
 - 不适合 (Not Suitable)：需要 ICC 设备特性文件校准的高精度印刷色彩管理转换
 - 不适合 (Not Suitable)：输入图像实际通道数与转换代码源格式不匹配（如对单通道灰度图直接执行 BGR2HSV）
 
 ## 已知限制 / Known Limitations
-1. 当前运行时对转换代码执行 ToUpper() 大写归一化，大小写混合分支（如 BGR2Lab）在 switch 中未大写对齐时会回退至 BGR2GRAY
-2. SourceChannels 参数仅作参数配置合法性校验，执行期不会自动重塑输入图像的真实通道数
+1. 未知转换代码或源图像实际通道数与所选转换方向不匹配时将直接返回明确失败，不会静默回退默认转换
+2. SourceChannels 参数仅作参数配置合法性校验，执行期依据输入图像真实通道数严格校验
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -119,4 +119,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

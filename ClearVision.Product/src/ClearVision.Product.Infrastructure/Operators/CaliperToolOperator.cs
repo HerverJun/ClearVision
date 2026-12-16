@@ -52,6 +52,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行一维卡尺边缘扫描的输入图像（支持单通道灰度图或三通道彩色图像，计算于像素域 px）。")]
 [InputPort("SearchRegion", "搜索区域", PortDataType.Rectangle, IsRequired = false, Description = "卡尺扫描矩形 ROI（Rect 或含 X/Y/Width/Height 像素坐标的字典）；未连接时默认使用整幅图像范围。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了扫描中心线、检出边缘点及测得宽度或边缘位置读数的可视化图像。")]
@@ -145,15 +146,7 @@ public class CaliperToolOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("MinWidth cannot be greater than MaxWidth"));
         }
 
-        using var gray = new Mat();
-        if (src.Channels() == 1)
-        {
-            src.CopyTo(gray);
-        }
-        else
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
 
         var isGaussianDerivative = subPixelMode.Equals("gaussian_derivative", StringComparison.OrdinalIgnoreCase);
         var useBoundedProjection = isGaussianDerivative || projectionWidth > 0.0 || projectionTrimRatio > 1e-9;
@@ -391,7 +384,7 @@ public class CaliperToolOperator : OperatorBase
             ? Math.Max(distanceStdDev, pairUncertainty)
             : double.NaN;
 
-        var resultImage = src.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
         var drawEdges = BuildDrawEdgeList(detectedEdges, pairs, pairedEdgePoints, measureMode);
         DrawScanAndEdges(resultImage, scan, drawEdges, pairCount, widthValue);
 
@@ -499,7 +492,7 @@ public class CaliperToolOperator : OperatorBase
             return failure;
         }
 
-        var resultImage = src.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
         DrawScanAndSingleEdges(resultImage, scan, selectedPoints, primaryPosition);
 
         var output = CreateImageOutput(resultImage, new Dictionary<string, object>

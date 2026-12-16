@@ -82,4 +82,30 @@ public class ImageAddOperatorTests
         result.OutputData.Should().ContainKey("PolicyMessage");
         result.OutputData!["SizeMismatchPolicy"].Should().Be("AnchorPaste");
     }
+
+    [Theory]
+    [InlineData("resize", "Resize")]
+    [InlineData("crop", "Crop")]
+    [InlineData("anchorpaste", "AnchorPaste")]
+    public async Task ExecuteAsync_WithLowercaseSizeMismatchPolicy_ShouldSucceedAndOutputCanonicalPolicy(
+        string rawPolicy,
+        string expectedCanonical)
+    {
+        var op = new Operator("测试", OperatorType.ImageAdd, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "SizeMismatchPolicy", "SizeMismatchPolicy", "", "enum", rawPolicy));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+
+        using var image1 = TestHelpers.CreateTestImage(120, 90);
+        using var image2 = TestHelpers.CreateTestImage(60, 45);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Image1", image1 },
+            { "Image2", image2 }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["SizeMismatchPolicy"].Should().Be(expectedCanonical);
+    }
 }

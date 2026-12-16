@@ -101,7 +101,7 @@ public class ImageSaveOperator : OperatorBase
             var actualFileName = ReplaceFileNameTemplate(fileName);
 
             // 确保扩展名正确
-            var extension = format.ToLower() switch
+            var extension = format.ToLowerInvariant() switch
             {
                 "jpg" or "jpeg" => ".jpg",
                 "bmp" => ".bmp",
@@ -140,7 +140,7 @@ public class ImageSaveOperator : OperatorBase
             // 获取 Mat 并保存
             var mat = imageWrapper.MatReadOnly;
 
-            var formatParams = format.ToLower() switch
+            var formatParams = format.ToLowerInvariant() switch
             {
                 "jpg" or "jpeg" => new[] { new ImageEncodingParam(ImwriteFlags.JpegQuality, jpegQuality) },
                 _ => null
@@ -230,7 +230,7 @@ public class ImageSaveOperator : OperatorBase
         }
 
         var validFormats = new[] { "png", "jpg", "jpeg", "bmp" };
-        if (!validFormats.Contains(format.ToLower()))
+        if (!validFormats.Contains(format.ToLowerInvariant()))
         {
             return ValidationResult.Invalid($"Format 必须是以下之一: {string.Join(", ", validFormats)}");
         }

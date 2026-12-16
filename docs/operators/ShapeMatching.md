@@ -46,12 +46,12 @@
 - `Cv2.MinMaxLoc`
 - `Cv2.GaussianBlur`
 - `Cv2.Sobel`
-- `Cv2.CvtColor`
 - `Cv2.PyrDown`
 - `Cv2.CountNonZero`
 - `Cv2.Compare`
 - `Cv2.FloodFill`
 - `Cv2.GetRotationMatrix2D`
+- `Cv2.WarpAffine`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -113,7 +113,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`81D08AF0C0EAE69BF7A9F0DD7A464529639102E7E16884DFA41201CD10638511`
+- 组合指纹 (Generation Fingerprint)：`30C57F67DF7FA438A8EEF3607535189F451F7E54DAF183A73274DB7209ABE0BE`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.SparseGradientShapeEngine`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -155,4 +156,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

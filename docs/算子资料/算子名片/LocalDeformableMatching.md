@@ -43,7 +43,6 @@
 - `Cv2.PerspectiveTransform`
 - `Cv2.MatchTemplate`
 - `Cv2.MinMaxLoc`
-- `Cv2.CvtColor`
 - `Cv2.PyrDown`
 - `Cv2.Absdiff`
 - `Cv2.Threshold`
@@ -52,6 +51,7 @@
 - `Cv2.CountNonZero`
 - `Cv2.ImRead`
 - `Cv2.Line`
+- `Cv2.PutText`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -98,18 +98,18 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:2, Rejected:2, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3 | Verified local deformable matching input domain. | BGR inputs are converted to grayscale for ORB and template scoring. | 8-bit visualization, deformation, and occlusion evidence. | Legacy 0..255 intensity domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Template` | Allowed:2, Rejected:2, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3 | Verified local deformable matching input domain. | BGR inputs are converted to grayscale for ORB and template scoring. | 8-bit visualization, deformation, and occlusion evidence. | Legacy 0..255 intensity domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:3, Rejected:1, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3, 4 | Verified local deformable matching input domain. | BGR inputs are converted to grayscale for ORB and template scoring. | 8-bit visualization, deformation, and occlusion evidence. | Legacy 0..255 intensity domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Template` | Allowed:3, Rejected:1, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3, 4 | Verified local deformable matching input domain. | BGR inputs are converted to grayscale for ORB and template scoring. | 8-bit visualization, deformation, and occlusion evidence. | Legacy 0..255 intensity domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1 | ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs. | `Allowed` | `VerifiedSupport` | C3 -> Gray for feature and score computation; no depth scaling. | Visualization and occlusion outputs remain 8-bit. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Image` | Default | CV_8UC3 | ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs. | `Allowed` | `VerifiedConversion` | C3 -> Gray for feature and score computation; no depth scaling. | Visualization and occlusion outputs remain 8-bit. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Image` | Default | CV_8UC2, CV_8UC4 | Unsupported image channel count for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
-| `Template` | Default | CV_8UC1 | ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs. | `Allowed` | `VerifiedSupport` | C3 -> Gray for feature and score computation; no depth scaling. | Visualization and occlusion outputs remain 8-bit. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Template` | Default | CV_8UC3 | ORB/template/warp paths are verified for 8-bit grayscale and BGR inputs. | `Allowed` | `VerifiedConversion` | C3 -> Gray for feature and score computation; no depth scaling. | Visualization and occlusion outputs remain 8-bit. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Template` | Default | CV_8UC2, CV_8UC4 | Unsupported image channel count for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8UC1 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8UC3, CV_8UC4 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8UC2 | Unsupported image channel count for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8UC1 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8UC3, CV_8UC4 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8UC2 | Unsupported image channel count for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -117,7 +117,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`90B30566DDF9BD8DC50C1970F31319295EBC9ACA019AA897FEF1EE5F1C45E852`
+- 组合指纹 (Generation Fingerprint)：`E816AE709393EDC048299D4BAE746BEE4AD51D9A818B7674879EDE83DB4E3F0E`
 - `type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMatchingImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -171,4 +171,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

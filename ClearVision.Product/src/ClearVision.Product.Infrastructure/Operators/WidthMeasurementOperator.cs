@@ -52,6 +52,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行多扫描亚像素卡尺宽度测量的输入图像（支持单通道灰度图及 BGR/BGRA 彩色图像）。")]
 [InputPort("Line1", "直线 1", PortDataType.LineData, IsRequired = false, Description = "ManualLines 模式下定义被测目标第一侧参考边界的直线（LineData 或含端点坐标的字典，单位 px）。")]
 [InputPort("Line2", "直线 2", PortDataType.LineData, IsRequired = false, Description = "ManualLines 模式下定义被测目标第二侧参考边界的直线（LineData 或含端点坐标的字典，单位 px）。")]
@@ -197,7 +198,7 @@ public class WidthMeasurementOperator : OperatorBase
                 $"[NoFeature] Robust valid sample count {summary.ValidSampleCount} is below MinValidSamples {minValidSamples}"));
         }
 
-        var resultImage = src.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
         DrawMeasurementOverlay(resultImage, line1, line2, measurements, summary.MeanWidth, summary.MinWidth, summary.MaxWidth);
 
         var output = CreateImageOutput(resultImage, "ImageWidth", "ImageHeight", new Dictionary<string, object>
@@ -263,17 +264,7 @@ public class WidthMeasurementOperator : OperatorBase
 
     private static Mat ConvertToGrayMat(Mat src)
     {
-        if (src.Channels() == 1)
-        {
-            return new Mat(src, new Rect(0, 0, src.Width, src.Height));
-        }
-
-        var gray = new Mat();
-        var conversion = src.Channels() == 4
-            ? ColorConversionCodes.BGRA2GRAY
-            : ColorConversionCodes.BGR2GRAY;
-        Cv2.CvtColor(src, gray, conversion);
-        return gray;
+        return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
     }
 
     private static List<MeasurementSample> BuildMeasurementSamples(

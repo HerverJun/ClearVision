@@ -47,6 +47,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorGenerationDependency(typeof(SparseGradientShapeEngine))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorParameterRule("IgnorePolarity", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [OperatorParameterRule("MaxModelPoints", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持单通道灰度图或多通道彩色图。")]
@@ -263,7 +264,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                             .ToList();
                     }
 
-                    var resultImage = src.Clone();
+                    var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
                     foreach (var match in finalMatches)
                     {
                         DrawMatchResult(resultImage, match);
@@ -843,14 +844,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
 
     private static Mat ToGray(Mat src)
     {
-        if (src.Channels() == 1)
-        {
-            return src.Clone();
-        }
-
-        var gray = new Mat();
-        Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        return gray;
+        return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
     }
 
     private Position ResolveReferenceOrigin(Operator @operator, Size templateSize)
@@ -1762,7 +1756,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
 
     private OperatorExecutionOutput CreateNoMatchOutput(Mat sourceImage, string failureReason)
     {
-        var resultImage = sourceImage.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(sourceImage);
         var additionalData = new Dictionary<string, object>
         {
             { "IsMatch", false },

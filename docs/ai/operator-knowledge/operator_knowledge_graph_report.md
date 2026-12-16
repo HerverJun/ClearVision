@@ -1,28 +1,28 @@
 # Operator Knowledge Graph Report
 
-GeneratedAtUtc: `2026-12-08T02:12:00.0014860Z`
+GeneratedAtUtc: `2026-12-16T07:50:19.3855707Z`
 SchemaVersion: `2026-07.operator-knowledge-graph.v4`
 Source: `OperatorMetadata + FlowTemplate + operator_quality_evidence_manifest`
-GenerationFingerprint: `0688BA5050CDD687116042E9C5A37668C7F126DB63858BCFAACD40226375D151`
+GenerationFingerprint: `312CCCA033AC8DAB84CB130616DAC8EA522998753D696BD275FF0CC1C0D618B7`
 
 ## Summary
 
 | Metric | Value |
 | --- | ---: |
 | Cards | 157 |
-| Edges | 1978 |
+| Edges | 2003 |
 
 ## Edge Types
 
 | RelationType | Count |
 | --- | ---: |
-| ALIAS_OF | 947 |
+| ALIAS_OF | 967 |
 | COMMONLY_FOLLOWS | 52 |
 | COMMONLY_PRECEDES | 52 |
-| CONSUMES | 206 |
+| CONSUMES | 207 |
 | HAS_EVIDENCE | 157 |
 | PRODUCES | 439 |
-| REQUIRES_RESOURCE | 39 |
+| REQUIRES_RESOURCE | 43 |
 | USED_IN_TEMPLATE | 86 |
 
 ## Top Operators By Downstream Degree

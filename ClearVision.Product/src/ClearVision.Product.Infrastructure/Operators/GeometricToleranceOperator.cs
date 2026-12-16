@@ -100,8 +100,20 @@ public class GeometricToleranceOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("DatumA is required"));
         }
 
-        var toleranceType = GetStringParam(@operator, "ToleranceType", "Parallelism");
-        var evaluationMode = GetStringParam(@operator, "EvaluationMode", "CircularZone");
+        var rawToleranceType = GetStringParam(@operator, "ToleranceType", "Parallelism");
+        var toleranceType = NormalizeToleranceType(rawToleranceType);
+        if (string.IsNullOrEmpty(toleranceType))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure($"Unsupported tolerance type: {rawToleranceType}"));
+        }
+
+        var rawEvaluationMode = GetStringParam(@operator, "EvaluationMode", "CircularZone");
+        var evaluationMode = NormalizeEvaluationMode(rawEvaluationMode);
+        if (string.IsNullOrEmpty(evaluationMode))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure($"Unsupported evaluation mode: {rawEvaluationMode}"));
+        }
+
         var zoneSize = GetDoubleParam(@operator, "ZoneSize", 2.0, 0.0, double.MaxValue);
         var nominalX = GetDoubleParam(@operator, "NominalX", 0.0);
         var nominalY = GetDoubleParam(@operator, "NominalY", 0.0);
@@ -154,18 +166,49 @@ public class GeometricToleranceOperator : OperatorBase
         return Task.FromResult(OperatorExecutionOutput.Success(output));
     }
 
+    internal static string NormalizeToleranceType(string? rawToleranceType)
+    {
+        if (string.IsNullOrWhiteSpace(rawToleranceType))
+        {
+            return string.Empty;
+        }
+
+        return rawToleranceType.Trim() switch
+        {
+            var value when value.Equals("Parallelism", StringComparison.OrdinalIgnoreCase) => "Parallelism",
+            var value when value.Equals("Perpendicularity", StringComparison.OrdinalIgnoreCase) => "Perpendicularity",
+            var value when value.Equals("Position", StringComparison.OrdinalIgnoreCase) => "Position",
+            var value when value.Equals("Concentricity", StringComparison.OrdinalIgnoreCase) => "Concentricity",
+            _ => string.Empty
+        };
+    }
+
+    internal static string NormalizeEvaluationMode(string? rawEvaluationMode)
+    {
+        if (string.IsNullOrWhiteSpace(rawEvaluationMode))
+        {
+            return string.Empty;
+        }
+
+        return rawEvaluationMode.Trim() switch
+        {
+            var value when value.Equals("CircularZone", StringComparison.OrdinalIgnoreCase) => "CircularZone",
+            var value when value.Equals("RectangularZone", StringComparison.OrdinalIgnoreCase) => "RectangularZone",
+            var value when value.Equals("Projected2D", StringComparison.OrdinalIgnoreCase) => "Projected2D",
+            _ => string.Empty
+        };
+    }
+
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var toleranceType = GetStringParam(@operator, "ToleranceType", "Parallelism");
-        var validToleranceTypes = new[] { "Parallelism", "Perpendicularity", "Position", "Concentricity" };
-        if (!validToleranceTypes.Contains(toleranceType, StringComparer.OrdinalIgnoreCase))
+        var toleranceType = NormalizeToleranceType(GetStringParam(@operator, "ToleranceType", "Parallelism"));
+        if (string.IsNullOrEmpty(toleranceType))
         {
             return ValidationResult.Invalid("ToleranceType must be Parallelism, Perpendicularity, Position or Concentricity");
         }
 
-        var evaluationMode = GetStringParam(@operator, "EvaluationMode", "CircularZone");
-        var validEvaluationModes = new[] { "CircularZone", "RectangularZone", "Projected2D" };
-        if (!validEvaluationModes.Contains(evaluationMode, StringComparer.OrdinalIgnoreCase))
+        var evaluationMode = NormalizeEvaluationMode(GetStringParam(@operator, "EvaluationMode", "CircularZone"));
+        if (string.IsNullOrEmpty(evaluationMode))
         {
             return ValidationResult.Invalid("EvaluationMode must be CircularZone, RectangularZone or Projected2D");
         }

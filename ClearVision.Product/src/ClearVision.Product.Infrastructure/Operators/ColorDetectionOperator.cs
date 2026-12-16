@@ -294,7 +294,9 @@ public class ColorDetectionOperator : OperatorBase
         int valHigh,
         double whiteBalanceTolerance)
     {
-        using var roiView = new Mat(src, roi);
+        using var ownedBgr = src.Channels() == 3 ? null : OperatorImageDepthHelper.EnsureBgrColor(src);
+        var bgrSrc = ownedBgr ?? src;
+        using var roiView = new Mat(bgrSrc, roi);
         using var converted = new Mat();
         var conversionCode = colorSpace.ToUpperInvariant() switch
         {
@@ -312,13 +314,13 @@ public class ColorDetectionOperator : OperatorBase
         var matchedPixels = Cv2.CountNonZero(mask);
         var coverage = (double)matchedPixels / totalPixels;
         var mean = Cv2.Mean(converted, mask);
-        var whiteBalance = EvaluateWhiteBalance(src, roi, whiteBalanceTolerance);
+        var whiteBalance = EvaluateWhiteBalance(bgrSrc, roi, whiteBalanceTolerance);
 
         using var highlighted = new Mat();
         Cv2.CvtColor(mask, highlighted, ColorConversionCodes.GRAY2BGR);
         Cv2.BitwiseAnd(roiView, highlighted, highlighted);
 
-        var resultImage = src.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgrColor(bgrSrc);
         using var overlayRoi = new Mat(resultImage, roi);
         Cv2.AddWeighted(roiView, 0.7, highlighted, 0.3, 0, overlayRoi);
         Cv2.Rectangle(resultImage, roi, new Scalar(0, 255, 255), 2);
@@ -378,7 +380,9 @@ public class ColorDetectionOperator : OperatorBase
         int valHigh,
         double whiteBalanceTolerance)
     {
-        using var roiView = new Mat(src, roi);
+        using var ownedBgr = src.Channels() == 3 ? null : OperatorImageDepthHelper.EnsureBgrColor(src);
+        var bgrSrc = ownedBgr ?? src;
+        using var roiView = new Mat(bgrSrc, roi);
         using var hsv = new Mat();
         Cv2.CvtColor(roiView, hsv, ColorConversionCodes.BGR2HSV);
 
@@ -387,13 +391,13 @@ public class ColorDetectionOperator : OperatorBase
         var matchedPixels = Cv2.CountNonZero(mask);
         var coverage = (double)matchedPixels / totalPixels;
         var mean = Cv2.Mean(hsv, mask);
-        var whiteBalance = EvaluateWhiteBalance(src, roi, whiteBalanceTolerance);
+        var whiteBalance = EvaluateWhiteBalance(bgrSrc, roi, whiteBalanceTolerance);
 
         using var highlighted = new Mat();
         Cv2.CvtColor(mask, highlighted, ColorConversionCodes.GRAY2BGR);
         Cv2.BitwiseAnd(roiView, highlighted, highlighted);
 
-        var resultImage = src.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgrColor(bgrSrc);
         using var overlayRoi = new Mat(resultImage, roi);
         Cv2.AddWeighted(roiView, 0.65, highlighted, 0.35, 0, overlayRoi);
         Cv2.Rectangle(resultImage, roi, new Scalar(0, 255, 255), 2);
@@ -540,22 +544,7 @@ public class ColorDetectionOperator : OperatorBase
 
     private static Mat EnsureBgr(Mat src)
     {
-        if (src.Channels() == 3)
-        {
-            return src.Clone();
-        }
-
-        var bgr = new Mat();
-        if (src.Channels() == 1)
-        {
-            Cv2.CvtColor(src, bgr, ColorConversionCodes.GRAY2BGR);
-        }
-        else
-        {
-            Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
-        }
-
-        return bgr;
+        return OperatorImageDepthHelper.EnsureBgrColor(src);
     }
 
     private static Rect ResolveRoi(Operator @operator, Mat src)

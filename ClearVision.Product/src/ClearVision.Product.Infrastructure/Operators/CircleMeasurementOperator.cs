@@ -53,6 +53,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(GeometryRefinementKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检测与测量圆形特征的输入图像（支持单通道灰度图及 BGR/BGRA 彩色图像）。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了拟合圆周、圆心及 V2 卡尺内点/离群点诊断标记的可视化图像。")]
 [OutputPort("Radius", "半径", PortDataType.Float, Description = "最优候选圆的像素半径（px）；多圆检出时按残差 RMSE 升序与圆度降序取首位。")]
@@ -180,21 +181,9 @@ public class CircleMeasurementOperator : OperatorBase
         }
 
         // 转换为灰度图
-        using var gray = new Mat();
-        if (src.Channels() == 1)
-        {
-            src.CopyTo(gray);
-        }
-        else if (src.Channels() == 4)
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
-        }
-        else
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
 
-        Mat? resultImage = src.Clone();
+        Mat? resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
         try
         {
             var circleResults = new List<Dictionary<string, object>>();

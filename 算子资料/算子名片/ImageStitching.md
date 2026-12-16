@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：FeatureBased 模式提取最多 1200 个 ORB 特征点，经汉明距离 KNN 与 0.75 比率筛选及 RANSAC 单应性矩阵估计（至少 8 对有效匹配，失败自动回退手动水平重叠拼接）将两图透视投影至联合包围盒画布；再使用欧氏距离变换羽化或最高 5 层拉普拉斯金字塔多频段融合消除接缝。
+- 核心实现策略：将 4 通道输入或单/多通道混拼输入统一规范化为 3 通道 BGR（双单通道输入保持 1 通道）；FeatureBased 模式提取最多 1200 个 ORB 特征点，经汉明距离 KNN 与 0.75 比率筛选及 RANSAC 单应性矩阵估计（至少 8 对有效匹配，失败自动回退手动水平重叠拼接）将两图透视投影至联合包围盒画布；再使用欧氏距离变换羽化或最高 5 层拉普拉斯金字塔多频段融合消除接缝。
 - 先校验必填输入：`Image1`、`Image2`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -44,13 +44,13 @@
 - `Cv2.DistanceTransform`
 - `Cv2.PyrDown`
 - `Cv2.PyrUp`
-- `Cv2.CvtColor`
 - `Cv2.PerspectiveTransform`
 - `Cv2.Gemm`
 - `Cv2.BitwiseAnd`
 - `Cv2.CountNonZero`
 - `Cv2.BitwiseOr`
 - `Cv2.Threshold`
+- `Cv2.Subtract`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -63,13 +63,13 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image1` | 输入图像1 | `Image` | Yes | 作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1 通道灰度或 3 通道 BGR 图像。 |
-| `Image2` | 输入图像2 | `Image` | Yes | 待配准投影或向右拼接的第二幅输入图像，通道数与位深须与输入图像1保持一致。 |
+| `Image1` | 输入图像1 | `Image` | Yes | 作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1/3/4 通道图像。 |
+| `Image2` | 输入图像2 | `Image` | Yes | 待配准投影或向右拼接的第二幅输入图像，位深须与输入图像1一致（4 通道或跨通道输入会自动对齐为 3 通道 BGR）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 拼接图像 | `Image` | 完成几何配准与重叠区接缝融合后的全景拼接图像，保持与输入图像一致的通道数与位深。 |
+| `Image` | 拼接图像 | `Image` | 完成几何配准与重叠区接缝融合后的全景拼接图像（双单通道输入输出 1 通道，其余输出 3 通道 BGR）。 |
 | `OverlapRatio` | 重叠比例 | `Float` | 两幅图像有效区域的实际重叠率（0.0~1.0）：特征模式下为有效掩膜交并比，手动模式下为重叠宽度占较窄图宽度的比例。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
@@ -98,7 +98,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`ABE40CCED89996A1FF8DEC3CB4C5B6748290B320D4B1491E5A6F4FD485D7DE51`
+- 组合指纹 (Generation Fingerprint)：`A4E236B543D20CB398A30E1DB138715C6DD9638B6AA2C5287B662BBFD531B47F`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -121,7 +121,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：大尺寸 PCB、长条形铝型材或宽幅卷材的双相机重叠视场全景拼图
@@ -131,7 +131,7 @@
 
 ## 已知限制 / Known Limitations
 1. 特征配准失败时不会直接报错，而是自动降级为按 OverlapPercent 计算水平重叠的左右手动平移拼接（ManualHorizontalStitch）
-2. 融合实现仅支持 1 通道或 3 通道图像（不支持 4 通道 BGRA），且有效掩膜通过灰度阈值 >1 判定，画面边缘纯黑区域（灰度<=1）会被视为背景空洞
+2. 4 通道 BGRA 输入与 1/3/4 通道混合拼接会自动转为 3 通道 BGR 输出（丢弃 Alpha 通道），且有效掩膜通过灰度阈值 >1 判定，画面边缘纯黑区域（灰度<=1）会被视为背景空洞
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -139,4 +139,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

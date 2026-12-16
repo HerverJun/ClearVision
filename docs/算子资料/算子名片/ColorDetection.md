@@ -50,7 +50,7 @@
 - `Cv2.BitwiseAnd`
 - `Cv2.AddWeighted`
 - `Cv2.BitwiseOr`
-- `MeasurementRoiHelper.ClipToImage`
+- `OperatorImageDepthHelper.EnsureBgrColor`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -118,7 +118,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`56CBB45486B2D8374D2489089002FF3B76A24976753D78B0C3DACC32BCF97D6E`
+- 组合指纹 (Generation Fingerprint)：`BCD51E1113BB98053F9B1E5D96DDFCF8B216319AA771DD90B5592C02423C7490`
 - `type:ClearVision.Product.Infrastructure.Operators.ColorDetectionImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -156,4 +156,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 2.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 2.0.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

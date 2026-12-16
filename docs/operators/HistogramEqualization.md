@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：通过 OperatorImageDepthHelper 将单通道或分解通道转换至 8 位兼容域，按 Method 执行全局 EqualizeHist 或正方形网格 CLAHE 后还原至输入位深；多通道图像默认仅均衡亮度通道（Global 用 YUV-Y，CLAHE 用 Lab-L），也可开启逐通道独立均衡。
+- 核心实现策略：通过 OperatorImageDepthHelper 将单通道或分解通道转换至 8 位兼容域，按 Method 执行全局 EqualizeHist 或正方形网格 CLAHE 后还原至输入位深；多通道图像默认仅均衡亮度通道（Global 用 YUV-Y，CLAHE 用 Lab-L，4 通道输入先剥离 Alpha 对 BGR 处理后再合并回原 Alpha），也可开启逐通道独立均衡。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -43,6 +43,7 @@
 - `Cv2.Split`
 - `Cv2.Merge`
 - `Cv2.CvtColor`
+- `Cv2.ExtractChannel`
 - `OperatorImageDepthHelper.ConvertSingleChannelToByte`
 - `OperatorImageDepthHelper.RestoreByteImageToSourceDepth`
 - `OperatorExecutionOutput.Success(...)`
@@ -60,7 +61,7 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 待增强对比度的源图像，支持单通道灰度或多通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。 |
+| `Image` | 输入图像 | `Image` | Yes | 待增强对比度的源图像，支持单通道灰度或 3/4 通道彩色图像（非 8U 位深经字节兼容域处理后恢复原位深）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
@@ -90,7 +91,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`22E6658D6985BE1E92148D40E1A777C89CF0F135DCF61F1A8F3F8CECEB9D2F15`
+- 组合指纹 (Generation Fingerprint)：`5470FF0724717F7B2600AE8C9FC1AF0A5FB1F878F04F46FDC5715EC298473EB4`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -129,4 +130,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

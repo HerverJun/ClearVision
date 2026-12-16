@@ -257,4 +257,108 @@ public class GeometricToleranceOperatorTests
         op.AddParameter(TestHelpers.CreateParameter("ToleranceType", "Runout", "string"));
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("parallelism", "Parallelism")]
+    [InlineData("  pArAlLeLiSm  ", "Parallelism")]
+    [InlineData("perpendicularity", "Perpendicularity")]
+    [InlineData("  PERPENDICULARITY  ", "Perpendicularity")]
+    [InlineData("concentricity", "Concentricity")]
+    [InlineData("  cOnCeNtRiCiTy  ", "Concentricity")]
+    public async Task ExecuteAsync_WithCaseInsensitiveToleranceType_ShouldMatchValidationAndCanonicalOutput(
+        string rawToleranceType,
+        string expectedCanonical)
+    {
+        var op = new Operator("gtol", OperatorType.GeometricTolerance, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ToleranceType", rawToleranceType, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("ZoneSize", 1.0, "double"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+
+        var inputs = expectedCanonical switch
+        {
+            "Parallelism" => new Dictionary<string, object>
+            {
+                ["FeaturePrimary"] = new LineData(10, 30, 110, 30.4f),
+                ["DatumA"] = new LineData(0, 0, 120, 0)
+            },
+            "Perpendicularity" => new Dictionary<string, object>
+            {
+                ["FeaturePrimary"] = new LineData(50, 10, 50.3f, 110),
+                ["DatumA"] = new LineData(0, 0, 120, 0)
+            },
+            _ => new Dictionary<string, object>
+            {
+                ["FeaturePrimary"] = new CircleData(100.25f, 80.0f, 25f),
+                ["DatumA"] = new CircleData(100.0f, 80.0f, 40f)
+            }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["ToleranceType"].Should().Be(expectedCanonical);
+        result.OutputData["EvaluationMode"].Should().Be("CircularZone");
+        result.OutputData["Accepted"].Should().Be(true);
+        double.IsFinite(Convert.ToDouble(result.OutputData["UncertaintyPx"])).Should().BeTrue();
+        Convert.ToDouble(result.OutputData["UncertaintyPx"]).Should().BeGreaterThan(0.0);
+    }
+
+    [Theory]
+    [InlineData("position", "circularzone", "CircularZone", 1.0, 0.0, true)]
+    [InlineData("  pOsItIoN  ", "rectangularzone", "RectangularZone", 0.8, 0.2, true)]
+    [InlineData("POSITION", "  pRoJeCtEd2d  ", "Projected2D", 1.4, -0.4, false)]
+    public async Task ExecuteAsync_Position_WithCaseInsensitiveToleranceAndEvaluationMode_ShouldMatchExactZoneSemantics(
+        string rawToleranceType,
+        string rawEvaluationMode,
+        string expectedCanonicalMode,
+        double expectedDeviation,
+        double expectedMargin,
+        bool expectedAccepted)
+    {
+        var op = new Operator("gtol-case", OperatorType.GeometricTolerance, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ToleranceType", rawToleranceType, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EvaluationMode", rawEvaluationMode, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("ZoneSize", 2.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("NominalX", 10.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("NominalY", 5.0, "double"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["FeaturePrimary"] = new Position(10.6, 5.8),
+            ["DatumA"] = new LineData(0, 0, 20, 0),
+            ["DatumB"] = new LineData(0, 0, 0, 20)
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["ToleranceType"].Should().Be("Position");
+        result.OutputData["EvaluationMode"].Should().Be(expectedCanonicalMode);
+        result.OutputData["Accepted"].Should().Be(expectedAccepted);
+        Convert.ToDouble(result.OutputData["ZoneDeviation"]).Should().BeApproximately(expectedDeviation, 1e-6);
+        Convert.ToDouble(result.OutputData["ToleranceMargin"]).Should().BeApproximately(expectedMargin, 1e-6);
+        double.IsFinite(Convert.ToDouble(result.OutputData["UncertaintyPx"])).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidEvaluationMode_ShouldFailConsistentlyWithValidation()
+    {
+        var op = new Operator("gtol-invalid-mode", OperatorType.GeometricTolerance, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("ToleranceType", "position", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EvaluationMode", "SphericalZone", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("ZoneSize", 2.0, "double"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["FeaturePrimary"] = new Position(10.0, 5.0),
+            ["DatumA"] = new LineData(0, 0, 20, 0),
+            ["DatumB"] = new LineData(0, 0, 0, 20)
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Unsupported evaluation mode");
+    }
 }

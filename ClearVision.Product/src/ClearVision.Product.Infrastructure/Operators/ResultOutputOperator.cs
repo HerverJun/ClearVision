@@ -1,9 +1,11 @@
 // ResultOutputOperator.cs
 // 结果输出算子执行器
 // 作者：蘅芜君
+using System.Collections;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -11,6 +13,7 @@ using ClearVision.Product.Core.Exports;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ValueObjects;
 using Microsoft.Extensions.Logging;
+using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
@@ -53,6 +56,22 @@ namespace ClearVision.Product.Infrastructure.Operators;
 public class ResultOutputOperator : OperatorBase
 {
     private const int DefaultMaxFormattedCollectionItems = 256;
+    private const int MaxExportNormalizationDepth = 8;
+
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        ReferenceHandler = ReferenceHandler.IgnoreCycles
+    };
+
+    private static readonly JsonSerializerOptions CompactJsonOptions = new()
+    {
+        WriteIndented = false,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        ReferenceHandler = ReferenceHandler.IgnoreCycles
+    };
+
     private readonly IResultOutputStorage _outputStorage;
 
     public override OperatorType OperatorType => OperatorType.ResultOutput;
@@ -213,7 +232,17 @@ public class ResultOutputOperator : OperatorBase
             return string.Join(Environment.NewLine, exportPayload.Select(kvp => $"{kvp.Key}: {FormatFlatValue(kvp.Value)}"));
         }
 
-        return JsonSerializer.Serialize(exportPayload, new JsonSerializerOptions { WriteIndented = true });
+        try
+        {
+            return JsonSerializer.Serialize(exportPayload, IndentedJsonOptions);
+        }
+        catch
+        {
+            var fallbackPayload = exportPayload.ToDictionary(
+                kvp => kvp.Key,
+                kvp => (object?)FormatFlatValue(kvp.Value));
+            return JsonSerializer.Serialize(fallbackPayload, IndentedJsonOptions);
+        }
     }
 
     /// <summary>
@@ -231,6 +260,10 @@ public class ResultOutputOperator : OperatorBase
                 return s;
             case bool b:
                 return b ? "true" : "false";
+            case double d when !double.IsFinite(d):
+                return FormatNonFiniteDouble(d);
+            case float f when !float.IsFinite(f):
+                return FormatNonFiniteFloat(f);
             default:
                 if (value is IFormattable formattable)
                 {
@@ -240,42 +273,188 @@ public class ResultOutputOperator : OperatorBase
                 // 字典 / 集合 / 匿名对象等结构化值：序列化为紧凑 JSON 而不是类型名。
                 try
                 {
-                    return JsonSerializer.Serialize(value);
+                    return JsonSerializer.Serialize(value, CompactJsonOptions);
                 }
-                catch (NotSupportedException)
+                catch
                 {
-                    return value.ToString() ?? string.Empty;
+                    return SafeToString(value);
                 }
         }
     }
 
-    private static object? NormalizeForExport(object? value, int maxFormattedCollectionItems)
+    private static object? NormalizeForExport(object? value, int maxFormattedCollectionItems, int depth = 0)
     {
+        if (value == null)
+        {
+            return null;
+        }
+
+        if (depth > MaxExportNormalizationDepth)
+        {
+            return SafeToString(value);
+        }
+
         return value switch
         {
-            null => null,
-            ImageWrapper wrapper => new { wrapper.Width, wrapper.Height, wrapper.Channels },
-            DetectionList detectionList => NormalizeCollectionForExport(detectionList.Detections, maxFormattedCollectionItems),
+            string text => text,
+            bool or byte or sbyte or short or ushort or int or uint or long or ulong or decimal or DateTime or DateTimeOffset or TimeSpan or Guid => value,
+            double d => NormalizeDoubleForExport(d),
+            float f => NormalizeFloatForExport(f),
+            JsonElement jsonElement => jsonElement,
+            byte[] bytes => new { ByteLength = bytes.Length },
+            ImageWrapper wrapper => NormalizeImageWrapperForExport(wrapper),
+            Mat mat => NormalizeMatForExport(mat),
+            PointCloud.PointCloud pointCloud => NormalizePointCloudForExport(pointCloud),
+            Region region => new
+            {
+                region.Area,
+                region.IsEmpty,
+                BoundingBox = new
+                {
+                    region.BoundingBox.X,
+                    region.BoundingBox.Y,
+                    region.BoundingBox.Width,
+                    region.BoundingBox.Height
+                },
+                RunCount = region.RunLengths.Count
+            },
+            DetectionList detectionList => NormalizeEnumerableForExport(detectionList.Detections, maxFormattedCollectionItems, depth + 1),
             DetectionResult detection => new
             {
                 detection.Label,
-                detection.Confidence,
-                detection.X,
-                detection.Y,
-                detection.Width,
-                detection.Height,
-                detection.CenterX,
-                detection.CenterY,
-                detection.Area
+                Confidence = NormalizeFloatForExport(detection.Confidence),
+                X = NormalizeFloatForExport(detection.X),
+                Y = NormalizeFloatForExport(detection.Y),
+                Width = NormalizeFloatForExport(detection.Width),
+                Height = NormalizeFloatForExport(detection.Height),
+                CenterX = NormalizeFloatForExport(detection.CenterX),
+                CenterY = NormalizeFloatForExport(detection.CenterY),
+                Area = NormalizeFloatForExport(detection.Area)
             },
-            Position position => new { position.X, position.Y },
-            IEnumerable<KeyValuePair<string, object>> dict => dict.ToDictionary(kvp => kvp.Key, kvp => NormalizeForExport(kvp.Value, maxFormattedCollectionItems)),
-            IEnumerable<object> list => NormalizeCollectionForExport(list, maxFormattedCollectionItems),
-            _ => value
+            Position position => new
+            {
+                X = NormalizeDoubleForExport(position.X),
+                Y = NormalizeDoubleForExport(position.Y)
+            },
+            Point point => new { point.X, point.Y },
+            Point2f point2f => new
+            {
+                X = NormalizeFloatForExport(point2f.X),
+                Y = NormalizeFloatForExport(point2f.Y)
+            },
+            Point2d point2d => new
+            {
+                X = NormalizeDoubleForExport(point2d.X),
+                Y = NormalizeDoubleForExport(point2d.Y)
+            },
+            Point3f point3f => new
+            {
+                X = NormalizeFloatForExport(point3f.X),
+                Y = NormalizeFloatForExport(point3f.Y),
+                Z = NormalizeFloatForExport(point3f.Z)
+            },
+            Point3d point3d => new
+            {
+                X = NormalizeDoubleForExport(point3d.X),
+                Y = NormalizeDoubleForExport(point3d.Y),
+                Z = NormalizeDoubleForExport(point3d.Z)
+            },
+            IntPtr or UIntPtr or Delegate or Stream or WaitHandle or CancellationToken => SafeToString(value),
+            IEnumerable<KeyValuePair<string, object>> dict => dict.ToDictionary(
+                kvp => kvp.Key,
+                kvp => NormalizeForExport(kvp.Value, maxFormattedCollectionItems, depth + 1)),
+            IDictionary dictionary => NormalizeUntypedDictionaryForExport(dictionary, maxFormattedCollectionItems, depth + 1),
+            IEnumerable enumerable => NormalizeEnumerableForExport(enumerable, maxFormattedCollectionItems, depth + 1),
+            _ => value.GetType().IsEnum ? value.ToString() : value
         };
     }
 
-    private static object NormalizeCollectionForExport(IEnumerable<object> values, int maxFormattedCollectionItems)
+    private static object NormalizeImageWrapperForExport(ImageWrapper wrapper)
+    {
+        try
+        {
+            return new { wrapper.Width, wrapper.Height, wrapper.Channels };
+        }
+        catch (ObjectDisposedException)
+        {
+            return new { IsDisposed = true };
+        }
+        catch
+        {
+            return new { Type = nameof(ImageWrapper) };
+        }
+    }
+
+    private static object NormalizeMatForExport(Mat mat)
+    {
+        if (mat.IsDisposed)
+        {
+            return new { IsDisposed = true };
+        }
+
+        try
+        {
+            return new
+            {
+                Width = mat.Cols,
+                Height = mat.Rows,
+                Channels = mat.Channels(),
+                Type = mat.Type().ToString(),
+                IsEmpty = mat.Empty()
+            };
+        }
+        catch
+        {
+            return new { Type = nameof(Mat) };
+        }
+    }
+
+    private static object NormalizePointCloudForExport(PointCloud.PointCloud pointCloud)
+    {
+        if (pointCloud.IsDisposed)
+        {
+            return new { IsDisposed = true };
+        }
+
+        try
+        {
+            return new
+            {
+                pointCloud.Count,
+                pointCloud.Width,
+                pointCloud.Height,
+                pointCloud.IsOrganized,
+                HasColors = pointCloud.Colors != null,
+                HasNormals = pointCloud.Normals != null
+            };
+        }
+        catch
+        {
+            return new { Type = nameof(PointCloud.PointCloud) };
+        }
+    }
+
+    private static Dictionary<string, object?> NormalizeUntypedDictionaryForExport(
+        IDictionary dictionary,
+        int maxFormattedCollectionItems,
+        int depth)
+    {
+        var result = new Dictionary<string, object?>();
+        foreach (DictionaryEntry entry in dictionary)
+        {
+            var key = entry.Key?.ToString();
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            result[key] = NormalizeForExport(entry.Value, maxFormattedCollectionItems, depth);
+        }
+
+        return result;
+    }
+
+    private static object NormalizeEnumerableForExport(IEnumerable values, int maxFormattedCollectionItems, int depth)
     {
         var items = new List<object?>(Math.Min(maxFormattedCollectionItems, 64));
         var totalCount = 0;
@@ -285,7 +464,7 @@ public class ResultOutputOperator : OperatorBase
             totalCount++;
             if (items.Count < maxFormattedCollectionItems)
             {
-                items.Add(NormalizeForExport(value, maxFormattedCollectionItems));
+                items.Add(NormalizeForExport(value, maxFormattedCollectionItems, depth));
             }
         }
 
@@ -301,6 +480,43 @@ public class ResultOutputOperator : OperatorBase
             ["OmittedCount"] = totalCount - items.Count,
             ["Truncated"] = true
         };
+    }
+
+    private static object NormalizeDoubleForExport(double value) =>
+        double.IsFinite(value) ? value : FormatNonFiniteDouble(value);
+
+    private static object NormalizeFloatForExport(float value) =>
+        float.IsFinite(value) ? value : FormatNonFiniteFloat(value);
+
+    private static string FormatNonFiniteDouble(double value) =>
+        double.IsPositiveInfinity(value)
+            ? "Infinity"
+            : double.IsNegativeInfinity(value)
+                ? "-Infinity"
+                : "NaN";
+
+    private static string FormatNonFiniteFloat(float value) =>
+        float.IsPositiveInfinity(value)
+            ? "Infinity"
+            : float.IsNegativeInfinity(value)
+                ? "-Infinity"
+                : "NaN";
+
+    private static string SafeToString(object? value)
+    {
+        if (value == null)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return value.ToString() ?? value.GetType().Name;
+        }
+        catch
+        {
+            return value.GetType().Name;
+        }
     }
 
     private static string BuildCsv(Dictionary<string, object?> exportPayload)
@@ -320,5 +536,4 @@ public class ResultOutputOperator : OperatorBase
     {
         return CsvSanitizer.FormatField(value);
     }
-
 }

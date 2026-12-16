@@ -377,13 +377,19 @@ public class CannyEdgeOperator : OperatorBase
         using var resized = new Mat();
         Cv2.Resize(src, resized, new Size(width, height), 0, 0, InterpolationFlags.Linear);
         using var rgb = new Mat();
-        if (resized.Channels() == 1)
+        switch (resized.Channels())
         {
-            Cv2.CvtColor(resized, rgb, ColorConversionCodes.GRAY2RGB);
-        }
-        else
-        {
-            Cv2.CvtColor(resized, rgb, ColorConversionCodes.BGR2RGB);
+            case 1:
+                Cv2.CvtColor(resized, rgb, ColorConversionCodes.GRAY2RGB);
+                break;
+            case 3:
+                Cv2.CvtColor(resized, rgb, ColorConversionCodes.BGR2RGB);
+                break;
+            case 4:
+                Cv2.CvtColor(resized, rgb, ColorConversionCodes.BGRA2RGB);
+                break;
+            default:
+                throw new InvalidOperationException($"Unsupported image channel count for ONNX edge input: {resized.Channels()}. Expected 1, 3, or 4 channels.");
         }
 
         var tensor = new DenseTensor<float>([1, 3, height, width]);

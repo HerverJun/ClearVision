@@ -9,6 +9,17 @@ namespace ClearVision.Product.Core.Services;
 /// </summary>
 public class DebugOptions
 {
+    private static readonly HashSet<string> SupportedImageFormats = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png",
+        ".bmp",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".tif",
+        ".tiff"
+    };
+
     /// <summary>
     /// 设置了断点的算子ID列表
     /// </summary>
@@ -39,6 +50,26 @@ public class DebugOptions
     /// 如果设置，流程执行到此算子后返回，不执行后续算子
     /// </summary>
     public Guid? BreakAtOperatorId { get; set; }
+
+    /// <summary>
+    /// 归一化快照图像扩展名；非法或未支持的格式安全回退为 <c>.png</c>。
+    /// </summary>
+    public static string NormalizeImageFormat(string? imageFormat)
+    {
+        if (string.IsNullOrWhiteSpace(imageFormat))
+        {
+            return ".png";
+        }
+
+        var trimmed = imageFormat.Trim();
+        var candidate = trimmed.StartsWith('.')
+            ? trimmed.ToLowerInvariant()
+            : $".{trimmed.ToLowerInvariant()}";
+
+        return SupportedImageFormats.Contains(candidate)
+            ? candidate
+            : ".png";
+    }
 }
 
 /// <summary>

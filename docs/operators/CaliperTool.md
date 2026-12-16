@@ -46,14 +46,14 @@
 - `Cv2.Line`
 - `Cv2.Circle`
 - `Cv2.PutText`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `IndustrialCaliperKernel.SampleBandProfile`
 - `CaliperMeasurementEngine.DetectEdgesGaussianDerivative`
 - `IndustrialCaliperKernel.InterpolatePosition`
 - `IndustrialCaliperKernel.EstimateEdgeThreshold`
 - `IndustrialCaliperKernel.DetectEdges`
 - `CaliperMeasurementEngine.BuildScoredPairs`
-- `CaliperMeasurementEngine.SelectSingleEdges`
-- `CaliperMeasurementEngine.ComputeTrimmedMean`
+- `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -127,8 +127,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`25F765A77DF214E9F553576412C60A76FDD17ADEF2333A2AF82C26F2FE3F786C`
+- 组合指纹 (Generation Fingerprint)：`3232AC19C7B4106D52BDDD683A838A136E26F6929B81E0A2C78D6F24E2AD81D3`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -178,4 +179,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

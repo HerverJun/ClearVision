@@ -215,7 +215,7 @@ public class RegionDilationOperator : OperatorBase
 
     private Mat CreateVisualization(Mat background, Region original, Region dilated)
     {
-        var result = background.Clone();
+        var result = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(background);
 
         // 绘制膨胀后区域轮廓（半透明红色）
         using var dilatedMat = dilated.ToMat();

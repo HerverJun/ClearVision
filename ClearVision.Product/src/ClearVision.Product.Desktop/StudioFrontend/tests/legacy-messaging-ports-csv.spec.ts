@@ -2,11 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   arePortTypesCompatible,
   buildPortTooltipModel,
+  findIncompatibleFlowEdges,
   getPortTypeColor,
   getPortTypeMismatchMessage,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
+import { deserializeFlowToGraph } from '@/lib/flowGraphBridge';
 import { formatCsvField, formatCsvRow, sanitizeCsvText } from '@/engine/shared/csvSanitizer.js';
 import { getOperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
+import type { ProjectFlowData } from '@/types/studio';
 
 describe('Shared @legacy底座: WebMessage auth, port compatibility, CSV sanitizer & preview cost', () => {
   afterEach(() => {
@@ -90,6 +93,74 @@ describe('Shared @legacy底座: WebMessage auth, port compatibility, CSV sanitiz
     );
     expect(tooltip.text).toMatch(/输入区域（Region）/);
     expect(tooltip.text).toMatch(/必填：是/);
+  });
+
+  it('diagnoses incompatible legacy edges on load without throwing while allowing Any wildcard edges', () => {
+    const legacyFlow: ProjectFlowData = {
+      operators: [
+        {
+          id: 'op-src',
+          name: '上游输出',
+          type: 'Thresholding',
+          x: 40,
+          y: 80,
+          isEnabled: true,
+          inputPorts: [],
+          outputPorts: [
+            { id: 'out-img', name: 'Image', dataType: 'Image' },
+            { id: 'out-any', name: 'Value', dataType: 'Any' },
+          ],
+          parameters: [],
+        },
+        {
+          id: 'op-dst',
+          name: '区域闭运算',
+          type: 'RegionClosing',
+          x: 320,
+          y: 80,
+          isEnabled: true,
+          inputPorts: [
+            { id: 'in-reg-bad', name: 'Region', dataType: 'Region', isRequired: true },
+            { id: 'in-reg-any', name: 'FallbackRegion', dataType: 'Region', isRequired: false },
+          ],
+          outputPorts: [],
+          parameters: [],
+        },
+      ],
+      connections: [
+        {
+          id: 'conn-bad',
+          sourceOperatorId: 'op-src',
+          sourcePortId: 'out-img',
+          targetOperatorId: 'op-dst',
+          targetPortId: 'in-reg-bad',
+        },
+        {
+          id: 'conn-any',
+          sourceOperatorId: 'op-src',
+          sourcePortId: 'out-any',
+          targetOperatorId: 'op-dst',
+          targetPortId: 'in-reg-any',
+        },
+      ],
+    };
+
+    const { nodes, edges } = deserializeFlowToGraph(legacyFlow);
+    expect(edges).toHaveLength(2);
+
+    const badEdge = edges.find((e) => e.id === 'conn-bad')!;
+    expect(badEdge.data?.isCompatible).toBe(false);
+    expect(badEdge.data?.incompatibilityMessage).toMatch(/BinaryImageToRegion/);
+
+    const anyEdge = edges.find((e) => e.id === 'conn-any')!;
+    expect(anyEdge.data?.isCompatible).toBe(true);
+    expect(anyEdge.data?.incompatibilityMessage).toBeUndefined();
+
+    const diagnostics = findIncompatibleFlowEdges(nodes, edges);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.edgeId).toBe('conn-bad');
+    expect(diagnostics[0]?.sourceType).toBe('Image');
+    expect(diagnostics[0]?.targetType).toBe('Region');
   });
 
   it('sanitizes spreadsheet formula injection prefixes and escapes CSV quotes/newlines', () => {

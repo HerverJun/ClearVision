@@ -103,6 +103,18 @@ declare module '@/engine/features/auth/authStorage.js' {
 }
 
 declare module '@/engine/core/canvas/portTypeCompatibility.mjs' {
+  export interface IncompatibleFlowEdgeDiagnostic {
+    edgeId: string;
+    sourceNodeId: string;
+    targetNodeId: string;
+    sourcePortId: string;
+    targetPortId: string;
+    sourcePortName: string;
+    targetPortName: string;
+    sourceType: string;
+    targetType: string;
+    message: string;
+  }
   export function normalizePortType(type: unknown): number;
   export function canonicalizeOperatorPortType(
     operatorType: string,
@@ -115,6 +127,10 @@ declare module '@/engine/core/canvas/portTypeCompatibility.mjs' {
   export function getPortTypeMismatchMessage(sourceType: string, targetType: string): string;
   export function buildPortTooltipModel(
     port: Record<string, unknown>,
-    options?: { direction?: 'input' | 'output' }
+    options?: { direction?: 'input' | 'output'; incompatibilityMessage?: string }
   ): { text: string };
+  export function findIncompatibleFlowEdges(
+    nodes: ReadonlyArray<unknown>,
+    edges: ReadonlyArray<unknown>
+  ): IncompatibleFlowEdgeDiagnostic[];
 }
