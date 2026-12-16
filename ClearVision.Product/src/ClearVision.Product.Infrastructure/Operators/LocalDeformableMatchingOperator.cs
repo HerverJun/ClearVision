@@ -420,8 +420,8 @@ public class LocalDeformableMatchingOperator : OperatorBase
             return candidates;
         }
 
-        using var searchGray = searchImage.Channels() == 1 ? searchImage.Clone() : searchImage.CvtColor(ColorConversionCodes.BGR2GRAY);
-        using var templateGray = templateImage.Channels() == 1 ? templateImage.Clone() : templateImage.CvtColor(ColorConversionCodes.BGR2GRAY);
+        using var searchGray = OperatorImageDepthHelper.EnsureSingleChannelGray(searchImage);
+        using var templateGray = OperatorImageDepthHelper.EnsureSingleChannelGray(templateImage);
 
         if (searchGray.Width < templateGray.Width || searchGray.Height < templateGray.Height)
         {
@@ -684,13 +684,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
         {
             for (var i = 0; i < levels; i++)
             {
-                using var gray = currentImage.Channels() == 1
-                    ? currentImage.Clone()
-                    : new Mat();
-                if (currentImage.Channels() > 1)
-                {
-                    Cv2.CvtColor(currentImage, gray, ColorConversionCodes.BGR2GRAY);
-                }
+                using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(currentImage);
 
                 // 提取特征
                 using var orb = ORB.Create(1000, 1.2f, 8);
@@ -775,13 +769,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
         Mat templateImage, Mat searchImage, KeyPoint[] templateKpts, Mat templateDesc)
     {
         // Extract search image features.
-        using var graySearch = searchImage.Channels() == 1
-            ? searchImage.Clone()
-            : new Mat();
-        if (searchImage.Channels() > 1)
-        {
-            Cv2.CvtColor(searchImage, graySearch, ColorConversionCodes.BGR2GRAY);
-        }
+        using var graySearch = OperatorImageDepthHelper.EnsureSingleChannelGray(searchImage);
 
         using var orb = ORB.Create(1000, 1.2f, 8);
         KeyPoint[] searchKpts;
@@ -924,8 +912,8 @@ public class LocalDeformableMatchingOperator : OperatorBase
     private (double score, Mat occlusionMask, double meanError, double occlusionRate) ComputeMatchScoreAndOcclusion(
         Mat warpedImage, Mat warpedMask, Mat searchImage, double occlusionThreshold)
     {
-        using var grayWarped = warpedImage.Channels() == 1 ? warpedImage.Clone() : warpedImage.CvtColor(ColorConversionCodes.BGR2GRAY);
-        using var graySearch = searchImage.Channels() == 1 ? searchImage.Clone() : searchImage.CvtColor(ColorConversionCodes.BGR2GRAY);
+        using var grayWarped = OperatorImageDepthHelper.EnsureSingleChannelGray(warpedImage);
+        using var graySearch = OperatorImageDepthHelper.EnsureSingleChannelGray(searchImage);
         using var diff = new Mat();
         Cv2.Absdiff(grayWarped, graySearch, diff);
 
@@ -1165,7 +1153,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
         TemplateData template, long processingTime)
     {
         var bestMatch = matches[0];
-        var resultImage = image.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(image);
 
         // Draw the deformation grid.
         if (bestMatch.ControlPoints != null && bestMatch.DeformedPoints != null)
@@ -1238,7 +1226,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
     private OperatorExecutionOutput CreateFallbackOutput(Mat image, DeformableMatchResult result,
         TemplateData template, long processingTime)
     {
-        var resultImage = image.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(image);
         var fallback = result.RigidFallbackResult;
 
         if (fallback != null)
@@ -1281,7 +1269,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
     private OperatorExecutionOutput CreateDetailedFailureOutput(Mat image, DeformableMatchResult result, long processingTime)
     {
-        var resultImage = image.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(image);
         Cv2.PutText(resultImage, $"NG: {result.FailureReason}", new Point(10, 30),
             HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
 
@@ -1305,7 +1293,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
     private OperatorExecutionOutput CreateFailureOutput(Mat image, string reason, long processingTime)
     {
-        var resultImage = image.Clone();
+        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(image);
         Cv2.PutText(resultImage, $"NG: {reason}", new Point(10, 30),
             HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
 

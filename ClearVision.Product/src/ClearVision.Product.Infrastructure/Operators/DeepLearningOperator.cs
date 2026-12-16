@@ -772,7 +772,7 @@ public class DeepLearningOperator : OperatorBase
             var scoreMode = GetStringParam(@operator, "ClassificationScoreMode", "Auto");
             var postprocess = PostprocessClassification(selected.Values, labels, topK, scoreMode);
 
-            var outputImage = source.Clone();
+            var outputImage = NormalizeToBgr8(source);
             DrawClassificationResult(outputImage, postprocess.TopPrediction);
             var originalImage = source.Clone();
             var classificationTopK = postprocess.Predictions
@@ -3509,7 +3509,7 @@ public class DeepLearningOperator : OperatorBase
 
     private Mat DrawResults(Mat src, List<DetectionResult> detections, IReadOnlyList<string>? labels, string detectionMode)
     {
-        var result = src.Clone();
+        var result = NormalizeToBgr8(src);
 
         for (int i = 0; i < detections.Count; i++)
         {

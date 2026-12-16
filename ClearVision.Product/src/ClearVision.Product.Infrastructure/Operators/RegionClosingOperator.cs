@@ -154,7 +154,7 @@ public class RegionClosingOperator : OperatorBase
 
     private Mat CreateVisualization(Mat bg, Region orig, Region closed)
     {
-        var res = bg.Clone();
+        var res = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(bg);
         using var mat = closed.ToMat();
         var bbox = closed.BoundingBox;
         var roi = new Rect(bbox.X, bbox.Y, mat.Width, mat.Height);

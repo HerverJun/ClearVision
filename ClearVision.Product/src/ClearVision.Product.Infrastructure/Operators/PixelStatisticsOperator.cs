@@ -196,6 +196,11 @@ public class PixelStatisticsOperator : OperatorBase
             return new List<AnalysisChannel> { new("Gray", CreateSharedImageHeader(src)) };
         }
 
+        if (src.Channels() is not (3 or 4))
+        {
+            throw new InvalidOperationException($"Unsupported image channel count: {src.Channels()}. Expected 1, 3, or 4 channels.");
+        }
+
         var selectedIndex = channel.ToUpperInvariant() switch
         {
             "R" => 2,
@@ -333,13 +338,21 @@ public class PixelStatisticsOperator : OperatorBase
         }
 
         var grayMask = new Mat();
-        if (maskSrc.Channels() == 1)
+        switch (maskSrc.Channels())
         {
-            maskSrc.CopyTo(grayMask);
-        }
-        else
-        {
-            Cv2.CvtColor(maskSrc, grayMask, ColorConversionCodes.BGR2GRAY);
+            case 1:
+                maskSrc.CopyTo(grayMask);
+                break;
+            case 3:
+                Cv2.CvtColor(maskSrc, grayMask, ColorConversionCodes.BGR2GRAY);
+                break;
+            case 4:
+                Cv2.CvtColor(maskSrc, grayMask, ColorConversionCodes.BGRA2GRAY);
+                break;
+            default:
+                grayMask.Dispose();
+                error = $"Unsupported mask channel count: {maskSrc.Channels()}. Expected 1, 3, or 4 channels.";
+                return new Mat();
         }
 
         Mat roiMask;
@@ -369,14 +382,27 @@ public class PixelStatisticsOperator : OperatorBase
 
     private static Mat ExtractGray(Mat src)
     {
-        if (src.Channels() == 1)
+        var channels = src.Channels();
+        if (channels == 1)
         {
             return CreateSharedImageHeader(src);
         }
 
         var gray = new Mat();
-        Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        return gray;
+        if (channels == 3)
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
+            return gray;
+        }
+
+        if (channels == 4)
+        {
+            Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
+            return gray;
+        }
+
+        gray.Dispose();
+        throw new InvalidOperationException($"Unsupported image channel count for grayscale statistics: {channels}. Expected 1, 3, or 4 channels.");
     }
 
     private static StatisticsSummary ComputeFlattenedStatistics(

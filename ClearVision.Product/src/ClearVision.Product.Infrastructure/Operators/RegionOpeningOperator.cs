@@ -232,7 +232,7 @@ public class RegionOpeningOperator : OperatorBase
 
     private Mat CreateVisualization(Mat background, Region original, Region opened)
     {
-        var result = background.Clone();
+        var result = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(background);
         using var openedMat = opened.ToMat();
         var bbox = opened.BoundingBox;
         var roi = new Rect(bbox.X, bbox.Y, openedMat.Width, openedMat.Height);

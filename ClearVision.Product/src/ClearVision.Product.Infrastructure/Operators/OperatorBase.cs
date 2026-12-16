@@ -3,8 +3,10 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -475,30 +477,183 @@ public abstract class OperatorBase : IOperatorExecutor
     /// <param name="key">键名</param>
     /// <param name="value">输出值</param>
     /// <returns>是否成功获取</returns>
+    private static readonly JsonSerializerOptions InputValueJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        IncludeFields = true
+    };
+
     protected bool TryGetInputValue<T>(Dictionary<string, object>? inputs, string key, out T? value)
     {
         value = default;
 
-        if (inputs == null)
+        if (inputs == null || !inputs.TryGetValue(key, out var obj) || obj == null)
+        {
             return false;
-        if (!inputs.TryGetValue(key, out var obj))
-            return false;
+        }
 
         try
         {
-            if (obj is T t)
+            if (obj is T typed)
             {
-                value = t;
+                value = typed;
                 return true;
             }
 
-            value = (T?)Convert.ChangeType(obj, typeof(T));
-            return value != null;
+            var targetType = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+            if (obj is JsonElement jsonElement)
+            {
+                return TryConvertJsonElementInput(jsonElement, targetType, out value);
+            }
+
+            if (IsIntegralTargetType(targetType))
+            {
+                if (obj is float f && (!float.IsFinite(f) || Math.Truncate(f) != f))
+                {
+                    return false;
+                }
+
+                if (obj is double d && (!double.IsFinite(d) || Math.Truncate(d) != d))
+                {
+                    return false;
+                }
+
+                if (obj is decimal m && decimal.Truncate(m) != m)
+                {
+                    return false;
+                }
+            }
+
+            if (targetType.IsEnum)
+            {
+                if (obj is string enumText && Enum.TryParse(targetType, enumText.Trim(), ignoreCase: true, out var parsedEnum))
+                {
+                    value = (T)parsedEnum;
+                    return true;
+                }
+            }
+
+            var converted = Convert.ChangeType(obj, targetType, CultureInfo.InvariantCulture);
+            if (converted == null)
+            {
+                return false;
+            }
+
+            value = (T)converted;
+            return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    private static bool IsIntegralTargetType(Type type) =>
+        type == typeof(byte) ||
+        type == typeof(sbyte) ||
+        type == typeof(short) ||
+        type == typeof(ushort) ||
+        type == typeof(int) ||
+        type == typeof(uint) ||
+        type == typeof(long) ||
+        type == typeof(ulong);
+
+    private static bool TryConvertJsonElementInput<T>(JsonElement element, Type targetType, out T? value)
+    {
+        value = default;
+        if (element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return false;
+        }
+
+        if (targetType == typeof(string))
+        {
+            var str = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+            if (str == null)
+            {
+                return false;
+            }
+
+            value = (T)(object)str;
+            return true;
+        }
+
+        if (targetType == typeof(bool))
+        {
+            if (element.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                value = (T)(object)element.GetBoolean();
+                return true;
+            }
+
+            if (element.ValueKind == JsonValueKind.String && bool.TryParse(element.GetString(), out var parsedBool))
+            {
+                value = (T)(object)parsedBool;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (IsIntegralTargetType(targetType))
+        {
+            if (element.ValueKind == JsonValueKind.Number)
+            {
+                if (element.TryGetInt64(out var i64))
+                {
+                    value = (T)Convert.ChangeType(i64, targetType, CultureInfo.InvariantCulture);
+                    return true;
+                }
+
+                if (element.TryGetUInt64(out var u64))
+                {
+                    value = (T)Convert.ChangeType(u64, targetType, CultureInfo.InvariantCulture);
+                    return true;
+                }
+
+                if (element.TryGetDouble(out var d) && double.IsFinite(d) && Math.Truncate(d) == d)
+                {
+                    value = (T)Convert.ChangeType(d, targetType, CultureInfo.InvariantCulture);
+                    return true;
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.String &&
+                     long.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLong))
+            {
+                value = (T)Convert.ChangeType(parsedLong, targetType, CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            return false;
+        }
+
+        if (targetType == typeof(double) || targetType == typeof(float) || targetType == typeof(decimal))
+        {
+            if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var num) && double.IsFinite(num))
+            {
+                value = (T)Convert.ChangeType(num, targetType, CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (element.ValueKind == JsonValueKind.String &&
+                double.TryParse(element.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsedDouble) &&
+                double.IsFinite(parsedDouble))
+            {
+                value = (T)Convert.ChangeType(parsedDouble, targetType, CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            return false;
+        }
+
+        var deserialized = JsonSerializer.Deserialize<T>(element.GetRawText(), InputValueJsonOptions);
+        if (deserialized == null)
+        {
+            return false;
+        }
+
+        value = deserialized;
+        return true;
     }
 
     #endregion

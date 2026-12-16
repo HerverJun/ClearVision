@@ -54,6 +54,18 @@ internal static class OperatorImageDepthHelper
         throw new InvalidOperationException($"Unsupported image channel count: {channels}. Expected 1, 3, or 4 channels.");
     }
 
+    public static Mat EnsureBgr8VisualizationCanvas(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return EnsureBgrColor(src);
+        }
+
+        using var singleChannel = EnsureSingleChannelGray(src);
+        using var gray8u = ConvertSingleChannelToByte(singleChannel, out _, out _);
+        return EnsureBgrColor(gray8u);
+    }
+
     public static Mat ConvertSingleChannelToByte(Mat src, out double minValue, out double maxValue)
     {
         if (src.Channels() != 1)

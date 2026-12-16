@@ -29,27 +29,27 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorOutputRule("Channels", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
 [OperatorOutputRule("OutputMatType", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
 [OperatorOutputRule("SigmaDegenerate", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行范围或统计分布归一化的输入图像，仅支持 1 通道灰度图或 3 通道彩色图（ZScore 模式要求所有像素值有限）。")]
-[OutputPort("Image", "输出图像", PortDataType.Image, Description = "归一化结果图像：MinMax 保留输入位深，ZScore 输出单精度浮点（CV_32FC1/CV_32FC3），Histogram 输出 8 位无符号图像。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行范围或统计分布归一化的输入图像，支持 1 通道灰度图或 3/4 通道彩色图（ZScore 模式要求所有像素值有限）。")]
+[OutputPort("Image", "输出图像", PortDataType.Image, Description = "归一化结果图像：MinMax 保留输入位深与通道数，ZScore 输出单精度浮点，Histogram 输出 8 位无符号图像。")]
 [OutputPort("Method", "实际归一化方法", PortDataType.String, Description = "本次执行实际采用的归一化算法名称（MinMax、ZScore 或 Histogram）。")]
-[OutputPort("ColorMode", "实际颜色模式", PortDataType.String, Description = "实际生效的通道归一化模式：单通道输入固定返回 Gray，三通道输入返回 LumaOnly 或 PerChannel。")]
-[OutputPort("Channels", "输出通道数", PortDataType.Integer, Description = "归一化输出图像的通道数量（1 或 3）。")]
-[OutputPort("OutputMatType", "输出 Mat 类型", PortDataType.String, Description = "输出图像的 OpenCV MatType 类型标识（如 CV_8UC1、CV_16UC3、CV_32FC1、CV_32FC3 等）。")]
+[OutputPort("ColorMode", "实际颜色模式", PortDataType.String, Description = "实际生效的通道归一化模式：单通道输入固定返回 Gray，多通道彩色输入返回 LumaOnly 或 PerChannel。")]
+[OutputPort("Channels", "输出通道数", PortDataType.Integer, Description = "归一化输出图像的通道数量（1、3 或 4）。")]
+[OutputPort("OutputMatType", "输出 Mat 类型", PortDataType.String, Description = "输出图像的 OpenCV MatType 类型标识（如 CV_8UC1、CV_8UC4、CV_16UC3、CV_32FC1、CV_32FC3 等）。")]
 [OutputPort("SigmaDegenerate", "标准差退化", PortDataType.Boolean, Description = "ZScore 模式下的标准差退化标记：任一处理通道标准差小于等于 1e-6 时输出全零浮点图并标记为 true。")]
 [OperatorParam("Method", "Method", "enum", Description = "MinMax 按目标范围映射；ZScore 返回浮点标准分；Histogram 执行 8 位直方图均衡。", DefaultValue = "MinMax", Options = new[] { "MinMax|极值范围映射", "ZScore|标准分归一化", "Histogram|直方图均衡" })]
 [OperatorParam("Alpha", "Alpha", "double", Description = "仅用于 MinMax 的目标下界。", DefaultValue = 0.0, Min = -10000.0, Max = 10000.0)]
 [OperatorParam("Beta", "Beta", "double", Description = "仅用于 MinMax 的目标上界。", DefaultValue = 255.0, Min = -10000.0, Max = 10000.0)]
-[OperatorParam("ColorMode", "Color Mode", "enum", Description = "PerChannel 独立处理三个颜色通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|仅亮度通道", "PerChannel|逐通道独立处理" })]
+[OperatorParam("ColorMode", "Color Mode", "enum", Description = "PerChannel 独立处理各通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|仅亮度通道", "PerChannel|逐通道独立处理" })]
 [AlgorithmInfo(
     Name = "极值范围归一化、浮点标准分（Z-Score）与直方图归一化",
     CoreApi = "Cv2.Normalize / Cv2.MeanStdDev / Cv2.Subtract / Cv2.Divide / Cv2.EqualizeHist",
-    ImplementationStrategy = "MinMax 调用 Cv2.Normalize 映射至目标区间（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1）；ZScore 先用 Cv2.CheckRange 校验输入有限，再在 CV_32F 域按 z=(x-mean)/sigma 计算（sigma<=1e-6 时输出全零）；Histogram 在 8 位域执行直方图均衡。",
+    ImplementationStrategy = "MinMax 调用 Cv2.Normalize 映射至目标区间（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1）；ZScore 先用 Cv2.CheckRange 校验输入有限，再在 CV_32F 域按 z=(x-mean)/sigma 计算（sigma<=1e-6 时输出全零）；Histogram 在 8 位域执行直方图均衡；4 通道输入在 LumaOnly 下先剥离 Alpha 对 BGR 执行 YUV 亮度归一化后再合并回 Alpha。",
     TimeComplexity = "O(W×H×C)",
-    TypicalLatency = "百万像素图像单通道或三通道归一化耗时通常在 1~5 毫秒以内",
+    TypicalLatency = "百万像素图像单通道或多通道归一化耗时通常在 1~5 毫秒以内",
     SpaceComplexity = "O(W×H×C)",
     SuitableUseCases = new[] { "将不同曝光、位深或动态范围的图像经 MinMax 映射至统一显示区间或下游固定阈值契约范围", "深度学习推理、相关性度量或浮点特征提取前使用 ZScore 消除全局均值偏移与对比度尺度差异" },
-    UnsuitableUseCases = new[] { "画面中存在孤立极亮反光噪点或坏点时的全局 MinMax 归一化（单个异常极值会严重压缩正常灰度区间）", "四通道（BGRA）或双通道复数图像输入（当前仅支持 1 通道和 3 通道图像）" },
-    KnownLimitations = new[] { "Histogram 模式会将非 CV_8U 输入量化转换至 8 位无符号域执行直方图均衡，输出降为 8 位深度", "非浮点三通道彩色图像在 ZScore 模式下不支持 ColorMode=LumaOnly（因亮度转 CV_32F 后与原 U/V 通道位深不一致），彩色 ZScore 需选择 PerChannel" },
+    UnsuitableUseCases = new[] { "画面中存在孤立极亮反光噪点或坏点时的全局 MinMax 归一化（单个异常极值会严重压缩正常灰度区间）", "双通道复数图像输入（当前仅支持 1/3/4 通道图像）" },
+    KnownLimitations = new[] { "Histogram 模式会将非 CV_8U 输入量化转换至 8 位无符号域执行直方图均衡，输出降为 8 位深度", "多通道彩色图像在 ZScore 模式下不支持 ColorMode=LumaOnly（因亮度转 CV_32F 后与原 U/V 通道位深不一致），彩色 ZScore 需选择 PerChannel" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 public class ImageNormalizeOperator : OperatorBase
@@ -105,7 +105,7 @@ public class ImageNormalizeOperator : OperatorBase
             {
                 normalization = NormalizeSingleChannel(src, method, alpha, beta);
             }
-            else if (src.Channels() == 3)
+            else if (src.Channels() is 3 or 4)
             {
                 normalization = colorMode.Equals("PerChannel", StringComparison.OrdinalIgnoreCase)
                     ? ApplyPerChannel(src, channel => NormalizeSingleChannel(channel, method, alpha, beta))
@@ -115,7 +115,7 @@ public class ImageNormalizeOperator : OperatorBase
             }
             else
             {
-                return Task.FromResult(OperatorExecutionOutput.Failure("Only 1-channel and 3-channel images are supported"));
+                return Task.FromResult(OperatorExecutionOutput.Failure("Only 1-channel, 3-channel, and 4-channel images are supported"));
             }
         }
         catch (NonFiniteZScoreInputException)
@@ -262,6 +262,40 @@ public class ImageNormalizeOperator : OperatorBase
 
     private static NormalizationResult ApplyLumaChannel(Mat src, Func<Mat, NormalizationResult> processor, bool allowByteFallback)
     {
+        if (src.Channels() == 4)
+        {
+            using var bgr = new Mat();
+            Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
+            using var alpha = new Mat();
+            Cv2.ExtractChannel(src, alpha, 3);
+
+            var bgrNormalization = ApplyLumaChannel(bgr, processor, allowByteFallback);
+            using var processedBgr = bgrNormalization.Image;
+            using var compatibleAlpha = processedBgr.Depth() == alpha.Depth()
+                ? alpha.Clone()
+                : ConvertToByteCompatibleImage(alpha);
+
+            Cv2.Split(processedBgr, out var bgrChannels);
+            try
+            {
+                var bgraResult = new Mat();
+                Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], compatibleAlpha], bgraResult);
+                return new NormalizationResult(bgraResult, bgrNormalization.SigmaDegenerate);
+            }
+            finally
+            {
+                foreach (var channel in bgrChannels)
+                {
+                    channel.Dispose();
+                }
+            }
+        }
+
+        if (src.Channels() != 3)
+        {
+            throw new InvalidOperationException($"Unsupported image channel count for luma normalization: {src.Channels()}. Expected 3 or 4 channels.");
+        }
+
         using var yuv = new Mat();
         Cv2.CvtColor(src, yuv, ColorConversionCodes.BGR2YUV);
         Cv2.Split(yuv, out var channels);

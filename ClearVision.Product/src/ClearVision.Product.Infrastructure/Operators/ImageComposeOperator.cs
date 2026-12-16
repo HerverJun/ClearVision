@@ -20,16 +20,16 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [AlgorithmInfo(
     Name = "多图画布排版拼接与多通道合并",
     CoreApi = "Cv2.CvtColor / Mat.CopyTo / Cv2.Merge",
-    ImplementationStrategy = "收集 2~4 幅输入图像：在水平、垂直或 2 列网格模式下分配填充背景色的 CV_8UC3 目标画布，将各图统一转为三通道 BGR 后按间距 ROI 拷贝；在通道合并模式下取前 3 幅同尺寸图像转为单通道灰度（不足 3 幅补黑通道）执行 Cv2.Merge。",
+    ImplementationStrategy = "收集 2~4 幅输入图像：在水平、垂直或 2 列网格模式下分配填充背景色的 CV_8UC3 目标画布，将 1/3/4 通道输入统一转为三通道 BGR 后按间距 ROI 拷贝；在通道合并模式下取前 3 幅同尺寸图像转为单通道灰度（不足 3 幅补黑通道）执行 Cv2.Merge。",
     TimeComplexity = "O(W_out×H_out×3)",
     TypicalLatency = "主要由画布初始化、单/三通道转换及 ROI 内存块拷贝决定，常规多图排版耗时约 1~4 毫秒",
     SpaceComplexity = "O(W_out×H_out×3)",
     SuitableUseCases = new[] { "多工位相机画面、原图与处理结果图的并排（Horizontal/Vertical）或 2×2 四宫格（Grid）检测看板合成", "将不同角度光源或不同波段采集的 2~3 幅同尺寸单通道图像合并为伪彩色三通道图像（ChannelMerge）" },
-    UnsuitableUseCases = new[] { "存在重叠视场且需要特征点配准与接缝羽化融合的全景拼接（应使用图像拼接算子）", "16 位或 32 位浮点高精度图像的无损排版或 4 通道合并（空间排版画布固定为 CV_8UC3，通道合并固定输出 3 通道）" },
-    KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布且仅支持 1 通道或 3 通道的 8 位输入图拷贝（非 8U 或 4 通道输入会导致转换/拷贝不兼容）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4），仅输入 2 幅时第 3 通道自动填充 8 位全零黑通道" },
+    UnsuitableUseCases = new[] { "存在重叠视场且需要特征点配准与接缝羽化融合的全景拼接（应使用图像拼接算子）", "16 位或 32 位浮点高精度图像的无损排版或 4 通道输出合并（空间排版画布固定为 CV_8UC3，通道合并固定输出 3 通道）" },
+    KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4），仅输入 2 幅时第 3 通道自动填充 8 位全零黑通道" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1 通道或 3 通道）。")]
+[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1/3/4 通道）。")]
 [InputPort("Image2", "输入图像2", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 2 通道（G 通道）的第二幅必填输入图像（通道合并时尺寸须与图像1一致）。")]
 [InputPort("Image3", "输入图像3", PortDataType.Image, IsRequired = false, Description = "可选的第三幅输入图像；在通道合并模式下作为第 3 通道（R 通道），未提供时自动补全黑通道。")]
 [InputPort("Image4", "输入图像4", PortDataType.Image, IsRequired = false, Description = "可选的第四幅输入图像，参与水平、垂直或 2×2 网格排版；在 ChannelMerge 模式下被忽略。")]
@@ -203,26 +203,25 @@ public class ImageComposeOperator : OperatorBase
 
     private static Mat EnsureBgr(Mat src)
     {
-        if (src.Channels() == 3)
-        {
-            return src.Clone();
-        }
-
-        var result = new Mat();
-        Cv2.CvtColor(src, result, ColorConversionCodes.GRAY2BGR);
-        return result;
+        return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
     }
 
     private static Mat EnsureGray(Mat src)
     {
-        if (src.Channels() == 1)
+        var single = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        if (single.Depth() == MatType.CV_8U)
         {
-            return src.Clone();
+            return single;
         }
 
-        var result = new Mat();
-        Cv2.CvtColor(src, result, ColorConversionCodes.BGR2GRAY);
-        return result;
+        try
+        {
+            return OperatorImageDepthHelper.ConvertSingleChannelToByte(single, out _, out _);
+        }
+        finally
+        {
+            single.Dispose();
+        }
     }
 
     private static Scalar ParseColor(string value)
