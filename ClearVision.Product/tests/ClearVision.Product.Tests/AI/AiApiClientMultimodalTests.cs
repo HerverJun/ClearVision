@@ -900,16 +900,22 @@ public class AiApiClientMultimodalTests : IDisposable
         document.RootElement.GetProperty("thinking").GetProperty("type").GetString().Should().Be("enabled");
     }
 
-    [Fact(DisplayName = "AiApiClient should reject GPT-5 legacy none reasoning mode before sending request")]
-    public async Task CompleteAsync_Gpt5Legacy_ShouldRejectReasoningOff()
+    [Fact(DisplayName = "AiApiClient should gracefully ignore unsupported reasoning off mode for GPT-5 legacy")]
+    public async Task CompleteAsync_Gpt5Legacy_ShouldIgnoreUnsupportedReasoningOff()
     {
-        using var httpClient = new HttpClient(new CaptureHandler((request, cancellationToken) =>
+        string? capturedRequestJson = null;
+        var handler = new CaptureHandler(async (request, cancellationToken) =>
         {
-            throw new Xunit.Sdk.XunitException("Request should not be sent for invalid GPT-5 legacy reasoning mode.");
-        }));
+            capturedRequestJson = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}""", Encoding.UTF8, "application/json")
+            };
+        });
+        using var httpClient = new HttpClient(handler);
         var apiClient = CreateApiClient(httpClient);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => apiClient.CompleteAsync(
+        await apiClient.CompleteAsync(
             systemPrompt: "system",
             messages: new List<ChatMessage> { new("user", "test") },
             options: new AiGenerationOptions
@@ -917,13 +923,15 @@ public class AiApiClientMultimodalTests : IDisposable
                 Provider = "OpenAI Compatible",
                 ApiKey = "test-key",
                 Model = "gpt-5.4",
+                BaseUrl = "https://api.openai.com/v1",
                 MaxTokens = 256,
                 TimeoutSeconds = 10,
                 ReasoningMode = AiReasoningModes.Off,
                 ReasoningEffort = AiReasoningEfforts.Medium
-            }));
+            });
 
-        ex.Message.Should().Contain("不支持关闭 reasoning / thinking");
+        using var document = JsonDocument.Parse(capturedRequestJson!);
+        document.RootElement.TryGetProperty("reasoning_effort", out _).Should().BeFalse();
     }
 
     [Fact(DisplayName = "AiApiClient should serialize none reasoning effort for GPT-5.1 off mode")]
@@ -1017,16 +1025,22 @@ public class AiApiClientMultimodalTests : IDisposable
         document.RootElement.GetProperty("thinking").GetProperty("type").GetString().Should().Be("disabled");
     }
 
-    [Fact(DisplayName = "AiApiClient should reject GPT-5 Pro non-high effort before sending request")]
-    public async Task CompleteAsync_Gpt5Pro_ShouldRejectNonHighEffort()
+    [Fact(DisplayName = "AiApiClient should normalize GPT-5 Pro unsupported effort to supported high level")]
+    public async Task CompleteAsync_Gpt5Pro_ShouldNormalizeUnsupportedEffort()
     {
-        using var httpClient = new HttpClient(new CaptureHandler((request, cancellationToken) =>
+        string? capturedRequestJson = null;
+        var handler = new CaptureHandler(async (request, cancellationToken) =>
         {
-            throw new Xunit.Sdk.XunitException("Request should not be sent for invalid GPT-5 Pro reasoning effort.");
-        }));
+            capturedRequestJson = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}""", Encoding.UTF8, "application/json")
+            };
+        });
+        using var httpClient = new HttpClient(handler);
         var apiClient = CreateApiClient(httpClient);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => apiClient.CompleteAsync(
+        await apiClient.CompleteAsync(
             systemPrompt: "system",
             messages: new List<ChatMessage> { new("user", "test") },
             options: new AiGenerationOptions
@@ -1034,25 +1048,33 @@ public class AiApiClientMultimodalTests : IDisposable
                 Provider = "OpenAI Compatible",
                 ApiKey = "test-key",
                 Model = "gpt-5-pro",
+                BaseUrl = "https://api.openai.com/v1",
                 MaxTokens = 256,
                 TimeoutSeconds = 10,
                 ReasoningMode = AiReasoningModes.On,
                 ReasoningEffort = AiReasoningEfforts.Medium
-            }));
+            });
 
-        ex.Message.Should().Contain("仅支持 High 思考强度");
+        using var document = JsonDocument.Parse(capturedRequestJson!);
+        document.RootElement.GetProperty("reasoning_effort").GetString().Should().Be("high");
     }
 
-    [Fact(DisplayName = "AiApiClient should reject GPT-5.2 Pro low effort before sending request")]
-    public async Task CompleteAsync_Gpt52Pro_ShouldRejectLowEffort()
+    [Fact(DisplayName = "AiApiClient should normalize GPT-5.2 Pro unsupported low effort to medium")]
+    public async Task CompleteAsync_Gpt52Pro_ShouldNormalizeLowEffort()
     {
-        using var httpClient = new HttpClient(new CaptureHandler((request, cancellationToken) =>
+        string? capturedRequestJson = null;
+        var handler = new CaptureHandler(async (request, cancellationToken) =>
         {
-            throw new Xunit.Sdk.XunitException("Request should not be sent for invalid GPT-5.2 Pro reasoning effort.");
-        }));
+            capturedRequestJson = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"choices":[{"message":{"content":"{\"ok\":true}"}}]}""", Encoding.UTF8, "application/json")
+            };
+        });
+        using var httpClient = new HttpClient(handler);
         var apiClient = CreateApiClient(httpClient);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => apiClient.CompleteAsync(
+        await apiClient.CompleteAsync(
             systemPrompt: "system",
             messages: new List<ChatMessage> { new("user", "test") },
             options: new AiGenerationOptions
@@ -1060,13 +1082,15 @@ public class AiApiClientMultimodalTests : IDisposable
                 Provider = "OpenAI Compatible",
                 ApiKey = "test-key",
                 Model = "gpt-5.2-pro",
+                BaseUrl = "https://api.openai.com/v1",
                 MaxTokens = 256,
                 TimeoutSeconds = 10,
                 ReasoningMode = AiReasoningModes.On,
                 ReasoningEffort = AiReasoningEfforts.Low
-            }));
+            });
 
-        ex.Message.Should().Contain("仅支持 Medium / High 思考强度");
+        using var document = JsonDocument.Parse(capturedRequestJson!);
+        document.RootElement.GetProperty("reasoning_effort").GetString().Should().Be("medium");
     }
 
     private AiApiClient CreateApiClient(HttpClient httpClient)

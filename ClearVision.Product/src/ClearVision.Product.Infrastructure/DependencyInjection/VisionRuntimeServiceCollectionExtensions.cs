@@ -309,12 +309,8 @@ public static class VisionRuntimeServiceCollectionExtensions
         services.AddScoped<ClearVision.Product.Infrastructure.AI.DryRun.DryRunService>();
 
         services.AddScoped<ClearVision.Product.Infrastructure.AI.PromptBuilder>();
-#pragma warning disable CS0618
-        services.AddScoped<ClearVision.Product.Infrastructure.AI.AIGeneratedFlowParser>();
         services.AddSingleton<ClearVision.Product.Infrastructure.AI.DryRun.DryRunStubRegistry>();
         services.AddSingleton<ClearVision.Product.Infrastructure.AI.DryRun.StubRegistryBuilder>();
-        services.AddScoped<ClearVision.Product.Infrastructure.AI.AIWorkflowService>();
-#pragma warning restore CS0618
 
         services.AddScoped<IOperatorService, OperatorService>();
         services.AddScoped<IImageAcquisitionService, ImageAcquisitionService>();

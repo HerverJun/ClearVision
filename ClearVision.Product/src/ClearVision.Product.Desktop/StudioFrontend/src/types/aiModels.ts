@@ -1,27 +1,18 @@
-export type AiProtocol =
-  | 'openai_compatible'
-  | 'anthropic'
-  | 'azure_openai'
-  | 'ollama_native';
+export type AiProtocol = 'openai_compatible' | 'anthropic' | 'azure_openai' | 'ollama_native';
 
 export type AiWireApi = 'chat_completions' | 'responses';
 
-export type AiAuthMode = 'bearer' | 'header_key' | 'none';
+export type AiCustomApiFormat =
+  | 'openai_chat'
+  | 'openai_responses'
+  | 'anthropic_messages'
+  | 'ollama_native';
 
-export type AiApiKeyOperation = 'keep' | 'replace' | 'clear' | 'new';
+export type AiApiKeyOperation = 'keep' | 'replace' | 'clear';
 
 export type AiReasoningMode = 'auto' | 'off' | 'on';
 
 export type AiReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh';
-
-export type AiModelRole =
-  | 'generation'
-  | 'planner'
-  | 'vision-agent-shadow-eval'
-  | 'reasoning'
-  | 'fallback'
-  | 'validation'
-  | 'vision';
 
 export interface AiModelCapabilities {
   supportsStreaming?: boolean;
@@ -31,8 +22,6 @@ export interface AiModelCapabilities {
   supportsJsonMode?: boolean;
   supportsToolCall?: boolean;
   supportsSystemPrompt?: boolean;
-  maxImageCount?: number;
-  maxImageBytes?: number;
 }
 
 export interface AiReasoningSettings {
@@ -40,25 +29,68 @@ export interface AiReasoningSettings {
   effort: AiReasoningEffort;
 }
 
-export interface AiReasoningSupportRequest {
-  provider?: string;
-  model?: string;
+export interface AiProviderCatalogItem {
+  id: string;
+  name: string;
+  category: 'cloud' | 'local' | string;
+  provider: string;
+  protocol: AiProtocol | string;
+  defaultWireApi: AiWireApi | string;
+  defaultBaseUrl: string;
+  authMode: string;
+  requiresApiKey: boolean;
+  supportsModelDiscovery: boolean;
+  supportsAgentV2: boolean;
+  suggestedModels: string[];
+}
+
+export interface AiCustomProtocolOption {
+  id: AiCustomApiFormat | string;
+  label: string;
+  provider: string;
+  protocol: AiProtocol | string;
+  wireApi: AiWireApi | string;
+  authMode: string;
+  requiresApiKey: boolean;
+  supportsModelDiscovery: boolean;
+  supportsAgentV2: boolean;
+}
+
+export interface AiCatalogResponse {
+  presets: AiProviderCatalogItem[];
+  customProtocols: AiCustomProtocolOption[];
+}
+
+export interface AiProviderSummary {
+  id: string;
+  presetId?: string | null;
+  name: string;
+  provider: string;
+  protocol: AiProtocol | string;
+  defaultWireApi: AiWireApi | string;
+  apiFormat: AiCustomApiFormat | string;
+  baseUrl: string;
+  authMode?: string | null;
+  authHeaderName?: string | null;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  supportsModelDiscovery: boolean;
+  supportsAgentV2: boolean;
+  modelCount: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface AiProviderWriteRequest {
+  presetId?: string | null;
+  apiFormat?: AiCustomApiFormat | string | null;
+  name?: string;
   baseUrl?: string;
-  protocol?: string | null;
+  apiKey?: string;
+  apiKeyOperation?: AiApiKeyOperation;
 }
 
-export interface AiReasoningSupportResponse {
-  familyId: string;
-  familyName: string;
-  allowedModes: AiReasoningMode[];
-  allowedEfforts: AiReasoningEffort[];
-  helpText: string;
-  supportsExplicitMode: boolean;
-  supportsEffort: boolean;
-  isModelLockedOn: boolean;
-}
-
-/** 非 Admin 安全子集投影（GET /api/ai/models 非管理员响应） */
+/** 非管理员安全子集投影（GET /api/ai/models） */
 export interface AiModelSafeItem {
   id: string;
   displayName?: string | null;
@@ -70,153 +102,52 @@ export interface AiModelSafeItem {
   capabilities?: AiModelCapabilities | null;
 }
 
-/** Admin 完整投影（兼容非 Admin 安全子集，管理员专有字段为可选） */
+/** 管理员完整模型投影 */
 export interface AiModelItem extends AiModelSafeItem {
   name?: string;
   providerId?: string | null;
   hasApiKey?: boolean;
-  apiKeyMasked?: string;
   baseUrl?: string;
   timeoutMs?: number;
   protocol?: AiProtocol | string | null;
   wireApi?: AiWireApi | string | null;
-  authMode?: AiAuthMode | string | null;
-  authHeaderName?: string | null;
-  extraHeaders?: Record<string, string> | null;
-  extraQuery?: Record<string, string> | null;
-  extraBody?: Record<string, unknown> | null;
-  roleBindings?: string[] | null;
-  priority?: number | null;
   remark?: string | null;
-  createdAt?: string | null;
-  updatedAt?: string | null;
   lastTestStatus?: string | null;
   lastTestAt?: string | null;
   lastTestLatencyMs?: number | null;
   reasoning?: AiReasoningSettings | null;
-  reasoningSupport?: AiReasoningSupportResponse | null;
+  supportsAgentV2?: boolean;
 }
 
-export interface AiProviderSummary {
-  id: string;
-  name: string;
-  provider: string;
-  protocol?: AiProtocol | string | null;
-  baseUrl: string;
-  authMode?: AiAuthMode | string | null;
-  authHeaderName?: string | null;
-  hasApiKey: boolean;
-  apiKeyMasked: string;
-  extraHeaders?: Record<string, string> | null;
-  extraQuery?: Record<string, string> | null;
-  extraBody?: Record<string, unknown> | null;
-  modelCount: number;
-  createdAt?: string | null;
-  updatedAt?: string | null;
-}
-
-export interface AiModelCreateRequest {
+export interface AiModelUpdateRequest {
   name?: string;
   displayName?: string;
-  provider?: string;
-  providerId?: string | null;
-  apiKey?: string;
-  apiKeyOperation?: AiApiKeyOperation;
   model?: string;
-  baseUrl?: string;
-  timeoutMs: number;
-  protocol?: AiProtocol | string;
-  wireApi?: AiWireApi | string;
-  authMode?: AiAuthMode | string;
-  authHeaderName?: string;
-  extraHeaders?: Record<string, string> | null;
-  extraQuery?: Record<string, string> | null;
-  extraBody?: Record<string, unknown> | null;
-  reasoning?: AiReasoningSettings;
-  roleBindings?: string[];
-  modelRole?: string;
-  priority?: number;
+  timeoutMs?: number;
   isEnabled?: boolean;
-  remark?: string;
-  capabilities?: AiModelCapabilities;
+  reasoning?: AiReasoningSettings;
 }
 
-export interface AiModelUpdateRequest extends Omit<AiModelCreateRequest, 'providerId'> {
-  name: string;
-  provider: string;
-  apiKeyOperation: AiApiKeyOperation;
+export interface AiRoleRouting {
+  activeModelId: string | null;
+  plannerModelId: string | null;
+  fallbackModelId: string | null;
 }
 
-export interface AiModelCreateResponse {
-  message?: string;
-  id: string;
-}
-
-export interface AiModelActionResponse {
-  message?: string;
-  role?: string;
-}
-
-export interface AiTestConnectionResult {
-  connectionOk: boolean;
-  success: boolean;
-  statusCode?: number | null;
-  errorCode?: string | null;
-  latencyMs: number;
-  sanitizedMessage: string;
-  message: string;
-  provider: string;
-  modelName: string;
-  protocol: string;
-  wireApi: string;
-}
-
-export interface AiEndpointPreviewRequest {
-  provider?: string;
-  protocol?: string;
-  baseUrl?: string;
-  wireApi?: string;
-}
-
-export interface AiEndpointPreviewResponse {
-  protocol: string;
-  chatUrl: string | null;
-  modelsUrl: string | null;
-  modelsSupported: boolean;
-}
-
-export interface AiPersistenceRetryableEvent {
-  authority: string;
-  operation: string;
-  errorCode: string;
-  occurredAtUtc: string;
-  retryable: boolean;
-}
-
-export interface AiPersistenceHealth {
-  degraded: boolean;
-  activeFailures: AiPersistenceRetryableEvent[];
-  recentRetryableEvents: AiPersistenceRetryableEvent[];
-  lastRecoveredAtUtc: string | null;
-}
-
-export interface AiDiscoverConnectionSnapshot {
-  provider: string;
-  protocol: string;
-  baseUrl: string;
-  authMode: string;
-  authHeaderName: string;
+export interface AiRoleRoutingUpdateRequest {
+  activeModelId?: string | null;
+  updatePlanner?: boolean;
+  plannerModelId?: string | null;
+  updateFallback?: boolean;
+  fallbackModelId?: string | null;
 }
 
 export interface AiDiscoverModelsRequest {
   useSavedCredentials: boolean;
   providerId?: string | null;
-  name?: string;
-  provider?: string;
-  protocol?: string;
+  presetId?: string | null;
+  apiFormat?: AiCustomApiFormat | string | null;
   baseUrl?: string;
-  authMode?: string;
-  authHeaderName?: string;
   apiKey?: string;
 }
 
@@ -224,10 +155,8 @@ export interface AiDiscoveredModelItem {
   id: string;
   displayName?: string | null;
   ownedBy?: string | null;
-  createdAt?: number | string | null;
   contextLength?: number | null;
   supportsVision?: boolean | null;
-  supportsTools?: boolean | null;
   supportsReasoning?: boolean | null;
 }
 
@@ -247,12 +176,21 @@ export interface AiBatchAddModelItem {
   displayName?: string | null;
 }
 
-export interface AiBatchAddModelsRequest {
-  wireApi?: AiWireApi | string | null;
-  models: AiBatchAddModelItem[];
-}
-
 export interface AiBatchAddModelsResponse {
   added: AiModelItem[];
   skipped: number;
+}
+
+export interface AiTestConnectionResult {
+  connectionOk: boolean;
+  success: boolean;
+  statusCode?: number | null;
+  errorCode?: string | null;
+  latencyMs: number;
+  sanitizedMessage: string;
+  message: string;
+  provider: string;
+  modelName: string;
+  protocol: string;
+  wireApi: string;
 }

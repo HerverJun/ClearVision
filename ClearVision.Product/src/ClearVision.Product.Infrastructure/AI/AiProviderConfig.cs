@@ -8,12 +8,18 @@ public class AiProviderConfig
 {
     public string Id { get; set; } = $"provider_{Guid.NewGuid():N}";
 
+    /// <summary>内置目录服务商标识（如 deepseek / openai / ollama），自定义服务商为空。</summary>
+    public string? PresetId { get; set; }
+
     public string Name { get; set; } = string.Empty;
 
     /// <summary>服务商显示标签，如 "OpenAI Compatible"。</summary>
     public string Provider { get; set; } = string.Empty;
 
     public string? Protocol { get; set; }
+
+    /// <summary>该服务商下新建模型的默认 Wire API（chat_completions | responses）。</summary>
+    public string? DefaultWireApi { get; set; }
 
     public string? BaseUrl { get; set; }
 
@@ -37,9 +43,11 @@ public class AiProviderConfig
     public AiProviderConfig Clone() => new()
     {
         Id = Id,
+        PresetId = PresetId,
         Name = Name,
         Provider = Provider,
         Protocol = Protocol,
+        DefaultWireApi = DefaultWireApi,
         BaseUrl = BaseUrl,
         AuthMode = AuthMode,
         AuthHeaderName = AuthHeaderName,
@@ -53,7 +61,10 @@ public class AiProviderConfig
 
     public void Normalize()
     {
+        PresetId = string.IsNullOrWhiteSpace(PresetId) ? null : PresetId.Trim().ToLowerInvariant();
+        AiProviderCatalog.ApplyPresetDefaults(this);
         Protocol = AiModelConfig.NormalizeProtocol(Protocol, Provider);
+        DefaultWireApi = AiModelConfig.NormalizeWireApi(DefaultWireApi);
         if (string.IsNullOrWhiteSpace(Provider))
             Provider = AiModelConfig.GetLegacyProviderByProtocol(Protocol);
         AuthMode = AiModelConfig.NormalizeAuthMode(AuthMode, Protocol);
@@ -70,6 +81,8 @@ public class AiProviderConfig
         model.ProviderId = Id;
         model.Provider = Provider;
         model.Protocol = Protocol;
+        if (string.IsNullOrWhiteSpace(model.WireApi) && !string.IsNullOrWhiteSpace(DefaultWireApi))
+            model.WireApi = DefaultWireApi;
         model.BaseUrl = BaseUrl;
         model.AuthMode = AuthMode;
         model.AuthHeaderName = AuthHeaderName;
@@ -79,16 +92,21 @@ public class AiProviderConfig
         model.ExtraBody = ExtraBody?.ToDictionary(kv => kv.Key, kv => kv.Value.Clone(), StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>从旧版模型配置抽取连接字段（迁移 / 旧接口写穿）。</summary>
+    /// <summary>从旧版模型配置抽取连接字段（迁移 / 兼容无 providerId 的模型创建）。</summary>
     public static AiProviderConfig FromModel(AiModelConfig model)
     {
+        var inferredPresetId = AiProviderCatalog.InferPresetId(model.BaseUrl, model.Protocol);
+        var preset = AiProviderCatalog.FindPreset(inferredPresetId);
         var provider = new AiProviderConfig
         {
-            Name = Uri.TryCreate(model.BaseUrl?.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
-                ? uri.Host
-                : string.IsNullOrWhiteSpace(model.Provider) ? "新建服务商" : model.Provider,
+            PresetId = preset?.Id,
+            Name = preset?.Name
+                ?? (Uri.TryCreate(model.BaseUrl?.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
+                    ? uri.Host
+                    : string.IsNullOrWhiteSpace(model.Provider) ? "新建服务商" : model.Provider),
             Provider = model.Provider,
             Protocol = model.Protocol,
+            DefaultWireApi = AiModelConfig.NormalizeWireApi(model.WireApi),
             BaseUrl = model.BaseUrl,
             AuthMode = model.AuthMode,
             AuthHeaderName = model.AuthHeaderName,

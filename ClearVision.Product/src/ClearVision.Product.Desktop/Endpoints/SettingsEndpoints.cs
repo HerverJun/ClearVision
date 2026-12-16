@@ -380,17 +380,50 @@ public static class SettingsEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        app.MapPost("/api/ai/reasoning-support", (AiReasoningSupportRequest request) =>
+        app.MapGet("/api/ai/routing", (AiConfigStore configStore) =>
         {
-            var support = AiReasoningModelFamilyCatalog.Resolve(
-                request.Provider,
-                request.Model,
-                request.BaseUrl,
-                request.Protocol);
-            return Results.Ok(support);
+            var routing = configStore.GetRoleRouting();
+            return Results.Ok(new
+            {
+                activeModelId = routing.ActiveModelId,
+                plannerModelId = routing.PlannerModelId,
+                fallbackModelId = routing.FallbackModelId
+            });
         });
 
-        // 创建新模型
+        app.MapPut("/api/ai/routing", (AiRoleRoutingRequest request, AiConfigStore configStore, HttpContext context) =>
+        {
+            if (!IsAdmin(context))
+            {
+                return Results.Forbid();
+            }
+
+            try
+            {
+                var updated = configStore.UpdateRoleRouting(new AiRoleRoutingUpdate(
+                    ActiveModelId: request.ActiveModelId,
+                    UpdatePlanner: request.UpdatePlanner,
+                    PlannerModelId: request.PlannerModelId,
+                    UpdateFallback: request.UpdateFallback,
+                    FallbackModelId: request.FallbackModelId));
+                return Results.Ok(new
+                {
+                    activeModelId = updated.ActiveModelId,
+                    plannerModelId = updated.PlannerModelId,
+                    fallbackModelId = updated.FallbackModelId
+                });
+            }
+            catch (AiConfigPersistenceException ex)
+            {
+                return BuildAiConfigPersistenceError(ex);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return Results.BadRequest(new { Error = ex.Message });
+            }
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
+
         app.MapAiProviderEndpoints();
 
         app.MapPost("/api/ai/models", (AiModelCreateRequest request, AiConfigStore configStore, HttpContext context) =>
@@ -443,7 +476,7 @@ public static class SettingsEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        // 更新指定模型
+        // 更新指定模型（仅更新模型自身属性，不写穿服务商连接）
         app.MapPut("/api/ai/models/{id}", (string id, AiModelUpdateRequest request, AiConfigStore configStore, HttpContext context) =>
         {
             if (!IsAdmin(context))
@@ -457,19 +490,11 @@ public static class SettingsEndpoints
                 {
                     Name = request.Name ?? string.Empty,
                     DisplayName = request.DisplayName,
-                    Provider = request.Provider ?? string.Empty,
                     ProviderId = request.ProviderId,
-                    ApiKey = request.ApiKey ?? string.Empty, // 空字符串 → 保留原值（由 AiConfigStore.Update 处理）
-                    Model = request.Model ?? string.Empty,
                     BaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? null : request.BaseUrl.Trim(),
+                    Model = request.Model ?? string.Empty,
                     TimeoutMs = request.TimeoutMs,
-                    Protocol = request.Protocol,
                     WireApi = request.WireApi,
-                    AuthMode = request.AuthMode,
-                    AuthHeaderName = request.AuthHeaderName,
-                    ExtraHeaders = CloneStringMap(request.ExtraHeaders),
-                    ExtraQuery = CloneStringMap(request.ExtraQuery),
-                    ExtraBody = CloneJsonMap(request.ExtraBody),
                     RoleBindings = CloneStringList(request.RoleBindings),
                     ModelRole = request.ModelRole,
                     Priority = request.Priority,
@@ -481,12 +506,11 @@ public static class SettingsEndpoints
                 var result = configStore.Update(
                     id,
                     updated,
-                    ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey),
                     updateIsEnabled: request.IsEnabled.HasValue);
                 if (result == null)
                     return Results.NotFound(new { Error = $"模型 {id} 不存在" });
 
-                return Results.Ok(new { Message = "模型已更新" });
+                return Results.Ok(new { Message = "模型已更新", model = ToAiModelResponse(result) });
             }
             catch (AiConfigPersistenceException ex)
             {
@@ -547,49 +571,7 @@ public static class SettingsEndpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
 
-        // 测试指定模型的连接（使用该模型的真实 Key，不影响全局 active 状态）
-        app.MapPost("/api/ai/models/{id}/default-planner", (string id, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var ok = configStore.SetDefaultForRole(id, AiModelConfig.RolePlanner);
-                return ok
-                    ? Results.Ok(new { Message = "Default planner model updated.", role = AiModelConfig.RolePlanner })
-                    : Results.NotFound(new { Error = $"Model {id} not found." });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
-        app.MapPost("/api/ai/models/{id}/default-shadow-eval", (string id, AiConfigStore configStore, HttpContext context) =>
-        {
-            if (!IsAdmin(context))
-            {
-                return Results.Forbid();
-            }
-
-            try
-            {
-                var ok = configStore.SetDefaultForRole(id, AiModelConfig.RoleShadowEval);
-                return ok
-                    ? Results.Ok(new { Message = "Default shadow eval model updated.", role = AiModelConfig.RoleShadowEval })
-                    : Results.NotFound(new { Error = $"Model {id} not found." });
-            }
-            catch (AiConfigPersistenceException ex)
-            {
-                return BuildAiConfigPersistenceError(ex);
-            }
-        })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAdmin);
-
+        // 测试指定模型的连接（使用所属服务商的真实 Key，不影响全局 active 状态）
         app.MapPost("/api/ai/models/{id}/test", async (string id, AiConfigStore configStore, AiApiClient apiClient, HttpContext context) =>
         {
             if (!IsAdmin(context))
@@ -2802,7 +2784,7 @@ public static class SettingsEndpoints
         m.LastTestLatencyMs,
         m.Capabilities,
         m.Reasoning,
-        ReasoningSupport = m.GetReasoningSupport()
+        supportsAgentV2 = string.Equals(AiModelConfig.NormalizeProtocol(m.Protocol, m.Provider), AiModelConfig.ProtocolOpenAiCompatible, StringComparison.OrdinalIgnoreCase)
     };
 
     internal static Dictionary<string, string>? MaskSensitiveStringMap(Dictionary<string, string>? values)
@@ -3614,25 +3596,16 @@ public class AiModelCreateRequest
     public AiModelCapabilities? Capabilities { get; set; }
 }
 
-/// <summary>更新模型请求</summary>
+/// <summary>更新模型请求（仅模型自身属性，不修改服务商连接）</summary>
 public class AiModelUpdateRequest
 {
     public string? Name { get; set; }
     public string? DisplayName { get; set; }
-    public string? Provider { get; set; }
     public string? ProviderId { get; set; }
-    public string? ApiKey { get; set; }
-    public string? ApiKeyOperation { get; set; }
     public string? Model { get; set; }
     public string? BaseUrl { get; set; }
     public int TimeoutMs { get; set; }
-    public string? Protocol { get; set; }
     public string? WireApi { get; set; }
-    public string? AuthMode { get; set; }
-    public string? AuthHeaderName { get; set; }
-    public Dictionary<string, string>? ExtraHeaders { get; set; }
-    public Dictionary<string, string>? ExtraQuery { get; set; }
-    public Dictionary<string, JsonElement>? ExtraBody { get; set; }
     public AiReasoningSettings? Reasoning { get; set; }
     public List<string>? RoleBindings { get; set; }
     public string? ModelRole { get; set; }
@@ -3642,12 +3615,13 @@ public class AiModelUpdateRequest
     public AiModelCapabilities? Capabilities { get; set; }
 }
 
-public class AiReasoningSupportRequest
+public class AiRoleRoutingRequest
 {
-    public string? Provider { get; set; }
-    public string? Model { get; set; }
-    public string? BaseUrl { get; set; }
-    public string? Protocol { get; set; }
+    public string? ActiveModelId { get; set; }
+    public bool UpdatePlanner { get; set; }
+    public string? PlannerModelId { get; set; }
+    public bool UpdateFallback { get; set; }
+    public string? FallbackModelId { get; set; }
 }
 
 /// <summary>软触发抓图请求</summary>

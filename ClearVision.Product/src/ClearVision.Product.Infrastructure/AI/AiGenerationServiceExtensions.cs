@@ -14,7 +14,6 @@ namespace ClearVision.Product.Infrastructure.AI;
 
 using ClearVision.Product.Infrastructure.AI.Agent;
 using ClearVision.Product.Infrastructure.AI.AgentRun;
-using ClearVision.Product.Infrastructure.AI.Connectors;
 using ClearVision.Product.Infrastructure.AI.Runtime;
 using ClearVision.Product.Infrastructure.AI.Tools;
 
@@ -162,23 +161,12 @@ public static class AiGenerationServiceExtensions
         services.AddScoped<IAiConnectorFactory, AiConnectorFactory>();
         services.AddScoped<AiGenerationOrchestrator>();
 
-        services.AddHttpClient("LLM", client =>
-        {
-            client.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
-        })
-        .ConfigurePrimaryHttpMessageHandler(() => CreateAiHttpMessageHandler(allowAutoRedirect: true));
-
-        services.AddSingleton<ILLMConfigurationStore, JsonLLMConfigurationStore>();
         services.AddSingleton<AiAuxiliaryPersistenceHealth>();
         services.AddSingleton<IPromptVersionManager>(serviceProvider =>
             new PromptVersionManager(
                 baseDirectory: null,
                 faultInjector: null,
                 persistenceHealth: serviceProvider.GetRequiredService<AiAuxiliaryPersistenceHealth>()));
-        services.AddSingleton<IAIGeneratedFlowVersionManager>(_ =>
-            new AIGeneratedFlowVersionManager(baseDirectory: null, faultInjector: null));
-        services.AddScoped<LLMConnectorFactory>();
-        services.AddScoped<ILLMConnector, DynamicLLMConnector>();
 
         return services;
     }

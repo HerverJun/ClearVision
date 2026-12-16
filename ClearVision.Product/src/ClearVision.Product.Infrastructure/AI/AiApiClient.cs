@@ -153,9 +153,8 @@ public class AiApiClient
         AiReasoningSupportInfo support,
         OpenAiReasoningPayload? openAiPayload = null)
     {
-        var mode = AiReasoningModes.Normalize(options.ReasoningMode);
-        var effort = AiReasoningEfforts.Normalize(options.ReasoningEffort);
-        EnsureReasoningConfigurationSupported(support, mode, effort);
+        var mode = ResolveSupportedReasoningMode(support, options.ReasoningMode);
+        var effort = support.NormalizeEffort(options.ReasoningEffort);
         body.Remove("thinking");
         body.Remove("reasoning");
         body.Remove("reasoning_effort");
@@ -205,9 +204,8 @@ public class AiApiClient
         AiGenerationOptions options,
         AiReasoningSupportInfo support)
     {
-        var requestedMode = AiReasoningModes.Normalize(options.ReasoningMode);
-        var requestedEffort = AiReasoningEfforts.Normalize(options.ReasoningEffort);
-        EnsureReasoningConfigurationSupported(support, requestedMode, requestedEffort);
+        var requestedMode = ResolveSupportedReasoningMode(support, options.ReasoningMode);
+        var requestedEffort = support.NormalizeEffort(options.ReasoningEffort);
 
         var effectiveMode = support.GetEffectiveMode(requestedMode);
         string? wireReasoningEffort = null;
@@ -225,29 +223,11 @@ public class AiApiClient
             support.AllowsTemperature(requestedMode));
     }
 
-    private static void EnsureReasoningConfigurationSupported(
-        AiReasoningSupportInfo support,
-        string mode,
-        string effort)
+    /// <summary>按模型族能力尽力映射推理模式，不支持显式开关或锁定的配置自动回退为 Auto 忽略，不阻塞发包。</summary>
+    private static string ResolveSupportedReasoningMode(AiReasoningSupportInfo support, string? requestedMode)
     {
-        if (!support.AllowsMode(mode))
-        {
-            if (mode == AiReasoningModes.Off && support.IsModelLockedOn)
-            {
-                throw new InvalidOperationException(
-                    $"{support.FamilyName} 当前按固定思考模型处理，不支持关闭 reasoning / thinking。");
-            }
-
-            throw new InvalidOperationException(
-                $"{support.FamilyName} 当前仅支持 {string.Join(" / ", support.AllowedModes.Select(FormatModeLabel))} 推理模式。");
-        }
-
-        if (mode != AiReasoningModes.Off &&
-            !support.AllowsEffort(effort))
-        {
-            throw new InvalidOperationException(
-                $"{support.FamilyName} 当前仅支持 {string.Join(" / ", support.AllowedEfforts.Select(FormatEffortLabel))} 思考强度。");
-        }
+        var normalized = AiReasoningModes.Normalize(requestedMode);
+        return support.AllowsMode(normalized) ? normalized : AiReasoningModes.Auto;
     }
 
     private static int MapAnthropicBudget(string effort)
@@ -550,27 +530,6 @@ public class AiApiClient
         }
 
         return map;
-    }
-
-    private static string FormatModeLabel(string mode)
-    {
-        return AiReasoningModes.Normalize(mode) switch
-        {
-            AiReasoningModes.Off => "Off",
-            AiReasoningModes.On => "On",
-            _ => "Auto"
-        };
-    }
-
-    private static string FormatEffortLabel(string effort)
-    {
-        return AiReasoningEfforts.Normalize(effort) switch
-        {
-            AiReasoningEfforts.Low => "Low",
-            AiReasoningEfforts.High => "High",
-            AiReasoningEfforts.XHigh => "XHigh",
-            _ => "Medium"
-        };
     }
 
     private sealed record OpenAiReasoningPayload(
