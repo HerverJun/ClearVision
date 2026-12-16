@@ -74,7 +74,10 @@ internal static class BlobLabelingCore
     public static ValidationResult ValidateParameters(Operator @operator)
     {
         ArgumentNullException.ThrowIfNull(@operator);
-        return TryResolveParameters(@operator, hasBlobsInput: false, out _, out var error)
+
+        // ThresholdMode 声明了 SatisfiedByInputPorts = ["Blobs"]；静态校验阶段无连接上下文，
+        // 故仅校验无条件生效的 LabelBy、DrawLabels 与 Thresholds，将 ThresholdMode 延后至未连入 Blobs 端口的执行期闭环。
+        return TryResolveParameters(@operator, hasBlobsInput: true, out _, out var error)
             ? ValidationResult.Valid()
             : ValidationResult.Invalid(error);
     }

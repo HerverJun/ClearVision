@@ -253,7 +253,6 @@ public class ColorDetectionCoreTests
                      new() { ["AnalysisMode"] = "HsvInspection", ["ValLow"] = 180, ["ValHigh"] = 50 },
                      new() { ["AnalysisMode"] = "Range", ["ColorSpace"] = "Lab", ["HueLow"] = 170, ["HueHigh"] = 10 },
                      new() { ["AnalysisMode"] = "LabDeltaE", ["DeltaEMethod"] = "CMC" },
-                     new() { ["AnalysisMode"] = "LabDeltaE", ["RefL"] = 50.0, ["RefA"] = 10.0 },
                      new() { ["AnalysisMode"] = "Average", ["RoiW"] = -1 },
                      new() { ["AnalysisMode"] = "Average", ["RoiX"] = 1.25 },
                      new() { ["AnalysisMode"] = "Average", ["WhiteBalanceTolerance"] = "NaN" },
@@ -280,6 +279,27 @@ public class ColorDetectionCoreTests
         sut.ValidateParameters(validLabRange).IsValid.Should().BeTrue();
         ColorDetectionCore.TryResolveParameters(validLabRange, out var labRangeParams, out var rangeErr).Should().BeTrue(rangeErr);
         labRangeParams.HueHigh.Should().Be(255);
+
+        // Partial or malformed static RefL/RefA/RefB must NOT fail static ValidateParameters (which lacks connection context
+        // when ReferenceColor port is wired), must fail closed in TryResolveReferenceLab when ReferenceColor port is absent,
+        // and must succeed when ReferenceColor port supplies a valid 3-component Lab color.
+        var partialStaticRefOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["AnalysisMode"] = "LabDeltaE",
+            ["RefL"] = 50.0,
+            ["RefA"] = 10.0
+        });
+        sut.ValidateParameters(partialStaticRefOp).IsValid.Should().BeTrue();
+        ColorDetectionCore.TryResolveReferenceLab(partialStaticRefOp, inputs: null, out _, out var missingPortErr)
+            .Should().BeFalse();
+        missingPortErr.Should().Contain("requires a complete reference color");
+        ColorDetectionCore.TryResolveReferenceLab(
+                partialStaticRefOp,
+                new Dictionary<string, object> { ["ReferenceColor"] = new double[] { 60.0, 5.0, -3.0 } },
+                out var portLab,
+                out var portRefErr)
+            .Should().BeTrue(portRefErr);
+        portLab.L.Should().BeApproximately(60.0, 1e-12);
     }
 
     [Fact]

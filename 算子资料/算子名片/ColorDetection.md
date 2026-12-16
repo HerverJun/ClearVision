@@ -133,7 +133,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`99375942D12631FA2FBC3C467F7B963E05E7705DE711D9B6338C53A5ECDCFCA9`
+- 组合指纹 (Generation Fingerprint)：`F0A68EA3EFC67BA9BC7ACB2BCDAE83C14FDBD9C47908A24A05DFBD31C512B974`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.CieLabConverter`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.ColorDifference`
 - `type:ClearVision.Product.Infrastructure.Operators.ColorDetectionCore`

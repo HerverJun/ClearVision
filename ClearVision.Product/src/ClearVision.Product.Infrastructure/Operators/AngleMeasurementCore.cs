@@ -170,26 +170,16 @@ internal static class AngleMeasurementCore
     private const double ArcMarkerRadiusPx = 18.0;
     private const int ArcPolylineSampleCount = 16;
 
-    private static readonly (string Name, int DefaultValue)[] FallbackCoordinateParameters =
-    [
-        ("Point1X", DefaultPoint1X), ("Point1Y", DefaultPoint1Y),
-        ("Point2X", DefaultPoint2X), ("Point2Y", DefaultPoint2Y),
-        ("Point3X", DefaultPoint3X), ("Point3Y", DefaultPoint3Y)
-    ];
-
     public static ValidationResult ValidateParameters(Operator @operator)
     {
         ArgumentNullException.ThrowIfNull(@operator);
-        if (!TryResolveUnit(@operator, out _, out _, out var unitError))
-            return ValidationResult.Invalid(unitError);
 
-        foreach (var (paramName, defaultVal) in FallbackCoordinateParameters)
-        {
-            if (!TryReadCoordinateParameter(@operator, paramName, defaultVal, out _, out var coordError))
-                return ValidationResult.Invalid(coordError);
-        }
-
-        return ValidationResult.Valid();
+        // 静态参数校验无连接与运行时输入上下文；Point1X..Point3Y 均声明了 SatisfiedByInputPorts，
+        // 当流程通过 Line1/Line2 或 Point1/Point2/Point3 端口输入几何时执行期会完全忽略回退坐标参数。
+        // 因此此处仅校验无条件生效的 Unit 参数，回退坐标解析与几何校验延后至执行期 TryMeasure 按激活层级闭环。
+        return TryResolveUnit(@operator, out _, out _, out var unitError)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(unitError);
     }
 
     public static bool TryResolveUnit(

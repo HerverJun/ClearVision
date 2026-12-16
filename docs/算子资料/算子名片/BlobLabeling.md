@@ -100,7 +100,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`ED2BE4A7C7293E391E1FE859D5F81E1DE711876DFBA8BDE75128399DE56BCA56`
+- 组合指纹 (Generation Fingerprint)：`3BDB41B831365DD50EB9FD51C7C328823796F4FF9411329B9C74CA7ECF90CFB4`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobLabelingCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobLabelingImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation`

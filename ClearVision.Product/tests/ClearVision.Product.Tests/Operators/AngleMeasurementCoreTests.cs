@@ -545,16 +545,22 @@ public class AngleMeasurementCoreTests
                 .Should().BeTrue(lineErr);
             lineResult.AngleDegrees.Should().BeApproximately(90.0, 1e-6);
 
-            // Comma-decimal string "10,5", bool, and non-finite strings must be rejected even under tr-TR!
-            var commaOp = CreateOperator(("Point1X", "10,5"));
-            AngleMeasurementCore.ValidateParameters(commaOp).IsValid.Should().BeFalse();
-            AngleMeasurementCore.TryMeasure(commaOp, inputs: null, out _, out _).Should().BeFalse();
-
-            var boolOp = CreateOperator(("Point1Y", true));
-            AngleMeasurementCore.ValidateParameters(boolOp).IsValid.Should().BeFalse();
-
-            var infParamOp = CreateOperator(("Point2Y", "Infinity"));
-            AngleMeasurementCore.ValidateParameters(infParamOp).IsValid.Should().BeFalse();
+            // Fallback coordinates (Point1X..Point3Y) are overridable via Line1/Line2 or Point1/Point2/Point3 ports:
+            // ValidateParameters (called without connection context by ValidateFlow / RuntimePackageExporter) defers them,
+            // while TryMeasure fails closed when no ports override them and succeeds when geometry ports are connected.
+            foreach (var badFallbackOp in new[]
+                     {
+                         CreateOperator(("Point1X", "10,5")),
+                         CreateOperator(("Point1Y", true)),
+                         CreateOperator(("Point2Y", "Infinity"))
+                     })
+            {
+                AngleMeasurementCore.ValidateParameters(badFallbackOp).IsValid.Should().BeTrue();
+                AngleMeasurementCore.TryMeasure(badFallbackOp, inputs: null, out _, out _).Should().BeFalse();
+                AngleMeasurementCore.TryMeasure(badFallbackOp, jsonLineInputs, out var overriddenLineRes, out var overriddenErr)
+                    .Should().BeTrue(overriddenErr);
+                overriddenLineRes.AngleDegrees.Should().BeApproximately(90.0, 1e-6);
+            }
 
             var invalidUnitOp = CreateOperator(("Unit", "Grad"));
             AngleMeasurementCore.ValidateParameters(invalidUnitOp).IsValid.Should().BeFalse();

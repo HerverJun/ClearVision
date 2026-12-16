@@ -73,18 +73,11 @@ internal static class ColorDetectionCore
     {
         ArgumentNullException.ThrowIfNull(@operator);
 
-        if (!TryResolveParameters(@operator, out var parameters, out var error))
-        {
-            return ValidationResult.Invalid(error);
-        }
-
-        if (parameters.Mode == ColorDetectionAnalysisMode.LabDeltaE &&
-            !ValidateOptionalParameterReference(@operator, out var refError))
-        {
-            return ValidationResult.Invalid(refError);
-        }
-
-        return ValidationResult.Valid();
+        // LabDeltaE 模式下 RefL/RefA/RefB 均声明了 SatisfiedByInputPorts = ["ReferenceColor"]；
+        // 静态参数校验无连接上下文，故静态参考色完整性/有限性校验延后至执行期 TryResolveReferenceLab 在未连入端口时闭环。
+        return TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 
     public static bool TryResolveParameters(
@@ -903,36 +896,6 @@ internal static class ColorDetectionCore
         if (valLow > valHigh)
         {
             error = "ValLow must be <= ValHigh";
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool ValidateOptionalParameterReference(Operator @operator, out string error)
-    {
-        error = string.Empty;
-        var hasL = HasExplicitParameterValue(@operator, "RefL", out var rawL);
-        var hasA = HasExplicitParameterValue(@operator, "RefA", out var rawA);
-        var hasB = HasExplicitParameterValue(@operator, "RefB", out var rawB);
-
-        if (!hasL && !hasA && !hasB)
-        {
-            // ReferenceColor input port may supply the reference Lab at execution time.
-            return true;
-        }
-
-        if (!hasL || !hasA || !hasB)
-        {
-            error = $"{MissingCompleteReferencePrefix}: RefL, RefA, and RefB must all be provided when configuring parameter reference.";
-            return false;
-        }
-
-        if (!TryParseStrictDouble(rawL, out _) ||
-            !TryParseStrictDouble(rawA, out _) ||
-            !TryParseStrictDouble(rawB, out _))
-        {
-            error = $"{MissingCompleteReferencePrefix}: RefL, RefA, and RefB must all be finite numbers.";
             return false;
         }
 

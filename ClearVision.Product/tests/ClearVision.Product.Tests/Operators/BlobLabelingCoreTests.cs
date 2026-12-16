@@ -105,8 +105,9 @@ public class BlobLabelingCoreTests
         var disconnectedOk = BlobLabelingCore.TryResolveParameters(op, hasBlobsInput: false, out _, out _);
         Assert.False(disconnectedOk);
 
+        // Static ValidateParameters lacks connection context and must allow Blobs-wired flows to pass ValidateFlow/export.
         var sut = new BlobLabelingOperator(Substitute.For<ILogger<BlobLabelingOperator>>());
-        Assert.False(sut.ValidateParameters(op).IsValid);
+        Assert.True(sut.ValidateParameters(op).IsValid);
     }
 
     [Theory]
@@ -117,16 +118,27 @@ public class BlobLabelingCoreTests
     [InlineData("DrawLabels", "yes")]
     [InlineData("DrawLabels", "1")]
     [InlineData("DrawLabels", 1)]
-    [InlineData("ThresholdMode", "Triangle")]
-    [InlineData("ThresholdMode", "AdaptiveMean")]
-    [InlineData("ThresholdMode", "  ")]
-    [InlineData("ThresholdMode", false)]
-    public void ValidateParameters_ShouldRejectInvalidEnumOrBooleanValues(string paramName, object invalidValue)
+    public void ValidateParameters_ShouldRejectInvalidUnconditionalEnumOrBooleanValues(string paramName, object invalidValue)
     {
         var sut = new BlobLabelingOperator(Substitute.For<ILogger<BlobLabelingOperator>>());
         var op = CreateOperator(new Dictionary<string, object> { [paramName] = invalidValue });
 
         Assert.False(sut.ValidateParameters(op).IsValid);
+    }
+
+    [Theory]
+    [InlineData("Triangle")]
+    [InlineData("AdaptiveMean")]
+    [InlineData("  ")]
+    [InlineData(false)]
+    public void TryResolveParameters_WithoutBlobsPort_ShouldRejectInvalidThresholdModeWhileStaticValidatorDefers(object invalidThresholdMode)
+    {
+        var sut = new BlobLabelingOperator(Substitute.For<ILogger<BlobLabelingOperator>>());
+        var op = CreateOperator(new Dictionary<string, object> { ["ThresholdMode"] = invalidThresholdMode });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+        Assert.False(BlobLabelingCore.TryResolveParameters(op, hasBlobsInput: false, out _, out _));
+        Assert.True(BlobLabelingCore.TryResolveParameters(op, hasBlobsInput: true, out _, out _));
     }
 
     [Theory]
