@@ -40,7 +40,6 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     private const long DefaultDebugCacheMaxBytes = 128L * 1024 * 1024;
     private const long DefaultDebugCacheMaxEntryBytes = 32L * 1024 * 1024;
     internal const int MaxNormalizedCollectionItems = 4096;
-    private const int MaxFingerprintCollectionItems = 65536;
     private const int MaxDirectoryFingerprintEntries = 512;
 
     private sealed record CachedRawImagePayload(
@@ -1901,9 +1900,9 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return result;
     }
 
-    private static bool ContainsOversizedCollection(Dictionary<string, object>? data, int cap, int depth = 0)
+    private static bool ContainsOversizedCollection(Dictionary<string, object>? data, int cap)
     {
-        if (data == null || cap <= 0 || depth > 4)
+        if (data == null || cap <= 0)
         {
             return false;
         }
@@ -1915,7 +1914,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 continue;
             }
 
-            if (ValueContainsOversizedCollection(val, cap, depth + 1))
+            if (ValueContainsOversizedCollection(val, cap, depth: 0))
             {
                 return true;
             }
@@ -1926,14 +1925,22 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
     private static bool ValueContainsOversizedCollection(object? value, int cap, int depth)
     {
-        if (value == null || depth > 5 || value is string or byte[] or ImageWrapper or Mat or PointCloud.PointCloud)
+        const int maxDepth = 8;
+        if (value == null || depth > maxDepth || value is string or byte[] or ImageWrapper or Mat or PointCloud.PointCloud)
         {
             return false;
         }
 
-        if (value is DetectionList detList)
+        switch (value)
         {
-            return detList.Detections.Count > cap;
+            case CachedTypedListPayload cachedList:
+                return ValueContainsOversizedCollection(cachedList.Items, cap, depth);
+            case CachedTypedArrayPayload cachedArray:
+                return ValueContainsOversizedCollection(cachedArray.Items, cap, depth);
+            case CachedTypedDictionaryPayload cachedDict:
+                return cachedDict.Entries.Any(entry => ValueContainsOversizedCollection(entry.Value, cap, depth + 1));
+            case DetectionList detList:
+                return detList.Detections.Count > cap;
         }
 
         if (value is ICollection collection and not IDictionary)
@@ -3405,8 +3412,10 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 var normalizedOutputData = opResult.IsSuccess
                     ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, MaxNormalizedCollectionItems)
                     : SafeConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, MaxNormalizedCollectionItems);
-                var publicOutputData = opResult.IsSuccess && ContainsOversizedCollection(opResult.OutputData, MaxNormalizedCollectionItems)
-                    ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, maxCollectionItems: 0)
+                var publicOutputData = ContainsOversizedCollection(opResult.OutputData, MaxNormalizedCollectionItems)
+                    ? (opResult.IsSuccess
+                        ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, maxCollectionItems: 0)
+                        : SafeConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, maxCollectionItems: 0))
                     : normalizedOutputData;
 
                 // 创建调试结果
@@ -4619,8 +4628,28 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return parameters;
     }
 
-    private static void AppendFingerprintValue(IncrementalHash hasher, object? value)
+    private static void AppendFingerprintValue(IncrementalHash hasher, object? value, int depth = 0)
     {
+        const int maxFingerprintDepth = 16;
+        if (value is null)
+        {
+            AppendFingerprintString(hasher, "<null>");
+            return;
+        }
+
+        if (depth > maxFingerprintDepth)
+        {
+            if (TrySerializeJsonValue(value, out var deepJson))
+            {
+                AppendTypedFingerprintValue(hasher, deepJson);
+                return;
+            }
+
+            AppendFingerprintString(hasher, $"<{value.GetType().FullName}>");
+            AppendFingerprintString(hasher, value.ToString() ?? string.Empty);
+            return;
+        }
+
         if (value is ImageWrapper wrapper)
         {
             var undecoded = wrapper.PeekEncodedBytesIfUndecoded();
@@ -4648,12 +4677,57 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return;
         }
 
+        if (value is byte[] rawBytes)
+        {
+            AppendFingerprintString(hasher, "<bytes>");
+            hasher.AppendData(BitConverter.GetBytes(rawBytes.Length));
+            hasher.AppendData(rawBytes);
+            return;
+        }
+
+        if (value is JsonElement directJson)
+        {
+            AppendTypedFingerprintValue(hasher, directJson);
+            return;
+        }
+
+        if (value is string or bool or char or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal or DateTime or DateTimeOffset or TimeSpan or Guid)
+        {
+            AppendTypedFingerprintValue(hasher, value);
+            return;
+        }
+
+        if (value is IDictionary rawDictionary)
+        {
+            AppendDictionaryFingerprint(hasher, rawDictionary, depth);
+            return;
+        }
+
+        if (value is IDictionary<string, object> typedStringDictionary)
+        {
+            AppendFingerprintString(hasher, "<dict>");
+            hasher.AppendData(BitConverter.GetBytes(typedStringDictionary.Count));
+            foreach (var (key, nestedValue) in typedStringDictionary.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                AppendFingerprintString(hasher, key);
+                AppendFingerprintValue(hasher, nestedValue, depth + 1);
+            }
+            AppendFingerprintString(hasher, "</dict>");
+            return;
+        }
+
+        if (value is IEnumerable rawEnumerable)
+        {
+            AppendEnumerableFingerprint(hasher, rawEnumerable, depth);
+            return;
+        }
+
         if (!TryNormalizeOutputValueCore(
                 value,
                 out var normalized,
                 depth: 0,
                 imageFormat: ".png",
-                maxCollectionItems: MaxFingerprintCollectionItems))
+                maxCollectionItems: 0))
         {
             AppendFingerprintString(hasher, "<unsupported>");
             return;
@@ -4665,30 +4739,57 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 AppendFingerprintString(hasher, "<null>");
                 return;
             case byte[] bytes:
+                AppendFingerprintString(hasher, "<bytes>");
                 hasher.AppendData(BitConverter.GetBytes(bytes.Length));
                 hasher.AppendData(bytes);
                 return;
-            case IDictionary<string, object?> dictionary:
-                AppendFingerprintString(hasher, "<dict>");
-                foreach (var (key, nestedValue) in dictionary.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-                {
-                    AppendFingerprintString(hasher, key);
-                    AppendFingerprintValue(hasher, nestedValue);
-                }
-                AppendFingerprintString(hasher, "</dict>");
+            case IDictionary normalizedDictionary:
+                AppendDictionaryFingerprint(hasher, normalizedDictionary, depth);
                 return;
-            case IEnumerable enumerable when normalized is not string:
-                AppendFingerprintString(hasher, "<list>");
-                foreach (var item in enumerable)
-                {
-                    AppendFingerprintValue(hasher, item);
-                }
-                AppendFingerprintString(hasher, "</list>");
+            case IEnumerable normalizedEnumerable when normalized is not string:
+                AppendEnumerableFingerprint(hasher, normalizedEnumerable, depth);
                 return;
             default:
                 AppendTypedFingerprintValue(hasher, normalized);
                 return;
         }
+    }
+
+    private static void AppendDictionaryFingerprint(IncrementalHash hasher, IDictionary dictionary, int depth)
+    {
+        var entries = new List<(string Key, object? Value)>();
+        foreach (DictionaryEntry entry in dictionary)
+        {
+            var key = entry.Key?.ToString();
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            entries.Add((key, entry.Value));
+        }
+
+        AppendFingerprintString(hasher, "<dict>");
+        hasher.AppendData(BitConverter.GetBytes(entries.Count));
+        foreach (var (key, nestedValue) in entries.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            AppendFingerprintString(hasher, key);
+            AppendFingerprintValue(hasher, nestedValue, depth + 1);
+        }
+        AppendFingerprintString(hasher, "</dict>");
+    }
+
+    private static void AppendEnumerableFingerprint(IncrementalHash hasher, IEnumerable enumerable, int depth)
+    {
+        AppendFingerprintString(hasher, "<list>");
+        var count = 0;
+        foreach (var item in enumerable)
+        {
+            AppendFingerprintValue(hasher, item, depth + 1);
+            count++;
+        }
+        hasher.AppendData(BitConverter.GetBytes(count));
+        AppendFingerprintString(hasher, "</list>");
     }
 
     private static void AppendMatFingerprint(IncrementalHash hasher, Mat mat)
@@ -4807,6 +4908,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             case Guid guidValue:
                 AppendFingerprintString(hasher, "<guid>");
                 AppendFingerprintString(hasher, guidValue.ToString("D"));
+                return;
+            case JsonElement jsonElement:
+                AppendFingerprintString(hasher, $"<json:{jsonElement.ValueKind}>");
+                if (jsonElement.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                {
+                    AppendFingerprintString(hasher, jsonElement.GetRawText());
+                }
                 return;
             case IFormattable formattable:
                 AppendFingerprintString(hasher, $"<{value.GetType().FullName}>");

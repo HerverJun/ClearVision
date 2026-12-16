@@ -892,6 +892,77 @@ public sealed class EngineExecutionLayerRemediationTests
     }
 
     [Fact]
+    public async Task ExecuteFlowDebugAsync_WhenLargeCollectionDiffersAfterItem65536_ShouldNotReplayStaleCachedResult()
+    {
+        const int largeCount = 65537;
+        var listRun1 = Enumerable.Range(0, largeCount).ToList();
+        var listRun2 = Enumerable.Range(0, largeCount).ToList();
+        listRun2[largeCount - 1] = 999_999;
+
+        var resultOp = new Operator(Guid.NewGuid(), "ResultOut", OperatorType.ResultOutput, 0, 0);
+        var dataInPort = Guid.NewGuid();
+        resultOp.LoadInputPort(dataInPort, "Data", PortDataType.Any, false);
+        var dataOutPort = Guid.NewGuid();
+        resultOp.LoadOutputPort(dataOutPort, "Data", PortDataType.Any);
+        resultOp.AddParameter(new Parameter(Guid.NewGuid(), "Format", "Format", string.Empty, "enum", "JSON"));
+        resultOp.AddParameter(new Parameter(Guid.NewGuid(), "SaveToFile", "SaveToFile", string.Empty, "bool", false));
+
+        var fp1 = FlowExecutionService.CreateDebugCacheFingerprint(
+            resultOp,
+            new Dictionary<string, object> { ["Data"] = listRun1 });
+        var fp2 = FlowExecutionService.CreateDebugCacheFingerprint(
+            resultOp,
+            new Dictionary<string, object> { ["Data"] = listRun2 });
+        fp2.Should().NotBe(fp1, "collections differing after item 65,536 must produce distinct cache fingerprints");
+
+        var detRun1 = new DetectionList(Enumerable.Range(0, largeCount)
+            .Select(i => new DetectionResult("ok", 0.9f, i, 0, 1, 1)));
+        var detRun2 = new DetectionList(Enumerable.Range(0, largeCount)
+            .Select(i => new DetectionResult(i == largeCount - 1 ? "defect" : "ok", 0.9f, i, 0, 1, 1)));
+        var detFp1 = FlowExecutionService.CreateDebugCacheFingerprint(
+            resultOp,
+            new Dictionary<string, object> { ["Data"] = detRun1 });
+        var detFp2 = FlowExecutionService.CreateDebugCacheFingerprint(
+            resultOp,
+            new Dictionary<string, object> { ["Data"] = detRun2 });
+        detFp2.Should().NotBe(detFp1, "DetectionList differing after item 65,536 must produce distinct cache fingerprints");
+
+        var resultOutputExecutor = new ResultOutputOperator(NullLogger<ResultOutputOperator>.Instance);
+        using var sut = new FlowExecutionService(
+            [resultOutputExecutor],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("LargeCollectionCacheIdentityFlow");
+        flow.AddOperator(resultOp);
+
+        var sessionId = Guid.NewGuid();
+        var debugOpts = new DebugOptions
+        {
+            DebugSessionId = sessionId,
+            EnableIntermediateCache = true
+        };
+
+        var run1 = await sut.ExecuteFlowDebugAsync(
+            flow,
+            debugOpts,
+            new Dictionary<string, object> { ["Data"] = listRun1 });
+        run1.IsSuccess.Should().BeTrue(run1.ErrorMessage);
+        var run1Data = run1.OutputData!["Data"].Should().BeAssignableTo<IReadOnlyList<object?>>().Subject;
+        run1Data.Should().HaveCount(largeCount);
+        run1Data[largeCount - 1].Should().Be(largeCount - 1);
+
+        var run2 = await sut.ExecuteFlowDebugAsync(
+            flow,
+            debugOpts,
+            new Dictionary<string, object> { ["Data"] = listRun2 });
+        run2.IsSuccess.Should().BeTrue(run2.ErrorMessage);
+        var run2Data = run2.OutputData!["Data"].Should().BeAssignableTo<IReadOnlyList<object?>>().Subject;
+        run2Data.Should().HaveCount(largeCount);
+        run2Data[largeCount - 1].Should().Be(999_999, "second run must not replay stale cached output when suffix beyond 65,536 changed");
+    }
+
+    [Fact]
     public void TryExtractEncodedImageBytesFromDictionary_ShouldDecodeByteArrayBase64DataUrlAndJsonElements()
     {
         var expected = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
