@@ -131,6 +131,12 @@ public class ColorConversionOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
+    internal static bool TryResolveConversionCode(
+        string? rawCode,
+        out ColorConversionCodes code,
+        out string canonicalCode) =>
+        TryResolveConversionSpec(rawCode, out code, out _, out canonicalCode);
+
     internal static bool TryResolveConversionSpec(
         string? rawCode,
         out ColorConversionCodes conversionCode,

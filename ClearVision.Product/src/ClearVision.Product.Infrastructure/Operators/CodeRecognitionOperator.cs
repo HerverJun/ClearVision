@@ -214,7 +214,7 @@ public class CodeRecognitionOperator : OperatorBase
 
     private List<BarcodeFormat> GetBarcodeFormats(string codeType)
     {
-        return codeType.ToLower() switch
+        return codeType.Trim().ToLowerInvariant() switch
         {
             "qr" => new List<BarcodeFormat> { BarcodeFormat.QR_CODE },
             "code128" => new List<BarcodeFormat> { BarcodeFormat.CODE_128 },
