@@ -2,7 +2,8 @@
 // 一维/图像频谱算子
 // 对标: numpy.fft.fft / OpenCV dft
 
-using System.Numerics;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -17,20 +18,23 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "对一维数值信号执行 FFT；图像输入执行完整二维 DFT，并输出复数频谱、幅度和相位。",
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "fft-1d",
-    Keywords = new[] { "FFT", "Fourier", "Frequency", "Spectrum", "DFT", "一维FFT", "FFT 1D" }
+    Keywords = new[] { "FFT", "Fourier", "Frequency", "Spectrum", "DFT", "一维FFT", "FFT 1D" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "一维信号与二维图像离散傅里叶变换（DFT）",
-    CoreApi = "Cv2.Dft / Cv2.Magnitude / Cv2.Phase / Cv2.ApplyColorMap",
-    ImplementationStrategy = "自动识别输入类型：一维数值数组封装为 N×1 的 CV_32FC2 复数矩阵调用 Cv2.Dft；图像输入先转为单通道 CV_32FC1 灰度后执行二维复数 DFT，分离实部与虚部计算幅度谱、相位谱及对数中心化伪彩预览图。",
+    CoreApi = "FFT1DCore / OperatorImageDepthHelper.EnsureSingleChannelGray / Cv2.Dft / Cv2.Magnitude / Cv2.Phase / Cv2.ApplyColorMap",
+    ImplementationStrategy = "自动识别输入类型并严格校验非空与有限数值：一维有限数值数组封装为连续复数缓冲调用 Cv2.Dft；图像输入（支持 1/3/4 通道与 8U/16U/32F/64F）统一转为单通道 CV_32FC1 灰度后执行二维复数 DFT，分离实部与虚部计算幅度谱、相位谱，并以标准 fftshift 中心化与抗塌缩对数拉伸生成伪彩预览图。",
     TimeComplexity = "一维信号 O(N log N)，二维图像 O(W×H×log(W×H))",
-    TypicalLatency = "耗时取决于样本点数或图像尺寸是否为 DFT 最优分解尺寸，常规 1024×1024 图像约十余毫秒（含象限移位可视化循环）",
+    TypicalLatency = "二维象限移位与对数归一化采用纯托管连续缓冲与 Marshal.Copy 批处理，常规 1024×1024 图像约数毫秒至十余毫秒",
     SpaceComplexity = "一维信号 O(N)，二维图像 O(W×H)",
     SuitableUseCases = new[] { "织物、晶圆、显示屏或印刷网点等周期性背景纹理的频域特征提取与频域陷波/带阻滤波前置变换", "一维灰度剖面信号或传感器采样序列的主频成分与相位分析" },
     UnsuitableUseCases = new[] { "需要逐颜色通道保留独立色彩频谱的多通道彩色频域重建（图像输入会统一转为单通道灰度）", "非平稳瞬态局部突变信号的时频联合定位（仅提供全局频谱，不具备短时傅里叶或小波的局部空间分辨率）" },
-    KnownLimitations = new[] { "输出的复数频谱 Spectrum 未做象限中心化移位（IsShifted=false，零频在左上角），仅可视化预览图做了中心化对数拉伸", "Axis 输入端口仅为历史配置兼容保留，当前图像输入固定执行完整二维 DFT 而不按单轴逐行/逐列变换" },
+    KnownLimitations = new[] { "输出的复数频谱 Spectrum 未做象限中心化移位（IsShifted=false，零频在左上角），仅可视化预览图做了标准 fftshift 中心化对数拉伸", "Axis 输入端口仅为历史配置兼容保留，当前图像输入固定执行完整二维 DFT 而不按单轴逐行/逐列变换" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorGenerationDependency(typeof(FFT1DCore))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Input", "输入信号或图像", PortDataType.Any, IsRequired = true, Description = "待变换的时域一维数组（double[]、float[] 或 int[]）或空域图像（多通道图像会自动转为单通道 CV_32FC1 灰度计算）。")]
 [InputPort("Axis", "变换轴", PortDataType.Integer, IsRequired = false, Description = "历史兼容保留的变换轴输入端口；当前运行时自动按输入数据类型分派一维或完整二维 DFT，不消费该轴索引。")]
 [OutputPort("Spectrum", "复数频谱", PortDataType.Any, Description = "未中心化移位（零频位于索引 0 或左上角）的复数频谱：一维输入输出 Complex[] 数组，图像输入输出 CV_32FC2 的 ImageWrapper。")]
@@ -48,140 +52,303 @@ public class FFT1DOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs?.TryGetValue("Input", out var input) != true || input == null)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (inputs?.TryGetValue("Input", out var input) != true || input is null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input required."));
         }
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var stopwatch = Stopwatch.StartNew();
 
-        if (TryConvertToSignal(input, out var signal))
+        if (FFT1DCore.TryResolveSignal1D(input, out var isSignalInput, out var signal, out var signalError))
         {
-            var spectrum = FFT(signal);
-            var magnitudes = spectrum.Select(c => c.Magnitude).ToArray();
-            var phases = spectrum.Select(c => c.Phase).ToArray();
-            var vis = CreateSignalSpectrumVisualization(magnitudes, phases);
+            return Task.FromResult(ExecuteSignal1D(signal, stopwatch, cancellationToken));
+        }
 
+        if (isSignalInput)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(signalError));
+        }
+
+        if (!TryPrepareSingleChannelFloatImage(input, out var singleChannelFloat, out var imageError) ||
+            singleChannelFloat is null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(imageError));
+        }
+
+        return Task.FromResult(ExecuteImage2D(singleChannelFloat, stopwatch, cancellationToken));
+    }
+
+    private OperatorExecutionOutput ExecuteSignal1D(
+        double[] signal,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
+    {
+        var interleavedDft = ComputeRawDft1D(signal, cancellationToken);
+        if (!FFT1DCore.TryUnpackComplexSpectrum1D(
+                interleavedDft,
+                signal.Length,
+                out var spectrum,
+                out var magnitudes,
+                out var phases,
+                out var unpackError,
+                cancellationToken))
+        {
+            return OperatorExecutionOutput.Failure(unpackError);
+        }
+
+        Mat? visualization = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            visualization = CreateSignalSpectrumVisualization(magnitudes, phases, cancellationToken);
             stopwatch.Stop();
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(vis, new Dictionary<string, object>
+
+            var outputData = CreateImageOutput(visualization, new Dictionary<string, object>
             {
                 { "Spectrum", spectrum },
                 { "Magnitude", magnitudes },
                 { "Phase", phases },
                 { "TransformKind", "1DSignal" },
                 { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-            })));
+            });
+            visualization = null;
+            return OperatorExecutionOutput.Success(outputData);
         }
-
-        if (!ImageWrapper.TryGetFromObject(input, out var imageWrapper) || imageWrapper == null)
+        catch
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input must be a numeric 1D array or image."));
-        }
-
-        var complexSpectrum = ComputeImageSpectrum(imageWrapper.GetMat());
-        var magnitude = CreateMagnitudeSpectrum(complexSpectrum, logScale: false);
-        var phase = CreatePhaseSpectrum(complexSpectrum);
-        var visualization = CreateSpectrumVisualization2D(complexSpectrum);
-
-        stopwatch.Stop();
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(visualization, new Dictionary<string, object>
-        {
-            { "Spectrum", new ImageWrapper(complexSpectrum) },
-            { "Magnitude", new ImageWrapper(magnitude) },
-            { "Phase", new ImageWrapper(phase) },
-            { "TransformKind", "2DImage" },
-            { "IsShifted", false },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        })));
-    }
-
-    private static bool TryConvertToSignal(object input, out double[] signal)
-    {
-        signal = Array.Empty<double>();
-
-        switch (input)
-        {
-            case double[] doubles:
-                signal = doubles;
-                return true;
-            case float[] singles:
-                signal = singles.Select(static value => (double)value).ToArray();
-                return true;
-            case int[] integers:
-                signal = integers.Select(static value => (double)value).ToArray();
-                return true;
-            default:
-                return false;
+            visualization?.Dispose();
+            throw;
         }
     }
 
-    private static Complex[] FFT(IReadOnlyList<double> input)
+    private OperatorExecutionOutput ExecuteImage2D(
+        Mat singleChannelFloat,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
     {
-        var complexData = new Vec2f[input.Count];
-        for (var i = 0; i < input.Count; i++)
-        {
-            complexData[i] = new Vec2f((float)input[i], 0f);
-        }
+        using var singleChannelFloatHandle = singleChannelFloat;
+        Mat? complexSpectrum = null;
+        Mat? magnitude = null;
+        Mat? phase = null;
+        Mat? visualization = null;
+        ImageWrapper? spectrumWrapper = null;
+        ImageWrapper? magnitudeWrapper = null;
+        ImageWrapper? phaseWrapper = null;
 
-        using var src = new Mat(input.Count, 1, MatType.CV_32FC2, complexData);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            complexSpectrum = new Mat();
+            Cv2.Dft(singleChannelFloatHandle, complexSpectrum, DftFlags.ComplexOutput);
+
+            if (!HasAllFiniteValues(complexSpectrum))
+            {
+                return OperatorExecutionOutput.Failure("Computed 2D DFT spectrum contains non-finite complex values (NaN or Infinity).");
+            }
+
+            ComputeMagnitudeAndPhase2D(complexSpectrum, out magnitude, out phase);
+            var magnitudeBuffer = ExtractContiguousFloatBuffer(magnitude);
+            if (!FFT1DCore.AreAllFinite(magnitudeBuffer) || !HasAllFiniteValues(phase))
+            {
+                return OperatorExecutionOutput.Failure("Computed 2D spectrum magnitude or phase contains non-finite values (NaN or Infinity).");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            visualization = CreateSpectrumVisualization2D(
+                magnitudeBuffer,
+                complexSpectrum.Cols,
+                complexSpectrum.Rows,
+                cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            stopwatch.Stop();
+
+            spectrumWrapper = new ImageWrapper(complexSpectrum);
+            complexSpectrum = null;
+
+            magnitudeWrapper = new ImageWrapper(magnitude);
+            magnitude = null;
+
+            phaseWrapper = new ImageWrapper(phase);
+            phase = null;
+
+            var outputData = CreateImageOutput(visualization, new Dictionary<string, object>
+            {
+                { "Spectrum", spectrumWrapper },
+                { "Magnitude", magnitudeWrapper },
+                { "Phase", phaseWrapper },
+                { "TransformKind", "2DImage" },
+                { "IsShifted", false },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            });
+            visualization = null;
+            spectrumWrapper = null;
+            magnitudeWrapper = null;
+            phaseWrapper = null;
+
+            return OperatorExecutionOutput.Success(outputData);
+        }
+        finally
+        {
+            phaseWrapper?.Dispose();
+            magnitudeWrapper?.Dispose();
+            spectrumWrapper?.Dispose();
+            visualization?.Dispose();
+            phase?.Dispose();
+            magnitude?.Dispose();
+            complexSpectrum?.Dispose();
+        }
+    }
+
+    private static double[] ComputeRawDft1D(ReadOnlySpan<double> signal, CancellationToken cancellationToken)
+    {
+        var interleavedSrc = FFT1DCore.PackRealSignalToInterleavedComplex64(signal, cancellationToken);
+        using var src = new Mat(signal.Length, 1, MatType.CV_64FC2);
+        CopyDoublesToMat(interleavedSrc, src);
+
         using var dst = new Mat();
         Cv2.Dft(src, dst, DftFlags.ComplexOutput);
+        return ExtractContiguousDoubleBuffer(dst);
+    }
 
-        var result = new Complex[input.Count];
-        for (var i = 0; i < input.Count; i++)
+    private static bool TryPrepareSingleChannelFloatImage(
+        object input,
+        out Mat? singleChannelFloat,
+        out string error)
+    {
+        singleChannelFloat = null;
+        error = string.Empty;
+
+        if (!ImageWrapper.TryGetFromObject(input, out var imageWrapper, out var ownsWrapper) || imageWrapper is null)
         {
-            var value = dst.At<Vec2f>(i, 0);
-            result[i] = new Complex(value.Item0, value.Item1);
+            error = "Input must be a numeric 1D array or image.";
+            return false;
         }
 
-        return result;
-    }
-
-    private static Mat ComputeImageSpectrum(Mat image)
-    {
-        using var singleChannelFloat = ConvertToSingleChannelFloat(image);
-        var complexSpectrum = new Mat();
-        Cv2.Dft(singleChannelFloat, complexSpectrum, DftFlags.ComplexOutput);
-        return complexSpectrum;
-    }
-
-    private static Mat ConvertToSingleChannelFloat(Mat image)
-    {
-        using var gray = image.Channels() == 1
-            ? image.Clone()
-            : image.CvtColor(ColorConversionCodes.BGR2GRAY);
-
-        var scale = gray.Depth() switch
-        {
-            MatType.CV_8U => 1.0,
-            MatType.CV_16U => 1.0,
-            MatType.CV_32F => 1.0,
-            MatType.CV_64F => 1.0,
-            _ => 1.0
-        };
-
-        var output = new Mat();
-        gray.ConvertTo(output, MatType.CV_32FC1, scale);
-        return output;
-    }
-
-    private static Mat CreateMagnitudeSpectrum(Mat complexSpectrum, bool logScale)
-    {
-        Cv2.Split(complexSpectrum, out var channels);
         try
         {
-            var magnitude = new Mat();
-            Cv2.Magnitude(channels[0], channels[1], magnitude);
-            if (logScale)
+            Mat srcMat;
+            try
             {
-                Cv2.Add(magnitude, Scalar.All(1.0), magnitude);
-                Cv2.Log(magnitude, magnitude);
+                srcMat = imageWrapper.GetMat();
+            }
+            catch (ObjectDisposedException)
+            {
+                error = "Input image has already been disposed.";
+                return false;
+            }
+            catch (InvalidOperationException ex)
+            {
+                error = $"Input image could not be decoded: {ex.Message}";
+                return false;
             }
 
-            return magnitude;
+            if (srcMat.IsDisposed || srcMat.Empty() || srcMat.Rows <= 0 || srcMat.Cols <= 0)
+            {
+                error = "Input image is empty.";
+                return false;
+            }
+
+            var depth = srcMat.Depth();
+            var channels = srcMat.Channels();
+            if (!FFT1DCore.TryValidateImageMetadata(srcMat.Cols, srcMat.Rows, channels, depth, out error))
+            {
+                return false;
+            }
+
+            if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !HasAllFiniteValues(srcMat))
+            {
+                error = "Input image contains non-finite pixel values (NaN or Infinity).";
+                return false;
+            }
+
+            Mat? gray = null;
+            Mat? floatGray = null;
+            try
+            {
+                if (depth == MatType.CV_64F && channels > 1)
+                {
+                    using var converted32F = new Mat();
+                    srcMat.ConvertTo(converted32F, MatType.MakeType(MatType.CV_32F, channels));
+                    if (!HasAllFiniteValues(converted32F))
+                    {
+                        error = "Input CV_64F image contains pixel values that overflow CV_32F finite range.";
+                        return false;
+                    }
+
+                    floatGray = OperatorImageDepthHelper.EnsureSingleChannelGray(converted32F);
+                }
+                else
+                {
+                    gray = OperatorImageDepthHelper.EnsureSingleChannelGray(srcMat);
+                    if (gray.Type() == MatType.CV_32FC1)
+                    {
+                        floatGray = gray;
+                        gray = null;
+                    }
+                    else
+                    {
+                        floatGray = new Mat();
+                        gray.ConvertTo(floatGray, MatType.CV_32FC1);
+                    }
+                }
+
+                var grayBuffer = ExtractContiguousFloatBuffer(floatGray);
+                if (!FFT1DCore.AreAllFinite(grayBuffer))
+                {
+                    floatGray.Dispose();
+                    floatGray = null;
+                    error = "Input image contains non-finite values after CV_32FC1 conversion.";
+                    return false;
+                }
+
+                singleChannelFloat = floatGray;
+                floatGray = null;
+                return true;
+            }
+            finally
+            {
+                floatGray?.Dispose();
+                gray?.Dispose();
+            }
         }
         finally
         {
+            if (ownsWrapper)
+            {
+                imageWrapper.Release();
+            }
+        }
+    }
+
+    private static void ComputeMagnitudeAndPhase2D(Mat complexSpectrum, out Mat magnitude, out Mat phase)
+    {
+        Cv2.Split(complexSpectrum, out var channels);
+        Mat? localMagnitude = null;
+        Mat? localPhase = null;
+        try
+        {
+            if (channels.Length != 2)
+            {
+                throw new InvalidOperationException("Expected a 2-channel complex spectrum from Cv2.Dft.");
+            }
+
+            localMagnitude = new Mat();
+            Cv2.Magnitude(channels[0], channels[1], localMagnitude);
+
+            localPhase = new Mat();
+            Cv2.Phase(channels[0], channels[1], localPhase);
+
+            magnitude = localMagnitude;
+            localMagnitude = null;
+            phase = localPhase;
+            localPhase = null;
+        }
+        finally
+        {
+            localPhase?.Dispose();
+            localMagnitude?.Dispose();
             foreach (var channel in channels)
             {
                 channel.Dispose();
@@ -189,89 +356,201 @@ public class FFT1DOperator : OperatorBase
         }
     }
 
-    private static Mat CreatePhaseSpectrum(Mat complexSpectrum)
+    private static Mat CreateSpectrumVisualization2D(
+        ReadOnlySpan<float> linearMagnitudeBuffer,
+        int width,
+        int height,
+        CancellationToken cancellationToken)
     {
-        Cv2.Split(complexSpectrum, out var channels);
-        try
-        {
-            var phase = new Mat();
-            Cv2.Phase(channels[0], channels[1], phase);
-            return phase;
-        }
-        finally
-        {
-            foreach (var channel in channels)
-            {
-                channel.Dispose();
-            }
-        }
-    }
+        var normalizedBytes = FFT1DCore.CreateShiftedLogMagnitudeByteBuffer(
+            linearMagnitudeBuffer,
+            width,
+            height,
+            cancellationToken);
 
-    private static Mat CreateSpectrumVisualization2D(Mat complexSpectrum)
-    {
-        using var magnitude = CreateMagnitudeSpectrum(complexSpectrum, logScale: true);
-        using var shiftedMagnitude = ShiftQuadrants(magnitude);
-        using var normalized = new Mat();
-
-        Cv2.Normalize(shiftedMagnitude, normalized, 0, 255, NormTypes.MinMax);
-        normalized.ConvertTo(normalized, MatType.CV_8UC1);
-
+        using var normalizedMat = CreateByteMatFromBuffer(normalizedBytes, height, width);
         var visualization = new Mat();
-        Cv2.ApplyColorMap(normalized, visualization, ColormapTypes.Jet);
-        return visualization;
+        try
+        {
+            Cv2.ApplyColorMap(normalizedMat, visualization, ColormapTypes.Jet);
+            return visualization;
+        }
+        catch
+        {
+            visualization.Dispose();
+            throw;
+        }
     }
 
-    private static Mat ShiftQuadrants(Mat source)
+    private static Mat CreateSignalSpectrumVisualization(
+        IReadOnlyList<double> magnitudes,
+        IReadOnlyList<double> phases,
+        CancellationToken cancellationToken)
     {
-        var shifted = new Mat(source.Size(), source.Type(), Scalar.All(0));
-        var centerX = source.Cols / 2;
-        var centerY = source.Rows / 2;
-
-        for (var y = 0; y < source.Rows; y++)
+        var plan = FFT1DCore.BuildSignalSpectrumPlotPlan(magnitudes, phases, cancellationToken);
+        var visualization = new Mat(plan.Height, plan.Width, MatType.CV_8UC3, Scalar.Black);
+        try
         {
-            var srcY = (y + centerY) % source.Rows;
-            for (var x = 0; x < source.Cols; x++)
+            var magnitudeColor = new Scalar(0, 255, 0);
+            var phaseColor = new Scalar(255, 0, 255);
+
+            foreach (var segment in plan.MagnitudeSegments)
             {
-                var srcX = (x + centerX) % source.Cols;
-                shifted.Set(y, x, source.At<float>(srcY, srcX));
+                Cv2.Line(
+                    visualization,
+                    new Point(segment.X1, segment.Y1),
+                    new Point(segment.X2, segment.Y2),
+                    magnitudeColor,
+                    1);
+            }
+
+            if (plan.SingleMagnitudePoint is { } magPoint)
+            {
+                Cv2.Circle(visualization, new Point(magPoint.X, magPoint.Y), 3, magnitudeColor, -1);
+            }
+
+            foreach (var segment in plan.PhaseSegments)
+            {
+                Cv2.Line(
+                    visualization,
+                    new Point(segment.X1, segment.Y1),
+                    new Point(segment.X2, segment.Y2),
+                    phaseColor,
+                    1);
+            }
+
+            if (plan.SinglePhasePoint is { } phasePoint)
+            {
+                Cv2.Circle(visualization, new Point(phasePoint.X, phasePoint.Y), 3, phaseColor, -1);
+            }
+
+            Cv2.PutText(visualization, "Magnitude", new Point(10, 30), HersheyFonts.HersheySimplex, 0.5, magnitudeColor, 1);
+            Cv2.PutText(visualization, "Phase", new Point(10, plan.Height - 70), HersheyFonts.HersheySimplex, 0.5, phaseColor, 1);
+            return visualization;
+        }
+        catch
+        {
+            visualization.Dispose();
+            throw;
+        }
+    }
+
+    private static bool HasAllFiniteValues(Mat mat)
+    {
+        var depth = mat.Depth();
+        var count = checked(mat.Rows * mat.Cols * mat.Channels());
+        if (count <= 0)
+        {
+            return false;
+        }
+
+        if (depth == MatType.CV_32F)
+        {
+            var buffer = ExtractContiguousFloatBuffer(mat);
+            return FFT1DCore.AreAllFinite(buffer);
+        }
+
+        if (depth == MatType.CV_64F)
+        {
+            var buffer = ExtractContiguousDoubleBuffer(mat);
+            return FFT1DCore.AreAllFinite(buffer);
+        }
+
+        return true;
+    }
+
+    private static float[] ExtractContiguousFloatBuffer(Mat mat)
+    {
+        var count = checked(mat.Rows * mat.Cols * mat.Channels());
+        var buffer = new float[count];
+        if (count == 0)
+        {
+            return buffer;
+        }
+
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(mat.Data, buffer, 0, count);
+        }
+        else
+        {
+            using var contiguous = mat.Clone();
+            Marshal.Copy(contiguous.Data, buffer, 0, count);
+        }
+
+        return buffer;
+    }
+
+    private static double[] ExtractContiguousDoubleBuffer(Mat mat)
+    {
+        var count = checked(mat.Rows * mat.Cols * mat.Channels());
+        var buffer = new double[count];
+        if (count == 0)
+        {
+            return buffer;
+        }
+
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(mat.Data, buffer, 0, count);
+        }
+        else
+        {
+            using var contiguous = mat.Clone();
+            Marshal.Copy(contiguous.Data, buffer, 0, count);
+        }
+
+        return buffer;
+    }
+
+    private static void CopyDoublesToMat(double[] buffer, Mat mat)
+    {
+        if (buffer.Length == 0)
+        {
+            return;
+        }
+
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(buffer, 0, mat.Data, buffer.Length);
+        }
+        else
+        {
+            var rowElements = checked(mat.Cols * mat.Channels());
+            for (var y = 0; y < mat.Rows; y++)
+            {
+                Marshal.Copy(buffer, y * rowElements, mat.Ptr(y), rowElements);
             }
         }
-
-        return shifted;
     }
 
-    private static Mat CreateSignalSpectrumVisualization(IReadOnlyList<double> magnitudes, IReadOnlyList<double> phases)
+    private static Mat CreateByteMatFromBuffer(byte[] buffer, int rows, int cols)
     {
-        var width = Math.Max(512, magnitudes.Count * 2);
-        const int height = 300;
-        var visualization = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
-
-        var maxMagnitude = magnitudes.Count == 0 ? 1.0 : Math.Max(magnitudes.Max(), 1e-12);
-        const double maxPhase = Math.PI;
-
-        var magnitudeCenterY = height / 2 - 20;
-        for (var i = 0; i < magnitudes.Count - 1; i++)
+        var mat = new Mat(rows, cols, MatType.CV_8UC1);
+        try
         {
-            var x1 = (int)(i * (double)width / magnitudes.Count);
-            var x2 = (int)((i + 1) * (double)width / magnitudes.Count);
-            var y1 = magnitudeCenterY - (int)(100 * magnitudes[i] / maxMagnitude);
-            var y2 = magnitudeCenterY - (int)(100 * magnitudes[i + 1] / maxMagnitude);
-            Cv2.Line(visualization, new Point(x1, y1), new Point(x2, y2), new Scalar(0, 255, 0), 1);
-        }
+            if (buffer.Length > 0)
+            {
+                if (mat.IsContinuous())
+                {
+                    Marshal.Copy(buffer, 0, mat.Data, buffer.Length);
+                }
+                else
+                {
+                    for (var y = 0; y < rows; y++)
+                    {
+                        Marshal.Copy(buffer, y * cols, mat.Ptr(y), cols);
+                    }
+                }
+            }
 
-        var phaseCenterY = height - 50;
-        for (var i = 0; i < phases.Count - 1; i++)
+            return mat;
+        }
+        catch
         {
-            var x1 = (int)(i * (double)width / phases.Count);
-            var x2 = (int)((i + 1) * (double)width / phases.Count);
-            var y1 = phaseCenterY - (int)(40 * phases[i] / maxPhase);
-            var y2 = phaseCenterY - (int)(40 * phases[i + 1] / maxPhase);
-            Cv2.Line(visualization, new Point(x1, y1), new Point(x2, y2), new Scalar(255, 0, 255), 1);
+            mat.Dispose();
+            throw;
         }
-
-        Cv2.PutText(visualization, "Magnitude", new Point(10, 30), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-        Cv2.PutText(visualization, "Phase", new Point(10, height - 70), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 0, 255), 1);
-        return visualization;
     }
 
     public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
