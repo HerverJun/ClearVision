@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `CalibrationAndCoordinates` |
 | 分类 (Category) | 标定与坐标 |
 | 分类顺序 (CategoryOrder) | 8 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -29,16 +29,16 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：校验 CameraIntrinsics 类型的 CalibrationBundleV2（支持 BrownConrady 与 None 模型）及输入图像分辨率精确匹配后，基于引用计数租约缓存（最多 16 组 float32 重映射表）复用映射矩阵，并通过双线性插值执行镜头畸变校正。
+- 核心实现策略：校验 CameraIntrinsics 类型的 CalibrationBundleV2（支持 BrownConrady 与 None 模型）及输入图像分辨率精确匹配后，支持通过引用计数租约缓存（RefCountedResourceCache）复用 CV_32FC1 重映射表或无缓存直跑，并以双线性插值与零值常量边界执行镜头畸变校正，原生保留输入位深与通道数。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`CalibrationData`。
-- 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
+- 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
 - `Cv2.InitUndistortRectifyMap -> Cv2.Remap`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.InitUndistortRectifyMap`
 - `Cv2.Remap`
 - `OperatorExecutionOutput.Success(...)`
@@ -47,7 +47,9 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| - | - | - | - | - | - | - |
+| `CalibrationData` | Calibration Data | `string` | "" | - | No | 内联 CameraIntrinsics 类型 CalibrationBundleV2 JSON 字符串；未连接标定数据输入端口时作为回退标定源。 |
+| `UseLut` | 使用LUT加速 | `bool` | true | - | Yes | 是否启用重映射查找表（LUT）内存缓存；开启后相同相机内参与畸变系数可直接复用映射矩阵以降低单帧耗时。 |
+| `LutCacheSize` | LUT缓存大小 | `int` | 16 | [1, 100] | Yes | LUT 重映射表缓存的最大条目数（1~100），多相机或多组标定参数切换时可按需调整。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -65,18 +67,21 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `CalibrationData` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | CalibrationData | `UNDISTORT_CALIBRATION_FROM_PORT_OR_PARAM` |
+| `LutCacheSize` | metadata; - | visible: -; hidden: ALL(UseLut == false) | enabled: -; disabled: ALL(UseLut == false) | ALL(UseLut == false) | - | - | `UNDISTORT_CACHE_SIZE_ONLY_WHEN_LUT_ENABLED` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | 1, 3, 4 | Admits native OpenCvSharp Remap depths (CV_8U, CV_16U, CV_16S, CV_32F, CV_64F) for 1, 3 and 4 channels. | None | Preserve admitted input depth and channel count. | Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Cv2.Remap linear interpolation does not admit CV_8S or CV_32S depths. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Cv2.Remap linear interpolation resamples 1/3/4-channel pinhole images natively while preserving depth and channel count. | `Allowed` | `VerifiedSupport` | None | Preserve admitted input depth and channel count. | Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Cv2.Remap linear interpolation resamples 1/3/4-channel pinhole images natively while preserving depth and channel count. | `Allowed` | `VerifiedSupport` | None | Preserve admitted input depth and channel count. | Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for pinhole undistort remap. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -84,8 +89,14 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`159F0F8DF0462FC721D5DD3B0BCE9C31BDE395405CC06078308216F20BDE2BD5`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`CE10FCB643819B286C643BB5854A72057F01D1161F7161E817099225CC205514`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
+- `type:ClearVision.Product.Infrastructure.Calibration.IntrinsicsCalibrationRuntimeFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.UndistortCore`
+- `type:ClearVision.Product.Infrastructure.Operators.UndistortImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -97,20 +108,21 @@
 | `DistortionModel` | `String` | 源码通过顶层输出字典索引赋值写入。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `Message` | `String` | 源码通过顶层输出字典索引赋值写入。 |
+| `UseLutAcceleration` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
 | `Width` | `Integer` | 由图像输出封装自动附加，表示输出图像宽度。 |
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 首次构建映射表 O(W*H)，缓存命中后每帧重映射 O(W*H) |
+| 时间复杂度 (Time Complexity) | 首次构建映射表 O(W*H)，LUT 命中后每帧重映射 O(W*H*C) |
 | 典型耗时 (Typical Latency) | 约 1.5~5 ms（200 万像素图像缓存命中后线性插值重映射） |
-| 内存特征 (Memory Profile) | O(C*W*H)，C <= 16 为缓存的 CV_32FC1 双通道重映射表数量 |
+| 内存特征 (Memory Profile) | O(C*W*H)，C 为 LutCacheSize 指定的缓存容量（默认 16） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：高精度尺寸测量、定位引导前对常规工业针孔镜头（Brown-Conrady 畸变模型）采集图像的整图去畸变。
@@ -122,9 +134,11 @@
 1. 严格要求输入图像宽高与标定包记录的标定分辨率完全一致，否则直接拒绝执行。
 2. 采用原相机内参矩阵作为新投影矩阵，图像边缘去畸变拉伸或收缩留白处以常数黑边填充。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+6. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

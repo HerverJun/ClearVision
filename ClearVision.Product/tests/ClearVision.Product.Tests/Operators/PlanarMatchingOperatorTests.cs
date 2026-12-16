@@ -2,6 +2,7 @@ using System.Reflection;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -318,6 +319,217 @@ public class PlanarMatchingOperatorTests
         score.Should().BeApproximately(0.825, 0.0001);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithNonExistentTemplatePath_ShouldReturnDiagnosticResultWithoutThrowing()
+    {
+        var missingPath = Path.Combine(
+            Path.GetTempPath(),
+            "cv_planar_missing_dir_" + Guid.NewGuid().ToString("N"),
+            "不存在模板.png");
+        var op = new Operator("PlanarMatching_MissingPath", OperatorType.PlanarMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("TemplatePath", missingPath));
+
+        using var scene = CreateFeatureRichImage();
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(scene));
+        using var outImage = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData.Should().ContainKey("IsMatch");
+        result.OutputData!["IsMatch"].Should().Be(false);
+        result.OutputData["VerificationPassed"].Should().Be(false);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenOfflineTemplateOverwrittenWithSameSizeAndTimestamp_ShouldRefreshCache()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "cv_planar_cache_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var templateFile = Path.Combine(tempDir, "模板_覆写测试.bmp");
+        var fixedTimestamp = new DateTime(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc);
+
+        try
+        {
+            using var templateA = CreateFeatureRichImage();
+            using var templateB = CreateDistractorFeatureImage();
+
+            // Uncompressed 400x400 CV_8UC3 BMP files have identical byte length on disk.
+            var bytesA = templateA.MatReadOnly.ImEncode(".bmp");
+            var bytesB = templateB.MatReadOnly.ImEncode(".bmp");
+            bytesA.Length.Should().Be(bytesB.Length);
+
+            await File.WriteAllBytesAsync(templateFile, bytesA);
+            File.SetLastWriteTimeUtc(templateFile, fixedTimestamp);
+
+            var op = new Operator("PlanarMatching_OfflineCache", OperatorType.PlanarMatching, 0, 0);
+            op.Parameters.Add(TestHelpers.CreateParameter("TemplatePath", templateFile));
+            op.Parameters.Add(TestHelpers.CreateParameter("DetectorType", "ORB"));
+            op.Parameters.Add(TestHelpers.CreateParameter("MinMatchCount", 6));
+            op.Parameters.Add(TestHelpers.CreateParameter("MinInliers", 4));
+            op.Parameters.Add(TestHelpers.CreateParameter("ScoreThreshold", 0.2));
+
+            using (var sceneB1 = new ImageWrapper(templateB.MatReadOnly.Clone()))
+            {
+                var missResult = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(sceneB1));
+                using var _ = missResult.OutputData?["Image"] as IDisposable;
+                missResult.IsSuccess.Should().BeTrue();
+                missResult.OutputData!["IsMatch"].Should().Be(false);
+            }
+
+            // Overwrite with identical byte length and identical LastWriteTimeUtc -> SHA256 content hash must invalidate stale entry.
+            await File.WriteAllBytesAsync(templateFile, bytesB);
+            File.SetLastWriteTimeUtc(templateFile, fixedTimestamp);
+
+            using (var sceneB2 = new ImageWrapper(templateB.MatReadOnly.Clone()))
+            {
+                var hitResult = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(sceneB2));
+                using var _ = hitResult.OutputData?["Image"] as IDisposable;
+                hitResult.IsSuccess.Should().BeTrue();
+                hitResult.OutputData!["IsMatch"].Should().Be(true);
+                hitResult.OutputData["VerificationPassed"].Should().Be(true);
+            }
+
+            _operator.CachedTemplateCount.Should().Be(2);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDisjointRoi_ShouldFailExplicitlyInsteadOfSearchingFullImage()
+    {
+        var op = new Operator("PlanarMatching_DisjointRoi", OperatorType.PlanarMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("DetectorType", "ORB"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchCount", 4));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinInliers", 4));
+        op.Parameters.Add(TestHelpers.CreateParameter("UseRoi", true));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiX", 600));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiY", 600));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiWidth", 200));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiHeight", 200));
+
+        using var image = CreateFeatureRichImage();
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = image,
+            ["Template"] = image
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("ROI");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOffsetRoiContainingTarget_ShouldTranslateHomographyAndCornersToGlobalFrame()
+    {
+        using var template = CreateFeatureRichImage();
+        using var scene = new Mat(700, 760, MatType.CV_8UC3, Scalar.Gray);
+        const int targetOffsetX = 240;
+        const int targetOffsetY = 180;
+        using (var targetPatch = new Mat(scene, new Rect(targetOffsetX, targetOffsetY, 400, 400)))
+        {
+            template.MatReadOnly.CopyTo(targetPatch);
+        }
+
+        var op = new Operator("PlanarMatching_OffsetRoi", OperatorType.PlanarMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("DetectorType", "ORB"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchCount", 6));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinInliers", 4));
+        op.Parameters.Add(TestHelpers.CreateParameter("ScoreThreshold", 0.2));
+        op.Parameters.Add(TestHelpers.CreateParameter("UseRoi", true));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiX", 200));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiY", 150));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiWidth", 480));
+        op.Parameters.Add(TestHelpers.CreateParameter("RoiHeight", 480));
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(scene),
+            ["Template"] = template
+        });
+        using var outImg = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        var center = result.OutputData["Center"].Should().BeOfType<Position>().Subject;
+        center.X.Should().BeApproximately(targetOffsetX + 200.0, 4.0);
+        center.Y.Should().BeApproximately(targetOffsetY + 200.0, 4.0);
+        Convert.ToInt32(result.OutputData["CornersInsideCount"]).Should().Be(4);
+        result.OutputData["ProjectedCenterInside"].Should().Be(true);
+    }
+
+    [Theory]
+    [InlineData("BGRA")]
+    [InlineData("16U")]
+    [InlineData("32F")]
+    public async Task ExecuteAsync_WithBgra16UAnd32FInputs_ShouldMatchAndOutput8BitBgrVisualization(string kind)
+    {
+        using var baseImg = CreateFeatureRichImage();
+        using var convertedMat = ConvertTestMat(baseImg.MatReadOnly, kind);
+        using var searchWrapper = new ImageWrapper(convertedMat.Clone());
+        using var templateWrapper = new ImageWrapper(convertedMat.Clone());
+
+        var op = new Operator($"PlanarMatching_{kind}", OperatorType.PlanarMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("DetectorType", "ORB"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchCount", 4));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinInliers", 4));
+        op.Parameters.Add(TestHelpers.CreateParameter("ScoreThreshold", 0.2));
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = searchWrapper,
+            ["Template"] = templateWrapper
+        });
+        using var outWrapper = result.OutputData?["Image"] as ImageWrapper;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        result.OutputData["VerificationPassed"].Should().Be(true);
+        outWrapper.Should().NotBeNull();
+        outWrapper!.MatReadOnly.Type().Should().Be(MatType.CV_8UC3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatImage_ShouldBeRejectedByImageContract()
+    {
+        using var floatImg = new Mat(128, 128, MatType.CV_32FC1, new Scalar(0.5));
+        floatImg.Set(10, 10, float.NaN);
+        using var validTemplate = CreateFeatureRichImage();
+
+        var op = new Operator("PlanarMatching_NaN", OperatorType.PlanarMatching, 0, 0);
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(floatImg),
+            ["Template"] = validTemplate
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    private static Mat ConvertTestMat(Mat srcBgr8, string kind)
+    {
+        var dst = new Mat();
+        switch (kind)
+        {
+            case "BGRA":
+                Cv2.CvtColor(srcBgr8, dst, ColorConversionCodes.BGR2BGRA);
+                return dst;
+            case "16U":
+                srcBgr8.ConvertTo(dst, MatType.CV_16UC3, 257.0);
+                return dst;
+            case "32F":
+                srcBgr8.ConvertTo(dst, MatType.CV_32FC3, 1.0 / 255.0);
+                return dst;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+    }
+
     private static ImageWrapper CreateFeatureRichImage()
     {
         // 创建包含丰富特征的图像以便匹配
@@ -373,5 +585,34 @@ public class PlanarMatchingOperatorTests
         }
 
         return new ImageWrapper(mat);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenVerificationPassesButScoreBelowThreshold_ShouldReportZeroMatchCountAndNonEmptyFailureReason()
+    {
+        var op = new Operator("PlanarMatching_HighThreshold", OperatorType.PlanarMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("DetectorType", "ORB"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchCount", 6));
+        op.Parameters.Add(TestHelpers.CreateParameter("ScoreThreshold", 1.0));
+
+        using var template = CreateFeatureRichImage();
+        using var scene = WarpIntoScene(template.MatReadOnly);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(scene),
+            ["Template"] = template
+        });
+        using var outImg = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(false);
+        Convert.ToInt32(result.OutputData["MatchCount"]).Should().Be(0);
+        result.OutputData["VerificationPassed"].Should().Be(true);
+        result.OutputData["HomographyFailureReason"].Should().Be(string.Empty);
+        result.OutputData["FailureReason"].Should().BeOfType<string>()
+            .Which.Should().Contain("below threshold");
+        Convert.ToInt32(result.OutputData["TemplateFeatures"]).Should().BeGreaterThan(0);
+        Convert.ToInt32(result.OutputData["SearchFeatures"]).Should().BeGreaterThan(0);
     }
 }
