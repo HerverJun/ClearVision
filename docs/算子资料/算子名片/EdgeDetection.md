@@ -109,7 +109,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`12A4DE11A98317FEF3E364D202EE8ADECE129A77295A8AF565A0F6F49CBCE68D`
+- 组合指纹 (Generation Fingerprint)：`E0204383B125BFD2046A0B4265BBFDF0CC80D65B80116445E771C90981F274F6`
 - `type:ClearVision.Product.Infrastructure.Operators.EdgeDetectionImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs

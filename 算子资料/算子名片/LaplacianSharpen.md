@@ -100,7 +100,7 @@
 | `SharpenStrength` | - | `LAPLACIAN_SHARPEN_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`BC07EC91032BC9AF9F9503AE8DF55DD9E930AD85F16BF4A78384EB7B9E62FD94`
+- 组合指纹 (Generation Fingerprint)：`B470CDBA73A77C4EB52401A054E48871F9ED606B85E9CD38E9F1A74CF0770160`
 - `type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs

@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `SegmentationAndRegion` |
 | 分类 (Category) | 分割与区域 |
 | 分类顺序 (CategoryOrder) | 3 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将输入图像转为单通道灰度并按源位深自适应映射阈值生成二值掩膜（可选极性反转），按指定距离度量计算前景像素到最近零像素的 32 位浮点距离场；开启有符号模式时分别计算前景与背景距离场并相减，最终输出浮点距离图、最大内切距离及位置与 Jet 伪彩可视化图。
+- 核心实现策略：将 8U/16U/32F（1/3/4 通道）输入图像转为单通道灰度，按源位深物理标称值域比例映射阈值并通过 Cv2.Compare 直接输出标准 CV_8UC1 二值掩膜（可选极性反转）；对全背景或全前景无零参考像素极端掩膜执行确定性有界距离计算以消除 OpenCV FLT_MAX 溢出，常规混合掩膜按选定距离度量计算前景正距离或前景-背景有符号距离场（SDF），最终输出 CV_32FC1 浮点距离图、最大内切距离及 Position 坐标与 Jet 伪彩可视化图。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 7 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -37,37 +37,37 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `EnsureSingleChannelGray -> Cv2.Threshold -> Cv2.DistanceTransform -> Cv2.Subtract(有符号) -> Cv2.MinMaxLoc / Cv2.ApplyColorMap`
-- `OperatorBase.Get*Param(...)`
-- `Cv2.Threshold`
+- `EnsureSingleChannelGray -> Cv2.CheckRange(32F) -> Cv2.Compare(源值域比例阈值生成 CV_8UC1) -> 极端全前景/全背景有界保护 -> Cv2.DistanceTransform -> Cv2.Subtract(有符号) -> Cv2.MinMaxLoc / Cv2.ApplyColorMap`
+- `Cv2.CheckRange`
+- `Cv2.Compare`
 - `Cv2.DistanceTransform`
 - `Cv2.Subtract`
 - `Cv2.MinMaxLoc`
 - `Cv2.ApplyColorMap`
 - `Cv2.BitwiseNot`
-- `Cv2.Normalize`
+- `Cv2.CountNonZero`
+- `Cv2.Min`
+- `Cv2.Max`
 - `Cv2.Circle`
 - `Cv2.PutText`
 - `Cv2.Mean`
-- `Cv2.ConnectedComponentsWithStats`
-- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `DistanceType` | 距离类型 | `enum` | Euclidean | Euclidean/Euclidean (L2欧氏距离)；Manhattan/Manhattan (L1街区距离)；Chessboard/Chessboard (棋盘距离)；C/3x3 C (切比雪夫距离)；L12/3x3 L12 (平滑近似欧氏) | Yes | 像素到最近零值背景点的距离度量方式，Euclidean 为标准欧氏几何距离。 |
-| `MaskSize` | 掩码大小 | `int` | 5 | [3, 7] | Yes | 距离变换扫描掩膜尺寸（3 或 5；参数校验仅允许 3×3 快速近似或 5×5 高精度掩膜）。 |
+| `DistanceType` | 距离类型 | `enum` | Euclidean | Euclidean/Euclidean (L2欧氏距离)；Manhattan/Manhattan (L1街区距离)；Chessboard/Chessboard (棋盘距离)；C/3x3 C (切比雪夫距离) | Yes | 像素到最近零值背景点的距离度量方式，Euclidean 为标准欧氏几何距离。 |
+| `MaskSize` | 掩码大小 | `int` | 5 | [3, 5] | Yes | 距离变换扫描掩膜尺寸（仅允许 3 或 5：3 为 3×3 快速扫描，5 为 5×5 高精度欧氏近似掩膜）。 |
 | `Signed` | 计算有符号距离 | `bool` | false | - | Yes | 是否计算有符号距离场（开启后前景内部距离为正值，背景区域到最近前景边界的距离为负值）。 |
-| `Threshold` | 二值阈值 | `double` | 127 | [0, 255] | Yes | 距离变换前的二值化灰度阈值（以 8 位 0~255 为基准，高深位图像自动按比例映射至源值域）。 |
+| `Threshold` | 二值阈值 | `double` | 127 | [0, 255] | Yes | 距离变换前的二值化灰度阈值（以 8 位 0~255 为基准，高深位图像自动按比例映射至源物理标称值域）。 |
 | `Invert` | 反转输入 | `bool` | false | - | Yes | 是否在距离变换前反转二值掩膜极性（开启后计算暗色目标内部到亮色背景的距离）。 |
-| `Normalize` | 输出归一化 | `bool` | false | - | Yes | 伪彩可视化前是否使用 MinMax 线性归一化至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。 |
-| `MaxDistanceLimit` | 最大距离限制（0=不限） | `double` | 0 | [0, 10000] | Yes | 距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离将被截断为该上限）。 |
+| `Normalize` | 输出归一化 | `bool` | false | - | Yes | 伪彩可视化前是否使用线性归一化拉伸至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。 |
+| `MaxDistanceLimit` | 最大距离限制（0=不限） | `double` | 0 | [0, 10000] | Yes | 距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离幅值将被截断为该上限）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 待计算距离场的二值图或灰度/彩色图像（多通道自动转单通道灰度后按阈值二值化）。 |
+| `Image` | 输入图像 | `Image` | Yes | 待计算距离场的二值图或灰度/彩色图像（支持 8U/16U/32F 的 1/3/4 通道输入，自动转单通道灰度后按源值域比例阈值二值化为 CV_8UC1）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
@@ -75,7 +75,7 @@
 | `Image` | 距离可视化图 | `Image` | 经 Jet 伪彩色映射并标注最大距离点坐标与数值的 8 位 BGR 可视化图像。 |
 | `DistanceMap` | 浮点距离图 | `Any` | 包装为 ImageWrapper 的单通道 32 位浮点（CV_32FC1）距离矩阵，有符号模式下背景为负值。 |
 | `MaxDistance` | 最大距离 | `Float` | 距离场中的最大像素距离值（px，若设置了最大距离上限则为截断后的最大值）。 |
-| `MaxLocation` | 最大距离位置 | `Point` | 距离场取得最大距离值的像素坐标对象（含 X、Y 整型字段，对应最大内切中心）。 |
+| `MaxLocation` | 最大距离位置 | `Point` | 距离场取得最大距离值的像素坐标（Position 值对象，含 X、Y 坐标，对应最大内切中心）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -86,13 +86,16 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Verified support for CV_8U, CV_16U, and CV_32F grayscale, BGR, and BGRA images. | Explicit color-to-gray conversion (BGR/BGRA -> Gray) followed by nominal-domain proportional threshold comparison to CV_8UC1 binary mask. | Visualization Image output is always CV_8UC3; DistanceMap port emits CV_32FC1 ImageWrapper. | 8-bit [0..255] reference threshold mapped proportionally to source nominal range ([0..255] for 8U, [0..65535] for 16U, [0..1] or wide positive range for 32F). | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1 | 8U/16U/32F C1 thresholds directly via nominal-domain proportional threshold comparison to CV_8UC1; C3/C4 convert via BGR2GRAY/BGRA2GRAY first. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray; 8U [0..255], 16U [0..65535], and 32F ([0..1] or wide positive float range) map Threshold proportionally and emit a CV_8UC1 binary mask via strict greater-than comparison. | Visualization Image output is always CV_8UC3; DistanceMap output wraps a CV_32FC1 floating-point distance matrix. | 8-bit [0..255] reference threshold mapped proportionally to source depth nominal domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | 8U/16U/32F C1 thresholds directly via nominal-domain proportional threshold comparison to CV_8UC1; C3/C4 convert via BGR2GRAY/BGRA2GRAY first. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; 8U [0..255], 16U [0..65535], and 32F ([0..1] or wide positive float range) map Threshold proportionally and emit a CV_8UC1 binary mask via strict greater-than comparison. | Visualization Image output is always CV_8UC3; DistanceMap output wraps a CV_32FC1 floating-point distance matrix. | 8-bit [0..255] reference threshold mapped proportionally to source depth nominal domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | 8U/16U/32F C1 thresholds directly via nominal-domain proportional threshold comparison to CV_8UC1; C3/C4 convert via BGR2GRAY/BGRA2GRAY first. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; 8U [0..255], 16U [0..65535], and 32F ([0..1] or wide positive float range) map Threshold proportionally and emit a CV_8UC1 binary mask via strict greater-than comparison. | Visualization Image output is always CV_8UC3; DistanceMap output wraps a CV_32FC1 floating-point distance matrix. | 8-bit [0..255] reference threshold mapped proportionally to source depth nominal domain. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_32FC2 | Unsupported 2-channel image layout; expected 1, 3, or 4 channels. | `Rejected` | `VerifiedRejection` | None | No output; rejected before native OpenCV execution. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | Unsupported bit depth for distance transform thresholding; expected CV_8U, CV_16U, or CV_32F. | `Rejected` | `VerifiedRejection` | None | No output; rejected before native OpenCV execution. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -100,18 +103,23 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C17B8FAAC94D033905AE64C3845382E9B50FAFC7DFA1C9919B7DEA2452CCAD75`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`E7A806A8B60095373EF05159CB33BFA6792EBB3C599D5C424C70D62CC889B2F3`
+- `type:ClearVision.Product.Infrastructure.Operators.DistanceTransformCore`
+- `type:ClearVision.Product.Infrastructure.Operators.DistanceTransformImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
 | `AccuracyReport` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `EffectiveMaskSize` | `Any` | 源码顶层输出字典初始化中可见字段。 |
+| `HasZeroReference` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `ImageHeight` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `ImageWidth` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
 | `InputBitDepth` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `IsSigned` | `Boolean` | 源码顶层输出字典初始化中可见字段。 |
+| `MaskOccupancy` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `MeanDistance` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `MinDistance` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `ProcessingTimeMs` | `Any` | 源码顶层输出字典初始化中可见字段。 |
@@ -129,7 +137,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：需要求解二值掩膜最大内切圆半径、骨架中心候选点或距离场伪彩热力图的区域形态分析。
@@ -139,7 +147,7 @@
 
 ## 已知限制 / Known Limitations
 1. 距离计算前会先按 Threshold 与 Invert 二值化输入图像，分割偏差会直接传递至距离场极值。
-2. ValidateParameters 当前仅放行标准掩膜尺寸 3 与 5，MaskSize=7 对应的精确掩膜未通过参数校验暴露。
+2. MaskSize 仅支持标准 3×3 或 5×5 Chamfer 扫描掩膜；全前景无背景零像素掩膜无图内零参考点，按图像画幅度量上限有界封顶输出。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -147,4 +155,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -94,7 +94,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D86524153EB07C44C630514A9E29DA53AD0F38519C25C5360025F94CAEFA51F3`
+- 组合指纹 (Generation Fingerprint)：`656F598290B92DDC752CC529EC0405D7A022ED40458E5CC11BDB5B344F9D024D`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
