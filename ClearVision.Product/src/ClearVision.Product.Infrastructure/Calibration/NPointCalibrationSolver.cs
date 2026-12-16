@@ -18,7 +18,8 @@ public sealed record NPointCalibrationOptions(
     double MinInlierRatio,
     string CalibrationUnit,
     string ProducerOperator,
-    DateTime? GeneratedAtUtc = null);
+    DateTime? GeneratedAtUtc = null,
+    bool UseRansac = true);
 
 public sealed record NPointCalibrationRequest(
     NPointCalibrationMode Mode,
@@ -33,11 +34,15 @@ public readonly record struct NPointCalibrationErrorStats(
     double AllSampleMeanError,
     double AllSampleMaxError,
     int InlierCount,
-    double InlierRatio)
+    double InlierRatio,
+    double InlierRmsError = 0.0,
+    double AllSampleRmsError = 0.0)
 {
     public double MeanError => InlierMeanError;
 
     public double MaxError => InlierMaxError;
+
+    public double RmsError => InlierRmsError;
 }
 
 public sealed class NPointCalibrationResult
@@ -96,38 +101,50 @@ public sealed class NPointCalibrationResult
 
 public sealed class NPointCalibrationSolver
 {
-    public const double MinPointDistance = 1e-6;
+    public const double MinPointDistance = NPointCalibrationCore.MinPointDistance;
 
     public NPointCalibrationResult Solve(NPointCalibrationRequest request)
     {
-        var requiredCount = request.Mode == NPointCalibrationMode.Perspective ? 4 : 3;
+        if (request is null)
+        {
+            return NPointCalibrationResult.Fail("NPoint calibration request must not be null.");
+        }
+
+        if (!Enum.IsDefined(request.Mode))
+        {
+            return NPointCalibrationResult.Fail("CalibrationMode must be Affine or Perspective.");
+        }
+
         var pointPairs = request.PointPairs;
+        if (pointPairs is null)
+        {
+            return NPointCalibrationResult.Fail("PointPairs is required.");
+        }
+
+        var requiredCount = NPointCalibrationCore.GetRequiredPointCount(request.Mode);
         if (pointPairs.Count < requiredCount)
         {
             return NPointCalibrationResult.Fail($"{request.Mode} mode requires at least {requiredCount} point pairs.");
         }
 
-        if (!TryValidateOptions(request.Options, out var optionError))
+        if (!NPointCalibrationCore.TryValidateSolverOptions(request.Options, out var optionError))
         {
             return NPointCalibrationResult.Fail(optionError ?? "NPoint calibration options are invalid.");
         }
 
-        var srcPoints = pointPairs.Select(pair => new Point2d(pair.ImagePoint.X, pair.ImagePoint.Y)).ToArray();
-        var dstPoints = pointPairs.Select(pair => new Point2d(pair.WorldPoint.X, pair.WorldPoint.Y)).ToArray();
-
-        if (!TryValidatePointSet(srcPoints, requiredCount, "ImagePoint", out var sourceValidationError))
+        if (!NPointCalibrationCore.TryValidatePointCorrespondences(pointPairs, request.Mode, out var correspondenceError))
         {
-            return NPointCalibrationResult.Fail(sourceValidationError ?? "ImagePoint set is invalid.");
+            return NPointCalibrationResult.Fail(correspondenceError ?? "PointPairs geometry is invalid.");
         }
 
-        if (!TryValidatePointSet(dstPoints, requiredCount, "WorldPoint", out var targetValidationError))
+        var normalizedOptions = request.Options with
         {
-            return NPointCalibrationResult.Fail(targetValidationError ?? "WorldPoint set is invalid.");
-        }
+            CalibrationUnit = request.Options.CalibrationUnit.Trim()
+        };
 
         return request.Mode == NPointCalibrationMode.Perspective
-            ? ExecutePerspective(pointPairs, srcPoints, dstPoints, request.Options)
-            : ExecuteAffine(pointPairs, srcPoints, dstPoints, request.Options);
+            ? ExecutePerspective(pointPairs, normalizedOptions)
+            : ExecuteAffine(pointPairs, normalizedOptions);
     }
 
     public static bool TryValidatePointSet(
@@ -136,110 +153,119 @@ public sealed class NPointCalibrationSolver
         string pointName,
         out string? error)
     {
-        error = null;
-        if (points.Count < requiredCount)
+        if (points is null)
         {
             error = $"{pointName} requires at least {requiredCount} points.";
             return false;
         }
 
+        var positions = new Position[points.Count];
         for (var i = 0; i < points.Count; i++)
         {
-            if (!double.IsFinite(points[i].X) || !double.IsFinite(points[i].Y))
-            {
-                error = $"{pointName} contains non-finite values.";
-                return false;
-            }
+            positions[i] = new Position(points[i].X, points[i].Y);
         }
 
-        for (var i = 0; i < points.Count; i++)
-        {
-            for (var j = i + 1; j < points.Count; j++)
-            {
-                var dx = points[i].X - points[j].X;
-                var dy = points[i].Y - points[j].Y;
-                if (dx * dx + dy * dy <= MinPointDistance * MinPointDistance)
-                {
-                    error = $"{pointName} contains duplicate or near-duplicate points.";
-                    return false;
-                }
-            }
-        }
-
-        var maxTriangleArea = GetMaxTriangleArea(points);
-        var minX = points.Min(point => point.X);
-        var maxX = points.Max(point => point.X);
-        var minY = points.Min(point => point.Y);
-        var maxY = points.Max(point => point.Y);
-        var scale = Math.Max(maxX - minX, maxY - minY);
-        var minArea = Math.Max(1e-8, scale * scale * 1e-4);
-        if (maxTriangleArea < minArea)
-        {
-            error = $"{pointName} is geometrically degenerate (nearly collinear).";
-            return false;
-        }
-
-        return true;
+        return NPointCalibrationCore.TryValidatePointSet(positions, requiredCount, pointName, out error);
     }
 
     private static NPointCalibrationResult ExecuteAffine(
         IReadOnlyList<NPointCalibrationPointPair> pointPairs,
-        IReadOnlyList<Point2d> srcPoints,
-        IReadOnlyList<Point2d> dstPoints,
         NPointCalibrationOptions options)
     {
-        using var srcMat = InputArray.Create(srcPoints.ToArray());
-        using var dstMat = InputArray.Create(dstPoints.ToArray());
-        using var inlierMask = new Mat();
-        using var affineMatrix = Cv2.EstimateAffine2D(
-            srcMat,
-            dstMat,
-            inlierMask,
-            RobustEstimationAlgorithms.RANSAC,
-            options.RansacReprojectionThreshold,
-            (ulong)options.RansacMaxIterations,
-            options.RansacConfidence,
-            20);
+        double[][] transform;
+        bool[] inlierFlags;
 
-        if (affineMatrix is null || affineMatrix.Empty() || affineMatrix.Rows != 2 || affineMatrix.Cols != 3)
+        if (!options.UseRansac)
         {
-            return NPointCalibrationResult.Fail("Failed to estimate a valid affine transform.");
-        }
-
-        var transform = ToMatrixArray(affineMatrix, 2, 3);
-        if (!CalibrationBundleV2Helpers.IsFiniteMatrix(transform))
-        {
-            return NPointCalibrationResult.Fail("Estimated affine transform contains invalid values.");
-        }
-
-        if (!TryGetInlierFlags(inlierMask, pointPairs.Count, out var inlierFlags))
-        {
-            return NPointCalibrationResult.Fail("Failed to parse affine inlier mask.");
-        }
-
-        var errorStats = CalculateAffineReprojectionErrors(pointPairs, transform, inlierFlags);
-        if (errorStats.InlierCount < 3)
-        {
-            return NPointCalibrationResult.Fail("Affine estimation failed because inliers are insufficient.");
-        }
-
-        var pixelSizeX = Math.Sqrt(transform[0][0] * transform[0][0] + transform[1][0] * transform[1][0]);
-        var pixelSizeY = Math.Sqrt(transform[0][1] * transform[0][1] + transform[1][1] * transform[1][1]);
-        double? pixelSize = null;
-        if (pixelSizeX > 0 && pixelSizeY > 0)
-        {
-            var anisotropy = Math.Abs(pixelSizeX - pixelSizeY) / Math.Max(pixelSizeX, pixelSizeY);
-            if (anisotropy <= 0.02)
+            if (!NPointCalibrationCore.TrySolveAffineLeastSquares(pointPairs, out transform, out var lsError))
             {
-                pixelSize = (pixelSizeX + pixelSizeY) * 0.5;
+                return NPointCalibrationResult.Fail(lsError);
+            }
+
+            inlierFlags = Enumerable.Repeat(true, pointPairs.Count).ToArray();
+        }
+        else
+        {
+            var srcPoints = pointPairs.Select(pair => new Point2d(pair.ImagePoint.X, pair.ImagePoint.Y)).ToArray();
+            var dstPoints = pointPairs.Select(pair => new Point2d(pair.WorldPoint.X, pair.WorldPoint.Y)).ToArray();
+
+            using var srcMat = InputArray.Create(srcPoints);
+            using var dstMat = InputArray.Create(dstPoints);
+            using var inlierMask = new Mat();
+            using var affineMatrix = Cv2.EstimateAffine2D(
+                srcMat,
+                dstMat,
+                inlierMask,
+                RobustEstimationAlgorithms.RANSAC,
+                options.RansacReprojectionThreshold,
+                (ulong)options.RansacMaxIterations,
+                options.RansacConfidence,
+                20);
+
+            if (affineMatrix is null || affineMatrix.Empty() || affineMatrix.Rows != 2 || affineMatrix.Cols != 3)
+            {
+                return NPointCalibrationResult.Fail("Failed to estimate a valid affine transform.");
+            }
+
+            transform = ToMatrixArray(affineMatrix, 2, 3);
+            if (!CalibrationBundleV2Helpers.IsFiniteMatrix(transform))
+            {
+                return NPointCalibrationResult.Fail("Estimated affine transform contains invalid values.");
+            }
+
+            if (!TryGetRansacInlierFlags(
+                    inlierMask,
+                    pointPairs,
+                    transform,
+                    isHomography: false,
+                    requiredCount: 3,
+                    options.RansacReprojectionThreshold,
+                    out inlierFlags))
+            {
+                return NPointCalibrationResult.Fail("Failed to parse affine inlier mask.");
             }
         }
 
-        var accepted = IsAccepted(errorStats, options);
+        if (!NPointCalibrationCore.TryValidateInlierGeometry(
+                pointPairs,
+                inlierFlags,
+                NPointCalibrationMode.Affine,
+                out var inlierGeometryError))
+        {
+            return NPointCalibrationResult.Fail(
+                inlierGeometryError ?? "Affine estimation failed because inliers are insufficient or degenerate.");
+        }
+
+        if (!NPointCalibrationCore.TryValidateAffineMatrix(
+                transform,
+                out var pixelSizeX,
+                out var pixelSizeY,
+                out var pixelSize,
+                out _,
+                out var matrixError))
+        {
+            return NPointCalibrationResult.Fail(matrixError);
+        }
+
+        if (!NPointCalibrationCore.TryCalculateAffineReprojectionErrors(
+                pointPairs,
+                transform,
+                inlierFlags,
+                out var errorStats,
+                out _,
+                out var statsError))
+        {
+            return NPointCalibrationResult.Fail(statsError);
+        }
+
+        var accepted = NPointCalibrationCore.IsAccepted(errorStats, options, requiredCount: 3);
         var diagnostics = CreateCommonDiagnostics(
-            "Affine transform estimated with all points via RANSAC.",
+            options.UseRansac
+                ? "Affine transform estimated with all points via RANSAC."
+                : "Affine transform estimated with all points via direct least-squares.",
             errorStats,
             options,
+            requiredCount: 3,
             pointPairs.Count,
             accepted);
         var bundle = CreateBundle(
@@ -266,21 +292,27 @@ public sealed class NPointCalibrationSolver
 
     private static NPointCalibrationResult ExecutePerspective(
         IReadOnlyList<NPointCalibrationPointPair> pointPairs,
-        IReadOnlyList<Point2d> srcPoints,
-        IReadOnlyList<Point2d> dstPoints,
         NPointCalibrationOptions options)
     {
-        using var srcMat = InputArray.Create(srcPoints.ToArray());
-        using var dstMat = InputArray.Create(dstPoints.ToArray());
+        var srcPoints = pointPairs.Select(pair => new Point2d(pair.ImagePoint.X, pair.ImagePoint.Y)).ToArray();
+        var dstPoints = pointPairs.Select(pair => new Point2d(pair.WorldPoint.X, pair.WorldPoint.Y)).ToArray();
+
+        using var srcMat = InputArray.Create(srcPoints);
+        using var dstMat = InputArray.Create(dstPoints);
         using var inlierMask = new Mat();
-        using var homography = Cv2.FindHomography(
-            srcMat,
-            dstMat,
-            HomographyMethods.Ransac,
-            options.RansacReprojectionThreshold,
-            inlierMask,
-            options.RansacMaxIterations,
-            options.RansacConfidence);
+        using var homography = options.UseRansac
+            ? Cv2.FindHomography(
+                srcMat,
+                dstMat,
+                HomographyMethods.Ransac,
+                options.RansacReprojectionThreshold,
+                inlierMask,
+                options.RansacMaxIterations,
+                options.RansacConfidence)
+            : Cv2.FindHomography(
+                srcMat,
+                dstMat,
+                HomographyMethods.None);
 
         if (homography is null || homography.Empty() || homography.Rows != 3 || homography.Cols != 3)
         {
@@ -293,28 +325,52 @@ public sealed class NPointCalibrationSolver
             return NPointCalibrationResult.Fail("Estimated homography contains invalid values.");
         }
 
-        var det = Cv2.Determinant(homography);
-        if (!double.IsFinite(det) || Math.Abs(det) <= 1e-12)
+        bool[] inlierFlags;
+        if (!options.UseRansac)
         {
-            return NPointCalibrationResult.Fail("Estimated homography is singular.");
+            inlierFlags = Enumerable.Repeat(true, pointPairs.Count).ToArray();
         }
-
-        if (!TryGetInlierFlags(inlierMask, pointPairs.Count, out var inlierFlags))
+        else if (!TryGetRansacInlierFlags(
+                     inlierMask,
+                     pointPairs,
+                     transform,
+                     isHomography: true,
+                     requiredCount: 4,
+                     options.RansacReprojectionThreshold,
+                     out inlierFlags))
         {
             return NPointCalibrationResult.Fail("Failed to parse homography inlier mask.");
         }
 
-        var errorStats = CalculateHomographyReprojectionErrors(pointPairs, transform, inlierFlags);
-        if (errorStats.InlierCount < 4)
+        if (!NPointCalibrationCore.TryValidateHomographyMatrix(
+                transform,
+                pointPairs,
+                inlierFlags,
+                out _,
+                out var homographyValidationError))
         {
-            return NPointCalibrationResult.Fail("Homography estimation failed because inliers are insufficient.");
+            return NPointCalibrationResult.Fail(homographyValidationError);
         }
 
-        var accepted = IsAccepted(errorStats, options);
+        if (!NPointCalibrationCore.TryCalculateHomographyReprojectionErrors(
+                pointPairs,
+                transform,
+                inlierFlags,
+                out var errorStats,
+                out _,
+                out var statsError))
+        {
+            return NPointCalibrationResult.Fail(statsError);
+        }
+
+        var accepted = NPointCalibrationCore.IsAccepted(errorStats, options, requiredCount: 4);
         var diagnostics = CreateCommonDiagnostics(
-            "Perspective transform estimated with all points via FindHomography(RANSAC).",
+            options.UseRansac
+                ? "Perspective transform estimated with all points via FindHomography(RANSAC)."
+                : "Perspective transform estimated with all points via FindHomography(Direct).",
             errorStats,
             options,
+            requiredCount: 4,
             pointPairs.Count,
             accepted);
         diagnostics.Add("PixelSize is intentionally not reported for homography model.");
@@ -341,87 +397,51 @@ public sealed class NPointCalibrationSolver
             bundle);
     }
 
-    private static bool TryValidateOptions(NPointCalibrationOptions options, out string? error)
-    {
-        error = null;
-        if (options.RansacReprojectionThreshold <= 0 || !double.IsFinite(options.RansacReprojectionThreshold))
-        {
-            error = "RansacReprojectionThreshold must be a positive finite number.";
-            return false;
-        }
-
-        if (options.RansacMaxIterations < 1)
-        {
-            error = "RansacMaxIterations must be at least 1.";
-            return false;
-        }
-
-        if (options.RansacConfidence <= 0 || options.RansacConfidence >= 1 || !double.IsFinite(options.RansacConfidence))
-        {
-            error = "RansacConfidence must be greater than 0 and less than 1.";
-            return false;
-        }
-
-        if (options.MaxAcceptedReprojectionError < 0 || !double.IsFinite(options.MaxAcceptedReprojectionError))
-        {
-            error = "MaxAcceptedReprojectionError must be a non-negative finite number.";
-            return false;
-        }
-
-        if (options.MinInlierRatio < 0 || options.MinInlierRatio > 1 || !double.IsFinite(options.MinInlierRatio))
-        {
-            error = "MinInlierRatio must be between 0 and 1.";
-            return false;
-        }
-
-        if (options.MinInlierCount < 0)
-        {
-            error = "MinInlierCount must be non-negative.";
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(options.CalibrationUnit))
-        {
-            error = "CalibrationUnit must not be empty.";
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsAccepted(NPointCalibrationErrorStats errorStats, NPointCalibrationOptions options)
-    {
-        return errorStats.InlierMaxError <= options.MaxAcceptedReprojectionError &&
-               errorStats.InlierCount >= options.MinInlierCount &&
-               errorStats.InlierRatio >= options.MinInlierRatio;
-    }
-
     private static List<string> CreateCommonDiagnostics(
         string firstLine,
         NPointCalibrationErrorStats errorStats,
         NPointCalibrationOptions options,
+        int requiredCount,
         int sampleCount,
         bool accepted)
     {
+        var unit = options.CalibrationUnit;
         var diagnostics = new List<string>
         {
             firstLine,
-            $"RansacReprojectionThreshold={options.RansacReprojectionThreshold:F6} {options.CalibrationUnit}",
-            $"RansacMaxIterations={options.RansacMaxIterations}",
-            $"RansacConfidence={options.RansacConfidence:F6}",
-            $"MaxAcceptedReprojectionError={options.MaxAcceptedReprojectionError:F6} {options.CalibrationUnit}",
-            $"MinInlierCount={options.MinInlierCount}",
-            $"MinInlierRatio={options.MinInlierRatio:F3}",
-            $"InlierMeanReprojectionError={errorStats.InlierMeanError:F6} {options.CalibrationUnit}",
-            $"InlierMaxReprojectionError={errorStats.InlierMaxError:F6} {options.CalibrationUnit}",
-            $"AllSampleMeanReprojectionError={errorStats.AllSampleMeanError:F6} {options.CalibrationUnit}",
-            $"AllSampleMaxReprojectionError={errorStats.AllSampleMaxError:F6} {options.CalibrationUnit}",
-            $"InlierRatio={errorStats.InlierRatio:F3}",
-            $"InlierCount={errorStats.InlierCount}/{sampleCount}"
+            FormattableString.Invariant($"UseRansac={options.UseRansac}")
         };
+
+        if (options.UseRansac)
+        {
+            var effectiveMinInliers = options.MinInlierCount <= 0
+                ? requiredCount
+                : Math.Max(requiredCount, options.MinInlierCount);
+            diagnostics.Add(FormattableString.Invariant($"RansacReprojectionThreshold={options.RansacReprojectionThreshold:F6} {unit}"));
+            diagnostics.Add(FormattableString.Invariant($"RansacMaxIterations={options.RansacMaxIterations}"));
+            diagnostics.Add(FormattableString.Invariant($"RansacConfidence={options.RansacConfidence:F6}"));
+            diagnostics.Add(FormattableString.Invariant($"MaxAcceptedReprojectionError={options.MaxAcceptedReprojectionError:F6} {unit}"));
+            diagnostics.Add(FormattableString.Invariant($"MinInlierCount={effectiveMinInliers}"));
+            diagnostics.Add(FormattableString.Invariant($"MinInlierRatio={options.MinInlierRatio:F3}"));
+        }
+        else
+        {
+            diagnostics.Add(FormattableString.Invariant($"MaxAcceptedReprojectionError={options.MaxAcceptedReprojectionError:F6} {unit}"));
+        }
+
+        diagnostics.Add(FormattableString.Invariant($"InlierMeanReprojectionError={errorStats.InlierMeanError:F6} {unit}"));
+        diagnostics.Add(FormattableString.Invariant($"InlierRmsReprojectionError={errorStats.InlierRmsError:F6} {unit}"));
+        diagnostics.Add(FormattableString.Invariant($"InlierMaxReprojectionError={errorStats.InlierMaxError:F6} {unit}"));
+        diagnostics.Add(FormattableString.Invariant($"AllSampleMeanReprojectionError={errorStats.AllSampleMeanError:F6} {unit}"));
+        diagnostics.Add(FormattableString.Invariant($"AllSampleRmsReprojectionError={errorStats.AllSampleRmsError:F6} {unit}"));
+        diagnostics.Add(FormattableString.Invariant($"AllSampleMaxReprojectionError={errorStats.AllSampleMaxError:F6} {unit}"));
+        diagnostics.Add(FormattableString.Invariant($"InlierRatio={errorStats.InlierRatio:F3}"));
+        diagnostics.Add(FormattableString.Invariant($"InlierCount={errorStats.InlierCount}/{sampleCount}"));
+
         if (!accepted)
         {
-            diagnostics.Add($"Acceptance failed: inlier max error {errorStats.InlierMaxError:F4} {options.CalibrationUnit}, inliers {errorStats.InlierCount}, ratio {errorStats.InlierRatio:F3}.");
+            diagnostics.Add(FormattableString.Invariant(
+                $"Acceptance failed: inlier max error {errorStats.InlierMaxError:F4} {unit}, inliers {errorStats.InlierCount}, ratio {errorStats.InlierRatio:F3}."));
         }
 
         return diagnostics;
@@ -465,21 +485,54 @@ public sealed class NPointCalibrationSolver
             GeneratedAtUtc = options.GeneratedAtUtc ?? DateTime.UtcNow,
             ProducerOperator = string.IsNullOrWhiteSpace(options.ProducerOperator)
                 ? nameof(NPointCalibrationSolver)
-                : options.ProducerOperator
+                : options.ProducerOperator.Trim()
         };
     }
 
-    private static bool TryGetInlierFlags(Mat inlierMask, int pointCount, out bool[] inlierFlags)
+    private static bool TryGetRansacInlierFlags(
+        Mat inlierMask,
+        IReadOnlyList<NPointCalibrationPointPair> pointPairs,
+        IReadOnlyList<double[]> transform,
+        bool isHomography,
+        int requiredCount,
+        double ransacThreshold,
+        out bool[] inlierFlags)
     {
-        inlierFlags = Enumerable.Repeat(true, pointCount).ToArray();
+        var pointCount = pointPairs.Count;
+        inlierFlags = new bool[pointCount];
+
         if (inlierMask.Empty())
         {
+            if (pointCount != requiredCount)
+            {
+                return false;
+            }
+
+            var allTrue = Enumerable.Repeat(true, pointCount).ToArray();
+            var ok = isHomography
+                ? NPointCalibrationCore.TryCalculateHomographyReprojectionErrors(pointPairs, transform, allTrue, out _, out var perSampleErrors, out _)
+                : NPointCalibrationCore.TryCalculateAffineReprojectionErrors(pointPairs, transform, allTrue, out _, out perSampleErrors, out _);
+            if (!ok)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < pointCount; i++)
+            {
+                inlierFlags[i] = double.IsFinite(perSampleErrors[i]) && perSampleErrors[i] <= ransacThreshold;
+            }
+
             return true;
+        }
+
+        if (inlierMask.Depth() != MatType.CV_8U || inlierMask.Channels() != 1)
+        {
+            return false;
         }
 
         try
         {
-            if (inlierMask.Rows == pointCount && inlierMask.Cols >= 1)
+            if (inlierMask.Rows == pointCount && inlierMask.Cols == 1)
             {
                 for (var i = 0; i < pointCount; i++)
                 {
@@ -489,7 +542,7 @@ public sealed class NPointCalibrationSolver
                 return true;
             }
 
-            if (inlierMask.Cols == pointCount && inlierMask.Rows >= 1)
+            if (inlierMask.Rows == 1 && inlierMask.Cols == pointCount)
             {
                 for (var i = 0; i < pointCount; i++)
                 {
@@ -507,97 +560,6 @@ public sealed class NPointCalibrationSolver
         }
     }
 
-    private static NPointCalibrationErrorStats CalculateAffineReprojectionErrors(
-        IReadOnlyList<NPointCalibrationPointPair> pairs,
-        IReadOnlyList<double[]> matrix,
-        IReadOnlyList<bool> inliers)
-    {
-        var allErrors = new List<double>(pairs.Count);
-        var inlierErrors = new List<double>(pairs.Count);
-        var inlierCount = 0;
-
-        for (var i = 0; i < pairs.Count; i++)
-        {
-            var x = pairs[i].ImagePoint.X;
-            var y = pairs[i].ImagePoint.Y;
-            var px = matrix[0][0] * x + matrix[0][1] * y + matrix[0][2];
-            var py = matrix[1][0] * x + matrix[1][1] * y + matrix[1][2];
-            var dx = px - pairs[i].WorldPoint.X;
-            var dy = py - pairs[i].WorldPoint.Y;
-            var error = Math.Sqrt(dx * dx + dy * dy);
-            allErrors.Add(error);
-
-            if (inliers[i])
-            {
-                inlierCount++;
-                inlierErrors.Add(error);
-            }
-        }
-
-        return CreateReprojectionErrorStats(allErrors, inlierErrors, inlierCount, pairs.Count);
-    }
-
-    private static NPointCalibrationErrorStats CalculateHomographyReprojectionErrors(
-        IReadOnlyList<NPointCalibrationPointPair> pairs,
-        IReadOnlyList<double[]> matrix,
-        IReadOnlyList<bool> inliers)
-    {
-        var allErrors = new List<double>(pairs.Count);
-        var inlierErrors = new List<double>(pairs.Count);
-        var inlierCount = 0;
-
-        for (var i = 0; i < pairs.Count; i++)
-        {
-            var x = pairs[i].ImagePoint.X;
-            var y = pairs[i].ImagePoint.Y;
-
-            var w = matrix[2][0] * x + matrix[2][1] * y + matrix[2][2];
-            if (Math.Abs(w) <= 1e-12)
-            {
-                var invalidError = double.MaxValue / 4;
-                allErrors.Add(invalidError);
-                if (inliers[i])
-                {
-                    inlierCount++;
-                    inlierErrors.Add(invalidError);
-                }
-
-                continue;
-            }
-
-            var px = (matrix[0][0] * x + matrix[0][1] * y + matrix[0][2]) / w;
-            var py = (matrix[1][0] * x + matrix[1][1] * y + matrix[1][2]) / w;
-            var dx = px - pairs[i].WorldPoint.X;
-            var dy = py - pairs[i].WorldPoint.Y;
-            var error = Math.Sqrt(dx * dx + dy * dy);
-            allErrors.Add(error);
-
-            if (inliers[i])
-            {
-                inlierCount++;
-                inlierErrors.Add(error);
-            }
-        }
-
-        return CreateReprojectionErrorStats(allErrors, inlierErrors, inlierCount, pairs.Count);
-    }
-
-    private static NPointCalibrationErrorStats CreateReprojectionErrorStats(
-        IReadOnlyList<double> allErrors,
-        IReadOnlyList<double> inlierErrors,
-        int inlierCount,
-        int sampleCount)
-    {
-        var selected = inlierErrors.Count > 0 ? inlierErrors : allErrors;
-        return new NPointCalibrationErrorStats(
-            selected.Average(),
-            selected.Max(),
-            allErrors.Average(),
-            allErrors.Max(),
-            inlierCount,
-            sampleCount == 0 ? 0 : inlierCount / (double)sampleCount);
-    }
-
     private static double[][] ToMatrixArray(Mat matrix, int rows, int cols)
     {
         var result = new double[rows][];
@@ -611,29 +573,5 @@ public sealed class NPointCalibrationSolver
         }
 
         return result;
-    }
-
-    private static double GetMaxTriangleArea(IReadOnlyList<Point2d> points)
-    {
-        var maxArea = 0.0;
-        for (var i = 0; i < points.Count - 2; i++)
-        {
-            for (var j = i + 1; j < points.Count - 1; j++)
-            {
-                for (var k = j + 1; k < points.Count; k++)
-                {
-                    var area = Math.Abs(
-                        points[i].X * (points[j].Y - points[k].Y) +
-                        points[j].X * (points[k].Y - points[i].Y) +
-                        points[k].X * (points[i].Y - points[j].Y)) * 0.5;
-                    if (area > maxArea)
-                    {
-                        maxArea = area;
-                    }
-                }
-            }
-        }
-
-        return maxArea;
     }
 }

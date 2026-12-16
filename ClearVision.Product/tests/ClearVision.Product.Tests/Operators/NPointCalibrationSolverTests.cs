@@ -52,17 +52,22 @@ public class NPointCalibrationSolverTests
             "CalibrationData",
             "CalibrationBundle",
             "ReprojectionError",
+            "RmsReprojectionError",
             "MaxReprojectionError",
             "MeanReprojectionError",
             "InlierMeanReprojectionError",
+            "InlierRmsReprojectionError",
             "InlierMaxReprojectionError",
             "AllSampleMeanReprojectionError",
+            "AllSampleRmsReprojectionError",
             "AllSampleMaxReprojectionError",
             "ReprojectionErrorScope",
             "InlierCount",
             "TotalSampleCount",
             "InlierRatio",
+            "InlierMask",
             "Accepted",
+            "UseRansac",
             "RansacReprojectionThreshold",
             "RansacMaxIterations",
             "RansacConfidence",
@@ -85,10 +90,13 @@ public class NPointCalibrationSolverTests
         AssertMatrixEquivalent(solverResult.TransformMatrix, operatorBundle.Transform2D!.Matrix);
 
         Convert.ToDouble(output["ReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.MeanError, 1e-9);
+        Convert.ToDouble(output["RmsReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.RmsError, 1e-9);
         Convert.ToDouble(output["MaxReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.MaxError, 1e-9);
         Convert.ToDouble(output["InlierMeanReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.InlierMeanError, 1e-9);
+        Convert.ToDouble(output["InlierRmsReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.InlierRmsError, 1e-9);
         Convert.ToDouble(output["InlierMaxReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.InlierMaxError, 1e-9);
         Convert.ToDouble(output["AllSampleMeanReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.AllSampleMeanError, 1e-9);
+        Convert.ToDouble(output["AllSampleRmsReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.AllSampleRmsError, 1e-9);
         Convert.ToDouble(output["AllSampleMaxReprojectionError"]).Should().BeApproximately(solverResult.ErrorStats.AllSampleMaxError, 1e-9);
         Convert.ToInt32(output["InlierCount"]).Should().Be(solverResult.ErrorStats.InlierCount);
         Convert.ToInt32(output["TotalSampleCount"]).Should().Be(pairs.Count);
@@ -167,6 +175,26 @@ public class NPointCalibrationSolverTests
     }
 
     [Fact]
+    public void Solve_WithThreeCollinearPointsInFourPointPerspective_ShouldFailClosed()
+    {
+        var pairs = new[]
+        {
+            Pair(0, 0, 0, 0),
+            Pair(50, 0, 50, 0),
+            Pair(100, 0, 100, 0),
+            Pair(0, 100, 0, 100)
+        };
+
+        var result = new NPointCalibrationSolver().Solve(new NPointCalibrationRequest(
+            NPointCalibrationMode.Perspective,
+            pairs,
+            CreateOptions(NPointCalibrationMode.Perspective)));
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("degenerate");
+    }
+
+    [Fact]
     public void Solve_WithInvalidOptions_ShouldFailClosed()
     {
         var options = CreateOptions(NPointCalibrationMode.Affine) with
@@ -181,6 +209,36 @@ public class NPointCalibrationSolverTests
 
         result.Success.Should().BeFalse();
         result.ErrorMessage.Should().Contain("RansacConfidence");
+    }
+
+    [Fact]
+    public async Task SolveAndExecuteAsync_WithAffineUseRansacFalse_ShouldSucceedWithoutNativeOpenCv()
+    {
+        var pairs = CreateAffinePairs();
+        var options = CreateOptions(NPointCalibrationMode.Affine) with { UseRansac = false };
+
+        var solverResult = new NPointCalibrationSolver().Solve(
+            new NPointCalibrationRequest(NPointCalibrationMode.Affine, pairs, options));
+        solverResult.Success.Should().BeTrue(solverResult.ErrorMessage);
+        solverResult.ErrorStats.InlierCount.Should().Be(pairs.Count);
+        solverResult.ErrorStats.InlierRatio.Should().Be(1.0);
+        solverResult.ErrorStats.InlierRmsError.Should().BeApproximately(0.0, 1e-12);
+
+        var operatorExecutor = new NPointCalibrationOperator(Substitute.For<ILogger<NPointCalibrationOperator>>());
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["CalibrationMode"] = "Affine",
+            ["UseRansac"] = false,
+            ["PointPairs"] = ToPointPairsJson(pairs),
+            ["MaxAcceptedReprojectionError"] = 0.05,
+            ["RansacConfidence"] = 999.0 // hidden & ignored when UseRansac==false
+        });
+
+        var operatorResult = await operatorExecutor.ExecuteAsync(op, null);
+        operatorResult.IsSuccess.Should().BeTrue(operatorResult.ErrorMessage);
+        Convert.ToBoolean(operatorResult.OutputData!["Accepted"]).Should().BeTrue();
+        Convert.ToBoolean(operatorResult.OutputData["UseRansac"]).Should().BeFalse();
+        Convert.ToInt32(operatorResult.OutputData["InlierCount"]).Should().Be(pairs.Count);
     }
 
     [Fact]
