@@ -389,6 +389,20 @@ public class ParallelLineFindCoreTests
     private static ParallelLineFindOperator CreateSut() =>
         new(Substitute.For<ILogger<ParallelLineFindOperator>>());
 
+    [Fact]
+    public void TryClipSegmentToViewport_ShouldClampExtremeExternalCoordinatesWithinFixedPointBounds()
+    {
+        var spanning = new LineData(-1e8f, 40f, 1e8f, 40f);
+        Assert.True(ParallelLineFindCore.TryClipSegmentToViewport(spanning, 200, 140, out var clipped));
+        Assert.InRange(clipped.StartX, -ParallelLineFindCore.SafeFixedPointDrawLimit, ParallelLineFindCore.SafeFixedPointDrawLimit);
+        Assert.InRange(clipped.EndX, -ParallelLineFindCore.SafeFixedPointDrawLimit, ParallelLineFindCore.SafeFixedPointDrawLimit);
+        Assert.Equal(40, clipped.StartY);
+        Assert.Equal(40, clipped.EndY);
+
+        var offScreen = new LineData(50_000f, 50_000f, 60_000f, 50_000f);
+        Assert.False(ParallelLineFindCore.TryClipSegmentToViewport(offScreen, 200, 140, out _));
+    }
+
     private static Operator CreateOperator(params (string Name, object Value)[] parameters)
     {
         var op = new Operator("parallel-test", OperatorType.ParallelLineFind, 0, 0);

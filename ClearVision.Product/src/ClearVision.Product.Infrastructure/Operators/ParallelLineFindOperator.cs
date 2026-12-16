@@ -153,24 +153,20 @@ public class ParallelLineFindOperator : OperatorBase
                 var line2 = searchResult.BestPair.AlignedLine2;
                 var centerLine = searchResult.BestPair.CenterLine;
 
-                Cv2.Line(
-                    resultImage,
-                    new Point((int)Math.Round(line1.StartX), (int)Math.Round(line1.StartY)),
-                    new Point((int)Math.Round(line1.EndX), (int)Math.Round(line1.EndY)),
-                    new Scalar(0, 255, 0),
-                    2);
-                Cv2.Line(
-                    resultImage,
-                    new Point((int)Math.Round(line2.StartX), (int)Math.Round(line2.StartY)),
-                    new Point((int)Math.Round(line2.EndX), (int)Math.Round(line2.EndY)),
-                    new Scalar(255, 0, 0),
-                    2);
-                Cv2.Line(
-                    resultImage,
-                    new Point((int)Math.Round(centerLine.StartX), (int)Math.Round(centerLine.StartY)),
-                    new Point((int)Math.Round(centerLine.EndX), (int)Math.Round(centerLine.EndY)),
-                    new Scalar(255, 255, 0),
-                    1);
+                if (ParallelLineFindCore.TryClipSegmentToViewport(line1, resultImage.Cols, resultImage.Rows, out var c1))
+                {
+                    Cv2.Line(resultImage, new Point(c1.StartX, c1.StartY), new Point(c1.EndX, c1.EndY), new Scalar(0, 255, 0), 2);
+                }
+
+                if (ParallelLineFindCore.TryClipSegmentToViewport(line2, resultImage.Cols, resultImage.Rows, out var c2))
+                {
+                    Cv2.Line(resultImage, new Point(c2.StartX, c2.StartY), new Point(c2.EndX, c2.EndY), new Scalar(255, 0, 0), 2);
+                }
+
+                if (ParallelLineFindCore.TryClipSegmentToViewport(centerLine, resultImage.Cols, resultImage.Rows, out var cc))
+                {
+                    Cv2.Line(resultImage, new Point(cc.StartX, cc.StartY), new Point(cc.EndX, cc.EndY), new Scalar(255, 255, 0), 1);
+                }
             }
 
             var output = ParallelLineFindCore.BuildOutputDictionary(searchResult);

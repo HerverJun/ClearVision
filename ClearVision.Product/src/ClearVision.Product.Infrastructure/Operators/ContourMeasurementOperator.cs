@@ -42,6 +42,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [OperatorImageContractProvider(typeof(ContourMeasurementImageContractProvider))]
 [OperatorGenerationDependency(typeof(ContourMeasurementCore))]
+[OperatorGenerationDependency(typeof(ContourMeasurementImageContractProvider))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行阈值分割与轮廓几何测量的输入图像（支持 CV_8U / CV_16U / CV_32F 的 1/3/4 通道灰度、BGR 或 BGRA 图像）。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了有效轮廓绿线、灰度加权质心红点及蓝色外接矩形框的 8 位 BGR 可视化图像。")]
@@ -81,6 +82,26 @@ public class ContourMeasurementOperator : OperatorBase
         if (src.Empty())
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
+        }
+
+        var srcDepth = src.Depth();
+        if (srcDepth != MatType.CV_8U && srcDepth != MatType.CV_16U && srcDepth != MatType.CV_32F)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_DEPTH_UNSUPPORTED: Unsupported image depth '{srcDepth}'. Expected CV_8U, CV_16U, or CV_32F."));
+        }
+
+        var srcChannels = src.Channels();
+        if (srcChannels is not (1 or 3 or 4))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_CHANNELS_UNSUPPORTED: Unsupported image channel count '{srcChannels}'. Expected 1, 3, or 4 channels."));
+        }
+
+        if (srcDepth == MatType.CV_32F && !Cv2.CheckRange(src, quiet: true))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                "IMAGE_NONFINITE_INPUT: Input image contains non-finite values (NaN or Infinity)."));
         }
 
         using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);

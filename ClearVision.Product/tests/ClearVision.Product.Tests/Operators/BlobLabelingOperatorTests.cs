@@ -214,6 +214,30 @@ public class BlobLabelingOperatorTests
         return op;
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ExternalBlobsWithFarOffScreenCoordinates_ShouldClassifyWithoutDrawingOverflow()
+    {
+        var sut = new BlobLabelingOperator(Substitute.For<ILogger<BlobLabelingOperator>>());
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["LabelBy"] = "Area",
+            ["DrawLabels"] = true
+        });
+
+        using var image = CreateBlobImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["Blobs"] = new List<Dictionary<string, object>>
+        {
+            new() { ["X"] = 100_000, ["Y"] = 100_000, ["Width"] = 50, ["Height"] = 50, ["Area"] = 2500.0 },
+            new() { ["X"] = -50_000, ["Y"] = 20, ["Width"] = 50_060, ["Height"] = 30, ["Area"] = 120.0 }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(2, result.OutputData!["Count"]);
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
     private static ImageWrapper CreateBlobImage()
     {
         var mat = new Mat(120, 160, MatType.CV_8UC3, Scalar.Black);

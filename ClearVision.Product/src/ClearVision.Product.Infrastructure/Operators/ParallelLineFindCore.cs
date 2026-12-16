@@ -702,6 +702,86 @@ internal static class ParallelLineFindCore
     private static object? FindRawParameter(Operator @operator, string name) =>
         @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
 
+    public const int SafeFixedPointDrawLimit = 16_384;
+    public const int DefaultDrawViewportMargin = 64;
+
+    public static bool TryClipSegmentToViewport(
+        LineData segment,
+        int imageWidth,
+        int imageHeight,
+        out (int StartX, int StartY, int EndX, int EndY) clipped,
+        int marginPx = DefaultDrawViewportMargin)
+    {
+        clipped = default;
+        if (imageWidth <= 0 || imageHeight <= 0 ||
+            !float.IsFinite(segment.StartX) || !float.IsFinite(segment.StartY) ||
+            !float.IsFinite(segment.EndX) || !float.IsFinite(segment.EndY))
+        {
+            return false;
+        }
+
+        var safeMargin = Math.Clamp(marginPx, 0, 512);
+        var minX = Math.Clamp(-(double)safeMargin, -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        var maxX = Math.Clamp((imageWidth - 1.0) + safeMargin, -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        var minY = Math.Clamp(-(double)safeMargin, -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        var maxY = Math.Clamp((imageHeight - 1.0) + safeMargin, -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        if (minX > maxX || minY > maxY)
+        {
+            return false;
+        }
+
+        double x0 = segment.StartX, y0 = segment.StartY;
+        double x1 = segment.EndX, y1 = segment.EndY;
+        double dx = x1 - x0, dy = y1 - y0;
+        if (!double.IsFinite(dx) || !double.IsFinite(dy))
+        {
+            return false;
+        }
+
+        double t0 = 0.0, t1 = 1.0;
+        if (!ClipViewportEdge(-dx, x0 - minX, ref t0, ref t1) ||
+            !ClipViewportEdge(dx, maxX - x0, ref t0, ref t1) ||
+            !ClipViewportEdge(-dy, y0 - minY, ref t0, ref t1) ||
+            !ClipViewportEdge(dy, maxY - y0, ref t0, ref t1))
+        {
+            return false;
+        }
+
+        var cx0 = (int)Math.Clamp(Math.Round(Math.Clamp(x0 + (t0 * dx), minX, maxX)), -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        var cy0 = (int)Math.Clamp(Math.Round(Math.Clamp(y0 + (t0 * dy), minY, maxY)), -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        var cx1 = (int)Math.Clamp(Math.Round(Math.Clamp(x0 + (t1 * dx), minX, maxX)), -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        var cy1 = (int)Math.Clamp(Math.Round(Math.Clamp(y0 + (t1 * dy), minY, maxY)), -SafeFixedPointDrawLimit, SafeFixedPointDrawLimit);
+        clipped = (cx0, cy0, cx1, cy1);
+        return true;
+    }
+
+    private static bool ClipViewportEdge(double p, double q, ref double t0, ref double t1)
+    {
+        if (Math.Abs(p) <= 1e-18)
+        {
+            return q >= 0.0;
+        }
+
+        var r = q / p;
+        if (!double.IsFinite(r))
+        {
+            return false;
+        }
+
+        if (p < 0.0)
+        {
+            if (r > t1) return false;
+            if (r > t0) t0 = r;
+        }
+        else
+        {
+            if (r < t0) return false;
+            if (r < t1) t1 = r;
+        }
+
+        return true;
+    }
+
     private static bool Fail(string message, out string error) { error = message; return false; }
 }
 

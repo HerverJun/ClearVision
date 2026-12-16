@@ -666,6 +666,70 @@ internal static class BlobLabelingCore
         return new BlobBgrColor(b, g, r);
     }
 
+    public const int SafeFixedPointDrawLimit = 16_384;
+
+    public static bool TryClipBoxForDrawing(
+        BlobBoundingBox box,
+        int imageWidth,
+        int imageHeight,
+        out BlobBoundingBox clippedBox)
+    {
+        clippedBox = default;
+        if (imageWidth <= 0 || imageHeight <= 0 || box.Width <= 0 || box.Height <= 0)
+        {
+            return false;
+        }
+
+        var minX = Math.Max(-64L, -SafeFixedPointDrawLimit);
+        var minY = Math.Max(-64L, -SafeFixedPointDrawLimit);
+        var maxX = Math.Min((long)imageWidth + 64L, SafeFixedPointDrawLimit);
+        var maxY = Math.Min((long)imageHeight + 64L, SafeFixedPointDrawLimit);
+
+        var boxLeft = (long)box.X;
+        var boxTop = (long)box.Y;
+        var boxRight = boxLeft + box.Width;
+        var boxBottom = boxTop + box.Height;
+
+        if (boxRight <= 0 || boxBottom <= 0 || boxLeft >= imageWidth || boxTop >= imageHeight)
+        {
+            return false;
+        }
+
+        var left = (int)Math.Clamp(boxLeft, minX, maxX);
+        var top = (int)Math.Clamp(boxTop, minY, maxY);
+        var right = (int)Math.Clamp(boxRight, minX, maxX);
+        var bottom = (int)Math.Clamp(boxBottom, minY, maxY);
+        if (right <= left || bottom <= top)
+        {
+            return false;
+        }
+
+        clippedBox = new BlobBoundingBox(left, top, right - left, bottom - top);
+        return true;
+    }
+
+    public static bool TryResolveLabelTextAnchor(
+        BlobBoundingBox box,
+        int imageWidth,
+        int imageHeight,
+        out (int X, int Y) anchor)
+    {
+        anchor = default;
+        if (!TryClipBoxForDrawing(box, imageWidth, imageHeight, out var clipped))
+        {
+            return false;
+        }
+
+        var maxDrawX = Math.Min(Math.Max(0, imageWidth - 1), SafeFixedPointDrawLimit);
+        var maxDrawY = Math.Min(Math.Max(0, imageHeight - 1), SafeFixedPointDrawLimit);
+        var minDrawY = Math.Min(15, maxDrawY);
+
+        var x = Math.Clamp(clipped.X, 0, maxDrawX);
+        var y = Math.Clamp((long)clipped.Y - 4L, minDrawY, maxDrawY);
+        anchor = (x, (int)y);
+        return true;
+    }
+
     public static double EstimateRectangularCircularity(double width, double height)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0.0 || height <= 0.0)

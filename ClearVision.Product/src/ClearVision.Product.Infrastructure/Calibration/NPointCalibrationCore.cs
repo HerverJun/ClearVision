@@ -36,7 +36,7 @@ internal static class NPointCalibrationCore
     public const double MinPointDistance = 1e-6, MinMatrixDeterminant = 1e-12;
     public const double MaxAffineConditionNumber = 1e6, MaxNormalizedHomographyConditionNumber = 1e6;
     public const double MinNormalizedHomographyDetRatio = 1e-9, MaxIsotropicAnisotropy = 0.02;
-    public const int MaxSafeOpenCvDrawCoord = 32000, DefaultDrawViewportMargin = 64;
+    public const int MaxSafeOpenCvDrawCoord = 16384, DefaultDrawViewportMargin = 64;
 
     private const int SafeDrawHeadroom = 64;
     private const double HorizonWeightEpsilon = 1e-12, RelativeHorizonWeightEpsilon = 1e-9, OutlierNonProjectableFallbackCap = 1e12;

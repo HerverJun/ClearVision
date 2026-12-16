@@ -224,16 +224,30 @@ public class RectangleDetectionOperator : OperatorBase
             resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
             foreach (var rectangle in rectangles)
             {
-                var pts = rectangle.Points
-                    .Select(point => new Point((int)Math.Round(point.X), (int)Math.Round(point.Y)))
-                    .ToArray();
-                Cv2.Polylines(resultImage, new[] { pts }, true, new Scalar(0, 255, 0), 2);
-                Cv2.Circle(
-                    resultImage,
-                    new Point((int)Math.Round(rectangle.Rect.Center.X), (int)Math.Round(rectangle.Rect.Center.Y)),
-                    3,
-                    new Scalar(0, 0, 255),
-                    -1);
+                const int safeDrawLimit = 16_384;
+                if (rectangle.Points.All(point =>
+                        Math.Abs(point.X) <= safeDrawLimit && Math.Abs(point.Y) <= safeDrawLimit))
+                {
+                    var pts = rectangle.Points
+                        .Select(point => new Point(
+                            Math.Clamp((int)Math.Round(point.X), -safeDrawLimit, safeDrawLimit),
+                            Math.Clamp((int)Math.Round(point.Y), -safeDrawLimit, safeDrawLimit)))
+                        .ToArray();
+                    Cv2.Polylines(resultImage, new[] { pts }, true, new Scalar(0, 255, 0), 2);
+                }
+
+                if (Math.Abs(rectangle.Rect.Center.X) <= safeDrawLimit &&
+                    Math.Abs(rectangle.Rect.Center.Y) <= safeDrawLimit)
+                {
+                    Cv2.Circle(
+                        resultImage,
+                        new Point(
+                            Math.Clamp((int)Math.Round(rectangle.Rect.Center.X), -safeDrawLimit, safeDrawLimit),
+                            Math.Clamp((int)Math.Round(rectangle.Rect.Center.Y), -safeDrawLimit, safeDrawLimit)),
+                        3,
+                        new Scalar(0, 0, 255),
+                        -1);
+                }
             }
 
             var payload = rectangles.Select(rectangle => new Dictionary<string, object>

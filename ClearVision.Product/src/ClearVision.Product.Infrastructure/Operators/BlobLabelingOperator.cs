@@ -33,6 +33,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [OperatorImageContractProvider(typeof(BlobLabelingImageContractProvider))]
 [OperatorGenerationDependency(typeof(BlobLabelingCore))]
+[OperatorGenerationDependency(typeof(BlobLabelingImageContractProvider))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(BlobSegmentation))]
 [OperatorParameterRule(
@@ -148,21 +149,30 @@ public class BlobLabelingOperator : OperatorBase
                     {
                         Cv2.DrawContours(result, new[] { contour }, -1, color, 2);
                     }
-                    else
+                    else if (BlobLabelingCore.TryClipBoxForDrawing(
+                                 item.Candidate.BoundingBox,
+                                 result.Width,
+                                 result.Height,
+                                 out var safeBox))
                     {
-                        var box = item.Candidate.BoundingBox;
-                        Cv2.Rectangle(result, new Rect(box.X, box.Y, box.Width, box.Height), color, 2);
+                        Cv2.Rectangle(result, new Rect(safeBox.X, safeBox.Y, safeBox.Width, safeBox.Height), color, 2);
                     }
 
-                    var boxOrigin = item.Candidate.BoundingBox;
-                    Cv2.PutText(
-                        result,
-                        item.Label,
-                        new Point(boxOrigin.X, Math.Max(15, boxOrigin.Y - 4)),
-                        HersheyFonts.HersheySimplex,
-                        0.5,
-                        color,
-                        2);
+                    if (BlobLabelingCore.TryResolveLabelTextAnchor(
+                            item.Candidate.BoundingBox,
+                            result.Width,
+                            result.Height,
+                            out var textAnchor))
+                    {
+                        Cv2.PutText(
+                            result,
+                            item.Label,
+                            new Point(textAnchor.X, textAnchor.Y),
+                            HersheyFonts.HersheySimplex,
+                            0.5,
+                            color,
+                            2);
+                    }
                 }
             }
 

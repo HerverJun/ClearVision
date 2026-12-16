@@ -131,14 +131,34 @@ public class NPointCalibrationOperator : OperatorBase
         }
 
         if (inputs != null &&
-            inputs.TryGetValue("Image", out var rawImage) &&
-            rawImage != null)
+            inputs.Any(kvp => kvp.Key.Equals("Image", StringComparison.OrdinalIgnoreCase) && kvp.Value != null))
         {
             if (!TryGetInputImage(inputs, out var candidateWrapper) ||
                 candidateWrapper == null ||
                 candidateWrapper.GetMat().Empty())
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure("Input reference image is empty or invalid."));
+            }
+
+            var refMat = candidateWrapper.GetMat();
+            var refDepth = refMat.Depth();
+            if (refDepth != MatType.CV_8U && refDepth != MatType.CV_16U && refDepth != MatType.CV_32F)
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"IMAGE_DEPTH_UNSUPPORTED: Unsupported reference image depth '{refDepth}'. Expected CV_8U, CV_16U, or CV_32F."));
+            }
+
+            var refChannels = refMat.Channels();
+            if (refChannels is not (1 or 3 or 4))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"IMAGE_CHANNELS_UNSUPPORTED: Unsupported reference image channel count '{refChannels}'. Expected 1, 3, or 4 channels."));
+            }
+
+            if (refDepth == MatType.CV_32F && !Cv2.CheckRange(refMat, quiet: true))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    "IMAGE_NONFINITE_INPUT: Reference image contains non-finite values (NaN or Infinity)."));
             }
         }
 

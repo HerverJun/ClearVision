@@ -389,6 +389,24 @@ public class BlobLabelingCoreTests
         Assert.InRange(smallColor1.R, (byte)50, (byte)229);
     }
 
+    [Fact]
+    public void SafeDrawingHelpers_ShouldClipPartiallyVisibleBoxesAndSkipFarOffScreenBlobs()
+    {
+        var partial = new BlobBoundingBox(-50_000, -10_000, 50_080, 10_060);
+        Assert.True(BlobLabelingCore.TryClipBoxForDrawing(partial, 160, 120, out var clipped));
+        Assert.InRange(clipped.X, -BlobLabelingCore.SafeFixedPointDrawLimit, BlobLabelingCore.SafeFixedPointDrawLimit);
+        Assert.InRange(clipped.Y, -BlobLabelingCore.SafeFixedPointDrawLimit, BlobLabelingCore.SafeFixedPointDrawLimit);
+        Assert.True(clipped.Width > 0 && clipped.Height > 0);
+
+        Assert.True(BlobLabelingCore.TryResolveLabelTextAnchor(partial, 160, 120, out var anchor));
+        Assert.InRange(anchor.X, 0, 159);
+        Assert.InRange(anchor.Y, 15, 119);
+
+        var farOutside = new BlobBoundingBox(100_000, 100_000, 50, 50);
+        Assert.False(BlobLabelingCore.TryClipBoxForDrawing(farOutside, 160, 120, out _));
+        Assert.False(BlobLabelingCore.TryResolveLabelTextAnchor(farOutside, 160, 120, out _));
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("BlobLabeling", OperatorType.BlobLabeling, 0, 0);

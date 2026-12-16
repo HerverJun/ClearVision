@@ -255,6 +255,33 @@ public class ParallelLineFindOperatorTests
         Assert.False(infResult.IsSuccess);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ExternalLinesWithExtremeCoordinates_ShouldClipOverlayWithoutFixedPointOverflow()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["InputMode"] = "ExternalLines",
+            ["MinDistance"] = 10.0,
+            ["MaxDistance"] = 100.0,
+            ["MinLength"] = 20.0
+        });
+
+        using var canvas = new ImageWrapper(new Mat(140, 200, MatType.CV_8UC3, Scalar.Black));
+        var inputs = TestHelpers.CreateImageInputs(canvas);
+        inputs["Lines"] = new List<LineData>
+        {
+            new(-100_000f, 40f, 100_000f, 40f),
+            new(-100_000f, 80f, 100_000f, 80f)
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(true, result.OutputData!["Found"]);
+        Assert.Equal(40.0, Convert.ToDouble(result.OutputData["Distance"]), 3);
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
     private static ParallelLineFindOperator CreateSut() => new(Substitute.For<ILogger<ParallelLineFindOperator>>());
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
