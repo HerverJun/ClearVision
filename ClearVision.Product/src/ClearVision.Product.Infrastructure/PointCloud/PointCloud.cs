@@ -23,6 +23,7 @@ public sealed class PointCloud : IDisposable
     public bool IsOrganized { get; }
     public int Width { get; }
     public int Height { get; }
+    public bool IsDisposed => _disposed;
 
     public PointCloud(Mat points, Mat? colors = null, Mat? normals = null, bool isOrganized = false, int width = 0, int height = 0, MatPool? pool = null)
     {
@@ -69,6 +70,54 @@ public sealed class PointCloud : IDisposable
         IsOrganized = isOrganized;
         Width = isOrganized ? width : 0;
         Height = isOrganized ? height : 0;
+    }
+
+    public PointCloud Clone(MatPool? pool = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var targetPool = pool ?? _pool;
+        var n = Count;
+        if (n == 0)
+        {
+            var emptyPoints = new Mat(rows: 0, cols: 3, type: MatType.CV_32FC1);
+            var emptyColors = Colors != null ? new Mat(rows: 0, cols: 3, type: MatType.CV_8UC1) : null;
+            var emptyNormals = Normals != null ? new Mat(rows: 0, cols: 3, type: MatType.CV_32FC1) : null;
+            return new PointCloud(emptyPoints, emptyColors, emptyNormals, isOrganized: false, pool: targetPool);
+        }
+
+        Mat? outPoints = null;
+        Mat? outColors = null;
+        Mat? outNormals = null;
+        try
+        {
+            outPoints = targetPool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+            Points.CopyTo(outPoints);
+
+            if (Colors != null)
+            {
+                outColors = targetPool.Rent(width: 3, height: n, type: MatType.CV_8UC1);
+                Colors.CopyTo(outColors);
+            }
+
+            if (Normals != null)
+            {
+                outNormals = targetPool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+                Normals.CopyTo(outNormals);
+            }
+
+            return new PointCloud(outPoints, outColors, outNormals, IsOrganized, Width, Height, targetPool);
+        }
+        catch
+        {
+            if (outPoints != null)
+                ReturnMatToPool(outPoints, targetPool);
+            if (outColors != null)
+                ReturnMatToPool(outColors, targetPool);
+            if (outNormals != null)
+                ReturnMatToPool(outNormals, targetPool);
+            throw;
+        }
     }
 
     public static PointCloud Load(string path, MatPool? pool = null) => PointCloudIO.Load(path, pool);
@@ -358,16 +407,16 @@ public sealed class PointCloud : IDisposable
         }
         _disposed = true;
 
-        ReturnMat(Points);
+        ReturnMatToPool(Points, _pool);
         if (Colors != null)
-            ReturnMat(Colors);
+            ReturnMatToPool(Colors, _pool);
         if (Normals != null)
-            ReturnMat(Normals);
+            ReturnMatToPool(Normals, _pool);
 
         GC.SuppressFinalize(this);
     }
 
-    private void ReturnMat(Mat mat)
+    private static void ReturnMatToPool(Mat mat, MatPool pool)
     {
         if (mat.IsDisposed)
         {
@@ -381,6 +430,6 @@ public sealed class PointCloud : IDisposable
             return;
         }
 
-        _pool.Return(mat);
+        pool.Return(mat);
     }
 }

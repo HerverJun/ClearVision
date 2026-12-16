@@ -146,9 +146,7 @@ public abstract class OperatorBase : IOperatorExecutor
                 "[{OperatorType}] OpenCV execution failure, 算子ID={OperatorId}, 耗时={ElapsedMs}ms",
                 OperatorType, @operator.Id, stopwatch.ElapsedMilliseconds);
 
-            return OperatorExecutionOutput.Failure(
-                $"IMAGE_RUNTIME_FAILURE: OperatorType={OperatorType}; ExceptionType={ex.GetType().Name}; " +
-                "Diagnostic=OpenCV rejected an input combination that was not admitted by the product contract.");
+            return OperatorExecutionOutput.Failure(FormatOpenCvRuntimeFailure(OperatorType, ex));
         }
         catch (Exception ex)
         {
@@ -196,6 +194,46 @@ public abstract class OperatorBase : IOperatorExecutor
                 }
             }
         }
+    }
+
+    internal static string FormatOpenCvRuntimeFailure(OperatorType operatorType, OpenCVException ex)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+        var sanitizedMessage = SanitizeOpenCvExceptionMessage(ex.Message);
+        return $"IMAGE_RUNTIME_FAILURE: OperatorType={operatorType}; ExceptionType={ex.GetType().Name}; " +
+               $"Message={sanitizedMessage}; " +
+               "Diagnostic=OpenCV rejected an input combination that was not admitted by the product contract.";
+    }
+
+    private static string SanitizeOpenCvExceptionMessage(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return "OpenCV runtime error without detail message.";
+        }
+
+        var builder = new System.Text.StringBuilder(message.Length);
+        var previousWasSpace = false;
+        foreach (var ch in message.AsSpan().Trim())
+        {
+            if (char.IsWhiteSpace(ch) || ch is '\r' or '\n' or '\t')
+            {
+                if (!previousWasSpace)
+                {
+                    builder.Append(' ');
+                    previousWasSpace = true;
+                }
+            }
+            else
+            {
+                builder.Append(ch);
+                previousWasSpace = false;
+            }
+        }
+
+        return builder.Length > 0
+            ? builder.ToString()
+            : "OpenCV runtime error without detail message.";
     }
 
     /// <summary>

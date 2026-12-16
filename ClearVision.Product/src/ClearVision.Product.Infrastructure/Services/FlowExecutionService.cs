@@ -39,6 +39,18 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     private static readonly JsonSerializerOptions SpatialJsonOptions = new(JsonSerializerDefaults.Web);
     private const long DefaultDebugCacheMaxBytes = 128L * 1024 * 1024;
     private const long DefaultDebugCacheMaxEntryBytes = 32L * 1024 * 1024;
+    internal const int MaxNormalizedCollectionItems = 4096;
+    private const int MaxFingerprintCollectionItems = 65536;
+    private const int MaxDirectoryFingerprintEntries = 512;
+
+    private sealed record CachedRawImagePayload(
+        int Rows,
+        int Cols,
+        int MatTypeValue,
+        byte[] RawBytes,
+        bool RestoreAsBareMat);
+
+    private sealed record CachedEncodedImagePayload(byte[] Bytes);
     private static readonly ConditionalWeakTable<OperatorFlow, FlowExecutionPlanCache> FlowExecutionPlanCaches = new();
     private static readonly ConditionalWeakTable<Operator, ParameterFingerprintOrderCache> FingerprintParameterOrderCaches = new();
     private static readonly HashSet<OperatorType> AutoParallelBlockedOperatorTypes =
@@ -1584,7 +1596,8 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     OperatorName = op.Name,
                     IsSuccess = false,
                     ExecutionTimeMs = opStopwatch.ElapsedMilliseconds,
-                    ErrorMessage = opResult.ErrorMessage
+                    ErrorMessage = opResult.ErrorMessage,
+                    OutputData = opResult.OutputData
                 };
             }
         }
@@ -1818,13 +1831,16 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     }
 
     /// <summary>
-    /// 将调试输出中的 ImageWrapper/Mat 归一化为 byte[]，并过滤运行时上下文输入
+    /// 将调试输出中的 ImageWrapper/Mat 按指定快照格式安全归一化为 byte[]，并过滤运行时上下文输入。
     /// </summary>
-    private Dictionary<string, object> ConvertImageWrappersToBytes(Dictionary<string, object>? outputData)
+    private Dictionary<string, object> ConvertImageWrappersToBytes(
+        Dictionary<string, object>? outputData,
+        string? imageFormat = null)
     {
         if (outputData == null)
             return new Dictionary<string, object>();
 
+        var normalizedFormat = DebugOptions.NormalizeImageFormat(imageFormat);
         var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         foreach (var kvp in outputData)
         {
@@ -1833,11 +1849,49 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 continue;
             }
 
-            if (TryNormalizeOutputValue(kvp.Value, out var normalized))
+            if (TryNormalizeOutputValue(kvp.Value, out var normalized, depth: 0, normalizedFormat, MaxNormalizedCollectionItems))
             {
                 result[kvp.Key] = normalized!;
             }
         }
+        return result;
+    }
+
+    /// <summary>
+    /// 在算子失败路径上安全归一化快照，逐项隔离编码异常，确保不覆盖算子的真实 ErrorMessage。
+    /// </summary>
+    private Dictionary<string, object> SafeConvertImageWrappersToBytes(
+        Dictionary<string, object>? outputData,
+        string? imageFormat = null)
+    {
+        if (outputData == null || outputData.Count == 0)
+            return new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+
+        var normalizedFormat = DebugOptions.NormalizeImageFormat(imageFormat);
+        var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in outputData)
+        {
+            if (IsAmbientRuntimeInputKey(kvp.Key))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (TryNormalizeOutputValue(kvp.Value, out var normalized, depth: 0, normalizedFormat, MaxNormalizedCollectionItems))
+                {
+                    result[kvp.Key] = normalized!;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "[FlowExecution] Ignored snapshot normalization error for key '{Key}' on failure path.",
+                    SanitizeLogValue(kvp.Key));
+            }
+        }
+
         return result;
     }
 
@@ -1907,7 +1961,12 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return null;
     }
 
-    private static bool TryNormalizeOutputValue(object? value, out object? normalized, int depth = 0)
+    private static bool TryNormalizeOutputValue(
+        object? value,
+        out object? normalized,
+        int depth = 0,
+        string imageFormat = ".png",
+        int maxCollectionItems = MaxNormalizedCollectionItems)
     {
         const int maxDepth = 8;
         if (depth > maxDepth)
@@ -1922,10 +1981,26 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 normalized = null;
                 return true;
             case ImageWrapper wrapper:
-                normalized = wrapper.GetBytes();
+                normalized = wrapper.GetBytes(imageFormat);
                 return true;
             case Mat mat:
-                normalized = mat.ToBytes(".png");
+                normalized = ImageWrapper.EncodeMatForSnapshot(mat, imageFormat);
+                return true;
+            case CachedEncodedImagePayload encodedPayload:
+                using (var tempWrapper = new ImageWrapper(encodedPayload.Bytes.ToArray()))
+                {
+                    normalized = tempWrapper.GetBytes(imageFormat);
+                }
+                return true;
+            case CachedRawImagePayload rawPayload:
+                using (var tempMat = ImageWrapper.CreateMatFromContiguousBytes(
+                    rawPayload.Rows,
+                    rawPayload.Cols,
+                    new MatType(rawPayload.MatTypeValue),
+                    rawPayload.RawBytes))
+                {
+                    normalized = ImageWrapper.EncodeMatForSnapshot(tempMat, imageFormat);
+                }
                 return true;
             case byte[] bytes:
                 normalized = bytes;
@@ -1961,15 +2036,17 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 };
                 return true;
             case PointCloud.PointCloud pointCloud:
-                normalized = new Dictionary<string, object>
-                {
-                    ["Count"] = pointCloud.Count,
-                    ["Width"] = pointCloud.Width,
-                    ["Height"] = pointCloud.Height,
-                    ["IsOrganized"] = pointCloud.IsOrganized,
-                    ["HasColors"] = pointCloud.Colors != null,
-                    ["HasNormals"] = pointCloud.Normals != null
-                };
+                normalized = pointCloud.IsDisposed
+                    ? new Dictionary<string, object> { ["IsDisposed"] = true }
+                    : new Dictionary<string, object>
+                    {
+                        ["Count"] = pointCloud.Count,
+                        ["Width"] = pointCloud.Width,
+                        ["Height"] = pointCloud.Height,
+                        ["IsOrganized"] = pointCloud.IsOrganized,
+                        ["HasColors"] = pointCloud.Colors != null,
+                        ["HasNormals"] = pointCloud.Normals != null
+                    };
                 return true;
             case string or bool or char or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal or DateTime or DateTimeOffset or TimeSpan or Guid:
                 normalized = value;
@@ -1988,7 +2065,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             var dictResult = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, dictValue) in typedDict)
             {
-                if (TryNormalizeOutputValue(dictValue, out var child, depth + 1))
+                if (TryNormalizeOutputValue(dictValue, out var child, depth + 1, imageFormat, maxCollectionItems))
                 {
                     dictResult[key] = child;
                 }
@@ -2007,7 +2084,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 if (string.IsNullOrWhiteSpace(key))
                     continue;
 
-                if (TryNormalizeOutputValue(entry.Value, out var child, depth + 1))
+                if (TryNormalizeOutputValue(entry.Value, out var child, depth + 1, imageFormat, maxCollectionItems))
                 {
                     dictResult[key] = child;
                 }
@@ -2019,10 +2096,16 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         if (value is IEnumerable enumerable)
         {
+            var limit = maxCollectionItems > 0 ? maxCollectionItems : MaxNormalizedCollectionItems;
             var list = new List<object?>();
             foreach (var item in enumerable)
             {
-                if (TryNormalizeOutputValue(item, out var child, depth + 1))
+                if (list.Count >= limit)
+                {
+                    break;
+                }
+
+                if (TryNormalizeOutputValue(item, out var child, depth + 1, imageFormat, maxCollectionItems))
                 {
                     list.Add(child);
                 }
@@ -2030,6 +2113,18 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
             normalized = list;
             return true;
+        }
+
+        if (value is DetectionList detectionList &&
+            maxCollectionItems > 0 &&
+            detectionList.Detections.Count > maxCollectionItems)
+        {
+            var cappedList = new DetectionList(detectionList.Detections.Take(maxCollectionItems));
+            if (TrySerializeJsonValue(cappedList, out var cappedElement))
+            {
+                normalized = cappedElement;
+                return true;
+            }
         }
 
         if (TrySerializeJsonValue(value, out var jsonElement))
@@ -2914,6 +3009,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         ConcurrentDictionary<Guid, Dictionary<string, object>>? operatorOutputs = null;
+        var replayedBareMats = new List<Mat>();
 
         // 保存调试选项
         _debugOptions[options.DebugSessionId] = options;
@@ -3044,7 +3140,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                         ErrorMessage = targetBindingError,
                         ExecutionOrder = completedCount,
                         IsBreakpoint = options.Breakpoints.Contains(op.Id),
-                        InputSnapshot = CloneNormalizedDictionary(ConvertImageWrappersToBytes(inputs))
+                        InputSnapshot = CloneNormalizedDictionary(SafeConvertImageWrappersToBytes(inputs, options.ImageFormat))
                     };
                     result.DebugOperatorResults.Add(debugResult);
                     result.OperatorResults.Add(debugResult);
@@ -3053,14 +3149,14 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     break;
                 }
 
-                var normalizedInputSnapshot = ConvertImageWrappersToBytes(inputs);
+                var normalizedInputSnapshot = ConvertImageWrappersToBytes(inputs, options.ImageFormat);
                 var cacheKey = (options.DebugSessionId, op.Id);
                 var cacheEnabledForOperator = options.EnableIntermediateCache &&
                     CanUseDebugIntermediateCache(op, _projectVariableContextAccessor.Current);
                 string? cacheFingerprint = null;
                 if (cacheEnabledForOperator)
                 {
-                    cacheFingerprint = CreateDebugCacheFingerprint(op, normalizedInputSnapshot);
+                    cacheFingerprint = CreateDebugCacheFingerprint(op, inputs);
                 }
                 else if (options.EnableIntermediateCache)
                 {
@@ -3068,13 +3164,12 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 }
 
                 if (cacheEnabledForOperator &&
-                    _debugCache.TryGetValue(cacheKey, out var cachedOutputs) &&
-                    _debugCacheFingerprints.TryGetValue(cacheKey, out var cachedFingerprint) &&
-                    string.Equals(cachedFingerprint, cacheFingerprint, StringComparison.Ordinal))
+                    TryReplayDebugCacheEntry(cacheKey, cacheFingerprint!, replayedBareMats, out var replayedOutputs))
                 {
-                    var cachedCopy = CloneNormalizedDictionary(cachedOutputs);
-                    operatorOutputs[op.Id] = cachedCopy;
+                    operatorOutputs[op.Id] = replayedOutputs!;
+                    ApplyFanOutRefCounts(op, replayedOutputs!, plan.FanOutDegrees, plan.Topology);
 
+                    var replayedSnapshot = ConvertImageWrappersToBytes(replayedOutputs!, options.ImageFormat);
                     var cachedDebugResult = new OperatorDebugResult
                     {
                         OperatorId = op.Id,
@@ -3086,15 +3181,15 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                         EndTime = DateTime.UtcNow,
                         IsBreakpoint = options.Breakpoints.Contains(op.Id),
                         InputSnapshot = CloneNormalizedDictionary(normalizedInputSnapshot),
-                        OutputData = CloneNormalizedDictionary(cachedCopy),
-                        OutputSnapshot = CloneNormalizedDictionary(cachedCopy)
+                        OutputData = CloneNormalizedDictionary(replayedSnapshot),
+                        OutputSnapshot = CloneNormalizedDictionary(replayedSnapshot)
                     };
 
                     result.DebugOperatorResults.Add(cachedDebugResult);
                     result.OperatorResults.Add(cachedDebugResult);
-                    result.IntermediateResults[op.Id] = CloneNormalizedDictionary(cachedCopy);
+                    result.IntermediateResults[op.Id] = CloneNormalizedDictionary(replayedSnapshot);
                     TouchDebugSession(options.DebugSessionId);
-                    if (!TryCommitProjectVariableSourceBindings(op, cachedCopy, out var cachedSourceBindingError))
+                    if (!TryCommitProjectVariableSourceBindings(op, replayedOutputs!, out var cachedSourceBindingError))
                     {
                         cachedDebugResult.IsSuccess = false;
                         cachedDebugResult.ErrorMessage = cachedSourceBindingError;
@@ -3118,7 +3213,9 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
                 // 执行算子
                 var opResult = await ExecuteOperatorInternalAsync(op, executor, inputs, cts.Token);
-                var normalizedOutputData = ConvertImageWrappersToBytes(opResult.OutputData);
+                var normalizedOutputData = opResult.IsSuccess
+                    ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat)
+                    : SafeConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat);
 
                 // 创建调试结果
                 var debugOpResult = new OperatorDebugResult
@@ -3145,6 +3242,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
                 if (!opResult.IsSuccess)
                 {
+                    if (opResult.OutputData is { Count: > 0 })
+                    {
+                        ReleaseRemainingImageWrappers(
+                            [new KeyValuePair<Guid, Dictionary<string, object>>(op.Id, opResult.OutputData)],
+                            inputs);
+                    }
+
                     result.IsSuccess = false;
                     result.ErrorMessage = $"算子 '{op.Name}' 执行失败: {opResult.ErrorMessage}";
                     break;
@@ -3163,11 +3267,15 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     break;
                 }
 
-                // 仅缓存成功归一化后的可序列化输出，避免保存运行时对象引用。
-                if (cacheEnabledForOperator && normalizedOutputData.Count > 0)
+                // 缓存独立于算子生命周期的强类型运行时输出载荷（避免类型丢失与浮点截断）。
+                if (cacheEnabledForOperator && outputs.Count > 0)
                 {
-                    SetDebugCacheEntry(cacheKey, normalizedOutputData, cacheFingerprint!);
-                    TouchDebugSession(options.DebugSessionId);
+                    var runtimeCachePayload = CaptureRuntimeDictionaryForDebugCache(outputs);
+                    if (runtimeCachePayload.Count > 0)
+                    {
+                        SetDebugCacheEntry(cacheKey, runtimeCachePayload, cacheFingerprint!);
+                        TouchDebugSession(options.DebugSessionId);
+                    }
                 }
 
                 TouchDebugSession(options.DebugSessionId);
@@ -3212,7 +3320,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 var flowOutputOperator = ResolveFlowOutputOperator(plan, operatorOutputs);
                 if (flowOutputOperator != null)
                 {
-                    result.OutputData = ConvertImageWrappersToBytes(operatorOutputs[flowOutputOperator.Id]);
+                    result.OutputData = ConvertImageWrappersToBytes(operatorOutputs[flowOutputOperator.Id], options.ImageFormat);
                 }
             }
 
@@ -3257,20 +3365,62 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             {
                 ReleaseRemainingImageWrappers(operatorOutputs, inputData);
             }
+
+            foreach (var bareMat in replayedBareMats)
+            {
+                if (!bareMat.IsDisposed)
+                {
+                    bareMat.Dispose();
+                }
+            }
         }
     }
 
     /// <summary>
-    /// 获取调试中间结果
+    /// 获取调试中间结果（返回 UI 归一化快照副本）
     /// </summary>
     public Dictionary<string, object>? GetDebugIntermediateResult(Guid debugSessionId, Guid operatorId)
     {
-        if (_debugCache.TryGetValue((debugSessionId, operatorId), out var result))
+        Dictionary<string, object>? snapshot = null;
+        lock (_debugCacheEvictionGate)
+        {
+            if (_debugCache.TryGetValue((debugSessionId, operatorId), out var cachedPayload))
+            {
+                var imageFormat = _debugOptions.TryGetValue(debugSessionId, out var sessionOptions)
+                    ? sessionOptions.ImageFormat
+                    : ".png";
+                snapshot = ConvertImageWrappersToBytes(cachedPayload, imageFormat);
+            }
+        }
+
+        if (snapshot != null)
         {
             TouchDebugSession(debugSessionId);
-            return CloneNormalizedDictionary(result);
+            return CloneNormalizedDictionary(snapshot);
         }
+
         return null;
+    }
+
+    private bool TryReplayDebugCacheEntry(
+        (Guid DebugSessionId, Guid OperatorId) cacheKey,
+        string expectedFingerprint,
+        List<Mat> replayedBareMats,
+        out Dictionary<string, object>? replayedOutputs)
+    {
+        replayedOutputs = null;
+        lock (_debugCacheEvictionGate)
+        {
+            if (!_debugCache.TryGetValue(cacheKey, out var cachedPayload) ||
+                !_debugCacheFingerprints.TryGetValue(cacheKey, out var cachedFingerprint) ||
+                !string.Equals(cachedFingerprint, expectedFingerprint, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            replayedOutputs = RestoreRuntimeDictionaryFromDebugCache(cachedPayload, replayedBareMats);
+            return true;
+        }
     }
 
     /// <summary>
@@ -3297,11 +3447,12 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
     private void SetDebugCacheEntry(
         (Guid DebugSessionId, Guid OperatorId) cacheKey,
-        Dictionary<string, object> normalizedOutputData,
+        Dictionary<string, object> runtimeCachePayload,
         string fingerprint)
     {
         if (_debugCacheMaxEntries <= 0 || _debugCacheMaxBytes <= 0 || _debugCacheMaxEntryBytes <= 0)
         {
+            DisposeDebugCachePayloadResources(runtimeCachePayload);
             lock (_debugCacheEvictionGate)
             {
                 RemoveDebugCacheEntryUnderLock(cacheKey);
@@ -3310,9 +3461,10 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return;
         }
 
-        var entryBytes = EstimateDebugCacheSize(normalizedOutputData);
+        var entryBytes = EstimateDebugCacheSize(runtimeCachePayload);
         if (entryBytes > _debugCacheMaxEntryBytes)
         {
+            DisposeDebugCachePayloadResources(runtimeCachePayload);
             lock (_debugCacheEvictionGate)
             {
                 RemoveDebugCacheEntryUnderLock(cacheKey);
@@ -3329,12 +3481,18 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         lock (_debugCacheEvictionGate)
         {
+            if (_debugCache.TryGetValue(cacheKey, out var previousPayload) &&
+                !ReferenceEquals(previousPayload, runtimeCachePayload))
+            {
+                DisposeDebugCachePayloadResources(previousPayload);
+            }
+
             if (_debugCacheEntrySizes.TryGetValue(cacheKey, out var previousBytes))
             {
                 _debugCacheBytes -= previousBytes;
             }
 
-            _debugCache[cacheKey] = normalizedOutputData;
+            _debugCache[cacheKey] = runtimeCachePayload;
             _debugCacheFingerprints[cacheKey] = fingerprint;
             _debugCacheEntrySizes[cacheKey] = entryBytes;
             _debugCacheBytes += entryBytes;
@@ -3351,29 +3509,12 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         }
     }
 
-    private static bool CanUseDebugIntermediateCache(Operator op, ProjectVariableExecutionContext? context)
+    private static bool CanUseDebugIntermediateCache(Operator op, ProjectVariableExecutionContext? _)
     {
-        if (context == null)
-        {
-            return true;
-        }
-
-        return op.Type switch
-        {
-            OperatorType.VariableRead or OperatorType.VariableWrite or OperatorType.VariableIncrement
-                => !IsProjectVariableScope(op),
-            _ => true
-        };
-    }
-
-    private static bool IsProjectVariableScope(Operator op)
-    {
-        var scope = op.Parameters
-            .FirstOrDefault(parameter => string.Equals(parameter.Name, "Scope", StringComparison.OrdinalIgnoreCase))
-            ?.GetValue()
-            ?.ToString();
-
-        return string.Equals(scope, "Project", StringComparison.OrdinalIgnoreCase);
+        return op.Type is not (
+            OperatorType.VariableRead or
+            OperatorType.VariableWrite or
+            OperatorType.VariableIncrement);
     }
 
     private void TrimDebugCacheUnderLock((Guid DebugSessionId, Guid OperatorId) protectedKey)
@@ -3405,7 +3546,11 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
     private void RemoveDebugCacheEntryUnderLock((Guid DebugSessionId, Guid OperatorId) cacheKey)
     {
-        _debugCache.TryRemove(cacheKey, out _);
+        if (_debugCache.TryRemove(cacheKey, out var removedPayload))
+        {
+            DisposeDebugCachePayloadResources(removedPayload);
+        }
+
         _debugCacheFingerprints.TryRemove(cacheKey, out _);
         if (_debugCacheEntrySizes.TryRemove(cacheKey, out var entryBytes))
         {
@@ -3413,7 +3558,420 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         }
     }
 
-    private static long EstimateDebugCacheSize(object? value, int depth = 0)
+    private static void DisposeDebugCachePayloadResources(object? value, int depth = 0)
+    {
+        const int maxDepth = 8;
+        if (value == null || depth > maxDepth || value is string or byte[])
+        {
+            return;
+        }
+
+        if (value is PointCloud.PointCloud cloud)
+        {
+            cloud.Dispose();
+            return;
+        }
+
+        if (value is IDisposable disposable and not IEnumerable)
+        {
+            disposable.Dispose();
+            return;
+        }
+
+        if (value is IDictionary<string, object> typedDict)
+        {
+            foreach (var child in typedDict.Values)
+            {
+                DisposeDebugCachePayloadResources(child, depth + 1);
+            }
+            return;
+        }
+
+        if (value is IDictionary dictionary)
+        {
+            foreach (DictionaryEntry entry in dictionary)
+            {
+                DisposeDebugCachePayloadResources(entry.Value, depth + 1);
+            }
+            return;
+        }
+
+        if (value is IEnumerable enumerable)
+        {
+            foreach (var child in enumerable)
+            {
+                DisposeDebugCachePayloadResources(child, depth + 1);
+            }
+        }
+    }
+
+    private static Dictionary<string, object> CaptureRuntimeDictionaryForDebugCache(Dictionary<string, object> source)
+    {
+        var captured = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+        {
+            if (IsAmbientRuntimeInputKey(key))
+            {
+                continue;
+            }
+
+            captured[key] = CaptureRuntimeValueForDebugCache(value, depth: 0)!;
+        }
+
+        return captured;
+    }
+
+    private static object? CaptureRuntimeValueForDebugCache(object? value, int depth)
+    {
+        const int maxDepth = 8;
+        if (value == null)
+        {
+            return null;
+        }
+
+        if (depth > maxDepth)
+        {
+            return value;
+        }
+
+        switch (value)
+        {
+            case byte[] bytes:
+                return bytes.ToArray();
+
+            case string:
+            case bool or char or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
+            case DateTime or DateTimeOffset or TimeSpan or Guid:
+                return value;
+
+            case JsonElement jsonElement:
+                return jsonElement.Clone();
+
+            case ImageWrapper wrapper:
+            {
+                var undecoded = wrapper.PeekEncodedBytesIfUndecoded();
+                if (undecoded != null)
+                {
+                    return new CachedEncodedImagePayload(undecoded);
+                }
+
+                var mat = wrapper.GetMat();
+                return new CachedRawImagePayload(
+                    mat.Rows,
+                    mat.Cols,
+                    (int)mat.Type(),
+                    ImageWrapper.CopyMatToContiguousBytes(mat),
+                    RestoreAsBareMat: false);
+            }
+
+            case Mat mat:
+                return new CachedRawImagePayload(
+                    mat.Rows,
+                    mat.Cols,
+                    (int)mat.Type(),
+                    ImageWrapper.CopyMatToContiguousBytes(mat),
+                    RestoreAsBareMat: true);
+
+            case PointCloud.PointCloud cloud:
+                return cloud.Clone();
+
+            case ClearVision.Product.Core.ValueObjects.DetectionResult detection:
+                return CloneDetectionResult(detection);
+
+            case DetectionList detectionList:
+                return new DetectionList(detectionList.Detections.Select(CloneDetectionResult));
+
+            case Region region:
+                return new Region(region.RunLengths);
+
+            case Position position:
+                return new Position(position.X, position.Y);
+
+            case CircleData circle:
+                return new CircleData(circle.CenterX, circle.CenterY, circle.Radius);
+
+            case LineData line:
+                return new LineData(line.StartX, line.StartY, line.EndX, line.EndY);
+
+            case RegionOfInterest roi:
+                return new RegionOfInterest(roi.Name, roi.X, roi.Y, roi.Width, roi.Height, roi.Color, roi.Thickness);
+
+            case ImageData imageData:
+                return CloneImageData(imageData);
+
+            case Array array when array.Rank == 1:
+                return CloneSingleDimensionArray(array, depth, isRestore: false);
+
+            case Dictionary<string, object> dict:
+            {
+                var copy = new Dictionary<string, object>(dict.Comparer);
+                foreach (var (k, v) in dict)
+                {
+                    if (!IsAmbientRuntimeInputKey(k))
+                    {
+                        copy[k] = CaptureRuntimeValueForDebugCache(v, depth + 1)!;
+                    }
+                }
+                return copy;
+            }
+
+            case IDictionary genericDict:
+                return CloneDictionaryPreservingType(genericDict, depth, isRestore: false);
+
+            case IList genericList:
+                return CloneListPreservingType(genericList, depth, isRestore: false);
+
+            default:
+                return value is ICloneable cloneable ? cloneable.Clone() : value;
+        }
+    }
+
+    private static Dictionary<string, object> RestoreRuntimeDictionaryFromDebugCache(
+        Dictionary<string, object> cached,
+        List<Mat>? replayedBareMats = null)
+    {
+        var restored = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in cached)
+        {
+            restored[key] = RestoreRuntimeValueFromDebugCache(value, depth: 0, replayedBareMats)!;
+        }
+
+        return restored;
+    }
+
+    private static object? RestoreRuntimeValueFromDebugCache(
+        object? value,
+        int depth,
+        List<Mat>? replayedBareMats = null)
+    {
+        const int maxDepth = 8;
+        if (value == null)
+        {
+            return null;
+        }
+
+        if (depth > maxDepth)
+        {
+            return value;
+        }
+
+        switch (value)
+        {
+            case byte[] bytes:
+                return bytes.ToArray();
+
+            case string:
+            case bool or char or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
+            case DateTime or DateTimeOffset or TimeSpan or Guid:
+                return value;
+
+            case JsonElement jsonElement:
+                return jsonElement.Clone();
+
+            case CachedEncodedImagePayload encodedImage:
+                return new ImageWrapper(encodedImage.Bytes.ToArray());
+
+            case CachedRawImagePayload rawImage:
+            {
+                var matType = new MatType(rawImage.MatTypeValue);
+                if (rawImage.RestoreAsBareMat)
+                {
+                    var bareMat = ImageWrapper.CreateMatFromContiguousBytes(
+                        rawImage.Rows,
+                        rawImage.Cols,
+                        matType,
+                        rawImage.RawBytes,
+                        pool: null);
+                    replayedBareMats?.Add(bareMat);
+                    return bareMat;
+                }
+
+                var pooledMat = ImageWrapper.CreateMatFromContiguousBytes(
+                    rawImage.Rows,
+                    rawImage.Cols,
+                    matType,
+                    rawImage.RawBytes,
+                    ClearVision.Product.Infrastructure.Memory.MatPool.Shared);
+                return new ImageWrapper(pooledMat);
+            }
+
+            case PointCloud.PointCloud cloud:
+                return cloud.Clone();
+
+            case ClearVision.Product.Core.ValueObjects.DetectionResult detection:
+                return CloneDetectionResult(detection);
+
+            case DetectionList detectionList:
+                return new DetectionList(detectionList.Detections.Select(CloneDetectionResult));
+
+            case Region region:
+                return new Region(region.RunLengths);
+
+            case Position position:
+                return new Position(position.X, position.Y);
+
+            case CircleData circle:
+                return new CircleData(circle.CenterX, circle.CenterY, circle.Radius);
+
+            case LineData line:
+                return new LineData(line.StartX, line.StartY, line.EndX, line.EndY);
+
+            case RegionOfInterest roi:
+                return new RegionOfInterest(roi.Name, roi.X, roi.Y, roi.Width, roi.Height, roi.Color, roi.Thickness);
+
+            case ImageData imageData:
+                return CloneImageData(imageData);
+
+            case Array array when array.Rank == 1:
+                return CloneSingleDimensionArray(array, depth, isRestore: true, replayedBareMats);
+
+            case Dictionary<string, object> dict:
+            {
+                var copy = new Dictionary<string, object>(dict.Comparer);
+                foreach (var (k, v) in dict)
+                {
+                    copy[k] = RestoreRuntimeValueFromDebugCache(v, depth + 1, replayedBareMats)!;
+                }
+                return copy;
+            }
+
+            case IDictionary genericDict:
+                return CloneDictionaryPreservingType(genericDict, depth, isRestore: true, replayedBareMats);
+
+            case IList genericList:
+                return CloneListPreservingType(genericList, depth, isRestore: true, replayedBareMats);
+
+            default:
+                return value is ICloneable cloneable ? cloneable.Clone() : value;
+        }
+    }
+
+    private static ClearVision.Product.Core.ValueObjects.DetectionResult CloneDetectionResult(ClearVision.Product.Core.ValueObjects.DetectionResult source) =>
+        new(source.Label ?? string.Empty, source.Confidence, source.X, source.Y, source.Width, source.Height);
+
+    private static ImageData CloneImageData(ImageData source)
+    {
+        var copy = new ImageData(
+            source.Data.ToArray(),
+            source.Width,
+            source.Height,
+            source.Channels,
+            source.Format,
+            source.Source);
+        foreach (var roi in source.Regions)
+        {
+            copy.AddRegion(new RegionOfInterest(roi.Name, roi.X, roi.Y, roi.Width, roi.Height, roi.Color, roi.Thickness));
+        }
+
+        return copy;
+    }
+
+    private static Array CloneSingleDimensionArray(Array source, int depth, bool isRestore, List<Mat>? replayedBareMats = null)
+    {
+        var elementType = source.GetType().GetElementType()!;
+        if (IsImmutableArrayElementType(elementType))
+        {
+            return (Array)source.Clone();
+        }
+
+        var copy = Array.CreateInstance(elementType, source.Length);
+        for (var i = 0; i < source.Length; i++)
+        {
+            var elem = source.GetValue(i);
+            var cloned = isRestore
+                ? RestoreRuntimeValueFromDebugCache(elem, depth + 1, replayedBareMats)
+                : CaptureRuntimeValueForDebugCache(elem, depth + 1);
+            copy.SetValue(cloned, i);
+        }
+
+        return copy;
+    }
+
+    private static bool IsImmutableArrayElementType(Type elementType) =>
+        elementType.IsPrimitive ||
+        elementType.IsEnum ||
+        elementType == typeof(decimal) ||
+        elementType == typeof(string) ||
+        elementType == typeof(Guid) ||
+        elementType == typeof(DateTime) ||
+        elementType == typeof(DateTimeOffset) ||
+        elementType == typeof(TimeSpan) ||
+        elementType == typeof(System.Numerics.Complex) ||
+        elementType == typeof(RunLength) ||
+        (elementType.IsValueType && string.Equals(elementType.Namespace, "OpenCvSharp", StringComparison.Ordinal));
+
+    private static object CloneDictionaryPreservingType(IDictionary source, int depth, bool isRestore, List<Mat>? replayedBareMats = null)
+    {
+        var concreteType = source.GetType();
+        if (concreteType.GetConstructor(Type.EmptyTypes) != null &&
+            Activator.CreateInstance(concreteType) is IDictionary typedClone)
+        {
+            foreach (DictionaryEntry entry in source)
+            {
+                var clonedKey = isRestore
+                    ? RestoreRuntimeValueFromDebugCache(entry.Key, depth + 1, replayedBareMats)
+                    : CaptureRuntimeValueForDebugCache(entry.Key, depth + 1);
+                if (clonedKey == null)
+                {
+                    continue;
+                }
+
+                var clonedVal = isRestore
+                    ? RestoreRuntimeValueFromDebugCache(entry.Value, depth + 1, replayedBareMats)
+                    : CaptureRuntimeValueForDebugCache(entry.Value, depth + 1);
+                typedClone[clonedKey] = clonedVal;
+            }
+
+            return typedClone;
+        }
+
+        var fallback = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (DictionaryEntry entry in source)
+        {
+            var key = entry.Key?.ToString();
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            fallback[key] = isRestore
+                ? RestoreRuntimeValueFromDebugCache(entry.Value, depth + 1, replayedBareMats)
+                : CaptureRuntimeValueForDebugCache(entry.Value, depth + 1);
+        }
+
+        return fallback;
+    }
+
+    private static object CloneListPreservingType(IList source, int depth, bool isRestore, List<Mat>? replayedBareMats = null)
+    {
+        var concreteType = source.GetType();
+        if (!concreteType.IsArray &&
+            concreteType.GetConstructor(Type.EmptyTypes) != null &&
+            Activator.CreateInstance(concreteType) is IList typedClone)
+        {
+            foreach (var item in source)
+            {
+                var cloned = isRestore
+                    ? RestoreRuntimeValueFromDebugCache(item, depth + 1, replayedBareMats)
+                    : CaptureRuntimeValueForDebugCache(item, depth + 1);
+                typedClone.Add(cloned);
+            }
+
+            return typedClone;
+        }
+
+        var fallback = new List<object?>(source.Count);
+        foreach (var item in source)
+        {
+            fallback.Add(isRestore
+                ? RestoreRuntimeValueFromDebugCache(item, depth + 1, replayedBareMats)
+                : CaptureRuntimeValueForDebugCache(item, depth + 1));
+        }
+
+        return fallback;
+    }
+
+    internal static long EstimateDebugCacheSize(object? value, int depth = 0)
     {
         const int maxDepth = 8;
         if (value == null)
@@ -3429,6 +3987,16 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return value switch
         {
             byte[] bytes => bytes.LongLength,
+            CachedEncodedImagePayload encodedImage => encodedImage.Bytes.LongLength,
+            CachedRawImagePayload rawImage => AddClamped(32L, rawImage.RawBytes.LongLength),
+            ImageWrapper wrapper => EstimateImageWrapperBytes(wrapper),
+            Mat mat => EstimateMatBytes(mat),
+            PointCloud.PointCloud pointCloud => EstimatePointCloudBytes(pointCloud),
+            DetectionList detectionList => EstimateDetectionListBytes(detectionList),
+            ClearVision.Product.Core.ValueObjects.DetectionResult detectionResult => EstimateDetectionResultBytes(detectionResult),
+            Region region => AddClamped(48L, (long)region.RunLengths.Count * 12L),
+            ImageData imageData => AddClamped(64L, AddClamped(imageData.Data.LongLength, (long)imageData.Regions.Count * 64L)),
+            Array array when array.Rank == 1 && (array.GetType().GetElementType()?.IsPrimitive ?? false) => Buffer.ByteLength(array),
             string text => (long)text.Length * sizeof(char),
             Dictionary<string, object> dictionary => EstimateStringObjectDictionarySize(dictionary, depth),
             IDictionary<string, object> dictionary => EstimateStringObjectDictionarySize(dictionary, depth),
@@ -3437,6 +4005,52 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             _ => 64
         };
     }
+
+    private static long EstimateImageWrapperBytes(ImageWrapper wrapper)
+    {
+        var undecoded = wrapper.PeekEncodedBytesIfUndecoded();
+        return undecoded != null
+            ? undecoded.LongLength
+            : EstimateMatBytes(wrapper.GetMat());
+    }
+
+    private static long EstimateMatBytes(Mat mat)
+    {
+        if (mat.IsDisposed || mat.Empty() || mat.Rows <= 0 || mat.Cols <= 0)
+        {
+            return 32L;
+        }
+
+        return AddClamped(32L, (long)mat.Rows * mat.Cols * mat.ElemSize());
+    }
+
+    private static long EstimatePointCloudBytes(PointCloud.PointCloud cloud)
+    {
+        if (cloud.IsDisposed)
+        {
+            return 64L;
+        }
+
+        var count = Math.Max(0L, cloud.Count);
+        var pointsBytes = count * 3L * sizeof(float);
+        var colorsBytes = cloud.Colors != null ? count * 3L * sizeof(byte) : 0L;
+        var normalsBytes = cloud.Normals != null ? count * 3L * sizeof(float) : 0L;
+        return AddClamped(64L, AddClamped(pointsBytes, AddClamped(colorsBytes, normalsBytes)));
+    }
+
+    private static long EstimateDetectionListBytes(DetectionList detectionList)
+    {
+        var total = 48L;
+        foreach (var detection in detectionList.Detections)
+        {
+            total = AddClamped(total, EstimateDetectionResultBytes(detection));
+        }
+
+        return total;
+    }
+
+    private static long EstimateDetectionResultBytes(ClearVision.Product.Core.ValueObjects.DetectionResult detection) =>
+        64L + ((long)(detection.Label?.Length ?? 0) * sizeof(char));
 
     private static long EstimateStringObjectDictionarySize(IDictionary<string, object> dictionary, int depth)
     {
@@ -3495,6 +4109,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         {
             null => null,
             byte[] bytes => bytes.ToArray(),
+            JsonElement jsonElement => jsonElement.Clone(),
             Dictionary<string, object> dictionary => CloneNormalizedDictionary(dictionary),
             IDictionary<string, object> typedDictionary => CloneNormalizedDictionary(
                 typedDictionary.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase)),
@@ -3503,7 +4118,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         };
     }
 
-    private static string CreateDebugCacheFingerprint(Operator op, Dictionary<string, object> inputs)
+    internal static string CreateDebugCacheFingerprint(Operator op, Dictionary<string, object> inputs)
     {
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
@@ -3512,17 +4127,192 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         foreach (var parameter in GetFingerprintParameters(op))
         {
+            var parameterValue = parameter.GetValue();
             AppendFingerprintString(hasher, parameter.Name);
-            AppendFingerprintValue(hasher, parameter.GetValue());
+            AppendFingerprintValue(hasher, parameterValue);
+            if (IsLocalPathCandidateParameter(parameter))
+            {
+                TryAppendLocalPathFingerprintMetadata(hasher, parameterValue);
+            }
         }
 
-        foreach (var (key, value) in inputs.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var (key, value) in inputs
+                     .Where(pair => !IsAmbientRuntimeInputKey(pair.Key))
+                     .OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             AppendFingerprintString(hasher, key);
             AppendFingerprintValue(hasher, value);
+            if (IsLocalPathCandidateName(key))
+            {
+                TryAppendLocalPathFingerprintMetadata(hasher, value);
+            }
         }
 
         return Convert.ToHexString(hasher.GetHashAndReset());
+    }
+
+    private static bool IsLocalPathCandidateParameter(Parameter parameter)
+    {
+        if (string.Equals(parameter.DataType, "file", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(parameter.DataType, "filepath", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(parameter.DataType, "directory", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(parameter.DataType, "folder", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IsLocalPathCandidateName(parameter.Name);
+    }
+
+    private static bool IsLocalPathCandidateName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        if (string.Equals(name, "ResultPath", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "JsonPath", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return name.EndsWith("Path", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("File", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("Directory", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("Folder", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith("Dir", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void TryAppendLocalPathFingerprintMetadata(IncrementalHash hasher, object? rawValue)
+    {
+        if (rawValue is not string rawPath || string.IsNullOrWhiteSpace(rawPath))
+        {
+            return;
+        }
+
+        var trimmed = rawPath.Trim();
+        if (trimmed.Length > 1024 ||
+            trimmed.StartsWith(@"\", StringComparison.Ordinal) ||
+            trimmed.StartsWith("//", StringComparison.Ordinal) ||
+            trimmed.Contains("://", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(trimmed);
+            if (File.Exists(fullPath))
+            {
+                var fileInfo = new FileInfo(fullPath);
+                AppendFingerprintString(hasher, "<local-file>");
+                AppendFingerprintString(hasher, fullPath);
+                hasher.AppendData(BitConverter.GetBytes(fileInfo.Length));
+                hasher.AppendData(BitConverter.GetBytes(fileInfo.LastWriteTimeUtc.Ticks));
+                TryAppendFileContentSample(hasher, fullPath, fileInfo.Length);
+                return;
+            }
+
+            if (Directory.Exists(fullPath))
+            {
+                var dirInfo = new DirectoryInfo(fullPath);
+                AppendFingerprintString(hasher, "<local-dir>");
+                AppendFingerprintString(hasher, fullPath);
+                hasher.AppendData(BitConverter.GetBytes(dirInfo.LastWriteTimeUtc.Ticks));
+
+                var count = 0;
+                foreach (var entry in dirInfo.EnumerateFileSystemInfos()
+                             .OrderBy(item => item.Name, StringComparer.Ordinal))
+                {
+                    if (count >= MaxDirectoryFingerprintEntries)
+                    {
+                        break;
+                    }
+
+                    AppendFingerprintString(hasher, entry.Name);
+                    if (entry is FileInfo childFile)
+                    {
+                        AppendFingerprintString(hasher, "F");
+                        hasher.AppendData(BitConverter.GetBytes(childFile.Length));
+                        hasher.AppendData(BitConverter.GetBytes(childFile.LastWriteTimeUtc.Ticks));
+                    }
+                    else
+                    {
+                        AppendFingerprintString(hasher, "D");
+                        hasher.AppendData(BitConverter.GetBytes(entry.LastWriteTimeUtc.Ticks));
+                    }
+
+                    count++;
+                }
+
+                return;
+            }
+
+            AppendFingerprintString(hasher, "<local-path-missing>");
+        }
+        catch
+        {
+            // Ignore any invalid path characters or filesystem permission errors during cache fingerprinting.
+        }
+    }
+
+    private static void TryAppendFileContentSample(IncrementalHash hasher, string fullPath, long fileLength)
+    {
+        if (fileLength <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            using var stream = new FileStream(
+                fullPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+
+            const int fullDigestThreshold = 64 * 1024;
+            const int sampleChunkSize = 4096;
+            if (fileLength <= fullDigestThreshold)
+            {
+                Span<byte> buffer = stackalloc byte[sampleChunkSize];
+                int bytesRead;
+                while ((bytesRead = stream.Read(buffer)) > 0)
+                {
+                    hasher.AppendData(buffer[..bytesRead]);
+                }
+
+                return;
+            }
+
+            Span<byte> sampleBuffer = stackalloc byte[sampleChunkSize];
+            var headRead = stream.Read(sampleBuffer);
+            if (headRead > 0)
+            {
+                hasher.AppendData(sampleBuffer[..headRead]);
+            }
+
+            var midOffset = Math.Max(0L, (fileLength / 2) - (sampleChunkSize / 2));
+            stream.Seek(midOffset, SeekOrigin.Begin);
+            var midRead = stream.Read(sampleBuffer);
+            if (midRead > 0)
+            {
+                hasher.AppendData(sampleBuffer[..midRead]);
+            }
+
+            var tailOffset = Math.Max(0L, fileLength - sampleChunkSize);
+            stream.Seek(tailOffset, SeekOrigin.Begin);
+            var tailRead = stream.Read(sampleBuffer);
+            if (tailRead > 0)
+            {
+                hasher.AppendData(sampleBuffer[..tailRead]);
+            }
+        }
+        catch
+        {
+            // Ignore transient file locks; FullPath + Length + LastWriteTimeUtc.Ticks remain hashed.
+        }
     }
 
     private static IReadOnlyList<Parameter> GetFingerprintParameters(Operator op)
@@ -3550,7 +4340,39 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
     private static void AppendFingerprintValue(IncrementalHash hasher, object? value)
     {
-        if (!TryNormalizeOutputValue(value, out var normalized))
+        if (value is ImageWrapper wrapper)
+        {
+            var undecoded = wrapper.PeekEncodedBytesIfUndecoded();
+            if (undecoded != null)
+            {
+                AppendFingerprintString(hasher, "<image-encoded>");
+                hasher.AppendData(BitConverter.GetBytes(undecoded.Length));
+                hasher.AppendData(undecoded);
+                return;
+            }
+
+            AppendMatFingerprint(hasher, wrapper.GetMat());
+            return;
+        }
+
+        if (value is Mat mat)
+        {
+            AppendMatFingerprint(hasher, mat);
+            return;
+        }
+
+        if (value is PointCloud.PointCloud pointCloud)
+        {
+            AppendPointCloudFingerprint(hasher, pointCloud);
+            return;
+        }
+
+        if (!TryNormalizeOutputValue(
+                value,
+                out var normalized,
+                depth: 0,
+                imageFormat: ".png",
+                maxCollectionItems: MaxFingerprintCollectionItems))
         {
             AppendFingerprintString(hasher, "<unsupported>");
             return;
@@ -3585,6 +4407,47 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             default:
                 AppendTypedFingerprintValue(hasher, normalized);
                 return;
+        }
+    }
+
+    private static void AppendMatFingerprint(IncrementalHash hasher, Mat mat)
+    {
+        if (mat.IsDisposed || mat.Empty() || mat.Rows <= 0 || mat.Cols <= 0)
+        {
+            AppendFingerprintString(hasher, "<mat-empty>");
+            return;
+        }
+
+        AppendFingerprintString(hasher, "<mat-raw>");
+        hasher.AppendData(BitConverter.GetBytes(mat.Rows));
+        hasher.AppendData(BitConverter.GetBytes(mat.Cols));
+        hasher.AppendData(BitConverter.GetBytes((int)mat.Type()));
+        var raw = ImageWrapper.CopyMatToContiguousBytes(mat);
+        hasher.AppendData(BitConverter.GetBytes(raw.Length));
+        hasher.AppendData(raw);
+    }
+
+    private static void AppendPointCloudFingerprint(IncrementalHash hasher, PointCloud.PointCloud pointCloud)
+    {
+        if (pointCloud.IsDisposed)
+        {
+            AppendFingerprintString(hasher, "<pointcloud-disposed>");
+            return;
+        }
+
+        AppendFingerprintString(hasher, "<pointcloud-raw>");
+        hasher.AppendData(BitConverter.GetBytes(pointCloud.Count));
+        hasher.AppendData(BitConverter.GetBytes(pointCloud.Width));
+        hasher.AppendData(BitConverter.GetBytes(pointCloud.Height));
+        AppendFingerprintString(hasher, pointCloud.IsOrganized ? "1" : "0");
+        AppendMatFingerprint(hasher, pointCloud.Points);
+        if (pointCloud.Colors != null)
+        {
+            AppendMatFingerprint(hasher, pointCloud.Colors);
+        }
+        if (pointCloud.Normals != null)
+        {
+            AppendMatFingerprint(hasher, pointCloud.Normals);
         }
     }
 
@@ -3732,9 +4595,16 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         }
 
         // This service does not have a finalizer. Per-execution CancellationTokenSources are disposed
-        // in the finally blocks of ExecuteFlowAsync / ExecuteFlowDebugAsync; Dispose only tears down
-        // the service-level cleanup timer.
+        // in the finally blocks of ExecuteFlowAsync / ExecuteFlowDebugAsync; Dispose tears down
+        // the service-level cleanup timer and releases any unmanaged resources retained in debug cache.
         _debugCacheCleanupTimer.Dispose();
+        lock (_debugCacheEvictionGate)
+        {
+            foreach (var key in _debugCache.Keys.ToList())
+            {
+                RemoveDebugCacheEntryUnderLock(key);
+            }
+        }
         _disposed = true;
     }
 

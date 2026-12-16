@@ -9,6 +9,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -258,10 +259,12 @@ public static class AutoTuneEndpoints
             {
                 logger.LogInformation("[AutoTuneAPI] 请求参数建议: Type={Type}", request.OperatorType);
 
-                // 分析当前指标
+                // 分析当前指标（支持 Mat / ImageWrapper / byte[] / Base64 或字节数组 JsonElement，并确保临时 Mat 及时释放）
+                var currentOutputData = request.CurrentOutputData ?? new Dictionary<string, object>();
+                using var matLease = ImageWrapper.ResolveTransientAnalysisMat(currentOutputData);
                 var metrics = metricsAnalyzer.Analyze(
-                    request.CurrentOutputData.TryGetValue("Image", out var img) && img is OpenCvSharp.Mat mat ? mat : new OpenCvSharp.Mat(),
-                    request.CurrentOutputData,
+                    matLease.Mat,
+                    currentOutputData,
                     request.Goal);
 
                 var suggestions = metrics.Suggestions.Select(s => new ParameterSuggestionDto
