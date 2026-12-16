@@ -169,6 +169,7 @@ describe('Provider-First AI settings contract', () => {
     let models: AiModelItem[] = [makeModel()];
     let routing: AiRoleRouting = { activeModelId: 'm_1', plannerModelId: null, fallbackModelId: null };
     const createReqs: unknown[] = [];
+    const providerPutReqs: Record<string, unknown>[] = [];
     const discoverReqs: unknown[] = [];
     const modelPutReqs: Record<string, unknown>[] = [];
     const routingPutReqs: unknown[] = [];
@@ -181,9 +182,15 @@ describe('Provider-First AI settings contract', () => {
       if (m === 'GET' && p === '/api/ai/routing') return json(routing);
       if (m === 'POST' && p === '/api/ai/providers') {
         createReqs.push(b);
-        const created = makeProvider({ id: 'prov_new', name: 'DeepSeek 2', modelCount: 0 });
+        const created = makeProvider({ id: 'prov_new', presetId: null, name: 'Custom Gateway', authMode: 'header_key', authHeaderName: 'X-Custom-Key', modelCount: 0 });
         providers = [...providers, created];
         return json(created);
+      }
+      if (m === 'PUT' && p === '/api/ai/providers/prov_new') {
+        providerPutReqs.push(b as Record<string, unknown>);
+        const updated = makeProvider({ id: 'prov_new', presetId: null, name: 'Custom Gateway 2', authMode: 'header_key', authHeaderName: 'X-Custom-Key', updatedAt: '2026-12-16T10:00:00Z', modelCount: 0 });
+        providers = providers.map((x) => (x.id === 'prov_new' ? updated : x));
+        return json(updated);
       }
       if (m === 'POST' && p === '/api/ai/providers/prov_new/models/batch') {
         const added = makeModel({ id: 'm_new', providerId: 'prov_new', model: 'deepseek-chat', isActive: false });
@@ -258,6 +265,13 @@ describe('Provider-First AI settings contract', () => {
     await tab.get('[data-testid="ai-provider-create-form"]').trigger('submit');
     await flushPromises();
     expect(createReqs[0]).toMatchObject({ presetId: 'deepseek', apiKey: 'sk-valid-key' });
+
+    // 4b) 自定义 header_key 服务商仅改名保存时不发送 apiFormat，保留原有自定义鉴权头
+    await tab.get('[data-testid="ai-workspace-name"]').setValue('Custom Gateway 2');
+    await tab.get('[data-testid="btn-save-provider"]').trigger('click');
+    await flushPromises();
+    expect(providerPutReqs[0]).toMatchObject({ name: 'Custom Gateway 2', apiKeyOperation: 'keep' });
+    expect(providerPutReqs[0]).not.toHaveProperty('apiFormat');
 
     // 5) 级联删除服务商
     await tab.get('[data-testid="btn-delete-provider"]').trigger('click');

@@ -146,7 +146,9 @@ function handleSaveProvider(): void {
         ? { apiKey: trimmedKey, apiKeyOperation: 'replace' }
         : { apiKeyOperation: 'keep' }),
   };
-  if (!props.preset && !isLegacyAzure.value) payload.apiFormat = apiFormatDraft.value;
+  if (!props.preset && !isLegacyAzure.value && apiFormatDraft.value !== props.provider.apiFormat) {
+    payload.apiFormat = apiFormatDraft.value;
+  }
   emit('save-provider', payload);
 }
 

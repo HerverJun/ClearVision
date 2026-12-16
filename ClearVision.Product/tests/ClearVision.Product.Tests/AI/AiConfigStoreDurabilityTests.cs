@@ -157,6 +157,7 @@ public class AiConfigStoreDurabilityTests : AiConfigStoreTestBase
         using var firstCandidateEntered = new ManualResetEventSlim(false);
         using var releaseFirstCandidate = new ManualResetEventSlim(false);
         using var secondMutationStarted = new ManualResetEventSlim(false);
+        using var secondMutationCompleted = new ManualResetEventSlim(false);
         var candidatePaths = new List<string>();
         var candidateCount = 0;
         faultInjector.SetHandler((stage, _, path) =>
@@ -186,26 +187,39 @@ public class AiConfigStoreDurabilityTests : AiConfigStoreTestBase
             Model = "gpt-4o-mini",
             ApiKey = "secret-a"
         }));
-        Assert.True(firstCandidateEntered.Wait(TimeSpan.FromSeconds(5)));
-
-        var second = RunOnDedicatedThread(() =>
+        try
         {
-            secondMutationStarted.Set();
-            store.Add(new AiModelConfig
-            {
-                Id = "concurrent-b",
-                Name = "Concurrent B",
-                Provider = "OpenAI Compatible",
-                Model = "gpt-4o-mini",
-                ApiKey = "secret-b"
-            });
-        });
-        Assert.True(secondMutationStarted.Wait(TimeSpan.FromSeconds(5)));
-        var completedBeforeRelease = await Task.WhenAny(second, Task.Delay(TimeSpan.FromMilliseconds(100)));
-        Assert.NotSame(second, completedBeforeRelease);
+            Assert.True(firstCandidateEntered.Wait(TimeSpan.FromSeconds(5)));
 
-        releaseFirstCandidate.Set();
-        await Task.WhenAll(first, second);
+            var second = RunOnDedicatedThread(() =>
+            {
+                secondMutationStarted.Set();
+                try
+                {
+                    store.Add(new AiModelConfig
+                    {
+                        Id = "concurrent-b",
+                        Name = "Concurrent B",
+                        Provider = "OpenAI Compatible",
+                        Model = "gpt-4o-mini",
+                        ApiKey = "secret-b"
+                    });
+                }
+                finally
+                {
+                    secondMutationCompleted.Set();
+                }
+            });
+            Assert.True(secondMutationStarted.Wait(TimeSpan.FromSeconds(5)));
+            Assert.False(secondMutationCompleted.Wait(TimeSpan.FromMilliseconds(100)));
+
+            releaseFirstCandidate.Set();
+            await Task.WhenAll(first, second);
+        }
+        finally
+        {
+            releaseFirstCandidate.Set();
+        }
 
         Assert.Equal(2, candidatePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         var restarted = CreateStore();
@@ -222,6 +236,7 @@ public class AiConfigStoreDurabilityTests : AiConfigStoreTestBase
         using var firstCandidateEntered = new ManualResetEventSlim(false);
         using var releaseFirstCandidate = new ManualResetEventSlim(false);
         using var secondMutationStarted = new ManualResetEventSlim(false);
+        using var secondMutationCompleted = new ManualResetEventSlim(false);
         var blocked = 0;
         firstFault.SetHandler((stage, authority, _) =>
         {
@@ -240,23 +255,36 @@ public class AiConfigStoreDurabilityTests : AiConfigStoreTestBase
             Name = "Cross Instance One",
             ApiKey = "one-key"
         }));
-        Assert.True(firstCandidateEntered.Wait(TimeSpan.FromSeconds(5)));
-        var second = RunOnDedicatedThread(() =>
+        try
         {
-            secondMutationStarted.Set();
-            secondStore.Add(new AiModelConfig
+            Assert.True(firstCandidateEntered.Wait(TimeSpan.FromSeconds(5)));
+            var second = RunOnDedicatedThread(() =>
             {
-                Id = "cross-instance-two",
-                Name = "Cross Instance Two",
-                ApiKey = "two-key"
+                secondMutationStarted.Set();
+                try
+                {
+                    secondStore.Add(new AiModelConfig
+                    {
+                        Id = "cross-instance-two",
+                        Name = "Cross Instance Two",
+                        ApiKey = "two-key"
+                    });
+                }
+                finally
+                {
+                    secondMutationCompleted.Set();
+                }
             });
-        });
-        Assert.True(secondMutationStarted.Wait(TimeSpan.FromSeconds(5)));
-        var completedBeforeRelease = await Task.WhenAny(second, Task.Delay(TimeSpan.FromMilliseconds(100)));
-        Assert.NotSame(second, completedBeforeRelease);
+            Assert.True(secondMutationStarted.Wait(TimeSpan.FromSeconds(5)));
+            Assert.False(secondMutationCompleted.Wait(TimeSpan.FromMilliseconds(100)));
 
-        releaseFirstCandidate.Set();
-        await Task.WhenAll(first, second);
+            releaseFirstCandidate.Set();
+            await Task.WhenAll(first, second);
+        }
+        finally
+        {
+            releaseFirstCandidate.Set();
+        }
 
         var reloaded = CreateStore();
         Assert.Equal("one-key", reloaded.GetById("cross-instance-one")!.ApiKey);
