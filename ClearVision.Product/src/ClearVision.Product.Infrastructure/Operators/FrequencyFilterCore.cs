@@ -215,8 +215,7 @@ internal static class FrequencyFilterCore
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleCount);
         var normalizedType = RequireNormalizedFilterType(filterType);
-        var bandLow = Math.Min(NormalizeCutoff(cutoffLow), NormalizeCutoff(cutoffHigh));
-        var bandHigh = Math.Max(NormalizeCutoff(cutoffLow), NormalizeCutoff(cutoffHigh));
+        var (bandLow, bandHigh) = ResolveEffectiveCutoffs(normalizedType, cutoffLow, cutoffHigh);
         var effectiveOrder = Math.Clamp(order, MinOrder, MaxOrder);
         var mask = new double[sampleCount];
 
@@ -236,8 +235,7 @@ internal static class FrequencyFilterCore
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var normalizedType = RequireNormalizedFilterType(filterType);
-        var bandLow = Math.Min(NormalizeCutoff(cutoffLow), NormalizeCutoff(cutoffHigh));
-        var bandHigh = Math.Max(NormalizeCutoff(cutoffLow), NormalizeCutoff(cutoffHigh));
+        var (bandLow, bandHigh) = ResolveEffectiveCutoffs(normalizedType, cutoffLow, cutoffHigh);
         var effectiveOrder = Math.Clamp(order, MinOrder, MaxOrder);
 
         var mask = new float[checked(width * height)];
@@ -300,13 +298,29 @@ internal static class FrequencyFilterCore
     public static double SignedFrequency(int index, int sampleCount) =>
         index <= sampleCount / 2 ? (double)index / sampleCount : (double)(index - sampleCount) / sampleCount;
 
-    public static double EvaluateFilter(string filterType, double normalizedFrequency, double cutoffLow, double cutoffHigh, int order) =>
-        EvaluateNormalizedFilter(
-            RequireNormalizedFilterType(filterType),
+    public static double EvaluateFilter(string filterType, double normalizedFrequency, double cutoffLow, double cutoffHigh, int order)
+    {
+        var normalizedType = RequireNormalizedFilterType(filterType);
+        var (bandLow, bandHigh) = ResolveEffectiveCutoffs(normalizedType, cutoffLow, cutoffHigh);
+        return EvaluateNormalizedFilter(
+            normalizedType,
             normalizedFrequency,
-            Math.Min(NormalizeCutoff(cutoffLow), NormalizeCutoff(cutoffHigh)),
-            Math.Max(NormalizeCutoff(cutoffLow), NormalizeCutoff(cutoffHigh)),
+            bandLow,
+            bandHigh,
             Math.Clamp(order, MinOrder, MaxOrder));
+    }
+
+    private static (double BandLow, double BandHigh) ResolveEffectiveCutoffs(
+        string normalizedType,
+        double cutoffLow,
+        double cutoffHigh)
+    {
+        var normalizedLow = NormalizeCutoff(cutoffLow);
+        var normalizedHigh = NormalizeCutoff(cutoffHigh);
+        return IsBandFilter(normalizedType)
+            ? (Math.Min(normalizedLow, normalizedHigh), Math.Max(normalizedLow, normalizedHigh))
+            : (normalizedLow, normalizedHigh);
+    }
 
     public static double ButterworthLowpass(double normalizedFrequency, double cutoff, int order)
     {

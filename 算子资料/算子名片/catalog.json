@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T10:19:40.1379856+00:00",
-  "generationFingerprint": "AA65C58566D15B3D849C04EF6B6DCC5358D6A6ECFD51108ACB634BD3DC2F36F1",
+  "generatedAt": "2026-12-16T01:15:36.1809979+00:00",
+  "generationFingerprint": "1CA7CAF358CDA9931E57A174E12575B1F2372EC461773229A7023DBB9F5D692B",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -3947,7 +3947,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.FrequencyFilterCore"
       ],
-      "generationFingerprint": "06F691B69E25B657221DD35F6F2B78BA1A364BC3991C8BC72B829720BD68C99D",
+      "generationFingerprint": "7F5FDC2AA1BA0FD3E4EAC6B8D3DDCE25A0DEF78E9FD141B3C32AD7BA1C01DDF9",
       "docPath": "算子资料/算子名片/FrequencyFilter.md"
     },
     {

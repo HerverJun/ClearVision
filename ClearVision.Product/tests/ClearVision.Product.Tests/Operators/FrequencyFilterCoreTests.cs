@@ -425,4 +425,22 @@ public class FrequencyFilterCoreTests
         bandRuntime.EffectiveCutoffLow.Should().BeApproximately(0.12, 1e-12);
         bandRuntime.EffectiveCutoffHigh.Should().BeApproximately(0.36, 1e-12);
     }
+
+    [Theory]
+    [InlineData("lowpass")]
+    [InlineData("highpass")]
+    public void SingleCutoffFilters_WhenCutoffLowExceedsHiddenCutoffHigh_ShouldUseCutoffLowIndependently(string filterType)
+    {
+        // Regression for Codex #4928063543: CutoffLow=0.40 with default hidden CutoffHigh=0.30 must yield -3dB gain 0.5 at f=0.40.
+        var gainAtCutoff = FrequencyFilterCore.EvaluateFilter(filterType, normalizedFrequency: 0.40, cutoffLow: 0.40, cutoffHigh: 0.30, order: 2);
+        gainAtCutoff.Should().BeApproximately(0.5, 1e-12);
+
+        var mask1D = FrequencyFilterCore.CreateFilterMask1D(filterType, sampleCount: 10, cutoffLow: 0.40, cutoffHigh: 0.15, order: 2);
+        // Bin index 4 of N=10 has normalized frequency 4/10 = 0.40 -> exact 0.5 gain
+        mask1D[4].Should().BeApproximately(0.5, 1e-12);
+
+        var mask2D = FrequencyFilterCore.CreateFilterMask2DBuffer(filterType, width: 10, height: 10, cutoffLow: 0.40, cutoffHigh: 0.15, order: 2);
+        // Row y=0 (fy=0), col x=4 (fx=0.40) -> radius = 0.40 -> exact 0.5 gain
+        mask2D[4].Should().BeApproximately(0.5f, 1e-6f);
+    }
 }

@@ -296,4 +296,26 @@ public class FrequencyFilterOperatorTests
 
         return mat;
     }
+
+    [Fact]
+    public async Task ExecuteAsync_LowpassWithCutoffLowAboveDefaultCutoffHigh_ShouldAttenuateAtCutoffLowNotHiddenCutoffHigh()
+    {
+        var op = CreateOperator(
+            ("FilterType", "lowpass"),
+            ("CutoffLow", 0.40),
+            ("CutoffHigh", 0.30),
+            ("Order", 2));
+
+        var spectrum = Enumerable.Repeat(new Complex(1.0, 0.0), 10).ToArray();
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Spectrum"] = spectrum
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var vis = result.OutputData!["Image"] as IDisposable;
+        result.OutputData["EffectiveCutoffLow"].Should().Be(0.40);
+        var mask = result.OutputData["FilterMask"].Should().BeOfType<double[]>().Subject;
+        mask[4].Should().BeApproximately(0.5, 1e-12);
+    }
 }

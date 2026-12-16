@@ -85,7 +85,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`06F691B69E25B657221DD35F6F2B78BA1A364BC3991C8BC72B829720BD68C99D`
+- 组合指纹 (Generation Fingerprint)：`7F5FDC2AA1BA0FD3E4EAC6B8D3DDCE25A0DEF78E9FD141B3C32AD7BA1C01DDF9`
 - `type:ClearVision.Product.Infrastructure.Operators.FrequencyFilterCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -130,4 +130,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
