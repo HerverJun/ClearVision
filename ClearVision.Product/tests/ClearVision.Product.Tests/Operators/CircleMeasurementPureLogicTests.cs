@@ -61,7 +61,8 @@ public class CircleMeasurementPureLogicTests
             typeof(IndustrialCaliperKernel),
             typeof(GeometryRefinementKernel),
             typeof(MeasurementStatisticsHelper),
-            typeof(MeasurementEvidenceFactory)
+            typeof(MeasurementEvidenceFactory),
+            typeof(OperatorImageDepthHelper)
         });
     }
 

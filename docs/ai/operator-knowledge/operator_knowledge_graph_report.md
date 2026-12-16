@@ -1,6 +1,6 @@
 # Operator Knowledge Graph Report
 
-GeneratedAtUtc: `2026-12-16T06:54:09.8414469Z`
+GeneratedAtUtc: `2026-12-16T07:50:19.3855707Z`
 SchemaVersion: `2026-07.operator-knowledge-graph.v4`
 Source: `OperatorMetadata + FlowTemplate + operator_quality_evidence_manifest`
 GenerationFingerprint: `312CCCA033AC8DAB84CB130616DAC8EA522998753D696BD275FF0CC1C0D618B7`

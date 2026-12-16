@@ -51,6 +51,9 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         bool RestoreAsBareMat);
 
     private sealed record CachedEncodedImagePayload(byte[] Bytes);
+    private sealed record CachedTypedListPayload(Type ConcreteListType, IReadOnlyList<object?> Items);
+    private sealed record CachedTypedArrayPayload(Type ElementType, IReadOnlyList<object?> Items);
+    private sealed record CachedTypedDictionaryPayload(Type ConcreteDictionaryType, IReadOnlyList<KeyValuePair<object, object?>> Entries);
     private static readonly ConditionalWeakTable<OperatorFlow, FlowExecutionPlanCache> FlowExecutionPlanCaches = new();
     private static readonly ConditionalWeakTable<Operator, ParameterFingerprintOrderCache> FingerprintParameterOrderCaches = new();
     private static readonly HashSet<OperatorType> AutoParallelBlockedOperatorTypes =
@@ -1836,7 +1839,8 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     /// </summary>
     private Dictionary<string, object> ConvertImageWrappersToBytes(
         Dictionary<string, object>? outputData,
-        string? imageFormat = null)
+        string? imageFormat = null,
+        int maxCollectionItems = 0)
     {
         if (outputData == null)
             return new Dictionary<string, object>();
@@ -1850,7 +1854,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 continue;
             }
 
-            if (TryNormalizeOutputValue(kvp.Value, out var normalized, depth: 0, normalizedFormat, MaxNormalizedCollectionItems))
+            if (TryNormalizeOutputValueCore(kvp.Value, out var normalized, depth: 0, normalizedFormat, maxCollectionItems))
             {
                 result[kvp.Key] = normalized!;
             }
@@ -1863,7 +1867,8 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     /// </summary>
     private Dictionary<string, object> SafeConvertImageWrappersToBytes(
         Dictionary<string, object>? outputData,
-        string? imageFormat = null)
+        string? imageFormat = null,
+        int maxCollectionItems = 0)
     {
         if (outputData == null || outputData.Count == 0)
             return new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
@@ -1879,7 +1884,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
             try
             {
-                if (TryNormalizeOutputValue(kvp.Value, out var normalized, depth: 0, normalizedFormat, MaxNormalizedCollectionItems))
+                if (TryNormalizeOutputValueCore(kvp.Value, out var normalized, depth: 0, normalizedFormat, maxCollectionItems))
                 {
                     result[kvp.Key] = normalized!;
                 }
@@ -1894,6 +1899,89 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         }
 
         return result;
+    }
+
+    private static bool ContainsOversizedCollection(Dictionary<string, object>? data, int cap, int depth = 0)
+    {
+        if (data == null || cap <= 0 || depth > 4)
+        {
+            return false;
+        }
+
+        foreach (var (key, val) in data)
+        {
+            if (IsAmbientRuntimeInputKey(key) || val == null)
+            {
+                continue;
+            }
+
+            if (ValueContainsOversizedCollection(val, cap, depth + 1))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ValueContainsOversizedCollection(object? value, int cap, int depth)
+    {
+        if (value == null || depth > 5 || value is string or byte[] or ImageWrapper or Mat or PointCloud.PointCloud)
+        {
+            return false;
+        }
+
+        if (value is DetectionList detList)
+        {
+            return detList.Detections.Count > cap;
+        }
+
+        if (value is ICollection collection and not IDictionary)
+        {
+            if (collection.Count > cap)
+            {
+                return true;
+            }
+        }
+
+        if (value is IDictionary<string, object> typedDict)
+        {
+            foreach (var child in typedDict.Values)
+            {
+                if (ValueContainsOversizedCollection(child, cap, depth + 1))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (value is IDictionary dict)
+        {
+            foreach (DictionaryEntry entry in dict)
+            {
+                if (ValueContainsOversizedCollection(entry.Value, cap, depth + 1))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (value is IEnumerable enumerable)
+        {
+            var count = 0;
+            foreach (var item in enumerable)
+            {
+                count++;
+                if (count > cap || ValueContainsOversizedCollection(item, cap, depth + 1))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private byte[]? CaptureAcquisitionInputImage(
@@ -1965,9 +2053,15 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     private static bool TryNormalizeOutputValue(
         object? value,
         out object? normalized,
-        int depth = 0,
-        string imageFormat = ".png",
-        int maxCollectionItems = MaxNormalizedCollectionItems)
+        int depth = 0) =>
+        TryNormalizeOutputValueCore(value, out normalized, depth, ".png", maxCollectionItems: 0);
+
+    private static bool TryNormalizeOutputValueCore(
+        object? value,
+        out object? normalized,
+        int depth,
+        string imageFormat,
+        int maxCollectionItems)
     {
         const int maxDepth = 8;
         if (depth > maxDepth)
@@ -2003,6 +2097,29 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     normalized = ImageWrapper.EncodeMatForSnapshot(tempMat, imageFormat);
                 }
                 return true;
+            case CachedTypedListPayload cachedList:
+                return TryNormalizeOutputValueCore(cachedList.Items, out normalized, depth, imageFormat, maxCollectionItems);
+            case CachedTypedArrayPayload cachedArray:
+                return TryNormalizeOutputValueCore(cachedArray.Items, out normalized, depth, imageFormat, maxCollectionItems);
+            case CachedTypedDictionaryPayload cachedDict:
+            {
+                var dictResult = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in cachedDict.Entries)
+                {
+                    var key = entry.Key?.ToString();
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        continue;
+                    }
+
+                    if (TryNormalizeOutputValueCore(entry.Value, out var child, depth + 1, imageFormat, maxCollectionItems))
+                    {
+                        dictResult[key] = child;
+                    }
+                }
+                normalized = dictResult;
+                return true;
+            }
             case byte[] bytes:
                 normalized = bytes;
                 return true;
@@ -2066,7 +2183,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             var dictResult = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
             foreach (var (key, dictValue) in typedDict)
             {
-                if (TryNormalizeOutputValue(dictValue, out var child, depth + 1, imageFormat, maxCollectionItems))
+                if (TryNormalizeOutputValueCore(dictValue, out var child, depth + 1, imageFormat, maxCollectionItems))
                 {
                     dictResult[key] = child;
                 }
@@ -2085,7 +2202,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 if (string.IsNullOrWhiteSpace(key))
                     continue;
 
-                if (TryNormalizeOutputValue(entry.Value, out var child, depth + 1, imageFormat, maxCollectionItems))
+                if (TryNormalizeOutputValueCore(entry.Value, out var child, depth + 1, imageFormat, maxCollectionItems))
                 {
                     dictResult[key] = child;
                 }
@@ -2097,16 +2214,15 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
 
         if (value is IEnumerable enumerable)
         {
-            var limit = maxCollectionItems > 0 ? maxCollectionItems : MaxNormalizedCollectionItems;
             var list = new List<object?>();
             foreach (var item in enumerable)
             {
-                if (list.Count >= limit)
+                if (maxCollectionItems > 0 && list.Count >= maxCollectionItems)
                 {
                     break;
                 }
 
-                if (TryNormalizeOutputValue(item, out var child, depth + 1, imageFormat, maxCollectionItems))
+                if (TryNormalizeOutputValueCore(item, out var child, depth + 1, imageFormat, maxCollectionItems))
                 {
                     list.Add(child);
                 }
@@ -3210,7 +3326,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                         ErrorMessage = targetBindingError,
                         ExecutionOrder = completedCount,
                         IsBreakpoint = options.Breakpoints.Contains(op.Id),
-                        InputSnapshot = CloneNormalizedDictionary(SafeConvertImageWrappersToBytes(inputs, options.ImageFormat))
+                        InputSnapshot = CloneNormalizedDictionary(SafeConvertImageWrappersToBytes(inputs, options.ImageFormat, MaxNormalizedCollectionItems))
                     };
                     result.DebugOperatorResults.Add(debugResult);
                     result.OperatorResults.Add(debugResult);
@@ -3219,7 +3335,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     break;
                 }
 
-                var normalizedInputSnapshot = ConvertImageWrappersToBytes(inputs, options.ImageFormat);
+                var normalizedInputSnapshot = ConvertImageWrappersToBytes(inputs, options.ImageFormat, MaxNormalizedCollectionItems);
                 var cacheKey = (options.DebugSessionId, op.Id);
                 var cacheEnabledForOperator = options.EnableIntermediateCache &&
                     CanUseDebugIntermediateCache(op, _projectVariableContextAccessor.Current);
@@ -3239,7 +3355,10 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     operatorOutputs[op.Id] = replayedOutputs!;
                     ApplyFanOutRefCounts(op, replayedOutputs!, plan.FanOutDegrees, plan.Topology);
 
-                    var replayedSnapshot = ConvertImageWrappersToBytes(replayedOutputs!, options.ImageFormat);
+                    var replayedSnapshot = ConvertImageWrappersToBytes(replayedOutputs!, options.ImageFormat, MaxNormalizedCollectionItems);
+                    var replayedPublicOutput = ContainsOversizedCollection(replayedOutputs, MaxNormalizedCollectionItems)
+                        ? ConvertImageWrappersToBytes(replayedOutputs!, options.ImageFormat, maxCollectionItems: 0)
+                        : replayedSnapshot;
                     var cachedDebugResult = new OperatorDebugResult
                     {
                         OperatorId = op.Id,
@@ -3251,7 +3370,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                         EndTime = DateTime.UtcNow,
                         IsBreakpoint = options.Breakpoints.Contains(op.Id),
                         InputSnapshot = CloneNormalizedDictionary(normalizedInputSnapshot),
-                        OutputData = CloneNormalizedDictionary(replayedSnapshot),
+                        OutputData = CloneNormalizedDictionary(replayedPublicOutput),
                         OutputSnapshot = CloneNormalizedDictionary(replayedSnapshot)
                     };
 
@@ -3284,8 +3403,11 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 // 执行算子
                 var opResult = await ExecuteOperatorInternalAsync(op, executor, inputs, cts.Token);
                 var normalizedOutputData = opResult.IsSuccess
-                    ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat)
-                    : SafeConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat);
+                    ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, MaxNormalizedCollectionItems)
+                    : SafeConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, MaxNormalizedCollectionItems);
+                var publicOutputData = opResult.IsSuccess && ContainsOversizedCollection(opResult.OutputData, MaxNormalizedCollectionItems)
+                    ? ConvertImageWrappersToBytes(opResult.OutputData, options.ImageFormat, maxCollectionItems: 0)
+                    : normalizedOutputData;
 
                 // 创建调试结果
                 var debugOpResult = new OperatorDebugResult
@@ -3297,7 +3419,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     ErrorMessage = opResult.ErrorMessage,
                     ShortCircuitedFlow = opResult.ShortCircuitedFlow,
                     InputImage = opResult.InputImage,
-                    OutputData = CloneNormalizedDictionary(normalizedOutputData),
+                    OutputData = CloneNormalizedDictionary(publicOutputData),
                     ExecutionOrder = completedCount,
                     StartTime = DateTime.UtcNow.AddMilliseconds(-opResult.ExecutionTimeMs),
                     EndTime = DateTime.UtcNow,
@@ -3459,7 +3581,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 var imageFormat = _debugOptions.TryGetValue(debugSessionId, out var sessionOptions)
                     ? sessionOptions.ImageFormat
                     : ".png";
-                snapshot = ConvertImageWrappersToBytes(cachedPayload, imageFormat);
+                snapshot = ConvertImageWrappersToBytes(cachedPayload, imageFormat, MaxNormalizedCollectionItems);
             }
         }
 
@@ -3642,6 +3764,34 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return;
         }
 
+        if (value is CachedTypedListPayload cachedList)
+        {
+            foreach (var child in cachedList.Items)
+            {
+                DisposeDebugCachePayloadResources(child, depth + 1);
+            }
+            return;
+        }
+
+        if (value is CachedTypedArrayPayload cachedArray)
+        {
+            foreach (var child in cachedArray.Items)
+            {
+                DisposeDebugCachePayloadResources(child, depth + 1);
+            }
+            return;
+        }
+
+        if (value is CachedTypedDictionaryPayload cachedDict)
+        {
+            foreach (var entry in cachedDict.Entries)
+            {
+                DisposeDebugCachePayloadResources(entry.Key, depth + 1);
+                DisposeDebugCachePayloadResources(entry.Value, depth + 1);
+            }
+            return;
+        }
+
         if (value is IDisposable disposable and not IEnumerable)
         {
             disposable.Dispose();
@@ -3770,7 +3920,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 return CloneImageData(imageData);
 
             case Array array when array.Rank == 1:
-                return CloneSingleDimensionArray(array, depth, isRestore: false);
+                return CaptureSingleDimensionArrayForCache(array, depth);
 
             case Dictionary<string, object> dict:
             {
@@ -3786,10 +3936,10 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             }
 
             case IDictionary genericDict:
-                return CloneDictionaryPreservingType(genericDict, depth, isRestore: false);
+                return CaptureDictionaryForCache(genericDict, depth);
 
             case IList genericList:
-                return CloneListPreservingType(genericList, depth, isRestore: false);
+                return CaptureListForCache(genericList, depth);
 
             default:
                 return value is ICloneable cloneable ? cloneable.Clone() : value;
@@ -3892,8 +4042,17 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             case ImageData imageData:
                 return CloneImageData(imageData);
 
+            case CachedTypedArrayPayload cachedArray:
+                return RestoreTypedArrayFromCache(cachedArray, depth, replayedBareMats);
+
+            case CachedTypedDictionaryPayload cachedDict:
+                return RestoreTypedDictionaryFromCache(cachedDict, depth, replayedBareMats);
+
+            case CachedTypedListPayload cachedList:
+                return RestoreTypedListFromCache(cachedList, depth, replayedBareMats);
+
             case Array array when array.Rank == 1:
-                return CloneSingleDimensionArray(array, depth, isRestore: true, replayedBareMats);
+                return (Array)array.Clone();
 
             case Dictionary<string, object> dict:
             {
@@ -3904,12 +4063,6 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 }
                 return copy;
             }
-
-            case IDictionary genericDict:
-                return CloneDictionaryPreservingType(genericDict, depth, isRestore: true, replayedBareMats);
-
-            case IList genericList:
-                return CloneListPreservingType(genericList, depth, isRestore: true, replayedBareMats);
 
             default:
                 return value is ICloneable cloneable ? cloneable.Clone() : value;
@@ -3936,7 +4089,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         return copy;
     }
 
-    private static Array CloneSingleDimensionArray(Array source, int depth, bool isRestore, List<Mat>? replayedBareMats = null)
+    private static object CaptureSingleDimensionArrayForCache(Array source, int depth)
     {
         var elementType = source.GetType().GetElementType()!;
         if (IsImmutableArrayElementType(elementType))
@@ -3944,14 +4097,22 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return (Array)source.Clone();
         }
 
-        var copy = Array.CreateInstance(elementType, source.Length);
+        var items = new object?[source.Length];
         for (var i = 0; i < source.Length; i++)
         {
-            var elem = source.GetValue(i);
-            var cloned = isRestore
-                ? RestoreRuntimeValueFromDebugCache(elem, depth + 1, replayedBareMats)
-                : CaptureRuntimeValueForDebugCache(elem, depth + 1);
-            copy.SetValue(cloned, i);
+            items[i] = CaptureRuntimeValueForDebugCache(source.GetValue(i), depth + 1);
+        }
+
+        return new CachedTypedArrayPayload(elementType, items);
+    }
+
+    private static Array RestoreTypedArrayFromCache(CachedTypedArrayPayload payload, int depth, List<Mat>? replayedBareMats)
+    {
+        var copy = Array.CreateInstance(payload.ElementType, payload.Items.Count);
+        for (var i = 0; i < payload.Items.Count; i++)
+        {
+            var restored = RestoreRuntimeValueFromDebugCache(payload.Items[i], depth + 1, replayedBareMats);
+            copy.SetValue(restored, i);
         }
 
         return copy;
@@ -3970,75 +4131,116 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
         elementType == typeof(RunLength) ||
         (elementType.IsValueType && string.Equals(elementType.Namespace, "OpenCvSharp", StringComparison.Ordinal));
 
-    private static object CloneDictionaryPreservingType(IDictionary source, int depth, bool isRestore, List<Mat>? replayedBareMats = null)
+    private static CachedTypedDictionaryPayload CaptureDictionaryForCache(IDictionary source, int depth)
     {
-        var concreteType = source.GetType();
-        if (concreteType.GetConstructor(Type.EmptyTypes) != null &&
-            Activator.CreateInstance(concreteType) is IDictionary typedClone)
+        var entries = new List<KeyValuePair<object, object?>>(source.Count);
+        foreach (DictionaryEntry entry in source)
         {
-            foreach (DictionaryEntry entry in source)
+            var capturedKey = CaptureRuntimeValueForDebugCache(entry.Key, depth + 1);
+            if (capturedKey == null)
             {
-                var clonedKey = isRestore
-                    ? RestoreRuntimeValueFromDebugCache(entry.Key, depth + 1, replayedBareMats)
-                    : CaptureRuntimeValueForDebugCache(entry.Key, depth + 1);
-                if (clonedKey == null)
+                continue;
+            }
+
+            var capturedVal = CaptureRuntimeValueForDebugCache(entry.Value, depth + 1);
+            entries.Add(new KeyValuePair<object, object?>(capturedKey, capturedVal));
+        }
+
+        return new CachedTypedDictionaryPayload(source.GetType(), entries);
+    }
+
+    private static object RestoreTypedDictionaryFromCache(CachedTypedDictionaryPayload payload, int depth, List<Mat>? replayedBareMats)
+    {
+        if (payload.ConcreteDictionaryType.GetConstructor(Type.EmptyTypes) != null &&
+            Activator.CreateInstance(payload.ConcreteDictionaryType) is IDictionary typedClone &&
+            !typedClone.IsReadOnly)
+        {
+            foreach (var entry in payload.Entries)
+            {
+                var restoredKey = RestoreRuntimeValueFromDebugCache(entry.Key, depth + 1, replayedBareMats);
+                if (restoredKey == null)
                 {
                     continue;
                 }
 
-                var clonedVal = isRestore
-                    ? RestoreRuntimeValueFromDebugCache(entry.Value, depth + 1, replayedBareMats)
-                    : CaptureRuntimeValueForDebugCache(entry.Value, depth + 1);
-                typedClone[clonedKey] = clonedVal;
+                typedClone[restoredKey] = RestoreRuntimeValueFromDebugCache(entry.Value, depth + 1, replayedBareMats);
             }
 
             return typedClone;
         }
 
         var fallback = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        foreach (DictionaryEntry entry in source)
+        foreach (var entry in payload.Entries)
         {
-            var key = entry.Key?.ToString();
-            if (string.IsNullOrWhiteSpace(key))
+            var restoredKey = RestoreRuntimeValueFromDebugCache(entry.Key, depth + 1, replayedBareMats)?.ToString();
+            if (string.IsNullOrWhiteSpace(restoredKey))
             {
                 continue;
             }
 
-            fallback[key] = isRestore
-                ? RestoreRuntimeValueFromDebugCache(entry.Value, depth + 1, replayedBareMats)
-                : CaptureRuntimeValueForDebugCache(entry.Value, depth + 1);
+            fallback[restoredKey] = RestoreRuntimeValueFromDebugCache(entry.Value, depth + 1, replayedBareMats);
         }
 
         return fallback;
     }
 
-    private static object CloneListPreservingType(IList source, int depth, bool isRestore, List<Mat>? replayedBareMats = null)
+    private static CachedTypedListPayload CaptureListForCache(IList source, int depth)
     {
-        var concreteType = source.GetType();
-        if (!concreteType.IsArray &&
-            concreteType.GetConstructor(Type.EmptyTypes) != null &&
-            Activator.CreateInstance(concreteType) is IList typedClone)
+        var items = new List<object?>(source.Count);
+        foreach (var item in source)
         {
-            foreach (var item in source)
+            items.Add(CaptureRuntimeValueForDebugCache(item, depth + 1));
+        }
+
+        return new CachedTypedListPayload(source.GetType(), items);
+    }
+
+    private static object RestoreTypedListFromCache(CachedTypedListPayload payload, int depth, List<Mat>? replayedBareMats)
+    {
+        var restoredItems = new List<object?>(payload.Items.Count);
+        foreach (var item in payload.Items)
+        {
+            restoredItems.Add(RestoreRuntimeValueFromDebugCache(item, depth + 1, replayedBareMats));
+        }
+
+        if (!payload.ConcreteListType.IsArray &&
+            payload.ConcreteListType.GetConstructor(Type.EmptyTypes) != null &&
+            Activator.CreateInstance(payload.ConcreteListType) is IList typedClone &&
+            !typedClone.IsReadOnly)
+        {
+            foreach (var restored in restoredItems)
             {
-                var cloned = isRestore
-                    ? RestoreRuntimeValueFromDebugCache(item, depth + 1, replayedBareMats)
-                    : CaptureRuntimeValueForDebugCache(item, depth + 1);
-                typedClone.Add(cloned);
+                typedClone.Add(restored);
             }
 
             return typedClone;
         }
 
-        var fallback = new List<object?>(source.Count);
-        foreach (var item in source)
+        var genericEnumerableInterface = payload.ConcreteListType
+            .GetInterfaces()
+            .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
+        if (genericEnumerableInterface != null)
         {
-            fallback.Add(isRestore
-                ? RestoreRuntimeValueFromDebugCache(item, depth + 1, replayedBareMats)
-                : CaptureRuntimeValueForDebugCache(item, depth + 1));
+            var elemType = genericEnumerableInterface.GetGenericArguments()[0];
+            var genericListType = typeof(List<>).MakeGenericType(elemType);
+            if (Activator.CreateInstance(genericListType) is IList fallbackTypedList)
+            {
+                foreach (var restored in restoredItems)
+                {
+                    fallbackTypedList.Add(restored);
+                }
+
+                if (payload.ConcreteListType.IsGenericType &&
+                    payload.ConcreteListType.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>))
+                {
+                    return Activator.CreateInstance(payload.ConcreteListType, fallbackTypedList) ?? fallbackTypedList;
+                }
+
+                return fallbackTypedList;
+            }
         }
 
-        return fallback;
+        return restoredItems;
     }
 
     internal static long EstimateDebugCacheSize(object? value, int depth = 0)
@@ -4059,6 +4261,15 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             byte[] bytes => bytes.LongLength,
             CachedEncodedImagePayload encodedImage => encodedImage.Bytes.LongLength,
             CachedRawImagePayload rawImage => AddClamped(32L, rawImage.RawBytes.LongLength),
+            CachedTypedListPayload cachedList => AddClamped(48L, EstimateEnumerableSize(cachedList.Items, depth + 1)),
+            CachedTypedArrayPayload cachedArray => AddClamped(48L, EstimateEnumerableSize(cachedArray.Items, depth + 1)),
+            CachedTypedDictionaryPayload cachedDict => AddClamped(
+                64L,
+                cachedDict.Entries.Aggregate(
+                    0L,
+                    (acc, entry) => AddClamped(
+                        acc,
+                        AddClamped(EstimateDebugCacheSize(entry.Key, depth + 1), EstimateDebugCacheSize(entry.Value, depth + 1))))),
             ImageWrapper wrapper => EstimateImageWrapperBytes(wrapper),
             Mat mat => EstimateMatBytes(mat),
             PointCloud.PointCloud pointCloud => EstimatePointCloudBytes(pointCloud),
@@ -4437,7 +4648,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return;
         }
 
-        if (!TryNormalizeOutputValue(
+        if (!TryNormalizeOutputValueCore(
                 value,
                 out var normalized,
                 depth: 0,

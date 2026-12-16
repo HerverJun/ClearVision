@@ -744,6 +744,151 @@ public sealed class EngineExecutionLayerRemediationTests
         var snapshotList = result.IntermediateResults[upstream.Id]["ContourPoints"]
             .Should().BeAssignableTo<IReadOnlyCollection<object?>>().Subject;
         snapshotList.Count.Should().Be(FlowExecutionService.MaxNormalizedCollectionItems);
+        var outputSnapshotList = result.DebugOperatorResults[0].OutputSnapshot!["ContourPoints"]
+            .Should().BeAssignableTo<IReadOnlyCollection<object?>>().Subject;
+        outputSnapshotList.Count.Should().Be(FlowExecutionService.MaxNormalizedCollectionItems);
+        var publicOperatorOutputList = result.DebugOperatorResults[0].OutputData!["ContourPoints"]
+            .Should().BeAssignableTo<IReadOnlyCollection<object?>>().Subject;
+        publicOperatorOutputList.Count.Should().Be(totalItems, "public OperatorExecutionResult.OutputData must retain complete collection");
+    }
+
+    [Fact]
+    public async Task ExecuteFlowAsync_WhenFinalOutputExceedsSnapshotCap_ShouldRetainCompletePublicOutputCollection()
+    {
+        var totalItems = FlowExecutionService.MaxNormalizedCollectionItems + 1200;
+
+        var contourExec = Substitute.For<IOperatorExecutor>();
+        contourExec.OperatorType.Returns(OperatorType.ContourDetection);
+        contourExec.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        contourExec.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+            {
+                ["Contours"] = Enumerable.Range(0, totalItems).ToList(),
+                ["Count"] = totalItems
+            })));
+
+        using var sut = new FlowExecutionService(
+            [contourExec],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("FormalUntruncatedOutputFlow");
+        var op = new Operator(Guid.NewGuid(), "FindContours", OperatorType.ContourDetection, 0, 0);
+        op.LoadOutputPort(Guid.NewGuid(), "Contours", PortDataType.Any);
+        flow.AddOperator(op);
+
+        var formalResult = await sut.ExecuteFlowAsync(flow);
+        formalResult.IsSuccess.Should().BeTrue(formalResult.ErrorMessage);
+        var formalList = formalResult.OutputData!["Contours"]
+            .Should().BeAssignableTo<IReadOnlyCollection<object?>>().Subject;
+        formalList.Count.Should().Be(totalItems);
+
+        var debugSessionId = Guid.NewGuid();
+        var debugResult = await sut.ExecuteFlowDebugAsync(flow, new DebugOptions { DebugSessionId = debugSessionId });
+        debugResult.IsSuccess.Should().BeTrue(debugResult.ErrorMessage);
+        var debugPublicList = debugResult.OutputData!["Contours"]
+            .Should().BeAssignableTo<IReadOnlyCollection<object?>>().Subject;
+        debugPublicList.Count.Should().Be(totalItems);
+        var intermediateBounded = sut.GetDebugIntermediateResult(debugSessionId, op.Id)!["Contours"]
+            .Should().BeAssignableTo<IReadOnlyCollection<object?>>().Subject;
+        intermediateBounded.Count.Should().Be(FlowExecutionService.MaxNormalizedCollectionItems);
+    }
+
+    [Fact]
+    public async Task ExecuteFlowDebugAsync_WhenOperatorEmitsTypedImageWrapperCollections_ShouldCacheAndReplayTypedCollections()
+    {
+        var pngBytes1 = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 1 };
+        var pngBytes2 = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 2 };
+        var upstreamExecCount = 0;
+        var downstreamObservedTileCounts = new List<int>();
+
+        var tilingExec = Substitute.For<IOperatorExecutor>();
+        tilingExec.OperatorType.Returns(OperatorType.ImageTiling);
+        tilingExec.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        tilingExec.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref upstreamExecCount);
+                return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["Tiles"] = new List<ImageWrapper>
+                    {
+                        new(pngBytes1.ToArray()),
+                        new(pngBytes2.ToArray())
+                    },
+                    ["TileArray"] = new[]
+                    {
+                        new ImageWrapper(pngBytes1.ToArray())
+                    },
+                    ["TileMap"] = new Dictionary<string, ImageWrapper>
+                    {
+                        ["Primary"] = new(pngBytes2.ToArray())
+                    }
+                }));
+            });
+
+        var consumerExec = Substitute.For<IOperatorExecutor>();
+        consumerExec.OperatorType.Returns(OperatorType.ResultJudgment);
+        consumerExec.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        consumerExec.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var inputs = callInfo.ArgAt<Dictionary<string, object>>(1);
+                var tiles = inputs["Tiles"].Should().BeOfType<List<ImageWrapper>>().Subject;
+                tiles.Should().HaveCount(2);
+                tiles[0].GetBytes().Should().Equal(pngBytes1);
+                tiles[1].GetBytes().Should().Equal(pngBytes2);
+                downstreamObservedTileCounts.Add(tiles.Count);
+                return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["TileCount"] = tiles.Count
+                }));
+            });
+
+        using var sut = new FlowExecutionService(
+            [tilingExec, consumerExec],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("ImageTilingCacheReplayFlow");
+        var tilingOp = new Operator(Guid.NewGuid(), "Tiling", OperatorType.ImageTiling, 0, 0);
+        var tilesOutPort = Guid.NewGuid();
+        tilingOp.LoadOutputPort(tilesOutPort, "Tiles", PortDataType.Any);
+
+        var consumerOp = new Operator(Guid.NewGuid(), "TileConsumer", OperatorType.ResultJudgment, 160, 0);
+        var tilesInPort = Guid.NewGuid();
+        consumerOp.LoadInputPort(tilesInPort, "Tiles", PortDataType.Any, true);
+        consumerOp.AddParameter(new Parameter(Guid.NewGuid(), "RunTag", "RunTag", string.Empty, "string", "pass-1"));
+
+        flow.AddOperator(tilingOp);
+        flow.AddOperator(consumerOp);
+        flow.AddConnection(new OperatorConnection(tilingOp.Id, tilesOutPort, consumerOp.Id, tilesInPort));
+
+        var sessionId = Guid.NewGuid();
+        var firstRun = await sut.ExecuteFlowDebugAsync(flow, new DebugOptions
+        {
+            DebugSessionId = sessionId,
+            EnableIntermediateCache = true
+        });
+        firstRun.IsSuccess.Should().BeTrue(firstRun.ErrorMessage);
+        upstreamExecCount.Should().Be(1);
+
+        // Modify downstream parameter so upstream hits debug cache and replays List<ImageWrapper>
+        consumerOp.Parameters[0].SetValue("pass-2");
+        var secondRun = await sut.ExecuteFlowDebugAsync(flow, new DebugOptions
+        {
+            DebugSessionId = sessionId,
+            EnableIntermediateCache = true
+        });
+        secondRun.IsSuccess.Should().BeTrue(secondRun.ErrorMessage);
+        upstreamExecCount.Should().Be(1, "cached ImageTiling output should replay without re-executing upstream");
+        downstreamObservedTileCounts.Should().Equal(2, 2);
+
+        var cachedSnapshot = sut.GetDebugIntermediateResult(sessionId, tilingOp.Id);
+        cachedSnapshot.Should().NotBeNull();
+        var snapshotTiles = cachedSnapshot!["Tiles"].Should().BeAssignableTo<IReadOnlyList<object?>>().Subject;
+        snapshotTiles.Should().HaveCount(2);
+        snapshotTiles[0].Should().BeOfType<byte[]>().Which.Should().Equal(pngBytes1);
     }
 
     [Fact]
