@@ -561,6 +561,87 @@ public sealed class NPointCalibrationCoreTests
         (p1.Y - p0.Y).Should().Be(p1.X - p0.X);
     }
 
+    [Fact]
+    public void GeometryValidation_WithExtremeRansacOutliers_ShouldAcceptValidInlierGrids_AndRejectCollinearCoreWithFarOutlier()
+    {
+        // 1. Exact regression for 8-point affine grid + 1 extreme RANSAC outlier (2e8, -2e8):
+        // global bounding-box span is ~2e8, which previously inflated minArea to 4e12 and rejected valid inlier grids.
+        var affineInliersWithExtremeOutlier = new List<NPointCalibrationPointPair>
+        {
+            new(new Position(20.0, 20.0), new Position(20.0, 5.0)),
+            new(new Position(120.0, 20.0), new Position(70.0, 5.0)),
+            new(new Position(20.0, 100.0), new Position(20.0, 45.0)),
+            new(new Position(120.0, 100.0), new Position(70.0, 45.0)),
+            new(new Position(60.0, 50.0), new Position(40.0, 20.0)),
+            new(new Position(90.0, 75.0), new Position(55.0, 32.5)),
+            new(new Position(45.0, 85.0), new Position(32.5, 37.5)),
+            new(new Position(110.0, 40.0), new Position(65.0, 15.0)),
+            new(new Position(50.0, 50.0), new Position(2e8, -2e8))
+        };
+
+        NPointCalibrationCore.TryValidatePointCorrespondences(
+                affineInliersWithExtremeOutlier,
+                NPointCalibrationMode.Affine,
+                out var affineOutlierErr)
+            .Should().BeTrue(affineOutlierErr);
+
+        // 2. 9-point 3x3 perspective grid (1.0 mm world spacing) + 1e12 outlier:
+        // verifies neither pairwise duplicate distance nor 4-point projective basis is poisoned by 1e12 global span.
+        var perspectiveWith1e12Outlier = new List<NPointCalibrationPointPair>();
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                perspectiveWith1e12Outlier.Add(new NPointCalibrationPointPair(
+                    new Position(10.0 + (c * 50.0), 10.0 + (r * 50.0)),
+                    new Position(1.0 + (c * 1.0), 1.0 + (r * 1.0))));
+            }
+        }
+        perspectiveWith1e12Outlier.Add(new NPointCalibrationPointPair(
+            new Position(35.0, 35.0),
+            new Position(1e12, -1e12)));
+
+        NPointCalibrationCore.TryValidatePointCorrespondences(
+                perspectiveWith1e12Outlier,
+                NPointCalibrationMode.Perspective,
+                out var perspOutlierErr)
+            .Should().BeTrue(perspOutlierErr);
+
+        // 3. Large N=62 (>36 candidate sampling threshold) embedded basis + 2 extreme outliers:
+        var largeWithOutliers = new List<NPointCalibrationPointPair>();
+        for (var i = 0; i < 57; i++)
+        {
+            largeWithOutliers.Add(new NPointCalibrationPointPair(
+                new Position(i * 10.0, 0.0),
+                new Position(i * 2.0, 0.0)));
+        }
+        largeWithOutliers.Add(new NPointCalibrationPointPair(new Position(100.0, 200.0), new Position(20.0, 40.0)));
+        largeWithOutliers.Add(new NPointCalibrationPointPair(new Position(50.0, 100.0), new Position(10.0, 20.0)));
+        largeWithOutliers.Add(new NPointCalibrationPointPair(new Position(330.0, 100.0), new Position(66.0, 20.0)));
+        largeWithOutliers.Add(new NPointCalibrationPointPair(new Position(25.0, 25.0), new Position(2e8, -2e8)));
+        largeWithOutliers.Add(new NPointCalibrationPointPair(new Position(75.0, 25.0), new Position(-5e9, 3e9)));
+
+        NPointCalibrationCore.TryValidatePointCorrespondences(
+                largeWithOutliers,
+                NPointCalibrationMode.Perspective,
+                out var largeOutlierErr)
+            .Should().BeTrue(largeOutlierErr);
+
+        // 4. Adversarial check: collinear core points + 1 perpendicular far outlier (2e8, -2e8) MUST still fail closed!
+        var collinearCorePlusFarOutlier = new[]
+        {
+            new Position(0.0, 0.0),
+            new Position(10.0, 10.0),
+            new Position(20.0, 20.0),
+            new Position(30.0, 30.0),
+            new Position(40.0, 40.0),
+            new Position(2e8, -2e8)
+        };
+        NPointCalibrationCore.TryValidatePointSet(collinearCorePlusFarOutlier, requiredCount: 3, "WorldPoint", out var needleErr)
+            .Should().BeFalse();
+        needleErr.Should().Contain("degenerate");
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("NPoint", OperatorType.NPointCalibration, 0, 0);

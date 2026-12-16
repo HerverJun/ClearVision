@@ -69,9 +69,38 @@ internal static class PerspectiveTransformCore
     public static ValidationResult ValidateParameters(Operator @operator)
     {
         ArgumentNullException.ThrowIfNull(@operator);
-        return TryResolveSettings(@operator, inputs: null, out _, out var error)
+
+        // 静态参数校验阶段无连接与运行时输入上下文；当流程通过 SrcPoints/DstPoints 端口供电时，
+        // SrcPointsJson/DstPointsJson 与 16 个旧版独立坐标均由 SatisfiedByInputPorts 覆盖并被执行期忽略。
+        // 因此此处仅校验无条件生效的输出画布尺寸，静态点集解析与四边形单应几何校验延后至执行期按实际激活层级闭环。
+        return TryResolveOutputDimensions(@operator, out _, out _, out var error)
             ? ValidationResult.Valid()
             : ValidationResult.Invalid(error);
+    }
+
+    private static bool TryResolveOutputDimensions(
+        Operator @operator,
+        out int outputWidth,
+        out int outputHeight,
+        out string error)
+    {
+        outputWidth = 0;
+        outputHeight = 0;
+        error = string.Empty;
+
+        if (!TryReadStrictIntParam(@operator, "OutputWidth", DefaultOutputWidth, out outputWidth) ||
+            outputWidth < MinOutputDimension || outputWidth > MaxOutputDimension)
+        {
+            return Fail($"输出宽度必须是 {MinOutputDimension}-{MaxOutputDimension} 之间的整数。", out error);
+        }
+
+        if (!TryReadStrictIntParam(@operator, "OutputHeight", DefaultOutputHeight, out outputHeight) ||
+            outputHeight < MinOutputDimension || outputHeight > MaxOutputDimension)
+        {
+            return Fail($"输出高度必须是 {MinOutputDimension}-{MaxOutputDimension} 之间的整数。", out error);
+        }
+
+        return true;
     }
 
     public static bool TryResolveSettings(
@@ -84,16 +113,9 @@ internal static class PerspectiveTransformCore
         settings = null!;
         error = string.Empty;
 
-        if (!TryReadStrictIntParam(@operator, "OutputWidth", DefaultOutputWidth, out var outputWidth) ||
-            outputWidth < MinOutputDimension || outputWidth > MaxOutputDimension)
+        if (!TryResolveOutputDimensions(@operator, out var outputWidth, out var outputHeight, out error))
         {
-            return Fail($"输出宽度必须是 {MinOutputDimension}-{MaxOutputDimension} 之间的整数。", out error);
-        }
-
-        if (!TryReadStrictIntParam(@operator, "OutputHeight", DefaultOutputHeight, out var outputHeight) ||
-            outputHeight < MinOutputDimension || outputHeight > MaxOutputDimension)
-        {
-            return Fail($"输出高度必须是 {MinOutputDimension}-{MaxOutputDimension} 之间的整数。", out error);
+            return false;
         }
 
         var hasSrcPortKey = TryGetInputEntry(inputs, "SrcPoints", out var rawSrcPort);

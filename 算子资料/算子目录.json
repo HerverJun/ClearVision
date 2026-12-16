@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-16T11:31:40.8442794+00:00",
-  "generationFingerprint": "5DD60C9FE3CEFB605780CAE3E538AA9C383392F06012853C44EA28EB9AB6C8B6",
+  "generatedAt": "2026-12-16T14:21:00.8146611+00:00",
+  "generationFingerprint": "A9DB914F5E1EDA156A5CDC341D962FF5BB2C1F97C4A1E06B1A288049B2F00E3D",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -9519,7 +9519,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PerspectiveTransformCore",
         "type:ClearVision.Product.Infrastructure.Operators.PerspectiveTransformImageContractProvider"
       ],
-      "generationFingerprint": "056CC813FFEB89AB0095560007CB8A9F537AD7625CC662B1B345D211C771A387",
+      "generationFingerprint": "A27F08C0F666131E79030CF71B10D923C2CB419D87DFB669F1F949F6C58B4F1F",
       "docPath": "算子资料/算子名片/PerspectiveTransform.md"
     },
     {
@@ -44351,7 +44351,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "00D1DE18BB8630946B988EC2B81FECBB4996C45DBA6E8161250703E53DA23F4E",
+      "generationFingerprint": "894831F1A59631E13F1B7F6FD6F54BB16F65D16BC2737C0E72B17C63D0A16F8F",
       "docPath": "算子资料/算子名片/NPointCalibration.md"
     },
     {

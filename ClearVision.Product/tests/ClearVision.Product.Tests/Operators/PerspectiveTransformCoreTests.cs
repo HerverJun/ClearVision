@@ -326,6 +326,58 @@ public sealed class PerspectiveTransformCoreTests
         }
     }
 
+    [Fact]
+    public void ValidateParameters_ShouldDeferPortOverridablePointGeometry_WhileRejectingInvalidOutputDimensions()
+    {
+        // 当流程通过 SrcPoints/DstPoints 端口输入点集时，静态旧版坐标可能保留重合零值或历史残余 JSON；
+        // ValidateParameters（无连接上下文，供 ValidateFlow 与 RuntimePackageExporter 调用）不得误拒该节点。
+        var coincidentLegacyOp = CreateOperator(
+            ("SrcX1", 0.0), ("SrcY1", 0.0),
+            ("SrcX2", 0.0), ("SrcY2", 0.0),
+            ("SrcX3", 0.0), ("SrcY3", 0.0),
+            ("SrcX4", 0.0), ("SrcY4", 0.0),
+            ("OutputWidth", 640),
+            ("OutputHeight", 480));
+
+        PerspectiveTransformCore.ValidateParameters(coincidentLegacyOp).IsValid.Should().BeTrue();
+
+        // 若执行期确实未连入端口，TryResolveSettings 仍严格失败关闭拦截退化四边形
+        PerspectiveTransformCore.TryResolveSettings(coincidentLegacyOp, inputs: null, out _, out var noPortError)
+            .Should().BeFalse();
+        noPortError.Should().NotBeNullOrWhiteSpace();
+
+        // 若执行期连入合法 SrcPoints/DstPoints 端口，则完全忽略重合旧版坐标并成功求解
+        var portInputs = new Dictionary<string, object>
+        {
+            ["SrcPoints"] = new[]
+            {
+                new Position(0, 0),
+                new Position(120, 0),
+                new Position(120, 90),
+                new Position(0, 90)
+            },
+            ["DstPoints"] = new[]
+            {
+                new Position(0, 0),
+                new Position(240, 0),
+                new Position(240, 180),
+                new Position(0, 180)
+            }
+        };
+        PerspectiveTransformCore.TryResolveSettings(coincidentLegacyOp, portInputs, out var resolved, out var portError)
+            .Should().BeTrue(portError);
+        resolved.SourceTier.Should().Be(PerspectivePointSourceTier.InputPorts);
+
+        // 无条件生效的 OutputWidth / OutputHeight 非法值必须在 ValidateParameters 阶段直接拦截
+        foreach (var badDim in new object[] { 0, -10, 8193, 640.5, "NaN", true })
+        {
+            PerspectiveTransformCore.ValidateParameters(CreateOperator(("OutputWidth", badDim))).IsValid
+                .Should().BeFalse($"OutputWidth={badDim} must fail ValidateParameters");
+            PerspectiveTransformCore.ValidateParameters(CreateOperator(("OutputHeight", badDim))).IsValid
+                .Should().BeFalse($"OutputHeight={badDim} must fail ValidateParameters");
+        }
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value)[] parameters)
     {
         var op = new Operator("perspective", OperatorType.PerspectiveTransform, 0, 0);

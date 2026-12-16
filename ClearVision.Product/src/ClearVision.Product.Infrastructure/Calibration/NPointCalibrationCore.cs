@@ -295,22 +295,24 @@ internal static class NPointCalibrationCore
         if (!double.IsFinite(spanX) || !double.IsFinite(spanY))
         { error = $"{pointName} coordinate span overflows finite bounds."; return false; }
 
-        var scale = Math.Max(spanX, spanY);
-        var minDuplicateDistance = Math.Max(MinPointDistance, scale * 1e-9);
         for (var i = 0; i < points.Count; i++)
         {
+            var pi = points[i];
+            var magI = Math.Max(Math.Abs(pi.X), Math.Abs(pi.Y));
             for (var j = i + 1; j < points.Count; j++)
             {
-                if (double.Hypot(points[i].X - points[j].X, points[i].Y - points[j].Y) <= minDuplicateDistance)
+                var pj = points[j];
+                var pairMagnitude = Math.Max(magI, Math.Max(Math.Abs(pj.X), Math.Abs(pj.Y)));
+                var minDuplicateDistance = Math.Max(MinPointDistance, pairMagnitude * 1e-11);
+                if (double.Hypot(pi.X - pj.X, pi.Y - pj.Y) <= minDuplicateDistance)
                 { error = $"{pointName} contains duplicate or near-duplicate points."; return false; }
             }
         }
 
-        var minArea = ComputeMinTriangleAreaThreshold(scale);
-        if (GetMaxTriangleArea(points) < minArea)
+        if (!HasNonDegenerateTriangle(points))
         { error = $"{pointName} is geometrically degenerate (nearly collinear)."; return false; }
 
-        if (requiredCount >= 4 && !HasProjectiveFourPointBasis(points, minArea))
+        if (requiredCount >= 4 && !HasProjectiveFourPointBasis(points))
         { error = $"{pointName} is projectively degenerate (no four points in general position; three or more points are collinear)."; return false; }
 
         return true;
@@ -325,8 +327,6 @@ internal static class NPointCalibrationCore
         if (srcPoints is null || dstPoints is null || srcPoints.Count != dstPoints.Count || srcPoints.Count < 4)
         { error = "Perspective mode requires at least 4 matched point pairs."; return false; }
 
-        var srcMinArea = ComputeMinTriangleAreaThreshold(ComputePointSetScale(srcPoints));
-        var dstMinArea = ComputeMinTriangleAreaThreshold(ComputePointSetScale(dstPoints));
         var candidateIndices = SelectCandidateBasisIndices(srcPoints, dstPoints, maxCandidates: 36);
 
         for (var a = 0; a < candidateIndices.Count - 3; a++)
@@ -338,15 +338,15 @@ internal static class NPointCalibrationCore
                 for (var c = b + 1; c < candidateIndices.Count - 1; c++)
                 {
                     var k = candidateIndices[c];
-                    if (ComputeTriangleArea(srcPoints[i], srcPoints[j], srcPoints[k]) < srcMinArea ||
-                        ComputeTriangleArea(dstPoints[i], dstPoints[j], dstPoints[k]) < dstMinArea)
+                    if (!IsTriangleNonDegenerate(srcPoints[i], srcPoints[j], srcPoints[k]) ||
+                        !IsTriangleNonDegenerate(dstPoints[i], dstPoints[j], dstPoints[k]))
                         continue;
 
                     for (var d = c + 1; d < candidateIndices.Count; d++)
                     {
                         var l = candidateIndices[d];
-                        if (IsRemainingQuadTrianglesNonDegenerate(srcPoints, i, j, k, l, srcMinArea) &&
-                            IsRemainingQuadTrianglesNonDegenerate(dstPoints, i, j, k, l, dstMinArea))
+                        if (IsRemainingQuadTrianglesNonDegenerate(srcPoints, i, j, k, l) &&
+                            IsRemainingQuadTrianglesNonDegenerate(dstPoints, i, j, k, l))
                             return true;
                     }
                 }
@@ -1261,9 +1261,28 @@ internal static class NPointCalibrationCore
         rms = max * Math.Sqrt(scaledSumSq / count);
     }
 
-    private static bool HasProjectiveFourPointBasis(IReadOnlyList<Position> points, double minArea)
+    private static bool HasNonDegenerateTriangle(IReadOnlyList<Position> points)
     {
-        var candidates = SelectSingleSetCandidateIndices(points, maxCandidates: 36, minArea: minArea);
+        var candidates = SelectSingleSetCandidateIndices(points, maxCandidates: 48);
+        for (var a = 0; a < candidates.Count - 2; a++)
+        {
+            var p0 = points[candidates[a]];
+            for (var b = a + 1; b < candidates.Count - 1; b++)
+            {
+                var p1 = points[candidates[b]];
+                for (var c = b + 1; c < candidates.Count; c++)
+                {
+                    if (IsTriangleNonDegenerate(p0, p1, points[candidates[c]]))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool HasProjectiveFourPointBasis(IReadOnlyList<Position> points)
+    {
+        var candidates = SelectSingleSetCandidateIndices(points, maxCandidates: 36);
         for (var a = 0; a < candidates.Count - 3; a++)
         {
             var i = candidates[a];
@@ -1273,9 +1292,9 @@ internal static class NPointCalibrationCore
                 for (var c = b + 1; c < candidates.Count - 1; c++)
                 {
                     var k = candidates[c];
-                    if (ComputeTriangleArea(points[i], points[j], points[k]) < minArea) continue;
+                    if (!IsTriangleNonDegenerate(points[i], points[j], points[k])) continue;
                     for (var d = c + 1; d < candidates.Count; d++)
-                        if (IsRemainingQuadTrianglesNonDegenerate(points, i, j, k, candidates[d], minArea))
+                        if (IsRemainingQuadTrianglesNonDegenerate(points, i, j, k, candidates[d]))
                             return true;
                 }
             }
@@ -1284,17 +1303,34 @@ internal static class NPointCalibrationCore
     }
 
     private static bool IsRemainingQuadTrianglesNonDegenerate(
-        IReadOnlyList<Position> points, int i, int j, int k, int l, double minArea) =>
-        ComputeTriangleArea(points[i], points[j], points[l]) >= minArea &&
-        ComputeTriangleArea(points[i], points[k], points[l]) >= minArea &&
-        ComputeTriangleArea(points[j], points[k], points[l]) >= minArea;
+        IReadOnlyList<Position> points, int i, int j, int k, int l) =>
+        IsTriangleNonDegenerate(points[i], points[j], points[l]) &&
+        IsTriangleNonDegenerate(points[i], points[k], points[l]) &&
+        IsTriangleNonDegenerate(points[j], points[k], points[l]);
+
+    private static bool IsTriangleNonDegenerate(Position a, Position b, Position c)
+    {
+        var ab = double.Hypot(b.X - a.X, b.Y - a.Y);
+        var bc = double.Hypot(c.X - b.X, c.Y - b.Y);
+        var ca = double.Hypot(a.X - c.X, a.Y - c.Y);
+        var maxEdge = Math.Max(ab, Math.Max(bc, ca));
+        if (!double.IsFinite(maxEdge) || maxEdge <= MinPointDistance)
+            return false;
+
+        var area = ComputeTriangleArea(a, b, c);
+        if (!double.IsFinite(area))
+            return false;
+
+        var minArea = Math.Max(1e-8, maxEdge * maxEdge * 1e-4);
+        return area >= minArea;
+    }
 
     private static IReadOnlyList<int> SelectSingleSetCandidateIndices(
-        IReadOnlyList<Position> points, int maxCandidates, double minArea)
+        IReadOnlyList<Position> points, int maxCandidates)
     {
         if (points.Count <= maxCandidates) return Enumerable.Range(0, points.Count).ToArray();
         var selected = new HashSet<int>();
-        AddExtremalAndIncidenceWitnesses(points, minArea, selected);
+        AddExtremalAndIncidenceWitnesses(points, selected);
         var stride = Math.Max(1, points.Count / Math.Max(1, maxCandidates - selected.Count));
         for (var i = 0; i < points.Count && selected.Count < maxCandidates; i += stride) selected.Add(i);
         return selected.OrderBy(idx => idx).ToArray();
@@ -1305,19 +1341,71 @@ internal static class NPointCalibrationCore
     {
         if (srcPoints.Count <= maxCandidates) return Enumerable.Range(0, srcPoints.Count).ToArray();
         var selected = new HashSet<int>();
-        AddExtremalAndIncidenceWitnesses(srcPoints, ComputeMinTriangleAreaThreshold(ComputePointSetScale(srcPoints)), selected);
-        AddExtremalAndIncidenceWitnesses(dstPoints, ComputeMinTriangleAreaThreshold(ComputePointSetScale(dstPoints)), selected);
+        AddExtremalAndIncidenceWitnesses(srcPoints, selected);
+        AddExtremalAndIncidenceWitnesses(dstPoints, selected);
         var stride = Math.Max(1, srcPoints.Count / Math.Max(1, maxCandidates - selected.Count));
         for (var i = 0; i < srcPoints.Count && selected.Count < maxCandidates; i += stride) selected.Add(i);
         return selected.OrderBy(idx => idx).ToArray();
     }
 
     private static void AddExtremalAndIncidenceWitnesses(
-        IReadOnlyList<Position> points, double minArea, HashSet<int> selected)
+        IReadOnlyList<Position> points, HashSet<int> selected)
     {
-        int minX = 0, maxX = 0, minY = 0, maxY = 0, minSum = 0, maxSum = 0, minDiff = 0, maxDiff = 0;
-        for (var i = 1; i < points.Count; i++)
+        if (points.Count == 0) return;
+
+        // Pass 1: full index set (captures witnesses when no extreme outliers hijack global extrema)
+        AddExtremalAndIncidenceWitnessesForSubset(points, allowedMask: null, selected);
+
+        // Pass 2: 75th-percentile radial core around coordinate median (immune to single or multiple extreme RANSAC outliers)
+        if (points.Count > 8)
         {
+            var medianPoint = ComputeCoordinateMedian(points);
+            var radii = new double[points.Count];
+            for (var i = 0; i < points.Count; i++)
+            {
+                radii[i] = double.Hypot(points[i].X - medianPoint.X, points[i].Y - medianPoint.Y);
+            }
+
+            var sortedRadii = (double[])radii.Clone();
+            Array.Sort(sortedRadii);
+            var q75 = sortedRadii[(int)((points.Count - 1) * 0.75)];
+            var coreRadiusCutoff = Math.Max(MinPointDistance * 100.0, q75 * 16.0);
+
+            var coreMask = new bool[points.Count];
+            var coreCount = 0;
+            for (var i = 0; i < points.Count; i++)
+            {
+                if (radii[i] <= coreRadiusCutoff)
+                {
+                    coreMask[i] = true;
+                    coreCount++;
+                }
+            }
+
+            if (coreCount >= 4 && coreCount < points.Count)
+            {
+                AddExtremalAndIncidenceWitnessesForSubset(points, coreMask, selected);
+            }
+        }
+    }
+
+    private static void AddExtremalAndIncidenceWitnessesForSubset(
+        IReadOnlyList<Position> points,
+        bool[]? allowedMask,
+        HashSet<int> selected)
+    {
+        int first = -1;
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (allowedMask is null || allowedMask[i]) { first = i; break; }
+        }
+        if (first < 0) return;
+
+        int minX = first, maxX = first, minY = first, maxY = first;
+        int minSum = first, maxSum = first, minDiff = first, maxDiff = first;
+        for (var i = first + 1; i < points.Count; i++)
+        {
+            if (allowedMask is not null && !allowedMask[i]) continue;
             var p = points[i];
             if (p.X < points[minX].X) minX = i;
             if (p.X > points[maxX].X) maxX = i;
@@ -1337,46 +1425,49 @@ internal static class NPointCalibrationCore
         var bestArea = -1.0;
         for (var i = 0; i < points.Count; i++)
         {
+            if ((allowedMask is not null && !allowedMask[i]) || i == idxA || i == idxB) continue;
             var area = ComputeTriangleArea(points[idxA], points[idxB], points[i]);
             if (area > bestArea) { bestArea = area; bestC = i; }
         }
-        if (bestC < 0 || bestArea < minArea) return;
+        if (bestC < 0 || !IsTriangleNonDegenerate(points[idxA], points[idxB], points[bestC])) return;
         selected.Add(bestC);
 
         bool foundOffAll = false, foundSideAB = false, foundSideAC = false, foundSideBC = false;
         for (var i = 0; i < points.Count; i++)
         {
-            if (i == idxA || i == idxB || i == bestC) continue;
-            var areaAB = ComputeTriangleArea(points[idxA], points[idxB], points[i]);
-            var areaAC = ComputeTriangleArea(points[idxA], points[bestC], points[i]);
-            var areaBC = ComputeTriangleArea(points[idxB], points[bestC], points[i]);
+            if ((allowedMask is not null && !allowedMask[i]) || i == idxA || i == idxB || i == bestC) continue;
+            var nonDegAB = IsTriangleNonDegenerate(points[idxA], points[idxB], points[i]);
+            var nonDegAC = IsTriangleNonDegenerate(points[idxA], points[bestC], points[i]);
+            var nonDegBC = IsTriangleNonDegenerate(points[idxB], points[bestC], points[i]);
 
-            if (!foundOffAll && areaAB >= minArea && areaAC >= minArea && areaBC >= minArea)
+            if (!foundOffAll && nonDegAB && nonDegAC && nonDegBC)
             { selected.Add(i); foundOffAll = true; }
-            else if (!foundSideAB && areaAB < minArea && areaAC >= minArea && areaBC >= minArea)
+            else if (!foundSideAB && !nonDegAB && nonDegAC && nonDegBC)
             { selected.Add(i); foundSideAB = true; }
-            else if (!foundSideAC && areaAC < minArea && areaAB >= minArea && areaBC >= minArea)
+            else if (!foundSideAC && !nonDegAC && nonDegAB && nonDegBC)
             { selected.Add(i); foundSideAC = true; }
-            else if (!foundSideBC && areaBC < minArea && areaAB >= minArea && areaAC >= minArea)
+            else if (!foundSideBC && !nonDegBC && nonDegAB && nonDegAC)
             { selected.Add(i); foundSideBC = true; }
 
             if (foundOffAll && foundSideAB && foundSideAC && foundSideBC) break;
         }
     }
 
-    private static double ComputePointSetScale(IReadOnlyList<Position> points)
+    private static Position ComputeCoordinateMedian(IReadOnlyList<Position> points)
     {
-        double minX = double.PositiveInfinity, maxX = double.NegativeInfinity;
-        double minY = double.PositiveInfinity, maxY = double.NegativeInfinity;
+        var xs = new double[points.Count];
+        var ys = new double[points.Count];
         for (var i = 0; i < points.Count; i++)
         {
-            var pt = points[i];
-            if (pt.X < minX) minX = pt.X;
-            if (pt.X > maxX) maxX = pt.X;
-            if (pt.Y < minY) minY = pt.Y;
-            if (pt.Y > maxY) maxY = pt.Y;
+            xs[i] = points[i].X;
+            ys[i] = points[i].Y;
         }
-        return Math.Max(maxX - minX, maxY - minY);
+        Array.Sort(xs);
+        Array.Sort(ys);
+        var mid = points.Count / 2;
+        return (points.Count & 1) == 1
+            ? new Position(xs[mid], ys[mid])
+            : new Position((xs[mid - 1] + xs[mid]) * 0.5, (ys[mid - 1] + ys[mid]) * 0.5);
     }
 
     private static double ComputeWorldScale(IReadOnlyList<NPointCalibrationPointPair> pairs)
@@ -1393,29 +1484,6 @@ internal static class NPointCalibrationCore
         }
         var scale = Math.Max(maxX - minX, maxY - minY);
         return double.IsFinite(scale) && scale > 1.0 ? scale : 1.0;
-    }
-
-    private static double ComputeMinTriangleAreaThreshold(double scale) => Math.Max(1e-8, scale * scale * 1e-4);
-
-    private static double GetMaxTriangleArea(IReadOnlyList<Position> points)
-    {
-        var minArea = ComputeMinTriangleAreaThreshold(ComputePointSetScale(points));
-        var candidates = SelectSingleSetCandidateIndices(points, maxCandidates: 48, minArea: minArea);
-        var maxArea = 0.0;
-        for (var a = 0; a < candidates.Count - 2; a++)
-        {
-            var p0 = points[candidates[a]];
-            for (var b = a + 1; b < candidates.Count - 1; b++)
-            {
-                var p1 = points[candidates[b]];
-                for (var c = b + 1; c < candidates.Count; c++)
-                {
-                    var area = ComputeTriangleArea(p0, p1, points[candidates[c]]);
-                    if (area > maxArea) maxArea = area;
-                }
-            }
-        }
-        return maxArea;
     }
 
     public static double ComputeTriangleArea(Position a, Position b, Position c) =>
