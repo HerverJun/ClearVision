@@ -362,6 +362,21 @@ public class LineLineDistanceCoreTests
         MeasureSegment(op, new ExactLine2D(0, 0, 10, 0), new ExactLine2D(5, 1e-4, 5, 10), out var nearMiss);
         nearMiss.HasIntersection.Should().BeFalse();
         nearMiss.Distance.Should().BeApproximately(1e-4, 1e-12);
+
+        // Case 7 (Codex #4957599342 regression): 1e8 超长平行线段间的真实法向微间距（0.05 px）及共线纵向微间距（0.05 px）不得被长度缩放容差吞没为重叠相交
+        MeasureSegment(op, new ExactLine2D(0, 0, 100_000_000, 0), new ExactLine2D(0, 0.05, 100_000_000, 0.05), out var longParallelGap);
+        longParallelGap.HasIntersection.Should().BeFalse();
+        double.IsNaN(longParallelGap.Intersection.X).Should().BeTrue();
+        longParallelGap.Distance.Should().BeApproximately(0.05, 1e-9);
+
+        MeasureSegment(op, new ExactLine2D(0, 0, 100_000_000, 0), new ExactLine2D(100_000_000.05, 0, 200_000_000.05, 0), out var longCollinearGap);
+        longCollinearGap.HasIntersection.Should().BeFalse();
+        double.IsNaN(longCollinearGap.Intersection.X).Should().BeTrue();
+        longCollinearGap.Distance.Should().BeApproximately(0.05, 1e-7);
+
+        MeasureSegment(op, new ExactLine2D(0, 0, 100_000_000, 0), new ExactLine2D(50_000_000, 0.05, 50_000_000, 100_000_000), out var longTJointGap);
+        longTJointGap.HasIntersection.Should().BeFalse();
+        longTJointGap.Distance.Should().BeApproximately(0.05, 1e-9);
     }
 
     [Fact]

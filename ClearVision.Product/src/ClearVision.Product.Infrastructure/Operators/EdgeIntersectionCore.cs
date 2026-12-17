@@ -268,9 +268,18 @@ internal static class EdgeIntersectionCore
         t = NormalizeNegativeZero(t);
         u = NormalizeNegativeZero(u);
 
+        const double DoubleUnitRoundoff = 2.220446049250313e-16;
+        var coordScale = Math.Max(
+            1.0,
+            Math.Max(
+                Math.Max(Math.Max(Math.Abs(line1.StartX), Math.Abs(line1.StartY)), Math.Max(Math.Abs(line1.EndX), Math.Abs(line1.EndY))),
+                Math.Max(Math.Max(Math.Abs(line2.StartX), Math.Abs(line2.StartY)), Math.Max(Math.Abs(line2.EndX), Math.Abs(line2.EndY)))));
+        var maxPhysicalEndpointTol = Math.Max(1e-6, 64.0 * DoubleUnitRoundoff * coordScale);
+        var epsT = Math.Min(SegmentParameterEpsilon, maxPhysicalEndpointTol / len1);
+        var epsU = Math.Min(SegmentParameterEpsilon, maxPhysicalEndpointTol / len2);
         var segmentsIntersect =
-            t >= -SegmentParameterEpsilon && t <= 1.0 + SegmentParameterEpsilon &&
-            u >= -SegmentParameterEpsilon && u <= 1.0 + SegmentParameterEpsilon;
+            t >= -epsT && t <= 1.0 + epsT &&
+            u >= -epsU && u <= 1.0 + epsU;
         var hasIntersection = mode == EdgeIntersectionMode.SegmentOnly ? segmentsIntersect : true;
         var relation = segmentsIntersect
             ? EdgeIntersectionRelation.IntersectingSegments
@@ -456,11 +465,17 @@ internal static class EdgeIntersectionCore
         double tx = sumNorm > 1e-9 ? sumTx / sumNorm : u1x, ty = sumNorm > 1e-9 ? sumTy / sumNorm : u1y;
         double nx = -ty, ny = tx;
 
+        const double DoubleUnitRoundoff = 2.220446049250313e-16;
         double mid1X = line1.MidX, mid1Y = line1.MidY;
         double midDeltaX = line2.MidX - mid1X, midDeltaY = line2.MidY - mid1Y;
         var normalDist = Math.Abs((midDeltaX * nx) + (midDeltaY * ny));
-        var scaleSpan = Math.Max(1.0, Math.Max(Math.Max(len1, len2), SafeHypot(midDeltaX, midDeltaY)));
-        if (normalDist > 1e-7 * scaleSpan)
+        var coordScale = Math.Max(
+            1.0,
+            Math.Max(
+                Math.Max(Math.Max(Math.Abs(line1.StartX), Math.Abs(line1.StartY)), Math.Max(Math.Abs(line1.EndX), Math.Abs(line1.EndY))),
+                Math.Max(Math.Max(Math.Abs(line2.StartX), Math.Abs(line2.StartY)), Math.Max(Math.Abs(line2.EndX), Math.Abs(line2.EndY)))));
+        var normalTol = Math.Max(1e-7, 64.0 * DoubleUnitRoundoff * coordScale);
+        if (normalDist > normalTol)
             return EdgeIntersectionRelation.ParallelDisjoint;
 
         var s1Start = ((line1.StartX - mid1X) * tx) + ((line1.StartY - mid1Y) * ty);
@@ -470,7 +485,9 @@ internal static class EdgeIntersectionCore
 
         var overlap = Math.Min(Math.Max(s1Start, s1End), Math.Max(s2Start, s2End)) -
                       Math.Max(Math.Min(s1Start, s1End), Math.Min(s2Start, s2End));
-        var longitudinalTol = SegmentParameterEpsilon * Math.Max(1.0, Math.Min(len1, len2));
+        var longitudinalTol = Math.Min(
+            SegmentParameterEpsilon * Math.Max(1.0, Math.Min(len1, len2)),
+            Math.Max(1e-6, 64.0 * DoubleUnitRoundoff * coordScale));
         return overlap >= -longitudinalTol
             ? EdgeIntersectionRelation.CollinearOverlapping
             : EdgeIntersectionRelation.CollinearSeparated;

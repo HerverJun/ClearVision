@@ -453,37 +453,56 @@ internal static class LineLineDistanceCore
         out double distance, out bool hasIntersection, out Position intersection,
         out Position closest1, out Position closest2)
     {
+        const double DoubleUnitRoundoff = 2.220446049250313e-16; // 2^-52
         double u1x = local1.DeltaX / len1, u1y = local1.DeltaY / len1;
         double u2x = local2.DeltaX / len2, u2y = local2.DeltaY / len2;
-        var scale = Math.Max(1.0, Math.Max(len1, len2));
-        double geomTol = 1e-9 * scale, endpointTol = 1e-11 * scale;
+
+        var maxLocalCoord = Math.Max(
+            Math.Max(Math.Max(Math.Abs(local1.StartX), Math.Abs(local1.StartY)), Math.Max(Math.Abs(local1.EndX), Math.Abs(local1.EndY))),
+            Math.Max(Math.Max(Math.Abs(local2.StartX), Math.Abs(local2.StartY)), Math.Max(Math.Abs(local2.EndX), Math.Abs(local2.EndY))));
+        var globalCoordScale = Math.Max(1.0, maxLocalCoord + Math.Max(Math.Abs(originX), Math.Abs(originY)));
+        // 紧贴 IEEE-754 双精度法向/切向内积舍入误差上界（例如原点附近 1e-11 px，1e8 坐标下约 1.4e-6 px），
+        // 严禁按 1e-9 * 线段长度放大，防止长平行线段之间真实可表征的微间距（如 0.05 px）被误判为共线相交。
+        var numericalTol = Math.Max(1e-11, 64.0 * DoubleUnitRoundoff * globalCoordScale);
 
         var unitCross = (u1x * u2y) - (u1y * u2x);
         if (Math.Abs(unitCross) >= ParallelSinThreshold)
         {
             double dMidX = local2.MidX - local1.MidX, dMidY = local2.MidY - local1.MidY;
-            var s1 = ((dMidX * u2y) - (dMidY * u2x)) / unitCross;
-            var s2 = ((dMidX * u1y) - (dMidY * u1x)) / unitCross;
-            double half1 = len1 * 0.5, half2 = len2 * 0.5;
+            var prelimS1 = ((dMidX * u2y) - (dMidY * u2x)) / unitCross;
+            var prelimS2 = ((dMidX * u1y) - (dMidY * u1x)) / unitCross;
 
-            if (double.IsFinite(s1) && double.IsFinite(s2) &&
-                Math.Abs(s1) <= half1 + endpointTol && Math.Abs(s2) <= half2 + endpointTol)
+            if (double.IsFinite(prelimS1) && double.IsFinite(prelimS2))
             {
-                double clampedS1 = Math.Clamp(s1, -half1, half1), clampedS2 = Math.Clamp(s2, -half2, half2);
-                double p1x = local1.MidX + (clampedS1 * u1x), p1y = local1.MidY + (clampedS1 * u1y);
-                double p2x = local2.MidX + (clampedS2 * u2x), p2y = local2.MidY + (clampedS2 * u2y);
+                bool useStart1 = prelimS1 <= 0.0, useStart2 = prelimS2 <= 0.0;
+                double anchor1X = useStart1 ? local1.StartX : local1.EndX;
+                double anchor1Y = useStart1 ? local1.StartY : local1.EndY;
+                double anchor2X = useStart2 ? local2.StartX : local2.EndX;
+                double anchor2Y = useStart2 ? local2.StartY : local2.EndY;
 
-                if (SafeHypot(p2x - p1x, p2y - p1y) <= geomTol)
+                double deltaX = anchor2X - anchor1X, deltaY = anchor2Y - anchor1Y;
+                var a1 = ((deltaX * u2y) - (deltaY * u2x)) / unitCross;
+                var a2 = ((deltaX * u1y) - (deltaY * u1x)) / unitCross;
+
+                if (double.IsFinite(a1) && double.IsFinite(a2))
                 {
-                    double ix = (0.5 * (p1x + p2x)) + originX, iy = (0.5 * (p1y + p2y)) + originY;
-                    if (double.IsFinite(ix) && double.IsFinite(iy))
+                    var clampedA1 = useStart1 ? Math.Clamp(a1, 0.0, len1) : Math.Clamp(a1, -len1, 0.0);
+                    var clampedA2 = useStart2 ? Math.Clamp(a2, 0.0, len2) : Math.Clamp(a2, -len2, 0.0);
+                    double p1x = anchor1X + (clampedA1 * u1x), p1y = anchor1Y + (clampedA1 * u1y);
+                    double p2x = anchor2X + (clampedA2 * u2x), p2y = anchor2Y + (clampedA2 * u2y);
+
+                    if (SafeHypot(p2x - p1x, p2y - p1y) <= numericalTol)
                     {
-                        distance = 0.0;
-                        hasIntersection = true;
-                        intersection = new Position(ix, iy);
-                        closest1 = intersection;
-                        closest2 = intersection;
-                        return;
+                        double ix = (0.5 * (p1x + p2x)) + originX, iy = (0.5 * (p1y + p2y)) + originY;
+                        if (double.IsFinite(ix) && double.IsFinite(iy))
+                        {
+                            distance = 0.0;
+                            hasIntersection = true;
+                            intersection = new Position(ix, iy);
+                            closest1 = intersection;
+                            closest2 = intersection;
+                            return;
+                        }
                     }
                 }
             }
@@ -506,7 +525,7 @@ internal static class LineLineDistanceCore
                 Math.Max(Math.Abs(n2Start - n1Start), Math.Abs(n2End - n1End)),
                 Math.Max(Math.Abs(n2Start - n1End), Math.Abs(n2End - n1Start)));
 
-            if (maxNormalSpread <= geomTol)
+            if (maxNormalSpread <= numericalTol)
             {
                 var a0 = (local1.StartX * tx) + (local1.StartY * ty);
                 var a1 = (local1.EndX * tx) + (local1.EndY * ty);
@@ -515,7 +534,7 @@ internal static class LineLineDistanceCore
                 var overlapLow = Math.Max(Math.Min(a0, a1), Math.Min(b0, b1));
                 var overlapHigh = Math.Min(Math.Max(a0, a1), Math.Max(b0, b1));
 
-                if (overlapLow <= overlapHigh + geomTol)
+                if (overlapLow <= overlapHigh + numericalTol)
                 {
                     var sMid = 0.5 * (overlapLow + overlapHigh);
                     var nMid = 0.25 * (n1Start + n1End + n2Start + n2End);
@@ -556,7 +575,7 @@ internal static class LineLineDistanceCore
 
         hasIntersection = false;
         intersection = NoIntersection;
-        distance = minDist <= geomTol * 1e-3 ? 0.0 : minDist;
+        distance = minDist <= numericalTol ? 0.0 : minDist;
         closest1 = new Position((sumP1X / optCount) + originX, (sumP1Y / optCount) + originY);
         closest2 = new Position((sumP2X / optCount) + originX, (sumP2Y / optCount) + originY);
     }

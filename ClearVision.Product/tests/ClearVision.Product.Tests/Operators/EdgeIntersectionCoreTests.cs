@@ -421,6 +421,19 @@ public sealed class EdgeIntersectionCoreTests
         missRes.Relation.Should().Be(EdgeIntersectionRelation.IntersectingExtendedLines);
         missRes.Point.X.Should().BeApproximately(10.001, 1e-9);
 
+        // 3b. 1e8 超长线段存在 0.05 px 真实 T 型间隙或平行间隙时，不得因归一化参数容差乘以长度而误判命中或共线
+        var hugeBeam = new EdgeLineSegment2D(0.0, 0.0, 100_000_000.0, 0.0);
+        var hugeBranchWithGap = new EdgeLineSegment2D(50_000_000.0, 0.05, 50_000_000.0, 100_000_000.0);
+        EdgeIntersectionCore.TryComputeGeometry(hugeBeam, hugeBranchWithGap, EdgeIntersectionMode.SegmentOnly, out var hugeGapRes, out _)
+            .Should().BeTrue();
+        hugeGapRes.HasIntersection.Should().BeFalse();
+        hugeGapRes.SegmentsIntersect.Should().BeFalse();
+
+        var hugeParallelWithGap = new EdgeLineSegment2D(0.0, 0.05, 100_000_000.0, 0.05);
+        EdgeIntersectionCore.TryComputeGeometry(hugeBeam, hugeParallelWithGap, EdgeIntersectionMode.SegmentOnly, out var hugeParRes, out _)
+            .Should().BeTrue();
+        hugeParRes.Relation.Should().Be(EdgeIntersectionRelation.ParallelDisjoint);
+
         // 4. 共线分离 vs 共线重叠：两种模式下均无唯一横截角点（HasIntersection=false, SegmentsIntersect=false, Point=(0,0)），且关系分类确定
         var col1 = new EdgeLineSegment2D(10.0, 20.0, 30.0, 20.0);
         var colSep = new EdgeLineSegment2D(40.0, 20.0, 60.0, 20.0);
