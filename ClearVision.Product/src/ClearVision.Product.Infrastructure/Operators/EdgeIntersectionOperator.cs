@@ -1,12 +1,11 @@
 // EdgeIntersectionOperator.cs
 // 边线交点算子
-// 计算两条边线或线段的交点坐标
-using System.Collections;
+// 计算两条边线或线段的交点坐标与无向锐角/直角夹角
+
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
-using ClearVision.Product.Core.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Operators;
@@ -16,39 +15,42 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "计算两条直线的交点和夹角。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "intersection",
-    Keywords = new[] { "intersection", "cross point", "line angle" }
+    Keywords = new[] { "intersection", "cross point", "line angle" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
-    Name = "二维直线与线段解析求交",
-    CoreApi = "二维向量叉积行列式求交 + 方向余弦锐角计算 + 跨立试验线段相交判定",
-    ImplementationStrategy = "将两条非退化线段转换为方向向量，利用向量点积求取 0~90° 锐角/直角夹角，通过二阶行列式解析计算无限延长线交点，并结合叉积方向（Orientation）与包围盒边界判定有限线段是否实际相交。",
-    TimeComplexity = "O(1)（常数级解析几何计算）",
+    Name = "中心化双精度二维直线/线段解析求交与尺度不变平行门禁",
+    CoreApi = "EdgeIntersectionCore（TryExecute / TryComputeGeometry / TryParseLine / TryClipSegmentLiangBarsky / BuildOverlayPlan）",
+    ImplementationStrategy = "严格按 InvariantCulture 与有限值契约将两条输入直线解析为双精度线段（支持 LineData、StartX..EndY 或 X1..Y2 字典、端点对及 JsonElement，拒绝 NaN/Infinity/bool/空值与长度 <= 1e-6 的退化线段）；基于归一化单位方向向量执行尺度不变正弦门禁（|u1 × u2| <= 1e-9 判定平行或共线）与良态 atan2(|u1 × u2|, |u1 · u2|) 求解 [0°, 90°] 无向夹角；对非平行直线选取最近端点局部相对坐标锚点计算无限延长线交点与归一化线段参数 t, u，消除大坐标偏移下的二阶行列式灾难性相消，并按 t, u ∈ [-1e-8, 1+1e-8] 判定有限线段实际相交（含 T 型交点与共端点接触）。",
+    TimeComplexity = "O(1)（常数级双精度解析几何计算）",
     TypicalLatency = "< 0.05 ms（纯标量几何运算）",
     SpaceComplexity = "O(1)（常数额外空间）",
     SuitableUseCases = new[]
     {
-        "两条拟合边线或卡尺边缘直线的角点定位与拐角夹角测量。",
-        "零件基准边延长线虚拟交点构造及下游位姿基准点提取。"
+        "两条拟合边线或卡尺边缘直线的亚像素角点定位与拐角夹角测量（兼容大视场拼接及物理标定大偏移坐标）。",
+        "零件基准边延长线虚拟交点构造、T 型/L 型共端点接触判定及下游位姿基准点提取。"
     },
     UnsuitableUseCases = new[]
     {
-        "两条近乎平行或共线边线的交点定位（行列式接近零时交点数值对噪声极敏感）。",
-        "多条直线簇的全局最小二乘交点拟合（本算子仅处理两条输入直线）。"
+        "两条近乎平行或共线重合边线的唯一角点定位（单位方向叉积正弦值接近零时交点对角度微扰高度病态敏感）。",
+        "多条直线簇（>= 3 条）的全局最小二乘交点拟合（本算子仅处理两条输入直线）。"
     },
     KnownLimitations = new[]
     {
-        "当两直线平行或重合（行列式绝对值 <= 1e-9）时，HasIntersection 为 false，Point 固定输出 (0, 0)。",
-        "SegmentOnly 模式下即使有限线段不相交（HasIntersection=false），Point 仍携带无限延长线理论交点坐标。",
-        "输出夹角 Angle 始终折算到 [0°, 90°] 区间，不区分有向旋转方向。"
+        "当两直线平行或共线重合（单位方向向量叉积 |sin(θ)| <= 1e-9）时无唯一横截交点，HasIntersection 与 SegmentsIntersect 均为 false，Point 固定输出 (0, 0)。",
+        "SegmentOnly 模式下即使有限线段不相交（HasIntersection=false、SegmentsIntersect=false），非平行直线的 Point 仍携带无限延长线理论交点坐标。",
+        "输出夹角 Angle 始终折算到 [0°, 90°] 无向锐角/直角区间，不区分有向旋转方向。"
     }
 )]
-[InputPort("Line1", "直线1", PortDataType.LineData, IsRequired = true, Description = "第一条输入直线段（支持 LineData 或含 StartX/StartY/EndX/EndY 的字典），长度须大于 1e-6。")]
-[InputPort("Line2", "直线2", PortDataType.LineData, IsRequired = true, Description = "第二条输入直线段（支持 LineData 或含 StartX/StartY/EndX/EndY 的字典），长度须大于 1e-6。")]
-[OutputPort("Point", "Point", PortDataType.Point, Description = "两条直线无限延长线的交点坐标 Position(X, Y)；两线平行时输出 (0, 0)。")]
+[OperatorGenerationDependency(typeof(EdgeIntersectionCore))]
+[InputPort("Line1", "直线1", PortDataType.LineData, IsRequired = true, Description = "第一条输入直线段（支持 LineData、StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 字典、端点对及 JsonElement），长度须大于 1e-6。")]
+[InputPort("Line2", "直线2", PortDataType.LineData, IsRequired = true, Description = "第二条输入直线段（支持 LineData、StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 字典、端点对及 JsonElement），长度须大于 1e-6。")]
+[OutputPort("Point", "Point", PortDataType.Point, Description = "两条直线无限延长线的交点坐标 Position(X, Y)；两线平行或共线时输出 (0, 0)。")]
 [OutputPort("Angle", "Angle", PortDataType.Float, Description = "两条直线之间的锐角或直角夹角（单位：°，范围 0~90）。")]
-[OutputPort("HasIntersection", "是否相交", PortDataType.Boolean, Description = "在当前 IntersectionMode 规则下是否存在有效交点（无限直线非平行或有限线段实际相交）。")]
-[OutputPort("SegmentsIntersect", "线段是否相交", PortDataType.Boolean, Description = "两条输入有限线段在各自端点范围内是否实际相交（含端点接触）。")]
-[OperatorParam("IntersectionMode", "Intersection Mode", "enum", DefaultValue = "InfiniteLine", Options = new[] { "InfiniteLine|无限延长线", "SegmentOnly|仅限线段内" }, Description = "交点有效性判定模式：InfiniteLine 按无限延长线判定，SegmentOnly 要求交点落在两线段内部。")]
+[OutputPort("HasIntersection", "是否相交", PortDataType.Boolean, Description = "在当前 IntersectionMode 规则下是否存在有效唯一交点（InfiniteLine 下非平行/非共线，或 SegmentOnly 下有限线段实际横截相交）。")]
+[OutputPort("SegmentsIntersect", "线段是否相交", PortDataType.Boolean, Description = "两条非平行输入有限线段在各自端点范围内是否实际相交（含 T 型交点与非共线共端点接触）。")]
+[OperatorParam("IntersectionMode", "Intersection Mode", "enum", DefaultValue = EdgeIntersectionCore.DefaultIntersectionMode, Options = new[] { "InfiniteLine|无限延长线", "SegmentOnly|仅限线段内" }, Description = "交点有效性判定模式：InfiniteLine 按无限延长线判定，SegmentOnly 要求唯一交点落在两条有限线段内部（含端点）。")]
+[OperatorParameterRule("IntersectionMode", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "EDGE_INTERSECTION_MODE_REQUIRED")]
 public class EdgeIntersectionOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.EdgeIntersection;
@@ -62,181 +64,17 @@ public class EdgeIntersectionOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!EdgeIntersectionCore.TryExecute(@operator, inputs, out var result, out var error))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Line1 and Line2 are required"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(error));
         }
 
-        if (!inputs.TryGetValue("Line1", out var line1Obj) || !TryParseLine(line1Obj, out var line1))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'Line1' is missing or invalid"));
-        }
-
-        if (!inputs.TryGetValue("Line2", out var line2Obj) || !TryParseLine(line2Obj, out var line2))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'Line2' is missing or invalid"));
-        }
-
-        if (line1.Length <= 1e-6f || line2.Length <= 1e-6f)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Line1 and Line2 must be non-degenerate line segments"));
-        }
-
-        var intersectionMode = GetStringParam(@operator, "IntersectionMode", "InfiniteLine");
-
-        var v1x = line1.EndX - line1.StartX;
-        var v1y = line1.EndY - line1.StartY;
-        var v2x = line2.EndX - line2.StartX;
-        var v2y = line2.EndY - line2.StartY;
-
-        var norm1 = Math.Sqrt(v1x * v1x + v1y * v1y);
-        var norm2 = Math.Sqrt(v2x * v2x + v2y * v2y);
-        var angle = 0.0;
-        if (norm1 > 1e-9 && norm2 > 1e-9)
-        {
-            var cos = Math.Clamp((v1x * v2x + v1y * v2y) / (norm1 * norm2), -1.0, 1.0);
-            angle = Math.Acos(cos) * 180.0 / Math.PI;
-            if (angle > 90)
-            {
-                angle = 180 - angle;
-            }
-        }
-
-        var denominator = (line1.StartX - line1.EndX) * (line2.StartY - line2.EndY) -
-                          (line1.StartY - line1.EndY) * (line2.StartX - line2.EndX);
-        var hasLineIntersection = Math.Abs(denominator) > 1e-9;
-
-        Position intersection;
-        if (hasLineIntersection)
-        {
-            var pxNumerator = (line1.StartX * line1.EndY - line1.StartY * line1.EndX) * (line2.StartX - line2.EndX) -
-                              (line1.StartX - line1.EndX) * (line2.StartX * line2.EndY - line2.StartY * line2.EndX);
-            var pyNumerator = (line1.StartX * line1.EndY - line1.StartY * line1.EndX) * (line2.StartY - line2.EndY) -
-                              (line1.StartY - line1.EndY) * (line2.StartX * line2.EndY - line2.StartY * line2.EndX);
-            intersection = new Position(pxNumerator / denominator, pyNumerator / denominator);
-        }
-        else
-        {
-            intersection = new Position(0, 0);
-        }
-
-        var segmentsIntersect = hasLineIntersection && DoSegmentsIntersect(line1, line2);
-        var hasIntersection = intersectionMode.Equals("SegmentOnly", StringComparison.OrdinalIgnoreCase)
-            ? segmentsIntersect
-            : hasLineIntersection;
-
-        var output = new Dictionary<string, object>
-        {
-            { "Point", intersection },
-            { "Angle", angle },
-            { "HasIntersection", hasIntersection },
-            { "SegmentsIntersect", segmentsIntersect }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(output));
+        return Task.FromResult(
+            OperatorExecutionOutput.Success(EdgeIntersectionCore.BuildOutputDictionary(result)));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var mode = GetStringParam(@operator, "IntersectionMode", "InfiniteLine");
-        if (!mode.Equals("InfiniteLine", StringComparison.OrdinalIgnoreCase) &&
-            !mode.Equals("SegmentOnly", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("IntersectionMode must be InfiniteLine or SegmentOnly");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static bool TryParseLine(object? raw, out LineData line)
-    {
-        line = new LineData();
-        if (raw == null)
-        {
-            return false;
-        }
-
-        if (raw is LineData data)
-        {
-            line = data;
-            return true;
-        }
-
-        if (raw is IDictionary<string, object> dict)
-        {
-            if (TryGetFloat(dict, "StartX", out var x1) &&
-                TryGetFloat(dict, "StartY", out var y1) &&
-                TryGetFloat(dict, "EndX", out var x2) &&
-                TryGetFloat(dict, "EndY", out var y2))
-            {
-                line = new LineData(x1, y1, x2, y2);
-                return true;
-            }
-        }
-
-        if (raw is IDictionary legacy)
-        {
-            var normalized = legacy.Cast<DictionaryEntry>()
-                .Where(entry => entry.Key != null)
-                .ToDictionary(entry => entry.Key!.ToString() ?? string.Empty, entry => entry.Value ?? 0f, StringComparer.OrdinalIgnoreCase);
-            return TryParseLine(normalized, out line);
-        }
-
-        return false;
-    }
-
-    private static bool TryGetFloat(IDictionary<string, object> dict, string key, out float value)
-    {
-        value = 0;
-        if (!dict.TryGetValue(key, out var raw) || raw == null)
-        {
-            return false;
-        }
-
-        return raw switch
-        {
-            float f => (value = f) == f,
-            double d => (value = (float)d) == (float)d,
-            int i => (value = i) == i,
-            long l => (value = l) == l,
-            _ => float.TryParse(raw.ToString(), out value)
-        };
-    }
-
-    private static bool DoSegmentsIntersect(LineData first, LineData second)
-    {
-        var a = new Position(first.StartX, first.StartY);
-        var b = new Position(first.EndX, first.EndY);
-        var c = new Position(second.StartX, second.StartY);
-        var d = new Position(second.EndX, second.EndY);
-
-        var orientation1 = Orientation(a, b, c);
-        var orientation2 = Orientation(a, b, d);
-        var orientation3 = Orientation(c, d, a);
-        var orientation4 = Orientation(c, d, b);
-
-        if (((orientation1 > 0 && orientation2 < 0) || (orientation1 < 0 && orientation2 > 0)) &&
-            ((orientation3 > 0 && orientation4 < 0) || (orientation3 < 0 && orientation4 > 0)))
-        {
-            return true;
-        }
-
-        return Math.Abs(orientation1) <= 1e-9 && OnSegment(a, c, b) ||
-               Math.Abs(orientation2) <= 1e-9 && OnSegment(a, d, b) ||
-               Math.Abs(orientation3) <= 1e-9 && OnSegment(c, a, d) ||
-               Math.Abs(orientation4) <= 1e-9 && OnSegment(c, b, d);
-    }
-
-    private static double Orientation(Position a, Position b, Position c)
-    {
-        return ((b.X - a.X) * (c.Y - a.Y)) - ((b.Y - a.Y) * (c.X - a.X));
-    }
-
-    private static bool OnSegment(Position a, Position p, Position b)
-    {
-        return p.X >= Math.Min(a.X, b.X) - 1e-9 &&
-               p.X <= Math.Max(a.X, b.X) + 1e-9 &&
-               p.Y >= Math.Min(a.Y, b.Y) - 1e-9 &&
-               p.Y <= Math.Max(a.Y, b.Y) + 1e-9;
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        EdgeIntersectionCore.ValidateParameters(@operator);
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -97,6 +99,91 @@ public class PositionCorrectionOperatorTests
         var meta = (OperatorMetaAttribute)Attribute.GetCustomAttribute(typeof(PositionCorrectionOperator), typeof(OperatorMetaAttribute))!;
         Assert.Contains("像素", meta.Description, StringComparison.Ordinal);
         Assert.Contains("标定", meta.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidModeOrOverflowOrNonFiniteInput_ShouldFailClosed()
+    {
+        var invalidModeOp = CreateOperator(new Dictionary<string, object> { { "CorrectionMode", "Invalid" } });
+        var validInputs = new Dictionary<string, object>
+        {
+            { "ReferencePoint", new Position(20, 30) },
+            { "BasePoint", new Position(10, 10) }
+        };
+
+        var invalidModeResult = await _operator.ExecuteAsync(invalidModeOp, validInputs);
+        Assert.False(invalidModeResult.IsSuccess);
+
+        var validOp = CreateOperator(new Dictionary<string, object> { { "CorrectionMode", "Translation" } });
+        var overflowResult = await _operator.ExecuteAsync(validOp, new Dictionary<string, object>
+        {
+            { "ReferencePoint", new Position(2_000_000_000.0, 0.0) },
+            { "BasePoint", new Position(-500_000_000.0, 0.0) }
+        });
+        Assert.False(overflowResult.IsSuccess);
+
+        var nonFiniteResult = await _operator.ExecuteAsync(validOp, new Dictionary<string, object>
+        {
+            { "ReferencePoint", new Position(double.NaN, 10.0) },
+            { "BasePoint", new Position(0.0, 0.0) }
+        });
+        Assert.False(nonFiniteResult.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_UnderGermanCultureWithJsonAndBaseAngle_ShouldNormalize180BoundaryAndIsolateHiddenParams()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+            var translationOpWithGarbageAngles = CreateOperator(new Dictionary<string, object>
+            {
+                { "CorrectionMode", "Translation" },
+                { "ReferenceAngle", "invalid_in_translation" },
+                { "CurrentAngle", "Infinity" }
+            });
+            var translationResult = await _operator.ExecuteAsync(translationOpWithGarbageAngles, new Dictionary<string, object>
+            {
+                { "ReferencePoint", JsonDocument.Parse("""{"x": 22.5, "y": 31.5}""").RootElement.Clone() },
+                { "BasePoint", "(10.0, 11.5)" },
+                { "RoiX", "5.5" },
+                { "RoiY", "10.0" },
+                { "CurrentAngle", double.PositiveInfinity }
+            });
+
+            Assert.True(translationResult.IsSuccess, translationResult.ErrorMessage);
+            Assert.Equal(18, (int)translationResult.OutputData!["CorrectedX"]);
+            Assert.Equal(30, (int)translationResult.OutputData["CorrectedY"]);
+            Assert.Equal(12.5, Assert.IsType<double>(translationResult.OutputData["AppliedOffsetX"]), 6);
+            Assert.Equal(20.0, Assert.IsType<double>(translationResult.OutputData["AppliedOffsetY"]), 6);
+
+            var rotationOp = CreateOperator(new Dictionary<string, object>
+            {
+                { "CorrectionMode", "translationrotation" },
+                { "ReferenceAngle", "270.0" },
+                { "CurrentAngle", "-90.0" }
+            });
+            var rotationResult = await _operator.ExecuteAsync(rotationOp, new Dictionary<string, object>
+            {
+                { "ReferencePoint", new Position(100.0, 200.0) },
+                { "BasePoint", new Position(50.0, 60.0) },
+                { "RoiX", 60 },
+                { "RoiY", 65 },
+                { "BaseAngle", -270.0 }
+            });
+
+            Assert.True(rotationResult.IsSuccess, rotationResult.ErrorMessage);
+            Assert.Equal("TranslationRotation", Assert.IsType<string>(rotationResult.OutputData!["CompensationMode"]));
+            Assert.Equal(-180.0, Assert.IsType<double>(rotationResult.OutputData["Angle"]), 9);
+            Assert.Equal(90, (int)rotationResult.OutputData["CorrectedX"]);
+            Assert.Equal(195, (int)rotationResult.OutputData["CorrectedY"]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)

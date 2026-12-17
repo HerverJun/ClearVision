@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-17T09:46:44.8634190+08:00",
-  "generationFingerprint": "728154FDB13172080D5219A3AB795CDAD217860BABAAC461C4632157424FD92F",
+  "generatedAt": "2026-12-17T09:02:43.1292159+00:00",
+  "generationFingerprint": "1D3D00CB028A84E1A325CC5DF32827A5D46A85EC781F03E374F10987F9D11E19",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -7235,7 +7235,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "Fourier",
         "IFFT",
@@ -7262,14 +7262,14 @@
           "displayName": "输入频谱",
           "dataType": "Any",
           "isRequired": true,
-          "description": "待逆变换的未移位复数频谱，支持一维 Complex[] 数组或二维双通道复数图像（CV_32FC2 的 ImageWrapper）。"
+          "description": "待逆变换的未移位有限值复数频谱，支持一维 Complex[] 序列或二维双通道浮点复数图像（CV_32FC2 / CV_64FC2 的 ImageWrapper）。"
         },
         {
           "name": "OutputSize",
           "displayName": "目标输出长度",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "可选的一维信号截断点数（大于 0 时取前 min(OutputSize, Length) 点做逆变换）；设为 0 或输入二维图像频谱时保持原始尺寸。"
+          "description": "可选的一维信号正整数截断点数（传入 > 0 时取前 min(OutputSize, Length) 点执行逆变换；未连接或为 null 时保持原始频谱尺寸）。"
         }
       ],
       "outputPorts": [
@@ -7278,28 +7278,28 @@
           "displayName": "重建信号",
           "dataType": "Any",
           "isRequired": false,
-          "description": "逆变换重建的主实数信号（与 Real 实部一致）：一维输入输出 double[] 数组，二维频谱输入输出单通道 CV_32FC1 的 ImageWrapper。"
+          "description": "逆变换重建的主实数信号（与 Real 实部数值一致）：一维输入输出 double[] 数组，二维频谱输入输出单通道 CV_32FC1 的 ImageWrapper。"
         },
         {
           "name": "Real",
           "displayName": "实部数据",
           "dataType": "Any",
           "isRequired": false,
-          "description": "逆傅里叶变换结果的实部分量：一维为 double[] 数组，二维为单通道浮点 CV_32FC1 的 ImageWrapper。"
+          "description": "逆傅里叶变换结果的实部分量：一维为独立 double[] 数组，二维为单通道浮点 CV_32FC1 的 ImageWrapper。"
         },
         {
           "name": "Imaginary",
           "displayName": "虚部数据",
           "dataType": "Any",
           "isRequired": false,
-          "description": "逆傅里叶变换结果的虚部分量（对称实信号频谱重建后通常接近于零）：一维为 double[] 数组，二维为 CV_32FC1 的 ImageWrapper。"
+          "description": "逆傅里叶变换结果的虚部分量（共轭对称实信号频谱重建后接近于零）：一维为 double[] 数组，二维为 CV_32FC1 的 ImageWrapper。"
         },
         {
           "name": "Image",
           "displayName": "重建可视化图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "重建实部信号的可视化预览图（CV_8UC3）：一维绘制绿色时域波形图，二维输出 MinMax 归一化后的 Bone 伪彩色图。"
+          "description": "重建实部信号的可视化预览图（CV_8UC3）：一维绘制绿色时域波形图，二维输出抗常值塌缩归一化后的 Bone 伪彩色图。"
         }
       ],
       "parameters": [],
@@ -7307,8 +7307,10 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "8A50B3E8F7DA9B586FB285CBB6ED171A1582D7525DE3C5DC42EF1ACADC7D950F",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.InverseFFT1DCore"
+      ],
+      "generationFingerprint": "AB89608C1499049F4A2739F2CA26D9AF2093D60F55B6469051DAC82CA8C62E9C",
       "docPath": "算子资料/算子名片/InverseFFT1D.md"
     },
     {
@@ -9517,8 +9519,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -9529,7 +9531,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "annular",
         "polar",
@@ -9553,14 +9555,14 @@
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "包含待展开圆形或圆环区域的源图像，支持单通道灰度或多通道彩色图像。"
+          "description": "包含待展开圆形或圆环区域的源图像，支持 CV_8U/16U/32F 的 1/3/4 通道图像。"
         },
         {
           "name": "Center",
           "displayName": "圆心坐标",
           "dataType": "Point",
           "isRequired": false,
-          "description": "可选的动态极坐标圆心输入（支持 Position、Point/Point2f/Point2d 或含 X/Y 的字典），提供时优先于 CenterX/CenterY 参数。"
+          "description": "可选的动态极坐标圆心输入（支持 Position、Point/Point2f/Point2d、JSON 或含 X/Y 的字典），非空时优先于 CenterX/CenterY 参数。"
         }
       ],
       "outputPorts": [
@@ -9569,7 +9571,7 @@
           "displayName": "展开图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "展开后的矩形条带图像：水平 X 轴从左到右对应 StartAngle 至 EndAngle 角度方向，垂直 Y 轴从上到下对应 InnerRadius 至 OuterRadius 径向，高度为 OuterRadius-InnerRadius。"
+          "description": "展开后的矩形条带图像：水平 X 轴从左到右对应 StartAngle 至 EndAngle 顺时针角度方向，垂直 Y 轴从上到下对应 InnerRadius 至 OuterRadius 径向，高度为 OuterRadius-InnerRadius，原位保持输入位深与通道数。"
         }
       ],
       "parameters": [
@@ -9599,7 +9601,7 @@
           "name": "InnerRadius",
           "displayName": "内半径",
           "dataType": "int",
-          "description": "展开圆环的内圆起始半径（单位 px，范围 >=0 且须小于外半径，执行时上限钳位至图像短边一半）。",
+          "description": "展开圆环的内圆起始半径（单位 px，范围 >=0 且须小于外半径，展开高度 OuterRadius-InnerRadius 上限 20000 px）。",
           "defaultValue": "0",
           "min": "0",
           "max": "100000",
@@ -9610,7 +9612,7 @@
           "name": "OuterRadius",
           "displayName": "外半径",
           "dataType": "int",
-          "description": "展开圆环的外圆终止半径（单位 px，须大于内半径，执行时上限钳位至图像短边一半）。",
+          "description": "展开圆环的外圆终止半径（单位 px，须大于内半径，展开高度 OuterRadius-InnerRadius 上限 20000 px）。",
           "defaultValue": "100",
           "min": "1",
           "max": "100000",
@@ -9632,7 +9634,7 @@
           "name": "EndAngle",
           "displayName": "结束角度",
           "dataType": "double",
-          "description": "圆环展开的终止极角（单位 °，小于起始角时自动加 360° 按正向跨度计算）。",
+          "description": "圆环展开的终止极角（单位 °，小于起始角且差值大于 -360° 时自动加 360° 按顺时针正向跨度计算，总跨度上限 360°）。",
           "defaultValue": "360",
           "min": "-3600",
           "max": "3600",
@@ -9643,7 +9645,7 @@
           "name": "OutputWidth",
           "displayName": "输出宽度",
           "dataType": "int",
-          "description": "展开后矩形图像的水平像素宽度（单位 px）；设为 0 时按外径圆弧周长 round(2π×OuterRadius×角度跨度/360) 自动计算。",
+          "description": "展开后矩形图像的水平像素宽度（单位 px）；设为 0 时按外径圆弧周长 round(2π×OuterRadius×角度跨度/360) 自动计算（上限 20000 px）。",
           "defaultValue": "0",
           "min": "0",
           "max": "20000",
@@ -9654,7 +9656,7 @@
           "name": "UseWarpPolar",
           "displayName": "使用WarpPolar",
           "dataType": "bool",
-          "description": "是否优先使用 OpenCV 原生 Cv2.WarpPolar 加速展开（true 优先调用并在异常时回退 Remap，false 直接使用三角函数 Remap 映射）。",
+          "description": "全圆且角度行精确对齐时是否优先使用 OpenCV 原生 Cv2.WarpPolar 单次插值快速路径（true 优先调用并在不满足无损对齐或异常时自动走直接 Remap，false 始终使用直接 Remap 映射）。",
           "defaultValue": "true",
           "min": null,
           "max": null,
@@ -9662,54 +9664,125 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "CenterX",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POLAR_UNWRAP_CENTER_OVERRIDDEN_BY_INPUT_PORT",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Center"
+          ]
+        },
+        {
+          "parameter": "CenterY",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POLAR_UNWRAP_CENTER_OVERRIDDEN_BY_INPUT_PORT",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": [
+            "Center"
+          ]
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 9,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Cv2.WarpPolar and Cv2.Remap linear interpolation resample 1/3/4-channel images natively while preserving source depth and channel count.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Cv2.WarpPolar and Cv2.Remap linear interpolation resample 1/3/4-channel images natively while preserving source depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout; expected 1, 3, or 4 channels.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for polar annular unwrap resampling; admitted depths are CV_8U, CV_16U, and CV_32F.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -9718,28 +9791,28 @@
                 "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
                 "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "9258D351F1E4A53E290D3E7E0E701A92B691E80205110C41009FC9EDFFC594D8",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapCore",
+        "type:ClearVision.Product.Infrastructure.Operators.PolarUnwrapImageContractProvider"
+      ],
+      "generationFingerprint": "4C4A201BCA24ACEF39B0BD16D15178DB03E2366540E209637211916AF7790AE2",
       "docPath": "算子资料/算子名片/PolarUnwrap.md"
     },
     {
@@ -18007,15 +18080,15 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "角点检测",
-      "description": "使用 Harris 或 Shi-Tomasi 检测角点。",
+      "description": "使用 Harris 或 Shi-Tomasi 检测角点，支持条件参数隔离、高位深保精度检测与安全亚像素精化。",
       "categoryId": "FeatureExtraction",
       "categoryOrder": 4,
       "category": "特征提取",
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -18026,12 +18099,13 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "corner",
         "harris",
         "shitomasi",
-        "vertex"
+        "vertex",
+        "角点"
       ],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -18043,14 +18117,14 @@
         "生命周期:Stable",
         "算法类型:基于OpenCV"
       ],
-      "algorithm": "Shi-Tomasi / Harris 角点检测与亚像素梯度正交精化",
+      "algorithm": "Shi-Tomasi / Harris 角点检测与自适应安全窗口亚像素梯度正交精化",
       "inputPorts": [
         {
           "name": "Image",
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待提取关键角点的单通道灰度图或 3 通道 BGR 彩色图像。"
+          "description": "待提取关键角点的输入图像，支持 CV_8U / CV_16U / CV_32F 位深的 1/3/4 通道灰度、BGR 或 BGRA 图像。"
         }
       ],
       "outputPorts": [
@@ -18059,14 +18133,14 @@
           "displayName": "角点标注图",
           "dataType": "Image",
           "isRequired": false,
-          "description": "在原图副本上以红色十字准星标记全部检出角点位置的可视化图像。"
+          "description": "在标准 CV_8UC3 可视化底图上以红色十字准星标记全部检出角点位置的结果图像。"
         },
         {
           "name": "Corners",
           "displayName": "角点列表",
           "dataType": "PointList",
           "isRequired": false,
-          "description": "经 11×11 窗口亚像素精化后的角点浮点坐标列表（List<Position>，含双精度 X、Y 像素坐标）。"
+          "description": "按角点响应强度降序排列的角点坐标列表（List<Position>，含双精度 X、Y 像素坐标）。"
         },
         {
           "name": "Count",
@@ -18081,7 +18155,7 @@
           "name": "Method",
           "displayName": "方法",
           "dataType": "enum",
-          "description": "角点响应度量算法：Shi-Tomasi 直接取梯度结构张量较小特征值，定位稳定性通常优于固定 k=0.04 的 Harris 响应。",
+          "description": "角点响应度量算法：Shi-Tomasi 直接取梯度结构张量较小特征值，Harris 计算 det(M) - k*trace(M)^2 自相关响应。",
           "defaultValue": "ShiTomasi",
           "min": null,
           "max": null,
@@ -18112,10 +18186,10 @@
           "name": "QualityLevel",
           "displayName": "质量等级",
           "dataType": "double",
-          "description": "角点最低响应质量比例系数（1e-6~1.0），低于全图最强角点响应乘以该系数的弱候选点将被剔除。",
+          "description": "角点最低响应质量比例系数（严格开区间 (0, 1)），不高于全图最强角点响应乘以该系数的弱候选点将被剔除。",
           "defaultValue": "0.01",
           "min": "1E-06",
-          "max": "1",
+          "max": "0.999999",
           "isRequired": true,
           "options": null
         },
@@ -18140,56 +18214,266 @@
           "max": "31",
           "isRequired": true,
           "options": null
+        },
+        {
+          "name": "HarrisK",
+          "displayName": "Harris自由参数K",
+          "dataType": "double",
+          "description": "仅 Harris 模式生效：Harris 响应 det(M) - k*trace(M)^2 的迹惩罚系数（严格开区间 (0, 0.25)，经典经验值为 0.04）。",
+          "defaultValue": "0.04",
+          "min": "0.0001",
+          "max": "0.2499",
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "EnableSubPixel",
+          "displayName": "启用亚像素精化",
+          "dataType": "bool",
+          "description": "是否对检出角点执行梯度点积正交亚像素迭代精化（CornerSubPix）。",
+          "defaultValue": "true",
+          "min": null,
+          "max": null,
+          "isRequired": true,
+          "options": null
+        },
+        {
+          "name": "SubPixWinSize",
+          "displayName": "亚像素半窗半径",
+          "dataType": "int",
+          "description": "仅启用亚像素精化时生效：亚像素搜索窗口半宽半径 r（实际邻域为 (2r+1)×(2r+1)，1~32 px；小尺寸图像会自动钳位至安全半径）。",
+          "defaultValue": "5",
+          "min": "1",
+          "max": "32",
+          "isRequired": true,
+          "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "HarrisK",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "Harris"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CORNER_DETECTION_HARRIS_K_ONLY_IN_HARRIS_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "Harris"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Method",
+                "comparison": "not-equals",
+                "value": "Harris"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "SubPixWinSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "EnableSubPixel",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CORNER_DETECTION_SUBPIX_WINSIZE_ONLY_WHEN_SUBPIXEL_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "EnableSubPixel",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "EnableSubPixel",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 7,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Single-channel or BGR/BGRA image admitted for Shi-Tomasi / Harris corner detection and optional subpixel refinement.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "None; native CV_8UC1 single-channel execution for GoodFeaturesToTrack and CornerSubPix.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization canvas; Corners and Count are pixel-domain feature outputs.",
+              "dynamicRangePolicy": "Native 8-bit 0..255 grayscale structure-tensor and subpixel gradient working domain.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Single-channel or BGR/BGRA image admitted for Shi-Tomasi / Harris corner detection and optional subpixel refinement.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_32FC1"
+              ],
+              "conversionPolicy": "Native finite CV_32FC1 execution (extreme micro/macro spans affine-scaled within CV_32FC1 to prevent float32 overflow/underflow).",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization canvas; Corners and Count are pixel-domain feature outputs.",
+              "dynamicRangePolicy": "32-bit floating-point grayscale structure-tensor and subpixel gradient working domain preserving full 16U/32F precision.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Single-channel or BGR/BGRA image admitted for Shi-Tomasi / Harris corner detection and optional subpixel refinement.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "BGR/BGRA -> CV_8UC1 grayscale without depth rescaling.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization canvas; Corners and Count are pixel-domain feature outputs.",
+              "dynamicRangePolicy": "Native 8-bit 0..255 grayscale structure-tensor and subpixel gradient working domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Single-channel or BGR/BGRA image admitted for Shi-Tomasi / Harris corner detection and optional subpixel refinement.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "CV_16UC1 -> CV_32FC1 lossless floating-point promotion without 8-bit quantization.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization canvas; Corners and Count are pixel-domain feature outputs.",
+              "dynamicRangePolicy": "32-bit floating-point grayscale structure-tensor and subpixel gradient working domain preserving full 16U/32F precision.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Single-channel or BGR/BGRA image admitted for Shi-Tomasi / Harris corner detection and optional subpixel refinement.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC3",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "BGR/BGRA -> CV_16UC1 grayscale -> CV_32FC1 lossless floating-point promotion without 8-bit quantization.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization canvas; Corners and Count are pixel-domain feature outputs.",
+              "dynamicRangePolicy": "32-bit floating-point grayscale structure-tensor and subpixel gradient working domain preserving full 16U/32F precision.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Single-channel or BGR/BGRA image admitted for Shi-Tomasi / Harris corner detection and optional subpixel refinement.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "BGR/BGRA -> finite CV_32FC1 grayscale (extreme micro/macro spans affine-scaled within CV_32FC1 to prevent float32 overflow/underflow).",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization canvas; Corners and Count are pixel-domain feature outputs.",
+              "dynamicRangePolicy": "32-bit floating-point grayscale structure-tensor and subpixel gradient working domain preserving full 16U/32F precision.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for GoodFeaturesToTrack and CornerSubPix.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -18198,28 +18482,28 @@
                 "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
                 "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "F4B059C1AD4497911B35139A1503C766CC5CD3E198DE7F66728D85E8510A71BF",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.CornerDetectionCore",
+        "type:ClearVision.Product.Infrastructure.Operators.CornerDetectionImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
+      ],
+      "generationFingerprint": "DE6F79B8C8D0BDB93D7ED9147592B91E36420339817CF760B525EA3B465ED81C",
       "docPath": "算子资料/算子名片/CornerDetection.md"
     },
     {
@@ -19774,8 +20058,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -19786,7 +20070,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "Energy",
         "Filter",
@@ -19804,14 +20088,14 @@
         "生命周期:Stable",
         "算法类型:基于OpenCV"
       ],
-      "algorithm": "Laws 5x5 可分离纹理滤波与局部能量计算",
+      "algorithm": "Laws 5x5 二维外积微纹理滤波与局部平方能量计算",
       "inputPorts": [
         {
           "name": "Image",
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待执行微纹理滤波的灰度或彩色图像（内部自动转换为浮点单通道灰度计算）。"
+          "description": "待执行微纹理滤波的灰度或彩色图像（支持 CV_8U/CV_16U/CV_32F 的 1/3/4 通道输入，内部线性归一化至 [0.0, 1.0] CV_32FC1 计算）。"
         }
       ],
       "outputPorts": [
@@ -19820,14 +20104,14 @@
           "displayName": "滤波响应图",
           "dataType": "Image",
           "isRequired": false,
-          "description": "经 5×5 Laws 纹理核卷积后的有符号浮点滤波响应图（包装为 ImageWrapper）。"
+          "description": "经 5×5 Laws 纹理核卷积后的有符号浮点滤波响应图（CV_32FC1，包装为 ImageWrapper）。"
         },
         {
           "name": "EnergyImage",
           "displayName": "纹理能量图",
           "dataType": "Image",
           "isRequired": false,
-          "description": "对滤波响应取平方/绝对能量后经局部窗口平滑得到的非负浮点纹理能量分布图（ImageWrapper）。"
+          "description": "对滤波响应取平方能量后经局部窗口平滑得到的非负浮点纹理能量分布图（CV_32FC1，包装为 ImageWrapper）。"
         },
         {
           "name": "MeanEnergy",
@@ -19842,7 +20126,7 @@
           "name": "KernelCombo",
           "displayName": "核组合",
           "dataType": "string",
-          "description": "4 字符 5×5 Laws 纹理核组合编码（如 E5E5、E5L5、S5S5、R5R5；L=均值、E=边缘、S=斑点、W=波纹、R=涟漪）。",
+          "description": "4 字符 5×5 Laws 纹理核组合编码（如 E5E5、E5L5、L5E5、S5S5、R5R5；L=均值、E=边缘、S=斑点、W=波纹、R=涟漪）。",
           "defaultValue": "E5E5",
           "min": null,
           "max": null,
@@ -19907,54 +20191,128 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "LocalMeanWindowSize",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "SubtractLocalMean",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LAWS_LOCAL_MEAN_WINDOW_ONLY_WHEN_SUBTRACT_ENABLED",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "SubtractLocalMean",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "SubtractLocalMean",
+                "comparison": "equals",
+                "value": false
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 8,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "8U/16U/32F grayscale, BGR, and BGRA inputs convert to single-channel grayscale and scale linearly by fixed nominal full-scale factor (8U: 1/255, 16U: 1/65535, 32F: 1.0) into CV_32FC1.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_32FC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "conversionPolicy": "Native CV_32FC1 input consumed directly (scale factor 1.0) after finite-value verification.",
+              "outputDepthPolicy": "FilteredImage and EnergyImage outputs are CV_32FC1 ImageWrappers; MeanEnergy is a finite double scalar.",
+              "dynamicRangePolicy": "Normalized [0.0, 1.0] floating-point luminance working domain across CV_8U [0,255], CV_16U [0,65535], and CV_32F [0.0,1.0].",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "8U/16U/32F grayscale, BGR, and BGRA inputs convert to single-channel grayscale and scale linearly by fixed nominal full-scale factor (8U: 1/255, 16U: 1/65535, 32F: 1.0) into CV_32FC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 convert via BGR2GRAY/BGRA2GRAY; fixed linear nominal-domain scaling (CV_8U * 1/255, CV_16U * 1/65535, CV_32F * 1.0) to CV_32FC1 without dynamic stretching.",
+              "outputDepthPolicy": "FilteredImage and EnergyImage outputs are CV_32FC1 ImageWrappers; MeanEnergy is a finite double scalar.",
+              "dynamicRangePolicy": "Normalized [0.0, 1.0] floating-point luminance working domain across CV_8U [0,255], CV_16U [0,65535], and CV_32F [0.0,1.0].",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "8U/16U/32F grayscale, BGR, and BGRA inputs convert to single-channel grayscale and scale linearly by fixed nominal full-scale factor (8U: 1/255, 16U: 1/65535, 32F: 1.0) into CV_32FC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 convert via BGR2GRAY/BGRA2GRAY; fixed linear nominal-domain scaling (CV_8U * 1/255, CV_16U * 1/65535, CV_32F * 1.0) to CV_32FC1 without dynamic stretching.",
+              "outputDepthPolicy": "FilteredImage and EnergyImage outputs are CV_32FC1 ImageWrappers; MeanEnergy is a finite double scalar.",
+              "dynamicRangePolicy": "Normalized [0.0, 1.0] floating-point luminance working domain across CV_8U [0,255], CV_16U [0,65535], and CV_32F [0.0,1.0].",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Signed integer and 64-bit floating-point bit depths do not have a verified nominal grayscale scaling contract for Laws texture energy.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -19963,28 +20321,47 @@
                 "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
                 "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before native OpenCV filtering.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout; LawsTextureFilter requires 1-channel grayscale, 3-channel BGR, or 4-channel BGRA.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before native OpenCV filtering.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "44CF4E22445CA60AC80B13A65D92542B43527FAE21689834E9C5FFBA257EC220",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.ImageProcessing.LawsTextureFilter",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.LawsTextureFilterCore",
+        "type:ClearVision.Product.Infrastructure.Operators.LawsTextureFilterImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
+      ],
+      "generationFingerprint": "744DD2855A1B4F3C2DB709354C4431593F9C861468DAE181DF2836D8D7A010F2",
       "docPath": "算子资料/算子名片/LawsTextureFilter.md"
     },
     {
@@ -22981,7 +23358,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "cross point",
         "intersection",
@@ -22997,21 +23374,21 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "二维直线与线段解析求交",
+      "algorithm": "中心化双精度二维直线/线段解析求交与尺度不变平行门禁",
       "inputPorts": [
         {
           "name": "Line1",
           "displayName": "直线1",
           "dataType": "LineData",
           "isRequired": true,
-          "description": "第一条输入直线段（支持 LineData 或含 StartX/StartY/EndX/EndY 的字典），长度须大于 1e-6。"
+          "description": "第一条输入直线段（支持 LineData、StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 字典、端点对及 JsonElement），长度须大于 1e-6。"
         },
         {
           "name": "Line2",
           "displayName": "直线2",
           "dataType": "LineData",
           "isRequired": true,
-          "description": "第二条输入直线段（支持 LineData 或含 StartX/StartY/EndX/EndY 的字典），长度须大于 1e-6。"
+          "description": "第二条输入直线段（支持 LineData、StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 字典、端点对及 JsonElement），长度须大于 1e-6。"
         }
       ],
       "outputPorts": [
@@ -23020,7 +23397,7 @@
           "displayName": "点",
           "dataType": "Point",
           "isRequired": false,
-          "description": "两条直线无限延长线的交点坐标 Position(X, Y)；两线平行时输出 (0, 0)。"
+          "description": "两条直线无限延长线的交点坐标 Position(X, Y)；两线平行或共线时输出 (0, 0)。"
         },
         {
           "name": "Angle",
@@ -23034,14 +23411,14 @@
           "displayName": "是否相交",
           "dataType": "Boolean",
           "isRequired": false,
-          "description": "在当前 IntersectionMode 规则下是否存在有效交点（无限直线非平行或有限线段实际相交）。"
+          "description": "在当前 IntersectionMode 规则下是否存在有效唯一交点（InfiniteLine 下非平行/非共线，或 SegmentOnly 下有限线段实际横截相交）。"
         },
         {
           "name": "SegmentsIntersect",
           "displayName": "线段是否相交",
           "dataType": "Boolean",
           "isRequired": false,
-          "description": "两条输入有限线段在各自端点范围内是否实际相交（含端点接触）。"
+          "description": "两条非平行输入有限线段在各自端点范围内是否实际相交（含 T 型交点与非共线共端点接触）。"
         }
       ],
       "parameters": [
@@ -23049,7 +23426,7 @@
           "name": "IntersectionMode",
           "displayName": "Intersection Mode",
           "dataType": "enum",
-          "description": "交点有效性判定模式：InfiniteLine 按无限延长线判定，SegmentOnly 要求交点落在两线段内部。",
+          "description": "交点有效性判定模式：InfiniteLine 按无限延长线判定，SegmentOnly 要求唯一交点落在两条有限线段内部（含端点）。",
           "defaultValue": "InfiniteLine",
           "min": null,
           "max": null,
@@ -23066,12 +23443,32 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "IntersectionMode",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "EDGE_INTERSECTION_MODE_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "0DDC3EE4D3D58016FF980E0C2638FB10CB18BF7619026DAB3731B12963C88273",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.EdgeIntersectionCore"
+      ],
+      "generationFingerprint": "D09C6AEA0F7817A5D0A00F603EC9165DED1812912C536761F31DD28B4F5D00A0",
       "docPath": "算子资料/算子名片/EdgeIntersection.md"
     },
     {
@@ -26551,7 +26948,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.3",
+      "version": "1.1.0",
       "keywords": [
         "position correction",
         "roi offset",
@@ -26576,7 +26973,7 @@
           "displayName": "当前参考点",
           "dataType": "Point",
           "isRequired": true,
-          "description": "当前帧定位到的目标参考点像素坐标（支持 Position、OpenCvSharp 点、含 X/Y 字典或 'x,y' 文本）。"
+          "description": "当前帧定位到的目标参考点像素坐标（支持 Position、OpenCvSharp 点、二维元组/数组、含 X/Y 的字典/JSON 或 InvariantCulture 'x,y' 文本）。"
         },
         {
           "name": "BasePoint",
@@ -26590,14 +26987,14 @@
           "displayName": "ROI起点X",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "示教阶段原始 ROI 左上角或锚点的 X 像素坐标，未连接时默认取 0。"
+          "description": "示教阶段原始 ROI 左上角或锚点的 X 像素坐标，未连接时默认取 0（显式传入非法或非有限值时失败关闭）。"
         },
         {
           "name": "RoiY",
           "displayName": "ROI起点Y",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "示教阶段原始 ROI 左上角或锚点的 Y 像素坐标，未连接时默认取 0。"
+          "description": "示教阶段原始 ROI 左上角或锚点的 Y 像素坐标，未连接时默认取 0（显式传入非法或非有限值时失败关闭）。"
         }
       ],
       "outputPorts": [
@@ -26606,14 +27003,14 @@
           "displayName": "补偿后X",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "经平移或平移旋转刚性补偿后四舍五入的 ROI X 像素坐标（单位：px）。"
+          "description": "经平移或平移旋转刚性补偿后四舍五入的 ROI X 像素坐标（单位：px，含 Int32 范围溢出保护）。"
         },
         {
           "name": "CorrectedY",
           "displayName": "补偿后Y",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "经平移或平移旋转刚性补偿后四舍五入的 ROI Y 像素坐标（单位：px）。"
+          "description": "经平移或平移旋转刚性补偿后四舍五入的 ROI Y 像素坐标（单位：px，含 Int32 范围溢出保护）。"
         },
         {
           "name": "OffsetX",
@@ -26641,14 +27038,14 @@
           "displayName": "实际应用偏移X",
           "dataType": "Float",
           "isRequired": false,
-          "description": "含旋转效应后 ROI 坐标实际发生的 X 总位移量（精确浮点 CorrectedX - RoiX，单位：px）。"
+          "description": "含旋转效应后 ROI 坐标实际发生的 X 总位移量（精确未取整浮点位移 ExactCorrectedX - RoiX，单位：px）。"
         },
         {
           "name": "AppliedOffsetY",
           "displayName": "实际应用偏移Y",
           "dataType": "Float",
           "isRequired": false,
-          "description": "含旋转效应后 ROI 坐标实际发生的 Y 总位移量（精确浮点 CorrectedY - RoiY，单位：px）。"
+          "description": "含旋转效应后 ROI 坐标实际发生的 Y 总位移量（精确未取整浮点位移 ExactCorrectedY - RoiY，单位：px）。"
         },
         {
           "name": "TransformMatrix",
@@ -26669,7 +27066,7 @@
           "displayName": "补偿模式",
           "dataType": "String",
           "isRequired": false,
-          "description": "本次执行实际采用的位姿补偿模式标识字符串（Translation 或 TranslationRotation）。"
+          "description": "本次执行实际采用的规范化位姿补偿模式标识字符串（Translation 或 TranslationRotation）。"
         }
       ],
       "parameters": [
@@ -26697,7 +27094,7 @@
           "name": "ReferenceAngle",
           "displayName": "参考角度",
           "dataType": "double",
-          "description": "用于计算旋转差（ReferenceAngle - CurrentAngle）的目标角度参数（单位：°，-360~360）。",
+          "description": "用于计算旋转差（ReferenceAngle - CurrentAngle）的目标角度参数（单位：°，-360~360，仅在 TranslationRotation 模式下生效）。",
           "defaultValue": "0",
           "min": "-360",
           "max": "360",
@@ -26708,7 +27105,7 @@
           "name": "CurrentAngle",
           "displayName": "当前角度",
           "dataType": "double",
-          "description": "用于计算旋转差（ReferenceAngle - CurrentAngle）的起始角度参数（单位：°，可被 BaseAngle 输入覆盖）。",
+          "description": "用于计算旋转差（ReferenceAngle - CurrentAngle）的起始角度参数（单位：°，-360~360，仅在 TranslationRotation 模式下生效，运行期可被 BaseAngle / CurrentAngle 输入覆盖）。",
           "defaultValue": "0",
           "min": "-360",
           "max": "360",
@@ -26716,12 +27113,120 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "CorrectionMode",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POSITION_CORRECTION_MODE_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "CurrentAngle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "CorrectionMode",
+                "comparison": "not-equals",
+                "value": "TranslationRotation"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POSITION_CORRECTION_ANGLES_ONLY_IN_TRANSLATION_ROTATION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "CorrectionMode",
+                "comparison": "not-equals",
+                "value": "TranslationRotation"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "CorrectionMode",
+                "comparison": "not-equals",
+                "value": "TranslationRotation"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ReferenceAngle",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "CorrectionMode",
+                "comparison": "not-equals",
+                "value": "TranslationRotation"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POSITION_CORRECTION_ANGLES_ONLY_IN_TRANSLATION_ROTATION",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "CorrectionMode",
+                "comparison": "not-equals",
+                "value": "TranslationRotation"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "CorrectionMode",
+                "comparison": "not-equals",
+                "value": "TranslationRotation"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "CAD5805E2D641FB34683AE7D37B78547DA8DF8E5B97D29015BCA98A6DEEDD416",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.PositionCorrectionCore"
+      ],
+      "generationFingerprint": "1051595250997150227F46B4033293AEA77A70B40E2A81510AD21F662C1DDD44",
       "docPath": "算子资料/算子名片/PositionCorrection.md"
     },
     {
@@ -27705,8 +28210,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -27717,7 +28222,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "polygon",
         "quadrilateral",
@@ -27740,7 +28245,7 @@
           "displayName": "输入图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待检测四边形轮廓的输入图像，支持灰度图或彩色图。"
+          "description": "待检测四边形轮廓的输入图像，支持 CV_8U/CV_16U/CV_32F 位深的 1/3/4 通道图像。"
         }
       ],
       "outputPorts": [
@@ -27749,28 +28254,28 @@
           "displayName": "结果图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "在原图副本上以绿色闭合多边形绘制所有检出四边形轮廓的可视化图像。"
+          "description": "在 CV_8UC3 可视化画布上以绿色闭合多边形绘制所有检出四边形轮廓的结果图像。"
         },
         {
           "name": "Vertices",
           "displayName": "顶点列表",
           "dataType": "PointList",
           "isRequired": false,
-          "description": "面积最大四边形经亚像素细化后的原始 4 顶点坐标列表（List<Position>）；未检出时为空列表。"
+          "description": "面积最大四边形经亚像素细化（或安全回退）后的原始 4 顶点坐标列表（List<Position>）；未检出时为空列表。"
         },
         {
           "name": "OrderedVertices",
           "displayName": "有序顶点列表",
           "dataType": "PointList",
           "isRequired": false,
-          "description": "面积最大四边形以最上方（Y 最小、次选 X 最小）角点起始、按正向环绕排列的 4 顶点列表。"
+          "description": "面积最大四边形保持简单周界顺时针环绕（TL->TR->BR->BL）、以顶部最小 Y 容差带内最小 X 角点起始的确定性 4 顶点列表。"
         },
         {
           "name": "Count",
           "displayName": "检出数量",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "满足面积、四顶点逼近及可选凸性约束的四边形总数量。"
+          "description": "满足面积、四顶点逼近及简单/凸四边形几何拓扑约束的四边形总数量。"
         },
         {
           "name": "Area",
@@ -27784,7 +28289,7 @@
           "displayName": "质心坐标",
           "dataType": "Point",
           "isRequired": false,
-          "description": "由几何矩计算的面积最大主四边形质心像素坐标 Position(X, Y)；未检出时为 (0, 0)。"
+          "description": "由面积分块几何矩计算的面积最大主四边形质心像素坐标 Position(X, Y)；未检出时为 (0, 0)。"
         }
       ],
       "parameters": [
@@ -27825,7 +28330,7 @@
           "name": "ConvexOnly",
           "displayName": "仅保留凸形",
           "dataType": "bool",
-          "description": "是否仅保留几何凸四边形（开启后会自动剔除凹四边形或自交退化轮廓）。",
+          "description": "是否仅保留严格几何凸四边形（关闭时允许合法简单凹四边形，但始终剔除自交蝴蝶结与共线退化轮廓）。",
           "defaultValue": "false",
           "min": null,
           "max": null,
@@ -27839,48 +28344,94 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 8,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 19,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Input is converted to single-channel grayscale and affine-quantized to CV_8UC1 before GaussianBlur, Canny, and CornerSubPix.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization; Vertices, OrderedVertices, Area, and Center are pixel-domain measurements.",
+              "dynamicRangePolicy": "8-bit 0..255 Canny and CornerSubPix working domain.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Input is converted to single-channel grayscale and affine-quantized to CV_8UC1 before GaussianBlur, Canny, and CornerSubPix.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization; Vertices, OrderedVertices, Area, and Center are pixel-domain measurements.",
+              "dynamicRangePolicy": "8-bit 0..255 Canny and CornerSubPix working domain.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Input is converted to single-channel grayscale and affine-quantized to CV_8UC1 before GaussianBlur, Canny, and CornerSubPix.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 -> Gray; non-8U gray -> per-image affine range quantization to CV_8UC1.",
+              "outputDepthPolicy": "Output Image is always CV_8UC3 visualization; Vertices, OrderedVertices, Area, and Center are pixel-domain measurements.",
+              "dynamicRangePolicy": "8-bit 0..255 Canny and CornerSubPix working domain.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_32FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for quadrilateral contour detection.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
                 "CV_16SC1",
                 "CV_16SC2",
                 "CV_16SC3",
@@ -27889,28 +28440,28 @@
                 "CV_32SC2",
                 "CV_32SC3",
                 "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
                 "CV_64FC1",
                 "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "634CE428E41A4F435801A69525B13A260F07D45BC791A52146945535B52607F2",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.QuadrilateralFindCore",
+        "type:ClearVision.Product.Infrastructure.Operators.QuadrilateralFindImageContractProvider"
+      ],
+      "generationFingerprint": "8CC58221CD8CEEE91122880EBB0EE48F07799271959CE485A4DDFADE5FA3ED05",
       "docPath": "算子资料/算子名片/QuadrilateralFind.md"
     },
     {
@@ -28234,7 +28785,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.1.0",
       "keywords": [
         "match",
         "pose",
@@ -28252,7 +28803,7 @@
         "分类:MatchingAndLocalization",
         "分类显示:匹配与定位",
         "生命周期:Stable",
-        "算法类型:基于OpenCV"
+        "算法类型:第三方SDK"
       ],
       "algorithm": "位姿驱动 ROI 矩形变换",
       "inputPorts": [
@@ -28261,14 +28812,14 @@
           "displayName": "基准ROI",
           "dataType": "Rectangle",
           "isRequired": true,
-          "description": "示教基准矩形区域，支持 OpenCvSharp.Rect 或包含整数 X、Y、Width、Height 的字典。"
+          "description": "示教基准矩形区域，支持 OpenCvSharp.Rect、RegionOfInterest、JsonElement 或包含正整数 Width/Height 与整数 X/Y 的字典。"
         },
         {
           "name": "Matches",
           "displayName": "匹配位姿",
           "dataType": "Any",
           "isRequired": true,
-          "description": "上游匹配结果字典或匹配字典序列，需含中心点（CenterX/Y、Center、Position、Corners 等）及可选 Angle、Scale。"
+          "description": "上游匹配结果对象/字典或匹配序列（支持字典、只读字典、JsonElement、Position、Point/Point2f/Point2d、DetectionResult 等），提取中心点及可选 Angle、Scale。"
         }
       ],
       "outputPorts": [
@@ -28285,7 +28836,7 @@
           "name": "MatchIndex",
           "displayName": "匹配索引",
           "dataType": "int",
-          "description": "当 Matches 输入为多目标列表时选取的目标从零开始索引（0~100，默认 0 取首个目标）。",
+          "description": "选取目标的从零开始索引（0~100，默认 0 取首个目标；单目标输入仅允许索引 0）。",
           "defaultValue": "0",
           "min": "0",
           "max": "100",
@@ -28297,8 +28848,10 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "51C99BFAD184096B316CD87DF004511B75CD6C9B6E30B5A9C8AFA1610C388E89",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.RoiTransformCore"
+      ],
+      "generationFingerprint": "7569F10F1D0F75B5829861593D990E86B1CE7748446B073D30CBDDEF8FC8FD8F",
       "docPath": "算子资料/算子名片/RoiTransform.md"
     },
     {
@@ -38369,7 +38922,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "线线距离",
-      "description": "计算两条直线或线段之间的距离与夹角。",
+      "description": "计算两条直线或线段之间的距离、无向夹角、交点、最近点对与测量不确定度。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -38388,9 +38941,10 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "angle",
+        "closest points",
         "line distance",
         "parallel",
         "segment"
@@ -38405,21 +38959,21 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "二维双线距离、方向夹角、交点求解与一阶不确定度传播",
+      "algorithm": "二维双线对称解析距离、无向方向夹角、最近点对/交点求解与双精度一阶不确定度传播",
       "inputPorts": [
         {
           "name": "Line1",
           "displayName": "直线 1",
           "dataType": "LineData",
           "isRequired": true,
-          "description": "第一条输入直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。"
+          "description": "第一条输入直线或线段（支持 LineData、LineSegmentPoint、JsonElement 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。"
         },
         {
           "name": "Line2",
           "displayName": "直线 2",
           "dataType": "LineData",
           "isRequired": true,
-          "description": "第二条输入直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。"
+          "description": "第二条输入直线或线段（支持 LineData、LineSegmentPoint、JsonElement 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。"
         }
       ],
       "outputPorts": [
@@ -38428,7 +38982,7 @@
           "displayName": "距离",
           "dataType": "Float",
           "isRequired": false,
-          "description": "两线最短像素距离（px）：Segment 模型下为两有限线段最短距离；InfiniteLine 模型下平行时为垂距，非平行时为 0。"
+          "description": "两线最短像素距离（px）：Segment 模型下为两有限线段最短欧氏距离；InfiniteLine 模型下平行时为双向对称平均正交垂距，非平行时为 0。"
         },
         {
           "name": "Angle",
@@ -38442,14 +38996,14 @@
           "displayName": "交点",
           "dataType": "Point",
           "isRequired": false,
-          "description": "当前距离模型下的两线交点像素坐标（Position，px）；无有效交点时坐标为 (NaN, NaN)。"
+          "description": "当前距离模型下的两线交点像素坐标（Position，px；共线重叠时为重叠区间中心）；无有效交点时坐标为 (NaN, NaN)。"
         },
         {
           "name": "HasIntersection",
           "displayName": "是否相交",
           "dataType": "Boolean",
           "isRequired": false,
-          "description": "当前距离模型下是否存在有效交点（Segment 模型要求线段实体相交，InfiniteLine 模型要求非平行且存在交点）。"
+          "description": "当前距离模型下是否存在有效交点（Segment 模型涵盖实体横截相交、T 型/端点接触与共线重叠；InfiniteLine 模型要求非平行且存在有限交点）。"
         },
         {
           "name": "IsParallel",
@@ -38508,12 +39062,66 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "DistanceModel",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_LINE_DIST_MODEL_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "ParallelThreshold",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_LINE_DIST_PARALLEL_THRESHOLD_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Unit",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "LINE_LINE_DIST_UNIT_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "34E5F2CE3CEB17FE1D4CE9E45E0E2015F12FC9102DB2E60412FA3F21D8C0110A",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.LineLineDistanceCore"
+      ],
+      "generationFingerprint": "628F7DF7B1635C01EBAFFB019DE7521FA91BD8E1AD056766CBA3C4144621951E",
       "docPath": "算子资料/算子名片/LineLineDistance.md"
     },
     {
@@ -41010,7 +41618,7 @@
       "exposureClassification": "package-public",
       "exposureReason": "Supported package-public operator.",
       "displayName": "点线距离",
-      "description": "计算点到直线或线段的最短距离。",
+      "description": "计算二维特征点到有限线段或无限直线的最短欧氏距离、有向符号距离与双精度正交投影垂足。",
       "categoryId": "Measurement",
       "categoryOrder": 7,
       "category": "测量",
@@ -41029,13 +41637,14 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "distance",
         "line",
         "perpendicular",
         "point",
-        "segment"
+        "segment",
+        "signed"
       ],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -41047,21 +41656,21 @@
         "生命周期:Stable",
         "算法类型:基于OpenCV"
       ],
-      "algorithm": "二维点到线段/无限直线正交投影距离与不确定度传播",
+      "algorithm": "二维点到线段/无限直线局部中心化双精度正交投影与解析不确定度传播",
       "inputPorts": [
         {
           "name": "Point",
           "displayName": "点",
           "dataType": "Point",
           "isRequired": true,
-          "description": "待测二维特征点（支持 Position、OpenCvSharp Point/Point2f/Point2d、含 X/Y 的字典或逗号分隔坐标文本，单位 px）。"
+          "description": "待测二维特征点（支持 Position、OpenCvSharp Point/Point2f/Point2d、Vector2、二元元组/数组、JsonElement、含 X/Y 的字典或逗号分隔坐标文本，单位 px）。"
         },
         {
           "name": "Line",
           "displayName": "直线",
           "dataType": "LineData",
           "isRequired": true,
-          "description": "目标参考直线或线段（支持 LineData 或含 StartX/StartY/EndX/EndY 或 X1/Y1/X2/Y2 的字典，单位 px）。"
+          "description": "目标参考直线或线段（支持 LineData、LineSegmentPoint、端点对元组/数组、四元坐标数组、JsonElement 或含 StartX/StartY/EndX/EndY、X1/Y1/X2/Y2、Start/End、P1/P2 的双精度字典，单位 px）。"
         }
       ],
       "outputPorts": [
@@ -41070,14 +41679,14 @@
           "displayName": "距离",
           "dataType": "Float",
           "isRequired": false,
-          "description": "待测点到目标有限线段或无限延长直线的最短欧氏像素距离（px）。"
+          "description": "待测点到目标有限线段或无限延长直线的最短无符号欧氏像素距离（px）。"
         },
         {
           "name": "FootPoint",
           "displayName": "垂足",
           "dataType": "Point",
           "isRequired": false,
-          "description": "待测点在目标直线上的正交投影垂足像素坐标（Position，px；Segment 模型下超出线段区间时钳位至最近端点）。"
+          "description": "待测点在目标直线上的双精度正交投影垂足像素坐标（Position，px；Segment 模型下超出线段区间时钳位至最近端点）。"
         }
       ],
       "parameters": [
@@ -41118,12 +41727,49 @@
           ]
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "DistanceModel",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POINT_LINE_DISTANCE_MODEL_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "Unit",
+          "requiredPolicy": "required",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "POINT_LINE_DISTANCE_UNIT_REQUIRED",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "48AF8CB762A9F395E1D3351DB856E896D24FA678B952C17E61FBDBC6011E6B89",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.PointLineDistanceCore"
+      ],
+      "generationFingerprint": "89FC4F527917782606241A20CA50243B240632AB9860EFEBE2FE725A76361EA2",
       "docPath": "算子资料/算子名片/PointLineDistance.md"
     },
     {
