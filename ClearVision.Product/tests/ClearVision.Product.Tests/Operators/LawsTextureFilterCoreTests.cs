@@ -40,7 +40,8 @@ public sealed class LawsTextureFilterCoreTests
             typeof(LawsTextureFilterCore),
             typeof(LawsTextureFilterImageContractProvider),
             typeof(LawsTextureFilter),
-            typeof(OperatorImageDepthHelper)
+            typeof(OperatorImageDepthHelper),
+            typeof(ImageInputRuntimeContractEvaluator)
         ]);
 
         var rules = operatorClrType

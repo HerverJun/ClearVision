@@ -21,6 +21,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(LawsTextureFilterImageContractProvider))]
 [OperatorGenerationDependency(typeof(LawsTextureFilter))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [AlgorithmInfo(
     Name = "Laws 5x5 二维外积微纹理滤波与局部平方能量计算",
     CoreApi = "EnsureSingleChannelGray + 固定标称线性归一化([0,1] CV_32FC1) -> LawsTextureFilter.Apply(可选局部均值扣除 -> 5x5 Laws外积核 Cv2.Filter2D) -> LawsTextureFilter.ComputeEnergy(局部平方响应均值) -> Cv2.Mean",
@@ -141,7 +142,7 @@ public sealed class LawsTextureFilterOperator : OperatorBase
 
             return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogWarning(ex, "Laws texture filtering failed.");
             return Task.FromResult(OperatorExecutionOutput.Failure($"Laws texture filtering failed: {ex.Message}"));

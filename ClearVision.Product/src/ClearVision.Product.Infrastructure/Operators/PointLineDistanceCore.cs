@@ -28,12 +28,12 @@ internal enum PointLineDistanceUnit
     Pixel = 0
 }
 
-internal readonly record struct ExactPoint2D(double X, double Y)
+internal readonly record struct PointLinePoint2D(double X, double Y)
 {
     public Position ToPosition() => new(X, Y);
 }
 
-internal readonly record struct ExactLine2D(double StartX, double StartY, double EndX, double EndY)
+internal readonly record struct PointLineSegment2D(double StartX, double StartY, double EndX, double EndY)
 {
     public double DeltaX => EndX - StartX;
     public double DeltaY => EndY - StartY;
@@ -67,8 +67,8 @@ internal readonly record struct PointLineDistanceResult(
     PointLineDistanceModel DistanceModel,
     string CanonicalDistanceModel,
     string CanonicalUnit,
-    ExactPoint2D Point,
-    ExactLine2D Line);
+    PointLinePoint2D Point,
+    PointLineSegment2D Line);
 
 internal readonly record struct PointLineViewportEnvelope(double MinX, double MinY, double MaxX, double MaxY)
 {
@@ -305,9 +305,9 @@ internal static class PointLineDistanceCore
     }
 
     public static bool TryComputeGeometry(
-        ExactPoint2D point,
+        PointLinePoint2D point,
         double pointSigmaPx,
-        ExactLine2D line,
+        PointLineSegment2D line,
         double lineSigmaPx,
         PointLineDistanceParameters parameters,
         out PointLineDistanceResult result,
@@ -515,7 +515,7 @@ internal static class PointLineDistanceCore
     public static bool TryParsePointStrict(
         object? raw,
         string portName,
-        out ExactPoint2D point,
+        out PointLinePoint2D point,
         out double sigmaPx,
         out string error)
     {
@@ -538,7 +538,7 @@ internal static class PointLineDistanceCore
                     return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
                 }
 
-                point = new ExactPoint2D(pos.X, pos.Y);
+                point = new PointLinePoint2D(pos.X, pos.Y);
                 sigmaPx = EstimatePointSigma(point);
                 return true;
             case Point2d pt2d:
@@ -547,7 +547,7 @@ internal static class PointLineDistanceCore
                     return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
                 }
 
-                point = new ExactPoint2D(pt2d.X, pt2d.Y);
+                point = new PointLinePoint2D(pt2d.X, pt2d.Y);
                 sigmaPx = EstimatePointSigma(point);
                 return true;
             case Point2f pt2f:
@@ -556,7 +556,7 @@ internal static class PointLineDistanceCore
                     return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
                 }
 
-                point = new ExactPoint2D(pt2f.X, pt2f.Y);
+                point = new PointLinePoint2D(pt2f.X, pt2f.Y);
                 sigmaPx = EstimatePointSigma(point);
                 return true;
             case Vector2 vec2:
@@ -565,11 +565,11 @@ internal static class PointLineDistanceCore
                     return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
                 }
 
-                point = new ExactPoint2D(vec2.X, vec2.Y);
+                point = new PointLinePoint2D(vec2.X, vec2.Y);
                 sigmaPx = EstimatePointSigma(point);
                 return true;
             case Point ptInt:
-                point = new ExactPoint2D(ptInt.X, ptInt.Y);
+                point = new PointLinePoint2D(ptInt.X, ptInt.Y);
                 sigmaPx = 0.5;
                 return true;
             case ValueTuple<double, double> vtDouble:
@@ -577,11 +577,11 @@ internal static class PointLineDistanceCore
             case ValueTuple<float, float> vtFloat:
                 return ValidateParsedPoint(vtFloat.Item1, vtFloat.Item2, portName, out point, out sigmaPx, out error);
             case ValueTuple<int, int> vtInt:
-                point = new ExactPoint2D(vtInt.Item1, vtInt.Item2);
+                point = new PointLinePoint2D(vtInt.Item1, vtInt.Item2);
                 sigmaPx = 0.5;
                 return true;
             case ValueTuple<long, long> vtLong:
-                point = new ExactPoint2D(vtLong.Item1, vtLong.Item2);
+                point = new PointLinePoint2D(vtLong.Item1, vtLong.Item2);
                 sigmaPx = 0.5;
                 return true;
             case ValueTuple<decimal, decimal> vtDec:
@@ -591,11 +591,11 @@ internal static class PointLineDistanceCore
             case Tuple<float, float> tupFloat:
                 return ValidateParsedPoint(tupFloat.Item1, tupFloat.Item2, portName, out point, out sigmaPx, out error);
             case Tuple<int, int> tupInt:
-                point = new ExactPoint2D(tupInt.Item1, tupInt.Item2);
+                point = new PointLinePoint2D(tupInt.Item1, tupInt.Item2);
                 sigmaPx = 0.5;
                 return true;
             case Tuple<long, long> tupLong:
-                point = new ExactPoint2D(tupLong.Item1, tupLong.Item2);
+                point = new PointLinePoint2D(tupLong.Item1, tupLong.Item2);
                 sigmaPx = 0.5;
                 return true;
             case JsonElement jsonElement:
@@ -653,7 +653,7 @@ internal static class PointLineDistanceCore
                     out error);
             }
 
-            point = new ExactPoint2D(sx, sy);
+            point = new PointLinePoint2D(sx, sy);
             sigmaPx = EstimatePointSigma(point);
             return true;
         }
@@ -664,7 +664,7 @@ internal static class PointLineDistanceCore
     public static bool TryParseLineStrict(
         object? raw,
         string portName,
-        out ExactLine2D line,
+        out PointLineSegment2D line,
         out double sigmaPx,
         out string error)
     {
@@ -688,11 +688,11 @@ internal static class PointLineDistanceCore
                     return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
                 }
 
-                line = new ExactLine2D(ld.StartX, ld.StartY, ld.EndX, ld.EndY);
+                line = new PointLineSegment2D(ld.StartX, ld.StartY, ld.EndX, ld.EndY);
                 sigmaPx = EstimateLineSigma(line);
                 return true;
             case LineSegmentPoint segPt:
-                line = new ExactLine2D(segPt.P1.X, segPt.P1.Y, segPt.P2.X, segPt.P2.Y);
+                line = new PointLineSegment2D(segPt.P1.X, segPt.P1.Y, segPt.P2.X, segPt.P2.Y);
                 sigmaPx = 0.5;
                 return true;
             case ValueTuple<Position, Position> vtPos:
@@ -702,7 +702,7 @@ internal static class PointLineDistanceCore
             case ValueTuple<Point2f, Point2f> vtPt2f:
                 return TryBuildLineFromEndpointObjects(vtPt2f.Item1, vtPt2f.Item2, portName, out line, out sigmaPx, out error);
             case ValueTuple<Point, Point> vtPtInt:
-                line = new ExactLine2D(vtPtInt.Item1.X, vtPtInt.Item1.Y, vtPtInt.Item2.X, vtPtInt.Item2.Y);
+                line = new PointLineSegment2D(vtPtInt.Item1.X, vtPtInt.Item1.Y, vtPtInt.Item2.X, vtPtInt.Item2.Y);
                 sigmaPx = 0.5;
                 return true;
             case ValueTuple<double, double, double, double> vt4d:
@@ -710,7 +710,7 @@ internal static class PointLineDistanceCore
             case ValueTuple<float, float, float, float> vt4f:
                 return ValidateParsedLine(vt4f.Item1, vt4f.Item2, vt4f.Item3, vt4f.Item4, portName, out line, out sigmaPx, out error);
             case ValueTuple<int, int, int, int> vt4i:
-                line = new ExactLine2D(vt4i.Item1, vt4i.Item2, vt4i.Item3, vt4i.Item4);
+                line = new PointLineSegment2D(vt4i.Item1, vt4i.Item2, vt4i.Item3, vt4i.Item4);
                 sigmaPx = 0.5;
                 return true;
             case Tuple<Position, Position> tupPos:
@@ -776,7 +776,7 @@ internal static class PointLineDistanceCore
                         out error);
                 }
 
-                line = new ExactLine2D(sx, sy, ex, ey);
+                line = new PointLineSegment2D(sx, sy, ex, ey);
                 sigmaPx = EstimateLineSigma(line);
                 return true;
             }
@@ -979,10 +979,10 @@ internal static class PointLineDistanceCore
         return max * Math.Sqrt((rx * rx) + (ry * ry));
     }
 
-    internal static double EstimatePointSigma(ExactPoint2D point) =>
+    internal static double EstimatePointSigma(PointLinePoint2D point) =>
         HasFractionalComponent(point.X) || HasFractionalComponent(point.Y) ? 0.05 : 0.5;
 
-    internal static double EstimateLineSigma(ExactLine2D line) =>
+    internal static double EstimateLineSigma(PointLineSegment2D line) =>
         HasFractionalComponent(line.StartX) ||
         HasFractionalComponent(line.StartY) ||
         HasFractionalComponent(line.EndX) ||
@@ -1156,7 +1156,7 @@ internal static class PointLineDistanceCore
         double x,
         double y,
         string portName,
-        out ExactPoint2D point,
+        out PointLinePoint2D point,
         out double sigmaPx,
         out string error)
     {
@@ -1167,7 +1167,7 @@ internal static class PointLineDistanceCore
             return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
         }
 
-        point = new ExactPoint2D(x, y);
+        point = new PointLinePoint2D(x, y);
         sigmaPx = EstimatePointSigma(point);
         error = string.Empty;
         return true;
@@ -1179,7 +1179,7 @@ internal static class PointLineDistanceCore
         double ex,
         double ey,
         string portName,
-        out ExactLine2D line,
+        out PointLineSegment2D line,
         out double sigmaPx,
         out string error)
     {
@@ -1190,7 +1190,7 @@ internal static class PointLineDistanceCore
             return Fail($"[DegenerateGeometry] Input '{portName}' contains non-finite coordinates.", out error);
         }
 
-        line = new ExactLine2D(sx, sy, ex, ey);
+        line = new PointLineSegment2D(sx, sy, ex, ey);
         sigmaPx = EstimateLineSigma(line);
         error = string.Empty;
         return true;
@@ -1200,7 +1200,7 @@ internal static class PointLineDistanceCore
         object? rawStart,
         object? rawEnd,
         string portName,
-        out ExactLine2D line,
+        out PointLineSegment2D line,
         out double sigmaPx,
         out string error)
     {
@@ -1212,7 +1212,7 @@ internal static class PointLineDistanceCore
             return false;
         }
 
-        line = new ExactLine2D(pStart.X, pStart.Y, pEnd.X, pEnd.Y);
+        line = new PointLineSegment2D(pStart.X, pStart.Y, pEnd.X, pEnd.Y);
         sigmaPx = Math.Min(s1, s2) < 0.5 ? 0.05 : EstimateLineSigma(line);
         return true;
     }
@@ -1220,7 +1220,7 @@ internal static class PointLineDistanceCore
     private static bool TryParsePointJsonObject(
         JsonElement element,
         string portName,
-        out ExactPoint2D point,
+        out PointLinePoint2D point,
         out double sigmaPx,
         out string error)
     {
@@ -1237,7 +1237,7 @@ internal static class PointLineDistanceCore
     private static bool TryParsePointJsonArray(
         JsonElement element,
         string portName,
-        out ExactPoint2D point,
+        out PointLinePoint2D point,
         out double sigmaPx,
         out string error)
     {
@@ -1259,7 +1259,7 @@ internal static class PointLineDistanceCore
                 out error);
         }
 
-        point = new ExactPoint2D(x, y);
+        point = new PointLinePoint2D(x, y);
         sigmaPx = EstimatePointSigma(point);
         error = string.Empty;
         return true;
@@ -1268,7 +1268,7 @@ internal static class PointLineDistanceCore
     private static bool TryParsePointMap(
         IReadOnlyDictionary<string, object?> map,
         string portName,
-        out ExactPoint2D point,
+        out PointLinePoint2D point,
         out double sigmaPx,
         out string error)
     {
@@ -1291,7 +1291,7 @@ internal static class PointLineDistanceCore
                 out error);
         }
 
-        point = new ExactPoint2D(x, y);
+        point = new PointLinePoint2D(x, y);
         sigmaPx = EstimatePointSigma(point);
         error = string.Empty;
         return true;
@@ -1300,7 +1300,7 @@ internal static class PointLineDistanceCore
     private static bool TryParsePointString(
         string? rawText,
         string portName,
-        out ExactPoint2D point,
+        out PointLinePoint2D point,
         out double sigmaPx,
         out string error)
     {
@@ -1344,7 +1344,7 @@ internal static class PointLineDistanceCore
                 out error);
         }
 
-        point = new ExactPoint2D(x, y);
+        point = new PointLinePoint2D(x, y);
         sigmaPx = EstimatePointSigma(point);
         error = string.Empty;
         return true;
@@ -1353,7 +1353,7 @@ internal static class PointLineDistanceCore
     private static bool TryParseLineJsonObject(
         JsonElement element,
         string portName,
-        out ExactLine2D line,
+        out PointLineSegment2D line,
         out double sigmaPx,
         out string error)
     {
@@ -1370,7 +1370,7 @@ internal static class PointLineDistanceCore
     private static bool TryParseLineJsonArray(
         JsonElement element,
         string portName,
-        out ExactLine2D line,
+        out PointLineSegment2D line,
         out double sigmaPx,
         out string error)
     {
@@ -1399,7 +1399,7 @@ internal static class PointLineDistanceCore
                     out error);
                 }
 
-            line = new ExactLine2D(sx, sy, ex, ey);
+            line = new PointLineSegment2D(sx, sy, ex, ey);
             sigmaPx = EstimateLineSigma(line);
             error = string.Empty;
             return true;
@@ -1411,7 +1411,7 @@ internal static class PointLineDistanceCore
     private static bool TryParseLineMap(
         IReadOnlyDictionary<string, object?> map,
         string portName,
-        out ExactLine2D line,
+        out PointLineSegment2D line,
         out double sigmaPx,
         out string error)
     {
@@ -1467,7 +1467,7 @@ internal static class PointLineDistanceCore
                     out error);
             }
 
-            line = new ExactLine2D(sx, sy, ex, ey);
+            line = new PointLineSegment2D(sx, sy, ex, ey);
             sigmaPx = EstimateLineSigma(line);
             error = string.Empty;
             return true;

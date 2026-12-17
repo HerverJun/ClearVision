@@ -205,7 +205,7 @@ public class PointLineDistanceCoreTests
 
         PointLineDistanceCore.TryParsePointStrict(new Point(12, 34), "Point", out var intPt, out var intSigma, out _)
             .Should().BeTrue();
-        intPt.Should().Be(new ExactPoint2D(12.0, 34.0));
+        intPt.Should().Be(new PointLinePoint2D(12.0, 34.0));
         intSigma.Should().Be(0.5);
 
         using var lineJsonStartEnd = JsonDocument.Parse("""{"startX": 100000000.125, "startY": 200000000.25, "endX": 100000050.125, "endY": 200000000.25}""");
@@ -264,7 +264,7 @@ public class PointLineDistanceCoreTests
                 out var cvSegSigma,
                 out _)
             .Should().BeTrue();
-        cvSeg.Should().Be(new ExactLine2D(10, 20, 30, 40));
+        cvSeg.Should().Be(new PointLineSegment2D(10, 20, 30, 40));
         cvSegSigma.Should().Be(0.5);
     }
 
