@@ -95,7 +95,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`29605A89ECACDDD5A4B0002455D4F650624730946DF003D24E5470820FBC72FC`
+- 组合指纹 (Generation Fingerprint)：`02DCA8344A023018AC5548D9690546573C42A39032E686BCB96D4AD3A41635BB`
 - `type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -132,4 +132,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

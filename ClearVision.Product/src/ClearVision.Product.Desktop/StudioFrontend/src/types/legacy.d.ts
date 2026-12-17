@@ -121,6 +121,12 @@ declare module '@/engine/core/canvas/portTypeCompatibility.mjs' {
     portName: string,
     direction: 'input' | 'output',
     declaredType: unknown
+  ): string | number;
+  export function resolveCanonicalPortType(
+    operatorType: string,
+    portName: string,
+    direction: 'input' | 'output',
+    declaredType: unknown
   ): string;
   export function arePortTypesCompatible(sourceType: string, targetType: string): boolean;
   export function getPortTypeColor(dataType: string): string;

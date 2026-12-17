@@ -93,3 +93,41 @@ public sealed class ShadingCorrectionImageContractProvider : IOperatorImageContr
             "RejectNaNAndInfinityForFloatingVariants", "IMAGE_DEPTH_UNSUPPORTED", OperatorImageContractResolver.ContractVersion)).ToArray();
     }
 }
+
+public sealed class ImageComposeImageContractProvider : IOperatorImageContractProvider
+{
+    private static readonly string[] SupportedDepths = ["CV_8U", "CV_16U", "CV_32F"];
+
+    public IReadOnlyList<ImageInputContract> GetContracts(
+        OperatorType operatorType,
+        IReadOnlyList<string> imageInputPorts,
+        OperatorLifecycle lifecycle)
+    {
+        var variants = ImageContractVariantFactory.Allowed(
+            "Default",
+            SupportedDepths,
+            [1, 3, 4],
+            "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+            (depth, channels) => depth == "CV_8U" && channels is 1 or 3
+                ? ImageContractVerification.VerifiedSupport
+                : ImageContractVerification.VerifiedConversion,
+            "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+            "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+            "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
+            "E2_EXECUTABLE_PROBE").ToArray();
+
+        return imageInputPorts.Select(port => new ImageInputContract(
+            port,
+            SupportedDepths,
+            [1, 3, 4],
+            SupportedDepths,
+            "Supports 8U/16U/32F 1/3/4-channel inputs across spatial composition and ChannelMerge.",
+            "Homogeneous ChannelMerge preserves depth; mixed-depth ChannelMerge and spatial layouts convert to CV_8U.",
+            "3-channel output matching native depth (homogeneous ChannelMerge) or CV_8UC3.",
+            "Homogeneous ChannelMerge preserves native intensity scale; visualization layouts map to 8-bit.",
+            variants,
+            "RejectNaNAndInfinityForFloatingVariants",
+            "IMAGE_DEPTH_UNSUPPORTED",
+            OperatorImageContractResolver.ContractVersion)).ToArray();
+    }
+}

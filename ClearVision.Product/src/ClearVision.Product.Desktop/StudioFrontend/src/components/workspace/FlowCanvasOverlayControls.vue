@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  AlertTriangle,
   BoxSelect,
   ClipboardPaste,
   Copy,
@@ -14,10 +15,11 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-vue-next';
+import { computed } from 'vue';
 import UiButton from '@/components/ui/UiButton.vue';
 import UiDialog from '@/components/ui/UiDialog.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
-import type { StudioFlowNode } from '@/lib/flowGraphBridge';
+import type { IncompatibleFlowEdgeDiagnostic, StudioFlowNode } from '@/lib/flowGraphBridge';
 
 export interface CanvasContextMenuState {
   open: boolean;
@@ -27,7 +29,7 @@ export interface CanvasContextMenuState {
   nodeId: string | null;
 }
 
-defineProps<{
+const props = defineProps<{
   readOnly: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -42,6 +44,8 @@ defineProps<{
   helpTitle: string;
   helpSubtitle: string;
   helpContent: string;
+  incompatibleEdges?: IncompatibleFlowEdgeDiagnostic[];
+  selectedEdgeId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -62,7 +66,28 @@ const emit = defineEmits<{
   'paste-nodes': [];
   'update:helpOpen': [value: boolean];
   'copy-help': [];
+  'select-incompatible-edge': [edgeId: string];
 }>();
+
+const activeDiagnostic = computed(() => {
+  const list = props.incompatibleEdges ?? [];
+  if (list.length === 0) return null;
+  if (props.selectedEdgeId) {
+    const matched = list.find((d) => d.edgeId === props.selectedEdgeId);
+    if (matched) return matched;
+  }
+  return list[0] ?? null;
+});
+
+function focusNextIncompatibleEdge(): void {
+  const list = props.incompatibleEdges ?? [];
+  if (list.length === 0) return;
+  const currentIdx = props.selectedEdgeId
+    ? list.findIndex((d) => d.edgeId === props.selectedEdgeId)
+    : -1;
+  const next = list[(currentIdx + 1) % list.length];
+  if (next) emit('select-incompatible-edge', next.edgeId);
+}
 </script>
 
 <template>
@@ -74,6 +99,28 @@ const emit = defineEmits<{
   >
     <span class="size-1.5 rounded-full bg-info" />
     <span>只读浏览模式</span>
+  </div>
+
+  <!-- 不兼容连线诊断提示条 -->
+  <div
+    v-if="activeDiagnostic && (incompatibleEdges?.length ?? 0) > 0"
+    class="absolute top-3 right-3 z-20 flex max-w-[min(540px,calc(100%-24px))] items-center gap-2 rounded-lg border border-ng/40 bg-surface/95 px-3 py-1.5 text-xs text-fg cv-shadow-card backdrop-blur-xs"
+    data-testid="canvas-incompatible-edges-banner"
+    role="alert"
+  >
+    <AlertTriangle class="size-3.5 shrink-0 text-ng" />
+    <span class="min-w-0 flex-1 truncate" :title="activeDiagnostic.message">
+      <strong class="font-semibold text-ng">不兼容连线 ({{ incompatibleEdges?.length }})：</strong>
+      <span>{{ activeDiagnostic.message }}</span>
+    </span>
+    <button
+      type="button"
+      data-testid="canvas-incompatible-edge-locate"
+      class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-ng hover:bg-ng-soft transition-colors cursor-pointer"
+      @click="focusNextIncompatibleEdge"
+    >
+      {{ (incompatibleEdges?.length ?? 0) > 1 ? '定位下一条' : '定位连线' }}
+    </button>
   </div>
 
   <!-- 底部悬浮工具条（撤销/重做 + 框选切换 + 缩放/适应 + 小地图切换） -->

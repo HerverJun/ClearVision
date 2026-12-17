@@ -3,6 +3,7 @@ import {
   arePortTypesCompatible,
   getPortTypeColor,
   getPortTypeMismatchMessage,
+  resolveCanonicalPortType,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
 import type { OperatorMetadata, OperatorParameter } from '@/types/studio';
 import {
@@ -23,7 +24,19 @@ export interface StudioCanvasOverlayContext {
 
 export const STUDIO_CANVAS_OVERLAY_KEY = Symbol('cv-studio-canvas-overlay');
 
-function inferParamDataType(value: unknown): string {
+export function clampCanvasMenuPos(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number } | null | undefined
+): { x: number; y: number } {
+  if (!rect) return { x: 16, y: 16 };
+  return {
+    x: Math.max(8, Math.min(clientX - rect.left, Math.max(8, rect.width - 196))),
+    y: Math.max(8, Math.min(clientY - rect.top, Math.max(8, rect.height - 230))),
+  };
+}
+
+export function inferParamDataType(value: unknown): string {
   if (typeof value === 'boolean') return 'boolean';
   if (Number.isInteger(value)) return 'int';
   if (typeof value === 'number') return 'double';
@@ -104,10 +117,22 @@ export function validateAndBuildEdge(
     return { ok: false, message: '未找到对应的输入或输出端口' };
   }
 
-  if (!arePortTypesCompatible(sourcePort.dataType, targetPort.dataType)) {
+  const sourceType = resolveCanonicalPortType(
+    sourceNode?.data?.operatorType ?? '',
+    sourcePort.name,
+    'output',
+    sourcePort.dataType
+  );
+  const targetType = resolveCanonicalPortType(
+    targetNode?.data?.operatorType ?? '',
+    targetPort.name,
+    'input',
+    targetPort.dataType
+  );
+  if (!arePortTypesCompatible(sourceType, targetType)) {
     return {
       ok: false,
-      message: getPortTypeMismatchMessage(sourcePort.dataType, targetPort.dataType),
+      message: getPortTypeMismatchMessage(sourceType, targetType),
     };
   }
 
@@ -126,7 +151,7 @@ export function validateAndBuildEdge(
     .filter((e) => e.target === connection.target && e.targetHandle === connection.targetHandle)
     .map((e) => e.id);
 
-  const stroke = getPortTypeColor(sourcePort.dataType) || '#5ac8fa';
+  const stroke = getPortTypeColor(sourceType) || '#5ac8fa';
   return {
     ok: true,
     replacedEdgeIds,
@@ -142,7 +167,9 @@ export function validateAndBuildEdge(
       data: {
         sourcePortName: sourcePort.name,
         targetPortName: targetPort.name,
-        dataType: sourcePort.dataType,
+        dataType: sourceType,
+        targetDataType: targetType,
+        isCompatible: true,
       },
     },
   };

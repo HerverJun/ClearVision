@@ -75,7 +75,9 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
 
         return RunCpuBoundWork(() =>
         {
-            var resultImage = src.Clone();
+            var resultImage = src.Channels() == 4
+                ? OperatorImageDepthHelper.EnsureBgrColor(src)
+                : src.Clone();
             var isSteger = method.Equals("Steger", StringComparison.OrdinalIgnoreCase);
             var isDevernay = method.Equals("Devernay", StringComparison.OrdinalIgnoreCase);
 
@@ -278,15 +280,7 @@ public class SubpixelEdgeDetectionOperator : OperatorBase
     {
         var edgePoints = new List<SubpixelEdgePoint>();
 
-        using var gray = new Mat();
-        if (src.Channels() > 1)
-        {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
-        else
-        {
-            src.CopyTo(gray);
-        }
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
 
         using var blurred = new Mat();
         var kernelSize = Math.Max(3, ((int)(sigma * 6)) | 1);

@@ -1036,6 +1036,216 @@ public sealed class EngineExecutionLayerRemediationTests
 
     #endregion
 
+    #region PR #52 严查整改：UNC 指纹、原字节透传、大集合复用编码与引擎缓存韧性
+
+    [Theory]
+    [InlineData(@"\\NAS\models\model.onnx", true)]
+    [InlineData(@"\\192.168.1.10\share\calib\cam.json", true)]
+    [InlineData(@"C:\models\model.onnx", true)]
+    [InlineData(@"/opt/models/model.onnx", true)]
+    [InlineData(@"\\", false)]
+    [InlineData(@"\\NAS", false)]
+    [InlineData(@"\\NAS\", false)]
+    [InlineData(@"\\\bad\share", false)]
+    [InlineData(@"\single-leading-slash.onnx", false)]
+    [InlineData(@"//cdn.example.com/model.onnx", false)]
+    [InlineData(@"https://example.com/model.onnx", false)]
+    [InlineData(@"", false)]
+    public void IsSupportedFilesystemFingerprintPath_ShouldAcceptValidUncAndLocalPaths_WhileRejectingUrlsAndMalformedPrefixes(
+        string path,
+        bool expected)
+    {
+        FlowExecutionService.IsSupportedFilesystemFingerprintPath(path).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ExecuteFlowAsync_WithUndecodedJpegAcquisitionImage_ShouldPassThroughRawBytesWithoutDecoding()
+    {
+        var jpegStub = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9 };
+        ImageWrapper? capturedWrapper = null;
+
+        var executor = Substitute.For<IOperatorExecutor>();
+        executor.OperatorType.Returns(OperatorType.ImageAcquisition);
+        executor.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        executor.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                capturedWrapper = new ImageWrapper(jpegStub.ToArray());
+                return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["Image"] = capturedWrapper
+                }));
+            });
+
+        using var sut = new FlowExecutionService(
+            [executor],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("JpegPassthroughFlow");
+        flow.AddOperator(CreateOperator("Acquire", OperatorType.ImageAcquisition));
+
+        var result = await sut.ExecuteFlowAsync(flow);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.InputImage.Should().Equal(jpegStub);
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["Image"].Should().BeOfType<byte[]>().Which.Should().Equal(jpegStub);
+        capturedWrapper!.IsDecoded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteFlowDebugAsync_WithOversizedCollectionAndImage_ShouldReuseEncodedImageAcrossSnapshotAndPublicOutput()
+    {
+        var pngStub = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03, 0x04 };
+        var points = Enumerable.Range(0, 5000).Select(i => new Position(i, i * 0.5)).ToList();
+        ImageWrapper? createdWrapper = null;
+
+        var executor = Substitute.For<IOperatorExecutor>();
+        executor.OperatorType.Returns(OperatorType.Thresholding);
+        executor.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        executor.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                createdWrapper = new ImageWrapper(pngStub.ToArray());
+                return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["Image"] = createdWrapper,
+                    ["Points"] = points
+                }));
+            });
+
+        using var sut = new FlowExecutionService(
+            [executor],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("OversizedCollectionImageReuse");
+        var op = CreateOperator("Detector", OperatorType.Thresholding);
+        flow.AddOperator(op);
+
+        var debugOptions = new DebugOptions
+        {
+            DebugSessionId = Guid.NewGuid(),
+            ImageFormat = ".png",
+            EnableIntermediateCache = true
+        };
+
+        var result = await sut.ExecuteFlowDebugAsync(flow, debugOptions);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var debugOp = result.DebugOperatorResults.Single();
+        debugOp.OutputSnapshot!["Points"].Should().BeAssignableTo<System.Collections.IList>().Which.Count.Should().Be(4096);
+        debugOp.OutputData!["Points"].Should().BeAssignableTo<System.Collections.IList>().Which.Count.Should().Be(5000);
+        debugOp.OutputSnapshot["Image"].Should().BeOfType<byte[]>().Which.Should().Equal(pngStub);
+        debugOp.OutputData["Image"].Should().BeOfType<byte[]>().Which.Should().Equal(pngStub);
+        createdWrapper!.IsDecoded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteFlowDebugAsync_WhenCachedPayloadIsCorrupted_ShouldEvictAndFallbackToFreshExecution()
+    {
+        var executeCount = 0;
+        var executor = Substitute.For<IOperatorExecutor>();
+        executor.OperatorType.Returns(OperatorType.Thresholding);
+        executor.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        executor.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                executeCount++;
+                return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["Value"] = executeCount
+                }));
+            });
+
+        using var sut = new FlowExecutionService(
+            [executor],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("CorruptCacheFallback");
+        var op = CreateOperator("Threshold", OperatorType.Thresholding);
+        flow.AddOperator(op);
+
+        var debugOptions = new DebugOptions
+        {
+            DebugSessionId = Guid.NewGuid(),
+            EnableIntermediateCache = true
+        };
+
+        // 1. Prime cache
+        var first = await sut.ExecuteFlowDebugAsync(flow, debugOptions);
+        first.IsSuccess.Should().BeTrue(first.ErrorMessage);
+        executeCount.Should().Be(1);
+
+        // 2. Corrupt cached payload with a malformed CachedRawImagePayload (rows*cols > rawBytes.Length)
+        var debugCacheField = typeof(FlowExecutionService).GetField("_debugCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var rawPayloadType = typeof(FlowExecutionService).GetNestedType("CachedRawImagePayload", System.Reflection.BindingFlags.NonPublic)!;
+        var corruptPayload = Activator.CreateInstance(rawPayloadType, 16, 16, (int)MatType.CV_8UC3, Array.Empty<byte>(), false)!;
+        var cacheDict = (System.Collections.IDictionary)debugCacheField.GetValue(sut)!;
+        cacheDict[(debugOptions.DebugSessionId, op.Id)] = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Image"] = corruptPayload
+        };
+
+        // 3. Replay must catch the reconstruction failure, evict corrupt entry, and fall back to fresh execution
+        var second = await sut.ExecuteFlowDebugAsync(flow, debugOptions);
+        second.IsSuccess.Should().BeTrue(second.ErrorMessage);
+        executeCount.Should().Be(2);
+        second.DebugOperatorResults.Single().OutputData!["Value"].Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ExecuteFlowDebugAsync_WhenOutputExceedsSafeCloneDepthWithReferencePayload_ShouldSkipCacheInsteadOfSharingReference()
+    {
+        var executeCount = 0;
+        var executor = Substitute.For<IOperatorExecutor>();
+        executor.OperatorType.Returns(OperatorType.Thresholding);
+        executor.ValidateParameters(Arg.Any<Operator>()).Returns(ValidationResult.Valid());
+        executor.ExecuteAsync(Arg.Any<Operator>(), Arg.Any<Dictionary<string, object>?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                executeCount++;
+                object deep = new Dictionary<string, object> { ["Leaf"] = new ImageWrapper(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }) };
+                for (var i = 0; i < 10; i++)
+                {
+                    deep = new Dictionary<string, object> { [$"Level{i}"] = deep };
+                }
+
+                return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
+                {
+                    ["DeepPayload"] = deep,
+                    ["Run"] = executeCount
+                }));
+            });
+
+        using var sut = new FlowExecutionService(
+            [executor],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext());
+
+        var flow = new OperatorFlow("DeepNestingSkipCache");
+        var op = CreateOperator("DeepOp", OperatorType.Thresholding);
+        flow.AddOperator(op);
+
+        var debugOptions = new DebugOptions
+        {
+            DebugSessionId = Guid.NewGuid(),
+            EnableIntermediateCache = true
+        };
+
+        var first = await sut.ExecuteFlowDebugAsync(flow, debugOptions);
+        first.IsSuccess.Should().BeTrue(first.ErrorMessage);
+        sut.GetDebugIntermediateResult(debugOptions.DebugSessionId, op.Id).Should().BeNull();
+
+        var second = await sut.ExecuteFlowDebugAsync(flow, debugOptions);
+        second.IsSuccess.Should().BeTrue(second.ErrorMessage);
+        executeCount.Should().Be(2);
+    }
+
+    #endregion
+
     #region Helpers
 
     private static Operator CreateOperator(string name, OperatorType type)

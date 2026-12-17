@@ -1,11 +1,11 @@
 import type { Edge, Node } from '@vue-flow/core';
 import {
   arePortTypesCompatible,
-  canonicalizeOperatorPortType,
   findIncompatibleFlowEdges,
   getPortTypeColor,
   getPortTypeMismatchMessage,
   normalizePortType,
+  resolveCanonicalPortType,
   type IncompatibleFlowEdgeDiagnostic,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
 import {
@@ -115,7 +115,7 @@ function normalizePort(
 ): FlowPortData {
   const name = String(rawPort.name ?? rawPort.Name ?? '');
   const declaredType = rawPort.type ?? rawPort.Type ?? rawPort.dataType ?? rawPort.DataType ?? 0;
-  const canonicalType = String(canonicalizeOperatorPortType(operatorType, name, direction, declaredType));
+  const canonicalType = resolveCanonicalPortType(operatorType, name, direction, declaredType);
   return {
     id: String(rawPort.id ?? rawPort.Id ?? generateFlowUuid()),
     name,
@@ -240,12 +240,24 @@ export function deserializeFlowToGraph(
 
     if (!sourcePort || !targetPort) continue;
 
-    const isCompatible = arePortTypesCompatible(sourcePort.dataType, targetPort.dataType);
+    const sourceType = resolveCanonicalPortType(
+      sourceNode?.data?.operatorType ?? '',
+      sourcePort.name,
+      'output',
+      sourcePort.dataType
+    );
+    const targetType = resolveCanonicalPortType(
+      targetNode?.data?.operatorType ?? '',
+      targetPort.name,
+      'input',
+      targetPort.dataType
+    );
+    const isCompatible = arePortTypesCompatible(sourceType, targetType);
     const incompatibilityMessage = isCompatible
       ? ''
-      : getPortTypeMismatchMessage(sourcePort.dataType, targetPort.dataType);
+      : getPortTypeMismatchMessage(sourceType, targetType);
     const stroke = isCompatible
-      ? getPortTypeColor(sourcePort.dataType) || '#5ac8fa'
+      ? getPortTypeColor(sourceType) || '#5ac8fa'
       : '#ef4444';
     edges.push({
       id,
@@ -261,8 +273,8 @@ export function deserializeFlowToGraph(
       data: {
         sourcePortName: sourcePort.name,
         targetPortName: targetPort.name,
-        dataType: sourcePort.dataType,
-        targetDataType: targetPort.dataType,
+        dataType: sourceType,
+        targetDataType: targetType,
         isCompatible,
         ...(incompatibilityMessage ? { incompatibilityMessage } : {}),
       },
@@ -407,10 +419,11 @@ export function createOperatorFlowNode(
   };
 }
 
-export { findIncompatibleFlowEdges, type IncompatibleFlowEdgeDiagnostic };
+export { findIncompatibleFlowEdges, resolveCanonicalPortType, type IncompatibleFlowEdgeDiagnostic };
 
 export {
   buildNodeHelpText,
+  clampCanvasMenuPos,
   computeGlobalVarBadgeMap,
   duplicateSubgraph,
   extractFinalDecisionSourceNodeId,

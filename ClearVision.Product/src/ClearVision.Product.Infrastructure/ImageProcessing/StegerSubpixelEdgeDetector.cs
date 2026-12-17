@@ -72,15 +72,7 @@ public class StegerSubpixelEdgeDetector : IDisposable
         var edgePoints = new List<SubpixelEdgePoint>();
         LastDiagnostics = StegerDetectionDiagnostics.Empty;
 
-        using var gray = new Mat();
-        if (image.Channels() > 1)
-        {
-            Cv2.CvtColor(image, gray, ColorConversionCodes.BGR2GRAY);
-        }
-        else
-        {
-            image.CopyTo(gray);
-        }
+        using var gray = ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper.EnsureSingleChannelGray(image);
 
         var width = gray.Cols;
         var height = gray.Rows;
@@ -178,15 +170,7 @@ public class StegerSubpixelEdgeDetector : IDisposable
         var edgePoints = new List<SubpixelEdgePoint>();
         LastDiagnostics = StegerDetectionDiagnostics.Empty;
 
-        using var gray = new Mat();
-        if (image.Channels() > 1)
-        {
-            Cv2.CvtColor(image, gray, ColorConversionCodes.BGR2GRAY);
-        }
-        else
-        {
-            image.CopyTo(gray);
-        }
+        using var gray = ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper.EnsureSingleChannelGray(image);
 
         using var cannySource = new Mat();
         PrepareCannySource(gray, cannySource);

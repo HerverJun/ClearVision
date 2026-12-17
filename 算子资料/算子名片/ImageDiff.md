@@ -40,6 +40,7 @@
 - `Cv2.Absdiff`
 - `Cv2.CvtColor`
 - `Cv2.CountNonZero`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -87,7 +88,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`65B4B6C416A3745F370D1F6DCBA7B6B9EDC060E90D038B66F4CD123812914C18`
+- 组合指纹 (Generation Fingerprint)：`73E466964ACE197FBE87D761B55CF6D2D5FF38F7E5CE263A1160ED5CB65B5A91`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -122,4 +123,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-16T16:44:03.2240360+00:00",
-  "generationFingerprint": "494E2EE70EEF3049D386B02A5F3B0977648709666F7156E8DD951EE9532A1565",
+  "generatedAt": "2026-12-17T09:46:44.8634190+08:00",
+  "generationFingerprint": "728154FDB13172080D5219A3AB795CDAD217860BABAAC461C4632157424FD92F",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -4771,8 +4771,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -4808,7 +4808,7 @@
           "displayName": "输入图像1",
           "dataType": "Image",
           "isRequired": true,
-          "description": "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1/3/4 通道）。"
+          "description": "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8U/16U/32F 1/3/4 通道）。"
         },
         {
           "name": "Image2",
@@ -4838,7 +4838,7 @@
           "displayName": "组合图像",
           "dataType": "Image",
           "isRequired": false,
-          "description": "按所选布局模式排版拼接或多通道合并生成的三通道（CV_8UC3）输出图像。"
+          "description": "按所选布局模式排版拼接（CV_8UC3）或多通道合并（同位深输入无损保留原始位深的 3 通道图像，混用位深时输出 CV_8UC3）生成的输出图像。"
         }
       ],
       "parameters": [
@@ -4899,291 +4899,273 @@
         {
           "inputPort": "Image1",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 7,
+          "legacyCompatibilityVariantCount": 0,
           "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC3"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_16UC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         },
         {
           "inputPort": "Image2",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 7,
+          "legacyCompatibilityVariantCount": 0,
           "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC3"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_16UC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         },
         {
           "inputPort": "Image3",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 7,
+          "legacyCompatibilityVariantCount": 0,
           "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC3"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_16UC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         },
         {
           "inputPort": "Image4",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
+          "allowedVariantCount": 9,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 7,
+          "legacyCompatibilityVariantCount": 0,
           "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC3"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_16UC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ChannelMerge preserves native depth for homogeneous 8U/16U/32F inputs (and normalizes only mixed-depth inputs to 8U); spatial layout modes render onto a CV_8UC3 canvas.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "Same-depth ChannelMerge keeps native depth after single-channel gray conversion; spatial layout modes or mixed-depth ChannelMerge normalize to CV_8U.",
+              "outputDepthPolicy": "3-channel output preserving native depth for homogeneous ChannelMerge, or CV_8UC3 for spatial layouts / mixed-depth merge.",
+              "dynamicRangePolicy": "Homogeneous ChannelMerge retains exact source numeric domain; spatial layouts use 8-bit visualization range.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "77CB6CE865E0DFA5CCDC48E37DC8B87DCD6C1B89CC23502E00B7778EF566D1BF",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ImageComposeImageContractProvider"
+      ],
+      "generationFingerprint": "302DE1015E29DE1920FDDF747006B743600826AF1E99D35127D6CDBE233CCD6F",
       "docPath": "算子资料/算子名片/ImageCompose.md"
     },
     {
@@ -7016,7 +6998,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "C57851C5BC07C2785D69F1F7F5AE194B8B51819A98C9BE30B9540A3975451417",
+      "generationFingerprint": "83D27ADBD94492F0BFB4140BB976EDF0CBC90747F1A9603CF42720EC6FC770A6",
       "docPath": "算子资料/算子名片/ImageSubtract.md"
     },
     {
@@ -19079,7 +19061,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.GlcmTextureImageContractProvider"
       ],
-      "generationFingerprint": "298614A41388662401E1EB65CE3226BA1B011B094E057652477DECC3307A0F2B",
+      "generationFingerprint": "9097F075E0DA5C387FE2CF450138C249D802DA8C03CAC342E27D68D56BB926EC",
       "docPath": "算子资料/算子名片/GlcmTexture.md"
     },
     {
@@ -19776,7 +19758,7 @@
       ],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "65B4B6C416A3745F370D1F6DCBA7B6B9EDC060E90D038B66F4CD123812914C18",
+      "generationFingerprint": "73E466964ACE197FBE87D761B55CF6D2D5FF38F7E5CE263A1160ED5CB65B5A91",
       "docPath": "算子资料/算子名片/ImageDiff.md"
     },
     {
@@ -20409,7 +20391,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider"
       ],
-      "generationFingerprint": "CFEB419913689E131CEE9013AE7F375D8B5AD6DBD31B537FD09AB947E5C6C29C",
+      "generationFingerprint": "83E7BC60E43C886C79AB72B84CAC4601918E31584F09221BD2259D6844AB6BCF",
       "docPath": "算子资料/算子名片/PixelStatistics.md"
     },
     {
@@ -22375,7 +22357,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine"
       ],
-      "generationFingerprint": "29605A89ECACDDD5A4B0002455D4F650624730946DF003D24E5470820FBC72FC",
+      "generationFingerprint": "02DCA8344A023018AC5548D9690546573C42A39032E686BCB96D4AD3A41635BB",
       "docPath": "算子资料/算子名片/SubpixelEdgeDetection.md"
     },
     {

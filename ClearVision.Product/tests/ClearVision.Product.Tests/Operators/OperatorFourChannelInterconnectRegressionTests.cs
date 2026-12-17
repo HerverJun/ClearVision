@@ -324,6 +324,119 @@ public sealed class OperatorFourChannelInterconnectRegressionTests
         }
     }
 
+    [Fact]
+    public async Task ImageCompose_ChannelMerge_ShouldPreserve16UDepthLosslesslyAndFallbackTo8UOnlyOnMixedDepths()
+    {
+        var sut = new ImageComposeOperator(Substitute.For<ILogger<ImageComposeOperator>>());
+        var op = CreateOperator(OperatorType.ImageCompose, new Dictionary<string, object>
+        {
+            ["Mode"] = "ChannelMerge"
+        });
+
+        using var ch1 = new Mat(8, 8, MatType.CV_16UC1, new Scalar(1234));
+        using var ch2 = new Mat(8, 8, MatType.CV_16UC1, new Scalar(45678));
+        using var wrap1 = new ImageWrapper(ch1.Clone());
+        using var wrap2 = new ImageWrapper(ch2.Clone());
+
+        var sameDepthResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image1"] = wrap1,
+            ["Image2"] = wrap2
+        });
+
+        sameDepthResult.IsSuccess.Should().BeTrue(sameDepthResult.ErrorMessage);
+        using var merged16 = sameDepthResult.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        var merged16Mat = merged16.GetMat();
+        merged16Mat.Type().Should().Be(MatType.CV_16UC3);
+        var pixel = merged16Mat.At<Vec3w>(4, 4);
+        pixel.Item0.Should().Be(1234);
+        pixel.Item1.Should().Be(45678);
+        pixel.Item2.Should().Be(0);
+
+        // Mixed depth (8U + 16U) should gracefully normalize to CV_8UC3 without throwing.
+        using var ch8 = new Mat(8, 8, MatType.CV_8UC1, new Scalar(100));
+        using var wrap8 = new ImageWrapper(ch8.Clone());
+        using var wrap16 = new ImageWrapper(ch2.Clone());
+
+        var mixedResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image1"] = wrap8,
+            ["Image2"] = wrap16
+        });
+
+        mixedResult.IsSuccess.Should().BeTrue(mixedResult.ErrorMessage);
+        using var mergedMixed = mixedResult.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        mergedMixed.GetMat().Type().Should().Be(MatType.CV_8UC3);
+    }
+
+    [Fact]
+    public async Task FourChannelBgra_ShouldSucceedAcrossSubpixelEdge_FrameChangeTrigger_ImageDiff_And_ImageSubtract()
+    {
+        using var bgraA = new Mat(48, 64, MatType.CV_8UC4, new Scalar(20, 20, 20, 255));
+        Cv2.Rectangle(bgraA, new Rect(16, 12, 32, 24), new Scalar(220, 220, 220, 255), -1);
+
+        using var bgraB = bgraA.Clone();
+        Cv2.Rectangle(bgraB, new Rect(20, 16, 12, 12), new Scalar(60, 180, 240, 128), -1);
+
+        // 1. SubpixelEdgeDetection Traditional + Steger branches
+        var edgeSut = new SubpixelEdgeDetectionOperator(Substitute.For<ILogger<SubpixelEdgeDetectionOperator>>());
+        foreach (var method in new[] { "GradientInterp", "Steger" })
+        {
+            var edgeOp = CreateOperator(OperatorType.SubpixelEdgeDetection, new Dictionary<string, object>
+            {
+                ["Method"] = method,
+                ["LowThreshold"] = 30.0,
+                ["HighThreshold"] = 90.0,
+                ["Sigma"] = 1.0
+            });
+            using var edgeWrap = new ImageWrapper(bgraA.Clone());
+            var edgeRes = await edgeSut.ExecuteAsync(edgeOp, TestHelpers.CreateImageInputs(edgeWrap));
+            edgeRes.IsSuccess.Should().BeTrue($"{method} failed on BGRA: {edgeRes.ErrorMessage}");
+            using var vis = edgeRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            vis.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+
+        // 2. FrameChangeTriggerKernel.BuildGrayRoi
+        using (var grayRoi = FrameChangeTriggerKernel.BuildGrayRoi(
+            bgraA,
+            new Rect(0, 0, bgraA.Width, bgraA.Height),
+            FrameChangeTriggerOptions.LineFastDefault))
+        {
+            grayRoi.Type().Should().Be(MatType.CV_8UC1);
+        }
+
+        // 3. ImageDiffOperator
+        var diffSut = new ImageDiffOperator(Substitute.For<ILogger<ImageDiffOperator>>());
+        var diffOp = CreateOperator(OperatorType.ImageDiff, new Dictionary<string, object>());
+        using var diffWrapA = new ImageWrapper(bgraA.Clone());
+        using var diffWrapB = new ImageWrapper(bgraB.Clone());
+        var diffRes = await diffSut.ExecuteAsync(diffOp, new Dictionary<string, object>
+        {
+            ["BaseImage"] = diffWrapA,
+            ["CompareImage"] = diffWrapB
+        });
+        diffRes.IsSuccess.Should().BeTrue(diffRes.ErrorMessage);
+        Convert.ToDouble(diffRes.OutputData!["DiffRate"]).Should().BeGreaterThan(0.0);
+        using (diffRes.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+
+        // 4. ImageSubtractOperator
+        var subSut = new ImageSubtractOperator(Substitute.For<ILogger<ImageSubtractOperator>>());
+        var subOp = CreateOperator(OperatorType.ImageSubtract, new Dictionary<string, object>
+        {
+            ["AbsoluteDiff"] = true
+        });
+        using var subWrapA = new ImageWrapper(bgraA.Clone());
+        using var subWrapB = new ImageWrapper(bgraB.Clone());
+        var subRes = await subSut.ExecuteAsync(subOp, new Dictionary<string, object>
+        {
+            ["Image1"] = subWrapA,
+            ["Image2"] = subWrapB
+        });
+        subRes.IsSuccess.Should().BeTrue(subRes.ErrorMessage);
+        Convert.ToDouble(subRes.OutputData!["MaxDifference"]).Should().BeGreaterThan(0.0);
+        using (subRes.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject) { }
+    }
+
     private static Operator CreateOperator(OperatorType type, Dictionary<string, object> parameters)
     {
         var op = new Operator(type.ToString(), type, 0, 0);
