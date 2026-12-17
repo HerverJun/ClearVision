@@ -34,6 +34,47 @@ public sealed class LawsTextureFilterTests
         meanChk.Should().BeGreaterThan(1e-5);
     }
 
+    [Fact]
+    public void Apply_AndComputeEnergy_ShouldGuardInvalidWindowBorderNonFinite_AndIgnoreDisabledLocalMeanWindow()
+    {
+        using var checker8U = BuildCheckerboard(64, 64, blockSize: 8);
+        using var checker16U = new Mat();
+        checker8U.ConvertTo(checker16U, MatType.CV_16UC1, 257.0);
+        using var checkerBgra = new Mat();
+        Cv2.CvtColor(checker8U, checkerBgra, ColorConversionCodes.GRAY2BGRA);
+
+        // When subtractLocalMean is false, localMeanWindowSize=-5 must be completely ignored.
+        using var f8 = LawsTextureFilter.Apply(checker8U, "E5E5", subtractLocalMean: false, localMeanWindowSize: -5);
+        using var e8 = LawsTextureFilter.ComputeEnergy(f8, windowSize: 15);
+
+        using var f16 = LawsTextureFilter.Apply(checker16U, "e5e5", subtractLocalMean: false, localMeanWindowSize: -5);
+        using var e16 = LawsTextureFilter.ComputeEnergy(f16, windowSize: 15);
+
+        using var fBgra = LawsTextureFilter.Apply(checkerBgra, "E5E5", subtractLocalMean: false);
+        using var eBgra = LawsTextureFilter.ComputeEnergy(fBgra, windowSize: 15);
+
+        var mean8 = Cv2.Mean(e8).Val0;
+        Cv2.Mean(e16).Val0.Should().BeApproximately(mean8, 1e-5);
+        Cv2.Mean(eBgra).Val0.Should().BeApproximately(mean8, 1e-5);
+
+        // ComputeEnergy windowSize=2 must throw instead of silently promoting to 3.
+        Action badWindow = () => LawsTextureFilter.ComputeEnergy(f8, windowSize: 2);
+        badWindow.Should().Throw<ArgumentOutOfRangeException>();
+
+        // BorderTypes.Wrap must throw ArgumentOutOfRangeException before reaching OpenCV native code.
+        Action wrapApply = () => LawsTextureFilter.Apply(checker8U, "E5E5", borderType: BorderTypes.Wrap);
+        wrapApply.Should().Throw<ArgumentOutOfRangeException>();
+
+        Action wrapEnergy = () => LawsTextureFilter.ComputeEnergy(f8, windowSize: 15, borderType: BorderTypes.Wrap);
+        wrapEnergy.Should().Throw<ArgumentOutOfRangeException>();
+
+        // Non-finite CV_32F must throw ArgumentException.
+        using var nanSrc = new Mat(16, 16, MatType.CV_32FC1, Scalar.All(0.25));
+        nanSrc.Set(4, 4, float.PositiveInfinity);
+        Action nanApply = () => LawsTextureFilter.Apply(nanSrc, "E5E5");
+        nanApply.Should().Throw<ArgumentException>();
+    }
+
     private static Mat BuildCheckerboard(int width, int height, int blockSize)
     {
         var mat = new Mat(height, width, MatType.CV_8UC1);
