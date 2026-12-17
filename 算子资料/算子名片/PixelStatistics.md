@@ -113,7 +113,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CFEB419913689E131CEE9013AE7F375D8B5AD6DBD31B537FD09AB947E5C6C29C`
+- 组合指纹 (Generation Fingerprint)：`83E7BC60E43C886C79AB72B84CAC4601918E31584F09221BD2259D6844AB6BCF`
 - `type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -152,4 +152,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

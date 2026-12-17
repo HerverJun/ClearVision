@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-17 09:34:44 +08:00`
+> 生成时间 / Generated At: `2026-12-17 09:46:44 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -1288,6 +1288,7 @@
 ### OperatorType.GlcmTexture / GLCM纹理特征
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-17T09:46:44.8634190+08:00` | `9097F075E0DA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.2` | `2026-12-13T23:24:13.0645499+08:00` | `298614A41388` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.2` | `2026-07-15T20:30:44.7937318+08:00` | `BB1DD1681A4A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.2` | `2026-07-15T20:16:21.3617917+08:00` | `ED8ADF795903` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -1484,6 +1485,7 @@
 ### OperatorType.ImageCompose / 图像组合
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-17T09:46:44.8634190+08:00` | `302DE1015E29` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-17T09:34:44.5888926+08:00` | `B5838E8E20CA` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-16T07:50:08.3274492+00:00` | `77CB6CE865E0` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `5447E918FEBC` | `operator-runtime-metadata-v2:image-contract-v2.1` |
@@ -2160,6 +2162,7 @@
 ### OperatorType.PixelStatistics / 像素统计
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-17T09:46:44.8634190+08:00` | `83E7BC60E43C` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-16T07:50:08.3274492+00:00` | `CFEB41991368` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `383BA5301B8A` | `operator-runtime-metadata-v2:image-contract-v2.1` |
 | `1.0.1` | `2026-07-15T20:30:44.7937318+08:00` | `7D84BF747A71` | `operator-runtime-metadata-v2:image-contract-v2.1` |

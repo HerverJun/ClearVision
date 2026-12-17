@@ -29,7 +29,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4）；同位深输入无损保留原始位深（如 CV_16UC3），仅当多幅输入位深混用不一致时统一按 min-max 归一化至 8 位（CV_8UC3），不足 3 幅时按合并位深填充全零黑通道" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1/3/4 通道）。")]
+[OperatorImageContractProvider(typeof(ImageComposeImageContractProvider))]
+[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8U/16U/32F 1/3/4 通道）。")]
 [InputPort("Image2", "输入图像2", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 2 通道（G 通道）的第二幅必填输入图像（通道合并时尺寸须与图像1一致）。")]
 [InputPort("Image3", "输入图像3", PortDataType.Image, IsRequired = false, Description = "可选的第三幅输入图像；在通道合并模式下作为第 3 通道（R 通道），未提供时自动补全黑通道。")]
 [InputPort("Image4", "输入图像4", PortDataType.Image, IsRequired = false, Description = "可选的第四幅输入图像，参与水平、垂直或 2×2 网格排版；在 ChannelMerge 模式下被忽略。")]
