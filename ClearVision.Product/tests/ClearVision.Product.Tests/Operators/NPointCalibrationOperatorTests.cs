@@ -6,6 +6,7 @@ using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OpenCvSharp;
 using Xunit;
 
 namespace ClearVision.Product.Tests.Operators;
@@ -170,6 +171,11 @@ public class NPointCalibrationOperatorTests
         Convert.ToInt32(result.OutputData["TotalSampleCount"]).Should().Be(10);
         Convert.ToInt32(result.OutputData["InlierCount"]).Should().BeGreaterThanOrEqualTo(8);
         Convert.ToDouble(result.OutputData["ReprojectionError"]).Should().BeLessThan(0.05);
+        Convert.ToDouble(result.OutputData["InlierRmsReprojectionError"]).Should().BeLessThan(0.05);
+        Convert.ToDouble(result.OutputData["AllSampleRmsReprojectionError"]).Should().BeGreaterThan(50.0);
+        var mask = Assert.IsType<bool[]>(result.OutputData["InlierMask"]);
+        mask.Length.Should().Be(10);
+        mask.Count(v => v).Should().Be(Convert.ToInt32(result.OutputData["InlierCount"]));
     }
 
     [Fact]
@@ -228,13 +234,17 @@ public class NPointCalibrationOperatorTests
         Convert.ToBoolean(result.OutputData!["Accepted"]).Should().BeFalse();
 
         var meanError = Convert.ToDouble(result.OutputData["InlierMeanReprojectionError"]);
+        var rmsError = Convert.ToDouble(result.OutputData["InlierRmsReprojectionError"]);
         var maxError = Convert.ToDouble(result.OutputData["InlierMaxReprojectionError"]);
         meanError.Should().BeLessThan(10.0);
+        rmsError.Should().BeGreaterThanOrEqualTo(meanError);
+        rmsError.Should().BeLessThanOrEqualTo(maxError);
         maxError.Should().BeGreaterThan(10.0);
 
         result.OutputData.Should().ContainKey("ReprojectionError");
         result.OutputData.Should().ContainKey("MaxReprojectionError");
         Convert.ToDouble(result.OutputData["ReprojectionError"]).Should().BeApproximately(meanError, 1e-9);
+        Convert.ToDouble(result.OutputData["RmsReprojectionError"]).Should().BeApproximately(rmsError, 1e-9);
         Convert.ToDouble(result.OutputData["MaxReprojectionError"]).Should().BeApproximately(maxError, 1e-9);
         result.OutputData["ReprojectionErrorScope"].Should().Be("Inlier");
     }
@@ -281,11 +291,14 @@ public class NPointCalibrationOperatorTests
         Convert.ToBoolean(result.OutputData!["Accepted"]).Should().BeFalse();
         result.OutputData.Should().ContainKeys(
             "ReprojectionError",
+            "RmsReprojectionError",
             "MaxReprojectionError",
             "MeanReprojectionError",
             "InlierMeanReprojectionError",
+            "InlierRmsReprojectionError",
             "InlierMaxReprojectionError",
             "AllSampleMeanReprojectionError",
+            "AllSampleRmsReprojectionError",
             "AllSampleMaxReprojectionError",
             "ReprojectionErrorScope");
 
@@ -316,6 +329,120 @@ public class NPointCalibrationOperatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WithThreeCollinearPointsInFourPointPerspective_ShouldFailClosed()
+    {
+        var pairsJson = "[" +
+                        "{\"ImageX\":0,\"ImageY\":0,\"WorldX\":0,\"WorldY\":0}," +
+                        "{\"ImageX\":50,\"ImageY\":0,\"WorldX\":100,\"WorldY\":0}," +
+                        "{\"ImageX\":100,\"ImageY\":0,\"WorldX\":200,\"WorldY\":0}," +
+                        "{\"ImageX\":0,\"ImageY\":80,\"WorldX\":0,\"WorldY\":160}" +
+                        "]";
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CalibrationMode", "Perspective" },
+            { "PointPairs", pairsJson }
+        });
+
+        var result = await _operator.ExecuteAsync(op, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("degenerate");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPerspectiveUseRansacFalse_ShouldAlignInlierAndAllSampleMetrics()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CalibrationMode", "Perspective" },
+            { "UseRansac", false },
+            { "PointPairs", CreatePerspectivePairsJson() },
+            { "MaxAcceptedReprojectionError", 5.0 },
+            { "RansacReprojectionThreshold", -10.0 } // isolated when UseRansac==false
+        });
+
+        var result = await _operator.ExecuteAsync(op, null);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outData = result.OutputData!;
+        Convert.ToInt32(outData["InlierCount"]).Should().Be(Convert.ToInt32(outData["TotalSampleCount"]));
+        Convert.ToDouble(outData["InlierRatio"]).Should().Be(1.0);
+        Convert.ToDouble(outData["InlierRmsReprojectionError"]).Should().BeApproximately(
+            Convert.ToDouble(outData["AllSampleRmsReprojectionError"]),
+            1e-12);
+        Convert.ToDouble(outData["InlierMaxReprojectionError"]).Should().BeApproximately(
+            Convert.ToDouble(outData["AllSampleMaxReprojectionError"]),
+            1e-12);
+    }
+
+    [Theory]
+    [InlineData("8UC1")]
+    [InlineData("8UC4")]
+    [InlineData("16UC1")]
+    [InlineData("16UC3")]
+    [InlineData("32FC1")]
+    [InlineData("32FC4")]
+    public async Task ExecuteAsync_WithMultiDepthMultiChannelReferenceImageAndExtremeOutlier_ShouldOutputBgr8CanvasSafely(
+        string variant)
+    {
+        var pairsJson = CreateRegressionAffinePairsJson(
+            imagePoints: new[]
+            {
+                (20.0, 20.0), (120.0, 20.0), (20.0, 100.0), (120.0, 100.0),
+                (60.0, 50.0), (90.0, 75.0), (45.0, 85.0), (110.0, 40.0)
+            },
+            worldFunc: p => ((p.X * 0.5) + 10.0, (p.Y * 0.5) - 5.0),
+            extraPairs: new[]
+            {
+                // Extreme outlier whose inverse projection exceeds 1e8 px (tests OpenCV XY_SHIFT=16 safe clipping)
+                (50.0, 50.0, 2e8, -2e8)
+            });
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CalibrationMode", "Affine" },
+            { "PointPairs", pairsJson },
+            { "RansacReprojectionThreshold", 1.0 }
+        });
+
+        using var mat = CreateSyntheticImage(variant, 160, 128);
+        using var wrapper = new ImageWrapper(mat.Clone());
+        var inputs = new Dictionary<string, object> { ["Image"] = wrapper };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().ContainKey("Image");
+        using var outImage = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        var outMat = outImage.GetMat();
+        outMat.Empty().Should().BeFalse();
+        outMat.Type().Should().Be(MatType.CV_8UC3);
+        outMat.Cols.Should().Be(160);
+        outMat.Rows.Should().Be(128);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloat32ReferenceImage_ShouldFailClosedByImageContract()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CalibrationMode", "Affine" },
+            { "PointPairs", CreateNoisyAffinePairsJson() }
+        });
+
+        using var mat = new Mat(64, 64, MatType.CV_32FC1, new Scalar(0.5));
+        mat.Set(10, 10, float.NaN);
+        using var wrapper = new ImageWrapper(mat.Clone());
+        var inputs = new Dictionary<string, object> { ["Image"] = wrapper };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
     public void ValidateParameters_WithInvalidMode_ShouldReturnInvalid()
     {
         var op = CreateOperator(new Dictionary<string, object> { { "CalibrationMode", "Unknown" } });
@@ -323,6 +450,20 @@ public class NPointCalibrationOperatorTests
         var validation = _operator.ValidateParameters(op);
 
         Assert.False(validation.IsValid);
+    }
+
+    private static Mat CreateSyntheticImage(string variant, int width, int height)
+    {
+        return variant switch
+        {
+            "8UC1" => new Mat(height, width, MatType.CV_8UC1, new Scalar(64)),
+            "8UC4" => new Mat(height, width, MatType.CV_8UC4, new Scalar(40, 60, 80, 255)),
+            "16UC1" => new Mat(height, width, MatType.CV_16UC1, new Scalar(24000)),
+            "16UC3" => new Mat(height, width, MatType.CV_16UC3, new Scalar(12000, 24000, 36000)),
+            "32FC1" => new Mat(height, width, MatType.CV_32FC1, new Scalar(0.35)),
+            "32FC4" => new Mat(height, width, MatType.CV_32FC4, new Scalar(0.2, 0.4, 0.6, 1.0)),
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, null)
+        };
     }
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)

@@ -22,32 +22,36 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "distance-transform",
     Keywords = new[] { "Distance", "Transform", "EDT", "Chamfer", "Signed", "Euclidean" },
-    Version = "1.0.1"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "二值掩膜距离变换与有符号距离场",
-    CoreApi = "EnsureSingleChannelGray -> Cv2.Threshold -> Cv2.DistanceTransform -> Cv2.Subtract(有符号) -> Cv2.MinMaxLoc / Cv2.ApplyColorMap",
-    ImplementationStrategy = "将输入图像转为单通道灰度并按源位深自适应映射阈值生成二值掩膜（可选极性反转），按指定距离度量计算前景像素到最近零像素的 32 位浮点距离场；开启有符号模式时分别计算前景与背景距离场并相减，最终输出浮点距离图、最大内切距离及位置与 Jet 伪彩可视化图。",
+    CoreApi = "EnsureSingleChannelGray -> Cv2.CheckRange(32F) -> Cv2.Compare(源值域比例阈值生成 CV_8UC1) -> 极端全前景/全背景有界保护 -> Cv2.DistanceTransform -> Cv2.Subtract(有符号) -> Cv2.MinMaxLoc / Cv2.ApplyColorMap",
+    ImplementationStrategy = "将 8U/16U/32F（1/3/4 通道）输入图像转为单通道灰度，按源位深物理标称值域比例映射阈值并通过 Cv2.Compare 直接输出标准 CV_8UC1 二值掩膜（可选极性反转）；对全背景或全前景无零参考像素极端掩膜执行确定性有界距离计算以消除 OpenCV FLT_MAX 溢出，常规混合掩膜按选定距离度量计算前景正距离或前景-背景有符号距离场（SDF），最终输出 CV_32FC1 浮点距离图、最大内切距离及 Position 坐标与 Jet 伪彩可视化图。",
     TimeComplexity = "O(W*H)",
     TypicalLatency = "尚无独立黄金基准实测数据；已由距离变换单元测试覆盖（1080p 图像通常 2~6 ms）",
     SpaceComplexity = "O(W*H)",
     SuitableUseCases = new[] { "需要求解二值掩膜最大内切圆半径、骨架中心候选点或距离场伪彩热力图的区域形态分析。", "阈值稳定分离目标后的前景正距离与背景负距离有符号距离场（SDF）测量。" },
     UnsuitableUseCases = new[] { "无法通过单一全局阈值稳定二值化的复杂灰度纹理图像。", "对延迟极其敏感且需开启有符号距离（需执行两次全图距离变换与矩阵相减）的超高帧率流水线。" },
-    KnownLimitations = new[] { "距离计算前会先按 Threshold 与 Invert 二值化输入图像，分割偏差会直接传递至距离场极值。", "ValidateParameters 当前仅放行标准掩膜尺寸 3 与 5，MaskSize=7 对应的精确掩膜未通过参数校验暴露。" },
+    KnownLimitations = new[] { "距离计算前会先按 Threshold 与 Invert 二值化输入图像，分割偏差会直接传递至距离场极值。", "MaskSize 仅支持标准 3×3 或 5×5 Chamfer 扫描掩膜；全前景无背景零像素掩膜无图内零参考点，按图像画幅度量上限有界封顶输出。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待计算距离场的二值图或灰度/彩色图像（多通道自动转单通道灰度后按阈值二值化）。")]
+[OperatorImageContractProvider(typeof(DistanceTransformImageContractProvider))]
+[OperatorGenerationDependency(typeof(DistanceTransformCore))]
+[OperatorGenerationDependency(typeof(DistanceTransformImageContractProvider))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待计算距离场的二值图或灰度/彩色图像（支持 8U/16U/32F 的 1/3/4 通道输入，自动转单通道灰度后按源值域比例阈值二值化为 CV_8UC1）。")]
 [OutputPort("Image", "距离可视化图", PortDataType.Image, Description = "经 Jet 伪彩色映射并标注最大距离点坐标与数值的 8 位 BGR 可视化图像。")]
 [OutputPort("DistanceMap", "浮点距离图", PortDataType.Any, Description = "包装为 ImageWrapper 的单通道 32 位浮点（CV_32FC1）距离矩阵，有符号模式下背景为负值。")]
 [OutputPort("MaxDistance", "最大距离", PortDataType.Float, Description = "距离场中的最大像素距离值（px，若设置了最大距离上限则为截断后的最大值）。")]
-[OutputPort("MaxLocation", "最大距离位置", PortDataType.Point, Description = "距离场取得最大距离值的像素坐标对象（含 X、Y 整型字段，对应最大内切中心）。")]
-[OperatorParam("DistanceType", "Distance Type", "enum", DefaultValue = "Euclidean", Options = new[] { "Euclidean|Euclidean (L2欧氏距离)", "Manhattan|Manhattan (L1街区距离)", "Chessboard|Chessboard (棋盘距离)", "C|3x3 C (切比雪夫距离)", "L12|3x3 L12 (平滑近似欧氏)" }, Description = "像素到最近零值背景点的距离度量方式，Euclidean 为标准欧氏几何距离。")]
-[OperatorParam("MaskSize", "Mask Size", "int", DefaultValue = 5, Min = 3, Max = 7, Description = "距离变换扫描掩膜尺寸（3 或 5；参数校验仅允许 3×3 快速近似或 5×5 高精度掩膜）。")]
+[OutputPort("MaxLocation", "最大距离位置", PortDataType.Point, Description = "距离场取得最大距离值的像素坐标（Position 值对象，含 X、Y 坐标，对应最大内切中心）。")]
+[OperatorParam("DistanceType", "Distance Type", "enum", DefaultValue = "Euclidean", Options = new[] { "Euclidean|Euclidean (L2欧氏距离)", "Manhattan|Manhattan (L1街区距离)", "Chessboard|Chessboard (棋盘距离)", "C|3x3 C (切比雪夫距离)" }, Description = "像素到最近零值背景点的距离度量方式，Euclidean 为标准欧氏几何距离。")]
+[OperatorParam("MaskSize", "Mask Size", "int", DefaultValue = 5, Min = 3, Max = 5, Description = "距离变换扫描掩膜尺寸（仅允许 3 或 5：3 为 3×3 快速扫描，5 为 5×5 高精度欧氏近似掩膜）。")]
 [OperatorParam("Signed", "Compute Signed Distance", "bool", DefaultValue = false, Description = "是否计算有符号距离场（开启后前景内部距离为正值，背景区域到最近前景边界的距离为负值）。")]
-[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0, Description = "距离变换前的二值化灰度阈值（以 8 位 0~255 为基准，高深位图像自动按比例映射至源值域）。")]
+[OperatorParam("Threshold", "Binary Threshold", "double", DefaultValue = 127.0, Min = 0.0, Max = 255.0, Description = "距离变换前的二值化灰度阈值（以 8 位 0~255 为基准，高深位图像自动按比例映射至源物理标称值域）。")]
 [OperatorParam("Invert", "Invert Input", "bool", DefaultValue = false, Description = "是否在距离变换前反转二值掩膜极性（开启后计算暗色目标内部到亮色背景的距离）。")]
-[OperatorParam("Normalize", "Normalize Output", "bool", DefaultValue = false, Description = "伪彩可视化前是否使用 MinMax 线性归一化至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。")]
-[OperatorParam("MaxDistanceLimit", "Max Distance Limit (0=unlimited)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离将被截断为该上限）。")]
+[OperatorParam("Normalize", "Normalize Output", "bool", DefaultValue = false, Description = "伪彩可视化前是否使用线性归一化拉伸至 0~255（有符号模式下可将负背景至正前景全量程拉伸显示）。")]
+[OperatorParam("MaxDistanceLimit", "Max Distance Limit (0=unlimited)", "double", DefaultValue = 0.0, Min = 0.0, Max = 10000.0, Description = "距离场数值截断上限（px，设为 0 表示不限制；大于 0 时超过该值的距离幅值将被截断为该上限）。")]
 public class DistanceTransformOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.DistanceTransform;
@@ -61,18 +65,13 @@ public class DistanceTransformOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // 获取参数
-        var distanceType = GetStringParam(@operator, "DistanceType", "Euclidean");
-        var maskSize = GetIntParam(@operator, "MaskSize", 5, 3, 7);
-        var signed = GetBoolParam(@operator, "Signed", false);
-        var threshold = GetDoubleParam(@operator, "Threshold", 127.0, 0.0, 255.0);
-        var invert = GetBoolParam(@operator, "Invert", false);
-        var normalize = GetBoolParam(@operator, "Normalize", false);
-        var maxDistanceLimit = GetDoubleParam(@operator, "MaxDistanceLimit", 0.0, 0.0, 10000.0);
+        if (!DistanceTransformCore.TryParseParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
 
-        // 获取输入图像
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
@@ -84,101 +83,157 @@ public class DistanceTransformOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(src.Depth());
+        if (!DistanceTransformCore.IsSupportedImageLayout(depthName, src.Channels(), out var layoutError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError));
+        }
+
+        if (depthName == DistanceTransformCore.DepthCv32F && !Cv2.CheckRange(src, quiet: true))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input CV_32F image contains NaN or Infinity values."));
+        }
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
         try
         {
-            // 预处理：转换为二值图像
             using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
 
-            using var binary = new Mat();
-            var nativeThreshold = OperatorImageDepthHelper.ResolveThresholdToNativeRange(gray, threshold);
-            Cv2.Threshold(gray, binary, nativeThreshold, 255, ThresholdTypes.Binary);
+            var observedMin = 0.0;
+            var observedMax = 0.0;
+            if (depthName == DistanceTransformCore.DepthCv32F)
+            {
+                if (!Cv2.CheckRange(gray, quiet: true))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure("Grayscale CV_32F image contains NaN or Infinity values."));
+                }
 
-            if (invert)
+                Cv2.MinMaxLoc(gray, out observedMin, out observedMax);
+            }
+
+            if (!DistanceTransformCore.TryResolveNativeThreshold(
+                    depthName,
+                    parameters.Threshold,
+                    observedMin,
+                    observedMax,
+                    out var nativeThreshold,
+                    out var thresholdError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(thresholdError));
+            }
+
+            // Cv2.Compare 对任意输入位深始终直接输出 CV_8UC1 (0 / 255) 二值掩膜，且按源物理值域比例比较不使常值白图坍缩为黑图
+            using var binary = new Mat();
+            Cv2.Compare(gray, new Scalar(nativeThreshold), binary, CmpType.GT);
+
+            if (parameters.Invert)
             {
                 Cv2.BitwiseNot(binary, binary);
             }
 
-            // 执行距离变换
+            var fgCount = Cv2.CountNonZero(binary);
+            var extremeEval = DistanceTransformCore.EvaluateMaskOccupancy(
+                fgCount,
+                binary.Cols,
+                binary.Rows,
+                parameters.Metric,
+                parameters.MaxDistanceLimit);
+
             Mat? distanceMap = null;
+            ImageWrapper? distanceMapWrapper = null;
             Mat? colorResult = null;
             try
             {
-                distanceMap = signed
-                    ? ComputeSignedDistanceTransform(binary, distanceType, maskSize)
-                    : ComputeDistanceTransform(binary, distanceType, maskSize);
-
-                // 限制最大距离
-                if (maxDistanceLimit > 0)
+                if (extremeEval.IsExtreme)
                 {
-                    using var mask = new Mat();
-                    Cv2.Threshold(distanceMap, mask, maxDistanceLimit, maxDistanceLimit, ThresholdTypes.Trunc);
-                    mask.CopyTo(distanceMap);
-                }
-
-                // 找到最大距离位置
-                Cv2.MinMaxLoc(distanceMap, out var minVal, out var maxVal, out var minLoc, out var maxLoc);
-
-                // 归一化可视化
-                using var displayImage = new Mat();
-                if (normalize)
-                {
-                    Cv2.Normalize(distanceMap, displayImage, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
+                    distanceMap = new Mat(binary.Rows, binary.Cols, MatType.CV_32FC1, new Scalar(extremeEval.ConstantDistanceValue));
                 }
                 else
                 {
-                    // 按最大距离缩放显示
-                    var scale = maxVal > 0 ? 255.0 / maxVal : 1.0;
-                    distanceMap.ConvertTo(displayImage, MatType.CV_8UC1, scale, 0);
+                    distanceMap = parameters.Signed
+                        ? ComputeSignedDistanceTransform(binary, parameters)
+                        : ComputeDistanceTransform(binary, parameters);
+
+                    if (parameters.MaxDistanceLimit > 0.0)
+                    {
+                        Cv2.Min(distanceMap, new Scalar(parameters.MaxDistanceLimit), distanceMap);
+                        if (parameters.Signed)
+                        {
+                            Cv2.Max(distanceMap, new Scalar(-parameters.MaxDistanceLimit), distanceMap);
+                        }
+                    }
                 }
 
-                // 应用颜色映射（直接写入新建目标 Mat，避免无意义的全图 Clone）
+                Cv2.MinMaxLoc(distanceMap, out var minVal, out var maxVal, out _, out var maxLoc);
+
+                var (visScale, visShift) = DistanceTransformCore.ComputeVisualizationTransform(
+                    minVal,
+                    maxVal,
+                    parameters.Normalize);
+                using var displayImage = new Mat();
+                distanceMap.ConvertTo(displayImage, MatType.CV_8UC1, visScale, visShift);
+
                 colorResult = new Mat();
                 Cv2.ApplyColorMap(displayImage, colorResult, ColormapTypes.Jet);
 
-                // 绘制最大距离点
                 Cv2.Circle(colorResult, maxLoc, 5, new Scalar(255, 255, 255), -1);
                 Cv2.Circle(colorResult, maxLoc, 5, new Scalar(0, 0, 0), 2);
-                Cv2.PutText(colorResult, $"Max: {maxVal:F1}", new Point(maxLoc.X + 10, maxLoc.Y),
-                    HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 255), 2);
+                Cv2.PutText(
+                    colorResult,
+                    $"Max: {maxVal:F1}",
+                    new Point(maxLoc.X + 10, maxLoc.Y),
+                    HersheyFonts.HersheySimplex,
+                    0.5,
+                    new Scalar(255, 255, 255),
+                    2);
 
                 stopwatch.Stop();
 
-                var enableAnalyticValidation = GetBoolParam(@operator, "ValidateAnalyticAccuracy", false);
-                var accuracyReport = enableAnalyticValidation
-                    ? ValidateDistanceAccuracy(distanceMap, binary, distanceType)
+                var accuracyReport = parameters.ValidateAnalyticAccuracy
+                    ? ValidateDistanceAccuracy(distanceMap, binary, parameters)
                     : new Dictionary<string, object>
                     {
                         { "ValidationType", "DistanceTransform" },
-                        { "DistanceType", distanceType },
+                        { "DistanceType", parameters.CanonicalDistanceType },
                         { "SkippedInHotPath", true }
                     };
 
                 var meanDist = Cv2.Mean(distanceMap).Val0;
-                var distanceMapOwned = distanceMap;
+                var maxLocation = DistanceTransformCore.CreateMaxLocationPosition(maxLoc.X, maxLoc.Y);
+
+                distanceMapWrapper = new ImageWrapper(distanceMap);
                 distanceMap = null;
-                var colorResultOwned = colorResult;
-                colorResult = null;
+
                 var resultData = new Dictionary<string, object>
                 {
-                    { "DistanceMap", new ImageWrapper(distanceMapOwned) },
+                    { "DistanceMap", distanceMapWrapper },
                     { "MaxDistance", maxVal },
-                    { "MaxLocation", new { X = maxLoc.X, Y = maxLoc.Y } },
+                    { "MaxLocation", maxLocation },
                     { "MinDistance", minVal },
-                    { "DistanceType", distanceType },
-                    { "IsSigned", signed },
+                    { "DistanceType", parameters.CanonicalDistanceType },
+                    { "EffectiveMaskSize", parameters.EffectiveOpenCvMaskSize },
+                    { "IsSigned", parameters.Signed },
                     { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds },
                     { "ImageWidth", src.Width },
                     { "ImageHeight", src.Height },
                     { "MeanDistance", meanDist },
                     { "AccuracyReport", accuracyReport },
                     { "ThresholdUsed", nativeThreshold },
-                    { "InputBitDepth", gray.Depth().ToString() }
+                    { "InputBitDepth", depthName },
+                    { "HasZeroReference", extremeEval.HasZeroReference },
+                    { "MaskOccupancy", extremeEval.Occupancy.ToString() }
                 };
 
-                return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(colorResultOwned, resultData)));
+                var outputData = CreateImageOutput(colorResult, resultData);
+                colorResult = null;
+                distanceMapWrapper = null;
+
+                return Task.FromResult(OperatorExecutionOutput.Success(outputData));
             }
             catch
             {
+                distanceMapWrapper?.Dispose();
                 distanceMap?.Dispose();
                 colorResult?.Dispose();
                 throw;
@@ -191,59 +246,67 @@ public class DistanceTransformOperator : OperatorBase
         }
     }
 
-    private Mat ComputeDistanceTransform(Mat binary, string distanceType, int maskSize)
+    private static Mat ComputeDistanceTransform(Mat binary, DistanceTransformParameters parameters)
     {
-        var distType = distanceType.ToLowerInvariant() switch
+        var distType = parameters.Metric switch
         {
-            "manhattan" or "l1" => DistanceTypes.L1,
-            "chessboard" => DistanceTypes.C,
-            "c" => DistanceTypes.C,
-            "l12" => DistanceTypes.L12,
+            DistanceTransformMetric.Manhattan => DistanceTypes.L1,
+            DistanceTransformMetric.Chessboard => DistanceTypes.C,
             _ => DistanceTypes.L2
         };
 
-        var distTransformMask = maskSize switch
-        {
-            3 => DistanceTransformMasks.Mask3,
-            5 => DistanceTransformMasks.Mask5,
-            _ => DistanceTransformMasks.Precise
-        };
+        var distTransformMask = parameters.EffectiveOpenCvMaskSize == 5
+            ? DistanceTransformMasks.Mask5
+            : DistanceTransformMasks.Mask3;
 
         var result = new Mat();
-        Cv2.DistanceTransform(binary, result, distType, distTransformMask);
-
-        return result;
+        try
+        {
+            Cv2.DistanceTransform(binary, result, distType, distTransformMask);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
-    private Mat ComputeSignedDistanceTransform(Mat binary, string distanceType, int maskSize)
+    private static Mat ComputeSignedDistanceTransform(Mat binary, DistanceTransformParameters parameters)
     {
-        // 计算前景到背景的距离（正）
-        using var distForeground = ComputeDistanceTransform(binary, distanceType, maskSize);
+        using var distForeground = ComputeDistanceTransform(binary, parameters);
 
-        // 计算背景到前景的距离（负）
         using var inverted = new Mat();
         Cv2.BitwiseNot(binary, inverted);
-        using var distBackground = ComputeDistanceTransform(inverted, distanceType, maskSize);
+        using var distBackground = ComputeDistanceTransform(inverted, parameters);
 
-        // 合并：前景处 distBackground==0，背景处 distForeground==0，矩阵相减严格等价且 SIMD 加速
         var signedDist = new Mat();
-        Cv2.Subtract(distForeground, distBackground, signedDist);
-        return signedDist;
+        try
+        {
+            Cv2.Subtract(distForeground, distBackground, signedDist);
+            return signedDist;
+        }
+        catch
+        {
+            signedDist.Dispose();
+            throw;
+        }
     }
 
-    private Dictionary<string, object> ValidateDistanceAccuracy(Mat distanceMap, Mat binary, string distanceType)
+    private static Dictionary<string, object> ValidateDistanceAccuracy(
+        Mat distanceMap,
+        Mat binary,
+        DistanceTransformParameters parameters)
     {
         var report = new Dictionary<string, object>
         {
             { "ValidationType", "DistanceTransform" },
-            { "DistanceType", distanceType },
+            { "DistanceType", parameters.CanonicalDistanceType },
             { "Timestamp", DateTime.UtcNow }
         };
 
         try
         {
-            // 针对简单几何形状的验证
-            // 寻找连通区域
             using var labels = new Mat();
             using var stats = new Mat();
             using var centroids = new Mat();
@@ -257,51 +320,42 @@ public class DistanceTransformOperator : OperatorBase
             const int StatHeight = 3;
             const int StatArea = 4;
 
-            for (int i = 1; i < stats.Rows; i++) // 跳过背景
+            for (var i = 1; i < stats.Rows; i++)
             {
                 var area = stats.At<int>(i, StatArea);
                 if (area < 100)
-                    continue; // 忽略小区域
+                {
+                    continue;
+                }
 
                 var x = stats.At<int>(i, StatLeft);
                 var y = stats.At<int>(i, StatTop);
                 var width = stats.At<int>(i, StatWidth);
                 var height = stats.At<int>(i, StatHeight);
 
-                // 提取该区域的距离值
                 using var roi = new Mat(distanceMap, new Rect(x, y, width, height));
                 using var roiMask = new Mat(labels, new Rect(x, y, width, height));
 
-                // 计算该区域的距离统计
                 var maxDist = 0.0;
-                var maxDistCount = 0;
-
-                for (int ry = 0; ry < height; ry++)
+                for (var ry = 0; ry < height; ry++)
                 {
-                    for (int rx = 0; rx < width; rx++)
+                    for (var rx = 0; rx < width; rx++)
                     {
                         if (roiMask.At<int>(ry, rx) == i)
                         {
                             var dist = roi.At<float>(ry, rx);
-                            if (Math.Abs(dist - maxDist) < 0.1)
-                            {
-                                maxDistCount++;
-                            }
-                            else if (dist > maxDist)
+                            if (dist > maxDist)
                             {
                                 maxDist = dist;
-                                maxDistCount = 1;
                             }
                         }
                     }
                 }
 
-                // 估算形状类型
                 var aspectRatio = (double)width / height;
-                var estimatedRadius = maxDist;
-                var expectedMaxDist = EstimateExpectedMaxDistance(width, height, aspectRatio, distanceType);
+                var expectedMaxDist = DistanceTransformCore.EstimateExpectedMaxDistance(width, height, parameters.Metric);
                 var error = Math.Abs(maxDist - expectedMaxDist);
-                var errorRatio = expectedMaxDist > 0 ? error / expectedMaxDist : 0;
+                var errorRatio = expectedMaxDist > 0 ? error / expectedMaxDist : 0.0;
 
                 shapeAnalyses.Add(new Dictionary<string, object>
                 {
@@ -313,15 +367,15 @@ public class DistanceTransformOperator : OperatorBase
                     { "ExpectedMaxDistance", expectedMaxDist },
                     { "Error", error },
                     { "ErrorRatio", errorRatio },
-                    { "IsWithinTolerance", errorRatio < 0.01 } // 1% 容差
+                    { "IsWithinTolerance", errorRatio < 0.01 }
                 });
             }
 
             report["ShapeAnalyses"] = shapeAnalyses;
             report["TotalComponents"] = shapeAnalyses.Count;
             report["ComponentsWithinTolerance"] = shapeAnalyses.Count(s => (bool)s["IsWithinTolerance"]);
-            report["AverageError"] = shapeAnalyses.Count > 0 ? shapeAnalyses.Average(s => (double)s["Error"]) : 0;
-            report["MaxError"] = shapeAnalyses.Count > 0 ? shapeAnalyses.Max(s => (double)s["Error"]) : 0;
+            report["AverageError"] = shapeAnalyses.Count > 0 ? shapeAnalyses.Average(s => (double)s["Error"]) : 0.0;
+            report["MaxError"] = shapeAnalyses.Count > 0 ? shapeAnalyses.Max(s => (double)s["Error"]) : 0.0;
         }
         catch (Exception ex)
         {
@@ -331,39 +385,10 @@ public class DistanceTransformOperator : OperatorBase
         return report;
     }
 
-    private double EstimateExpectedMaxDistance(int width, int height, double aspectRatio, string distanceType)
-    {
-        // 基于形状几何估算最大距离
-        // 圆形/椭圆：半径
-        // 矩形：min(width, height) / 2
-
-        var minDim = Math.Min(width, height);
-        var expectedRadius = minDim / 2.0;
-
-        // 针对不同距离类型的修正
-        return distanceType.ToLowerInvariant() switch
-        {
-            "manhattan" or "l1" => expectedRadius * 0.7, // L1距离通常比L2大
-            "chessboard" => expectedRadius, // Chessboard距离与L2接近
-            _ => expectedRadius // Euclidean
-        };
-    }
-
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var maskSize = GetIntParam(@operator, "MaskSize", 5);
-        var validMaskSizes = new[] { 3, 5 };
-        if (!validMaskSizes.Contains(maskSize))
-        {
-            return ValidationResult.Invalid("MaskSize must be 3 or 5 for standard distance transform.");
-        }
-
-        var threshold = GetDoubleParam(@operator, "Threshold", 127.0);
-        if (threshold < 0 || threshold > 255)
-        {
-            return ValidationResult.Invalid("Threshold must be between 0 and 255.");
-        }
-
-        return ValidationResult.Valid();
+        return DistanceTransformCore.TryParseParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 }

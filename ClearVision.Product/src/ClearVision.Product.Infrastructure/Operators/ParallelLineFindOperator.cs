@@ -1,6 +1,7 @@
 // ParallelLineFindOperator.cs
 // 平行线查找算子
-// 在图像中检测满足约束的平行线对
+// 在图像或候选线段集合中检测满足几何约束的最优平行线对
+
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -13,47 +14,65 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "平行线查找",
-    Description = "在图像中查找最佳近似平行线对。",
+    Description = "在图像或外部候选线段集合中查找满足角度、真实法向间距与纵向重叠率约束的最佳平行线对。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "parallel",
-    Keywords = new[] { "parallel", "dual edge", "rails" }
+    Keywords = new[] { "parallel", "dual edge", "rails", "平行线" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
-    Name = "霍夫边缘平行线对优选",
-    CoreApi = "OpenCvSharp.GaussianBlur + Canny + MorphologyEx(Close) + HoughLinesP + 几何约束成对评分",
-    ImplementationStrategy = "对灰度图执行高斯平滑、Canny 边缘提取与 3x3 形态学闭运算后，利用概率霍夫变换检测候选线段并按长度与位姿剪枝（最多保留 48 条），再在角度容差、法向间距范围与投影重叠率（>= 0.25）约束下按综合代价选出最优平行线对。",
-    TimeComplexity = "O(W*H + K^2)，其中 W*H 为图像像素数，K 为剪枝后保留的候选线段数（K <= 48）",
-    TypicalLatency = "通常 2~10 ms（取决于图像分辨率与边缘线段密度）",
-    SpaceComplexity = "O(W*H + K)（灰度/边缘缓冲与候选线段列表）",
+    Name = "同向共享基准系法向垂距与纵向重叠平行线对优选",
+    CoreApi = "OperatorImageDepthHelper 灰度8位量化 + OpenCvSharp.GaussianBlur + Canny + MorphologyEx(Close) + HoughLinesP + ParallelLineFindCore 同向对齐/共享法向垂距/纵向投影重叠评分",
+    ImplementationStrategy = "支持 8U/16U/32F（1/3/4 通道）输入图像（浮点非有限值前置拦截）转换并量化至 CV_8UC1 工作域执行高斯平滑、Canny 边缘提取、3x3 闭运算与概率霍夫线段提取（或直接接收外部候选线段集合）；候选对配对时先将反向线段翻转至同向建立共享切向与单位法向，严格依据共享法向真实垂距（及重叠走廊两端非交叉同侧垂距）执行 [MinDistance, MaxDistance] 门禁，并结合无向夹角平行度、纵向投影重叠率与有效重叠长度确定性选出最优平行线对与同向中心线。",
+    TimeComplexity = "Image 模式为 O(W*H + K^2)，ExternalLines 模式为 O(K^2)，其中 K 为剪枝后保留的候选线段数（K <= 64）",
+    TypicalLatency = "Image 模式通常 2~10 ms，ExternalLines 模式 < 0.2 ms",
+    SpaceComplexity = "O(W*H + K)（量化灰度/边缘缓冲、CV_8UC3 可视化画布与候选线段列表）",
     SuitableUseCases = new[]
     {
-        "导轨、引脚两侧边、狭缝、PCB 走线等具有清晰双侧直线边缘的平行线对定位。",
-        "为下游宽度测量或边缘间距缺陷检测算子提供初始 Line1 / Line2 基准边线。"
+        "导轨、引脚两侧边、狭缝、PCB 走线等具有清晰双侧直线边缘的平行线对及中心线定位。",
+        "为下游宽度测量或边缘间距缺陷检测算子提供方向已对齐的 Line1 / Line2 / CenterLine 基准边线。"
     },
     UnsuitableUseCases = new[]
     {
-        "弯曲弧线边缘或梯度极弱、断裂严重导致霍夫线段长度不足的目标。",
-        "同一视野中需要同时返回多组独立平行线对的场景（当前仅输出最优 1 对）。"
+        "大幅弯曲弧线边缘或梯度极弱、断裂严重导致线段长度低于 MinLength 的目标。",
+        "两条纵向投影重叠比例低于 MinOverlapRatio 的远端错位短线段。"
     },
     KnownLimitations = new[]
     {
-        "内部 Canny 阈值（60/180）与 HoughLinesP 累加器阈值（80）为固定经验值，低对比图像建议前置增强处理。",
-        "两条候选线段沿主方向投影重叠比例必须不低于 0.25 才会参与配对，错位过大的平行短线将被过滤。",
-        "单次执行最多输出 1 对最佳平行线（PairCount 为 0 或 1）。"
+        "16U/32F 输入在内部霍夫边缘提取前会仿射量化至 8 位灰度工作域，CannyLowThreshold 与 CannyHighThreshold 定义在 0~255 工作域内。",
+        "两条候选线段在共享切向上的纵向投影重叠率须不低于 MinOverlapRatio 且有限线段不交叉才会参与配对。",
+        "主端口输出最优 1 对平行线（检出时 PairCount 为 1，未检出时为 0），完整排序候选对列表写入输出字典 Pairs。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检测平行线对的输入图像，支持单通道灰度图或多通道彩色图。")]
-[OutputPort("Image", "结果图像", PortDataType.Image, Description = "在原图副本上分别以绿色和蓝色绘制最优平行线对 Line1 与 Line2 的可视化图像。")]
+[OperatorImageContractProvider(typeof(ParallelLineFindImageContractProvider))]
+[OperatorGenerationDependency(typeof(ParallelLineFindCore))]
+[OperatorGenerationDependency(typeof(ParallelLineFindImageContractProvider))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检测或可视化绘制平行线对的输入图像，支持 8U/16U/32F 的 1/3/4 通道灰度图或彩色图。")]
+[InputPort("Lines", "候选线段集合", PortDataType.Any, IsRequired = false, Description = "可选外部候选线段集合（IEnumerable<LineData>、端点字典列表或 JsonElement 数组）；InputMode 为 ExternalLines 时使用该集合跳过内部 Canny/Hough 提取。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "在 8 位 BGR 画布上分别以绿色、蓝色与青色绘制最优平行线对 Line1、Line2 及对齐中心线 CenterLine 的可视化图像。")]
 [OutputPort("Line1", "直线1", PortDataType.LineData, Description = "最优平行线对中的第一条线段端点数据（LineData）；未检出时为零长度默认对象。")]
-[OutputPort("Line2", "直线2", PortDataType.LineData, Description = "最优平行线对中的第二条线段端点数据（LineData）；未检出时为零长度默认对象。")]
-[OutputPort("Distance", "Distance", PortDataType.Float, Description = "检出平行线对之间的法向垂直间距（单位：px）；未检出时为 0。")]
-[OutputPort("Angle", "Angle", PortDataType.Float, Description = "检出两条近似平行线之间的角度偏差绝对值（单位：°，范围 0~AngleTolerance）。")]
-[OutputPort("PairCount", "平行线对数", PortDataType.Integer, Description = "检出的有效平行线对数量（检出最佳线对时为 1，未检出时为 0）。")]
-[OperatorParam("AngleTolerance", "Angle Tolerance", "double", DefaultValue = 5.0, Min = 0.0, Max = 45.0, Description = "判定两条线段近似平行的最大允许方向夹角偏差阈值（0.0~45.0°）。")]
-[OperatorParam("MinLength", "Min Length", "double", DefaultValue = 40.0, Min = 1.0, Max = 100000.0, Description = "参与概率霍夫提取与平行配对的最短线段长度阈值（单位：px，>= 1.0）。")]
-[OperatorParam("MinDistance", "Min Distance", "double", DefaultValue = 2.0, Min = 0.0, Max = 100000.0, Description = "两条平行线段之间允许的最小法向垂直距离下限（单位：px，须不大于 MaxDistance）。")]
-[OperatorParam("MaxDistance", "Max Distance", "double", DefaultValue = 200.0, Min = 0.0, Max = 100000.0, Description = "两条平行线段之间允许的最大法向垂直距离上限（单位：px，须不小于 MinDistance）。")]
+[OutputPort("Line2", "直线2", PortDataType.LineData, Description = "最优平行线对中已翻转至与 Line1 同向的第二条线段端点数据（LineData）；未检出时为零长度默认对象。")]
+[OutputPort("CenterLine", "中心线", PortDataType.LineData, Description = "最优平行线对在纵向重叠走廊内的同向对齐中心线（LineData）；未检出时为零长度默认对象。")]
+[OutputPort("Distance", "Distance", PortDataType.Float, Description = "检出平行线对在共享单位法向上的真实垂直间距（单位：px）；未检出时为 0。")]
+[OutputPort("Angle", "Angle", PortDataType.Float, Description = "检出两条近似平行线折叠至 [0°, 90°] 的无向夹角偏差（单位：°，范围 0~AngleTolerance）；未检出时为 0。")]
+[OutputPort("PairCount", "平行线对数", PortDataType.Integer, Description = "最佳平行线对检出计数（检出最佳线对时为 1，未检出时为 0）。")]
+[OutputPort("Found", "是否检出", PortDataType.Boolean, Description = "是否成功检出满足约束的平行线对。")]
+[OperatorParam("InputMode", "输入来源", "enum", DefaultValue = "Image", Options = new[] { "Image|图像霍夫提取", "ExternalLines|外部线段集合" }, Description = "候选线段来源：Image 对输入图像执行内部 Canny 与概率霍夫直线提取，ExternalLines 直接对 Lines 端口输入的线段集合配对。")]
+[OperatorParam("AngleTolerance", "Angle Tolerance", "double", DefaultValue = 5.0, Min = 0.0, Max = 45.0, Description = "判定两条线段近似平行的最大允许无向方向夹角偏差阈值（0.0~45.0°）。")]
+[OperatorParam("MinLength", "Min Length", "double", DefaultValue = 40.0, Min = 1.0, Max = 100000.0, Description = "参与提取与平行配对的最短线段长度阈值（单位：px，1.0~100000.0）。")]
+[OperatorParam("MinDistance", "Min Distance", "double", DefaultValue = 2.0, Min = 0.0, Max = 100000.0, Description = "两条平行线段之间允许的最小真实法向垂直间距下限（单位：px，>= 0 且须不大于 MaxDistance）。")]
+[OperatorParam("MaxDistance", "Max Distance", "double", DefaultValue = 200.0, Min = 0.001, Max = 100000.0, Description = "两条平行线段之间允许的最大真实法向垂直间距上限（单位：px，> 0 且须不小于 MinDistance）。")]
+[OperatorParam("MinOverlapRatio", "最小纵向重叠率", "double", DefaultValue = 0.25, Min = 0.05, Max = 1.0, Description = "两条线段在共享切向上的纵向投影重叠长度占较短线段长度的最小比例（0.05~1.0）。")]
+[OperatorParam("CannyLowThreshold", "Canny低阈值", "double", DefaultValue = 60.0, Min = 0.0, Max = 255.0, Description = "仅 Image 模式生效：Canny 边缘提取低滞后阈值（0~255，须不大于 CannyHighThreshold）。")]
+[OperatorParam("CannyHighThreshold", "Canny高阈值", "double", DefaultValue = 180.0, Min = 0.0, Max = 255.0, Description = "仅 Image 模式生效：Canny 边缘提取高滞后阈值（0~255，须不小于 CannyLowThreshold）。")]
+[OperatorParam("HoughThreshold", "霍夫累加阈值", "int", DefaultValue = 80, Min = 1, Max = 5000, Description = "仅 Image 模式生效：概率霍夫变换累加器投票阈值（1~5000）。")]
+[OperatorParam("MaxLineGap", "最大断裂间隙", "double", DefaultValue = 10.0, Min = 0.0, Max = 10000.0, Description = "仅 Image 模式生效：同一直线上允许桥接的最大断裂像素间隙（0~10000 px）。")]
+[OperatorParameterRule("CannyLowThreshold", DisabledWhenAll = new[] { "InputMode!=Image" }, HiddenWhenAll = new[] { "InputMode!=Image" }, IgnoredWhenAll = new[] { "InputMode!=Image" }, ReasonCode = "PARALLEL_LINE_CANNY_LOW_ONLY_IN_IMAGE_MODE")]
+[OperatorParameterRule("CannyHighThreshold", DisabledWhenAll = new[] { "InputMode!=Image" }, HiddenWhenAll = new[] { "InputMode!=Image" }, IgnoredWhenAll = new[] { "InputMode!=Image" }, ReasonCode = "PARALLEL_LINE_CANNY_HIGH_ONLY_IN_IMAGE_MODE")]
+[OperatorParameterRule("HoughThreshold", DisabledWhenAll = new[] { "InputMode!=Image" }, HiddenWhenAll = new[] { "InputMode!=Image" }, IgnoredWhenAll = new[] { "InputMode!=Image" }, ReasonCode = "PARALLEL_LINE_HOUGH_THRESHOLD_ONLY_IN_IMAGE_MODE")]
+[OperatorParameterRule("MaxLineGap", DisabledWhenAll = new[] { "InputMode!=Image" }, HiddenWhenAll = new[] { "InputMode!=Image" }, IgnoredWhenAll = new[] { "InputMode!=Image" }, ReasonCode = "PARALLEL_LINE_MAX_GAP_ONLY_IN_IMAGE_MODE")]
 public class ParallelLineFindOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ParallelLineFind;
@@ -67,6 +86,8 @@ public class ParallelLineFindOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
@@ -78,224 +99,158 @@ public class ParallelLineFindOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
-        var angleTolerance = GetDoubleParam(@operator, "AngleTolerance", 5.0, 0.0, 45.0);
-        var minLength = GetDoubleParam(@operator, "MinLength", 40.0, 1.0, 100000.0);
-        var minDistance = GetDoubleParam(@operator, "MinDistance", 2.0, 0.0, 100000.0);
-        var maxDistance = GetDoubleParam(@operator, "MaxDistance", 200.0, 0.0, 100000.0);
-
-        using var gray = new Mat();
-        if (src.Channels() == 1)
+        if ((src.Depth() == MatType.CV_32F || src.Depth() == MatType.CV_64F) &&
+            !Cv2.CheckRange(src, quiet: true))
         {
-            src.CopyTo(gray);
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input image contains non-finite values (NaN or Infinity)."));
+        }
+
+        if (!IsSupportedImageLayout(src, out var layoutError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError));
+        }
+
+        if (!ParallelLineFindCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        ParallelLineSearchResult searchResult;
+        if (parameters.InputMode == ParallelLineInputMode.ExternalLines)
+        {
+            if (!ParallelLineFindCore.TryResolveExternalLines(inputs, out var externalLines, out var linesError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(linesError));
+            }
+
+            searchResult = ParallelLineFindCore.FindParallelLines(
+                externalLines,
+                parameters,
+                deduplicateDoubleEdges: false,
+                cancellationToken);
         }
         else
         {
-            Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        }
-
-        using var blurred = new Mat();
-        Cv2.GaussianBlur(gray, blurred, new Size(5, 5), 0);
-        using var edge = new Mat();
-        Cv2.Canny(blurred, edge, 60, 180);
-        using var closed = new Mat();
-        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
-        Cv2.MorphologyEx(edge, closed, MorphTypes.Close, kernel);
-
-        var lines = Cv2.HoughLinesP(closed, 1, Math.PI / 180, 80, minLength, 10);
-        var candidates = (lines ?? Array.Empty<LineSegmentPoint>())
-            .Select(line => CreateCandidate(new LineData(line.P1.X, line.P1.Y, line.P2.X, line.P2.Y)))
-            .Where(candidate => candidate.Line.Length >= minLength)
-            .ToList();
-
-        candidates = PruneCandidates(candidates, angleTolerance);
-
-        var bestPair = default((ParallelLineCandidate line1, ParallelLineCandidate line2)?);
-        var bestScore = double.MaxValue;
-        var bestDistance = 0.0;
-        var bestAngle = 0.0;
-
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            for (var j = i + 1; j < candidates.Count; j++)
+            if (!TryExtractHoughSegments(src, parameters, cancellationToken, out var houghLines, out var extractError))
             {
-                var first = candidates[i];
-                var second = candidates[j];
-
-                var angleDiff = AngleDifference((float)first.Angle, (float)second.Angle);
-                if (angleDiff > angleTolerance)
-                {
-                    continue;
-                }
-
-                var distance = Math.Abs(first.SignedOffset - second.SignedOffset);
-                if (distance < minDistance || distance > maxDistance)
-                {
-                    continue;
-                }
-
-                var overlapRatio = ComputeOverlapRatio(first, second);
-                if (overlapRatio < 0.25)
-                {
-                    continue;
-                }
-
-                var score = ComputePairScore(first, second, angleDiff, distance, overlapRatio, minDistance, maxDistance);
-                if (score < bestScore)
-                {
-                    bestScore = score;
-                    bestPair = (first, second);
-                    bestDistance = distance;
-                    bestAngle = angleDiff;
-                }
-            }
-        }
-
-        var resultImage = src.Clone();
-        var pairCount = 0;
-        var line1 = new LineData();
-        var line2 = new LineData();
-
-        if (bestPair.HasValue)
-        {
-            pairCount = 1;
-            line1 = bestPair.Value.line1.Line;
-            line2 = bestPair.Value.line2.Line;
-            Cv2.Line(resultImage, new Point((int)line1.StartX, (int)line1.StartY), new Point((int)line1.EndX, (int)line1.EndY), new Scalar(0, 255, 0), 2);
-            Cv2.Line(resultImage, new Point((int)line2.StartX, (int)line2.StartY), new Point((int)line2.EndX, (int)line2.EndY), new Scalar(255, 0, 0), 2);
-        }
-
-        var output = new Dictionary<string, object>
-        {
-            { "Line1", line1 },
-            { "Line2", line2 },
-            { "Distance", bestDistance },
-            { "Angle", bestAngle },
-            { "PairCount", pairCount }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, output)));
-    }
-
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var angleTolerance = GetDoubleParam(@operator, "AngleTolerance", 5.0);
-        if (angleTolerance < 0 || angleTolerance > 45)
-        {
-            return ValidationResult.Invalid("AngleTolerance must be in [0, 45]");
-        }
-
-        var minDistance = GetDoubleParam(@operator, "MinDistance", 2.0);
-        var maxDistance = GetDoubleParam(@operator, "MaxDistance", 200.0);
-        if (minDistance < 0 || maxDistance < 0 || minDistance > maxDistance)
-        {
-            return ValidationResult.Invalid("Invalid MinDistance/MaxDistance range");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static double AngleDifference(float a, float b)
-    {
-        var diff = Math.Abs(a - b);
-        while (diff > 180)
-        {
-            diff -= 180;
-        }
-
-        if (diff > 90)
-        {
-            diff = 180 - diff;
-        }
-
-        return diff;
-    }
-
-    private static ParallelLineCandidate CreateCandidate(LineData line)
-    {
-        var directionX = line.EndX - line.StartX;
-        var directionY = line.EndY - line.StartY;
-        var length = Math.Max(1e-6f, line.Length);
-        var unitX = directionX / length;
-        var unitY = directionY / length;
-
-        if (unitX < 0 || (Math.Abs(unitX) < 1e-6 && unitY < 0))
-        {
-            unitX = -unitX;
-            unitY = -unitY;
-        }
-
-        var angle = Math.Atan2(unitY, unitX) * 180.0 / Math.PI;
-        if (angle < 0)
-        {
-            angle += 180.0;
-        }
-
-        var normalX = -unitY;
-        var normalY = unitX;
-        var projectionStart = (unitX * line.StartX) + (unitY * line.StartY);
-        var projectionEnd = (unitX * line.EndX) + (unitY * line.EndY);
-
-        return new ParallelLineCandidate(
-            line,
-            angle,
-            (normalX * line.MidX) + (normalY * line.MidY),
-            Math.Min(projectionStart, projectionEnd),
-            Math.Max(projectionStart, projectionEnd));
-    }
-
-    private static List<ParallelLineCandidate> PruneCandidates(IReadOnlyList<ParallelLineCandidate> candidates, double angleTolerance)
-    {
-        const int maxCandidates = 48;
-        var kept = new List<ParallelLineCandidate>();
-
-        foreach (var candidate in candidates.OrderByDescending(c => c.Line.Length))
-        {
-            var redundant = kept.Any(existing =>
-                AngleDifference((float)candidate.Angle, (float)existing.Angle) <= Math.Max(1.0, angleTolerance * 0.35) &&
-                Math.Abs(candidate.SignedOffset - existing.SignedOffset) <= 4.0 &&
-                Math.Abs(candidate.Line.MidX - existing.Line.MidX) <= 12.0 &&
-                Math.Abs(candidate.Line.MidY - existing.Line.MidY) <= 12.0);
-
-            if (redundant)
-            {
-                continue;
+                return Task.FromResult(OperatorExecutionOutput.Failure(extractError));
             }
 
-            kept.Add(candidate);
-            if (kept.Count >= maxCandidates)
-            {
-                break;
-            }
+            searchResult = ParallelLineFindCore.FindParallelLines(
+                houghLines,
+                parameters,
+                deduplicateDoubleEdges: true,
+                cancellationToken);
         }
 
-        return kept;
+        Mat? resultImage = null;
+        try
+        {
+            resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+            if (searchResult.Found && searchResult.BestPair is not null)
+            {
+                var line1 = searchResult.BestPair.AlignedLine1;
+                var line2 = searchResult.BestPair.AlignedLine2;
+                var centerLine = searchResult.BestPair.CenterLine;
+
+                if (ParallelLineFindCore.TryClipSegmentToViewport(line1, resultImage.Cols, resultImage.Rows, out var c1))
+                {
+                    Cv2.Line(resultImage, new Point(c1.StartX, c1.StartY), new Point(c1.EndX, c1.EndY), new Scalar(0, 255, 0), 2);
+                }
+
+                if (ParallelLineFindCore.TryClipSegmentToViewport(line2, resultImage.Cols, resultImage.Rows, out var c2))
+                {
+                    Cv2.Line(resultImage, new Point(c2.StartX, c2.StartY), new Point(c2.EndX, c2.EndY), new Scalar(255, 0, 0), 2);
+                }
+
+                if (ParallelLineFindCore.TryClipSegmentToViewport(centerLine, resultImage.Cols, resultImage.Rows, out var cc))
+                {
+                    Cv2.Line(resultImage, new Point(cc.StartX, cc.StartY), new Point(cc.EndX, cc.EndY), new Scalar(255, 255, 0), 1);
+                }
+            }
+
+            var output = ParallelLineFindCore.BuildOutputDictionary(searchResult);
+            var imageOutput = CreateImageOutput(resultImage, output);
+            resultImage = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(imageOutput));
+        }
+        catch
+        {
+            resultImage?.Dispose();
+            throw;
+        }
     }
 
-    private static double ComputeOverlapRatio(ParallelLineCandidate first, ParallelLineCandidate second)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ParallelLineFindCore.Validate(@operator);
+
+    private static bool IsSupportedImageLayout(Mat src, out string error)
     {
-        var overlapStart = Math.Max(first.ProjectionMin, second.ProjectionMin);
-        var overlapEnd = Math.Min(first.ProjectionMax, second.ProjectionMax);
-        var overlap = Math.Max(0.0, overlapEnd - overlapStart);
-        var shorter = Math.Max(1e-6, Math.Min(first.Line.Length, second.Line.Length));
-        return overlap / shorter;
+        var depth = src.Depth();
+        if (depth != MatType.CV_8U && depth != MatType.CV_16U && depth != MatType.CV_32F)
+        {
+            error = $"Unsupported image bit depth: {depth}. Supported depths are CV_8U, CV_16U, and CV_32F.";
+            return false;
+        }
+
+        if (src.Channels() is not (1 or 3 or 4))
+        {
+            error = $"Unsupported image channel count: {src.Channels()}. Supported channel counts are 1, 3, and 4.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
     }
 
-    private static double ComputePairScore(
-        ParallelLineCandidate first,
-        ParallelLineCandidate second,
-        double angleDiff,
-        double distance,
-        double overlapRatio,
-        double minDistance,
-        double maxDistance)
+    private static bool TryExtractHoughSegments(
+        Mat src,
+        ParallelLineFindParameters parameters,
+        CancellationToken cancellationToken,
+        out LineData[] segments,
+        out string error)
     {
-        var preferredDistance = (minDistance + maxDistance) / 2.0;
-        var lengthBonus = Math.Min(first.Line.Length, second.Line.Length) * 0.05;
-        return (angleDiff * 6.0) +
-               (Math.Abs(distance - preferredDistance) * 0.15) +
-               ((1.0 - overlapRatio) * 30.0) -
-               lengthBonus;
-    }
+        segments = Array.Empty<LineData>();
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        Mat gray8;
+        try
+        {
+            gray8 = OperatorImageDepthHelper.ConvertSingleChannelToByte(gray, out _, out _);
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
 
-    private sealed record ParallelLineCandidate(LineData Line, double Angle, double SignedOffset, double ProjectionMin, double ProjectionMax);
+        using (gray8)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var blurred = new Mat();
+            Cv2.GaussianBlur(gray8, blurred, new Size(5, 5), 0);
+            using var edge = new Mat();
+            Cv2.Canny(blurred, edge, parameters.CannyLowThreshold, parameters.CannyHighThreshold);
+            using var closed = new Mat();
+            using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+            Cv2.MorphologyEx(edge, closed, MorphTypes.Close, kernel);
+
+            var rawLines = Cv2.HoughLinesP(
+                closed,
+                1.0,
+                Math.PI / 180.0,
+                parameters.HoughThreshold,
+                parameters.MinLength,
+                parameters.MaxLineGap);
+
+            if (rawLines is { Length: > 0 })
+            {
+                segments = rawLines
+                    .Select(line => new LineData(line.P1.X, line.P1.Y, line.P2.X, line.P2.Y))
+                    .ToArray();
+            }
+
+            error = string.Empty;
+            return true;
+        }
+    }
 }

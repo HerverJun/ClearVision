@@ -512,6 +512,9 @@ public sealed class SurfaceDefectDetectionImageContractProvider : IOperatorImage
 
 public sealed class ColorDetectionImageContractProvider : IOperatorImageContractProvider
 {
+    private static readonly string[] AdmittedDepths = ["CV_8U", "CV_16U", "CV_32F"];
+    private static readonly string[] RejectedDepths = ["CV_8S", "CV_16S", "CV_32S", "CV_64F"];
+
     public IReadOnlyList<ImageInputContract> GetContracts(
         OperatorType operatorType,
         IReadOnlyList<string> imageInputPorts,
@@ -519,28 +522,45 @@ public sealed class ColorDetectionImageContractProvider : IOperatorImageContract
     {
         return imageInputPorts.Select(port =>
         {
-            var variants = ImageContractVariantFactory.Allowed(
-                "Default", ["CV_8U"], [1, 3, 4],
-                "Verified 8-bit grayscale, BGR, and BGRA color-analysis inputs.",
-                (_, channels) => channels == 3
+            var variants = new List<ImageContractVariant>();
+            variants.AddRange(ImageContractVariantFactory.Allowed(
+                "Default",
+                AdmittedDepths,
+                [1, 3, 4],
+                "Verified 8-bit, 16-bit unsigned, and 32-bit float grayscale, BGR, and BGRA color-analysis inputs.",
+                (depth, channels) => depth == "CV_8U" && channels == 3
                     ? ImageContractVerification.VerifiedSupport
                     : ImageContractVerification.VerifiedConversion,
-                "C1 -> BGR and C4 -> BGR before HSV/Lab analysis; no depth scaling.",
-                "Image output is CV_8UC3; scalar color metrics are double precision.",
-                "HSV thresholds and rendered diagnostics use the legacy 0..255 intensity domain.",
-                "E2_OPERATOR_AND_PACKAGE_TESTS").ToArray();
+                "C1/C4 convert to 3-channel BGR; physical sRGB domain scaling (/255 for 8U, /65535 for 16U, [0.0,1.0]*255 clamped for 32F) to CV_8UC3.",
+                "Image output is always CV_8UC3; scalar color metrics are double precision.",
+                "CV_8U uses [0,255], CV_16U uses [0,65535], and CV_32F uses [0.0,1.0] physical sRGB domain.",
+                "E2_OPERATOR_AND_PACKAGE_TESTS"));
+            variants.AddRange(ImageContractVariantFactory.Rejected(
+                "Default",
+                AdmittedDepths,
+                [2],
+                "Two-channel images have no defined BGR/grayscale colorimetric interpretation.",
+                "IMAGE_CHANNELS_UNSUPPORTED",
+                "E2_OPERATOR_AND_PACKAGE_TESTS"));
+            variants.AddRange(ImageContractVariantFactory.Rejected(
+                "Default",
+                RejectedDepths,
+                [1, 2, 3, 4],
+                "Signed integer and 64-bit float depths do not have a verified sRGB color-detection input contract.",
+                "IMAGE_DEPTH_UNSUPPORTED",
+                "E2_OPERATOR_AND_PACKAGE_TESTS"));
 
             return new ImageInputContract(
                 port,
-                ["CV_8U"],
+                AdmittedDepths,
                 [1, 3, 4],
-                ["CV_8U"],
-                "ColorDetection executes only on verified 8-bit C1/C3/C4 inputs.",
-                "C1/C4 are converted to BGR without depth scaling.",
-                "Image output is CV_8UC3; coverage and color metrics are scalar outputs.",
-                "HSV/Lab inspection thresholds are defined in the 8-bit intensity domain.",
+                AdmittedDepths,
+                "Exact support is declared for CV_8U, CV_16U, and CV_32F grayscale, BGR, and BGRA inputs.",
+                "C1/C4 convert to 3-channel BGR with fixed physical sRGB domain scaling (/255 for 8U, /65535 for 16U, [0.0,1.0]*255 clamped for 32F) to CV_8UC3 without dynamic range stretching.",
+                "Image output is always CV_8UC3; coverage, DeltaE, and color metrics are double precision.",
+                "CV_8U uses [0,255], CV_16U uses [0,65535], and CV_32F uses [0.0,1.0] physical sRGB domain; HSV/Lab thresholds operate on the scaled 8-bit BGR working image.",
                 variants,
-                "NotApplicableFor8U",
+                "RejectNaNAndInfinityForFloatingVariants",
                 "IMAGE_DEPTH_UNSUPPORTED",
                 OperatorImageContractResolver.ContractVersion);
         }).ToArray();

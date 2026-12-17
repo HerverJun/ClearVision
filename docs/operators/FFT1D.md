@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `ImagePreprocessing` |
 | 分类 (Category) | 图像预处理 |
 | 分类顺序 (CategoryOrder) | 2 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,25 +29,25 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：自动识别输入类型：一维数值数组封装为 N×1 的 CV_32FC2 复数矩阵调用 Cv2.Dft；图像输入先转为单通道 CV_32FC1 灰度后执行二维复数 DFT，分离实部与虚部计算幅度谱、相位谱及对数中心化伪彩预览图。
+- 核心实现策略：自动识别输入类型并严格校验非空与有限数值：一维有限数值数组封装为连续复数缓冲调用 Cv2.Dft；图像输入（支持 1/3/4 通道与 8U/16U/32F/64F）统一转为单通道 CV_32FC1 灰度后执行二维复数 DFT，分离实部与虚部计算幅度谱、相位谱，并以标准 fftshift 中心化与抗塌缩对数拉伸生成伪彩预览图。
 - 先校验必填输入：`Input`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Axis`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Cv2.Dft / Cv2.Magnitude / Cv2.Phase / Cv2.ApplyColorMap`
+- `FFT1DCore / OperatorImageDepthHelper.EnsureSingleChannelGray / Cv2.Dft / Cv2.Magnitude / Cv2.Phase / Cv2.ApplyColorMap`
 - `Cv2.Dft`
 - `Cv2.Magnitude`
 - `Cv2.Phase`
 - `Cv2.ApplyColorMap`
 - `Cv2.Split`
-- `Cv2.Add`
-- `Cv2.Log`
-- `Cv2.Normalize`
 - `Cv2.Line`
+- `Cv2.Circle`
 - `Cv2.PutText`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -84,8 +84,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3F67E53C4F33A7B1C31A3FAC7D183008271360C7B45000047C2D3683EF23B940`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`90AB0FE4AE0AC0198BEE976E4323E036F9D848CEC5417DD91511BB64A6D039EA`
+- `type:ClearVision.Product.Infrastructure.Operators.FFT1DCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -100,14 +101,14 @@
 | 指标 (Metric) | 值 (Value) |
 |------|------|
 | 时间复杂度 (Time Complexity) | 一维信号 O(N log N)，二维图像 O(W×H×log(W×H)) |
-| 典型耗时 (Typical Latency) | 耗时取决于样本点数或图像尺寸是否为 DFT 最优分解尺寸，常规 1024×1024 图像约十余毫秒（含象限移位可视化循环） |
+| 典型耗时 (Typical Latency) | 二维象限移位与对数归一化采用纯托管连续缓冲与 Marshal.Copy 批处理，常规 1024×1024 图像约数毫秒至十余毫秒 |
 | 内存特征 (Memory Profile) | 一维信号 O(N)，二维图像 O(W×H) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：织物、晶圆、显示屏或印刷网点等周期性背景纹理的频域特征提取与频域陷波/带阻滤波前置变换
@@ -116,7 +117,7 @@
 - 不适合 (Not Suitable)：非平稳瞬态局部突变信号的时频联合定位（仅提供全局频谱，不具备短时傅里叶或小波的局部空间分辨率）
 
 ## 已知限制 / Known Limitations
-1. 输出的复数频谱 Spectrum 未做象限中心化移位（IsShifted=false，零频在左上角），仅可视化预览图做了中心化对数拉伸
+1. 输出的复数频谱 Spectrum 未做象限中心化移位（IsShifted=false，零频在左上角），仅可视化预览图做了标准 fftshift 中心化对数拉伸
 2. Axis 输入端口仅为历史配置兼容保留，当前图像输入固定执行完整二维 DFT 而不按单轴逐行/逐列变换
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -124,4 +125,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
