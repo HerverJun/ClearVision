@@ -1,55 +1,70 @@
 // PointAlignmentOperator.cs
-// 点位偏差计算算子
-// 计算当前点相对参考点的偏差与距离
+// 点位偏差与二维点集刚性/相似配准算子
+// 计算单点相对参考点的有向偏差与距离，或求解二维多点集 Kabsch-Umeyama SO(2) 刚性/相似配准变换
 // 作者：蘅芜君
-using System.Collections;
+
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
-using ClearVision.Product.Core.ValueObjects;
 using Microsoft.Extensions.Logging;
-using OpenCvSharp;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "点位偏差计算",
-    Description = "计算当前点相对参考点的 X/Y 偏差与距离；属于像素空间偏差工具，按 PixelSize 换算 mm 前需确认标定尺度。",
+    Description = "计算当前点相对参考点的 X/Y 偏差与距离，或基于二维多点集求解刚性/相似配准变换；属于像素空间偏差与配准工具，按 PixelSize 换算 mm 前需确认标定尺度。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "align-point",
-    Keywords = new[] { "alignment", "offset", "reference point", "distance", "点位对齐" },
-    Version = "1.0.4"
+    Keywords = new[] { "alignment", "offset", "reference point", "distance", "registration", "kabsch", "umeyama", "点位对齐", "点集配准" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
-    Name = "二维点位差值与欧氏距离计算",
-    CoreApi = "二维笛卡尔坐标差值 (CurrentPoint - ReferencePoint) + 欧氏范数 + 线性单像素当量换算",
-    ImplementationStrategy = "解析并校验有限浮点数坐标点 CurrentPoint 与 ReferencePoint，计算像素空间有向位移 OffsetX、OffsetY 及直线欧氏距离 Distance；当 OutputUnit 设为 mm 时按各向同性比例系数 PixelSize 线性换算为毫米值。",
-    TimeComplexity = "O(1)（常数级标量计算）",
-    TypicalLatency = "< 0.05 ms（纯标量算术计算）",
-    SpaceComplexity = "O(1)（常数额外空间）",
+    Name = "二维单点有向差值与 Kabsch-Umeyama SO(2) 多点集刚性/相似配准",
+    CoreApi = "PointAlignmentCore（双遍补偿质心局部中心化 + 2x2 交叉协方差 SO(2) 极分解/SVD + 尺度不变退化门禁 + 单像素当量换算）",
+    ImplementationStrategy = "严格以 InvariantCulture 解析参数与二维点/点集输入（拒绝非有限数、布尔值与千分位格式）。单点模式下保持 Offset = CurrentPoint - ReferencePoint 符号契约；多点集模式下先对双精度补偿质心局部中心化以消除大坐标灾难性相消，再通过 Kabsch-Umeyama SO(2) 约束求解 det(R)=+1 的最优真旋转（Rigid 模式尺度恒为 1，Similarity 模式同步估计各向同性尺度 Scale），输出像素空间 2x3 正向配准矩阵 TransformMatrix（Reference ≈ s*R*Current + t）、对齐点集 AlignedPoints、残差统计与共线/镜像诊断。",
+    TimeComplexity = "单点模式 O(1)；多点配准模式 O(N)，N 为对应点对数量",
+    TypicalLatency = "< 0.05 ms（单点或百点级纯双精度托管计算）",
+    SpaceComplexity = "单点模式 O(1)；多点配准模式 O(N)",
     SuitableUseCases = new[]
     {
-        "相机平行正视场景下，模板定位点或质心点相对于示教基准点的 X/Y 位置偏移监控。",
-        "无镜头畸变与透视倾斜前提下，使用已知均匀单像素当量快速换算平面位置误差。"
+        "相机平行正视场景下，单特征点相对于示教基准点的 X/Y 有向位置偏移与距离监控。",
+        "基于 2 个及以上二维对应特征点对（角点、圆心、Mark 点群）的平面刚性（Rigid）或相似（Similarity）位姿配准与重投影残差检验。"
     },
     UnsuitableUseCases = new[]
     {
-        "存在相机倾斜透视、镜头桶形/枕形畸变或 X/Y 轴方向尺度不一致的物理坐标转换（应先执行标定变换）。",
-        "包含旋转角度耦合的机械手抓取位姿补偿（应改用点位刚性补偿或手眼标定算子）。"
+        "存在相机倾斜透视、镜头畸变或 X/Y 轴各向异性剪切形变的物理坐标转换（应先执行相机去畸变或九点仿射/透视标定）。",
+        "点对之间未建立一一对应关系的无序点云配准（需采用 ICP 或特征匹配算子先行建立对应关系）。"
     },
     KnownLimitations = new[]
     {
-        "偏差符号固定为 CurrentPoint 减去 ReferencePoint，若下游机构需要反向纠偏量请留意符号方向。",
-        "mm 模式仅对像素差乘以单一标量 PixelSize，不具备旋转轴对齐与非均匀畸变校正能力。"
+        "OffsetX 与 OffsetY 符号固定为当前点（或当前点集质心）减去参考点（或参考点集质心）；正向配准变换 Reference ≈ s*R*Current + t 的平移分量请读取 TransformMatrix 或 TranslationX/TranslationY。",
+        "多点配准强制约束 R ∈ SO(2)（det(R)=+1），当目标点集包含镜像翻转时不会输出反射矩阵，而会给出最优真旋转并在 IsReflectionDetected 与残差中忠实反映。"
     }
 )]
-[InputPort("CurrentPoint", "当前点", PortDataType.Point, IsRequired = true, Description = "当前实测点像素坐标（支持 Position、OpenCvSharp 点类型或含有限数值 X/Y 的字典）。")]
-[InputPort("ReferencePoint", "参考点", PortDataType.Point, IsRequired = true, Description = "基准参考点像素坐标（支持 Position、OpenCvSharp 点类型或含有限数值 X/Y 的字典）。")]
-[OutputPort("OffsetX", "X方向偏差", PortDataType.Float, Description = "当前点相对参考点的 X 轴有向偏差（CurrentPoint.X - ReferencePoint.X，单位由 OutputUnit 决定）。")]
-[OutputPort("OffsetY", "Y方向偏差", PortDataType.Float, Description = "当前点相对参考点的 Y 轴有向偏差（CurrentPoint.Y - ReferencePoint.Y，单位由 OutputUnit 决定）。")]
-[OutputPort("Distance", "Distance", PortDataType.Float, Description = "当前点与参考点之间的二维欧氏直线距离（单位由 OutputUnit 决定）。")]
-[OperatorParam("OutputUnit", "Output Unit", "enum", DefaultValue = "Pixel", Options = new[] { "Pixel|像素", "mm|毫米" }, Description = "输出偏差与距离的数值单位：Pixel 直接输出像素差，mm 按 PixelSize 线性乘算为毫米。")]
-[OperatorParam("PixelSize", "Pixel Size", "double", DefaultValue = 1.0, Min = 1E-09, Max = 1000000.0, Description = "单像素对应的物理毫米尺寸（单位：mm/px，正有限数），仅在 OutputUnit 为 mm 时参与换算。")]
+[OperatorGenerationDependency(typeof(PointAlignmentCore))]
+[InputPort("CurrentPoint", "当前点", PortDataType.Point, IsRequired = false, Description = "当前实测单点像素坐标（支持 Position、OpenCvSharp 点类型或含有限数值 X/Y 的字典；未连接 CurrentPoints 时亦兼容传入点集序列）。")]
+[InputPort("ReferencePoint", "参考点", PortDataType.Point, IsRequired = false, Description = "基准参考单点像素坐标（支持 Position、OpenCvSharp 点类型或含有限数值 X/Y 的字典；未连接 ReferencePoints 时亦兼容传入点集序列）。")]
+[InputPort("CurrentPoints", "当前点集", PortDataType.PointList, IsRequired = false, Description = "二维多点配准模式下的当前实测点列表（至少 2 个有效点，须与 ReferencePoints 等长且一一对应）。")]
+[InputPort("ReferencePoints", "参考点集", PortDataType.PointList, IsRequired = false, Description = "二维多点配准模式下的基准参考点列表（至少 2 个有效点，须与 CurrentPoints 等长且一一对应）。")]
+[OutputPort("OffsetX", "X方向偏差", PortDataType.Float, Description = "当前点（或当前点集质心）相对参考点（或参考点集质心）的 X 轴有向偏差（Current - Reference，单位由 OutputUnit 决定）。")]
+[OutputPort("OffsetY", "Y方向偏差", PortDataType.Float, Description = "当前点（或当前点集质心）相对参考点（或参考点集质心）的 Y 轴有向偏差（Current - Reference，单位由 OutputUnit 决定）。")]
+[OutputPort("Distance", "直线距离", PortDataType.Float, Description = "当前点（或当前点集质心）与参考点（或参考点集质心）之间的二维欧氏直线距离（单位由 OutputUnit 决定）。")]
+[OutputPort("TranslationX", "配准平移X", PortDataType.Float, Description = "正向配准映射 Reference ≈ s*R*Current + t 的 X 轴平移分量 Tx（单位由 OutputUnit 决定）。")]
+[OutputPort("TranslationY", "配准平移Y", PortDataType.Float, Description = "正向配准映射 Reference ≈ s*R*Current + t 的 Y 轴平移分量 Ty（单位由 OutputUnit 决定）。")]
+[OutputPort("RotationDeg", "配准旋转角", PortDataType.Float, Description = "将当前点集配准至参考点集的二维真旋转角度（归一化至 [-180°, 180°)，单点模式固定为 0）。")]
+[OutputPort("Scale", "尺度因子", PortDataType.Float, Description = "各向同性配准尺度因子 s（Rigid 模式与单点模式固定为 1.0，Similarity 模式为 Kabsch-Umeyama 估计尺度）。")]
+[OutputPort("RmsResidual", "均方根残差", PortDataType.Float, Description = "配准后点集 AlignedPoints 相对参考点集的均方根对齐残差（单位由 OutputUnit 决定，单点模式为 0）。")]
+[OutputPort("MaxResidual", "最大残差", PortDataType.Float, Description = "配准后点集 AlignedPoints 相对参考点集的最大单点对齐残差（单位由 OutputUnit 决定，单点模式为 0）。")]
+[OutputPort("TransformMatrix", "变换矩阵", PortDataType.Any, Description = "满足 Reference ≈ s*R*Current + t 的像素空间 2x3 正向配准矩阵（double[2][3]）。")]
+[OutputPort("AlignedPoints", "对齐点集", PortDataType.PointList, Description = "当前输入点或点集经像素空间正向配准变换 s*R*Current + t 映射后的二维点列表（List<Position>）。")]
+[OutputPort("PointCount", "点对数量", PortDataType.Integer, Description = "参与本次偏差计算或点集配准的有效二维对应点对数量（单点模式为 1，多点模式 >= 2）。")]
+[OutputPort("IsCollinear", "是否共线", PortDataType.Boolean, Description = "多点配准模式下源点集是否处于共线几何分布（含 2 点天然共线或 3 点以上共线退化；单点模式固定为 false）。")]
+[OutputPort("IsReflectionDetected", "检测到镜像反射", PortDataType.Boolean, Description = "多点配准模式下交叉协方差行列式是否为负（存在镜像翻转对应关系，已强制投影修正至 det(R)=+1 的真旋转）。")]
+[OperatorParam("OutputUnit", "输出单位", "enum", DefaultValue = PointAlignmentCore.DefaultOutputUnit, Options = new[] { "Pixel|像素", "mm|毫米" }, Description = "输出偏差、平移分量、距离与残差的计量单位：Pixel 直接输出像素值，mm 按 PixelSize 线性换算为毫米。")]
+[OperatorParam("PixelSize", "像素当量", "double", DefaultValue = PointAlignmentCore.DefaultPixelSize, Min = 1E-09, Max = 1000000.0, Description = "单像素对应的物理毫米尺寸（单位：mm/px，正有限数），在 OutputUnit 为 mm 时参与换算。")]
+[OperatorParam("TransformModel", "配准模型", "enum", DefaultValue = PointAlignmentCore.DefaultTransformModel, Options = new[] { "Rigid|刚性变换", "Similarity|相似变换" }, Description = "多点配准模式下的二维几何变换模型：Rigid 求解刚性变换（尺度固定为 1），Similarity 基于 Kabsch-Umeyama 同时估计各向同性尺度因子。")]
+[OperatorParam("RejectCollinear", "拒绝共线点集", "bool", DefaultValue = PointAlignmentCore.DefaultRejectCollinear, Description = "多点配准模式下是否拦截共线源点集；默认关闭以保留二维 SO(2) 空间中 2 点不重合配准与共线特征刚性对齐能力。")]
 public class PointAlignmentOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PointAlignment;
@@ -63,198 +78,50 @@ public class PointAlignmentOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("CurrentPoint and ReferencePoint are required"));
+            if (!PointAlignmentCore.TryExecute(@operator, inputs, out var alignment, out var error))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(error));
+            }
+
+            var output = new Dictionary<string, object>
+            {
+                { "OffsetX", alignment.OffsetX },
+                { "OffsetY", alignment.OffsetY },
+                { "Distance", alignment.Distance },
+                { "TranslationX", alignment.TranslationX },
+                { "TranslationY", alignment.TranslationY },
+                { "RotationDeg", alignment.RotationDeg },
+                { "Scale", alignment.Scale },
+                { "RmsResidual", alignment.RmsResidual },
+                { "MaxResidual", alignment.MaxResidual },
+                { "TransformMatrix", alignment.TransformMatrix },
+                { "AlignedPoints", alignment.AlignedPoints },
+                { "PointCount", alignment.PointCount },
+                { "IsCollinear", alignment.IsCollinear },
+                { "IsReflectionDetected", alignment.IsReflectionDetected }
+            };
+
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-
-        if (!inputs.TryGetValue("CurrentPoint", out var currentObj) || !TryParsePoint(currentObj, out var currentPoint))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'CurrentPoint' is missing or invalid"));
+            return Task.FromResult(OperatorExecutionOutput.Failure($"PointAlignment execution failed: {ex.Message}"));
         }
-
-        if (!inputs.TryGetValue("ReferencePoint", out var referenceObj) || !TryParsePoint(referenceObj, out var referencePoint))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'ReferencePoint' is missing or invalid"));
-        }
-
-        var outputUnit = GetStringParam(@operator, "OutputUnit", "Pixel");
-        if (outputUnit is not "Pixel" and not "mm" &&
-            !outputUnit.Equals("Pixel", StringComparison.OrdinalIgnoreCase) &&
-            !outputUnit.Equals("mm", StringComparison.OrdinalIgnoreCase))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("OutputUnit must be Pixel or mm"));
-        }
-
-        if (!TryGetFiniteDoubleParameter(@operator, "PixelSize", 1.0, out var pixelSize))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("PixelSize must be a positive finite number"));
-        }
-
-        if (!double.IsFinite(pixelSize) || pixelSize <= 0)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("PixelSize must be a positive finite number"));
-        }
-
-        var offsetX = currentPoint.X - referencePoint.X;
-        var offsetY = currentPoint.Y - referencePoint.Y;
-        var distance = Math.Sqrt(offsetX * offsetX + offsetY * offsetY);
-
-        if (outputUnit.Equals("mm", StringComparison.OrdinalIgnoreCase))
-        {
-            offsetX *= pixelSize;
-            offsetY *= pixelSize;
-            distance *= pixelSize;
-        }
-
-        var output = new Dictionary<string, object>
-        {
-            { "OffsetX", offsetX },
-            { "OffsetY", offsetY },
-            { "Distance", distance }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(output));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var outputUnit = GetStringParam(@operator, "OutputUnit", "Pixel");
-        var validUnits = new[] { "Pixel", "mm" };
-        if (!validUnits.Contains(outputUnit, StringComparer.OrdinalIgnoreCase))
+        try
         {
-            return ValidationResult.Invalid("OutputUnit must be Pixel or mm");
+            return PointAlignmentCore.ValidateParameters(@operator);
         }
-
-        if (!TryGetFiniteDoubleParameter(@operator, "PixelSize", 1.0, out var pixelSize))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return ValidationResult.Invalid("PixelSize must be a positive finite number");
+            return ValidationResult.Invalid($"PointAlignment parameter validation failed: {ex.Message}");
         }
-
-        if (!double.IsFinite(pixelSize) || pixelSize <= 0)
-        {
-            return ValidationResult.Invalid("PixelSize must be a positive finite number");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static bool TryParsePoint(object? obj, out Position point)
-    {
-        point = new Position(0, 0);
-        if (obj == null)
-        {
-            return false;
-        }
-
-        switch (obj)
-        {
-            case Position p:
-                return TryCreateFinitePoint(p.X, p.Y, out point);
-            case Point p:
-                return TryCreateFinitePoint(p.X, p.Y, out point);
-            case Point2f p:
-                return TryCreateFinitePoint(p.X, p.Y, out point);
-            case Point2d p:
-                return TryCreateFinitePoint(p.X, p.Y, out point);
-        }
-
-        if (obj is IDictionary<string, object> dict &&
-            TryGetDouble(dict, "X", out var x) &&
-            TryGetDouble(dict, "Y", out var y))
-        {
-            return TryCreateFinitePoint(x, y, out point);
-        }
-
-        if (obj is IDictionary legacy)
-        {
-            var normalized = legacy.Cast<DictionaryEntry>()
-                .Where(e => e.Key != null)
-                .ToDictionary(e => e.Key!.ToString() ?? string.Empty, e => e.Value ?? 0.0, StringComparer.OrdinalIgnoreCase);
-            return TryParsePoint(normalized, out point);
-        }
-
-        return false;
-    }
-
-    private static bool TryGetDouble(IDictionary<string, object> dict, string key, out double value)
-    {
-        value = 0;
-        if (!TryGetCaseInsensitiveValue(dict, key, out var raw) || raw == null)
-        {
-            return false;
-        }
-
-        return TryConvertToFiniteDouble(raw, out value);
-    }
-
-    private static bool TryCreateFinitePoint(double x, double y, out Position point)
-    {
-        point = new Position(0, 0);
-        if (!double.IsFinite(x) || !double.IsFinite(y))
-        {
-            return false;
-        }
-
-        point = new Position(x, y);
-        return true;
-    }
-
-    private static bool TryConvertToFiniteDouble(object raw, out double value)
-    {
-        value = 0;
-        var converted = raw switch
-        {
-            double d => d,
-            float f => f,
-            int i => i,
-            long l => l,
-            _ => double.TryParse(raw.ToString(), out var parsed) ? parsed : double.NaN
-        };
-
-        if (!double.IsFinite(converted))
-        {
-            return false;
-        }
-
-        value = converted;
-        return true;
-    }
-
-    private static bool TryGetFiniteDoubleParameter(Operator @operator, string name, double defaultValue, out double value)
-    {
-        value = defaultValue;
-
-        var parameterValue = @operator.Parameters
-            .FirstOrDefault(parameter => parameter.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?.Value;
-
-        if (parameterValue == null)
-        {
-            return true;
-        }
-
-        return TryConvertToFiniteDouble(parameterValue, out value);
-    }
-
-    private static bool TryGetCaseInsensitiveValue(IDictionary<string, object> dict, string key, out object? value)
-    {
-        if (dict.TryGetValue(key, out value))
-        {
-            return true;
-        }
-
-        foreach (var pair in dict)
-        {
-            if (pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
-            {
-                value = pair.Value;
-                return true;
-            }
-        }
-
-        value = null;
-        return false;
     }
 }
-

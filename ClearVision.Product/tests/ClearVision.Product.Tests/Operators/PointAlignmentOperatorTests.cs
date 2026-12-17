@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -153,6 +154,189 @@ public class PointAlignmentOperatorTests
         var meta = (OperatorMetaAttribute)Attribute.GetCustomAttribute(typeof(PointAlignmentOperator), typeof(OperatorMetaAttribute))!;
         Assert.Contains("像素空间", meta.Description, StringComparison.Ordinal);
         Assert.Contains("标定", meta.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPointSetRigidAndSimilarity_ShouldOutputFullRegistrationDiagnostics()
+    {
+        var sut = CreateSut();
+        var currentPoints = new List<Position>
+        {
+            new(0.0, 0.0),
+            new(20.0, 0.0),
+            new(20.0, 10.0),
+            new(0.0, 10.0)
+        };
+
+        const double scale = 1.5;
+        const double angleDeg = 30.0;
+        const double txPx = 40.0;
+        const double tyPx = -20.0;
+        var rad = angleDeg * Math.PI / 180.0;
+        var cos = Math.Cos(rad);
+        var sin = Math.Sin(rad);
+
+        var referencePoints = currentPoints
+            .Select(p => new Position(
+                scale * (cos * p.X - sin * p.Y) + txPx,
+                scale * (sin * p.X + cos * p.Y) + tyPx))
+            .ToList();
+
+        var similarityOp = CreateOperator(new Dictionary<string, object>
+        {
+            { "TransformModel", "Similarity" },
+            { "OutputUnit", "mm" },
+            { "PixelSize", 0.2 }
+        });
+
+        var similarityResult = await sut.ExecuteAsync(similarityOp, new Dictionary<string, object>
+        {
+            { "CurrentPoints", currentPoints },
+            { "ReferencePoints", referencePoints }
+        });
+
+        Assert.True(similarityResult.IsSuccess, similarityResult.ErrorMessage);
+        var data = similarityResult.OutputData!;
+        Assert.Equal(4, Convert.ToInt32(data["PointCount"]));
+        Assert.Equal(angleDeg, Convert.ToDouble(data["RotationDeg"]), 8);
+        Assert.Equal(scale, Convert.ToDouble(data["Scale"]), 8);
+        Assert.Equal(txPx * 0.2, Convert.ToDouble(data["TranslationX"]), 8);
+        Assert.Equal(tyPx * 0.2, Convert.ToDouble(data["TranslationY"]), 8);
+        Assert.Equal(0.0, Convert.ToDouble(data["RmsResidual"]), 8);
+        Assert.Equal(0.0, Convert.ToDouble(data["MaxResidual"]), 8);
+        Assert.False(Convert.ToBoolean(data["IsCollinear"]));
+        Assert.False(Convert.ToBoolean(data["IsReflectionDetected"]));
+
+        var aligned = Assert.IsType<List<Position>>(data["AlignedPoints"]);
+        Assert.Equal(4, aligned.Count);
+        for (var i = 0; i < aligned.Count; i++)
+        {
+            Assert.Equal(referencePoints[i].X, aligned[i].X, 8);
+            Assert.Equal(referencePoints[i].Y, aligned[i].Y, 8);
+        }
+
+        var matrix = Assert.IsType<double[][]>(data["TransformMatrix"]);
+        Assert.Equal(2, matrix.Length);
+        Assert.Equal(txPx, matrix[0][2], 8);
+        Assert.Equal(tyPx, matrix[1][2], 8);
+
+        // Rigid 模式下尺度固定为 1.0，旋转角仍应精确恢复
+        var rigidOp = CreateOperator(new Dictionary<string, object>
+        {
+            { "TransformModel", "Rigid" }
+        });
+        var rigidResult = await sut.ExecuteAsync(rigidOp, new Dictionary<string, object>
+        {
+            { "CurrentPoint", currentPoints },
+            { "ReferencePoint", referencePoints }
+        });
+
+        Assert.True(rigidResult.IsSuccess, rigidResult.ErrorMessage);
+        Assert.Equal(1.0, Convert.ToDouble(rigidResult.OutputData!["Scale"]), 10);
+        Assert.Equal(angleDeg, Convert.ToDouble(rigidResult.OutputData["RotationDeg"]), 8);
+        Assert.True(Convert.ToDouble(rigidResult.OutputData["RmsResidual"]) > 0.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithMirroredPointSet_ShouldKeepPositiveMatrixDeterminant()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "TransformModel", "Rigid" } });
+
+        var current = new List<Position>
+        {
+            new(0, 0),
+            new(30, 0),
+            new(0, 12)
+        };
+        var mirroredReference = new List<Position>
+        {
+            new(0, 0),
+            new(30, 0),
+            new(0, -12)
+        };
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "CurrentPoints", current },
+            { "ReferencePoints", mirroredReference }
+        });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.True(Convert.ToBoolean(result.OutputData!["IsReflectionDetected"]));
+        var matrix = Assert.IsType<double[][]>(result.OutputData["TransformMatrix"]);
+        var det = matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0];
+        Assert.Equal(1.0, det, 10);
+        Assert.True(Convert.ToDouble(result.OutputData["RmsResidual"]) > 1.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCollinearPointsAndRejectCollinearEnabled_ShouldFailClosed()
+    {
+        var sut = CreateSut();
+        var collinearCurrent = new List<Position>
+        {
+            new(0, 0),
+            new(10, 5),
+            new(20, 10)
+        };
+        var collinearRef = new List<Position>
+        {
+            new(5, 2),
+            new(15, 7),
+            new(25, 12)
+        };
+
+        var defaultResult = await sut.ExecuteAsync(CreateOperator(), new Dictionary<string, object>
+        {
+            { "CurrentPoints", collinearCurrent },
+            { "ReferencePoints", collinearRef }
+        });
+        Assert.True(defaultResult.IsSuccess, defaultResult.ErrorMessage);
+        Assert.True(Convert.ToBoolean(defaultResult.OutputData!["IsCollinear"]));
+
+        var rejectOp = CreateOperator(new Dictionary<string, object> { { "RejectCollinear", true } });
+        var rejectedResult = await sut.ExecuteAsync(rejectOp, new Dictionary<string, object>
+        {
+            { "CurrentPoints", collinearCurrent },
+            { "ReferencePoints", collinearRef }
+        });
+        Assert.False(rejectedResult.IsSuccess);
+        Assert.Contains("Collinear", rejectedResult.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ValidateParameters_UnderGermanCulture_ShouldRejectCommaDecimalAndBooleanPixelSize()
+    {
+        var sut = CreateSut();
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+
+            var commaValidation = sut.ValidateParameters(CreateOperator(new Dictionary<string, object>
+            {
+                { "PixelSize", "0,5" }
+            }));
+            Assert.False(commaValidation.IsValid);
+            Assert.Contains(commaValidation.Errors, e => e.Contains("finite", StringComparison.OrdinalIgnoreCase));
+
+            var boolValidation = sut.ValidateParameters(CreateOperator(new Dictionary<string, object>
+            {
+                { "PixelSize", true }
+            }));
+            Assert.False(boolValidation.IsValid);
+
+            var invalidModelValidation = sut.ValidateParameters(CreateOperator(new Dictionary<string, object>
+            {
+                { "TransformModel", "Affine6DoF" }
+            }));
+            Assert.False(invalidModelValidation.IsValid);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     private static PointAlignmentOperator CreateSut()
