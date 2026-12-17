@@ -29,6 +29,7 @@ public class CornerDetectionOperatorTests
 
         Assert.True(result.IsSuccess);
         Assert.True(Convert.ToInt32(result.OutputData!["Count"]) > 0);
+        (result.OutputData["Image"] as IDisposable)?.Dispose();
     }
 
     [Fact]
@@ -41,6 +42,7 @@ public class CornerDetectionOperatorTests
 
         Assert.True(result.IsSuccess);
         Assert.True(Convert.ToInt32(result.OutputData!["Count"]) > 0);
+        (result.OutputData["Image"] as IDisposable)?.Dispose();
     }
 
     [Fact]
@@ -149,6 +151,7 @@ public class CornerDetectionOperatorTests
         var res16u = await CreateSut().ExecuteAsync(op, TestHelpers.CreateImageInputs(fine16uWrapper));
         Assert.True(res16u.IsSuccess, res16u.ErrorMessage);
         Assert.Equal(4, Convert.ToInt32(res16u.OutputData!["Count"]));
+        (res16u.OutputData["Image"] as IDisposable)?.Dispose();
 
         // 32F 巨幅值 (1e10) 与微幅值 (1e-10) 在 Harris 四次方下不发生 float32 上/下溢漏检
         foreach (var scale in new[] { 1e-10, 1e10 })
@@ -159,6 +162,7 @@ public class CornerDetectionOperatorTests
             var res32f = await CreateSut().ExecuteAsync(op, TestHelpers.CreateImageInputs(extremeWrapper));
             Assert.True(res32f.IsSuccess, res32f.ErrorMessage);
             Assert.Equal(4, Convert.ToInt32(res32f.OutputData!["Count"]));
+            (res32f.OutputData["Image"] as IDisposable)?.Dispose();
         }
     }
 
@@ -215,18 +219,26 @@ public class CornerDetectionOperatorTests
             Assert.Equal(Math.Truncate(pt.X), pt.X);
             Assert.Equal(Math.Truncate(pt.Y), pt.Y);
         });
+        (isolatedRes.OutputData["Image"] as IDisposable)?.Dispose();
 
+        // OperatorBase.ExecuteAsync 会在生命周期结束时释放输入 ImageWrapper 的单次引用，第二次调用须创建独立包装实例
         var subPixEnabledOp = CreateOperator(new Dictionary<string, object>
         {
             { "Method", "ShiTomasi" },
             { "EnableSubPixel", true },
             { "SubPixWinSize", 5 }
         });
-        var subPixEnabledRes = await CreateSut().ExecuteAsync(subPixEnabledOp, TestHelpers.CreateImageInputs(img));
+        using var subPixImg = CreateFilledSquareImage("CV_8U", 1);
+        var subPixEnabledRes = await CreateSut().ExecuteAsync(subPixEnabledOp, TestHelpers.CreateImageInputs(subPixImg));
         Assert.True(subPixEnabledRes.IsSuccess, subPixEnabledRes.ErrorMessage);
         var refinedOutCorners = Assert.IsType<List<Position>>(subPixEnabledRes.OutputData!["Corners"]);
         Assert.Equal(4, refinedOutCorners.Count);
-        Assert.Contains(refinedOutCorners, pt => Math.Abs(pt.X - Math.Truncate(pt.X)) > 1e-3 || Math.Abs(pt.Y - Math.Truncate(pt.Y)) > 1e-3);
+        Assert.All(refinedOutCorners, pt =>
+        {
+            Assert.True(Math.Abs(pt.X - Math.Truncate(pt.X)) > 1e-3);
+            Assert.True(Math.Abs(pt.Y - Math.Truncate(pt.Y)) > 1e-3);
+        });
+        (subPixEnabledRes.OutputData["Image"] as IDisposable)?.Dispose();
 
         // 2. 小图像 (5x5, 10x10, 14x14) 在默认 SubPixWinSize=5 下不触发 OpenCV cornersubpix C++ 越界断言
         foreach (var dim in new[] { 5, 10, 14 })
@@ -242,6 +254,7 @@ public class CornerDetectionOperatorTests
             });
             var smallRes = await CreateSut().ExecuteAsync(smallOp, TestHelpers.CreateImageInputs(smallImg));
             Assert.True(smallRes.IsSuccess, smallRes.ErrorMessage);
+            (smallRes.OutputData!["Image"] as IDisposable)?.Dispose();
         }
 
         // 3. 非法活跃参数在 ExecuteAsync 中同样失败关闭（严禁静默钳位或回退默认方法）
