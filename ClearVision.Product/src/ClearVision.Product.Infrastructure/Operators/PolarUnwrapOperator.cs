@@ -2,12 +2,12 @@
 // 极坐标展开算子
 // 将圆环区域转换为极坐标展开图像
 // 作者：蘅芜君
-using System.Collections;
+
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
-using ClearVision.Product.Core.ValueObjects;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -18,31 +18,46 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "将环形图像区域展开为矩形视图。",
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "polar",
-    Keywords = new[] { "polar", "unwrap", "ring", "annular" }
+    Keywords = new[] { "polar", "unwrap", "ring", "annular" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "圆环区域线性极坐标矩形展开",
-    CoreApi = "Cv2.WarpPolar / Cv2.Transpose / Cv2.Resize / Cv2.Remap",
-    ImplementationStrategy = "优先解析动态圆心端口或静态圆心参数，自动按外径圆弧周长推导缺省展开宽度；默认调用 Cv2.WarpPolar 生成极坐标图后按角度区间跨零度环绕切片、截取内外径列并转置重采样（若异常则自动回退构建三角函数坐标表调用 Cv2.Remap）。",
+    CoreApi = "PolarUnwrapCore / Cv2.WarpPolar / Cv2.Transpose / Cv2.Remap",
+    ImplementationStrategy = "优先解析动态圆心端口（畸形或非有限载荷严格失败关闭，缺失或为空时回退严格解析静态 CenterX/CenterY 参数），按外径圆弧周长推导缺省展开宽度并执行尺寸与像素预算防溢出门禁；仅当全圆 360° 且起始角对齐精确整数采样行、径向开销在预算内时调用带 WarpFillOutliers 零填充的 Cv2.WarpPolar 截取内外径列并转置（消除二次 Resize 插值模糊与越界未初始化脏内存），其余局部圆弧、亚行角度偏移或大半径薄环统一由纯托管核心预计算 SinCos 表经 Marshal.Copy 批量填充 CV_32FC1 映射矩阵调用 Cv2.Remap 单次双线性重采样，原位保留 CV_8U/16U/32F 的 1/3/4 通道精度。",
     TimeComplexity = "O(W_out×H_out×C)",
-    TypicalLatency = "WarpPolar 路径在常规百像素级环宽下约 1~4 毫秒；回退至托管循环构建映射表的 Remap 路径耗时随展开面积增加",
-    SpaceComplexity = "O(OuterRadius×max(W_out,360)×C)",
+    TypicalLatency = "全圆 WarpPolar 快速路径或 Marshal.Copy 批量映射 Remap 路径在常规百像素级环宽下约 1~4 毫秒",
+    SpaceComplexity = "O(W_out×H_out×C)",
     SuitableUseCases = new[] { "瓶盖、轴承端面、O 型圈、表盘或圆形法兰盘上的环形排布字符（OCR）与条码拉直展开识别", "圆形密封圈、镜头镜片边缘或圆孔内壁周向划痕、缺口与毛刺的一维水平条带化检测" },
     UnsuitableUseCases = new[] { "相机斜视拍摄导致目标在图像中呈现明显椭圆而非正圆的未透视纠偏图像（直接按定半径展开会产生径向波浪摆动）", "圆心定位偏差较大且环带极窄的场景（偏心会导致环形目标在展开图中呈正弦曲线扭曲甚至脱出内外径窗口）" },
-    KnownLimitations = new[] { "运行时会将 InnerRadius 与 OuterRadius 的最大上限钳位至输入图像短边的一半 min(Width, Height)/2，超出的外径部分会被自动收缩", "未连接 Center 端口时直接读取 CenterX/CenterY 参数（默认值为 0, 0 即图像左上角），需由上游圆定位算子传入 Center 或手动填写圆心像素坐标" },
+    KnownLimitations = new[] { "展开图像单边上限为 20000 px 且总像素预算上限为 64M（8192×8192 等效像素），越出源图像边界的极坐标采样点统一以全通道零值常量（Scalar.All(0)）填充", "未连接 Center 端口（或传入 null）时回退读取 CenterX/CenterY 参数（默认值为 0, 0 即图像左上角）；若已连接 Center 端口但载荷畸形或含 NaN/Infinity 则严格失败关闭" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "包含待展开圆形或圆环区域的源图像，支持单通道灰度或多通道彩色图像。")]
-[InputPort("Center", "圆心坐标", PortDataType.Point, IsRequired = false, Description = "可选的动态极坐标圆心输入（支持 Position、Point/Point2f/Point2d 或含 X/Y 的字典），提供时优先于 CenterX/CenterY 参数。")]
-[OutputPort("Image", "展开图像", PortDataType.Image, Description = "展开后的矩形条带图像：水平 X 轴从左到右对应 StartAngle 至 EndAngle 角度方向，垂直 Y 轴从上到下对应 InnerRadius 至 OuterRadius 径向，高度为 OuterRadius-InnerRadius。")]
-[OperatorParam("CenterX", "Center X", "int", Description = "未提供动态 Center 端口时使用的圆环中心水平 X 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。", DefaultValue = 0)]
-[OperatorParam("CenterY", "Center Y", "int", Description = "未提供动态 Center 端口时使用的圆环中心垂直 Y 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。", DefaultValue = 0)]
-[OperatorParam("InnerRadius", "Inner Radius", "int", Description = "展开圆环的内圆起始半径（单位 px，范围 >=0 且须小于外半径，执行时上限钳位至图像短边一半）。", DefaultValue = 0, Min = 0, Max = 100000)]
-[OperatorParam("OuterRadius", "Outer Radius", "int", Description = "展开圆环的外圆终止半径（单位 px，须大于内半径，执行时上限钳位至图像短边一半）。", DefaultValue = 100, Min = 1, Max = 100000)]
-[OperatorParam("StartAngle", "Start Angle", "double", Description = "圆环展开的起始极角（单位 °，0° 指向水平正右方，顺时针递增，不可与终止角度相等）。", DefaultValue = 0.0, Min = -3600.0, Max = 3600.0)]
-[OperatorParam("EndAngle", "End Angle", "double", Description = "圆环展开的终止极角（单位 °，小于起始角时自动加 360° 按正向跨度计算）。", DefaultValue = 360.0, Min = -3600.0, Max = 3600.0)]
-[OperatorParam("OutputWidth", "Output Width", "int", Description = "展开后矩形图像的水平像素宽度（单位 px）；设为 0 时按外径圆弧周长 round(2π×OuterRadius×角度跨度/360) 自动计算。", DefaultValue = 0, Min = 0, Max = 20000)]
-[OperatorParam("UseWarpPolar", "Use WarpPolar", "bool", Description = "是否优先使用 OpenCV 原生 Cv2.WarpPolar 加速展开（true 优先调用并在异常时回退 Remap，false 直接使用三角函数 Remap 映射）。", DefaultValue = true)]
+[OperatorImageContractProvider(typeof(PolarUnwrapImageContractProvider))]
+[OperatorGenerationDependency(typeof(PolarUnwrapCore))]
+[OperatorGenerationDependency(typeof(PolarUnwrapImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "包含待展开圆形或圆环区域的源图像，支持 CV_8U/16U/32F 的 1/3/4 通道图像。")]
+[InputPort("Center", "圆心坐标", PortDataType.Point, IsRequired = false, Description = "可选的动态极坐标圆心输入（支持 Position、Point/Point2f/Point2d、JSON 或含 X/Y 的字典），非空时优先于 CenterX/CenterY 参数。")]
+[OutputPort("Image", "展开图像", PortDataType.Image, Description = "展开后的矩形条带图像：水平 X 轴从左到右对应 StartAngle 至 EndAngle 顺时针角度方向，垂直 Y 轴从上到下对应 InnerRadius 至 OuterRadius 径向，高度为 OuterRadius-InnerRadius，原位保持输入位深与通道数。")]
+[OperatorParam("CenterX", "Center X", "int", Description = "未提供动态 Center 端口时使用的圆环中心水平 X 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。", DefaultValue = PolarUnwrapCore.DefaultCenterX)]
+[OperatorParam("CenterY", "Center Y", "int", Description = "未提供动态 Center 端口时使用的圆环中心垂直 Y 坐标（单位 px，默认 0，建议配合实际圆心填写或连线输入）。", DefaultValue = PolarUnwrapCore.DefaultCenterY)]
+[OperatorParam("InnerRadius", "Inner Radius", "int", Description = "展开圆环的内圆起始半径（单位 px，范围 >=0 且须小于外半径，展开高度 OuterRadius-InnerRadius 上限 20000 px）。", DefaultValue = PolarUnwrapCore.DefaultInnerRadius, Min = PolarUnwrapCore.MinInnerRadius, Max = PolarUnwrapCore.MaxRadius)]
+[OperatorParam("OuterRadius", "Outer Radius", "int", Description = "展开圆环的外圆终止半径（单位 px，须大于内半径，展开高度 OuterRadius-InnerRadius 上限 20000 px）。", DefaultValue = PolarUnwrapCore.DefaultOuterRadius, Min = PolarUnwrapCore.MinOuterRadius, Max = PolarUnwrapCore.MaxRadius)]
+[OperatorParam("StartAngle", "Start Angle", "double", Description = "圆环展开的起始极角（单位 °，0° 指向水平正右方，顺时针递增，不可与终止角度相等）。", DefaultValue = PolarUnwrapCore.DefaultStartAngle, Min = PolarUnwrapCore.MinAngle, Max = PolarUnwrapCore.MaxAngle)]
+[OperatorParam("EndAngle", "End Angle", "double", Description = "圆环展开的终止极角（单位 °，小于起始角且差值大于 -360° 时自动加 360° 按顺时针正向跨度计算，总跨度上限 360°）。", DefaultValue = PolarUnwrapCore.DefaultEndAngle, Min = PolarUnwrapCore.MinAngle, Max = PolarUnwrapCore.MaxAngle)]
+[OperatorParam("OutputWidth", "Output Width", "int", Description = "展开后矩形图像的水平像素宽度（单位 px）；设为 0 时按外径圆弧周长 round(2π×OuterRadius×角度跨度/360) 自动计算（上限 20000 px）。", DefaultValue = PolarUnwrapCore.DefaultOutputWidth, Min = PolarUnwrapCore.MinOutputWidth, Max = PolarUnwrapCore.MaxOutputDimension)]
+[OperatorParam("UseWarpPolar", "Use WarpPolar", "bool", Description = "全圆且角度行精确对齐时是否优先使用 OpenCV 原生 Cv2.WarpPolar 单次插值快速路径（true 优先调用并在不满足无损对齐或异常时自动走直接 Remap，false 始终使用直接 Remap 映射）。", DefaultValue = PolarUnwrapCore.DefaultUseWarpPolar)]
+[OperatorParameterRule(
+    "CenterX",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    SatisfiedByInputPorts = new[] { "Center" },
+    ReasonCode = PolarUnwrapCore.CenterFallbackRuleReasonCode)]
+[OperatorParameterRule(
+    "CenterY",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    SatisfiedByInputPorts = new[] { "Center" },
+    ReasonCode = PolarUnwrapCore.CenterFallbackRuleReasonCode)]
 public class PolarUnwrapOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PolarUnwrap;
@@ -56,302 +71,190 @@ public class PolarUnwrapOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
         }
 
         var src = imageWrapper.GetMat();
-        if (src.Empty())
+        if (src.Empty() || src.Rows <= 0 || src.Cols <= 0)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
-        var center = ResolveCenter(@operator, inputs, src.Width, src.Height);
-        var innerRadius = GetIntParam(@operator, "InnerRadius", 0, 0, Math.Max(0, Math.Min(src.Width, src.Height) / 2));
-        var outerRadius = GetIntParam(@operator, "OuterRadius", 100, 1, Math.Min(src.Width, src.Height) / 2);
-        var startAngle = GetDoubleParam(@operator, "StartAngle", 0.0, -3600.0, 3600.0);
-        var endAngle = GetDoubleParam(@operator, "EndAngle", 360.0, -3600.0, 3600.0);
-        var outputWidth = GetIntParam(@operator, "OutputWidth", 0, 0, 20000);
-        var useWarpPolar = GetBoolParam(@operator, "UseWarpPolar", true);
-
-        if (outerRadius <= innerRadius)
+        var channels = src.Channels();
+        if (channels is not (1 or 3 or 4))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("OuterRadius must be greater than InnerRadius"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_CHANNELS_UNSUPPORTED: Unsupported image channel count {channels} (expected 1, 3, or 4)."));
         }
 
-        var angleSpan = endAngle - startAngle;
-        if (Math.Abs(angleSpan) < 1e-6)
+        var depth = src.Depth();
+        if (depth != MatType.CV_8U && depth != MatType.CV_16U && depth != MatType.CV_32F)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("StartAngle and EndAngle cannot be equal"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_DEPTH_UNSUPPORTED: Unsupported image bit depth {depth} (expected CV_8U, CV_16U, or CV_32F)."));
         }
 
-        if (angleSpan < 0)
+        if (depth == MatType.CV_32F && !Cv2.CheckRange(src, quiet: true))
         {
-            angleSpan += 360.0;
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                "IMAGE_NONFINITE_INPUT: Input floating-point image contains NaN or Infinity."));
         }
 
-        var width = outputWidth > 0
-            ? outputWidth
-            : Math.Max(1, (int)Math.Round((2 * Math.PI * outerRadius) * (Math.Abs(angleSpan) / 360.0)));
-        var height = Math.Max(1, outerRadius - innerRadius);
-
-        Mat unwrapped;
-        var method = "Remap";
-        var fallbackReason = string.Empty;
-        if (useWarpPolar && TryUnwrapByWarpPolar(src, center, innerRadius, outerRadius, startAngle, angleSpan, width, height, out unwrapped, out fallbackReason))
+        if (!PolarUnwrapCore.TryResolveRuntimeSettings(@operator, inputs, out var settings, out var settingsError))
         {
-            method = "WarpPolar";
-        }
-        else
-        {
-            unwrapped = UnwrapByRemap(src, center, innerRadius, angleSpan, startAngle, width, height);
-            if (useWarpPolar && !string.IsNullOrWhiteSpace(fallbackReason))
-            {
-                Logger.LogDebug("[PolarUnwrap] Fallback to Remap: {Reason}", fallbackReason);
-            }
+            return Task.FromResult(OperatorExecutionOutput.Failure(settingsError));
         }
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(unwrapped, new Dictionary<string, object>
-        {
-            { "Method", method },
-            { "UseWarpPolar", useWarpPolar }
-        })));
-    }
+        cancellationToken.ThrowIfCancellationRequested();
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var inner = GetIntParam(@operator, "InnerRadius", 0);
-        var outer = GetIntParam(@operator, "OuterRadius", 100);
-        if (inner < 0)
-        {
-            return ValidationResult.Invalid("InnerRadius must be >= 0");
-        }
-
-        if (outer <= inner)
-        {
-            return ValidationResult.Invalid("OuterRadius must be greater than InnerRadius");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static bool TryUnwrapByWarpPolar(
-        Mat src,
-        Position center,
-        int innerRadius,
-        int outerRadius,
-        double startAngle,
-        double angleSpan,
-        int outputWidth,
-        int outputHeight,
-        out Mat unwrapped,
-        out string reason)
-    {
-        unwrapped = new Mat();
-        reason = string.Empty;
-
+        Mat? unwrapped = null;
         try
         {
-            var fullAngleRows = Math.Max(outputWidth, 360);
+            string method;
+            if (PolarUnwrapCore.CanUseExactWarpPolar(settings, out var alignedStartRow, out var fallbackReason) &&
+                TryUnwrapByExactWarpPolar(src, settings, alignedStartRow, out unwrapped, out fallbackReason))
+            {
+                method = "WarpPolar";
+            }
+            else
+            {
+                unwrapped = UnwrapByRemap(src, settings);
+                method = "Remap";
+                if (settings.Parameters.UseWarpPolar && !string.IsNullOrWhiteSpace(fallbackReason))
+                {
+                    Logger.LogDebug("[PolarUnwrap] Fallback to Remap: {Reason}", fallbackReason);
+                }
+            }
+
+            var output = CreateImageOutput(unwrapped!, new Dictionary<string, object>
+            {
+                { "Method", method },
+                { "UseWarpPolar", settings.Parameters.UseWarpPolar }
+            });
+            unwrapped = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        finally
+        {
+            unwrapped?.Dispose();
+        }
+    }
+
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        PolarUnwrapCore.ValidateParameters(@operator);
+
+    private static bool TryUnwrapByExactWarpPolar(
+        Mat src,
+        PolarUnwrapRuntimeSettings settings,
+        int alignedStartRow,
+        out Mat? unwrapped,
+        out string reason)
+    {
+        unwrapped = null;
+        reason = string.Empty;
+
+        var p = settings.Parameters;
+        Mat? dst = null;
+        try
+        {
             using var polar = new Mat();
             Cv2.WarpPolar(
                 src,
                 polar,
-                new Size(outerRadius, fullAngleRows),
-                new Point2f((float)center.X, (float)center.Y),
-                outerRadius,
-                InterpolationFlags.Linear,
+                new Size(p.OuterRadius, p.ResolvedWidth),
+                new Point2f((float)settings.Center.X, (float)settings.Center.Y),
+                p.OuterRadius,
+                InterpolationFlags.Linear | InterpolationFlags.WarpFillOutliers,
                 WarpPolarMode.Linear);
 
-            if (polar.Empty())
+            if (polar.Empty() || polar.Rows != p.ResolvedWidth || polar.Cols != p.OuterRadius)
             {
-                reason = "WarpPolar returned empty image.";
+                reason = "WarpPolar returned empty or unexpected-dimension image.";
                 return false;
             }
 
-            var normalizedStart = NormalizeAngle(startAngle);
-            var rowsForSpan = Math.Clamp((int)Math.Round((angleSpan / 360.0) * fullAngleRows), 1, fullAngleRows);
-            var startRow = (int)Math.Round((normalizedStart / 360.0) * fullAngleRows) % fullAngleRows;
-
-            using var angleSlice = SliceRowsWithWrap(polar, startRow, rowsForSpan);
-            if (angleSlice.Empty())
+            dst = new Mat();
+            if (alignedStartRow == 0)
             {
-                reason = "Failed to slice angle rows.";
-                return false;
-            }
-
-            var inner = Math.Clamp(innerRadius, 0, outerRadius - 1);
-            var span = Math.Max(1, outerRadius - inner);
-            using var radialSliceExpr = angleSlice.ColRange(inner, inner + span);
-            using var radialSlice = radialSliceExpr.Clone();
-            using var transposed = new Mat();
-            Cv2.Transpose(radialSlice, transposed);
-
-            if (transposed.Empty())
-            {
-                reason = "WarpPolar transpose result is empty.";
-                return false;
-            }
-
-            if (transposed.Width != outputWidth || transposed.Height != outputHeight)
-            {
-                Cv2.Resize(transposed, unwrapped, new Size(outputWidth, outputHeight), 0, 0, InterpolationFlags.Linear);
+                using var radialSubMat = polar.ColRange(p.InnerRadius, p.OuterRadius);
+                Cv2.Transpose(radialSubMat, dst);
             }
             else
             {
-                unwrapped = transposed.Clone();
+                using var tailPart = polar.SubMat(alignedStartRow, polar.Rows, p.InnerRadius, p.OuterRadius);
+                using var headPart = polar.SubMat(0, alignedStartRow, p.InnerRadius, p.OuterRadius);
+                using var wrappedAnnulus = new Mat();
+                Cv2.VConcat([tailPart, headPart], wrappedAnnulus);
+                Cv2.Transpose(wrappedAnnulus, dst);
             }
 
-            return !unwrapped.Empty();
+            if (dst.Empty() || dst.Width != p.ResolvedWidth || dst.Height != p.ResolvedHeight)
+            {
+                reason = "WarpPolar transpose result dimensions did not match target.";
+                dst.Dispose();
+                dst = null;
+                return false;
+            }
+
+            unwrapped = dst;
+            dst = null;
+            return true;
         }
         catch (Exception ex)
         {
             reason = ex.Message;
-            unwrapped.Dispose();
-            unwrapped = new Mat();
+            dst?.Dispose();
+            unwrapped?.Dispose();
+            unwrapped = null;
             return false;
         }
     }
 
-    private static Mat SliceRowsWithWrap(Mat src, int startRow, int rowCount)
+    private static Mat UnwrapByRemap(Mat src, PolarUnwrapRuntimeSettings settings)
     {
-        if (rowCount >= src.Rows)
-        {
-            return src.Clone();
-        }
+        var p = settings.Parameters;
+        PolarUnwrapCore.BuildRemapTables(settings, out var mapXData, out var mapYData);
 
-        if (startRow + rowCount <= src.Rows)
-        {
-            using var slice = src.RowRange(startRow, startRow + rowCount);
-            return slice.Clone();
-        }
-
-        var firstPartRows = src.Rows - startRow;
-        var secondPartRows = rowCount - firstPartRows;
-
-        using var firstPart = src.RowRange(startRow, src.Rows);
-        using var secondPart = src.RowRange(0, secondPartRows);
-        using var firstClone = firstPart.Clone();
-        using var secondClone = secondPart.Clone();
-
-        var merged = new Mat();
-        Cv2.VConcat(new[] { firstClone, secondClone }, merged);
-        return merged;
-    }
-
-    private static Mat UnwrapByRemap(
-        Mat src,
-        Position center,
-        int innerRadius,
-        double angleSpan,
-        double startAngle,
-        int width,
-        int height)
-    {
-        using var mapX = new Mat(height, width, MatType.CV_32FC1);
-        using var mapY = new Mat(height, width, MatType.CV_32FC1);
-
-        for (var y = 0; y < height; y++)
-        {
-            var radius = innerRadius + y;
-            for (var x = 0; x < width; x++)
-            {
-                var angle = startAngle + angleSpan * x / Math.Max(1, width - 1);
-                var rad = angle * Math.PI / 180.0;
-                var srcX = (float)(center.X + radius * Math.Cos(rad));
-                var srcY = (float)(center.Y + radius * Math.Sin(rad));
-                mapX.Set(y, x, srcX);
-                mapY.Set(y, x, srcY);
-            }
-        }
+        using var mapX = new Mat(p.ResolvedHeight, p.ResolvedWidth, MatType.CV_32FC1);
+        using var mapY = new Mat(p.ResolvedHeight, p.ResolvedWidth, MatType.CV_32FC1);
+        CopyFloatBufferToMat(mapXData, mapX, p.ResolvedWidth, p.ResolvedHeight);
+        CopyFloatBufferToMat(mapYData, mapY, p.ResolvedWidth, p.ResolvedHeight);
 
         var unwrapped = new Mat();
-        Cv2.Remap(src, unwrapped, mapX, mapY, InterpolationFlags.Linear, BorderTypes.Constant, Scalar.Black);
-        return unwrapped;
+        try
+        {
+            Cv2.Remap(
+                src,
+                unwrapped,
+                mapX,
+                mapY,
+                InterpolationFlags.Linear,
+                BorderTypes.Constant,
+                Scalar.All(0));
+            return unwrapped;
+        }
+        catch
+        {
+            unwrapped.Dispose();
+            throw;
+        }
     }
 
-    private static double NormalizeAngle(double angle)
+    private static void CopyFloatBufferToMat(float[] source, Mat destination, int width, int height)
     {
-        var normalized = angle % 360.0;
-        if (normalized < 0)
+        if (destination.IsContinuous())
         {
-            normalized += 360.0;
+            Marshal.Copy(source, 0, destination.Data, source.Length);
+            return;
         }
 
-        return normalized;
-    }
-
-    private Position ResolveCenter(Operator @operator, Dictionary<string, object>? inputs, int width, int height)
-    {
-        if (inputs != null && inputs.TryGetValue("Center", out var centerObj) && TryParsePoint(centerObj, out var centerFromInput))
+        for (var row = 0; row < height; row++)
         {
-            return centerFromInput;
+            Marshal.Copy(source, row * width, destination.Ptr(row), width);
         }
-
-        var x = GetDoubleParam(@operator, "CenterX", width / 2.0);
-        var y = GetDoubleParam(@operator, "CenterY", height / 2.0);
-        return new Position(x, y);
-    }
-
-    private static bool TryParsePoint(object? obj, out Position point)
-    {
-        point = new Position(0, 0);
-        if (obj == null)
-        {
-            return false;
-        }
-
-        switch (obj)
-        {
-            case Position p:
-                point = p;
-                return true;
-            case Point p:
-                point = new Position(p.X, p.Y);
-                return true;
-            case Point2f p:
-                point = new Position(p.X, p.Y);
-                return true;
-            case Point2d p:
-                point = new Position(p.X, p.Y);
-                return true;
-        }
-
-        if (obj is IDictionary<string, object> dict &&
-            TryGetDouble(dict, "X", out var x) &&
-            TryGetDouble(dict, "Y", out var y))
-        {
-            point = new Position(x, y);
-            return true;
-        }
-
-        if (obj is IDictionary legacy)
-        {
-            var normalized = legacy.Cast<DictionaryEntry>()
-                .Where(e => e.Key != null)
-                .ToDictionary(e => e.Key!.ToString() ?? string.Empty, e => e.Value ?? 0.0, StringComparer.OrdinalIgnoreCase);
-            return TryParsePoint(normalized, out point);
-        }
-
-        return false;
-    }
-
-    private static bool TryGetDouble(IDictionary<string, object> dict, string key, out double value)
-    {
-        value = 0;
-        if (!dict.TryGetValue(key, out var raw) || raw == null)
-        {
-            return false;
-        }
-
-        return raw switch
-        {
-            double d => (value = d) == d,
-            float f => (value = f) == f,
-            int i => (value = i) == i,
-            long l => (value = l) == l,
-            _ => double.TryParse(raw.ToString(), out value)
-        };
     }
 }
