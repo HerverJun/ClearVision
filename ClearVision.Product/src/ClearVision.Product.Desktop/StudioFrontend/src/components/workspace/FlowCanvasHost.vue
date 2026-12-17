@@ -6,9 +6,9 @@ import { MiniMap } from '@vue-flow/minimap';
 import OperatorFlowNode from '@/components/workspace/OperatorFlowNode.vue';
 import FlowCanvasOverlayControls, { type CanvasContextMenuState } from '@/components/workspace/FlowCanvasOverlayControls.vue';
 import {
-  buildNodeHelpText, clonePlain, computeGlobalVarBadgeMap, createOperatorFlowNode,
+  buildNodeHelpText, clampCanvasMenuPos, clonePlain, computeGlobalVarBadgeMap, createOperatorFlowNode,
   deserializeFlowToGraph, duplicateSubgraph, extractFinalDecisionSourceNodeId,
-  FlowHistoryStack, patchNodeParametersInGraph, serializeGraphToFlow,
+  findIncompatibleFlowEdges, FlowHistoryStack, patchNodeParametersInGraph, serializeGraphToFlow,
   STUDIO_CANVAS_OVERLAY_KEY, toFlowOperatorNode, validateAndBuildEdge,
   type FlowClipboardPayload, type FlowGraphSnapshot, type StudioFlowEdge, type StudioFlowNode,
 } from '@/lib/flowGraphBridge';
@@ -63,6 +63,7 @@ const vueFlow = useVueFlow(flowId);
 const showMinimap = computed(() => (minimapOverride.value !== null ? minimapOverride.value : hostWidth.value >= 560));
 const decisionSourceNodeId = computed(() => extractFinalDecisionSourceNodeId(decisionConfig.value));
 const globalVarBadges = computed(() => computeGlobalVarBadgeMap(globalVarSchema.value));
+const incompatibleEdges = computed(() => findIncompatibleFlowEdges(nodes.value, edges.value));
 const readOnlyRef = computed(() => Boolean(props.readOnly));
 const contextNode = computed(() =>
   contextMenu.value.nodeId ? nodes.value.find((n) => n.id === contextMenu.value.nodeId) ?? null : null
@@ -133,6 +134,16 @@ function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
       syncZoomBadge();
     }
   });
+}
+
+function selectEdge(edgeId: string): void {
+  closeContextMenu();
+  selectedEdgeId.value = edgeId;
+  nodes.value = nodes.value.map((n) => (n.selected ? { ...n, selected: false } : n));
+  edges.value = edges.value.map((e) => ({ ...e, selected: e.id === edgeId }));
+  emitSelection(null);
+  const diag = incompatibleEdges.value.find((d) => d.edgeId === edgeId);
+  if (diag) pushToast(diag.message, 'warning', 4000);
 }
 
 function selectNode(nodeId: string | null): boolean {
@@ -323,26 +334,17 @@ async function copyNodeHelp(): Promise<void> {
   }
 }
 
-function clampMenuPos(clientX: number, clientY: number): { x: number; y: number } {
-  const rect = hostRef.value?.getBoundingClientRect();
-  if (!rect) return { x: 16, y: 16 };
-  return {
-    x: Math.max(8, Math.min(clientX - rect.left, Math.max(8, rect.width - 196))),
-    y: Math.max(8, Math.min(clientY - rect.top, Math.max(8, rect.height - 230))),
-  };
-}
-
 function handleNodeContextMenu(evt: NodeMouseEvent): void {
   evt.event.preventDefault();
   selectNode(evt.node.id);
   const mouse = evt.event as MouseEvent;
-  const pos = clampMenuPos(mouse.clientX, mouse.clientY);
+  const pos = clampCanvasMenuPos(mouse.clientX, mouse.clientY, hostRef.value?.getBoundingClientRect());
   contextMenu.value = { open: true, kind: 'node', x: pos.x, y: pos.y, nodeId: evt.node.id };
 }
 
 function handlePaneContextMenu(event: MouseEvent): void {
   event.preventDefault();
-  const pos = clampMenuPos(event.clientX, event.clientY);
+  const pos = clampCanvasMenuPos(event.clientX, event.clientY, hostRef.value?.getBoundingClientRect());
   contextMenu.value = { open: true, kind: 'pane', x: pos.x, y: pos.y, nodeId: null };
 }
 
@@ -441,14 +443,9 @@ function handleWindowKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') { closeContextMenu(); return; }
   const el = event.target instanceof Element ? event.target : null;
   const tag = el?.tagName?.toLowerCase();
-  if (
-    props.readOnly ||
-    tag === 'input' ||
-    tag === 'textarea' ||
-    tag === 'select' ||
-    (el instanceof HTMLElement && el.isContentEditable) ||
-    document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')
-  ) return;
+  if (props.readOnly || tag === 'input' || tag === 'textarea' || tag === 'select' ||
+      (el instanceof HTMLElement && el.isContentEditable) ||
+      document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')) return;
 
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
@@ -534,7 +531,7 @@ defineExpose({
       class="h-full w-full cv-vue-flow"
       @connect="handleConnect"
       @node-click="(evt) => { closeContextMenu(); selectedEdgeId = null; emitSelection(evt.node.id); }"
-      @edge-click="(evt) => { closeContextMenu(); selectedEdgeId = evt.edge.id; emitSelection(null); }"
+      @edge-click="(evt) => selectEdge(evt.edge.id)"
       @pane-click="() => { closeContextMenu(); selectedEdgeId = null; if (selectedNodeId !== null) emitSelection(null); }"
       @node-context-menu="handleNodeContextMenu"
       @pane-context-menu="handlePaneContextMenu"
@@ -572,6 +569,8 @@ defineExpose({
       :help-title="nodeHelp.title"
       :help-subtitle="nodeHelp.subtitle"
       :help-content="nodeHelp.content"
+      :incompatible-edges="incompatibleEdges"
+      :selected-edge-id="selectedEdgeId"
       @undo="undo"
       @redo="redo"
       @toggle-box-select="boxSelectMode = !boxSelectMode"
@@ -589,6 +588,7 @@ defineExpose({
       @paste-nodes="pasteClipboardNodes"
       @update:help-open="(v) => (nodeHelp.open = v)"
       @copy-help="copyNodeHelp"
+      @select-incompatible-edge="selectEdge"
     />
   </div>
 </template>

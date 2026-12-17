@@ -66,7 +66,7 @@ public class ImageDiffOperator : OperatorBase
         using var diff = new Mat();
         Cv2.Absdiff(matA, matB, diff);
 
-        using var grayDiff = diff.Channels() > 1 ? diff.CvtColor(ColorConversionCodes.BGR2GRAY) : diff.Clone();
+        using var grayDiff = OperatorImageDepthHelper.EnsureSingleChannelGray(diff);
         double diffRate = (double)Cv2.CountNonZero(grayDiff) / (matA.Width * matA.Height);
 
         var output = CreateImageOutput(diff.Clone());

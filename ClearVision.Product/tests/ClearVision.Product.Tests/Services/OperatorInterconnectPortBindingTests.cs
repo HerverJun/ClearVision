@@ -6,6 +6,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.ImageProcessing;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
@@ -420,6 +421,72 @@ public sealed class OperatorInterconnectPortBindingTests
         var optionValues = paramAttr.Options!.Select(o => o.Split('|')[0]).ToArray();
         optionValues.Should().Contain(["BGRA2BGR", "RGBA2BGR", "BGRA2GRAY", "RGBA2GRAY", "BGR2BGRA", "BGR2Lab", "Lab2BGR"]);
     }
+
+    [Fact]
+    public async Task PortRuntimeValueValidator_ShouldAcceptPointPocosAndArcCaliperPointList_WhileRejectingRectanglesAndNaN()
+    {
+        var arcPoints = new List<ArcCaliperPoint>
+        {
+            new() { X = 12.5, Y = 24.25, Angle = 15.0, Radius = 20.0, Contrast = 80.0 },
+            new() { X = 30.0, Y = 40.5, Angle = 45.0, Radius = 20.0, Contrast = 90.0 }
+        };
+        var devernayPoints = new List<DevernayEdgePoint>
+        {
+            new(5.25, 6.75, 0.6, 0.8, 12.0, 0)
+        };
+        var subpixelPoints = new List<SubpixelEdgePoint>
+        {
+            new() { X = 1.5, Y = 2.5, NormalX = 1.0, NormalY = 0.0, Strength = 50.0 }
+        };
+        var geoPoints = new List<GeoPoint2D> { new(3.0, 4.0) };
+        var customPoints = new List<CustomPointPoco> { new(10.0, 20.0) };
+
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.Point, arcPoints[0], out _).Should().BeTrue();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.PointList, arcPoints, out _).Should().BeTrue();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.PointList, devernayPoints, out _).Should().BeTrue();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.PointList, subpixelPoints, out _).Should().BeTrue();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.PointList, geoPoints, out _).Should().BeTrue();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.PointList, customPoints, out _).Should().BeTrue();
+
+        // Non-finite coordinates and non-point shapes (rect / detection / circle) must stay rejected.
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.Point, new ArcCaliperPoint { X = double.NaN, Y = 1.0 }, out _).Should().BeFalse();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.Point, new CustomPointPoco(double.PositiveInfinity, 2.0), out _).Should().BeFalse();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.Point, new RegionOfInterest("roi", 1, 2, 10, 20), out _).Should().BeFalse();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.Point, new ClearVision.Product.Core.ValueObjects.DetectionResult("bolt", 0.9f, 1, 2, 10, 20), out _).Should().BeFalse();
+        PortRuntimeValueValidator.IsRuntimeValueCompatible(PortDataType.Point, new CustomBoxPoco(1, 2, 10, 20), out _).Should().BeFalse();
+
+        // End-to-end flow binding: ArcCaliper.Points(Any) -> GeometricFitting.Points(PointList)
+        var source = new Operator("ArcCaliper", OperatorType.ArcCaliper, 0, 0);
+        source.AddOutputPort("Points", PortDataType.Any);
+
+        var target = new Operator("GeometricFitting", OperatorType.GeometricFitting, 120, 0);
+        target.AddInputPort("Points", PortDataType.PointList);
+
+        var flow = new OperatorFlow("ArcCaliperToGeometricFitting");
+        flow.AddOperator(source);
+        flow.AddOperator(target);
+        flow.AddConnection(new OperatorConnection(source.Id, source.OutputPorts[0].Id, target.Id, target.InputPorts[0].Id));
+
+        List<ArcCaliperPoint>? received = null;
+        var service = CreateFlowExecutionService([
+            new StubOperatorExecutor(OperatorType.ArcCaliper, (_, _) =>
+                OperatorExecutionOutput.Success(new Dictionary<string, object> { ["Points"] = arcPoints })),
+            new StubOperatorExecutor(OperatorType.GeometricFitting, (_, inputs) =>
+            {
+                received = inputs?["Points"] as List<ArcCaliperPoint>;
+                return OperatorExecutionOutput.Success();
+            })
+        ]);
+
+        var result = await service.ExecuteFlowAsync(flow);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        received.Should().NotBeNull();
+        received!.Count.Should().Be(2);
+    }
+
+    private sealed record CustomPointPoco(double X, double Y);
+
+    private sealed record CustomBoxPoco(double X, double Y, double Width, double Height);
 
     private static FlowExecutionService CreateFlowExecutionService(IEnumerable<IOperatorExecutor> executors)
     {

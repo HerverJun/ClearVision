@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：收集 2~4 幅输入图像：在水平、垂直或 2 列网格模式下分配填充背景色的 CV_8UC3 目标画布，将 1/3/4 通道输入统一转为三通道 BGR 后按间距 ROI 拷贝；在通道合并模式下取前 3 幅同尺寸图像转为单通道灰度（不足 3 幅补黑通道）执行 Cv2.Merge。
+- 核心实现策略：收集 2~4 幅输入图像：在水平、垂直或 2 列网格模式下分配填充背景色的 CV_8UC3 目标画布，将 1/3/4 通道输入统一转为三通道 BGR 后按间距 ROI 拷贝；在通道合并模式下取前 3 幅同尺寸图像转为单通道灰度（同位深输入无损保留原位深并按同位深补黑通道，仅在输入位深不一致时统一归一化至 CV_8UC1）执行 Cv2.Merge。
 - 先校验必填输入：`Image1`、`Image2`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image3`、`Image4`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -41,9 +41,9 @@
 - `OperatorBase.Get*Param(...)`
 - `Cv2.CvtColor`
 - `Cv2.Merge`
-- `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
 - `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `OperatorImageDepthHelper.ConvertSingleChannelToByte`
+- `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -66,7 +66,7 @@
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
-| `Image` | 组合图像 | `Image` | 按所选布局模式排版拼接或多通道合并生成的三通道（CV_8UC3）输出图像。 |
+| `Image` | 组合图像 | `Image` | 按所选布局模式排版拼接（CV_8UC3）或多通道合并（同位深输入无损保留原始位深的 3 通道图像，混用位深时输出 CV_8UC3）生成的输出图像。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -100,7 +100,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`77CB6CE865E0DFA5CCDC48E37DC8B87DCD6C1B89CC23502E00B7778EF566D1BF`
+- 组合指纹 (Generation Fingerprint)：`B5838E8E20CA6E739CAEA593734720C82FFF4D0946FFFDC377E3412331F62E21`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -130,7 +130,7 @@
 
 ## 已知限制 / Known Limitations
 1. Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）
-2. ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4），仅输入 2 幅时第 3 通道自动填充 8 位全零黑通道
+2. ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4）；同位深输入无损保留原始位深（如 CV_16UC3），仅当多幅输入位深混用不一致时统一按 min-max 归一化至 8 位（CV_8UC3），不足 3 幅时按合并位深填充全零黑通道
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -138,4 +138,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

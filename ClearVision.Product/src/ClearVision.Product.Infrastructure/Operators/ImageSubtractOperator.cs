@@ -26,7 +26,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(W_1×H_1×C)",
     SuitableUseCases = new[] { "固定机位下待检图像与无缺陷标准黄金模板（Golden Template）或背景底图的差分异物、漏装与划痕初筛", "连续前后两帧图像的帧间差分运动目标变化区域提取" },
     UnsuitableUseCases = new[] { "存在亚像素级定位偏移、旋转抖动或环境整体光照剧烈波动而未经配准/光照校正的双图直接相减（边缘处会产生高幅值伪差值）", "两幅输入图像通道数或位深不一致的场景（算子仅自动对齐宽高尺寸，不自动对齐通道与位深）" },
-    KnownLimitations = new[] { "在无符号整数图像（如 CV_8U）且 AbsoluteDiff=false 时，Image1 < Image2 的负差值会被饱和截断为 0，仅保留 Image1 比 Image2 更亮的差异", "Image1 与 Image2 的通道数及位深必须相同；对于三通道 BGR 图像，Min/Max/MeanDifference 是将差分图转为灰度后统计的亮度差异标量" },
+    KnownLimitations = new[] { "在无符号整数图像（如 CV_8U）且 AbsoluteDiff=false 时，Image1 < Image2 的负差值会被饱和截断为 0，仅保留 Image1 比 Image2 更亮的差异", "Image1 与 Image2 的通道数及位深必须相同；对于多通道（BGR/BGRA）图像，Min/Max/MeanDifference 是将差分图转为灰度后统计的亮度差异标量" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "作为输出尺寸基准与被减数的第一幅输入图像（如当前待检图），通道数与位深须与输入图像2一致。")]
@@ -80,15 +80,7 @@ public class ImageSubtractOperator : OperatorBase
             ApplySubtract(src1, src2, dst, absoluteDiff);
         }
 
-        using var statsSource = new Mat();
-        if (dst.Channels() > 1)
-        {
-            Cv2.CvtColor(dst, statsSource, ColorConversionCodes.BGR2GRAY);
-        }
-        else
-        {
-            dst.CopyTo(statsSource);
-        }
+        using var statsSource = OperatorImageDepthHelper.EnsureSingleChannelGray(dst);
 
         Cv2.MinMaxLoc(statsSource, out double minVal, out double maxVal);
         var mean = Cv2.Mean(statsSource).Val0;

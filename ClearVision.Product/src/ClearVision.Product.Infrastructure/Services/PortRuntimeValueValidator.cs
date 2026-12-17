@@ -1,8 +1,11 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.ImageProcessing;
 using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
@@ -14,6 +17,8 @@ namespace ClearVision.Product.Infrastructure.Services;
 /// </summary>
 internal static class PortRuntimeValueValidator
 {
+    private static readonly ConcurrentDictionary<Type, (PropertyInfo X, PropertyInfo Y)?> PointPocoPropertyCache = new();
+
     public static bool IsRuntimeValueCompatible(PortDataType targetType, object? value, out string reason)
     {
         reason = string.Empty;
@@ -158,6 +163,18 @@ internal static class PortRuntimeValueValidator
             case Position or Point or Point2f or Point2d:
             case (double, double) or (float, float) or (int, int):
                 return true;
+            case GeoPoint2D gp:
+                return double.IsFinite(gp.X) && double.IsFinite(gp.Y);
+            case ArcCaliperPoint acp:
+                return double.IsFinite(acp.X) && double.IsFinite(acp.Y);
+            case DevernayEdgePoint dep:
+                return double.IsFinite(dep.X) && double.IsFinite(dep.Y);
+            case SubpixelEdgePoint sep:
+                return double.IsFinite(sep.X) && double.IsFinite(sep.Y);
+            case RegionOfInterest or Rect or Rect2f or Rect2d or RotatedRect
+                or DetectionResult or CircleData or LineData or Region
+                or ImageWrapper or Mat or ImageData:
+                return false;
             case string text:
                 var parts = text.Split(',', StringSplitOptions.TrimEntries);
                 return parts.Length == 2 &&
@@ -168,7 +185,7 @@ internal static class PortRuntimeValueValidator
             case JsonElement { ValueKind: JsonValueKind.Object } je:
                 return HasNumericJsonProperties(je, "X", "Y");
             default:
-                return HasNumericDictionaryEntries(value, "X", "Y");
+                return HasNumericDictionaryEntries(value, "X", "Y") || HasNumericPointPocoProperties(value);
         }
     }
 
@@ -397,5 +414,94 @@ internal static class PortRuntimeValueValidator
         }
 
         return false;
+    }
+
+    private static bool HasNumericPointPocoProperties(object candidate)
+    {
+        if (candidate is string or IEnumerable or IDictionary or JsonElement)
+        {
+            return false;
+        }
+
+        var type = candidate.GetType();
+        if (type.IsPrimitive || type.IsEnum || type == typeof(decimal) ||
+            type == typeof(DateTime) || type == typeof(DateTimeOffset) ||
+            type == typeof(TimeSpan) || type == typeof(Guid))
+        {
+            return false;
+        }
+
+        var pair = PointPocoPropertyCache.GetOrAdd(type, ResolvePointPocoProperties);
+        if (pair is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var xVal = pair.Value.X.GetValue(candidate);
+            var yVal = pair.Value.Y.GetValue(candidate);
+            return xVal is not null && yVal is not null && IsFloatCompatible(xVal) && IsFloatCompatible(yVal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static (PropertyInfo X, PropertyInfo Y)? ResolvePointPocoProperties(Type type)
+    {
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        PropertyInfo? xProp = null;
+        PropertyInfo? yProp = null;
+        var hasWidth = false;
+        var hasHeight = false;
+        var hasRadius = false;
+
+        foreach (var prop in properties)
+        {
+            if (!prop.CanRead || prop.GetIndexParameters().Length != 0)
+            {
+                continue;
+            }
+
+            if (prop.Name.Equals("X", StringComparison.Ordinal))
+            {
+                xProp = prop;
+            }
+            else if (prop.Name.Equals("Y", StringComparison.Ordinal))
+            {
+                yProp = prop;
+            }
+            else if (xProp is null && prop.Name.Equals("X", StringComparison.OrdinalIgnoreCase))
+            {
+                xProp = prop;
+            }
+            else if (yProp is null && prop.Name.Equals("Y", StringComparison.OrdinalIgnoreCase))
+            {
+                yProp = prop;
+            }
+            else if (prop.Name.Equals("Width", StringComparison.OrdinalIgnoreCase) ||
+                     prop.Name.Equals("W", StringComparison.OrdinalIgnoreCase))
+            {
+                hasWidth = true;
+            }
+            else if (prop.Name.Equals("Height", StringComparison.OrdinalIgnoreCase) ||
+                     prop.Name.Equals("H", StringComparison.OrdinalIgnoreCase))
+            {
+                hasHeight = true;
+            }
+            else if (prop.Name.Equals("Radius", StringComparison.OrdinalIgnoreCase))
+            {
+                hasRadius = true;
+            }
+        }
+
+        if (xProp is null || yProp is null || (hasWidth && hasHeight) || hasRadius)
+        {
+            return null;
+        }
+
+        return (xProp, yProp);
     }
 }

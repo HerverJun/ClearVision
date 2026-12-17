@@ -162,4 +162,54 @@ describe('Vue Flow canvas bridge, history & host lifecycle', () => {
       container.remove();
     }
   });
+
+  it('renders incompatible-edge diagnostic banner on legacy mismatched connections', async () => {
+    const container = document.createElement('div');
+    container.style.width = '800px';
+    container.style.height = '500px';
+    document.body.appendChild(container);
+
+    const badFlow: ProjectFlowData = {
+      operators: [
+        {
+          id: 'op-img',
+          name: '采图',
+          type: 'ImageAcquisition',
+          x: 40,
+          y: 40,
+          isEnabled: true,
+          inputPorts: [],
+          outputPorts: [{ id: 'p-out', name: 'Image', dataType: 'Image' }],
+          parameters: [],
+        },
+        {
+          id: 'op-reg',
+          name: '区域腐蚀',
+          type: 'RegionErosion',
+          x: 320,
+          y: 40,
+          isEnabled: true,
+          inputPorts: [{ id: 'p-in', name: 'Region', dataType: 'Region', isRequired: true }],
+          outputPorts: [],
+          parameters: [],
+        },
+      ],
+      connections: [
+        { id: 'conn-bad', sourceOperatorId: 'op-img', sourcePortId: 'p-out', targetOperatorId: 'op-reg', targetPortId: 'p-in' },
+      ],
+    };
+
+    const app = createApp(FlowCanvasHost, { flow: badFlow, operatorMap: new Map() });
+    try {
+      app.mount(container);
+      await nextTick();
+      const banner = container.querySelector('[data-testid="canvas-incompatible-edges-banner"]');
+      expect(banner).not.toBeNull();
+      expect(banner?.textContent).toContain('不兼容连线 (1)');
+      expect(banner?.textContent).toContain('BinaryImageToRegion');
+    } finally {
+      app.unmount();
+      container.remove();
+    }
+  });
 });

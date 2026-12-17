@@ -124,9 +124,7 @@ public static class FrameChangeTriggerKernel
     public static Mat BuildGrayRoi(Mat src, Rect roi, FrameChangeTriggerOptions options)
     {
         using var cropped = new Mat(src, roi);
-        using var gray = cropped.Channels() > 1
-            ? cropped.CvtColor(ColorConversionCodes.BGR2GRAY)
-            : cropped.Clone();
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(cropped);
 
         var prepared = gray.Clone();
         if (options.BlurSize > 1)

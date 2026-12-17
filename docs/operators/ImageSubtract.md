@@ -43,7 +43,7 @@
 - `Cv2.Subtract`
 - `Cv2.MinMaxLoc`
 - `Cv2.Mean`
-- `Cv2.CvtColor`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -93,7 +93,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C57851C5BC07C2785D69F1F7F5AE194B8B51819A98C9BE30B9540A3975451417`
+- 组合指纹 (Generation Fingerprint)：`83D27ADBD94492F0BFB4140BB976EDF0CBC90747F1A9603CF42720EC6FC770A6`
 - 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -123,11 +123,11 @@
 
 ## 已知限制 / Known Limitations
 1. 在无符号整数图像（如 CV_8U）且 AbsoluteDiff=false 时，Image1 < Image2 的负差值会被饱和截断为 0，仅保留 Image1 比 Image2 更亮的差异
-2. Image1 与 Image2 的通道数及位深必须相同；对于三通道 BGR 图像，Min/Max/MeanDifference 是将差分图转为灰度后统计的亮度差异标量
+2. Image1 与 Image2 的通道数及位深必须相同；对于多通道（BGR/BGRA）图像，Min/Max/MeanDifference 是将差分图转为灰度后统计的亮度差异标量
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

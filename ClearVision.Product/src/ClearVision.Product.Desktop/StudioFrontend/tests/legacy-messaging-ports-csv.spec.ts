@@ -6,7 +6,11 @@ import {
   getPortTypeColor,
   getPortTypeMismatchMessage,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
-import { deserializeFlowToGraph } from '@/lib/flowGraphBridge';
+import {
+  deserializeFlowToGraph,
+  validateAndBuildEdge,
+  type StudioFlowNode,
+} from '@/lib/flowGraphBridge';
 import { formatCsvField, formatCsvRow, sanitizeCsvText } from '@/engine/shared/csvSanitizer.js';
 import { getOperatorPreviewCostPolicy } from '@/lib/previewCostPolicy';
 import type { ProjectFlowData } from '@/types/studio';
@@ -160,6 +164,56 @@ describe('Shared @legacy底座: WebMessage auth, port compatibility, CSV sanitiz
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]?.edgeId).toBe('conn-bad');
     expect(diagnostics[0]?.sourceType).toBe('Image');
+    expect(diagnostics[0]?.targetType).toBe('Region');
+  });
+
+  it('keeps canonicalization consistent across deserialize coloring, diagnostics, and interactive edge gate', () => {
+    const rawNodes: StudioFlowNode[] = [
+      {
+        id: 'n-blob',
+        type: 'operator',
+        position: { x: 0, y: 0 },
+        data: {
+          title: 'Blob',
+          operatorType: 'BlobAnalysis',
+          category: '',
+          color: '#000',
+          disabled: false,
+          inputs: [],
+          outputs: [{ id: 'p-blobs', name: 'Blobs', displayName: 'Blobs', description: '', type: 'Any', dataType: 'Any', isRequired: false }],
+          parameters: [],
+        },
+      },
+      {
+        id: 'n-reg',
+        type: 'operator',
+        position: { x: 200, y: 0 },
+        data: {
+          title: 'RegionMorph',
+          operatorType: 'RegionErosion',
+          category: '',
+          color: '#000',
+          disabled: false,
+          inputs: [{ id: 'p-reg', name: 'Region', displayName: 'Region', description: '', type: '13', dataType: '13', isRequired: true }],
+          outputs: [],
+          parameters: [],
+        },
+      },
+    ];
+
+    const gate = validateAndBuildEdge(
+      { source: 'n-blob', target: 'n-reg', sourceHandle: 'p-blobs', targetHandle: 'p-reg' },
+      rawNodes,
+      []
+    );
+    expect(gate.ok).toBe(false);
+    if (!gate.ok) expect(gate.message).toMatch(/BinaryImageToRegion/);
+
+    const diagnostics = findIncompatibleFlowEdges(rawNodes, [
+      { id: 'e-legacy', source: 'n-blob', target: 'n-reg', sourceHandle: 'p-blobs', targetHandle: 'p-reg' },
+    ]);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.sourceType).toBe('BlobList');
     expect(diagnostics[0]?.targetType).toBe('Region');
   });
 

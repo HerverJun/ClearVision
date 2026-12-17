@@ -20,20 +20,20 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [AlgorithmInfo(
     Name = "多图画布排版拼接与多通道合并",
     CoreApi = "Cv2.CvtColor / Mat.CopyTo / Cv2.Merge",
-    ImplementationStrategy = "收集 2~4 幅输入图像：在水平、垂直或 2 列网格模式下分配填充背景色的 CV_8UC3 目标画布，将 1/3/4 通道输入统一转为三通道 BGR 后按间距 ROI 拷贝；在通道合并模式下取前 3 幅同尺寸图像转为单通道灰度（不足 3 幅补黑通道）执行 Cv2.Merge。",
+    ImplementationStrategy = "收集 2~4 幅输入图像：在水平、垂直或 2 列网格模式下分配填充背景色的 CV_8UC3 目标画布，将 1/3/4 通道输入统一转为三通道 BGR 后按间距 ROI 拷贝；在通道合并模式下取前 3 幅同尺寸图像转为单通道灰度（同位深输入无损保留原位深并按同位深补黑通道，仅在输入位深不一致时统一归一化至 CV_8UC1）执行 Cv2.Merge。",
     TimeComplexity = "O(W_out×H_out×3)",
     TypicalLatency = "主要由画布初始化、单/三通道转换及 ROI 内存块拷贝决定，常规多图排版耗时约 1~4 毫秒",
     SpaceComplexity = "O(W_out×H_out×3)",
     SuitableUseCases = new[] { "多工位相机画面、原图与处理结果图的并排（Horizontal/Vertical）或 2×2 四宫格（Grid）检测看板合成", "将不同角度光源或不同波段采集的 2~3 幅同尺寸单通道图像合并为伪彩色三通道图像（ChannelMerge）" },
     UnsuitableUseCases = new[] { "存在重叠视场且需要特征点配准与接缝羽化融合的全景拼接（应使用图像拼接算子）", "16 位或 32 位浮点高精度图像的无损排版或 4 通道输出合并（空间排版画布固定为 CV_8UC3，通道合并固定输出 3 通道）" },
-    KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4），仅输入 2 幅时第 3 通道自动填充 8 位全零黑通道" },
+    KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4）；同位深输入无损保留原始位深（如 CV_16UC3），仅当多幅输入位深混用不一致时统一按 min-max 归一化至 8 位（CV_8UC3），不足 3 幅时按合并位深填充全零黑通道" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8 位 1/3/4 通道）。")]
 [InputPort("Image2", "输入图像2", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 2 通道（G 通道）的第二幅必填输入图像（通道合并时尺寸须与图像1一致）。")]
 [InputPort("Image3", "输入图像3", PortDataType.Image, IsRequired = false, Description = "可选的第三幅输入图像；在通道合并模式下作为第 3 通道（R 通道），未提供时自动补全黑通道。")]
 [InputPort("Image4", "输入图像4", PortDataType.Image, IsRequired = false, Description = "可选的第四幅输入图像，参与水平、垂直或 2×2 网格排版；在 ChannelMerge 模式下被忽略。")]
-[OutputPort("Image", "组合图像", PortDataType.Image, Description = "按所选布局模式排版拼接或多通道合并生成的三通道（CV_8UC3）输出图像。")]
+[OutputPort("Image", "组合图像", PortDataType.Image, Description = "按所选布局模式排版拼接（CV_8UC3）或多通道合并（同位深输入无损保留原始位深的 3 通道图像，混用位深时输出 CV_8UC3）生成的输出图像。")]
 [OperatorParam("Mode", "Mode", "enum", Description = "组合布局方式：Horizontal 水平并排，Vertical 垂直堆叠，Grid 固定 2 列网格排列，ChannelMerge 取前 3 幅灰度合并为 BGR。", DefaultValue = "Horizontal", Options = new[] { "Horizontal|水平拼接", "Vertical|垂直拼接", "Grid|双列网格", "ChannelMerge|多通道合并" })]
 [OperatorParam("Padding", "Padding", "int", Description = "水平、垂直或网格排版模式下相邻子图像之间的间隔像素宽度（单位 px，范围 0~1000；ChannelMerge 模式下忽略）。", DefaultValue = 0, Min = 0, Max = 1000)]
 [OperatorParam("BackgroundColor", "Background Color", "string", Description = "空间排版模式下间隔区域与尺寸留白处的填充颜色，采用 #RRGGBB 六位十六进制格式（默认 #000000 黑色）。", DefaultValue = "#000000")]
@@ -180,12 +180,30 @@ public class ImageComposeOperator : OperatorBase
         {
             foreach (var img in images.Take(3))
             {
-                channels.Add(EnsureGray(img));
+                channels.Add(OperatorImageDepthHelper.EnsureSingleChannelGray(img));
             }
 
+            var firstDepth = channels[0].Depth();
+            var hasMixedDepths = channels.Any(c => c.Depth() != firstDepth);
+            var targetDepth = hasMixedDepths ? MatType.CV_8U : firstDepth;
+
+            if (hasMixedDepths)
+            {
+                for (var i = 0; i < channels.Count; i++)
+                {
+                    if (channels[i].Depth() != MatType.CV_8U)
+                    {
+                        var converted = OperatorImageDepthHelper.ConvertSingleChannelToByte(channels[i], out _, out _);
+                        channels[i].Dispose();
+                        channels[i] = converted;
+                    }
+                }
+            }
+
+            var zeroChannelType = MatType.MakeType(targetDepth, 1);
             while (channels.Count < 3)
             {
-                channels.Add(new Mat(targetSize.Height, targetSize.Width, MatType.CV_8UC1, Scalar.Black));
+                channels.Add(new Mat(targetSize.Height, targetSize.Width, zeroChannelType, Scalar.All(0)));
             }
 
             var merged = new Mat();
@@ -204,24 +222,6 @@ public class ImageComposeOperator : OperatorBase
     private static Mat EnsureBgr(Mat src)
     {
         return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
-    }
-
-    private static Mat EnsureGray(Mat src)
-    {
-        var single = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
-        if (single.Depth() == MatType.CV_8U)
-        {
-            return single;
-        }
-
-        try
-        {
-            return OperatorImageDepthHelper.ConvertSingleChannelToByte(single, out _, out _);
-        }
-        finally
-        {
-            single.Dispose();
-        }
     }
 
     private static Scalar ParseColor(string value)

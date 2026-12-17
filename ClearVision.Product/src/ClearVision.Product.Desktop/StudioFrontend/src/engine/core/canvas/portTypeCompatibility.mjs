@@ -206,7 +206,13 @@ export function buildPortTooltipText(port, options = {}) {
 }
 
 export function canonicalizeOperatorPortType(operatorType, portName, direction, declaredType) {
-    const type = String(operatorType || '').trim().toLowerCase();
+    const rawOp = String(operatorType || '').trim();
+    const aliasMap = {
+        preprocessing: 'filtering',
+        gaussianblur: 'filtering',
+        onnxinference: 'deeplearning'
+    };
+    const type = aliasMap[rawOp.toLowerCase()] || rawOp.toLowerCase();
     const name = String(portName || '').trim().toLowerCase();
     const normalizedDirection = String(direction || '').trim().toLowerCase();
 
@@ -219,6 +225,12 @@ export function canonicalizeOperatorPortType(operatorType, portName, direction, 
     }
 
     return normalizePortType(declaredType);
+}
+
+export function resolveCanonicalPortType(operatorType, portName, direction, declaredType) {
+    return resolvePortTypeName(
+        canonicalizeOperatorPortType(operatorType, portName, direction, declaredType)
+    );
 }
 
 export function findIncompatibleFlowEdges(nodes, edges) {
@@ -262,12 +274,8 @@ export function findIncompatibleFlowEdges(nodes, edges) {
         const rawSourceType = readPortValue(sourcePort, 'dataType', 'DataType', 'type', 'Type') ?? 'Any';
         const rawTargetType = readPortValue(targetPort, 'dataType', 'DataType', 'type', 'Type') ?? 'Any';
 
-        const sourceType = resolvePortTypeName(
-            canonicalizeOperatorPortType(sourceOperatorType, sourcePortName, 'output', rawSourceType)
-        );
-        const targetType = resolvePortTypeName(
-            canonicalizeOperatorPortType(targetOperatorType, targetPortName, 'input', rawTargetType)
-        );
+        const sourceType = resolveCanonicalPortType(sourceOperatorType, sourcePortName, 'output', rawSourceType);
+        const targetType = resolveCanonicalPortType(targetOperatorType, targetPortName, 'input', rawTargetType);
 
         if (!arePortTypesCompatible(sourceType, targetType)) {
             diagnostics.push({
