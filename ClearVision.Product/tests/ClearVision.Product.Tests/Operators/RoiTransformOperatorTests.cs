@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -160,6 +162,115 @@ public class RoiTransformOperatorTests
 
         Assert.Single(resolved);
         Assert.Equal(typeof(RoiTransformOperator), resolved[0]);
+    }
+
+    [Fact]
+    public void ValidateParameters_ShouldEnforceBounds_AndRejectBooleansOrDecimals()
+    {
+        Assert.True(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = 0 })).IsValid);
+        Assert.True(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = 100.0 })).IsValid);
+
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = -1 })).IsValid);
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = 101 })).IsValid);
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = 1.5 })).IsValid);
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = true })).IsValid);
+        Assert.False(_roiOperator.ValidateParameters(CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = "NaN" })).IsValid);
+    }
+
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("tr-TR")]
+    public async Task ExecuteAsync_UnderDeDeAndTrTrCultures_ShouldTrackJsonElementAndRotateWithoutBias(string cultureName)
+    {
+        var prevCulture = CultureInfo.CurrentCulture;
+        var prevUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            var culture = CultureInfo.GetCultureInfo(cultureName);
+            CultureInfo.CurrentCulture = culture;
+            CultureInfo.CurrentUICulture = culture;
+
+            var roiOp = CreateRoiOperator(new Dictionary<string, object>
+            {
+                ["matchindex"] = "1.0"
+            });
+
+            using var baseDoc = JsonDocument.Parse("""{"x":10,"y":20,"width":31,"height":21}""");
+            using var matchesDoc = JsonDocument.Parse("""
+                [
+                  {"centerX":0,"centerY":0,"angle":0,"scale":1},
+                  {"center":{"x":"25.5","y":"30.5"},"angle":"90.0","scale":"1.0"}
+                ]
+                """);
+
+            var result = await _roiOperator.ExecuteAsync(roiOp, new Dictionary<string, object>
+            {
+                ["BaseRoi"] = baseDoc.RootElement,
+                ["Matches"] = matchesDoc.RootElement
+            });
+
+            Assert.True(result.IsSuccess, result.ErrorMessage);
+            var region = Assert.IsType<Dictionary<string, object>>(result.OutputData!["SearchRegion"]);
+            Assert.Equal(15, region["X"]);
+            Assert.Equal(15, region["Y"]);
+            Assert.Equal(21, region["Width"]);
+            Assert.Equal(31, region["Height"]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = prevCulture;
+            CultureInfo.CurrentUICulture = prevUiCulture;
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidMatchIndex_EmptyMatches_DegenerateBaseRoi_OrNonFinitePose_ShouldFailClosed()
+    {
+        var validBase = new Rect(10, 20, 40, 30);
+        var singleMatch = new Dictionary<string, object> { ["CenterX"] = 50.0, ["CenterY"] = 60.0 };
+
+        // 单目标时 MatchIndex > 0 不得静默回退第 0 项
+        var singleNonZero = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = 1 }),
+            new Dictionary<string, object> { ["BaseRoi"] = validBase, ["Matches"] = singleMatch });
+        Assert.False(singleNonZero.IsSuccess);
+
+        // 负数 MatchIndex 直接调用 ExecuteAsync 不得静默钳位为 0
+        var negativeIdx = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(new Dictionary<string, object> { ["MatchIndex"] = -2 }),
+            new Dictionary<string, object> { ["BaseRoi"] = validBase, ["Matches"] = new[] { singleMatch } });
+        Assert.False(negativeIdx.IsSuccess);
+
+        // 空匹配列表失败关闭
+        var emptyMatches = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(),
+            new Dictionary<string, object> { ["BaseRoi"] = validBase, ["Matches"] = Array.Empty<object>() });
+        Assert.False(emptyMatches.IsSuccess);
+
+        // 畸形 BaseRoi (Width <= 0) 失败关闭，不得原样透传非法矩形
+        var degenerateBase = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(),
+            new Dictionary<string, object> { ["BaseRoi"] = new Rect(10, 20, 0, 30), ["Matches"] = singleMatch });
+        Assert.False(degenerateBase.IsSuccess);
+
+        // 非有限位姿与超大溢出坐标失败关闭
+        var nanPose = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(),
+            new Dictionary<string, object>
+            {
+                ["BaseRoi"] = validBase,
+                ["Matches"] = new Dictionary<string, object> { ["CenterX"] = double.NaN, ["CenterY"] = 60.0 }
+            });
+        Assert.False(nanPose.IsSuccess);
+
+        var overflowPose = await _roiOperator.ExecuteAsync(
+            CreateRoiOperator(),
+            new Dictionary<string, object>
+            {
+                ["BaseRoi"] = validBase,
+                ["Matches"] = new Dictionary<string, object> { ["CenterX"] = 1e20, ["CenterY"] = 60.0 }
+            });
+        Assert.False(overflowPose.IsSuccess);
     }
 
     private static OperatorType ResolveOperatorTypeForScan(Type operatorClrType)
