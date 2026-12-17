@@ -216,6 +216,18 @@ public class CornerDetectionOperatorTests
             Assert.Equal(Math.Truncate(pt.Y), pt.Y);
         });
 
+        var subPixEnabledOp = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "ShiTomasi" },
+            { "EnableSubPixel", true },
+            { "SubPixWinSize", 5 }
+        });
+        var subPixEnabledRes = await CreateSut().ExecuteAsync(subPixEnabledOp, TestHelpers.CreateImageInputs(img));
+        Assert.True(subPixEnabledRes.IsSuccess, subPixEnabledRes.ErrorMessage);
+        var refinedOutCorners = Assert.IsType<List<Position>>(subPixEnabledRes.OutputData!["Corners"]);
+        Assert.Equal(4, refinedOutCorners.Count);
+        Assert.Contains(refinedOutCorners, pt => Math.Abs(pt.X - Math.Truncate(pt.X)) > 1e-3 || Math.Abs(pt.Y - Math.Truncate(pt.Y)) > 1e-3);
+
         // 2. 小图像 (5x5, 10x10, 14x14) 在默认 SubPixWinSize=5 下不触发 OpenCV cornersubpix C++ 越界断言
         foreach (var dim in new[] { 5, 10, 14 })
         {

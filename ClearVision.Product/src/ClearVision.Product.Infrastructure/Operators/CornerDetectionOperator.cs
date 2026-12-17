@@ -197,7 +197,7 @@ public class CornerDetectionOperator : OperatorBase
                     CornerPoint2D[]? refinedCorners = null;
                     if (subPixPlan.ShouldRunSubPixel)
                     {
-                        Cv2.CornerSubPix(
+                        var subPixResult = Cv2.CornerSubPix(
                             detectMat,
                             subPixBuffer,
                             new Size(subPixPlan.EffectiveHalfWindow, subPixPlan.EffectiveHalfWindow),
@@ -207,10 +207,13 @@ public class CornerDetectionOperator : OperatorBase
                                 CornerDetectionCore.SubPixMaxIterations,
                                 CornerDetectionCore.SubPixEpsilon));
 
-                        refinedCorners = new CornerPoint2D[subPixBuffer.Length];
-                        for (var i = 0; i < subPixBuffer.Length; i++)
+                        if (subPixResult is { Length: > 0 } && subPixResult.Length == subPixBuffer.Length)
                         {
-                            refinedCorners[i] = new CornerPoint2D(subPixBuffer[i].X, subPixBuffer[i].Y);
+                            refinedCorners = new CornerPoint2D[subPixResult.Length];
+                            for (var i = 0; i < subPixResult.Length; i++)
+                            {
+                                refinedCorners[i] = new CornerPoint2D(subPixResult[i].X, subPixResult[i].Y);
+                            }
                         }
                     }
 

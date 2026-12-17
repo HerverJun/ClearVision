@@ -521,6 +521,12 @@ internal static class QuadrilateralFindCore
     {
         result = default;
 
+        var approxYSpan = approxVertices is { Count: 4 }
+            ? approxVertices.Max(v => v.Y) - approxVertices.Min(v => v.Y)
+            : 0.0;
+        var approxFallbackYTol = double.IsFinite(approxYSpan) && approxYSpan > 0.0
+            ? Math.Max(yTolerancePx, Math.Min(1.25, 0.1 * approxYSpan))
+            : yTolerancePx;
         if (!TryValidateAndOrderQuadrilateral(
                 approxVertices,
                 convexOnly,
@@ -528,7 +534,7 @@ internal static class QuadrilateralFindCore
                 out var approxArea,
                 out var approxCentroid,
                 minEdgeLengthPx,
-                yTolerancePx))
+                approxFallbackYTol))
         {
             return false;
         }

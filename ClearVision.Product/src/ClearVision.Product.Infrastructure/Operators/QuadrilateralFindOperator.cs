@@ -244,14 +244,15 @@ public class QuadrilateralFindOperator : OperatorBase
             }
 
             singleCorner[0] = new Point2f((float)approxVertices[i].X, (float)approxVertices[i].Y);
-            Cv2.CornerSubPix(
+            var refinedSingle = Cv2.CornerSubPix(
                 gray8u,
                 singleCorner,
                 new Size(safeHalfWin, safeHalfWin),
                 new Size(-1, -1),
                 criteria);
 
-            var candidate = new QuadrilateralVertex2D(singleCorner[0].X, singleCorner[0].Y);
+            var refinedPt = refinedSingle is { Length: > 0 } ? refinedSingle[0] : singleCorner[0];
+            var candidate = new QuadrilateralVertex2D(refinedPt.X, refinedPt.Y);
             if (QuadrilateralFindCore.IsRefinedCornerWithinBoundsAndDrift(
                     approxVertices[i],
                     candidate,
