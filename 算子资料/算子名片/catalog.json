@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T10:57:47.7608359+00:00",
-  "generationFingerprint": "C08E39110F910DEE74FD5777EAEE284985A8E16EA449C0DCAC0DEC2B076AE908",
+  "generatedAt": "2026-12-18T11:57:09.4257128+00:00",
+  "generationFingerprint": "41CCAD82427CB124A1E78D4ED5C9AB3FEE9E8D9CBCB871848D4BFE9300201B78",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -21843,7 +21843,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider"
       ],
-      "generationFingerprint": "CBF0AAA6D3E27530D1A6DC738D265A511BBE587E813FEFD029C5DB257B3404FF",
+      "generationFingerprint": "5F59546A4F66856B283A93EC8EA370A16FE0EE7B8A2766EFF669F225480A81A1",
       "docPath": "算子资料/算子名片/PixelStatistics.md"
     },
     {

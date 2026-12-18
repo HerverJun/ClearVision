@@ -319,6 +319,39 @@ public class PixelStatisticsOperatorTests
         Convert.ToDouble(zeroResult.OutputData["StdDev"]).Should().Be(0.0);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_64FOppositeSignAndSameSignExtremeValues_ShouldReturnFiniteMedianMadAndStdDev()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Channel"] = "Gray" });
+
+        using (var oppMat = new Mat(1, 2, MatType.CV_64FC1))
+        {
+            oppMat.Set(0, 0, -1e308);
+            oppMat.Set(0, 1, 1e308);
+
+            var oppResult = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(oppMat.Clone())));
+            oppResult.IsSuccess.Should().BeTrue(oppResult.ErrorMessage);
+            Convert.ToDouble(oppResult.OutputData!["Mean"]).Should().Be(0.0);
+            Convert.ToDouble(oppResult.OutputData["Median"]).Should().Be(0.0);
+            Convert.ToDouble(oppResult.OutputData["MedianAbsoluteDeviation"]).Should().Be(1e308);
+            Convert.ToDouble(oppResult.OutputData["StdDev"]).Should().Be(1e308);
+            double.IsFinite(Convert.ToDouble(oppResult.OutputData["StdError"])).Should().BeTrue();
+            double.IsFinite(Convert.ToDouble(oppResult.OutputData["Confidence"])).Should().BeTrue();
+        }
+
+        using (var sameMat = new Mat(1, 2, MatType.CV_64FC1))
+        {
+            sameMat.Set(0, 0, 1e308);
+            sameMat.Set(0, 1, 1.6e308);
+
+            var sameResult = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(sameMat.Clone())));
+            sameResult.IsSuccess.Should().BeTrue(sameResult.ErrorMessage);
+            Convert.ToDouble(sameResult.OutputData!["Median"]).Should().BeApproximately(1.3e308, 1e293);
+            Convert.ToDouble(sameResult.OutputData["MedianAbsoluteDeviation"]).Should().BeApproximately(0.3e308, 1e293);
+        }
+    }
+
     private static PixelStatisticsOperator CreateSut()
     {
         return new PixelStatisticsOperator(Substitute.For<ILogger<PixelStatisticsOperator>>());

@@ -1135,7 +1135,7 @@ internal static class PixelStatisticsCore
         var totalResidual = residual + residualComp;
 
         double stdDev;
-        if (double.IsFinite(totalM2) && double.IsFinite(totalResidual * totalResidual))
+        if (double.IsFinite(totalM2) && totalM2 > 0.0 && double.IsFinite(totalResidual * totalResidual))
         {
             mean += totalResidual / count;
             var correctedM2 = totalM2 - ((totalResidual * totalResidual) / count);
@@ -1144,7 +1144,7 @@ internal static class PixelStatisticsCore
         }
         else
         {
-            // 极端接近 double.MaxValue 样本的缩放防溢出回退
+            // 极端接近 double.MaxValue（平方上溢）或极小次正规尺度（平方下溢为 0）样本的缩放防溢出/下溢回退
             var scale = Math.Max(Math.Abs(min), Math.Abs(max));
             var scaledMean = mean / scale;
             var sM2 = 0.0;
@@ -1161,8 +1161,14 @@ internal static class PixelStatisticsCore
 
             var totalSM2 = sM2 + sM2Comp;
             var totalSRes = sRes + sResComp;
+            var refinedMean = mean + ((totalSRes / count) * scale);
+            if (double.IsFinite(refinedMean))
+            {
+                mean = refinedMean;
+            }
+
             var correctedSM2 = totalSM2 - ((totalSRes * totalSRes) / count);
-            var scaledVariance = correctedSM2 > 0.0 ? correctedSM2 / count : 0.0;
+            var scaledVariance = correctedSM2 > 0.0 ? Math.Min(correctedSM2 / count, 1.0) : 0.0;
             stdDev = Math.Sqrt(scaledVariance) * scale;
         }
 
@@ -1719,7 +1725,21 @@ internal static class PixelStatisticsCore
             }
         }
 
-        return lower + ((upper - lower) * 0.5);
+        return ComputeMidpoint(lower, upper);
+    }
+
+    private static double ComputeMidpoint(double lower, double upper)
+    {
+        if (lower == upper)
+        {
+            return lower;
+        }
+
+        // 异号区间（lower < 0 <= upper）：lower + upper 严格落在 [lower, upper] 内绝不上溢且无次正规半步截断；
+        // 同号区间：upper - lower 幅值不超过 max(|lower|, |upper|) 绝不上溢。
+        return (lower < 0.0) != (upper < 0.0)
+            ? (lower + upper) * 0.5
+            : lower + ((upper - lower) * 0.5);
     }
 
     /// <summary>

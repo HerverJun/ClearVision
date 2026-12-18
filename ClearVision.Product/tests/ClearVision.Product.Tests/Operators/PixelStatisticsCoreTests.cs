@@ -532,6 +532,55 @@ public sealed class PixelStatisticsCoreTests
         }
     }
 
+    [Fact]
+    public void TryComputeStatistics_WithOppositeSignAndSameSignExtremeDoubleBounds_ShouldNotOverflowMedianOrMad()
+    {
+        // Opposite-sign extreme CV_64F pair [-1e308, 1e308]: upper - lower overflows double, midpoint must remain 0
+        PixelStatisticsCore.TryComputeStatistics([-1e308, 1e308], out var oppSummary, out var oppErr)
+            .Should().BeTrue(oppErr);
+        oppSummary.Mean.Should().Be(0.0);
+        oppSummary.Median.Should().Be(0.0);
+        oppSummary.MedianAbsoluteDeviation.Should().Be(1e308);
+        oppSummary.StdDev.Should().Be(1e308);
+        double.IsFinite(oppSummary.StdError).Should().BeTrue();
+
+        // Full IEEE-754 bounds [-double.MaxValue, double.MaxValue]
+        PixelStatisticsCore.TryComputeStatistics([-double.MaxValue, double.MaxValue], out var maxSummary, out var maxErr)
+            .Should().BeTrue(maxErr);
+        maxSummary.Mean.Should().Be(0.0);
+        maxSummary.Median.Should().Be(0.0);
+        maxSummary.MedianAbsoluteDeviation.Should().Be(double.MaxValue);
+        maxSummary.StdDev.Should().Be(double.MaxValue);
+
+        // Same-sign extreme positive [1e308, 1.6e308] and negative [-1.6e308, -1e308]: lower + upper would overflow, span path stays exact
+        PixelStatisticsCore.TryComputeStatistics([1e308, 1.6e308], out var posSummary, out var posErr)
+            .Should().BeTrue(posErr);
+        posSummary.Median.Should().BeApproximately(1.3e308, 1e293);
+        posSummary.MedianAbsoluteDeviation.Should().BeApproximately(0.3e308, 1e293);
+
+        PixelStatisticsCore.TryComputeStatistics([-1.6e308, -1e308], out var negSummary, out var negErr)
+            .Should().BeTrue(negErr);
+        negSummary.Median.Should().BeApproximately(-1.3e308, 1e293);
+        negSummary.MedianAbsoluteDeviation.Should().BeApproximately(0.3e308, 1e293);
+
+        // Asymmetric 4-element opposite-sign extreme values [-1.7e308, -0.5e308, 1.5e308, 1.7e308]
+        PixelStatisticsCore.TryComputeStatistics([-1.7e308, -0.5e308, 1.5e308, 1.7e308], out var asymSummary, out var asymErr)
+            .Should().BeTrue(asymErr);
+        asymSummary.Median.Should().BeApproximately(0.5e308, 1e293);
+        asymSummary.MedianAbsoluteDeviation.Should().BeApproximately(1.1e308, 1e293);
+        double.IsFinite(asymSummary.StdDev).Should().BeTrue();
+
+        // Opposite-sign subnormal midpoint [-double.Epsilon, 3 * double.Epsilon] and subnormal variance [1e-200, 2e-200, 3e-200]
+        PixelStatisticsCore.TryComputeStatistics([-double.Epsilon, 3.0 * double.Epsilon], out var subSummary, out var subErr)
+            .Should().BeTrue(subErr);
+        subSummary.Median.Should().Be(double.Epsilon);
+        subSummary.MedianAbsoluteDeviation.Should().Be(2.0 * double.Epsilon);
+
+        PixelStatisticsCore.TryComputeStatistics([1e-200, 2e-200, 3e-200], out var tinyVarSummary, out var tinyVarErr)
+            .Should().BeTrue(tinyVarErr);
+        tinyVarSummary.StdDev.Should().BeApproximately(Math.Sqrt(2.0 / 3.0) * 1e-200, 1e-212);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object?>? parameters = null)
     {
         var op = new Operator("PixelStatistics", OperatorType.PixelStatistics, 0, 0);
