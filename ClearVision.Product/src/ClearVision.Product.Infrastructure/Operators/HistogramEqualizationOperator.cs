@@ -31,6 +31,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(HistogramEqualizationCore))]
 [OperatorGenerationDependency(typeof(HistogramEqualizationImageContractProvider))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待增强对比度的源图像，原生支持 CV_8U、CV_16U（65536 级）与有限值 CV_32F 的单通道灰度或 3/4 通道彩色图像。")]
 [OutputPort("Image", "输出图像", PortDataType.Image, Description = "直方图均衡化后的输出图像，原位保持输入图像的分辨率、通道数、位深与第 4 通道 Alpha（平坦常值图像保持原值不变）。")]

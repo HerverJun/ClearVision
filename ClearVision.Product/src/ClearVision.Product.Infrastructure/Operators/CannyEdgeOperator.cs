@@ -51,6 +51,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(EdgeDetectionCore))]
 [OperatorGenerationDependency(typeof(EdgeDetectionExactImageContractProvider))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(ModelCatalog))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
 [OperatorParameterRule("AutoThreshold",

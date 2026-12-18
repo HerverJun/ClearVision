@@ -36,6 +36,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(CalibrationAssetCandidateOutput))]
 [OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
 [OperatorGenerationDependency(typeof(CalibrationBundleV2PoseHelpers))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2))]
 [InputPort("RobotPoses", "机器人位姿列表", PortDataType.Any, IsRequired = true, Description = "机器人基座与末端工具之间的 4x4 齐次刚体变换矩阵序列（支持 Matrix4x4 列表、4x4/16元素 JSON 数组或字典），数量须与标定板位姿一致且满足 SE(3) 正交约束。")]
 [InputPort("CalibrationBoardPoses", "标定板位姿列表", PortDataType.Any, IsRequired = true, Description = "相机坐标系下观测到的标定板 4x4 齐次刚体外参位姿序列，须与机器人位姿按采集时刻一一对应且满足 SE(3) 正交约束。")]
 [OutputPort("CalibrationData", "标定数据", PortDataType.String, Description = "HandEye 类型（Rigid3D 模型）的 CalibrationBundleV2 JSON 字符串，包含 4x4 手眼矩阵、逆矩阵及质量门禁状态。")]

@@ -43,6 +43,7 @@ public class EdgeDetectionCoreTests
         depTypes.Should().Contain(typeof(EdgeDetectionCore));
         depTypes.Should().Contain(typeof(EdgeDetectionExactImageContractProvider));
         depTypes.Should().Contain(typeof(OperatorImageDepthHelper));
+        depTypes.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
         depTypes.Should().Contain(typeof(ModelCatalog));
         depAttrs.Select(a => a.SourcePath).Should().Contain(
             "ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs");

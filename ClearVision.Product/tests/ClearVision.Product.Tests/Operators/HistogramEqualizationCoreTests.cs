@@ -226,6 +226,7 @@ public sealed class HistogramEqualizationCoreTests
             typeof(HistogramEqualizationCore),
             typeof(HistogramEqualizationImageContractProvider),
             typeof(OperatorImageDepthHelper),
+            typeof(ImageInputRuntimeContractEvaluator),
             typeof(ImageContractVariantFactory)
         });
 

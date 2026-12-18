@@ -48,6 +48,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
 [OperatorGenerationDependency(typeof(CalibrationPlanarTransformRuntime))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选输入图像（支持 CV_8U / CV_16U / CV_32F 的 1/3/4 通道图像）；提供时将在 CV_8UC3 可视化画布上安全绘制目标像素圆环及转换后的物理坐标叠加文本。")]
 [InputPort("PixelX", "像素X", PortDataType.Float, IsRequired = false, Description = "待转换目标点的图像像素 X 坐标（px），连接时优先覆盖同名参数 PixelX（非法或非有限值严格失败关闭）。")]
 [InputPort("PixelY", "像素Y", PortDataType.Float, IsRequired = false, Description = "待转换目标点的图像像素 Y 坐标（px），连接时优先覆盖同名参数 PixelY（非法或非有限值严格失败关闭）。")]
