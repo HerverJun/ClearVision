@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -9,215 +10,255 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "轮廓极值",
-    Description = "在指定方向上查找轮廓极值点。",
+    Description = "在指定坐标轴、任意方向角或参考点距离度量下精确查找轮廓极值点。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "contour-extrema",
-    Keywords = new[] { "Contour", "Extrema", "Min", "Max", "Boundary" },
-    Version = "1.0.1"
+    Keywords = new[] { "Contour", "Extrema", "Min", "Max", "Boundary", "Angle", "Distance" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
-    Name = "定向轮廓极值扫描",
-    CoreApi = "轮廓点集 -> 坐标轴投影/参考点欧氏距离 -> 确定性平局排序 -> 可视化绘制 (OpenCvSharp)",
-    ImplementationStrategy = "将每个轮廓点投影到选定坐标轴或计算其到参考点的欧氏距离，并通过稳定的多级次序打破平局以提取极小值点与极大值点，保证重复测量的一致性。",
-    TimeComplexity = "O(N log N)，其中 N 为输入轮廓点数",
-    TypicalLatency = "22 个合成 Golden 基准用例平均 0.244 ms，最大 1.171 ms",
-    SpaceComplexity = "O(N)，另加轮廓包围盒尺寸的可视化画布内存",
+    Name = "双精度定向轮廓极值线性扫描与自适应安全视口可视化",
+    CoreApi = "ContourExtremaCore（TryExecute / TryComputeExtrema / BuildCanvasPlan / TryClipSegmentLiangBarsky） + OpenCvSharp 安全视口绘制",
+    ImplementationStrategy = "以 CultureInfo.InvariantCulture 与有限值门禁严格解析多格式轮廓（Point/Point2f/Point2d/Position/字典/JSON）与参考点，任何 null 元素、非法 Direction 字符串或 NaN/±Infinity 立即失败关闭；全程在 IEEE-754 double 域执行单趟线性极值扫描（angle 模式使用 double.SinCosPi 并以首点局部中心化消除大坐标灾难性抵消，distance 模式采用防平方溢出欧氏范数），通过全局极值带确定性多级次序打破平局；可视化阶段按双精度包围盒自动计算最大 2048 px 各向同性缩放画布并以 [-16384, 16384] Liang-Barsky 线段裁剪彻底杜绝超大坐标 OOM 与 OpenCV XY_SHIFT=16 定点溢出。",
+    TimeComplexity = "O(N)，其中 N 为输入轮廓点数（单趟双精度线性极值扫描与分段裁剪）",
+    TypicalLatency = "22 个合成 Golden 基准用例平均 < 0.25 ms",
+    SpaceComplexity = "O(N + W_vis * H_vis)，可视化画布上限受控于 2048×2048",
     SuitableUseCases = new[]
     {
-        "在已知轮廓点集上提取最左/最右、最上/最下或距参考点最近/最远的边界极值点。",
-        "存在共线或重复极值点、需要确定性平局决胜规则的下游几何尺寸测量。"
+        "在已知轮廓点集上提取最左/最右、最上/最下、任意投影角度方向或距参考点最近/最远的边界极值点。",
+        "大视场拼接/世界大坐标偏移或存在共线重复极值点、需要双精度确定性平局决胜规则的下游几何尺寸测量。"
     },
     UnsuitableUseCases = new[]
     {
         "直接从原始图像提取轮廓（须先串联轮廓检测算子输出轮廓点集）。",
-        "超出离散轮廓采样点精度的亚像素曲线拟合或曲率极值估计。"
+        "超出离散轮廓采样点精度的连续样条曲线拟合或曲率极值估计。"
     },
     KnownLimitations = new[]
     {
-        "当 Direction 未提供或为未知字符串时，默认按水平方向（horizontal / X 轴）计算极值。",
-        "distance 模式必须提供 ReferencePoint 输入，且仅计算点到参考点的欧氏距离极值。"
+        "未知或非法的 Direction 字符串严格失败关闭（支持 horizontal/x、vertical/y、angle、distance）；仅当 Direction 缺省或为 null 时默认按 horizontal 计算。",
+        "distance 模式必须通过 ReferencePoint 输入端口或回退参数提供有限二维参考点；非 distance 模式下自动隔离 ReferencePoint 与 AngleDeg。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Contour", "输入轮廓", PortDataType.Any, IsRequired = true, Description = "非空轮廓点集，支持 Point[]、Point2f[]、IEnumerable<Point> 或 IEnumerable<Point2f>。")]
-[InputPort("Direction", "搜索方向", PortDataType.String, IsRequired = false, Description = "极值统计方向字符串，支持 horizontal（或 x，默认）、vertical（或 y）及 distance（到参考点距离）。")]
-[InputPort("ReferencePoint", "参考点", PortDataType.Any, IsRequired = false, Description = "可选参考点（Point 或 Point2f）；当 Direction 为 distance 时必填，用于计算最近与最远轮廓点。")]
-[OutputPort("ExtremaPoints", "极值点列表", PortDataType.Any, Description = "极值点列表（List<Point2f>），依次包含极小值点与极大值点（两点重合时仅含 1 个点）。")]
-[OutputPort("MinPoint", "极小值点", PortDataType.Any, Description = "选定方向或距离度量下的极小值轮廓点坐标（Point2f）。")]
-[OutputPort("MaxPoint", "极大值点", PortDataType.Any, Description = "选定方向或距离度量下的极大值轮廓点坐标（Point2f）。")]
-[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "按轮廓包围盒自适应生成的黑底可视化图，绘制轮廓折线并标注红/绿 MIN 与 MAX 极值点。")]
-[OutputPort("MinValue", "极小值", PortDataType.Float, Description = "极小值点对应的投影坐标值或到参考点的最小欧氏距离（单位：px）。")]
-[OutputPort("MaxValue", "极大值", PortDataType.Float, Description = "极大值点对应的投影坐标值或到参考点的最大欧氏距离（单位：px）。")]
+[OperatorGenerationDependency(typeof(ContourExtremaCore))]
+[InputPort("Contour", "输入轮廓", PortDataType.Any, IsRequired = true, Description = "非空有效轮廓点集，支持 Point[]、Point2f[]、Point2d[]、Position[]、对应 IEnumerable<T>、JSON 点数组或含有限数值 X/Y 的字典点列表。")]
+[InputPort("Direction", "搜索方向", PortDataType.String, IsRequired = false, Description = "可选动态极值方向覆盖端口，支持 horizontal（别名 x）、vertical（别名 y）、angle（任意方向角）与 distance（到参考点距离）；传入非法字符串严格失败关闭。")]
+[InputPort("ReferencePoint", "参考点", PortDataType.Any, IsRequired = false, Description = "distance 模式下的参考点坐标（支持 Point2f、Point、Point2d、Position、{X,Y} 字典、二元数组/元组或 'x,y' 字符串）；非 distance 模式下自动忽略。")]
+[OutputPort("ExtremaPoints", "极值点列表", PortDataType.Any, Description = "极值点列表（List<Point2f>），依次包含极小值点与极大值点（单点或两点重合时仅含 1 个点）。")]
+[OutputPort("MinPoint", "极小值点", PortDataType.Any, Description = "选定方向投影或距离度量下的极小值轮廓点坐标（Point2f；双精度坐标同步输出于 MinPosition）。")]
+[OutputPort("MaxPoint", "极大值点", PortDataType.Any, Description = "选定方向投影或距离度量下的极大值轮廓点坐标（Point2f；双精度坐标同步输出于 MaxPosition）。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "按双精度包围盒自适应缩放并经 [-16384, 16384] Liang-Barsky 裁剪的黑底可视化图（上限 2048×2048），标注轮廓与红/绿 MIN/MAX 极值点。")]
+[OutputPort("MinValue", "极小值", PortDataType.Float, Description = "极小值点对应的双精度轴向/方向角投影值或到参考点的最小欧氏距离（单位：px）。")]
+[OutputPort("MaxValue", "极大值", PortDataType.Float, Description = "极大值点对应的双精度轴向/方向角投影值或到参考点的最大欧氏距离（单位：px）。")]
+[OperatorParam(
+    "Direction",
+    "搜索方向",
+    "enum",
+    DefaultValue = ContourExtremaCore.DefaultDirection,
+    Options = new[]
+    {
+        "horizontal|水平方向 (X 轴)",
+        "vertical|垂直方向 (Y 轴)",
+        "angle|任意方向角",
+        "distance|参考点欧氏距离"
+    },
+    Description = "未连入非空 Direction 端口时使用的极值度量模式：horizontal（或 x）、vertical（或 y）、angle（配合 AngleDeg）或 distance（配合 ReferencePoint）。")]
+[OperatorParam(
+    "AngleDeg",
+    "投影方向角(°)",
+    "double",
+    DefaultValue = ContourExtremaCore.DefaultAngleDeg,
+    Min = ContourExtremaCore.MinAngleDeg,
+    Max = ContourExtremaCore.MaxAngleDeg,
+    Description = "仅在 Direction 为 angle 时生效：投影单位向量 (cos θ, sin θ) 的角度（单位 °，范围 -360~360，0° 为水平向右 +X，90° 为垂直向下 +Y）。")]
+[OperatorParam(
+    "ReferencePoint",
+    "参考点回退坐标",
+    "string",
+    DefaultValue = "",
+    Description = "仅在 Direction 为 distance 且未连入 ReferencePoint 端口时使用的可选回退坐标（格式如 '100, 200' 或 JSON '{\"X\":100,\"Y\":200}'；留空则要求端口输入）。")]
+[OperatorParam(
+    "RequireMultiplePoints",
+    "要求多点轮廓",
+    "bool",
+    DefaultValue = ContourExtremaCore.DefaultRequireMultiplePoints,
+    Description = "是否要求输入轮廓至少包含 2 个有效点；默认 false（允许有效有限单点轮廓输出重合的唯一极值点）。")]
+[OperatorParameterRule(
+    "Direction",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    SatisfiedByInputPorts = new[] { "Direction" },
+    ReasonCode = ContourExtremaCore.DirectionRuleReasonCode)]
+[OperatorParameterRule(
+    "AngleDeg",
+    DisabledWhenAll = new[] { "Direction!=angle" },
+    HiddenWhenAll = new[] { "Direction!=angle" },
+    IgnoredWhenAll = new[] { "Direction!=angle" },
+    ReasonCode = ContourExtremaCore.AngleDegRuleReasonCode)]
+[OperatorParameterRule(
+    "ReferencePoint",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    DisabledWhenAll = new[] { "Direction!=distance" },
+    HiddenWhenAll = new[] { "Direction!=distance" },
+    IgnoredWhenAll = new[] { "Direction!=distance" },
+    SatisfiedByInputPorts = new[] { "ReferencePoint" },
+    ReasonCode = ContourExtremaCore.ReferencePointRuleReasonCode)]
+[OperatorParameterRule(
+    "RequireMultiplePoints",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    ReasonCode = ContourExtremaCore.RequireMultiplePointsRuleReasonCode)]
 public class ContourExtremaOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ContourExtrema;
 
-    public ContourExtremaOperator(ILogger<ContourExtremaOperator> logger) : base(logger) { }
-
-    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
+    public ContourExtremaOperator(ILogger<ContourExtremaOperator> logger) : base(logger)
     {
-        if (!TryGetContour(inputs, out var contour) || contour == null || contour.Count == 0)
-            return Task.FromResult(OperatorExecutionOutput.Failure("Contour must contain at least one point."));
+    }
 
-        string direction = GetString(inputs, "Direction", "horizontal").ToLowerInvariant();
+    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
-        Point2f? refPoint = null;
-        if (inputs?.TryGetValue("ReferencePoint", out var rp) == true)
+        var stopwatch = Stopwatch.StartNew();
+        if (!ContourExtremaCore.TryExecute(@operator, inputs, out var results, out var canvasPlan, out var error))
         {
-            if (rp is Point2f p2f)
+            return Task.FromResult(OperatorExecutionOutput.Failure(error));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Mat? vis = null;
+        try
+        {
+            vis = new Mat(canvasPlan.Height, canvasPlan.Width, MatType.CV_8UC3, Scalar.Black);
+
+            if (canvasPlan.SingleContourMarker.HasValue)
             {
-                refPoint = p2f;
+                var single = canvasPlan.SingleContourMarker.Value;
+                Cv2.Circle(vis, new Point(single.CenterX, single.CenterY), single.Radius, Scalar.White, -1);
             }
-            else if (rp is Point p)
+            else
             {
-                refPoint = new Point2f(p.X, p.Y);
+                foreach (var seg in canvasPlan.ContourSegments)
+                {
+                    Cv2.Line(
+                        vis,
+                        new Point(seg.StartX, seg.StartY),
+                        new Point(seg.EndX, seg.EndY),
+                        Scalar.White,
+                        2,
+                        LineTypes.Link8);
+                }
             }
+
+            if (canvasPlan.ReferenceMarker.HasValue)
+            {
+                if (canvasPlan.ReferenceToMinSegment.HasValue)
+                {
+                    var minLine = canvasPlan.ReferenceToMinSegment.Value;
+                    Cv2.Line(
+                        vis,
+                        new Point(minLine.StartX, minLine.StartY),
+                        new Point(minLine.EndX, minLine.EndY),
+                        new Scalar(0, 0, 255),
+                        1,
+                        LineTypes.Link8);
+                }
+
+                if (canvasPlan.ReferenceToMaxSegment.HasValue)
+                {
+                    var maxLine = canvasPlan.ReferenceToMaxSegment.Value;
+                    Cv2.Line(
+                        vis,
+                        new Point(maxLine.StartX, maxLine.StartY),
+                        new Point(maxLine.EndX, maxLine.EndY),
+                        new Scalar(0, 255, 0),
+                        1,
+                        LineTypes.Link8);
+                }
+
+                var refMarker = canvasPlan.ReferenceMarker.Value;
+                Cv2.Circle(
+                    vis,
+                    new Point(refMarker.CenterX, refMarker.CenterY),
+                    refMarker.Radius,
+                    new Scalar(255, 0, 255),
+                    -1);
+            }
+
+            Cv2.Circle(
+                vis,
+                new Point(canvasPlan.MinMarker.CenterX, canvasPlan.MinMarker.CenterY),
+                canvasPlan.MinMarker.Radius,
+                new Scalar(0, 0, 255),
+                -1);
+            Cv2.Circle(
+                vis,
+                new Point(canvasPlan.MaxMarker.CenterX, canvasPlan.MaxMarker.CenterY),
+                canvasPlan.MaxMarker.Radius,
+                new Scalar(0, 255, 0),
+                -1);
+
+            Cv2.PutText(
+                vis,
+                "MIN",
+                new Point(canvasPlan.MinLabelAnchor.X, canvasPlan.MinLabelAnchor.Y),
+                HersheyFonts.HersheySimplex,
+                0.5,
+                new Scalar(0, 0, 255),
+                1);
+            Cv2.PutText(
+                vis,
+                "MAX",
+                new Point(canvasPlan.MaxLabelAnchor.X, canvasPlan.MaxLabelAnchor.Y),
+                HersheyFonts.HersheySimplex,
+                0.5,
+                new Scalar(0, 255, 0),
+                1);
+
+            stopwatch.Stop();
+
+            var payload = new Dictionary<string, object>
+            {
+                { "ExtremaPoints", results.ExtremaPoints },
+                { "MinPoint", results.MinPoint },
+                { "MaxPoint", results.MaxPoint },
+                { "MinValue", results.MinValue },
+                { "MaxValue", results.MaxValue },
+                { "SpanValue", results.SpanValue },
+                { "MinIndex", results.MinIndex },
+                { "MaxIndex", results.MaxIndex },
+                { "MinPosition", results.MinPointExact.ToPosition() },
+                { "MaxPosition", results.MaxPointExact.ToPosition() },
+                { "ExtremaPositions", results.ExtremaPositions },
+                { "Direction", results.CanonicalDirection },
+                { "AngleDeg", results.AngleDeg },
+                { "PointCount", results.PointCount },
+                { "CanvasScale", canvasPlan.Scale },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            };
+
+            var output = CreateImageOutput(vis, payload);
+            vis = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-
-        if (direction == "distance" && !refPoint.HasValue)
-            return Task.FromResult(OperatorExecutionOutput.Failure("ReferencePoint is required when Direction is 'distance'."));
-
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var results = ComputeExtrema(contour, direction, refPoint);
-        stopwatch.Stop();
-
-        int padding = 50;
-        var bbox = Cv2.BoundingRect(contour.Select(ToPoint).ToArray());
-        int w = Math.Max(400, bbox.Width + padding * 2);
-        int h = Math.Max(300, bbox.Height + padding * 2);
-
-        var vis = new Mat(h, w, MatType.CV_8UC3, Scalar.Black);
-        var shiftedContour = contour
-            .Select(p => new Point((int)Math.Round(p.X - bbox.X + padding), (int)Math.Round(p.Y - bbox.Y + padding)))
-            .ToArray();
-
-        if (shiftedContour.Length > 1)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Cv2.Polylines(vis, new[] { shiftedContour }, false, Scalar.White, 2);
+            vis?.Dispose();
+            Logger.LogError(ex, "ContourExtrema execution failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"ContourExtrema execution failed: {ex.Message}"));
         }
-        else
+        catch
         {
-            Cv2.Circle(vis, shiftedContour[0], 3, Scalar.White, -1);
+            vis?.Dispose();
+            throw;
         }
-
-        var minPt = results.MinPoint;
-        var maxPt = results.MaxPoint;
-        var shiftedMin = new Point((int)Math.Round(minPt.X - bbox.X + padding), (int)Math.Round(minPt.Y - bbox.Y + padding));
-        var shiftedMax = new Point((int)Math.Round(maxPt.X - bbox.X + padding), (int)Math.Round(maxPt.Y - bbox.Y + padding));
-
-        Cv2.Circle(vis, shiftedMin, 6, new Scalar(0, 0, 255), -1);
-        Cv2.Circle(vis, shiftedMax, 6, new Scalar(0, 255, 0), -1);
-        Cv2.PutText(vis, "MIN", new Point(shiftedMin.X + 8, shiftedMin.Y), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 0, 255), 1);
-        Cv2.PutText(vis, "MAX", new Point(shiftedMax.X + 8, shiftedMax.Y), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-
-        if (refPoint.HasValue)
-        {
-            var shiftedRef = new Point(
-                (int)Math.Round(refPoint.Value.X - bbox.X + padding),
-                (int)Math.Round(refPoint.Value.Y - bbox.Y + padding));
-            Cv2.Circle(vis, shiftedRef, 5, new Scalar(255, 0, 255), -1);
-            Cv2.Line(vis, shiftedRef, shiftedMin, new Scalar(0, 0, 255), 1, LineTypes.Link8);
-            Cv2.Line(vis, shiftedRef, shiftedMax, new Scalar(0, 255, 0), 1, LineTypes.Link8);
-        }
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(vis, new Dictionary<string, object>
-        {
-            { "ExtremaPoints", results.AllExtrema },
-            { "MinPoint", results.MinPoint },
-            { "MaxPoint", results.MaxPoint },
-            { "MinValue", results.MinValue },
-            { "MaxValue", results.MaxValue },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        })));
     }
 
-    private static ExtremaResult ComputeExtrema(List<Point2f> contour, string direction, Point2f? refPoint)
-    {
-        var values = contour
-            .Select(pt => (Point: pt, Value: GetExtremaValue(pt, direction, refPoint)))
-            .ToList();
-
-        var minPoint = OrderExtrema(values, direction, descending: false).First();
-        var maxPoint = OrderExtrema(values, direction, descending: true).First();
-
-        return new ExtremaResult
-        {
-            MinPoint = minPoint.Point,
-            MaxPoint = maxPoint.Point,
-            MinValue = minPoint.Value,
-            MaxValue = maxPoint.Value,
-            AllExtrema = AreSamePoint(minPoint.Point, maxPoint.Point)
-                ? new List<Point2f> { minPoint.Point }
-                : new List<Point2f> { minPoint.Point, maxPoint.Point }
-        };
-    }
-
-    private static double GetExtremaValue(Point2f pt, string direction, Point2f? refPoint)
-    {
-        return direction switch
-        {
-            "horizontal" or "x" => pt.X,
-            "vertical" or "y" => pt.Y,
-            "distance" when refPoint.HasValue => Distance(pt, refPoint.Value),
-            _ => pt.X
-        };
-    }
-
-    private static IOrderedEnumerable<(Point2f Point, double Value)> OrderExtrema(
-        IEnumerable<(Point2f Point, double Value)> values,
-        string direction,
-        bool descending)
-    {
-        return direction switch
-        {
-            "vertical" or "y" => descending
-                ? values.OrderByDescending(v => v.Value).ThenByDescending(v => v.Point.X).ThenByDescending(v => v.Point.Y)
-                : values.OrderBy(v => v.Value).ThenBy(v => v.Point.X).ThenBy(v => v.Point.Y),
-            "distance" => descending
-                ? values.OrderByDescending(v => v.Value).ThenByDescending(v => v.Point.X).ThenByDescending(v => v.Point.Y)
-                : values.OrderBy(v => v.Value).ThenBy(v => v.Point.X).ThenBy(v => v.Point.Y),
-            _ => descending
-                ? values.OrderByDescending(v => v.Value).ThenByDescending(v => v.Point.Y).ThenByDescending(v => v.Point.X)
-                : values.OrderBy(v => v.Value).ThenBy(v => v.Point.Y).ThenBy(v => v.Point.X)
-        };
-    }
-
-    private static bool AreSamePoint(Point2f a, Point2f b)
-    {
-        return Math.Abs(a.X - b.X) < 1e-6f && Math.Abs(a.Y - b.Y) < 1e-6f;
-    }
-
-    private static double Distance(Point2f a, Point2f b)
-    {
-        return Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
-    }
-
-    private bool TryGetContour(Dictionary<string, object>? inputs, out List<Point2f>? contour)
-    {
-        contour = null;
-        if (inputs?.TryGetValue("Contour", out var val) != true || val == null)
-            return false;
-
-        if (val is IEnumerable<Point2f> pts2f)
-        { contour = pts2f.ToList(); return true; }
-        if (val is IEnumerable<Point> pts)
-        { contour = pts.Select(p => new Point2f(p.X, p.Y)).ToList(); return true; }
-        if (val is Point[] arr)
-        { contour = arr.Select(p => new Point2f(p.X, p.Y)).ToList(); return true; }
-        if (val is Point2f[] arr2f)
-        { contour = arr2f.ToList(); return true; }
-        return false;
-    }
-
-    private static Point ToPoint(Point2f point)
-    {
-        return new Point((int)Math.Round(point.X), (int)Math.Round(point.Y));
-    }
-
-    private string GetString(Dictionary<string, object>? inputs, string key, string defaultVal) =>
-        inputs?.TryGetValue(key, out var v) == true ? v?.ToString() ?? defaultVal : defaultVal;
-
-    public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ContourExtremaCore.ValidateParameters(@operator);
 }
 
 public class ExtremaResult

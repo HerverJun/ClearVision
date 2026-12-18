@@ -268,6 +268,103 @@ public class PointCorrectionOperatorTests
         Assert.Contains("标定", meta.Description, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_TranslationRotationWithCustomPivotPortAndTargetPoints_ShouldOutputConsistentKinematicsAndPoints()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CorrectionMode", "TranslationRotation" },
+            { "RotationCenterMode", "Custom" },
+            { "RotationCenterX", "NaN" }, // 被 RotationCenter 输入端口覆盖并隔离
+            { "RotationCenterY", "NaN" },
+            { "OutputUnit", "mm" },
+            { "PixelSize", 0.5 }
+        });
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DetectedPoint", new Position(10, 20) },
+            { "ReferencePoint", new Position(30, 50) },
+            { "DetectedAngle", 0.0 },
+            { "ReferenceAngle", 90.0 },
+            { "RotationCenter", new Position(10, 10) },
+            { "TargetPoints", new List<Position> { new(10, 20), new(15, 20) } }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.NotNull(result.OutputData);
+        Assert.Equal(90.0, Convert.ToDouble(result.OutputData!["CorrectionAngle"]), 6);
+
+        // det=(10,20) 绕 C=(10,10) 逆时针(+90°)旋转后 det_rot = (10,10) + (0, -1; 1, 0)*(0,10) = (0, 10)；
+        // 到达 ref=(30,50) 所需平台平移 Δt_px = (30 - 0, 50 - 10) = (30, 40) px = (15, 20) mm
+        Assert.Equal(15.0, Convert.ToDouble(result.OutputData["CorrectionX"]), 6);
+        Assert.Equal(20.0, Convert.ToDouble(result.OutputData["CorrectionY"]), 6);
+        Assert.Equal("Pixel", Assert.IsType<string>(result.OutputData["TransformUnit"]));
+
+        var matrix = Assert.IsType<double[][]>(result.OutputData["TransformMatrix"]);
+        Assert.Equal(30.0, (matrix[0][0] * 10.0) + (matrix[0][1] * 20.0) + matrix[0][2], 6);
+        Assert.Equal(50.0, (matrix[1][0] * 10.0) + (matrix[1][1] * 20.0) + matrix[1][2], 6);
+
+        var correctedPoints = Assert.IsType<List<Position>>(result.OutputData["CorrectedPoints"]);
+        Assert.Equal(2, correctedPoints.Count);
+        Assert.Equal(30.0, correctedPoints[0].X, 6);
+        Assert.Equal(50.0, correctedPoints[0].Y, 6);
+        Assert.Equal(30.0, correctedPoints[1].X, 6);
+        Assert.Equal(55.0, correctedPoints[1].Y, 6);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PixelMode_ShouldIsolateStaleInvalidPixelSize()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CorrectionMode", "TranslationOnly" },
+            { "OutputUnit", "Pixel" },
+            { "PixelSize", -999.0 }
+        });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "DetectedPoint", new Position(5, 8) },
+            { "ReferencePoint", new Position(12, 20) }
+        });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(7.0, Convert.ToDouble(result.OutputData!["CorrectionX"]), 6);
+        Assert.Equal(12.0, Convert.ToDouble(result.OutputData["CorrectionY"]), 6);
+        Assert.Empty(Assert.IsType<List<Position>>(result.OutputData["CorrectedPoints"]));
+    }
+
+    [Fact]
+    public async Task ValidateParameters_ShouldNotRejectSatisfiedByInputPorts_AndExecuteShouldFailClosedWhenUnwired()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "CorrectionMode", "TranslationRotation" },
+            { "RotationCenterMode", "Custom" },
+            { "RotationCenterX", "NaN" },
+            { "RotationCenterY", 0.0 }
+        });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "DetectedPoint", new Position(0, 0) },
+            { "ReferencePoint", new Position(10, 10) }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("RotationCenterX", result.ErrorMessage ?? string.Empty);
+    }
+
     private static PointCorrectionOperator CreateSut()
     {
         return new PointCorrectionOperator(Substitute.For<ILogger<PointCorrectionOperator>>());

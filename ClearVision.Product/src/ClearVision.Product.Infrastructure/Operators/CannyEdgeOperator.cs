@@ -1,7 +1,8 @@
 // CannyEdgeOperator.cs
-// Canny 边缘检测算子
-// 对输入图像执行 Canny 边缘提取处理
+// 多算法边缘检测算子（Canny / Sobel / Scharr / Laplacian / OnnxEdge）
+// 支持条件参数物理隔离、CV_8U/CV_16U/CV_32F 高位深保精度连续浮点梯度提取与 ONNX 会话缓存推理
 // 作者：蘅芜君
+using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -17,24 +18,87 @@ namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
     DisplayName = "边缘检测",
-    Description = "使用 Canny 进行边缘检测，并可选自动阈值。",
+    Description = "支持 Canny、Sobel、Scharr、Laplacian 与 ONNX 深度边缘检测，具备条件参数隔离与高位深保精度梯度计算。",
     CategoryId = OperatorCategoryId.FeatureExtraction,
     IconName = "edge",
-    Keywords = new[] { "Edge", "Canny", "Contour", "Threshold" }
+    Keywords = new[] { "Edge", "Canny", "Sobel", "Scharr", "Laplacian", "Contour", "Threshold" },
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
-    Name = "Canny 多策略自适应梯度边缘与 ONNX 深度边缘检测",
-    CoreApi = "EnsureSingleChannelGray -> Cv2.GaussianBlur(可选) -> 自动阈值估算 / Cv2.Canny | OnnxRuntime InferenceSession -> Sigmoid/Threshold",
-    ImplementationStrategy = "支持双引擎切换：Canny 分支将输入量化至 8 位灰度，可选高斯平滑及四种自动阈值策略（灰度中值、70/90 梯度分位数、50/82 高召回分位数、梯度 Otsu）后执行非极大值抑制与滞后阈值追踪；OnnxEdge 分支基于引用计数缓存复用 ONNX 会话，推理边缘概率图（超出 [0,1] 自动施加 Sigmoid）并重采样二值化。",
-    TimeComplexity = "Canny 分支为 O(W*H*G^2)；OnnxEdge 分支取决于模型输入分辨率与网络计算量 FLOPs",
-    TypicalLatency = "1080p 图像标准 Canny 模式约 1.5~5 ms（开启梯度分位数自动阈值约 4~10 ms）；OnnxEdge 视模型规模而定",
+    Name = "多引擎保精度梯度/过零点边缘与 ONNX 深度边缘检测",
+    CoreApi = "EdgeDetectionCore + OperatorImageDepthHelper + Cv2.CheckRange(32F) -> Cv2.Canny(8U) / EdgeDetectionCore(16U/32F Canny & Sobel/Scharr/Laplacian) | OnnxRuntime InferenceSession -> Sigmoid/Threshold",
+    ImplementationStrategy = "支持五引擎切换与 CV_8U/CV_16U/CV_32F（1/3/4 通道）输入（CV_32F 前置拦截 NaN/Infinity）：CV_8U 在 Canny 模式下保持原生 8 位高速路径，CV_16U 与有限 CV_32F 直接提升至连续 0..255 浮点强度域（消除 8 位字节截断导致的亚 LSB 阶梯坍缩）执行可选高斯平滑、Sobel/Scharr 一阶导数或 Laplacian 二阶过零点检测、4 扇区非极大值抑制与高低双阈值滞后连通追踪；OnnxEdge 分支基于引用计数缓存复用 ONNX 会话，支持高位深安全张量归一化与概率二值化。",
+    TimeComplexity = "经典梯度/拉普拉斯分支为 O(W*H*(G + K))；OnnxEdge 分支取决于模型输入分辨率与网络计算量 FLOPs",
+    TypicalLatency = "1080p 图像标准 8U Canny 模式约 1.5~5 ms，高位深保精度浮点梯度约 6~18 ms；OnnxEdge 视模型规模而定",
     SpaceComplexity = "O(W*H)（ONNX 会话池最多缓存 4 个活跃模型实例）",
-    SuitableUseCases = new[] { "工件机械轮廓、台阶边缘、裂纹纹理及印刷边界的单像素级连续二值边缘提取。", "光照对比度波动场景下结合梯度分位数或梯度 Otsu 的免调参 Canny 边缘提取，以及复杂纹理背景下基于 ONNX 模型的语义边缘提取。" },
-    UnsuitableUseCases = new[] { "需要直接输出亚像素浮点边缘坐标与法向角度的高精度几何量测（应改用 SubpixelEdgeDetection 算子）。" },
-    KnownLimitations = new[] { "高深位输入（如 16U/32F）在进入 Canny 前会先线性映射为 8 位字节图像。", "OnnxEdge 模型输出经二值化截断后通常为多像素宽度的边缘带，未内置非极大值细化步骤。" },
+    SuitableUseCases = new[]
+    {
+        "工件机械轮廓、台阶边缘、裂纹纹理及印刷边界的单像素级连续二值边缘提取。",
+        "16 位工业相机与 32 位浮点预处理图像上的微弱对比度亚 8-bit LSB 台阶保精度边缘提取，以及复杂纹理背景下基于 ONNX 模型的语义边缘提取。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "需要直接输出亚像素浮点边缘坐标与法向角度的高精度几何量测（应改用 SubpixelEdgeDetection 算子）。"
+    },
+    KnownLimitations = new[]
+    {
+        "Sobel 与 Scharr 模式输出一阶梯度超阈值响应带（边缘宽度随平滑尺度与边缘斜坡宽度变化），单像素细化边缘请优先选用 Canny 或 Laplacian 模式。",
+        "OnnxEdge 模型输出经二值化截断后通常为多像素宽度的边缘带，未内置非极大值细化步骤。"
+    },
     Dependencies = new[] { "OpenCvSharp", "Microsoft.ML.OnnxRuntime" }
 )]
-[OperatorImageContractProvider(typeof(EdgeDetectionImageContractProvider))]
+[OperatorImageContractProvider(typeof(EdgeDetectionExactImageContractProvider))]
+[OperatorGenerationDependency(typeof(EdgeDetectionCore))]
+[OperatorGenerationDependency(typeof(EdgeDetectionExactImageContractProvider))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(ModelCatalog))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
+[OperatorParameterRule("AutoThreshold",
+    DisabledWhenAll = new[] { "Method==OnnxEdge" },
+    HiddenWhenAll = new[] { "Method==OnnxEdge" },
+    IgnoredWhenAll = new[] { "Method==OnnxEdge" },
+    ReasonCode = "EDGE_AUTO_THRESHOLD_ONLY_FOR_CLASSICAL_METHODS")]
+[OperatorParameterRule("Threshold1",
+    DisabledWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==true" },
+    HiddenWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==true" },
+    IgnoredWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==true" },
+    ReasonCode = "EDGE_THRESHOLD1_ONLY_FOR_MANUAL_CLASSICAL_METHODS")]
+[OperatorParameterRule("Threshold2",
+    DisabledWhenAny = new[] { "Method!=Canny", "AutoThreshold==true" },
+    HiddenWhenAny = new[] { "Method!=Canny", "AutoThreshold==true" },
+    IgnoredWhenAny = new[] { "Method!=Canny", "AutoThreshold==true" },
+    ReasonCode = "EDGE_THRESHOLD2_ONLY_FOR_MANUAL_CANNY")]
+[OperatorParameterRule("AutoThresholdStrategy",
+    DisabledWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==false" },
+    HiddenWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==false" },
+    IgnoredWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==false" },
+    ReasonCode = "EDGE_AUTO_STRATEGY_ONLY_WHEN_AUTO_THRESHOLD_ENABLED")]
+[OperatorParameterRule("AutoThresholdSigma",
+    DisabledWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==false", "AutoThresholdStrategy!=MedianIntensity" },
+    HiddenWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==false", "AutoThresholdStrategy!=MedianIntensity" },
+    IgnoredWhenAny = new[] { "Method==OnnxEdge", "AutoThreshold==false", "AutoThresholdStrategy!=MedianIntensity" },
+    ReasonCode = "EDGE_AUTO_SIGMA_ONLY_FOR_MEDIAN_INTENSITY_AUTO_THRESHOLD")]
+[OperatorParameterRule("EnableGaussianBlur",
+    DisabledWhenAll = new[] { "Method==OnnxEdge" },
+    HiddenWhenAll = new[] { "Method==OnnxEdge" },
+    IgnoredWhenAll = new[] { "Method==OnnxEdge" },
+    ReasonCode = "EDGE_GAUSSIAN_BLUR_ONLY_FOR_CLASSICAL_METHODS")]
+[OperatorParameterRule("GaussianKernelSize",
+    DisabledWhenAny = new[] { "Method==OnnxEdge", "EnableGaussianBlur==false" },
+    HiddenWhenAny = new[] { "Method==OnnxEdge", "EnableGaussianBlur==false" },
+    IgnoredWhenAny = new[] { "Method==OnnxEdge", "EnableGaussianBlur==false" },
+    ReasonCode = "EDGE_GAUSSIAN_KERNEL_ONLY_WHEN_BLUR_ENABLED")]
+[OperatorParameterRule("ApertureSize",
+    DisabledWhenAny = new[] { "Method==OnnxEdge", "Method==Scharr" },
+    HiddenWhenAny = new[] { "Method==OnnxEdge", "Method==Scharr" },
+    IgnoredWhenAny = new[] { "Method==OnnxEdge", "Method==Scharr" },
+    ReasonCode = "EDGE_APERTURE_ONLY_FOR_VARIABLE_KERNEL_CLASSICAL_METHODS")]
+[OperatorParameterRule("L2Gradient",
+    DisabledWhenAny = new[] { "Method==OnnxEdge", "Method==Laplacian" },
+    HiddenWhenAny = new[] { "Method==OnnxEdge", "Method==Laplacian" },
+    IgnoredWhenAny = new[] { "Method==OnnxEdge", "Method==Laplacian" },
+    ReasonCode = "EDGE_L2_GRADIENT_ONLY_FOR_FIRST_ORDER_GRADIENT_METHODS")]
 [OperatorParameterRule("EdgeModelPath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     RequiredWhenAll = new[] { "Method==OnnxEdge" }, DisabledWhenAll = new[] { "Method!=OnnxEdge" },
     HiddenWhenAll = new[] { "Method!=OnnxEdge" }, IgnoredWhenAll = new[] { "Method!=OnnxEdge" },
@@ -51,19 +115,28 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParameterRule("EdgeBinarizationThreshold", RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     DisabledWhenAll = new[] { "Method!=OnnxEdge" }, HiddenWhenAll = new[] { "Method!=OnnxEdge" },
     IgnoredWhenAll = new[] { "Method!=OnnxEdge" }, ReasonCode = "EDGE_BINARIZATION_ONLY_FOR_ONNX")]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待提取边缘的灰度图或彩色图像（Canny 分支内部转为 8 位单通道灰度，OnnxEdge 分支缩放转为归一化 RGB 张量）。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待提取边缘的输入图像，支持 CV_8U / CV_16U / CV_32F 位深的 1/3/4 通道灰度、BGR 或 BGRA 图像。")]
 [OutputPort("Image", "边缘图像", PortDataType.Image, Description = "提取出的 8 位单通道二值边缘掩膜图像（CV_8UC1，边缘像素为 255，背景为 0）。")]
 [OutputPort("Edges", "边缘PNG字节", PortDataType.Image, Description = "二值边缘图像的 PNG 编码字节数组（byte[]，通过 dst.ToBytes(.png) 导出，供跨节点序列化或兼容下游消费）。")]
-[OperatorParam("Method", "Method", "enum", DefaultValue = "Canny", Options = new[] { "Canny|Canny经典梯度边缘", "OnnxEdge|ONNX深度边缘模型" }, Description = "边缘提取算法引擎：Canny 采用经典高斯平滑与双阈值滞后连接，OnnxEdge 调用外部 ONNX 深度网络推理概率图后二值化。")]
-[OperatorParam("Threshold1", "Low Threshold", "double", DefaultValue = 50.0, Min = 0.0, Max = 255.0, Description = "Canny 双阈值滞后连接的低阈值（0~255，梯度高于该值且与强边缘连通的弱边缘像素予以保留；开启自动阈值时被覆盖）。")]
-[OperatorParam("Threshold2", "High Threshold", "double", DefaultValue = 150.0, Min = 0.0, Max = 255.0, Description = "Canny 双阈值滞后连接的高阈值（0~255，梯度高于该值的像素直接判定为强边缘种子；开启自动阈值时被覆盖）。")]
-[OperatorParam("AutoThreshold", "Auto Threshold", "bool", DefaultValue = false, Description = "在 Canny 模式下是否根据图像灰度或梯度分布自动估算高低双阈值（开启后忽略手动设置的 Threshold1 与 Threshold2）。")]
-[OperatorParam("AutoThresholdSigma", "Auto Threshold Sigma", "double", DefaultValue = 0.33, Min = 0.01, Max = 1.0, Description = "MedianIntensity 自动阈值策略下的中值浮动比例系数 σ（0.01~1.0，分别按 (1±σ)·Median 计算高低阈值）。")]
-[OperatorParam("AutoThresholdStrategy", "Auto Threshold Strategy", "enum", DefaultValue = "MedianIntensity", Options = new[] { "MedianIntensity|灰度中值浮动", "GradientPercentile|梯度幅值分位数(70%/90%)", "RecallGuardPercentile|高召回梯度分位数(50%/82%)", "OtsuGradient|梯度幅值Otsu分割" }, Description = "Canny 自动双阈值估算策略：支持基于灰度中值比例或基于 Sobel 梯度幅值直方图分位数/Otsu 的自适应策略。")]
-[OperatorParam("EnableGaussianBlur", "Enable Gaussian Blur", "bool", DefaultValue = true, Description = "在 Canny 梯度计算前是否执行 σ=1.0 的高斯平滑滤波以抑制高频噪声伪边缘。")]
+[OperatorParam("Method", "Method", "enum", DefaultValue = "Canny",
+    Options = new[]
+    {
+        "Canny|Canny经典双阈值边缘",
+        "Sobel|Sobel一阶梯度幅值边缘",
+        "Scharr|Scharr旋转对称梯度边缘",
+        "Laplacian|Laplacian二阶导数过零点边缘",
+        "OnnxEdge|ONNX深度边缘模型"
+    },
+    Description = "边缘提取算法引擎：支持经典 Canny 双阈值滞后连接、Sobel/Scharr 一阶梯度幅值边缘、Laplacian 二阶过零点边缘，以及外部 ONNX 深度网络边缘推理。")]
+[OperatorParam("Threshold1", "Low Threshold", "double", DefaultValue = 50.0, Min = 0.0, Max = 255.0, Description = "手动边缘阈值（0~255）：Canny 模式下为双阈值滞后连接的低阈值；Sobel/Scharr/Laplacian 模式下为梯度幅值或零交叉跳变强度的二值化阈值。")]
+[OperatorParam("Threshold2", "High Threshold", "double", DefaultValue = 150.0, Min = 0.0, Max = 255.0, Description = "仅 Canny 手动阈值模式生效：双阈值滞后连接的高阈值（0~255，梯度高于该值的像素直接判定为强边缘种子）。")]
+[OperatorParam("AutoThreshold", "Auto Threshold", "bool", DefaultValue = false, Description = "在经典梯度/拉普拉斯模式下是否根据图像灰度或梯度响应分布自动估算阈值（开启后忽略手动设置的 Threshold1 与 Threshold2）。")]
+[OperatorParam("AutoThresholdSigma", "Auto Threshold Sigma", "double", DefaultValue = 0.33, Min = 0.01, Max = 1.0, Description = "仅 MedianIntensity 自动阈值策略生效：灰度中值浮动比例系数 σ（0.01~1.0，分别按 (1±σ)·Median 计算高低阈值）。")]
+[OperatorParam("AutoThresholdStrategy", "Auto Threshold Strategy", "enum", DefaultValue = "MedianIntensity", Options = new[] { "MedianIntensity|灰度中值浮动", "GradientPercentile|梯度幅值分位数(70%/90%)", "RecallGuardPercentile|高召回梯度分位数(50%/82%)", "OtsuGradient|梯度幅值Otsu分割" }, Description = "经典边缘检测自动阈值估算策略：支持基于灰度中值比例或基于梯度/响应直方图分位数与 Otsu 的自适应策略。")]
+[OperatorParam("EnableGaussianBlur", "Enable Gaussian Blur", "bool", DefaultValue = true, Description = "在经典梯度/拉普拉斯计算前是否执行 σ=1.0 的高斯平滑滤波以抑制高频噪声伪边缘。")]
 [OperatorParam("GaussianKernelSize", "Gaussian Kernel Size", "int", DefaultValue = 5, Min = 3, Max = 15, Description = "前置高斯平滑核的边长尺寸（3~15 px，传入偶数时在运行时自动加 1 转为奇数）。")]
-[OperatorParam("ApertureSize", "Sobel Aperture Size", "enum", DefaultValue = "3", Options = new[] { "3|3x3标准Sobel核", "5|5x5宽感受野Sobel核", "7|7x7大尺度抗噪Sobel核" }, Description = "Canny 内部计算梯度导数的 Sobel 算子孔径尺寸（核越大抗噪越强但梯度幅值量纲随之放大）。")]
-[OperatorParam("L2Gradient", "L2 梯度", "bool", DefaultValue = false, Description = "使用 L2 范数计算梯度幅值，更精确但稍慢")]
+[OperatorParam("ApertureSize", "Sobel Aperture Size", "enum", DefaultValue = "3", Options = new[] { "3|3x3标准导数核", "5|5x5宽感受野导数核", "7|7x7大尺度抗噪导数核" }, Description = "Canny、Sobel 与 Laplacian 模式下的空间导数算子孔径尺寸（3/5/7；Scharr 模式固定为 3x3 旋转对称核）。")]
+[OperatorParam("L2Gradient", "L2 梯度", "bool", DefaultValue = false, Description = "在一阶梯度模式（Canny/Sobel/Scharr）下使用精确欧氏 L2 范数 sqrt(Gx^2+Gy^2) 替代 L1 范数 |Gx|+|Gy| 计算梯度幅值。")]
 [OperatorParam("EdgeModelPath", "Edge Model Path", "file", DefaultValue = "", IsRequired = false, Description = "OnnxEdge 模式下的本地 ONNX 边缘检测模型文件路径（与 EdgeModelId 二选一配置）。")]
 [OperatorParam("EdgeModelId", "Edge Model Id", "string", DefaultValue = "", IsRequired = false, Description = "OnnxEdge 模式下在模型目录清单中注册的边缘模型唯一标识符（与 EdgeModelPath 互斥）。")]
 [OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "", IsRequired = false, Description = "OnnxEdge 模式下配合 EdgeModelId 解析模型文件路径的可选自定义模型目录清单文件路径。")]
@@ -85,26 +158,20 @@ public class CannyEdgeOperator : OperatorBase
     {
     }
 
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        EdgeDetectionCore.ValidateParameters(@operator);
+
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
         }
-
-        var method = GetStringParam(@operator, "Method", "Canny");
-        var threshold1 = GetDoubleParam(@operator, "Threshold1", 50.0, 0, 255);
-        var threshold2 = GetDoubleParam(@operator, "Threshold2", 150.0, 0, 255);
-        var autoThreshold = GetBoolParam(@operator, "AutoThreshold", false);
-        var autoThresholdSigma = GetDoubleParam(@operator, "AutoThresholdSigma", 0.33, 0.01, 1.0);
-        var autoThresholdStrategy = GetStringParam(@operator, "AutoThresholdStrategy", "MedianIntensity");
-        var enableGaussianBlur = GetBoolParam(@operator, "EnableGaussianBlur", true);
-        var gaussianKernelSize = GetIntParam(@operator, "GaussianKernelSize", 5, 1, 31);
-        var apertureSize = GetIntParam(@operator, "ApertureSize", 3, 3, 7);
-        var l2Gradient = GetBoolParam(@operator, "L2Gradient", false);
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -112,48 +179,74 @@ public class CannyEdgeOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
-        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
-        using var workingGray = OperatorImageDepthHelper.ConvertSingleChannelToByte(gray, out _, out _);
-
-        if (method.Equals("OnnxEdge", StringComparison.OrdinalIgnoreCase))
+        var depth = src.Depth();
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(depth);
+        var hasNonFiniteFloat = depth == MatType.CV_32F && !Cv2.CheckRange(src, quiet: true);
+        if (!EdgeDetectionCore.TryValidateImageLayout(depthName, src.Channels(), hasNonFiniteFloat, out var layoutError))
         {
-            return Task.FromResult(ExecuteOnnxEdge(@operator, src, workingGray));
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError));
         }
 
-        using var processedSrc = new Mat();
-        if (enableGaussianBlur)
+        if (!EdgeDetectionCore.TryResolveParameters(@operator, out var settings, out var paramError))
         {
-            if (gaussianKernelSize % 2 == 0)
-            {
-                gaussianKernelSize++;
-            }
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
 
-            Cv2.GaussianBlur(workingGray, processedSrc, new Size(gaussianKernelSize, gaussianKernelSize), 1.0);
+        using var grayNative = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        if (depth == MatType.CV_32F && !Cv2.CheckRange(grayNative, quiet: true))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                "IMAGE_NONFINITE_INPUT: Grayscale floating-point image contains non-finite values (NaN or Infinity)."));
+        }
+
+        if (settings.Method == EdgeDetectionMethod.OnnxEdge)
+        {
+            return Task.FromResult(ExecuteOnnxEdge(in settings, src, grayNative.Size(), grayNative.Depth()));
+        }
+
+        // CV_8U + Canny 保持原生 8 位 OpenCV 高速路径，保证既有黄金基准 100% 零漂移
+        if (depth == MatType.CV_8U && settings.Method == EdgeDetectionMethod.Canny)
+        {
+            return Task.FromResult(ExecuteNative8BitCanny(grayNative, in settings));
+        }
+
+        // CV_16U / CV_32F 高位深 Canny 以及全部位深下的 Sobel / Scharr / Laplacian：走纯托管连续浮点保精度梯度路径
+        return Task.FromResult(ExecuteManagedHighPrecisionClassical(grayNative, depth, in settings));
+    }
+
+    private OperatorExecutionOutput ExecuteNative8BitCanny(Mat gray8u, in EdgeDetectionSettings settings)
+    {
+        using var processedSrc = new Mat();
+        if (settings.EffectiveEnableGaussianBlur)
+        {
+            var ksize = settings.EffectiveGaussianKernelSize;
+            Cv2.GaussianBlur(gray8u, processedSrc, new Size(ksize, ksize), EdgeDetectionCore.DefaultGaussianBlurSigma);
         }
         else
         {
-            workingGray.CopyTo(processedSrc);
+            gray8u.CopyTo(processedSrc);
         }
 
-        if (autoThreshold)
+        var threshold1 = settings.EffectiveThreshold1;
+        var threshold2 = settings.EffectiveThreshold2;
+        if (settings.EffectiveAutoThreshold)
         {
-            if (autoThresholdStrategy.Equals("GradientPercentile", StringComparison.OrdinalIgnoreCase))
+            switch (settings.EffectiveAutoStrategy)
             {
-                (threshold1, threshold2) = ComputeGradientPercentileThresholds(processedSrc);
-            }
-            else if (autoThresholdStrategy.Equals("RecallGuardPercentile", StringComparison.OrdinalIgnoreCase))
-            {
-                (threshold1, threshold2) = ComputeGradientPercentileThresholds(processedSrc, 0.50, 0.82);
-            }
-            else if (autoThresholdStrategy.Equals("OtsuGradient", StringComparison.OrdinalIgnoreCase))
-            {
-                (threshold1, threshold2) = ComputeOtsuGradientThresholds(processedSrc);
-            }
-            else
-            {
-                var median = ComputeMedianIntensity(processedSrc);
-                threshold1 = Math.Clamp((1.0 - autoThresholdSigma) * median, 0.0, 255.0);
-                threshold2 = Math.Clamp((1.0 + autoThresholdSigma) * median, 0.0, 255.0);
+                case EdgeDetectionAutoStrategy.GradientPercentile:
+                    (threshold1, threshold2) = ComputeGradientPercentileThresholds8Bit(processedSrc, 0.70, 0.90);
+                    break;
+                case EdgeDetectionAutoStrategy.RecallGuardPercentile:
+                    (threshold1, threshold2) = ComputeGradientPercentileThresholds8Bit(processedSrc, 0.50, 0.82);
+                    break;
+                case EdgeDetectionAutoStrategy.OtsuGradient:
+                    (threshold1, threshold2) = ComputeOtsuGradientThresholds8Bit(processedSrc);
+                    break;
+                default:
+                    var median = ComputeMedianIntensity8Bit(processedSrc);
+                    threshold1 = Math.Clamp((1.0 - settings.EffectiveAutoThresholdSigma) * median, 0.0, 255.0);
+                    threshold2 = Math.Clamp((1.0 + settings.EffectiveAutoThresholdSigma) * median, 0.0, 255.0);
+                    break;
             }
 
             if (threshold2 <= threshold1)
@@ -162,150 +255,109 @@ public class CannyEdgeOperator : OperatorBase
             }
         }
 
-        var dst = new Mat();
-        Cv2.Canny(processedSrc, dst, threshold1, threshold2, apertureSize, l2Gradient);
-        var edgePixelRatio = dst.Width > 0 && dst.Height > 0
-            ? (double)Cv2.CountNonZero(dst) / (dst.Width * dst.Height)
-            : 0.0;
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+        Mat? dst = null;
+        try
         {
-            { "Edges", dst.ToBytes(".png") },
-            { "Method", method },
-            { "Threshold1Used", threshold1 },
-            { "Threshold2Used", threshold2 },
-            { "AutoThreshold", autoThreshold },
-            { "AutoThresholdStrategy", autoThresholdStrategy },
-            { "EdgePixelRatio", edgePixelRatio },
-            { "InputBitDepth", gray.Depth().ToString() }
-        })));
+            dst = new Mat();
+            Cv2.Canny(processedSrc, dst, threshold1, threshold2, settings.EffectiveApertureSize, settings.EffectiveL2Gradient);
+            var edgePixelRatio = dst.Width > 0 && dst.Height > 0
+                ? (double)Cv2.CountNonZero(dst) / ((long)dst.Width * dst.Height)
+                : 0.0;
+            var pngBytes = dst.ToBytes(".png");
+
+            return OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+            {
+                { "Edges", pngBytes },
+                { "Method", settings.CanonicalMethodName },
+                { "Threshold1Used", threshold1 },
+                { "Threshold2Used", threshold2 },
+                { "AutoThreshold", settings.EffectiveAutoThreshold },
+                { "AutoThresholdStrategy", settings.EffectiveAutoStrategyName },
+                { "EdgePixelRatio", edgePixelRatio },
+                { "InputBitDepth", gray8u.Depth().ToString() }
+            }));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            dst?.Dispose();
+            throw;
+        }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    private OperatorExecutionOutput ExecuteManagedHighPrecisionClassical(
+        Mat grayNative,
+        MatType depth,
+        in EdgeDetectionSettings settings)
     {
-        var threshold1 = GetDoubleParam(@operator, "Threshold1", 50.0);
-        var threshold2 = GetDoubleParam(@operator, "Threshold2", 150.0);
-        var autoThresholdSigma = GetDoubleParam(@operator, "AutoThresholdSigma", 0.33);
-        var method = GetStringParam(@operator, "Method", "Canny");
+        var width = grayNative.Cols;
+        var height = grayNative.Rows;
+        EdgeDetectionBufferExecutionResult coreResult;
 
-        var validMethods = new[] { "Canny", "OnnxEdge" };
-        if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        if (depth == MatType.CV_8U)
         {
-            return ValidationResult.Invalid("Method must be Canny or OnnxEdge.");
+            var pixels = ExtractSingleChannelUInt8(grayNative);
+            coreResult = EdgeDetectionCore.ExecuteClassicalUInt8(pixels, width, height, in settings);
         }
-
-        if (threshold1 < 0 || threshold1 > 255)
+        else if (depth == MatType.CV_16U)
         {
-            return ValidationResult.Invalid("Threshold1 must be between 0 and 255.");
+            var pixels = ExtractSingleChannelUInt16(grayNative);
+            coreResult = EdgeDetectionCore.ExecuteClassicalUInt16(pixels, width, height, in settings);
         }
-
-        if (threshold2 < 0 || threshold2 > 255)
+        else if (depth == MatType.CV_32F)
         {
-            return ValidationResult.Invalid("Threshold2 must be between 0 and 255.");
-        }
-
-        if (autoThresholdSigma <= 0 || autoThresholdSigma > 1.0)
-        {
-            return ValidationResult.Invalid("AutoThresholdSigma must be in (0, 1].");
-        }
-
-        var autoThresholdStrategy = GetStringParam(@operator, "AutoThresholdStrategy", "MedianIntensity");
-        var validAutoThresholdStrategies = new[] { "MedianIntensity", "GradientPercentile", "RecallGuardPercentile", "OtsuGradient" };
-        if (!validAutoThresholdStrategies.Contains(autoThresholdStrategy, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("AutoThresholdStrategy must be MedianIntensity, GradientPercentile, RecallGuardPercentile or OtsuGradient.");
-        }
-
-        if (method.Equals("OnnxEdge", StringComparison.OrdinalIgnoreCase))
-        {
-            var hasModelSource =
-                !string.IsNullOrWhiteSpace(GetStringParam(@operator, "EdgeModelPath", string.Empty)) ||
-                !string.IsNullOrWhiteSpace(GetStringParam(@operator, "EdgeModelId", string.Empty)) ||
-                !string.IsNullOrWhiteSpace(GetStringParam(@operator, "ModelCatalogPath", string.Empty));
-            if (!hasModelSource)
+            var pixels = ExtractSingleChannelFloat32(grayNative);
+            if (!EdgeDetectionCore.TryExecuteClassicalFloat32(pixels, width, height, in settings, out coreResult, out var floatError))
             {
-                return ValidationResult.Invalid("OnnxEdge requires EdgeModelPath, EdgeModelId, or ModelCatalogPath.");
-            }
-
-            var edgeThreshold = GetDoubleParam(@operator, "EdgeBinarizationThreshold", 0.5);
-            if (edgeThreshold is < 0 or > 1)
-            {
-                return ValidationResult.Invalid("EdgeBinarizationThreshold must be between 0 and 1.");
+                return OperatorExecutionOutput.Failure(floatError);
             }
         }
-
-        return ValidationResult.Valid();
-    }
-
-    private static (double Low, double High) ComputeGradientPercentileThresholds(Mat gray)
-    {
-        return ComputeGradientPercentileThresholds(gray, 0.70, 0.90);
-    }
-
-    private static (double Low, double High) ComputeGradientPercentileThresholds(Mat gray, double lowPercentile, double highPercentile)
-    {
-        using var gradX = new Mat();
-        using var gradY = new Mat();
-        using var magnitude = new Mat();
-        Cv2.Sobel(gray, gradX, MatType.CV_32FC1, 1, 0, 3);
-        Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, 3);
-        Cv2.Magnitude(gradX, gradY, magnitude);
-
-        var low = EstimatePositivePercentile(magnitude, lowPercentile);
-        var high = EstimatePositivePercentile(magnitude, highPercentile);
-        if (high <= 0.0)
+        else
         {
-            var fallbackMedian = ComputeMedianIntensity(gray);
-            return (
-                Math.Clamp(fallbackMedian * 0.67, 0.0, 255.0),
-                Math.Clamp(Math.Max(fallbackMedian * 1.33, fallbackMedian + 1.0), 1.0, 255.0));
+            return OperatorExecutionOutput.Failure($"IMAGE_DEPTH_UNSUPPORTED: Unsupported image depth {depth}.");
         }
 
-        if (high <= low)
+        Mat? dst = null;
+        try
         {
-            high = low * 1.5;
-        }
+            dst = WriteByteMaskToMat(coreResult.EdgeMask, width, height);
+            var pngBytes = dst.ToBytes(".png");
 
-        low = Math.Max(1.0, low);
-        high = Math.Max(low + 1.0, high);
-        return (low, high);
+            return OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+            {
+                { "Edges", pngBytes },
+                { "Method", settings.CanonicalMethodName },
+                { "Threshold1Used", coreResult.Threshold1Used },
+                { "Threshold2Used", coreResult.Threshold2Used },
+                { "AutoThreshold", settings.EffectiveAutoThreshold },
+                { "AutoThresholdStrategy", settings.EffectiveAutoStrategyName },
+                { "EdgePixelRatio", coreResult.EdgePixelRatio },
+                { "InputBitDepth", depth.ToString() }
+            }));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            dst?.Dispose();
+            throw;
+        }
     }
 
-    private static (double Low, double High) ComputeOtsuGradientThresholds(Mat gray)
+    private OperatorExecutionOutput ExecuteOnnxEdge(
+        in EdgeDetectionSettings settings,
+        Mat src,
+        Size targetSize,
+        MatType sourceDepth)
     {
-        using var gradX = new Mat();
-        using var gradY = new Mat();
-        using var magnitude = new Mat();
-        using var magnitudeByte = new Mat();
-        using var otsuMask = new Mat();
-        Cv2.Sobel(gray, gradX, MatType.CV_32FC1, 1, 0, 3);
-        Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, 3);
-        Cv2.Magnitude(gradX, gradY, magnitude);
-        Cv2.Normalize(magnitude, magnitudeByte, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
-        var otsu = Cv2.Threshold(magnitudeByte, otsuMask, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
-        if (otsu <= 0)
-        {
-            return ComputeGradientPercentileThresholds(gray, 0.55, 0.85);
-        }
-
-        var low = Math.Clamp(otsu * 0.50, 1.0, 255.0);
-        var high = Math.Clamp(Math.Max(low + 1.0, otsu * 1.15), 1.0, 255.0);
-        return (low, high);
-    }
-
-    private OperatorExecutionOutput ExecuteOnnxEdge(Operator @operator, Mat src, Mat gray)
-    {
-        var edgeThreshold = GetDoubleParam(@operator, "EdgeBinarizationThreshold", 0.5, 0, 1);
+        var edgeThreshold = settings.EffectiveEdgeBinarizationThreshold;
         ResolvedModelTarget modelTarget;
         try
         {
             modelTarget = ModelCatalog.ResolveExplicitOrCatalog(
-                GetStringParam(@operator, "EdgeModelPath", string.Empty),
-                GetStringParam(@operator, "EdgeModelId", string.Empty),
-                GetStringParam(@operator, "ModelCatalogPath", string.Empty),
+                settings.EffectiveEdgeModelPath,
+                settings.EffectiveEdgeModelId,
+                settings.EffectiveModelCatalogPath,
                 SupportedEdgeCatalogTypes);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return OperatorExecutionOutput.Failure($"Edge model could not be resolved: {ex.Message}");
         }
@@ -332,32 +384,190 @@ public class CannyEdgeOperator : OperatorBase
 
         using var probability = EdgeOutputToProbabilityMap(firstOutput.AsTensor<float>(), inputWidth, inputHeight);
         using var resizedProbability = new Mat();
-        Cv2.Resize(probability, resizedProbability, gray.Size(), 0, 0, InterpolationFlags.Linear);
+        Cv2.Resize(probability, resizedProbability, targetSize, 0, 0, InterpolationFlags.Linear);
 
         using var probabilityByte = new Mat();
         resizedProbability.ConvertTo(probabilityByte, MatType.CV_8UC1, 255.0);
-        var dst = new Mat();
-        Cv2.Threshold(probabilityByte, dst, Math.Clamp(edgeThreshold, 0, 1) * 255.0, 255, ThresholdTypes.Binary);
 
-        var edgePixelRatio = dst.Width > 0 && dst.Height > 0
-            ? (double)Cv2.CountNonZero(dst) / (dst.Width * dst.Height)
-            : 0.0;
-
-        return OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+        Mat? dst = null;
+        try
         {
-            { "Edges", dst.ToBytes(".png") },
-            { "Method", "OnnxEdge" },
-            { "Threshold1Used", 0.0 },
-            { "Threshold2Used", 0.0 },
-            { "AutoThreshold", false },
-            { "AutoThresholdStrategy", "OnnxEdge" },
-            { "EdgeBinarizationThreshold", edgeThreshold },
-            { "EdgePixelRatio", edgePixelRatio },
-            { "ModelSource", modelTarget.Source },
-            { "EdgeModelId", modelTarget.ModelId },
-            { "ResolvedModelCatalogPath", modelTarget.CatalogPath },
-            { "InputBitDepth", gray.Depth().ToString() }
-        }));
+            dst = new Mat();
+            Cv2.Threshold(probabilityByte, dst, Math.Clamp(edgeThreshold, 0.0, 1.0) * 255.0, 255, ThresholdTypes.Binary);
+
+            var edgePixelRatio = dst.Width > 0 && dst.Height > 0
+                ? (double)Cv2.CountNonZero(dst) / ((long)dst.Width * dst.Height)
+                : 0.0;
+            var pngBytes = dst.ToBytes(".png");
+
+            return OperatorExecutionOutput.Success(CreateImageOutput(dst, new Dictionary<string, object>
+            {
+                { "Edges", pngBytes },
+                { "Method", "OnnxEdge" },
+                { "Threshold1Used", 0.0 },
+                { "Threshold2Used", 0.0 },
+                { "AutoThreshold", false },
+                { "AutoThresholdStrategy", "OnnxEdge" },
+                { "EdgeBinarizationThreshold", edgeThreshold },
+                { "EdgePixelRatio", edgePixelRatio },
+                { "ModelSource", modelTarget.Source },
+                { "EdgeModelId", modelTarget.ModelId },
+                { "ResolvedModelCatalogPath", modelTarget.CatalogPath },
+                { "InputBitDepth", sourceDepth.ToString() }
+            }));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            dst?.Dispose();
+            throw;
+        }
+    }
+
+    private static byte[] ExtractSingleChannelUInt8(Mat gray8u)
+    {
+        var width = gray8u.Cols;
+        var height = gray8u.Rows;
+        var buffer = new byte[width * height];
+        if (gray8u.IsContinuous())
+        {
+            Marshal.Copy(gray8u.Data, buffer, 0, buffer.Length);
+            return buffer;
+        }
+
+        var step = (long)gray8u.Step();
+        unsafe
+        {
+            var basePtr = (byte*)gray8u.DataPointer;
+            for (var y = 0; y < height; y++)
+            {
+                Marshal.Copy((nint)(basePtr + (y * step)), buffer, y * width, width);
+            }
+        }
+
+        return buffer;
+    }
+
+    private static ushort[] ExtractSingleChannelUInt16(Mat gray16u)
+    {
+        var width = gray16u.Cols;
+        var height = gray16u.Rows;
+        var buffer = new ushort[width * height];
+        var step = (long)gray16u.Step();
+        unsafe
+        {
+            var basePtr = (byte*)gray16u.DataPointer;
+            fixed (ushort* dstBase = buffer)
+            {
+                var rowBytes = (long)width * sizeof(ushort);
+                for (var y = 0; y < height; y++)
+                {
+                    Buffer.MemoryCopy(
+                        basePtr + (y * step),
+                        dstBase + (y * width),
+                        rowBytes,
+                        rowBytes);
+                }
+            }
+        }
+
+        return buffer;
+    }
+
+    private static float[] ExtractSingleChannelFloat32(Mat gray32f)
+    {
+        var width = gray32f.Cols;
+        var height = gray32f.Rows;
+        var buffer = new float[width * height];
+        if (gray32f.IsContinuous())
+        {
+            Marshal.Copy(gray32f.Data, buffer, 0, buffer.Length);
+            return buffer;
+        }
+
+        var step = (long)gray32f.Step();
+        unsafe
+        {
+            var basePtr = (byte*)gray32f.DataPointer;
+            for (var y = 0; y < height; y++)
+            {
+                Marshal.Copy((nint)(basePtr + (y * step)), buffer, y * width, width);
+            }
+        }
+
+        return buffer;
+    }
+
+    private static Mat WriteByteMaskToMat(byte[] mask, int width, int height)
+    {
+        var dst = new Mat(height, width, MatType.CV_8UC1);
+        if (dst.IsContinuous())
+        {
+            Marshal.Copy(mask, 0, dst.Data, mask.Length);
+            return dst;
+        }
+
+        var step = (long)dst.Step();
+        unsafe
+        {
+            var basePtr = (byte*)dst.DataPointer;
+            for (var y = 0; y < height; y++)
+            {
+                Marshal.Copy(mask, y * width, (nint)(basePtr + (y * step)), width);
+            }
+        }
+
+        return dst;
+    }
+
+    private static (double Low, double High) ComputeGradientPercentileThresholds8Bit(Mat gray, double lowPercentile, double highPercentile)
+    {
+        using var gradX = new Mat();
+        using var gradY = new Mat();
+        using var magnitude = new Mat();
+        Cv2.Sobel(gray, gradX, MatType.CV_32FC1, 1, 0, 3);
+        Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, 3);
+        Cv2.Magnitude(gradX, gradY, magnitude);
+
+        var low = EstimatePositivePercentile(magnitude, lowPercentile);
+        var high = EstimatePositivePercentile(magnitude, highPercentile);
+        if (high <= 0.0)
+        {
+            var fallbackMedian = ComputeMedianIntensity8Bit(gray);
+            return (
+                Math.Clamp(fallbackMedian * 0.67, 0.0, 255.0),
+                Math.Clamp(Math.Max(fallbackMedian * 1.33, fallbackMedian + 1.0), 1.0, 255.0));
+        }
+
+        if (high <= low)
+        {
+            high = low * 1.5;
+        }
+
+        low = Math.Max(1.0, low);
+        high = Math.Max(low + 1.0, high);
+        return (low, high);
+    }
+
+    private static (double Low, double High) ComputeOtsuGradientThresholds8Bit(Mat gray)
+    {
+        using var gradX = new Mat();
+        using var gradY = new Mat();
+        using var magnitude = new Mat();
+        using var magnitudeByte = new Mat();
+        using var otsuMask = new Mat();
+        Cv2.Sobel(gray, gradX, MatType.CV_32FC1, 1, 0, 3);
+        Cv2.Sobel(gray, gradY, MatType.CV_32FC1, 0, 1, 3);
+        Cv2.Magnitude(gradX, gradY, magnitude);
+        Cv2.Normalize(magnitude, magnitudeByte, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
+        var otsu = Cv2.Threshold(magnitudeByte, otsuMask, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        if (otsu <= 0)
+        {
+            return ComputeGradientPercentileThresholds8Bit(gray, 0.55, 0.85);
+        }
+
+        var low = Math.Clamp(otsu * 0.50, 1.0, 255.0);
+        var high = Math.Clamp(Math.Max(low + 1.0, otsu * 1.15), 1.0, 255.0);
+        return (low, high);
     }
 
     private static (int Height, int Width) ResolveOnnxInputSize(IReadOnlyList<int> dimensions, Size fallback)
@@ -374,6 +584,12 @@ public class CannyEdgeOperator : OperatorBase
 
     internal static DenseTensor<float> BuildOnnxEdgeInput(Mat src, int width, int height)
     {
+        var depth = src.Depth();
+        if (depth == MatType.CV_32F && !Cv2.CheckRange(src, quiet: true))
+        {
+            throw new InvalidOperationException("IMAGE_NONFINITE_INPUT: Input floating-point image contains non-finite values (NaN or Infinity).");
+        }
+
         using var resized = new Mat();
         Cv2.Resize(src, resized, new Size(width, height), 0, 0, InterpolationFlags.Linear);
         using var rgb = new Mat();
@@ -395,28 +611,89 @@ public class CannyEdgeOperator : OperatorBase
         var tensor = new DenseTensor<float>([1, 3, height, width]);
         var planeSize = width * height;
         var bufferSpan = tensor.Buffer.Span;
-        const float inv255 = 1f / 255f;
         var step = (long)rgb.Step();
 
-        unsafe
+        if (depth == MatType.CV_8U)
         {
-            var basePtr = (byte*)rgb.DataPointer;
-            for (var y = 0; y < height; y++)
+            const float inv255 = 1f / 255f;
+            unsafe
             {
-                var rowPtr = basePtr + (y * step);
-                var rowOffset = y * width;
-                for (var x = 0; x < width; x++)
+                var basePtr = (byte*)rgb.DataPointer;
+                for (var y = 0; y < height; y++)
                 {
-                    var pixelOffset = x * 3;
-                    var dstIndex = rowOffset + x;
-                    bufferSpan[dstIndex] = rowPtr[pixelOffset] * inv255;
-                    bufferSpan[planeSize + dstIndex] = rowPtr[pixelOffset + 1] * inv255;
-                    bufferSpan[(planeSize * 2) + dstIndex] = rowPtr[pixelOffset + 2] * inv255;
+                    var rowPtr = basePtr + (y * step);
+                    var rowOffset = y * width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var pixelOffset = x * 3;
+                        var dstIndex = rowOffset + x;
+                        bufferSpan[dstIndex] = rowPtr[pixelOffset] * inv255;
+                        bufferSpan[planeSize + dstIndex] = rowPtr[pixelOffset + 1] * inv255;
+                        bufferSpan[(planeSize * 2) + dstIndex] = rowPtr[pixelOffset + 2] * inv255;
+                    }
                 }
             }
+
+            return tensor;
         }
 
-        return tensor;
+        if (depth == MatType.CV_16U)
+        {
+            const float inv65535 = 1f / ushort.MaxValue;
+            unsafe
+            {
+                var basePtr = (byte*)rgb.DataPointer;
+                for (var y = 0; y < height; y++)
+                {
+                    var rowPtr = (ushort*)(basePtr + (y * step));
+                    var rowOffset = y * width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var pixelOffset = x * 3;
+                        var dstIndex = rowOffset + x;
+                        bufferSpan[dstIndex] = rowPtr[pixelOffset] * inv65535;
+                        bufferSpan[planeSize + dstIndex] = rowPtr[pixelOffset + 1] * inv65535;
+                        bufferSpan[(planeSize * 2) + dstIndex] = rowPtr[pixelOffset + 2] * inv65535;
+                    }
+                }
+            }
+
+            return tensor;
+        }
+
+        if (depth == MatType.CV_32F)
+        {
+            using var rgbFlat = rgb.Reshape(1);
+            Cv2.MinMaxLoc(rgbFlat, out double minVal, out double maxVal);
+            if (!EdgeDetectionCore.TryPlanContinuousIntensityDomain("CV_32F", minVal, maxVal, out var plan, out var planError))
+            {
+                throw new InvalidOperationException(planError);
+            }
+
+            var invUnitScale = plan.IsConstant ? 0.0 : plan.ScaleToContinuousByteDomain / 255.0;
+            var offset = plan.OffsetBeforeScale;
+            unsafe
+            {
+                var basePtr = (byte*)rgb.DataPointer;
+                for (var y = 0; y < height; y++)
+                {
+                    var rowPtr = (float*)(basePtr + (y * step));
+                    var rowOffset = y * width;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var pixelOffset = x * 3;
+                        var dstIndex = rowOffset + x;
+                        bufferSpan[dstIndex] = (float)Math.Clamp((rowPtr[pixelOffset] - offset) * invUnitScale, 0.0, 1.0);
+                        bufferSpan[planeSize + dstIndex] = (float)Math.Clamp((rowPtr[pixelOffset + 1] - offset) * invUnitScale, 0.0, 1.0);
+                        bufferSpan[(planeSize * 2) + dstIndex] = (float)Math.Clamp((rowPtr[pixelOffset + 2] - offset) * invUnitScale, 0.0, 1.0);
+                    }
+                }
+            }
+
+            return tensor;
+        }
+
+        throw new InvalidOperationException($"IMAGE_DEPTH_UNSUPPORTED: Unsupported image depth for ONNX edge input: {depth}.");
     }
 
     internal static Mat EdgeOutputToProbabilityMap(Tensor<float> output, int fallbackWidth, int fallbackHeight)
@@ -602,7 +879,7 @@ public class CannyEdgeOperator : OperatorBase
         return values[index];
     }
 
-    private static double ComputeMedianIntensity(Mat gray)
+    private static double ComputeMedianIntensity8Bit(Mat gray)
     {
         using var hist = new Mat();
         Cv2.CalcHist(
