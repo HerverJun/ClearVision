@@ -147,6 +147,7 @@ public sealed partial class RuntimePackageValidator
 
         ValidateProjectAssetsRoot(package, result);
         await ValidateProjectAssetsAsync(package, result, cancellationToken);
+        await ValidateBundledResourcesAsync(package, result, cancellationToken);
         await ScanForSecretsAsync(package.RootPath, result, cancellationToken);
 
         return result;
@@ -345,6 +346,183 @@ public sealed partial class RuntimePackageValidator
         }
 
         validateAsset(manifestAsset, asset, result);
+    }
+
+    private static async Task ValidateBundledResourcesAsync(
+        RuntimePackage package,
+        RuntimePackageValidationResult result,
+        CancellationToken cancellationToken)
+    {
+        var relativeManifestPath = string.IsNullOrWhiteSpace(package.Manifest.FieldExtensions.ModelAssets)
+            ? "field/model-assets.json"
+            : package.Manifest.FieldExtensions.ModelAssets;
+
+        string manifestPath;
+        try
+        {
+            manifestPath = RuntimePathGuard.ResolveAssetPath(package.RootPath, relativeManifestPath);
+        }
+        catch (RuntimePackageException ex)
+        {
+            AddIssue(result, RuntimeIssueSeverity.Error, "ModelAssetsManifestPathInvalid", ex.Message, relativeManifestPath);
+            return;
+        }
+
+        var resourcesRoot = Path.Combine(package.RootPath, "assets", "resources");
+        var hasBundledResourceFiles = Directory.Exists(resourcesRoot) &&
+                                      Directory.EnumerateFileSystemEntries(resourcesRoot, "*", SearchOption.AllDirectories).Any();
+        if (!File.Exists(manifestPath))
+        {
+            if (hasBundledResourceFiles)
+            {
+                AddIssue(
+                    result,
+                    RuntimeIssueSeverity.Error,
+                    "ModelAssetsManifestMissing",
+                    "Package contains assets/resources files but field/model-assets.json is missing.",
+                    relativeManifestPath);
+            }
+
+            return;
+        }
+
+        ModelAssetsManifest? manifest;
+        try
+        {
+            var manifestBytes = await File.ReadAllBytesAsync(manifestPath, cancellationToken);
+            manifest = JsonSerializer.Deserialize<ModelAssetsManifest>(manifestBytes, RuntimeJson.SerializerOptions);
+        }
+        catch (JsonException ex)
+        {
+            AddIssue(result, RuntimeIssueSeverity.Error, "ModelAssetsJsonMalformed", ex.Message, relativeManifestPath);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AddIssue(result, RuntimeIssueSeverity.Error, "ModelAssetsManifestUnreadable", ex.Message, relativeManifestPath);
+            return;
+        }
+
+        if (manifest?.Assets == null)
+        {
+            return;
+        }
+
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var asset in manifest.Assets)
+        {
+            if (string.IsNullOrWhiteSpace(asset.RelativePath))
+            {
+                AddIssue(result, RuntimeIssueSeverity.Error, "BundledResourcePathMissing", "Bundled resource relativePath is required.", relativeManifestPath);
+                continue;
+            }
+
+            string resolvedPath;
+            try
+            {
+                resolvedPath = RuntimePathGuard.ResolveAssetPath(package.RootPath, asset.RelativePath);
+            }
+            catch (RuntimePackageException ex)
+            {
+                AddIssue(result, RuntimeIssueSeverity.Error, "BundledResourcePathInvalid", ex.Message, asset.RelativePath);
+                continue;
+            }
+
+            if (!seenPaths.Add(asset.RelativePath))
+            {
+                continue;
+            }
+
+            if (string.Equals(asset.Kind, "directory", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Directory.Exists(resolvedPath))
+                {
+                    AddIssue(
+                        result,
+                        RuntimeIssueSeverity.Error,
+                        "BundledResourceMissing",
+                        "Bundled resource directory is missing.",
+                        asset.RelativePath);
+                }
+
+                continue;
+            }
+
+            if (!File.Exists(resolvedPath))
+            {
+                AddIssue(
+                    result,
+                    RuntimeIssueSeverity.Error,
+                    "BundledResourceMissing",
+                    "Bundled resource file is missing.",
+                    asset.RelativePath);
+                continue;
+            }
+
+            var fileInfo = new FileInfo(resolvedPath);
+            if (asset.LengthBytes.HasValue && fileInfo.Length != asset.LengthBytes.Value)
+            {
+                AddIssue(
+                    result,
+                    RuntimeIssueSeverity.Error,
+                    "BundledResourceLengthMismatch",
+                    $"Bundled resource length {fileInfo.Length} does not match manifest length {asset.LengthBytes.Value}.",
+                    asset.RelativePath);
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(asset.Sha256))
+            {
+                continue;
+            }
+
+            if (!IsSha256Hash(asset.Sha256))
+            {
+                AddIssue(
+                    result,
+                    RuntimeIssueSeverity.Error,
+                    "BundledResourceHashInvalid",
+                    "Bundled resource sha256 must be a sha256 digest.",
+                    asset.RelativePath);
+                continue;
+            }
+
+            try
+            {
+                await using var stream = File.OpenRead(resolvedPath);
+                var digest = await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken);
+                var actualHash = $"sha256:{Convert.ToHexString(digest).ToLowerInvariant()}";
+                if (!string.Equals(actualHash, asset.Sha256, StringComparison.Ordinal))
+                {
+                    AddIssue(
+                        result,
+                        RuntimeIssueSeverity.Error,
+                        "BundledResourceHashMismatch",
+                        $"Bundled resource sha256 '{asset.Sha256}' does not match actual hash '{actualHash}'.",
+                        asset.RelativePath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AddIssue(result, RuntimeIssueSeverity.Error, "BundledResourceUnreadable", ex.Message, asset.RelativePath);
+            }
+        }
+    }
+
+    private sealed class ModelAssetsManifest
+    {
+        public List<ModelAssetEntry>? Assets { get; set; }
+    }
+
+    private sealed class ModelAssetEntry
+    {
+        public string RelativePath { get; set; } = string.Empty;
+
+        public string Kind { get; set; } = string.Empty;
+
+        public long? LengthBytes { get; set; }
+
+        public string? Sha256 { get; set; }
     }
 
     private static ProjectCalibrationAssetDto? DeserializeCalibrationAsset(byte[] bytes) =>

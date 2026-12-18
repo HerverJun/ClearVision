@@ -51,11 +51,6 @@ public class InspectionService : IInspectionService
     private readonly IExecutionAdmissionService _executionAdmissionService;
     private readonly IWorkflowArtifactAdmissionGate? _workflowArtifactAdmissionGate;
     private readonly ILogger<InspectionService> _logger;
-    private static readonly JsonSerializerOptions FlowJsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
-    };
 
     public InspectionService(
         IInspectionResultRepository resultRepository,
@@ -223,90 +218,6 @@ public class InspectionService : IInspectionService
                 sessionId,
                 cancellationToken),
             cancellationToken);
-#if false
-        var actualFlow = await ResolveExecutionFlowAsync(projectId, flow);
-        if (flow != null)
-        {
-            actualFlow = flow;
-            _logger.LogInformation("[InspectionService] 使用前端提供的流程数据执行检测 (算子数: {OperatorCount})", flow.Operators?.Count ?? 0);
-        }
-        else
-        {
-            var project = await _projectRepository.GetWithFlowAsync(projectId);
-            if (project == null)
-                throw new ProjectNotFoundException(projectId);
-            actualFlow = project.Flow;
-        }
-
-        var result = new InspectionResult(projectId);
-
-        try
-        {
-            var flowResult = await _flowExecutionService.ExecuteFlowAsync(
-                actualFlow,
-                new Dictionary<string, object> { { "Image", imageData } });
-
-            InspectionStatus status;
-            if (!flowResult.IsSuccess)
-            {
-                status = InspectionStatus.Error;
-                _logger.LogWarning("[InspectionService] 流程执行失败: {ErrorMessage}", flowResult.ErrorMessage);
-            }
-            else
-            {
-                status = DetermineStatusFromFlowOutput(flowResult.OutputData);
-                _logger.LogInformation("[InspectionService] 判定结果: {Status}", status);
-            }
-
-            result.SetResult(status, flowResult.ExecutionTimeMs, null, flowResult.ErrorMessage);
-
-            var inspectionImage = ResolveInspectionImage(flowResult);
-            if (inspectionImage != null)
-            {
-                result.SetOutputImage(inspectionImage);
-            }
-
-            // 提取缺陷列表
-            if (flowResult.OutputData?.TryGetValue("Defects", out var defectsObj) == true
-                && defectsObj is IList defectsList)
-            {
-                foreach (var item in defectsList)
-                {
-                    if (item is Dictionary<string, object> defectDict)
-                    {
-                        var defect = new Defect(
-                            result.Id,
-                            DefectType.Other,
-                            Convert.ToDouble(defectDict.GetValueOrDefault("X", 0.0)),
-                            Convert.ToDouble(defectDict.GetValueOrDefault("Y", 0.0)),
-                            Convert.ToDouble(defectDict.GetValueOrDefault("Width", 0.0)),
-                            Convert.ToDouble(defectDict.GetValueOrDefault("Height", 0.0)),
-                            Convert.ToDouble(defectDict.GetValueOrDefault("Confidence", 0.0)),
-                            defectDict.GetValueOrDefault("ClassName", "unknown")?.ToString() ?? "unknown"
-                        );
-                        result.AddDefect(defect);
-                    }
-                }
-            }
-
-            var analysisData = _analysisDataBuilder.Build(actualFlow, flowResult, status);
-            AnalysisPayloadSerialization.TrySetOutputDataJson(result, flowResult.OutputData, _logger);
-            AnalysisPayloadSerialization.TrySetAnalysisDataJson(result, analysisData, _logger);
-            await PersistResultImageAsync(result, cancellationToken);
-            await CacheResultImageAsync(result);
-            await _resultRepository.AddAsync(InspectionResultPersistenceSnapshot.WithoutOutputImage(result));
-            await CaptureEvidenceManifestAsync(result, cancellationToken);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "[InspectionService] 检测异常: {ErrorMessage}", ex.Message);
-            result.MarkAsError(ex.Message);
-            await _resultRepository.AddAsync(result);
-            return result;
-        }
-#endif
     }
 
     public async Task<InspectionResult> ExecuteSingleAsync(
@@ -315,27 +226,6 @@ public class InspectionService : IInspectionService
         CancellationToken cancellationToken = default)
     {
         return await ExecuteSingleAsync(projectId, cameraId, null, cancellationToken);
-#if false
-        try
-        {
-            var imageDto = await _imageAcquisitionService.AcquireFromCameraAsync(cameraId);
-
-            if (string.IsNullOrEmpty(imageDto.DataBase64))
-            {
-                throw new Exception($"相机 {cameraId} 采集的图像数据为空");
-            }
-
-            var imageData = Convert.FromBase64String(imageDto.DataBase64);
-            return await ExecuteSingleAsync(projectId, imageData);
-        }
-        catch (Exception ex)
-        {
-            var result = new InspectionResult(projectId);
-            result.MarkAsError($"相机采集或检测失败: {ex.Message}");
-            await _resultRepository.AddAsync(result);
-            throw;
-        }
-#endif
     }
 
     public async Task<InspectionResult> ExecuteSingleAsync(
@@ -820,31 +710,6 @@ public class InspectionService : IInspectionService
         }
     }
 
-    private async Task<InspectionResult> ExecuteSingleCoreAsync(
-        Guid projectId,
-        byte[]? imageData,
-        OperatorFlow? flow,
-        Guid sessionId,
-        CancellationToken cancellationToken)
-    {
-        var (snapshot, globalVariables) = await ResolveExecutionFlowAsync(
-            projectId,
-            flow,
-            HasExecutableFlow(flow)
-                ? ExecutionAdmissionSurface.StudioInspectionRun
-                : ExecutionAdmissionSurface.StoredProjectExecution,
-            ExecutionRequestAuthority.InternalSystem,
-            cancellationToken);
-
-        return await ExecuteSingleResolvedCoreAsync(
-            projectId,
-            imageData,
-            snapshot,
-            globalVariables,
-            sessionId,
-            cancellationToken);
-    }
-
     private async Task<InspectionResult> ExecuteSingleResolvedCoreAsync(
         Guid projectId,
         byte[]? imageData,
@@ -1184,22 +1049,6 @@ public class InspectionService : IInspectionService
                 return (snapshot, snapshot.CreateGlobalVariables());
             }
 
-#if false // File storage is a save/recovery artifact, never a run authority.
-            if (HasExecutableFlow(fileFlow))
-            {
-                ThrowIfAdmissionRejected(await _executionAdmissionService.ValidateFlowAsync(
-                    projectId,
-                    fileFlow,
-                    surface,
-                    cancellationToken));
-                _logger.LogWarning(
-                    "[InspectionService] 项目 {ProjectId} 数据库流程为空，已回退到 ProjectFlows 文件流程 (算子数: {OperatorCount})",
-                    projectId,
-                    fileFlow!.Operators.Count);
-                throw new InvalidOperationException("Project flow storage is not an execution authority.");
-            }
-#endif
-
             throw new InvalidOperationException($"Project {projectId} does not contain an executable flow.");
         }
     }
@@ -1327,30 +1176,6 @@ public class InspectionService : IInspectionService
                     : ProjectVariableCommitResult.Failure(error));
     }
 
-    private async Task<OperatorFlow?> LoadFlowFromStorageAsync(Guid projectId)
-    {
-        try
-        {
-            var flowJson = await _flowStorage.LoadFlowJsonAsync(projectId);
-            if (string.IsNullOrWhiteSpace(flowJson))
-            {
-                return null;
-            }
-
-            var flowDto = JsonSerializer.Deserialize<OperatorFlowDto>(flowJson, FlowJsonOptions);
-            if (flowDto?.Operators?.Count > 0)
-            {
-                return flowDto.ToEntity();
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[InspectionService] 加载项目流程文件失败: {ProjectId}", projectId);
-        }
-
-        return null;
-    }
-
     private static bool HasExecutableFlow(OperatorFlow? flow)
     {
         return flow?.Operators?.Count > 0;
@@ -1446,19 +1271,6 @@ public class InspectionService : IInspectionService
         }
 
         return payload;
-    }
-
-    private string? ComputeFlowVersionHash(OperatorFlow flow)
-    {
-        try
-        {
-            return ExecutionFlowIdentity.ComputeFlowHash(flow);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[InspectionService] Failed to compute flow version hash.");
-            return null;
-        }
     }
 
     private static string? TryResolveCalibrationBundleId(Dictionary<string, object>? outputData)

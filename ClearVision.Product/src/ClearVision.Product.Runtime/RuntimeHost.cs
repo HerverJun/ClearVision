@@ -645,6 +645,7 @@ public sealed class RuntimeHost : IAsyncDisposable
         byte[]? sourceImageBytes = null;
         var runtimeSnapshot = package.ExecutionSnapshot
             ?? throw new RuntimePackageException("The loaded package does not contain a runtime execution snapshot.");
+        CancellationTokenSource? timeoutCts = null;
         try
         {
             var profile = GetActiveSiteProfileSnapshot(package);
@@ -670,7 +671,7 @@ public sealed class RuntimeHost : IAsyncDisposable
                     validation,
                     startedAt,
                     DateTimeOffset.UtcNow);
-                await PersistResultAsync(invalidResult, cancellationToken);
+                await PersistResultAsync(invalidResult, CancellationToken.None);
                 return invalidResult;
             }
 
@@ -682,7 +683,7 @@ public sealed class RuntimeHost : IAsyncDisposable
                 Guid.TryParse(runId, out var parsedRunId) ? parsedRunId : Guid.NewGuid(),
                 commitHandler: CommitLoadedProjectVariableSession);
 
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(package.RuntimeProfile.SingleRunTimeoutMs));
 
             var flowResult = await _flowExecutionService.ExecuteWithSnapshotAsync(
@@ -703,25 +704,38 @@ public sealed class RuntimeHost : IAsyncDisposable
                 flow,
                 startedAt,
                 DateTimeOffset.UtcNow,
-                timeoutCts.IsCancellationRequested);
+                cancellationRequested: cancellationToken.IsCancellationRequested,
+                timedOut: IsTimeoutCancellation(timeoutCts, cancellationToken));
             AttachPublicGlobalVariables(normalizedResult, package.GlobalVariables, resultVariableSession);
 
-            await PersistResultAsync(normalizedResult, cancellationToken);
+            // Persist once with CancellationToken.None after the run outcome is finalized so a late
+            // stop signal cannot throw mid-enqueue and trigger a duplicate Canceled record.
+            await PersistResultAsync(normalizedResult, CancellationToken.None);
             return normalizedResult;
         }
         catch (OperationCanceledException)
         {
-            var canceled = _resultNormalizer.CreateCanceledResult(
-                package,
-                runtimeSnapshot,
-                runId,
-                imageId,
-                imagePath,
-                sourceImageBytes,
-                startedAt,
-                DateTimeOffset.UtcNow);
-            await PersistResultAsync(canceled, CancellationToken.None);
-            return canceled;
+            var terminalResult = IsTimeoutCancellation(timeoutCts, cancellationToken)
+                ? _resultNormalizer.CreateTimedOutResult(
+                    package,
+                    runtimeSnapshot,
+                    runId,
+                    imageId,
+                    imagePath,
+                    sourceImageBytes,
+                    startedAt,
+                    DateTimeOffset.UtcNow)
+                : _resultNormalizer.CreateCanceledResult(
+                    package,
+                    runtimeSnapshot,
+                    runId,
+                    imageId,
+                    imagePath,
+                    sourceImageBytes,
+                    startedAt,
+                    DateTimeOffset.UtcNow);
+            await PersistResultAsync(terminalResult, CancellationToken.None);
+            return terminalResult;
         }
         catch (RuntimeInputPreparationException ex)
         {
@@ -758,10 +772,18 @@ public sealed class RuntimeHost : IAsyncDisposable
         }
         finally
         {
+            timeoutCts?.Dispose();
             _currentFlowId = null;
             _currentRunId = null;
             EmitSnapshot();
         }
+    }
+
+    private static bool IsTimeoutCancellation(CancellationTokenSource? timeoutCts, CancellationToken callerToken)
+    {
+        return timeoutCts != null &&
+               timeoutCts.IsCancellationRequested &&
+               !callerToken.IsCancellationRequested;
     }
 
     private static ExecutionSnapshot CreateRuntimeExecutionSnapshot(
@@ -1392,7 +1414,8 @@ public sealed class RuntimeResultNormalizer
         OperatorFlow flow,
         DateTimeOffset startedAtUtc,
         DateTimeOffset completedAtUtc,
-        bool cancellationRequested)
+        bool cancellationRequested,
+        bool timedOut = false)
     {
         var outputData = flowResult.OutputData ?? new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         var canonicalOutcome = cancellationRequested
@@ -1402,7 +1425,14 @@ public sealed class RuntimeResultNormalizer
                 "RuntimeHost",
                 "Canceled",
                 "Run canceled.")
-            : InspectionOutcomeResolver.Resolve(flowResult, flow);
+            : timedOut
+                ? new InspectionOutcome(
+                    ExecutionOutcome.TimedOut,
+                    DecisionOutcome.Undetermined,
+                    "RuntimeHost",
+                    "TimedOut",
+                    "Run timed out.")
+                : InspectionOutcomeResolver.Resolve(flowResult, flow);
 
         var outcome = ResolveOutcome(canonicalOutcome);
         InspectionStatus? inspectionStatus = canonicalOutcome.Execution == ExecutionOutcome.Cancelled
@@ -1494,6 +1524,32 @@ public sealed class RuntimeResultNormalizer
             completedAtUtc);
     }
 
+    public RuntimeNormalizedResult CreateTimedOutResult(
+        RuntimePackage package,
+        ExecutionSnapshot snapshot,
+        string runId,
+        string imageId,
+        string? imagePath,
+        byte[]? sourceImageBytes,
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset completedAtUtc)
+    {
+        return CreateFixedResult(
+            package,
+            snapshot,
+            runId,
+            imageId,
+            imagePath,
+            sourceImageBytes,
+            RuntimeRunOutcome.Error,
+            InspectionStatus.Error,
+            "TimedOut",
+            "Run timed out.",
+            startedAtUtc,
+            completedAtUtc,
+            ExecutionOutcome.TimedOut);
+    }
+
     public RuntimeNormalizedResult CreateUnhandledFailure(
         RuntimePackage package,
         ExecutionSnapshot snapshot,
@@ -1559,7 +1615,8 @@ public sealed class RuntimeResultNormalizer
         string diagnosticCode,
         string diagnosticMessage,
         DateTimeOffset startedAtUtc,
-        DateTimeOffset completedAtUtc)
+        DateTimeOffset completedAtUtc,
+        ExecutionOutcome? executionOutcomeOverride = null)
     {
         return new RuntimeNormalizedResult
         {
@@ -1577,7 +1634,7 @@ public sealed class RuntimeResultNormalizer
             SourceImagePath = imagePath,
             Outcome = outcome,
             InspectionStatus = inspectionStatus,
-            ExecutionOutcome = outcome switch
+            ExecutionOutcome = executionOutcomeOverride ?? outcome switch
             {
                 RuntimeRunOutcome.Canceled => ExecutionOutcome.Cancelled,
                 RuntimeRunOutcome.Error => ExecutionOutcome.Failed,
