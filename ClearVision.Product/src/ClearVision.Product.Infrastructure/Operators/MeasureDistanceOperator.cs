@@ -167,15 +167,21 @@ public class MeasureDistanceOperator : OperatorBase
                 "Image",
                 out _,
                 out var hasImageInput,
-                out _,
+                out var rawImagePayload,
                 out var imageKeyError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(imageKeyError));
         }
 
         Mat? sourceImage = null;
-        if (hasImageInput)
+        if (hasImageInput && inputs != null)
         {
+            if (!inputs.ContainsKey("Image"))
+            {
+                var matchedKey = inputs.Keys.First(k => k.Equals("Image", StringComparison.OrdinalIgnoreCase));
+                inputs.Remove(matchedKey);
+                inputs["Image"] = rawImagePayload!;
+            }
             if (!ImageInputRuntimeContractEvaluator.TryValidate(
                     GetType(),
                     OperatorType,
