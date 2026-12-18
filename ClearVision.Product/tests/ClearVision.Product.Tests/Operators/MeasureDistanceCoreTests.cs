@@ -660,6 +660,25 @@ public class MeasureDistanceCoreTests
         plan.LabelAnchor.Y.Should().BeInRange(0, 479);
     }
 
+    [Fact]
+    public void TryComputeLineToLineGeometry_SegmentAt1e160Scale_ShouldProjectWithoutSquaredNormOverflow()
+    {
+        MeasureDistanceCore.TryComputeLineToLineGeometry(
+            new MeasureDistanceLine2D(0.0, 0.0, 1.0e160, 0.0),
+            0.0,
+            new MeasureDistanceLine2D(0.5e160, 1.0e150, 0.5e160, 2.0e150),
+            0.0,
+            MeasureDistanceLineModel.Segment,
+            "Segment",
+            1.0,
+            out var res,
+            out var err).Should().BeTrue(err);
+
+        res.Distance.Should().BeApproximately(1.0e150, 1e138);
+        res.ClosestPoint1.X.Should().BeApproximately(0.5e160, 1e148);
+        res.ClosestPoint1.Y.Should().BeApproximately(0.0, 1e138);
+    }
+
     private static MeasureDistanceOperator CreateOperatorExecutor() =>
         new(Substitute.For<ILogger<MeasureDistanceOperator>>());
 

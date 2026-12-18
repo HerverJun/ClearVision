@@ -380,6 +380,48 @@ public class GeoMeasurementOperatorTests
         inter.Y.Should().BeApproximately(0.0, 1e-9);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_CircleCircleAndLineCircleAt1e80And1e160_ShouldReturnFiniteIntersectionsAndClosestPoints()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Element1Type"] = "Circle",
+            ["Element2Type"] = "Circle",
+            ["DistanceModel"] = "Segment"
+        });
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = 1e80 },
+            ["Element2"] = new Dictionary<string, object> { ["CenterX"] = 1e80, ["CenterY"] = 0.0, ["Radius"] = 1e80 }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["StatusCode"].Should().Be("OK");
+        result.OutputData["Relation"].Should().Be("Intersecting");
+        Convert.ToInt32(result.OutputData["IntersectionCount"]).Should().Be(2);
+        var inter1 = result.OutputData["Intersection1"].Should().BeOfType<Position>().Subject;
+        var inter2 = result.OutputData["Intersection2"].Should().BeOfType<Position>().Subject;
+        var closest1 = result.OutputData["ClosestPoint1"].Should().BeOfType<Position>().Subject;
+        var closest2 = result.OutputData["ClosestPoint2"].Should().BeOfType<Position>().Subject;
+
+        double.IsFinite(inter1.X).Should().BeTrue();
+        double.IsFinite(inter1.Y).Should().BeTrue();
+        double.IsFinite(inter2.X).Should().BeTrue();
+        double.IsFinite(inter2.Y).Should().BeTrue();
+        double.IsFinite(closest1.X).Should().BeTrue();
+        double.IsFinite(closest1.Y).Should().BeTrue();
+        double.IsFinite(closest2.X).Should().BeTrue();
+        double.IsFinite(closest2.Y).Should().BeTrue();
+
+        var expectedH = (Math.Sqrt(3.0) * 0.5) * 1e80;
+        inter1.X.Should().BeApproximately(0.5e80, 1e68);
+        inter2.X.Should().BeApproximately(0.5e80, 1e68);
+        Math.Abs(inter1.Y).Should().BeApproximately(expectedH, 1e68);
+        Math.Abs(inter2.Y).Should().BeApproximately(expectedH, 1e68);
+    }
+
     private static GeoMeasurementOperator CreateSut()
     {
         return new GeoMeasurementOperator(Substitute.For<ILogger<GeoMeasurementOperator>>());

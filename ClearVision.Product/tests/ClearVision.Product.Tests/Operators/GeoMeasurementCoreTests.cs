@@ -740,6 +740,82 @@ public sealed class GeoMeasurementCoreTests
         }
     }
 
+    [Fact]
+    public void ExtremeMagnitudeGeometries_1e80And1e160_ShouldNotOverflowHeronProductChordOrSegmentProjection()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { ["DistanceModel"] = "Segment" });
+
+        // 1. Circle-Circle at scale 1e80 (4-factor Heron product 1e80^4 = 1e320 > double.MaxValue) and 1e160 (R^2 = 1e320 > double.MaxValue)
+        foreach (var scale in new[] { 1e80, 1e160 })
+        {
+            GeoMeasurementCore.TryExecute(
+                op,
+                new Dictionary<string, object>
+                {
+                    ["Element1"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = scale },
+                    ["Element2"] = new Dictionary<string, object> { ["CenterX"] = scale, ["CenterY"] = 0.0, ["Radius"] = scale }
+                },
+                out var ccRes,
+                out var ccErr).Should().BeTrue(ccErr);
+
+            ccRes.Relation.Should().Be("Intersecting");
+            ccRes.IntersectionCount.Should().Be(2);
+            ccRes.Distance.Should().Be(0.0);
+            double.IsFinite(ccRes.Intersection1.X).Should().BeTrue();
+            double.IsFinite(ccRes.Intersection1.Y).Should().BeTrue();
+            double.IsFinite(ccRes.Intersection2.X).Should().BeTrue();
+            double.IsFinite(ccRes.Intersection2.Y).Should().BeTrue();
+            ccRes.Intersection1.X.Should().BeApproximately(0.5 * scale, scale * 1e-12);
+            ccRes.Intersection2.X.Should().BeApproximately(0.5 * scale, scale * 1e-12);
+            var expectedH = (Math.Sqrt(3.0) * 0.5) * scale;
+            Math.Abs(ccRes.Intersection1.Y).Should().BeApproximately(expectedH, scale * 1e-12);
+            Math.Abs(ccRes.Intersection2.Y).Should().BeApproximately(expectedH, scale * 1e-12);
+            ccRes.Intersection1.Y.Should().BeApproximately(-ccRes.Intersection2.Y, scale * 1e-12);
+        }
+
+        // Unequal radii at 1e160 where (R1 - R2) * (R1 + R2) would overflow 1e320
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Element1"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = 2.0e160 },
+                ["Element2"] = new Dictionary<string, object> { ["CenterX"] = 1.0e160, ["CenterY"] = 0.0, ["Radius"] = 1.5e160 }
+            },
+            out var unequalCc,
+            out var unequalErr).Should().BeTrue(unequalErr);
+        unequalCc.IntersectionCount.Should().Be(2);
+        unequalCc.Intersection1.X.Should().BeApproximately(1.375e160, 1e148);
+        double.IsFinite(unequalCc.Intersection1.Y).Should().BeTrue();
+
+        // 2. Line-Circle at 1e160 where (R - dPerp) * (R + dPerp) would overflow 1e320
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Element1"] = new Dictionary<string, object> { ["StartX"] = -2.0e160, ["StartY"] = 0.6e160, ["EndX"] = 2.0e160, ["EndY"] = 0.6e160 },
+                ["Element2"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = 1.0e160 }
+            },
+            out var lcRes,
+            out var lcErr).Should().BeTrue(lcErr);
+        lcRes.IntersectionCount.Should().Be(2);
+        lcRes.Intersection1.X.Should().BeApproximately(-0.8e160, 1e148);
+        lcRes.Intersection2.X.Should().BeApproximately(0.8e160, 1e148);
+
+        // 3. Segment-Segment projection at 1e160 where dx^2 + dy^2 would overflow 1e320
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Element1"] = new Dictionary<string, object> { ["StartX"] = 0.0, ["StartY"] = 0.0, ["EndX"] = 1.0e160, ["EndY"] = 0.0 },
+                ["Element2"] = new Dictionary<string, object> { ["StartX"] = 0.5e160, ["StartY"] = 1.0e150, ["EndX"] = 0.5e160, ["EndY"] = 2.0e150 }
+            },
+            out var segRes,
+            out var segErr).Should().BeTrue(segErr);
+        segRes.Distance.Should().BeApproximately(1.0e150, 1e138);
+        segRes.ClosestPoint1.X.Should().BeApproximately(0.5e160, 1e148);
+        segRes.ClosestPoint1.Y.Should().BeApproximately(0.0, 1e138);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("GeoMeasurement", OperatorType.GeoMeasurement, 0, 0);

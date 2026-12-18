@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T11:57:09.4257128+00:00",
-  "generationFingerprint": "41CCAD82427CB124A1E78D4ED5C9AB3FEE9E8D9CBCB871848D4BFE9300201B78",
+  "generatedAt": "2026-12-18T13:17:55.3324849+00:00",
+  "generationFingerprint": "0DD39FD6360B60DDCD5E75A80600E9046327CCCFCBA54F491431E97DF0106AA0",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -39978,7 +39978,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.GeoMeasurementCore"
       ],
-      "generationFingerprint": "8B63E1B62FB1AED9182772124FFB2499FA08EC1F94133F5BBD35AE9C43254F7B",
+      "generationFingerprint": "80C8B960837E1A39F4E325A17055B4017718BF7820BEB3FBFDA3F12A00A2FBF4",
       "docPath": "算子资料/算子名片/GeoMeasurement.md"
     },
     {
@@ -43047,7 +43047,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "6B966215B0CE73C358CC4AB509267D15266168EDEAB1964B10C4CD8F95795576",
+      "generationFingerprint": "35AEB701D6E2587F17A818C6C22630338A18F7C73A8151AE4CB1EA0A16BCFDFE",
       "docPath": "算子资料/算子名片/Measurement.md"
     },
     {

@@ -2371,16 +2371,16 @@ internal static class MeasureDistanceCore
 
     private static (double X, double Y) ProjectPointToSegmentLocal(double px, double py, MeasureDistanceLine2D seg)
     {
-        var dx = seg.DeltaX;
-        var dy = seg.DeltaY;
-        var norm2 = (dx * dx) + (dy * dy);
-        if (norm2 <= 0.0 || !double.IsFinite(norm2))
+        var len = seg.Length;
+        if (len <= 0.0 || !double.IsFinite(len))
         {
             return (seg.StartX, seg.StartY);
         }
 
-        var t = Math.Clamp((((px - seg.StartX) * dx) + ((py - seg.StartY) * dy)) / norm2, 0.0, 1.0);
-        return (seg.StartX + (t * dx), seg.StartY + (t * dy));
+        var ux = seg.DeltaX / len;
+        var uy = seg.DeltaY / len;
+        var proj = Math.Clamp(((px - seg.StartX) * ux) + ((py - seg.StartY) * uy), 0.0, len);
+        return (seg.StartX + (proj * ux), seg.StartY + (proj * uy));
     }
 
     private static (double X, double Y) ProjectPointToInfiniteLineLocal(

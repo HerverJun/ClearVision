@@ -78,7 +78,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8B63E1B62FB1AED9182772124FFB2499FA08EC1F94133F5BBD35AE9C43254F7B`
+- 组合指纹 (Generation Fingerprint)：`80C8B960837E1A39F4E325A17055B4017718BF7820BEB3FBFDA3F12A00A2FBF4`
 - `type:ClearVision.Product.Infrastructure.Operators.GeoMeasurementCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs

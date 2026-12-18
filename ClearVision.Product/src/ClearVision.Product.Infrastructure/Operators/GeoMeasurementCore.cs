@@ -252,7 +252,7 @@ internal static class GeoMeasurementCore
 
         var canonicalModel = distanceModel == GeoMeasurementLineModel.InfiniteLine ? "InfiniteLine" : "Segment";
 
-        return (element1.Kind, element2.Kind) switch
+        var evaluated = (element1.Kind, element2.Kind) switch
         {
             (GeoMeasurementPrimitiveKind.Point, GeoMeasurementPrimitiveKind.Point) =>
                 EvaluatePointPoint(element1, element2, distanceModel, canonicalModel, out result, out error),
@@ -283,6 +283,19 @@ internal static class GeoMeasurementCore
 
             _ => Fail("Unsupported geometry type combination.", out error)
         };
+
+        if (!evaluated)
+        {
+            return false;
+        }
+
+        if (!IsFiniteEvaluationResult(in result))
+        {
+            result = default;
+            return Fail("[DegenerateGeometry] Computed geometry metrics or coordinates overflowed finite double bounds.", out error);
+        }
+
+        return true;
     }
 
     public static double ComputeAdaptiveTolerance(double globalScale)
@@ -1056,7 +1069,7 @@ internal static class GeoMeasurementCore
             {
                 distance = 0.0;
                 relation = "Overlap";
-                var h = Math.Sqrt(Math.Max(0.0, (radius - dPerp) * (radius + dPerp)));
+                var h = ComputeChordHalfLength(radius, dPerp);
                 var p1 = new GeoMeasurementPoint2D(
                     circle.CenterX + (footLocalX - (h * ux)),
                     circle.CenterY + (footLocalY - (h * uy)));
@@ -1369,7 +1382,7 @@ internal static class GeoMeasurementCore
 
             var midX = SymmetricMidpoint(c1.CenterX, c2.CenterX);
             var midY = SymmetricMidpoint(c1.CenterY, c2.CenterY);
-            var mOffset = ((c1.Radius - c2.Radius) * (c1.Radius + c2.Radius)) / (2.0 * d);
+            var mOffset = ((0.5 * (c1.Radius - c2.Radius)) / d) * rSum;
             var radX = midX + (mOffset * ux);
             var radY = midY + (mOffset * uy);
 
@@ -1412,6 +1425,19 @@ internal static class GeoMeasurementCore
         return true;
     }
 
+    private static double ComputeChordHalfLength(double radius, double dPerp)
+    {
+        var diff = radius - dPerp;
+        if (diff <= 0.0 || radius <= 0.0)
+        {
+            return 0.0;
+        }
+
+        // sqrt((R - d) * (R + d)) = R * sqrt((R - d) / R * (1 + d / R))
+        // 既保留 d ≈ R 时 R - d 精确差值，又消除 R >= 1e155 时的平方上溢与极小半径下溢。
+        return radius * Math.Sqrt((diff / radius) * (1.0 + (dPerp / radius)));
+    }
+
     private static double ComputeKahanTriangleAltitude(double a, double b, double baseLength)
     {
         double x = a, y = b, z = baseLength;
@@ -1419,17 +1445,72 @@ internal static class GeoMeasurementCore
         if (y < z) (y, z) = (z, y);
         if (x < y) (x, y) = (y, x);
 
-        var t1 = x + (y + z);
-        var t2 = z - (x - y);
-        var t3 = z + (x - y);
-        var t4 = x + (y - z);
-        if (t2 <= 0.0 || t4 <= 0.0 || baseLength <= 0.0)
+        if (x <= 0.0 || baseLength <= 0.0)
         {
             return 0.0;
         }
 
-        var fourArea = Math.Sqrt(Math.Max(0.0, t1 * t2 * t3 * t4));
-        return fourArea / (2.0 * baseLength);
+        // 采用 2 的幂次指数平移 Math.ScaleB(..., -exp) 将最大边 x 零尾数舍入缩放到 [1, 2)，
+        // 既完整保留 Kahan 排序 Heron 公式防细长三角形抵消，又彻底消除 a,b,d >= 1e78 时四因子乘积上溢与极小尺度下溢。
+        var exp = Math.ILogB(x);
+        var sx = Math.ScaleB(x, -exp);
+        var sy = Math.ScaleB(y, -exp);
+        var sz = Math.ScaleB(z, -exp);
+        var sb = Math.ScaleB(baseLength, -exp);
+        if (sb <= 0.0)
+        {
+            return x == y ? ComputeChordHalfLength(x, 0.5 * baseLength) : 0.0;
+        }
+
+        var t1 = sx + (sy + sz);
+        var t2 = sz - (sx - sy);
+        var t3 = sz + (sx - sy);
+        var t4 = sx + (sy - sz);
+        if (t2 <= 0.0 || t4 <= 0.0)
+        {
+            return 0.0;
+        }
+
+        var scaledFourArea = Math.Sqrt(Math.Max(0.0, t1 * t4)) * Math.Sqrt(Math.Max(0.0, t2 * t3));
+        var scaledAltitude = scaledFourArea / (2.0 * sb);
+        return Math.ScaleB(scaledAltitude, exp);
+    }
+
+    private static bool IsFiniteEvaluationResult(in GeoMeasurementEvaluationResult result)
+    {
+        if (!double.IsFinite(result.Distance) ||
+            !double.IsFinite(result.CenterDistance) ||
+            (result.MaxDistance.HasValue && !double.IsFinite(result.MaxDistance.Value)) ||
+            !double.IsFinite(result.Angle) ||
+            !double.IsFinite(result.UncertaintyPx) ||
+            !double.IsFinite(result.Confidence) ||
+            result.ClosestPoint1 is null ||
+            result.ClosestPoint2 is null ||
+            !double.IsFinite(result.ClosestPoint1.X) ||
+            !double.IsFinite(result.ClosestPoint1.Y) ||
+            !double.IsFinite(result.ClosestPoint2.X) ||
+            !double.IsFinite(result.ClosestPoint2.Y))
+        {
+            return false;
+        }
+
+        if (result.IntersectionCount >= 1 &&
+            (result.Intersection1 is null ||
+             !double.IsFinite(result.Intersection1.X) ||
+             !double.IsFinite(result.Intersection1.Y)))
+        {
+            return false;
+        }
+
+        if (result.IntersectionCount >= 2 &&
+            (result.Intersection2 is null ||
+             !double.IsFinite(result.Intersection2.X) ||
+             !double.IsFinite(result.Intersection2.Y)))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static List<GeoMeasurementPoint2D> SolveSegmentCircleContactsLocal(
@@ -1483,7 +1564,7 @@ internal static class GeoMeasurementCore
         }
         else
         {
-            var h = Math.Sqrt(Math.Max(0.0, (radius - dPerp) * (radius + dPerp)));
+            var h = ComputeChordHalfLength(radius, dPerp);
             Span<double> signs = [-1.0, 1.0];
             foreach (var sign in signs)
             {
@@ -1858,16 +1939,16 @@ internal static class GeoMeasurementCore
 
     private static (double X, double Y) ProjectPointToSegmentLocal(double px, double py, GeoMeasurementLine2D seg)
     {
-        var dx = seg.DeltaX;
-        var dy = seg.DeltaY;
-        var norm2 = (dx * dx) + (dy * dy);
-        if (norm2 <= 0.0 || !double.IsFinite(norm2))
+        var len = seg.Length;
+        if (len <= 0.0 || !double.IsFinite(len))
         {
             return (seg.StartX, seg.StartY);
         }
 
-        var t = Math.Clamp((((px - seg.StartX) * dx) + ((py - seg.StartY) * dy)) / norm2, 0.0, 1.0);
-        return (seg.StartX + (t * dx), seg.StartY + (t * dy));
+        var ux = seg.DeltaX / len;
+        var uy = seg.DeltaY / len;
+        var proj = Math.Clamp(((px - seg.StartX) * ux) + ((py - seg.StartY) * uy), 0.0, len);
+        return (seg.StartX + (proj * ux), seg.StartY + (proj * uy));
     }
 
     private static (double X, double Y) ProjectPointToInfiniteLineLocal(
