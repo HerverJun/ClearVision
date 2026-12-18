@@ -205,4 +205,147 @@ public class MeasureDistanceOperatorTests
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain(expectedMessage);
     }
+
+    [Theory]
+    [InlineData(0, 1)] // CV_8UC1
+    [InlineData(0, 3)] // CV_8UC3
+    [InlineData(0, 4)] // CV_8UC4
+    [InlineData(2, 1)] // CV_16UC1
+    [InlineData(2, 3)] // CV_16UC3
+    [InlineData(2, 4)] // CV_16UC4
+    [InlineData(5, 1)] // CV_32FC1
+    [InlineData(5, 3)] // CV_32FC3
+    [InlineData(5, 4)] // CV_32FC4
+    public async Task ExecuteAsync_AdmittedDepthAndChannelVariants_ShouldRenderBgr8OverlayCanvas(int cvDepth, int channels)
+    {
+        var op = new Operator("measure", OperatorType.Measurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MeasureType", "PointToPoint", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("X1", 12, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("Y1", 16, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("X2", 42, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("Y2", 56, "int"));
+
+        using var mat = new Mat(64, 64, MatType.MakeType(cvDepth, channels), new Scalar(32, 64, 96, 255));
+        using var wrapper = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper.AddRef() });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Distance"]).Should().BeApproximately(50.0, 1e-9);
+        var rendered = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            var renderedMat = rendered.GetMat();
+            renderedMat.Type().Should().Be(MatType.CV_8UC3);
+            renderedMat.Width.Should().Be(64);
+            renderedMat.Height.Should().Be(64);
+        }
+        finally
+        {
+            rendered.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1, "IMAGE_DEPTH_UNSUPPORTED")]    // CV_8SC1
+    [InlineData(3, 1, "IMAGE_DEPTH_UNSUPPORTED")]    // CV_16SC1
+    [InlineData(4, 1, "IMAGE_DEPTH_UNSUPPORTED")]    // CV_32SC1
+    [InlineData(6, 1, "IMAGE_DEPTH_UNSUPPORTED")]    // CV_64FC1
+    [InlineData(0, 2, "IMAGE_CHANNELS_UNSUPPORTED")] // CV_8UC2
+    public async Task ExecuteAsync_UnsupportedImageDepthOrChannels_ShouldRejectViaRuntimeContract(
+        int cvDepth,
+        int channels,
+        string expectedFailureCode)
+    {
+        var op = new Operator("measure", OperatorType.Measurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MeasureType", "PointToPoint", "enum"));
+
+        using var mat = new Mat(32, 32, MatType.MakeType(cvDepth, channels), Scalar.All(10));
+        using var wrapper = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = wrapper.AddRef(),
+            ["PointA"] = new Position(4, 4),
+            ["PointB"] = new Position(20, 20)
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(expectedFailureCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_Float32ImageWithNonFinitePixel_ShouldRejectViaRuntimeContract()
+    {
+        var op = new Operator("measure", OperatorType.Measurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MeasureType", "PointToLine", "enum"));
+
+        using var mat = new Mat(32, 32, MatType.CV_32FC1, new Scalar(0.5));
+        mat.Set(5, 5, float.NaN);
+        using var wrapper = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = wrapper.AddRef(),
+            ["PointA"] = new Position(5, 10),
+            ["Line1"] = new LineData(0, 0, 20, 0)
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_MalformedPortWithValidImage_ShouldFailClosedWithoutFallingBackToDefaultCoordinates()
+    {
+        var op = new Operator("measure", OperatorType.Measurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MeasureType", "PointToPoint", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("X1", 0, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("Y1", 0, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("X2", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("Y2", 100, "int"));
+
+        using var image = TestHelpers.CreateShapeTestImage();
+        var inputs = TestHelpers.CreateImageInputs(image);
+        inputs["PointA"] = new Position(double.PositiveInfinity, 10.0);
+        inputs["PointB"] = new Position(30.0, 40.0);
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("[DegenerateGeometry]");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExtremeCoordinatesWithValidImage_ShouldClipOverlayWithoutFixedPointOverflow()
+    {
+        var op = new Operator("measure", OperatorType.Measurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MeasureType", "PointToPoint", "enum"));
+
+        using var mat = new Mat(128, 128, MatType.CV_8UC3, Scalar.Black);
+        using var wrapper = new ImageWrapper(mat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = wrapper.AddRef(),
+            ["PointA"] = new Position(-200_000.0, -200_000.0),
+            ["PointB"] = new Position(200_000.0, 200_000.0)
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Distance"])
+            .Should().BeApproximately(Math.Sqrt(2.0) * 400_000.0, 1e-6);
+        var rendered = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            var renderedMat = rendered.GetMat();
+            renderedMat.Type().Should().Be(MatType.CV_8UC3);
+            using var greenChannel = renderedMat.ExtractChannel(1);
+            Cv2.CountNonZero(greenChannel).Should().BeGreaterThan(0);
+        }
+        finally
+        {
+            rendered.Dispose();
+        }
+    }
 }

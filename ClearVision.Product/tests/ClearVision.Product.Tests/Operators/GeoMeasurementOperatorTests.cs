@@ -257,6 +257,171 @@ public class GeoMeasurementOperatorTests
         result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_LineCircle_EnclosedSegment_ShouldReturnCircumferenceGapAndSwapClosestPoints()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Element1Type"] = "Auto",
+            ["Element2Type"] = "Auto",
+            ["DistanceModel"] = "Segment"
+        });
+
+        var segment = new LineData(-3f, 4f, 0f, 4f);
+        var circle = new CircleData(0f, 0f, 10f);
+
+        var forward = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = segment,
+            ["Element2"] = circle
+        });
+        var backward = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = circle,
+            ["Element2"] = segment
+        });
+
+        forward.IsSuccess.Should().BeTrue(forward.ErrorMessage);
+        backward.IsSuccess.Should().BeTrue(backward.ErrorMessage);
+        Convert.ToDouble(forward.OutputData!["Distance"]).Should().BeApproximately(5.0, 1e-6);
+        forward.OutputData["Relation"].Should().Be("Contained");
+        Convert.ToInt32(forward.OutputData["IntersectionCount"]).Should().Be(0);
+
+        var fwdClosest1 = forward.OutputData["ClosestPoint1"].Should().BeOfType<Position>().Subject;
+        var fwdClosest2 = forward.OutputData["ClosestPoint2"].Should().BeOfType<Position>().Subject;
+        var bwdClosest1 = backward.OutputData!["ClosestPoint1"].Should().BeOfType<Position>().Subject;
+        var bwdClosest2 = backward.OutputData["ClosestPoint2"].Should().BeOfType<Position>().Subject;
+
+        fwdClosest1.Should().Be(bwdClosest2);
+        fwdClosest2.Should().Be(bwdClosest1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LargeCoordinates_DoubleDictionaries_ShouldNotNarrowToFloatOrLosePrecision()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Element1Type"] = "Point",
+            ["Element2Type"] = "Line",
+            ["DistanceModel"] = "InfiniteLine"
+        });
+
+        const double baseOffset = 1.0e8;
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = new Position(baseOffset + 12.125, baseOffset + 7.375),
+            ["Element2"] = new Dictionary<string, object>
+            {
+                ["StartX"] = baseOffset + 0.125,
+                ["StartY"] = baseOffset + 2.125,
+                ["EndX"] = baseOffset + 50.125,
+                ["EndY"] = baseOffset + 2.125
+            }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Distance"]).Should().BeApproximately(5.25, 1e-7);
+        var foot = result.OutputData["Intersection1"].Should().BeOfType<Position>().Subject;
+        (foot.X - baseOffset).Should().BeApproximately(12.125, 1e-7);
+        (foot.Y - baseOffset).Should().BeApproximately(2.125, 1e-7);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DegenerateZeroLengthLine_And_UnknownElement_ShouldFailClosed()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator();
+
+        var zeroLineResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = new LineData(5f, 5f, 5f, 5f),
+            ["Element2"] = new Position(10, 10)
+        });
+
+        zeroLineResult.IsSuccess.Should().BeFalse();
+        zeroLineResult.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+
+        var invalidDictResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = new Dictionary<string, object> { ["Foo"] = 1.0 },
+            ["Element2"] = new Position(10, 10)
+        });
+
+        invalidDictResult.IsSuccess.Should().BeFalse();
+        invalidDictResult.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LineLine_InfiniteLineIntersection_ShouldReportIntersectingRelation()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Element1Type"] = "Line",
+            ["Element2Type"] = "Line",
+            ["DistanceModel"] = "InfiniteLine"
+        });
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = new LineData(0f, 0f, 10f, 0f),
+            ["Element2"] = new LineData(20f, 5f, 20f, 15f)
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Distance"]).Should().BeApproximately(0.0, 1e-9);
+        Convert.ToDouble(result.OutputData["Angle"]).Should().BeApproximately(90.0, 1e-9);
+        result.OutputData["Relation"].Should().Be("Intersecting");
+        Convert.ToInt32(result.OutputData["IntersectionCount"]).Should().Be(1);
+        var inter = result.OutputData["Intersection1"].Should().BeOfType<Position>().Subject;
+        inter.X.Should().BeApproximately(20.0, 1e-9);
+        inter.Y.Should().BeApproximately(0.0, 1e-9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CircleCircleAndLineCircleAt1e80And1e160_ShouldReturnFiniteIntersectionsAndClosestPoints()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Element1Type"] = "Circle",
+            ["Element2Type"] = "Circle",
+            ["DistanceModel"] = "Segment"
+        });
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Element1"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = 1e80 },
+            ["Element2"] = new Dictionary<string, object> { ["CenterX"] = 1e80, ["CenterY"] = 0.0, ["Radius"] = 1e80 }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["StatusCode"].Should().Be("OK");
+        result.OutputData["Relation"].Should().Be("Intersecting");
+        Convert.ToInt32(result.OutputData["IntersectionCount"]).Should().Be(2);
+        var inter1 = result.OutputData["Intersection1"].Should().BeOfType<Position>().Subject;
+        var inter2 = result.OutputData["Intersection2"].Should().BeOfType<Position>().Subject;
+        var closest1 = result.OutputData["ClosestPoint1"].Should().BeOfType<Position>().Subject;
+        var closest2 = result.OutputData["ClosestPoint2"].Should().BeOfType<Position>().Subject;
+
+        double.IsFinite(inter1.X).Should().BeTrue();
+        double.IsFinite(inter1.Y).Should().BeTrue();
+        double.IsFinite(inter2.X).Should().BeTrue();
+        double.IsFinite(inter2.Y).Should().BeTrue();
+        double.IsFinite(closest1.X).Should().BeTrue();
+        double.IsFinite(closest1.Y).Should().BeTrue();
+        double.IsFinite(closest2.X).Should().BeTrue();
+        double.IsFinite(closest2.Y).Should().BeTrue();
+
+        var expectedH = (Math.Sqrt(3.0) * 0.5) * 1e80;
+        inter1.X.Should().BeApproximately(0.5e80, 1e68);
+        inter2.X.Should().BeApproximately(0.5e80, 1e68);
+        Math.Abs(inter1.Y).Should().BeApproximately(expectedH, 1e68);
+        Math.Abs(inter2.Y).Should().BeApproximately(expectedH, 1e68);
+    }
+
     private static GeoMeasurementOperator CreateSut()
     {
         return new GeoMeasurementOperator(Substitute.For<ILogger<GeoMeasurementOperator>>());

@@ -1,8 +1,8 @@
 // BoxNmsOperator.cs
 // 非极大值抑制算子
-// 对候选框执行 NMS 去重并保留最优结果
+// 基于纯托管双精度 BoxNmsCore 对候选检测框执行类别分组或跨类别贪心 IoU 去重，并在可选底图上安全裁剪绘制保留框与被抑制框
 // 作者：蘅芜君
-using System.Collections;
+
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -10,8 +10,7 @@ using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ValueObjects;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
-using DetectionListValue = ClearVision.Product.Core.ValueObjects.DetectionList;
-using DetectionResultValue = ClearVision.Product.Core.ValueObjects.DetectionResult;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 /// <summary>
@@ -22,34 +21,60 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "对检测框执行非极大值抑制。",
     CategoryId = OperatorCategoryId.DataProcessing,
     IconName = "nms",
-    Keywords = new[] { "nms", "box", "iou", "suppression" }
+    Keywords = new[] { "nms", "box", "iou", "suppression" },
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(BoxNmsImageContractProvider))]
+[OperatorGenerationDependency(typeof(BoxNmsCore))]
+[OperatorGenerationDependency(typeof(BoxNmsImageContractProvider))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [AlgorithmInfo(
-    Name = "按类别分组贪心非极大值抑制（Class-wise Greedy NMS）",
-    CoreApi = "按类别分组置信度排序 + 轴对齐矩形 IoU 计算 + OpenCvSharp.Cv2.Rectangle",
-    ImplementationStrategy = "先过滤低于 ScoreThreshold 的候选框，按 Label（忽略大小写）分组后依置信度降序、面积降序执行贪心 IoU 抑制，再按 MaxDetections 截断全局保留总数并生成统计诊断字典与可选标注图像。",
-    TimeComplexity = "O(N^2)，N 为通过分数阈值后的候选框数量",
-    TypicalLatency = "纯数据 < 0.5 ms；含图像标注约 1~4 ms",
-    SpaceComplexity = "O(N)，含图像输出时额外克隆一帧图像内存",
-    SuitableUseCases = new[] { "多尺度滑动窗口或深度学习检测模型输出重叠框的后处理去重。", "需要同时审计保留框与被抑制框并对比绘制在洁净原图上的调试场景。" },
-    UnsuitableUseCases = new[] { "跨不同类别之间的互斥抑制（本算子仅在相同 Label 组内计算 IoU 抑制）。", "旋转边界框（OBB）或多边形掩码的重叠抑制。" },
-    KnownLimitations = new[] { "低于 ScoreThreshold 的框在预过滤阶段直接丢弃，不会计入 SuppressedDetections 与 SuppressedCount。", "超出 MaxDetections 上限被截断的高分框会被追加入 SuppressedDetections 列表。" },
+    Name = "双精度贪心非极大值抑制与安全视口可视化（Double-Precision Greedy NMS）",
+    CoreApi = "BoxNmsCore（TryParseParameters / TryExecute / ComputeIoU / BuildOverlayPlan）+ OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas + OpenCvSharp 安全线段标注",
+    ImplementationStrategy = "严格按 CultureInfo.InvariantCulture 与有限值门禁校验参数与多格式检测列表（拒绝 null 项、NaN/±Infinity 及负宽高，零面积退化框前置隔离并计入 Diagnostics）；全程在 IEEE-754 double 域采用局部偏移一维交集与防溢出并集计算 IoU，按类别（Trim + OrdinalIgnoreCase）或跨类别（ClassAgnostic）依八级全序确定性规则执行贪心抑制（IoU > IouThreshold）与 MaxDetections 截断；可选 SourceImage/Image 经统一 28 变体契约准入转为 CV_8UC3 画布，并在 [-16384, 16384] 视口裁剪后以四边线段安全绘制。",
+    TimeComplexity = "O(M log M + M^2)，M 为通过零面积隔离与 ScoreThreshold 后的有效候选框数",
+    TypicalLatency = "纯数据 < 0.3 ms；含 1080p 图像画布转换与裁剪标注约 1~4 ms",
+    SpaceComplexity = "O(N)，含图像输出时额外生成一帧 CV_8UC3 可视化画布",
+    SuitableUseCases = new[]
+    {
+        "深度学习目标检测或多尺度滑动窗口输出重叠候选框的双精度后处理去重（支持同类别分组或跨类别统一抑制）。",
+        "大视场拼接超大坐标检测框去重，以及在 CV_8U/CV_16U/CV_32F（1/3/4 通道）洁净原图上安全对比绘制保留框与被抑制框的调试审计场景。"
+    },
+    UnsuitableUseCases = new[]
+    {
+        "旋转边界框（OBB）或任意多边形实例分割掩码的几何交并比抑制。"
+    },
+    KnownLimitations = new[]
+    {
+        "低于 ScoreThreshold 的框与零面积退化框（Width == 0 或 Height == 0）在预筛选阶段隔离，不计入 SuppressedDetections 与 SuppressedCount，但完整记录于 Diagnostics 诊断计数中。",
+        "超出 MaxDetections 上限被截断的高分保留框会归入 SuppressedDetections 列表并计入 SuppressedCount 与 MaxDetectionsTrimmedCount。"
+    },
     Dependencies = new[] { "OpenCvSharp4" }
 )]
-[InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true, Description = "待执行非极大值抑制的检测框集合，支持 DetectionList、DetectionResult 序列或字典列表。")]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选备用可视化底图；当未提供 SourceImage 时在此图像克隆上绘制保留框与被抑制框。")]
-[InputPort("SourceImage", "原始图像", PortDataType.Image, IsRequired = false, Description = "优先使用的洁净原始底图，避免在上游已绘制过标注的图像上重复叠画。")]
-[OutputPort("Detections", "保留检测框", PortDataType.DetectionList, Description = "经类别内 IoU 抑制与最大数量截断后最终保留的检测框列表。")]
-[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了保留框（绿色 K）及可选被抑制框（红色 S）的可视化图像；无输入图时不生成该输出。")]
+[InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true, Description = "待执行非极大值抑制的检测框集合，支持 DetectionList、DetectionResult 序列、字典列表或 JSON 检测数组。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选备用可视化底图（支持 CV_8U/CV_16U/CV_32F 的 1/3/4 通道图像）；当未提供 SourceImage 时在此图像转换后的 CV_8UC3 画布上绘制保留框与被抑制框。")]
+[InputPort("SourceImage", "原始图像", PortDataType.Image, IsRequired = false, Description = "优先使用的洁净原始底图（支持 CV_8U/CV_16U/CV_32F 的 1/3/4 通道图像），避免在上游已绘制过标注的图像上重复叠画。")]
+[OutputPort("Detections", "保留检测框", PortDataType.DetectionList, Description = "经 IoU 抑制与最大数量截断后最终保留的检测框列表。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了保留框（绿色 K）及可选被抑制框（红色 S）的 CV_8UC3 可视化图像；无输入图时不生成该输出。")]
 [OutputPort("Count", "保留数量", PortDataType.Integer, Description = "最终保留输出的检测框数量。")]
-[OutputPort("InputCount", "输入数量", PortDataType.Integer, Description = "进入算子时的原始输入检测框总数量（含低于分数阈值的框）。")]
-[OutputPort("SuppressedCount", "抑制数量", PortDataType.Integer, Description = "因 IoU 超出阈值或超出 MaxDetections 截断而被抑制的候选框总数。")]
-[OutputPort("SuppressedDetections", "被抑制检测框", PortDataType.DetectionList, Description = "被 IoU 抑制或超出最大数量截断的检测框集合（不含低于 ScoreThreshold 的预筛框）。")]
-[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any, Description = "包含输入数、过筛候选数、保留数、抑制数及生效阈值快照的诊断字典。")]
-[OperatorParam("IouThreshold", "IoU Threshold", "double", DefaultValue = 0.45, Min = 0.1, Max = 1.0, Description = "交并比（IoU）抑制阈值（0.1~1.0）；同类别低分框与已保留框的 IoU 严格大于该值时被抑制。")]
-[OperatorParam("ScoreThreshold", "Score Threshold", "double", DefaultValue = 0.25, Min = 0.0, Max = 1.0, Description = "预筛选最低置信度阈值（0.0~1.0），低于此分数的候选框在执行 NMS 前直接剔除。")]
-[OperatorParam("MaxDetections", "Max Detections", "int", DefaultValue = 100, Min = 1, Max = 1000, Description = "跨所有类别允许保留的最大检测框总数（1~1000），超出部分按置信度排序截断并归入抑制列表。")]
-[OperatorParam("ShowSuppressed", "Show Suppressed", "bool", DefaultValue = true, Description = "在输出可视化图像时是否同时以红色细框绘制被抑制的候选框（标记前缀 S）。")]
+[OutputPort("InputCount", "输入数量", PortDataType.Integer, Description = "进入算子时的原始输入检测框总数量（含零面积退化框与低于分数阈值的框）。")]
+[OutputPort("SuppressedCount", "抑制数量", PortDataType.Integer, Description = "因 IoU 严格大于阈值或超出 MaxDetections 截断而被抑制的候选框总数。")]
+[OutputPort("SuppressedDetections", "被抑制检测框", PortDataType.DetectionList, Description = "被 IoU 抑制或超出最大数量截断的检测框集合（不含低于 ScoreThreshold 的预筛框与零面积退化框）。")]
+[OutputPort("Diagnostics", "Diagnostics", PortDataType.Any, Description = "包含输入数、退化隔离数、低分过滤数、候选数、保留数、IoU 抑制数、截断抑制数及生效阈值快照的诊断字典。")]
+[OperatorParam("IouThreshold", "IoU Threshold", "double", DefaultValue = BoxNmsCore.DefaultIouThreshold, Min = BoxNmsCore.MinIouThreshold, Max = BoxNmsCore.MaxIouThreshold, Description = "交并比（IoU）抑制阈值（0.1~1.0）；低分框与已保留框的双精度 IoU 严格大于该值时被抑制。")]
+[OperatorParam("ScoreThreshold", "Score Threshold", "double", DefaultValue = BoxNmsCore.DefaultScoreThreshold, Min = BoxNmsCore.MinScoreThreshold, Max = BoxNmsCore.MaxScoreThreshold, Description = "预筛选最低置信度阈值（0.0~1.0），低于此分数的候选框在执行 NMS 前直接剔除。")]
+[OperatorParam("MaxDetections", "Max Detections", "int", DefaultValue = BoxNmsCore.DefaultMaxDetections, Min = BoxNmsCore.MinMaxDetections, Max = BoxNmsCore.MaxMaxDetections, Description = "允许保留的最大检测框总数（1~1000），超出部分按确定性置信度次序截断并归入被抑制列表。")]
+[OperatorParam("ShowSuppressed", "Show Suppressed", "bool", DefaultValue = BoxNmsCore.DefaultShowSuppressed, Description = "在输出可视化图像时是否同时以红色细框绘制被抑制的候选框（标记前缀 S）。")]
+[OperatorParam("ClassAgnostic", "跨类别抑制", "bool", DefaultValue = BoxNmsCore.DefaultClassAgnostic, Description = "是否忽略类别标签跨所有类别统一执行贪心 IoU 抑制；默认 false（仅在归一化相同 Label 组内抑制）。")]
+[OperatorParameterRule(
+    "ShowSuppressed",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    ReasonCode = BoxNmsCore.ShowSuppressedRuleReasonCode)]
+[OperatorParameterRule(
+    "ClassAgnostic",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    ReasonCode = BoxNmsCore.ClassAgnosticRuleReasonCode)]
 public class BoxNmsOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.BoxNms;
@@ -63,334 +88,233 @@ public class BoxNmsOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs == null || !inputs.TryGetValue("Detections", out var detObj) || !TryParseDetectionList(detObj, out var detections))
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TryValidateAndResolveOptionalCanvasSource(@operator, inputs, out var selectedSourceMat, out var imageError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'Detections' is required"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(imageError));
         }
 
-        var iouThreshold = GetDoubleParam(@operator, "IouThreshold", 0.45, 0.1, 1.0);
-        var scoreThreshold = GetDoubleParam(@operator, "ScoreThreshold", 0.25, 0.0, 1.0);
-        var maxDetections = GetIntParam(@operator, "MaxDetections", 100, 1, 1000);
-        var showSuppressed = GetBoolParam(@operator, "ShowSuppressed", true);
-        var inputCount = detections.Count;
-
-        var candidates = OrderDetections(detections.Where(d => d.Confidence >= scoreThreshold)).ToList();
-
-        var kept = new List<DetectionResultValue>();
-        var suppressed = new List<DetectionResultValue>();
-
-        foreach (var group in candidates.GroupBy(d => d.Label ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+        if (!BoxNmsCore.TryExecute(@operator, inputs, out var executionResult, out var nmsError))
         {
-            var groupCandidates = OrderDetections(group).ToList();
-            var removed = new bool[groupCandidates.Count];
+            return Task.FromResult(OperatorExecutionOutput.Failure(nmsError));
+        }
 
-            for (var i = 0; i < groupCandidates.Count; i++)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var outputPayload = new Dictionary<string, object>
+        {
+            { "Detections", executionResult.KeptDetections },
+            { "Count", executionResult.KeptDetections.Count },
+            { "InputCount", executionResult.Outcome.InputCount },
+            { "SuppressedCount", executionResult.SuppressedDetections.Count },
+            { "SuppressedDetections", executionResult.SuppressedDetections },
+            { "Diagnostics", executionResult.Diagnostics }
+        };
+
+        if (selectedSourceMat is not null)
+        {
+            Mat? canvas = null;
+            try
             {
-                if (removed[i])
-                {
-                    continue;
-                }
+                canvas = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(selectedSourceMat);
+                var overlayPlan = BoxNmsCore.BuildOverlayPlan(
+                    canvas.Cols,
+                    canvas.Rows,
+                    executionResult.Outcome,
+                    executionResult.Parameters.ShowSuppressed);
 
-                var current = groupCandidates[i];
-                kept.Add(current);
+                DrawClippedBoxes(canvas, overlayPlan.SuppressedBoxes, new Scalar(0, 0, 255), thickness: 1);
+                DrawClippedBoxes(canvas, overlayPlan.KeptBoxes, new Scalar(0, 255, 0), thickness: 2);
 
-                for (var j = i + 1; j < groupCandidates.Count; j++)
-                {
-                    if (removed[j])
-                    {
-                        continue;
-                    }
-
-                    var iou = IoU(current, groupCandidates[j]);
-                    if (iou > iouThreshold)
-                    {
-                        removed[j] = true;
-                        suppressed.Add(groupCandidates[j]);
-                    }
-                }
+                var imageOutput = CreateImageOutput(canvas, outputPayload);
+                canvas = null;
+                return Task.FromResult(OperatorExecutionOutput.Success(imageOutput));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Logger.LogWarning(ex, "BoxNms visualization rendering failed.");
+                return Task.FromResult(OperatorExecutionOutput.Failure($"BoxNms visualization rendering failed: {ex.Message}"));
+            }
+            finally
+            {
+                canvas?.Dispose();
             }
         }
 
-        if (kept.Count > maxDetections)
-        {
-            var orderedKept = OrderDetections(kept).ToList();
-            foreach (var truncatedDetection in orderedKept.Skip(maxDetections))
-            {
-                suppressed.Add(truncatedDetection);
-            }
-
-            kept = orderedKept.Take(maxDetections).ToList();
-        }
-
-        var outputDetections = new DetectionListValue(kept);
-        var suppressedDetections = new DetectionListValue(OrderDetections(suppressed).ToList());
-        var diagnostics = CreateDiagnostics(
-            inputCount,
-            candidates.Count,
-            outputDetections,
-            suppressedDetections,
-            iouThreshold,
-            scoreThreshold,
-            maxDetections);
-
-        // Try to use SourceImage first (clean image), fallback to Image (may have previous drawings)
-        var imageToUse = TryGetInputImage(inputs, "SourceImage", out var sourceImageWrapper) && sourceImageWrapper != null
-            ? sourceImageWrapper
-            : (TryGetInputImage(inputs, out var imageWrapper) && imageWrapper != null ? imageWrapper : null);
-
-        if (imageToUse != null)
-        {
-            var src = imageToUse.GetMat();
-            if (!src.Empty())
-            {
-                var resultImage = src.Clone();
-                if (showSuppressed)
-                {
-                    DrawDetections(resultImage, suppressedDetections.Detections, new Scalar(0, 0, 255), 1, "S");
-                }
-
-                DrawDetections(resultImage, kept, new Scalar(0, 255, 0), 2, "K");
-
-                var output = CreateImageOutput(resultImage, new Dictionary<string, object>
-                {
-                    { "Detections", outputDetections },
-                    { "Count", outputDetections.Count },
-                    { "InputCount", inputCount },
-                    { "SuppressedCount", suppressedDetections.Count },
-                    { "SuppressedDetections", suppressedDetections },
-                    { "Diagnostics", diagnostics }
-                });
-                return Task.FromResult(OperatorExecutionOutput.Success(output));
-            }
-        }
-
-        return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
-        {
-            { "Detections", outputDetections },
-            { "Count", outputDetections.Count },
-            { "InputCount", inputCount },
-            { "SuppressedCount", suppressedDetections.Count },
-            { "SuppressedDetections", suppressedDetections },
-            { "Diagnostics", diagnostics }
-        }));
+        return Task.FromResult(OperatorExecutionOutput.Success(outputPayload));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        BoxNmsCore.ValidateParameters(@operator);
+
+    private bool TryValidateAndResolveOptionalCanvasSource(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        out Mat? selectedSourceMat,
+        out string error)
     {
-        var iouThreshold = GetDoubleParam(@operator, "IouThreshold", 0.45);
-        if (iouThreshold < 0.1 || iouThreshold > 1.0)
+        selectedSourceMat = null;
+        error = string.Empty;
+        if (inputs is null)
         {
-            return ValidationResult.Invalid("IouThreshold must be in [0.1, 1.0]");
+            return true;
         }
 
-        var scoreThreshold = GetDoubleParam(@operator, "ScoreThreshold", 0.25);
-        if (scoreThreshold < 0 || scoreThreshold > 1.0)
-        {
-            return ValidationResult.Invalid("ScoreThreshold must be in [0, 1.0]");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static float IoU(DetectionResultValue a, DetectionResultValue b)
-    {
-        var ax1 = a.X;
-        var ay1 = a.Y;
-        var ax2 = a.X + a.Width;
-        var ay2 = a.Y + a.Height;
-
-        var bx1 = b.X;
-        var by1 = b.Y;
-        var bx2 = b.X + b.Width;
-        var by2 = b.Y + b.Height;
-
-        var xx1 = Math.Max(ax1, bx1);
-        var yy1 = Math.Max(ay1, by1);
-        var xx2 = Math.Min(ax2, bx2);
-        var yy2 = Math.Min(ay2, by2);
-
-        var interW = Math.Max(0, xx2 - xx1);
-        var interH = Math.Max(0, yy2 - yy1);
-        var inter = interW * interH;
-
-        var areaA = Math.Max(0, a.Width) * Math.Max(0, a.Height);
-        var areaB = Math.Max(0, b.Width) * Math.Max(0, b.Height);
-        var union = areaA + areaB - inter;
-        if (union <= 0)
-        {
-            return 0;
-        }
-
-        return inter / union;
-    }
-
-    private static void DrawDetections(Mat image, IEnumerable<DetectionResultValue> detections, Scalar color, int thickness, string tag)
-    {
-        foreach (var d in detections)
-        {
-            var rect = new Rect((int)Math.Round(d.X), (int)Math.Round(d.Y), (int)Math.Round(d.Width), (int)Math.Round(d.Height));
-            rect = ClampRect(rect, image.Width, image.Height);
-            if (rect.Width <= 0 || rect.Height <= 0)
-            {
-                continue;
-            }
-
-            Cv2.Rectangle(image, rect, color, thickness);
-            var text = $"{tag}:{d.Label} {d.Confidence:P0}";
-            Cv2.PutText(image, text, new Point(rect.X, Math.Max(12, rect.Y - 4)), HersheyFonts.HersheySimplex, 0.4, color, 1);
-        }
-    }
-
-    private static Rect ClampRect(Rect rect, int width, int height)
-    {
-        var x = Math.Clamp(rect.X, 0, width - 1);
-        var y = Math.Clamp(rect.Y, 0, height - 1);
-        var w = Math.Clamp(rect.Width, 0, width - x);
-        var h = Math.Clamp(rect.Height, 0, height - y);
-        return new Rect(x, y, w, h);
-    }
-
-    private static IOrderedEnumerable<DetectionResultValue> OrderDetections(IEnumerable<DetectionResultValue> detections)
-    {
-        return detections
-            .OrderByDescending(d => d.Confidence)
-            .ThenByDescending(d => d.Area)
-            .ThenBy(d => d.X)
-            .ThenBy(d => d.Y)
-            .ThenBy(d => d.Label ?? string.Empty, StringComparer.Ordinal);
-    }
-
-    private static bool TryParseDetectionList(object? obj, out List<DetectionResultValue> detections)
-    {
-        detections = new List<DetectionResultValue>();
-        if (obj == null)
+        if (!BoxNmsCore.TryGetOptionalInputEntry(
+                inputs,
+                "SourceImage",
+                out var hasSourceImage,
+                out var sourceImageKey,
+                out var rawSourceImage,
+                out error) ||
+            !BoxNmsCore.TryGetOptionalInputEntry(
+                inputs,
+                "Image",
+                out var hasImage,
+                out var imageKey,
+                out var rawImage,
+                out error))
         {
             return false;
         }
 
-        if (obj is DetectionListValue detectionList)
+        var hasNonNullSourceImage = hasSourceImage && rawSourceImage is not null;
+        var hasNonNullImage = hasImage && rawImage is not null;
+        if (!hasNonNullSourceImage && !hasNonNullImage)
         {
-            detections = detectionList.Detections.ToList();
             return true;
         }
 
-        if (obj is IEnumerable<DetectionResultValue> typedSeq)
+        if (hasNonNullSourceImage && !string.Equals(sourceImageKey, "SourceImage", StringComparison.Ordinal))
         {
-            detections = typedSeq.ToList();
-            return true;
+            inputs.Remove(sourceImageKey);
+            inputs["SourceImage"] = rawSourceImage!;
         }
 
-        if (obj is IEnumerable enumerable)
+        if (hasNonNullImage && !string.Equals(imageKey, "Image", StringComparison.Ordinal))
         {
-            var hasAnyItem = false;
-            foreach (var item in enumerable)
+            inputs.Remove(imageKey);
+            inputs["Image"] = rawImage!;
+        }
+
+        ImageWrapper? sourceWrapper = null;
+        if (hasNonNullSourceImage)
+        {
+            if (!TryGetInputImage(inputs, "SourceImage", out sourceWrapper) || sourceWrapper is null)
             {
-                hasAnyItem = true;
-                if (TryParseDetection(item, out var d))
-                {
-                    detections.Add(d);
-                }
-            }
-
-            return !hasAnyItem || detections.Count > 0;
-        }
-
-        return false;
-    }
-
-    private static bool TryParseDetection(object? obj, out DetectionResultValue detection)
-    {
-        detection = new DetectionResultValue();
-        if (obj == null)
-        {
-            return false;
-        }
-
-        if (obj is DetectionResultValue det)
-        {
-            detection = det;
-            return true;
-        }
-
-        if (obj is IDictionary<string, object> dict)
-        {
-            if (!TryGetFloat(dict, "X", out var x) ||
-                !TryGetFloat(dict, "Y", out var y) ||
-                !TryGetFloat(dict, "Width", out var w) ||
-                !TryGetFloat(dict, "Height", out var h))
-            {
+                error = "Input 'SourceImage' is not a valid image.";
                 return false;
             }
 
-            TryGetFloat(dict, "Confidence", out var conf);
-            var label = TryGetString(dict, "Label", out var lbl) ? lbl : "object";
-            detection = new DetectionResultValue(label, conf, x, y, w, h);
-            return true;
+            var candidate = sourceWrapper.GetMat();
+            if (candidate.Empty() || candidate.Rows <= 0 || candidate.Cols <= 0)
+            {
+                error = "Input 'SourceImage' image cannot be empty.";
+                return false;
+            }
         }
 
-        if (obj is IDictionary legacy)
+        ImageWrapper? fallbackWrapper = null;
+        if (hasNonNullImage)
         {
-            var normalized = legacy.Cast<DictionaryEntry>()
-                .Where(e => e.Key != null)
-                .ToDictionary(e => e.Key!.ToString() ?? string.Empty, e => e.Value ?? 0f, StringComparer.OrdinalIgnoreCase);
-            return TryParseDetection(normalized, out detection);
+            if (!TryGetInputImage(inputs, "Image", out fallbackWrapper) || fallbackWrapper is null)
+            {
+                error = "Input 'Image' is not a valid image.";
+                return false;
+            }
+
+            var candidate = fallbackWrapper.GetMat();
+            if (candidate.Empty() || candidate.Rows <= 0 || candidate.Cols <= 0)
+            {
+                error = "Input 'Image' image cannot be empty.";
+                return false;
+            }
         }
 
-        return false;
-    }
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            error = contractError;
+            return false;
+        }
 
-    private static bool TryGetFloat(IDictionary<string, object> dict, string key, out float value)
-    {
-        value = 0;
-        if (!dict.TryGetValue(key, out var raw) || raw == null)
+        Mat? sourceMat = null;
+        if (sourceWrapper is not null &&
+            !TryVerifyAdmittedMat(sourceWrapper.GetMat(), "SourceImage", out sourceMat, out error))
         {
             return false;
         }
 
-        return raw switch
-        {
-            float f => (value = f) == f,
-            double d => (value = (float)d) == (float)d,
-            int i => (value = i) == i,
-            long l => (value = l) == l,
-            _ => float.TryParse(raw.ToString(), out value)
-        };
-    }
-
-    private static bool TryGetString(IDictionary<string, object> dict, string key, out string value)
-    {
-        value = string.Empty;
-        if (!dict.TryGetValue(key, out var raw) || raw == null)
+        Mat? fallbackMat = null;
+        if (fallbackWrapper is not null &&
+            !TryVerifyAdmittedMat(fallbackWrapper.GetMat(), "Image", out fallbackMat, out error))
         {
             return false;
         }
 
-        value = raw.ToString() ?? string.Empty;
+        selectedSourceMat = sourceMat ?? fallbackMat;
         return true;
     }
 
-    private static Dictionary<string, object> CreateDiagnostics(
-        int inputCount,
-        int candidateCount,
-        DetectionListValue keptDetections,
-        DetectionListValue suppressedDetections,
-        double iouThreshold,
-        double scoreThreshold,
-        int maxDetections)
+    private static bool TryVerifyAdmittedMat(
+        Mat candidateMat,
+        string canonicalPortName,
+        out Mat? verifiedMat,
+        out string error)
     {
-        return new Dictionary<string, object>
+        verifiedMat = null;
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(candidateMat.Depth());
+        if (!BoxNmsCore.IsSupportedImageLayout(depthName, candidateMat.Channels(), out _, out error))
         {
-            ["InputCount"] = inputCount,
-            ["CandidateCount"] = candidateCount,
-            ["KeptCount"] = keptDetections.Count,
-            ["SuppressedCount"] = suppressedDetections.Count,
-            ["IouThreshold"] = iouThreshold,
-            ["ScoreThreshold"] = scoreThreshold,
-            ["MaxDetections"] = maxDetections,
-            ["KeptDetections"] = keptDetections,
-            ["SuppressedDetections"] = suppressedDetections
-        };
+            return false;
+        }
+
+        if (depthName == BoxNmsCore.DepthCv32F && !Cv2.CheckRange(candidateMat, quiet: true))
+        {
+            error = $"{BoxNmsCore.FailureCodeNonFiniteInput}: Input '{canonicalPortName}' CV_32F image contains NaN or Infinity values.";
+            return false;
+        }
+
+        verifiedMat = candidateMat;
+        error = string.Empty;
+        return true;
+    }
+
+    private static void DrawClippedBoxes(
+        Mat canvas,
+        IReadOnlyList<BoxNmsClippedBox> boxes,
+        Scalar color,
+        int thickness)
+    {
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            for (var s = 0; s < box.Segments.Count; s++)
+            {
+                var seg = box.Segments[s];
+                Cv2.Line(
+                    canvas,
+                    new Point(seg.X1, seg.Y1),
+                    new Point(seg.X2, seg.Y2),
+                    color,
+                    thickness,
+                    LineTypes.Link8);
+            }
+
+            Cv2.PutText(
+                canvas,
+                box.LabelText,
+                new Point(box.LabelX, box.LabelY),
+                HersheyFonts.HersheySimplex,
+                0.4,
+                color,
+                1,
+                LineTypes.Link8);
+        }
     }
 }
-
-

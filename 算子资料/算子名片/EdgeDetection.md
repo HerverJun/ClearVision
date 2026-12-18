@@ -123,7 +123,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1626D5E14E0D6A7AD065A7F2CAD82EF6E53FAFFD88D84D895DA625B58C92C2B2`
+- 组合指纹 (Generation Fingerprint)：`42D9222C5386A62DB9A89B750A7057769E49622680012C7BEB6182C933732565`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs`
 - `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
 - `type:ClearVision.Product.Infrastructure.Operators.EdgeDetectionCore`
@@ -174,4 +174,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-18 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

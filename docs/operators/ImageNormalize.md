@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：MinMax 调用 Cv2.Normalize 映射至目标区间（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1）；ZScore 先用 Cv2.CheckRange 校验输入有限，再在 CV_32F 域按 z=(x-mean)/sigma 计算（sigma<=1e-6 时输出全零）；Histogram 在 8 位域执行直方图均衡；4 通道输入在 LumaOnly 下先剥离 Alpha 对 BGR 执行 YUV 亮度归一化后再合并回 Alpha。
+- 核心实现策略：全浮点路径前置拦截 NaN/±Infinity（及 ZScore 下超出 CV_32F 表示范围的 CV_64F 输入）；MinMax 按目标区间线性映射（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1，平坦常值图安全落于目标下界不产生除零）；ZScore 在双精度补偿累加域计算均值与总体标准差并输出 CV_32F（sigma<=1e-6 时输出全零并标记 SigmaDegenerate）；Histogram 在 8 位域执行 256 桶累积分布均衡（平坦常值图保持恒等灰度）；4 通道输入在 LumaOnly 下无损剥离并恢复第 4 通道 Alpha。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -37,20 +37,14 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Cv2.Normalize / Cv2.MeanStdDev / Cv2.Subtract / Cv2.Divide / Cv2.EqualizeHist`
-- `OperatorBase.Get*Param(...)`
-- `Cv2.Normalize`
-- `Cv2.MeanStdDev`
-- `Cv2.Subtract`
-- `Cv2.Divide`
-- `Cv2.EqualizeHist`
-- `Cv2.CheckRange`
+- `ImageNormalizeCore / Cv2.CvtColor / Cv2.Split / Cv2.Merge`
+- `Cv2.CvtColor`
 - `Cv2.Split`
 - `Cv2.Merge`
-- `Cv2.CvtColor`
+- `Cv2.CheckRange`
 - `Cv2.ExtractChannel`
-- `Cv2.MinMaxLoc`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -64,7 +58,7 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `Image` | 输入图像 | `Image` | Yes | 待执行范围或统计分布归一化的输入图像，支持 1 通道灰度图或 3/4 通道彩色图（ZScore 模式要求所有像素值有限）。 |
+| `Image` | 输入图像 | `Image` | Yes | 待执行范围或统计分布归一化的输入图像，支持 1 通道灰度图或 3/4 通道彩色图（浮点输入要求所有像素值有限）。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
@@ -126,7 +120,9 @@
 | `SigmaDegenerate` | - | `IMAGE_NORMALIZE_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`1CE853C11C8E8E4661BF75C8952F477DCD376AA329C42C6A68FA1DD4334291A9`
+- 组合指纹 (Generation Fingerprint)：`E553E08B7637884BE04C089A6A849968AFCEA2E2A30BE03EBF73897866F00841`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -146,7 +142,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：将不同曝光、位深或动态范围的图像经 MinMax 映射至统一显示区间或下游固定阈值契约范围
@@ -164,4 +160,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

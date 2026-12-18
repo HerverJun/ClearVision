@@ -617,4 +617,386 @@ public class ImageNormalizeOperatorTests
 
         return new ImageWrapper(mat);
     }
+
+    [Theory]
+    [InlineData("MinMax", "32FC1", "MinMax:Gray")]
+    [InlineData("Histogram", "32FC1", "Histogram:Gray")]
+    [InlineData("MinMax", "64FC1", "MinMax:Gray")]
+    [InlineData("Histogram", "64FC1", "Histogram:Gray")]
+    public async Task ExecuteAsync_MinMaxAndHistogramWithNonFiniteFloatingInput_ShouldFailFast(
+        string method,
+        string caseId,
+        string expectedMode)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Method", method } });
+        using var image = CreateSingleChannelProbe(caseId);
+        if (caseId == "32FC1")
+        {
+            image.GetMat().Set(0, 1, float.NaN);
+        }
+        else
+        {
+            image.GetMat().Set(0, 1, double.NegativeInfinity);
+        }
+
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(result.OutputData);
+        Assert.StartsWith("IMAGE_NORMALIZE_NONFINITE_INPUT", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains($"Mode={expectedMode}", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenCV", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteCoreAsync_DirectInvocationWithNonFiniteOrFloat32Overflow_ShouldFailClosedWithNonFiniteCode()
+    {
+        var probe = new DirectCoreImageNormalizeProbe(Substitute.For<ILogger<ImageNormalizeOperator>>());
+
+        using (var float32Gray = CreateSingleChannelProbe("32FC1"))
+        {
+            float32Gray.GetMat().Set(1, 0, float.PositiveInfinity);
+            var mmResult = await probe.InvokeCoreDirectlyAsync(
+                CreateOperator(new Dictionary<string, object> { { "Method", "MinMax" } }),
+                TestHelpers.CreateImageInputs(float32Gray));
+            Assert.False(mmResult.IsSuccess);
+            Assert.StartsWith("IMAGE_NORMALIZE_NONFINITE_INPUT", mmResult.ErrorMessage, StringComparison.Ordinal);
+            Assert.Contains("Mode=MinMax:Gray", mmResult.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        using (var bgra32 = new Mat(4, 4, MatType.CV_32FC4, new Scalar(0.2, 0.4, 0.6, 1.0)))
+        {
+            bgra32.Set(2, 2, new Vec4f(0.2f, 0.4f, 0.6f, float.NaN));
+            using var bgraWrapper = new ImageWrapper(bgra32.Clone());
+            var histResult = await probe.InvokeCoreDirectlyAsync(
+                CreateOperator(new Dictionary<string, object>
+                {
+                    { "Method", "Histogram" },
+                    { "ColorMode", "LumaOnly" }
+                }),
+                TestHelpers.CreateImageInputs(bgraWrapper));
+            Assert.False(histResult.IsSuccess);
+            Assert.StartsWith("IMAGE_NORMALIZE_NONFINITE_INPUT", histResult.ErrorMessage, StringComparison.Ordinal);
+            Assert.Contains("Mode=Histogram:LumaOnly", histResult.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        using (var huge64 = new Mat(2, 2, MatType.CV_64FC1, Scalar.All(double.MaxValue / 2.0)))
+        using (var hugeWrapper = new ImageWrapper(huge64.Clone()))
+        {
+            var zResult = await probe.InvokeCoreDirectlyAsync(
+                CreateOperator(new Dictionary<string, object> { { "Method", "ZScore" } }),
+                TestHelpers.CreateImageInputs(hugeWrapper));
+            Assert.False(zResult.IsSuccess);
+            Assert.StartsWith("IMAGE_NORMALIZE_NONFINITE_INPUT", zResult.ErrorMessage, StringComparison.Ordinal);
+            Assert.Contains("outside the representable CV_32F range", zResult.ErrorMessage, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("zscore", "ZScore")]
+    [InlineData("histogram", "Histogram")]
+    public async Task ExecuteAsync_NonMinMaxModesWithMalformedHiddenAlphaBeta_ShouldIgnoreHiddenRangeAndSucceed(
+        string rawMethod,
+        string expectedCanonicalMethod)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", rawMethod },
+            { "Alpha", "invalid_hidden_alpha" },
+            { "Beta", "NaN" },
+            { "ColorMode", "perchannel" }
+        });
+        using var image = CreateColorGradientImage();
+
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        using var outputImage = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+        Assert.Equal(expectedCanonicalMethod, result.OutputData["Method"]);
+        Assert.Equal("PerChannel", result.OutputData["ColorMode"]);
+        Assert.Equal(3, outputImage.GetMat().Channels());
+    }
+
+    [Theory]
+    [InlineData(100.0, 100.0)]
+    [InlineData(255.0, 0.0)]
+    [InlineData(-20000.0, 255.0)]
+    public async Task ExecuteAsync_MinMaxWithDegenerateInvertedOrOutOfBoundsRange_ShouldFailClosed(
+        double alpha,
+        double beta)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "MinMax" },
+            { "Alpha", alpha },
+            { "Beta", beta }
+        });
+        using var image = CreateSingleChannelProbe("8UC1");
+
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FourChannelBgra16UAnd32FLumaOnly_ShouldPreserveAlphaInMinMaxAndScaleDeterministicallyInHistogram()
+    {
+        var sut = CreateSut();
+
+        using (var bgra16 = CreateBgraGradient16U(alphaValue: 23387))
+        {
+            var mm16 = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object>
+                {
+                    { "Method", "MinMax" },
+                    { "ColorMode", "LumaOnly" }
+                }),
+                TestHelpers.CreateImageInputs(bgra16));
+            Assert.True(mm16.IsSuccess, mm16.ErrorMessage);
+            using var mm16Img = Assert.IsType<ImageWrapper>(mm16.OutputData!["Image"]);
+            Assert.Equal(MatType.CV_16UC4, mm16Img.GetMat().Type());
+            Assert.Equal((ushort)23387, mm16Img.GetMat().At<Vec4w>(6, 8).Item3);
+        }
+
+        using (var bgra16ForHist = CreateBgraGradient16U(alphaValue: 23387))
+        {
+            var hist16 = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object>
+                {
+                    { "Method", "Histogram" },
+                    { "ColorMode", "LumaOnly" }
+                }),
+                TestHelpers.CreateImageInputs(bgra16ForHist));
+            Assert.True(hist16.IsSuccess, hist16.ErrorMessage);
+            using var hist16Img = Assert.IsType<ImageWrapper>(hist16.OutputData!["Image"]);
+            Assert.Equal(MatType.CV_8UC4, hist16Img.GetMat().Type());
+            Assert.Equal((byte)91, hist16Img.GetMat().At<Vec4b>(6, 8).Item3);
+        }
+
+        using (var bgra32 = CreateBgraGradient32F(alphaValue: 0.5f))
+        {
+            var mm32 = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object>
+                {
+                    { "Method", "MinMax" },
+                    { "ColorMode", "LumaOnly" }
+                }),
+                TestHelpers.CreateImageInputs(bgra32));
+            Assert.True(mm32.IsSuccess, mm32.ErrorMessage);
+            using var mm32Img = Assert.IsType<ImageWrapper>(mm32.OutputData!["Image"]);
+            Assert.Equal(MatType.CV_32FC4, mm32Img.GetMat().Type());
+            Assert.Equal(0.5f, mm32Img.GetMat().At<Vec4f>(6, 8).Item3, 4);
+        }
+
+        using (var bgra32ForHist = CreateBgraGradient32F(alphaValue: 0.5f))
+        {
+            var hist32 = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object>
+                {
+                    { "Method", "Histogram" },
+                    { "ColorMode", "LumaOnly" }
+                }),
+                TestHelpers.CreateImageInputs(bgra32ForHist));
+            Assert.True(hist32.IsSuccess, hist32.ErrorMessage);
+            using var hist32Img = Assert.IsType<ImageWrapper>(hist32.OutputData!["Image"]);
+            Assert.Equal(MatType.CV_8UC4, hist32Img.GetMat().Type());
+            Assert.Equal((byte)128, hist32Img.GetMat().At<Vec4b>(6, 8).Item3);
+        }
+    }
+
+    [Theory]
+    [InlineData("8UC1")]
+    [InlineData("16UC1")]
+    [InlineData("32FC1")]
+    [InlineData("64FC1")]
+    public async Task ExecuteAsync_ConstantImageInMinMaxAndHistogram_ShouldReturnFiniteConstantWithoutDivisionByZero(string caseId)
+    {
+        var sut = CreateSut();
+
+        using (var mmInput = CreateConstantSingleChannelImage(caseId))
+        {
+            var mmResult = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object> { { "Method", "MinMax" } }),
+                TestHelpers.CreateImageInputs(mmInput));
+            Assert.True(mmResult.IsSuccess, mmResult.ErrorMessage);
+            using var mmOut = Assert.IsType<ImageWrapper>(mmResult.OutputData!["Image"]);
+            Assert.True(Cv2.CheckRange(mmOut.GetMat(), quiet: true));
+            var (_, sigma, min, max) = GetStatistics(mmOut.GetMat());
+            Assert.Equal(0.0, sigma, 6);
+            Assert.Equal(0.0, min, 6);
+            Assert.Equal(0.0, max, 6);
+        }
+
+        using (var histInput = CreateConstantSingleChannelImage(caseId))
+        {
+            var histResult = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object> { { "Method", "Histogram" } }),
+                TestHelpers.CreateImageInputs(histInput));
+            Assert.True(histResult.IsSuccess, histResult.ErrorMessage);
+            using var histOut = Assert.IsType<ImageWrapper>(histResult.OutputData!["Image"]);
+            Assert.Equal(MatType.CV_8UC1, histOut.GetMat().Type());
+            var (_, sigma, min, max) = GetStatistics(histOut.GetMat());
+            Assert.Equal(0.0, sigma, 6);
+            Assert.Equal(min, max);
+            Assert.True(min > 0.0);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_64FSubnormalSmallRangeInMinMaxAndHistogram_ShouldReturnFiniteExactValuesWithoutNaN()
+    {
+        var sut = CreateSut();
+
+        using (var grayMat = new Mat(1, 3, MatType.CV_64FC1))
+        {
+            grayMat.Set(0, 0, 1e-310);
+            grayMat.Set(0, 1, 1.5e-310);
+            grayMat.Set(0, 2, 2e-310);
+
+            using (var mmGrayInput = new ImageWrapper(grayMat.Clone()))
+            {
+                var mmGrayResult = await sut.ExecuteAsync(
+                    CreateOperator(new Dictionary<string, object> { { "Method", "MinMax" } }),
+                    TestHelpers.CreateImageInputs(mmGrayInput));
+
+                Assert.True(mmGrayResult.IsSuccess, mmGrayResult.ErrorMessage);
+                using var mmGrayOut = Assert.IsType<ImageWrapper>(mmGrayResult.OutputData!["Image"]);
+                var outMat = mmGrayOut.GetMat();
+                Assert.Equal(MatType.CV_64FC1, outMat.Type());
+                Assert.True(Cv2.CheckRange(outMat, quiet: true));
+                Assert.Equal(0.0, outMat.At<double>(0, 0), 12);
+                Assert.Equal(0.5, outMat.At<double>(0, 1), 12);
+                Assert.Equal(1.0, outMat.At<double>(0, 2), 12);
+            }
+
+            using (var histGrayInput = new ImageWrapper(grayMat.Clone()))
+            {
+                var histGrayResult = await sut.ExecuteAsync(
+                    CreateOperator(new Dictionary<string, object> { { "Method", "Histogram" } }),
+                    TestHelpers.CreateImageInputs(histGrayInput));
+
+                Assert.True(histGrayResult.IsSuccess, histGrayResult.ErrorMessage);
+                using var histGrayOut = Assert.IsType<ImageWrapper>(histGrayResult.OutputData!["Image"]);
+                var outMat = histGrayOut.GetMat();
+                Assert.Equal(MatType.CV_8UC1, outMat.Type());
+                Assert.Equal((byte)0, outMat.At<byte>(0, 0));
+                Assert.Equal((byte)128, outMat.At<byte>(0, 1));
+                Assert.Equal((byte)255, outMat.At<byte>(0, 2));
+            }
+        }
+
+        using (var colorMat = new Mat(1, 3, MatType.CV_64FC3))
+        {
+            colorMat.Set(0, 0, new Vec3d(1e-310, 3.0 * double.Epsilon, -2e-315));
+            colorMat.Set(0, 1, new Vec3d(1.5e-310, 2.0 * double.Epsilon, -1.5e-315));
+            colorMat.Set(0, 2, new Vec3d(2e-310, double.Epsilon, -1e-315));
+
+            using (var mmColorInput = new ImageWrapper(colorMat.Clone()))
+            {
+                var mmColorResult = await sut.ExecuteAsync(
+                    CreateOperator(new Dictionary<string, object>
+                    {
+                        { "Method", "MinMax" },
+                        { "ColorMode", "PerChannel" },
+                        { "Alpha", -10.0 },
+                        { "Beta", 10.0 }
+                    }),
+                    TestHelpers.CreateImageInputs(mmColorInput));
+
+                Assert.True(mmColorResult.IsSuccess, mmColorResult.ErrorMessage);
+                using var mmColorOut = Assert.IsType<ImageWrapper>(mmColorResult.OutputData!["Image"]);
+                var outMat = mmColorOut.GetMat();
+                Assert.Equal(MatType.CV_64FC3, outMat.Type());
+                Assert.True(Cv2.CheckRange(outMat, quiet: true));
+                var p0 = outMat.At<Vec3d>(0, 0);
+                var p1 = outMat.At<Vec3d>(0, 1);
+                var p2 = outMat.At<Vec3d>(0, 2);
+                Assert.Equal(-10.0, p0.Item0, 9);
+                Assert.Equal(10.0, p0.Item1, 9);
+                Assert.Equal(-10.0, p0.Item2, 9);
+                Assert.Equal(0.0, p1.Item0, 9);
+                Assert.Equal(0.0, p1.Item1, 9);
+                Assert.Equal(0.0, p1.Item2, 9);
+                Assert.Equal(10.0, p2.Item0, 9);
+                Assert.Equal(-10.0, p2.Item1, 9);
+                Assert.Equal(10.0, p2.Item2, 9);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPipeLabeledAndTrimmedEnumParameters_ShouldMatchValidateParameters()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "MinMax|极值范围映射" },
+            { "ColorMode", " PerChannel|逐通道独立处理 " },
+            { "Alpha", 0.0 },
+            { "Beta", 255.0 }
+        });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+
+        using var mat = new Mat(4, 4, MatType.CV_8UC3, new Scalar(10, 20, 30));
+        mat.Set(0, 0, new Vec3b(100, 120, 140));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal("MinMax", result.OutputData!["Method"]);
+        Assert.Equal("PerChannel", result.OutputData["ColorMode"]);
+        using var outputImage = Assert.IsType<ImageWrapper>(result.OutputData["Image"]);
+        Assert.Equal(MatType.CV_8UC3, outputImage.GetMat().Type());
+    }
+
+    private static ImageWrapper CreateBgraGradient16U(ushort alphaValue)
+    {
+        var mat = new Mat(16, 20, MatType.CV_16UC4);
+        for (var y = 0; y < mat.Rows; y++)
+        {
+            for (var x = 0; x < mat.Cols; x++)
+            {
+                var b = (ushort)(x * 3000);
+                var g = (ushort)(y * 3500);
+                var r = (ushort)(60000 - (x + y) * 1500);
+                mat.Set(y, x, new Vec4w(b, g, r, alphaValue));
+            }
+        }
+
+        return new ImageWrapper(mat);
+    }
+
+    private static ImageWrapper CreateBgraGradient32F(float alphaValue)
+    {
+        var mat = new Mat(16, 20, MatType.CV_32FC4);
+        for (var y = 0; y < mat.Rows; y++)
+        {
+            for (var x = 0; x < mat.Cols; x++)
+            {
+                var b = x / 20.0f;
+                var g = y / 16.0f;
+                var r = 1.0f - ((x + y) / 36.0f);
+                mat.Set(y, x, new Vec4f(b, g, r, alphaValue));
+            }
+        }
+
+        return new ImageWrapper(mat);
+    }
+
+    private sealed class DirectCoreImageNormalizeProbe : ImageNormalizeOperator
+    {
+        public DirectCoreImageNormalizeProbe(ILogger<ImageNormalizeOperator> logger) : base(logger)
+        {
+        }
+
+        public Task<Core.Operators.OperatorExecutionOutput> InvokeCoreDirectlyAsync(
+            Operator @operator,
+            Dictionary<string, object>? inputs,
+            CancellationToken cancellationToken = default) =>
+            ExecuteCoreAsync(@operator, inputs, cancellationToken);
+    }
 }

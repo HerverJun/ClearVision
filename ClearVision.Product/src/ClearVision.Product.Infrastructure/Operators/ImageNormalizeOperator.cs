@@ -2,12 +2,14 @@
 // 图像归一化算子
 // 对图像像素进行范围或分布归一化处理
 // 作者：蘅芜君
+
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
@@ -19,6 +21,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.3"
 )]
 [OperatorImageContractProvider(typeof(ImageNormalizeImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageNormalizeCore))]
+[OperatorGenerationDependency(typeof(ImageNormalizeImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorParameterRule("Method", ReasonCode = "IMAGE_NORMALIZE_METHOD")]
 [OperatorParameterRule("Alpha", DisabledWhenAll = new[] { "Method!=MinMax" }, HiddenWhenAll = new[] { "Method!=MinMax" }, IgnoredWhenAll = new[] { "Method!=MinMax" }, ReasonCode = "IMAGE_NORMALIZE_RANGE_ONLY_FOR_MINMAX")]
 [OperatorParameterRule("Beta", DisabledWhenAll = new[] { "Method!=MinMax" }, HiddenWhenAll = new[] { "Method!=MinMax" }, IgnoredWhenAll = new[] { "Method!=MinMax" }, ReasonCode = "IMAGE_NORMALIZE_RANGE_ONLY_FOR_MINMAX")]
@@ -29,7 +34,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorOutputRule("Channels", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
 [OperatorOutputRule("OutputMatType", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
 [OperatorOutputRule("SigmaDegenerate", ReasonCode = "IMAGE_NORMALIZE_OUTPUT")]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行范围或统计分布归一化的输入图像，支持 1 通道灰度图或 3/4 通道彩色图（ZScore 模式要求所有像素值有限）。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行范围或统计分布归一化的输入图像，支持 1 通道灰度图或 3/4 通道彩色图（浮点输入要求所有像素值有限）。")]
 [OutputPort("Image", "输出图像", PortDataType.Image, Description = "归一化结果图像：MinMax 保留输入位深与通道数，ZScore 输出单精度浮点，Histogram 输出 8 位无符号图像。")]
 [OutputPort("Method", "实际归一化方法", PortDataType.String, Description = "本次执行实际采用的归一化算法名称（MinMax、ZScore 或 Histogram）。")]
 [OutputPort("ColorMode", "实际颜色模式", PortDataType.String, Description = "实际生效的通道归一化模式：单通道输入固定返回 Gray，多通道彩色输入返回 LumaOnly 或 PerChannel。")]
@@ -42,8 +47,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("ColorMode", "Color Mode", "enum", Description = "PerChannel 独立处理各通道；彩色 ZScore 不支持 LumaOnly，需显式选择 PerChannel。", DefaultValue = "LumaOnly", Options = new[] { "LumaOnly|仅亮度通道", "PerChannel|逐通道独立处理" })]
 [AlgorithmInfo(
     Name = "极值范围归一化、浮点标准分（Z-Score）与直方图归一化",
-    CoreApi = "Cv2.Normalize / Cv2.MeanStdDev / Cv2.Subtract / Cv2.Divide / Cv2.EqualizeHist",
-    ImplementationStrategy = "MinMax 调用 Cv2.Normalize 映射至目标区间（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1）；ZScore 先用 Cv2.CheckRange 校验输入有限，再在 CV_32F 域按 z=(x-mean)/sigma 计算（sigma<=1e-6 时输出全零）；Histogram 在 8 位域执行直方图均衡；4 通道输入在 LumaOnly 下先剥离 Alpha 对 BGR 执行 YUV 亮度归一化后再合并回 Alpha。",
+    CoreApi = "ImageNormalizeCore / Cv2.CvtColor / Cv2.Split / Cv2.Merge",
+    ImplementationStrategy = "全浮点路径前置拦截 NaN/±Infinity（及 ZScore 下超出 CV_32F 表示范围的 CV_64F 输入）；MinMax 按目标区间线性映射（默认 0~255 参数下 16U 自动映射 0~65535、浮点自动映射 0~1，平坦常值图安全落于目标下界不产生除零）；ZScore 在双精度补偿累加域计算均值与总体标准差并输出 CV_32F（sigma<=1e-6 时输出全零并标记 SigmaDegenerate）；Histogram 在 8 位域执行 256 桶累积分布均衡（平坦常值图保持恒等灰度）；4 通道输入在 LumaOnly 下无损剥离并恢复第 4 通道 Alpha。",
     TimeComplexity = "O(W×H×C)",
     TypicalLatency = "百万像素图像单通道或多通道归一化耗时通常在 1~5 毫秒以内",
     SpaceComplexity = "O(W×H×C)",
@@ -54,11 +59,6 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 public class ImageNormalizeOperator : OperatorBase
 {
-    private const double SigmaEpsilon = 1e-6;
-    private const string NonFiniteZScoreInputError = "IMAGE_NORMALIZE_NONFINITE_INPUT: input contains NaN or Infinity.";
-
-    private readonly record struct NormalizationResult(Mat Image, bool SigmaDegenerate);
-
     public override OperatorType OperatorType => OperatorType.ImageNormalize;
 
     public ImageNormalizeOperator(ILogger<ImageNormalizeOperator> logger) : base(logger)
@@ -70,6 +70,8 @@ public class ImageNormalizeOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
@@ -81,379 +83,854 @@ public class ImageNormalizeOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
-        var method = GetStringParam(@operator, "Method", "MinMax");
-        var alpha = 0.0;
-        var beta = 255.0;
-        if (method.Equals("MinMax", StringComparison.OrdinalIgnoreCase))
+        if (!ImageNormalizeCore.TryParseParameters(@operator, out var parameters, out var paramError))
         {
-            alpha = GetDoubleParam(@operator, "Alpha", 0.0, -10000.0, 10000.0);
-            beta = GetDoubleParam(@operator, "Beta", 255.0, -10000.0, 10000.0);
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        var colorMode = GetStringParam(@operator, "ColorMode", "LumaOnly");
-
-        if (method.Equals("ZScore", StringComparison.OrdinalIgnoreCase) &&
-            !Cv2.CheckRange(src, quiet: true))
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(src.Depth());
+        if (!ImageNormalizeCore.TryBuildExecutionPlan(
+                parameters,
+                depthName,
+                src.Channels(),
+                out var plan,
+                out var planError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(NonFiniteZScoreInputError));
+            return Task.FromResult(OperatorExecutionOutput.Failure(planError));
         }
 
-        NormalizationResult normalization;
+        Mat? result = null;
         try
         {
-            if (src.Channels() == 1)
+            if (plan.RequiresFiniteCheck && !TryValidateMatFloatingValues(src, plan, out var nonFiniteError))
             {
-                normalization = NormalizeSingleChannel(src, method, alpha, beta);
+                return Task.FromResult(OperatorExecutionOutput.Failure(nonFiniteError));
             }
-            else if (src.Channels() is 3 or 4)
+
+            bool sigmaDegenerate;
+            string executionError;
+            bool ok;
+
+            if (plan.InputChannels == 1)
             {
-                normalization = colorMode.Equals("PerChannel", StringComparison.OrdinalIgnoreCase)
-                    ? ApplyPerChannel(src, channel => NormalizeSingleChannel(channel, method, alpha, beta))
-                    : colorMode.Equals("LumaOnly", StringComparison.OrdinalIgnoreCase)
-                        ? ApplyLumaChannel(src, channel => NormalizeSingleChannel(channel, method, alpha, beta))
-                        : throw new InvalidOperationException("Unsupported color mode");
+                ok = TryNormalizeSingleChannel(src, parameters, plan, out result, out sigmaDegenerate, out executionError);
+            }
+            else if (plan.ColorMode == ImageNormalizeColorMode.PerChannel)
+            {
+                ok = TryExecutePerChannel(src, parameters, plan, out result, out sigmaDegenerate, out executionError);
             }
             else
             {
-                return Task.FromResult(OperatorExecutionOutput.Failure("Only 1-channel, 3-channel, and 4-channel images are supported"));
+                ok = TryExecuteLumaOnly(src, parameters, plan, out result, out sigmaDegenerate, out executionError);
+            }
+
+            if (!ok || result is null)
+            {
+                result?.Dispose();
+                result = null;
+                return Task.FromResult(OperatorExecutionOutput.Failure(executionError));
+            }
+
+            if ((result.Depth() == MatType.CV_32F || result.Depth() == MatType.CV_64F) &&
+                !Cv2.CheckRange(result, quiet: true))
+            {
+                var nonFiniteOutputType = result.Type().ToString();
+                result.Dispose();
+                result = null;
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    ImageNormalizeCore.FormatNonFiniteOutputError(plan.ContractMode, nonFiniteOutputType)));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var output = CreateImageOutput(result, new Dictionary<string, object>
+            {
+                { "Method", plan.NormalizedMethod },
+                { "ColorMode", plan.EffectiveColorMode },
+                { "Channels", result.Channels() },
+                { "OutputMatType", result.Type().ToString() },
+                { "SigmaDegenerate", sigmaDegenerate }
+            });
+            result = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            result?.Dispose();
+            result = null;
+            return Task.FromResult(OperatorExecutionOutput.Failure($"Image normalization failed: {ex.Message}"));
+        }
+        finally
+        {
+            result?.Dispose();
+        }
+    }
+
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ImageNormalizeCore.ValidateParameters(@operator);
+
+    private static bool TryValidateMatFloatingValues(
+        Mat src,
+        ImageNormalizeExecutionPlan plan,
+        out string error)
+    {
+        var matTypeName = src.Type().ToString();
+
+        if (src.Channels() == 1)
+        {
+            if (src.Depth() == MatType.CV_32F)
+            {
+                var samples = ReadSingleChannel<float>(src);
+                return ImageNormalizeCore.TryValidateFloatingValues32F(samples, plan.ContractMode, out error, matTypeName);
+            }
+
+            if (src.Depth() == MatType.CV_64F)
+            {
+                var samples = ReadSingleChannel<double>(src);
+                return ImageNormalizeCore.TryValidateFloatingValues64F(
+                    samples,
+                    plan.RequiresFloat32RepresentableCheck,
+                    plan.ContractMode,
+                    out error,
+                    matTypeName);
+            }
+
+            error = string.Empty;
+            return true;
+        }
+
+        Cv2.Split(src, out var channels);
+        try
+        {
+            if (src.Depth() == MatType.CV_32F)
+            {
+                foreach (var channel in channels)
+                {
+                    var samples = ReadSingleChannel<float>(channel);
+                    if (!ImageNormalizeCore.TryValidateFloatingValues32F(samples, plan.ContractMode, out error, matTypeName))
+                    {
+                        return false;
+                    }
+                }
+
+                error = string.Empty;
+                return true;
+            }
+
+            if (src.Depth() == MatType.CV_64F)
+            {
+                var channelBuffers = new double[channels.Length][];
+                for (var i = 0; i < channels.Length; i++)
+                {
+                    channelBuffers[i] = ReadSingleChannel<double>(channels[i]);
+                    if (!ImageNormalizeCore.TryValidateFloatingValues64F(
+                            channelBuffers[i],
+                            requireFloat32Representable: false,
+                            plan.ContractMode,
+                            out error,
+                            matTypeName))
+                    {
+                        return false;
+                    }
+                }
+
+                if (plan.RequiresFloat32RepresentableCheck)
+                {
+                    for (var i = 0; i < channelBuffers.Length; i++)
+                    {
+                        if (!ImageNormalizeCore.TryValidateFloatingValues64F(
+                                channelBuffers[i],
+                                requireFloat32Representable: true,
+                                plan.ContractMode,
+                                out error,
+                                matTypeName))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            error = string.Empty;
+            return true;
+        }
+        finally
+        {
+            DisposeMats(channels);
+        }
+    }
+
+    private static bool TryNormalizeSingleChannel(
+        Mat src,
+        ImageNormalizeParameters parameters,
+        ImageNormalizeExecutionPlan plan,
+        out Mat? dst,
+        out bool sigmaDegenerate,
+        out string error)
+    {
+        dst = null;
+        sigmaDegenerate = false;
+        error = string.Empty;
+
+        var rows = src.Rows;
+        var cols = src.Cols;
+        var matTypeName = src.Type().ToString();
+
+        switch (parameters.Method)
+        {
+            case ImageNormalizeMethod.MinMax:
+                return TryNormalizeSingleChannelMinMax(src, rows, cols, parameters, plan, matTypeName, out dst, out error);
+
+            case ImageNormalizeMethod.ZScore:
+                return TryNormalizeSingleChannelZScore(src, rows, cols, plan, matTypeName, out dst, out sigmaDegenerate, out error);
+
+            case ImageNormalizeMethod.Histogram:
+                return TryNormalizeSingleChannelHistogram(src, rows, cols, plan, matTypeName, out dst, out error);
+
+            default:
+                error = "Unsupported normalize method.";
+                return false;
+        }
+    }
+
+    private static bool TryNormalizeSingleChannelMinMax(
+        Mat src,
+        int rows,
+        int cols,
+        ImageNormalizeParameters parameters,
+        ImageNormalizeExecutionPlan plan,
+        string matTypeName,
+        out Mat? dst,
+        out string error)
+    {
+        dst = null;
+        error = string.Empty;
+
+        var depth = src.Depth();
+        if (depth == MatType.CV_8U)
+        {
+            var src8 = ReadSingleChannel<byte>(src);
+            var out8 = ImageNormalizeCore.NormalizeMinMax8U(src8, parameters.Alpha, parameters.Beta);
+            dst = CreateSingleChannelMat(out8, rows, cols, MatType.CV_8UC1);
+            return true;
+        }
+
+        if (depth == MatType.CV_16U)
+        {
+            var src16 = ReadSingleChannel<ushort>(src);
+            var out16 = ImageNormalizeCore.NormalizeMinMax16U(src16, parameters.Alpha, parameters.Beta);
+            dst = CreateSingleChannelMat(out16, rows, cols, MatType.CV_16UC1);
+            return true;
+        }
+
+        if (depth == MatType.CV_32F)
+        {
+            var src32 = ReadSingleChannel<float>(src);
+            if (!ImageNormalizeCore.TryNormalizeMinMax32F(
+                    src32,
+                    parameters.Alpha,
+                    parameters.Beta,
+                    plan.ContractMode,
+                    out var out32,
+                    out error,
+                    matTypeName))
+            {
+                return false;
+            }
+
+            dst = CreateSingleChannelMat(out32, rows, cols, MatType.CV_32FC1);
+            return true;
+        }
+
+        if (depth == MatType.CV_64F)
+        {
+            var src64 = ReadSingleChannel<double>(src);
+            if (!ImageNormalizeCore.TryNormalizeMinMax64F(
+                    src64,
+                    parameters.Alpha,
+                    parameters.Beta,
+                    plan.ContractMode,
+                    out var out64,
+                    out error,
+                    matTypeName))
+            {
+                return false;
+            }
+
+            dst = CreateSingleChannelMat(out64, rows, cols, MatType.CV_64FC1);
+            return true;
+        }
+
+        error = $"{ImageNormalizeCore.DepthUnsupportedFailureCode}: Unsupported single-channel depth '{depth}'.";
+        return false;
+    }
+
+    private static bool TryNormalizeSingleChannelZScore(
+        Mat src,
+        int rows,
+        int cols,
+        ImageNormalizeExecutionPlan plan,
+        string matTypeName,
+        out Mat? dst,
+        out bool sigmaDegenerate,
+        out string error)
+    {
+        dst = null;
+        sigmaDegenerate = false;
+        error = string.Empty;
+
+        var depth = src.Depth();
+        ImageNormalizeZScoreResult zResult;
+
+        if (depth == MatType.CV_8U)
+        {
+            zResult = ImageNormalizeCore.NormalizeZScore8U(ReadSingleChannel<byte>(src));
+        }
+        else if (depth == MatType.CV_16U)
+        {
+            zResult = ImageNormalizeCore.NormalizeZScore16U(ReadSingleChannel<ushort>(src));
+        }
+        else if (depth == MatType.CV_32F)
+        {
+            if (!ImageNormalizeCore.TryNormalizeZScore32F(
+                    ReadSingleChannel<float>(src),
+                    plan.ContractMode,
+                    out zResult,
+                    out error,
+                    matTypeName))
+            {
+                return false;
             }
         }
-        catch (NonFiniteZScoreInputException)
+        else if (depth == MatType.CV_64F)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(NonFiniteZScoreInputError));
+            if (!ImageNormalizeCore.TryNormalizeZScore64F(
+                    ReadSingleChannel<double>(src),
+                    plan.ContractMode,
+                    out zResult,
+                    out error,
+                    matTypeName))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            error = $"{ImageNormalizeCore.DepthUnsupportedFailureCode}: Unsupported single-channel depth '{depth}'.";
+            return false;
         }
 
-        var result = normalization.Image;
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(result, new Dictionary<string, object>
-        {
-            { "Method", method },
-            { "ColorMode", src.Channels() == 1 ? "Gray" : colorMode },
-            { "Channels", result.Channels() },
-            { "OutputMatType", result.Type().ToString() },
-            { "SigmaDegenerate", normalization.SigmaDegenerate }
-        })));
+        sigmaDegenerate = zResult.SigmaDegenerate;
+        dst = CreateSingleChannelMat(zResult.Data, rows, cols, MatType.CV_32FC1);
+        return true;
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    private static bool TryNormalizeSingleChannelHistogram(
+        Mat src,
+        int rows,
+        int cols,
+        ImageNormalizeExecutionPlan plan,
+        string matTypeName,
+        out Mat? dst,
+        out string error)
     {
-        var method = GetStringParam(@operator, "Method", "MinMax");
-        var validMethods = new[] { "MinMax", "ZScore", "Histogram" };
-        if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        dst = null;
+        error = string.Empty;
+
+        var depth = src.Depth();
+        byte[] equalized;
+
+        if (depth == MatType.CV_8U)
         {
-            return ValidationResult.Invalid("Method must be MinMax, ZScore or Histogram");
+            equalized = ImageNormalizeCore.EqualizeHistogram8U(ReadSingleChannel<byte>(src));
+        }
+        else if (depth == MatType.CV_16U)
+        {
+            equalized = ImageNormalizeCore.EqualizeHistogram16UTo8U(ReadSingleChannel<ushort>(src));
+        }
+        else if (depth == MatType.CV_32F)
+        {
+            if (!ImageNormalizeCore.TryEqualizeHistogram32FTo8U(
+                    ReadSingleChannel<float>(src),
+                    plan.ContractMode,
+                    out equalized,
+                    out error,
+                    matTypeName))
+            {
+                return false;
+            }
+        }
+        else if (depth == MatType.CV_64F)
+        {
+            if (!ImageNormalizeCore.TryEqualizeHistogram64FTo8U(
+                    ReadSingleChannel<double>(src),
+                    plan.ContractMode,
+                    out equalized,
+                    out error,
+                    matTypeName))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            error = $"{ImageNormalizeCore.DepthUnsupportedFailureCode}: Unsupported single-channel depth '{depth}'.";
+            return false;
         }
 
-        var colorMode = GetStringParam(@operator, "ColorMode", "LumaOnly");
-        var validColorModes = new[] { "LumaOnly", "PerChannel" };
-        if (!validColorModes.Contains(colorMode, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("ColorMode must be LumaOnly or PerChannel");
-        }
-
-        return ValidationResult.Valid();
+        dst = CreateSingleChannelMat(equalized, rows, cols, MatType.CV_8UC1);
+        return true;
     }
 
-    private static NormalizationResult NormalizeSingleChannel(Mat src, string method, double alpha, double beta)
+    private static bool TryExecutePerChannel(
+        Mat src,
+        ImageNormalizeParameters parameters,
+        ImageNormalizeExecutionPlan plan,
+        out Mat? dst,
+        out bool sigmaDegenerate,
+        out string error)
     {
-        return method.ToLowerInvariant() switch
-        {
-            "minmax" => NormalizeMinMax(src, alpha, beta),
-            "zscore" => NormalizeZScore(src),
-            "histogram" => NormalizeHistogram(src),
-            _ => throw new InvalidOperationException("Unsupported normalize method")
-        };
-    }
+        dst = null;
+        sigmaDegenerate = false;
+        error = string.Empty;
 
-    private static NormalizationResult NormalizeMinMax(Mat src, double alpha, double beta)
-    {
-        var (resolvedAlpha, resolvedBeta) = ResolveTargetRange(src, alpha, beta);
-        var normalized = new Mat();
-        Cv2.Normalize(src, normalized, resolvedAlpha, resolvedBeta, NormTypes.MinMax, GetMatchingSingleChannelType(src));
-        return new NormalizationResult(normalized, SigmaDegenerate: false);
-    }
-
-    private static NormalizationResult NormalizeZScore(Mat src)
-    {
-        using var src32 = new Mat();
-        src.ConvertTo(src32, MatType.CV_32FC1);
-        Cv2.MeanStdDev(src32, out var mean, out var stddev);
-        var sigma = stddev.Val0;
-
-        if (!double.IsFinite(mean.Val0) || !double.IsFinite(sigma))
-        {
-            throw new NonFiniteZScoreInputException();
-        }
-
-        if (sigma <= SigmaEpsilon)
-        {
-            return new NormalizationResult(
-                new Mat(src.Rows, src.Cols, MatType.CV_32FC1, Scalar.All(0)),
-                SigmaDegenerate: true);
-        }
-
-        using var centered = new Mat();
-        Cv2.Subtract(src32, new Scalar(mean.Val0), centered);
-        var z = new Mat();
-        Cv2.Divide(centered, new Scalar(sigma), z);
-        return new NormalizationResult(z, SigmaDegenerate: false);
-    }
-
-    private sealed class NonFiniteZScoreInputException : Exception
-    {
-    }
-
-    private static NormalizationResult NormalizeHistogram(Mat src)
-    {
-        using var byteChannel = ConvertToByteChannel(src);
-        var normalized = new Mat();
-        Cv2.EqualizeHist(byteChannel, normalized);
-        return new NormalizationResult(normalized, SigmaDegenerate: false);
-    }
-
-    private static Mat ConvertToByteChannel(Mat src)
-    {
-        if (src.Depth() == MatType.CV_8U)
-        {
-            return src.Clone();
-        }
-
-        var normalized = new Mat();
-        Cv2.Normalize(src, normalized, 0, 255, NormTypes.MinMax, MatType.CV_8UC1);
-        return normalized;
-    }
-
-    private static NormalizationResult ApplyPerChannel(Mat src, Func<Mat, NormalizationResult> processor)
-    {
         Cv2.Split(src, out var channels);
         var processed = new Mat[channels.Length];
-        var sigmaDegenerate = false;
 
         try
         {
             for (var i = 0; i < channels.Length; i++)
             {
-                var channelResult = processor(channels[i]);
-                processed[i] = channelResult.Image;
-                sigmaDegenerate |= channelResult.SigmaDegenerate;
+                if (!TryNormalizeSingleChannel(
+                        channels[i],
+                        parameters,
+                        plan,
+                        out var channelDst,
+                        out var channelDegenerate,
+                        out error) ||
+                    channelDst is null)
+                {
+                    channelDst?.Dispose();
+                    return false;
+                }
+
+                processed[i] = channelDst;
+                sigmaDegenerate |= channelDegenerate;
             }
 
-            var result = new Mat();
-            Cv2.Merge(processed, result);
-            return new NormalizationResult(result, sigmaDegenerate);
+            var merged = new Mat();
+            try
+            {
+                Cv2.Merge(processed, merged);
+                dst = merged;
+                return true;
+            }
+            catch
+            {
+                merged.Dispose();
+                throw;
+            }
         }
         finally
         {
-            foreach (var channel in channels)
-            {
-                channel.Dispose();
-            }
-
-            foreach (var channel in processed)
-            {
-                channel?.Dispose();
-            }
+            DisposeMats(channels);
+            DisposeMats(processed);
         }
     }
 
-    private static NormalizationResult ApplyLumaChannel(Mat src, Func<Mat, NormalizationResult> processor)
+    private static bool TryExecuteLumaOnly(
+        Mat src,
+        ImageNormalizeParameters parameters,
+        ImageNormalizeExecutionPlan plan,
+        out Mat? dst,
+        out bool sigmaDegenerate,
+        out string error)
     {
-        return ApplyLumaChannel(src, processor, allowByteFallback: true);
+        sigmaDegenerate = false;
+
+        if (plan.Method == ImageNormalizeMethod.Histogram)
+        {
+            return TryExecuteHistogramLumaOnly(src, plan, out dst, out error);
+        }
+
+        return TryExecuteMinMaxLumaOnly(src, parameters, plan, out dst, out error);
     }
 
-    private static NormalizationResult ApplyLumaChannel(Mat src, Func<Mat, NormalizationResult> processor, bool allowByteFallback)
+    private static bool TryExecuteMinMaxLumaOnly(
+        Mat src,
+        ImageNormalizeParameters parameters,
+        ImageNormalizeExecutionPlan plan,
+        out Mat? dst,
+        out string error)
     {
-        if (src.Channels() == 4)
-        {
-            using var bgr = new Mat();
-            Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
-            using var alpha = new Mat();
-            Cv2.ExtractChannel(src, alpha, 3);
+        dst = null;
+        error = string.Empty;
 
-            var bgrNormalization = ApplyLumaChannel(bgr, processor, allowByteFallback);
-            using var processedBgr = bgrNormalization.Image;
-            using var compatibleAlpha = processedBgr.Depth() == alpha.Depth()
-                ? alpha.Clone()
-                : ConvertToByteCompatibleImage(alpha);
-
-            Cv2.Split(processedBgr, out var bgrChannels);
-            try
-            {
-                var bgraResult = new Mat();
-                Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], compatibleAlpha], bgraResult);
-                return new NormalizationResult(bgraResult, bgrNormalization.SigmaDegenerate);
-            }
-            finally
-            {
-                foreach (var channel in bgrChannels)
-                {
-                    channel.Dispose();
-                }
-            }
-        }
-
-        if (src.Channels() != 3)
-        {
-            throw new InvalidOperationException($"Unsupported image channel count for luma normalization: {src.Channels()}. Expected 3 or 4 channels.");
-        }
-
-        using var yuv = new Mat();
-        Cv2.CvtColor(src, yuv, ColorConversionCodes.BGR2YUV);
-        Cv2.Split(yuv, out var channels);
+        Mat? extractedBgr = null;
+        Mat? extractedAlpha = null;
 
         try
         {
-            var lumaResult = processor(channels[0]);
-            using var processedLuma = lumaResult.Image;
-            if (processedLuma.Type() != channels[0].Type())
+            Mat bgrView;
+            if (src.Channels() == 4)
             {
-                if (!allowByteFallback || processedLuma.Depth() != MatType.CV_8U)
-                {
-                    throw new InvalidOperationException("Luma-only normalization requires matching channel depths before merge.");
-                }
-
-                // When luma normalization collapses to 8-bit, re-run on an 8-bit color view so Y/U/V stay merge-compatible.
-                using var byteSrc = ConvertToByteCompatibleImage(src);
-                return ApplyLumaChannel(byteSrc, processor, allowByteFallback: false);
+                extractedBgr = new Mat();
+                Cv2.CvtColor(src, extractedBgr, ColorConversionCodes.BGRA2BGR);
+                extractedAlpha = new Mat();
+                Cv2.ExtractChannel(src, extractedAlpha, 3);
+                bgrView = extractedBgr;
+            }
+            else
+            {
+                bgrView = src;
             }
 
-            channels[0].Dispose();
-            channels[0] = processedLuma.Clone();
+            using var yuv = new Mat();
+            Cv2.CvtColor(bgrView, yuv, ColorConversionCodes.BGR2YUV);
+            Cv2.Split(yuv, out var yuvChannels);
 
-            using var merged = new Mat();
-            Cv2.Merge(channels, merged);
+            try
+            {
+                if (!TryNormalizeSingleChannelMinMax(
+                        yuvChannels[0],
+                        yuv.Rows,
+                        yuv.Cols,
+                        parameters,
+                        plan,
+                        src.Type().ToString(),
+                        out var normalizedY,
+                        out error) ||
+                    normalizedY is null)
+                {
+                    normalizedY?.Dispose();
+                    return false;
+                }
 
-            var result = new Mat();
-            Cv2.CvtColor(merged, result, ColorConversionCodes.YUV2BGR);
-            return new NormalizationResult(result, lumaResult.SigmaDegenerate);
+                yuvChannels[0].Dispose();
+                yuvChannels[0] = normalizedY;
+
+                using var mergedYuv = new Mat();
+                Cv2.Merge(yuvChannels, mergedYuv);
+
+                var normalizedBgr = new Mat();
+                try
+                {
+                    Cv2.CvtColor(mergedYuv, normalizedBgr, ColorConversionCodes.YUV2BGR);
+                }
+                catch
+                {
+                    normalizedBgr.Dispose();
+                    throw;
+                }
+
+                if (extractedAlpha is null)
+                {
+                    dst = normalizedBgr;
+                    return true;
+                }
+
+                using (normalizedBgr)
+                {
+                    dst = MergeBgrWithAlpha(normalizedBgr, extractedAlpha);
+                    return true;
+                }
+            }
+            finally
+            {
+                DisposeMats(yuvChannels);
+            }
         }
         finally
         {
-            foreach (var channel in channels)
+            extractedBgr?.Dispose();
+            extractedAlpha?.Dispose();
+        }
+    }
+
+    private static bool TryExecuteHistogramLumaOnly(
+        Mat src,
+        ImageNormalizeExecutionPlan plan,
+        out Mat? dst,
+        out string error)
+    {
+        dst = null;
+        error = string.Empty;
+
+        Mat? byteBgr = null;
+        Mat? byteAlpha = null;
+
+        try
+        {
+            if (!TryPrepareByteBgrAndAlpha(src, plan, out byteBgr, out byteAlpha, out error) || byteBgr is null)
             {
-                channel.Dispose();
+                return false;
+            }
+
+            using var yuv = new Mat();
+            Cv2.CvtColor(byteBgr, yuv, ColorConversionCodes.BGR2YUV);
+            Cv2.Split(yuv, out var yuvChannels);
+
+            try
+            {
+                var equalizedYBytes = ImageNormalizeCore.EqualizeHistogram8U(ReadSingleChannel<byte>(yuvChannels[0]));
+                var equalizedYMat = CreateSingleChannelMat(equalizedYBytes, yuv.Rows, yuv.Cols, MatType.CV_8UC1);
+                yuvChannels[0].Dispose();
+                yuvChannels[0] = equalizedYMat;
+
+                using var mergedYuv = new Mat();
+                Cv2.Merge(yuvChannels, mergedYuv);
+
+                var equalizedBgr = new Mat();
+                try
+                {
+                    Cv2.CvtColor(mergedYuv, equalizedBgr, ColorConversionCodes.YUV2BGR);
+                }
+                catch
+                {
+                    equalizedBgr.Dispose();
+                    throw;
+                }
+
+                if (byteAlpha is null)
+                {
+                    dst = equalizedBgr;
+                    return true;
+                }
+
+                using (equalizedBgr)
+                {
+                    dst = MergeBgrWithAlpha(equalizedBgr, byteAlpha);
+                    return true;
+                }
+            }
+            finally
+            {
+                DisposeMats(yuvChannels);
             }
         }
+        finally
+        {
+            byteBgr?.Dispose();
+            byteAlpha?.Dispose();
+        }
     }
 
-    private static Mat ConvertToByteCompatibleImage(Mat src)
+    private static bool TryPrepareByteBgrAndAlpha(
+        Mat src,
+        ImageNormalizeExecutionPlan plan,
+        out Mat? byteBgr,
+        out Mat? byteAlpha,
+        out string error)
     {
-        if (src.Depth() == MatType.CV_8U)
+        byteBgr = null;
+        byteAlpha = null;
+        error = string.Empty;
+
+        var rows = src.Rows;
+        var cols = src.Cols;
+        var depth = src.Depth();
+
+        if (depth == MatType.CV_8U)
         {
-            return src.Clone();
-        }
+            if (src.Channels() == 4)
+            {
+                byteBgr = new Mat();
+                Cv2.CvtColor(src, byteBgr, ColorConversionCodes.BGRA2BGR);
+                byteAlpha = new Mat();
+                Cv2.ExtractChannel(src, byteAlpha, 3);
+            }
+            else
+            {
+                byteBgr = src.Clone();
+            }
 
-        var converted = new Mat();
-        var targetType = MatType.MakeType(MatType.CV_8U, src.Channels());
-
-        switch (src.Depth())
-        {
-            case MatType.CV_16U:
-                src.ConvertTo(converted, targetType, 1.0 / 256.0);
-                break;
-            case MatType.CV_32F:
-            case MatType.CV_64F:
-                var (floatMin, floatMax) = GetGlobalMinMax(src);
-                if (floatMin >= 0d && floatMax <= 1d)
-                {
-                    src.ConvertTo(converted, targetType, 255.0);
-                }
-                else if (floatMin >= 0d && floatMax <= 255d)
-                {
-                    src.ConvertTo(converted, targetType);
-                }
-                else
-                {
-                    ConvertToByteCompatibleImageWithRangeNormalization(src, converted, targetType, floatMin, floatMax);
-                }
-
-                break;
-            default:
-                var (minValue, maxValue) = GetGlobalMinMax(src);
-                ConvertToByteCompatibleImageWithRangeNormalization(src, converted, targetType, minValue, maxValue);
-                break;
-        }
-
-        return converted;
-    }
-
-    private static void ConvertToByteCompatibleImageWithRangeNormalization(Mat src, Mat dst, MatType targetType, double minValue, double maxValue)
-    {
-        if (!double.IsFinite(minValue) || !double.IsFinite(maxValue))
-        {
-            throw new InvalidOperationException("Input image contains non-finite values and cannot be converted to 8-bit color.");
-        }
-
-        if (maxValue <= minValue)
-        {
-            src.ConvertTo(dst, targetType, 0.0, 0.0);
-            return;
-        }
-
-        var scale = 255.0 / (maxValue - minValue);
-        var shift = -minValue * scale;
-        src.ConvertTo(dst, targetType, scale, shift);
-    }
-
-    private static (double Min, double Max) GetGlobalMinMax(Mat src)
-    {
-        if (src.Channels() == 1)
-        {
-            double minValue;
-            double maxValue;
-            Cv2.MinMaxLoc(src, out minValue, out maxValue);
-            return (minValue, maxValue);
+            return true;
         }
 
         Cv2.Split(src, out var channels);
         try
         {
-            double minValue = double.PositiveInfinity;
-            double maxValue = double.NegativeInfinity;
-
-            foreach (var channel in channels)
+            if (depth == MatType.CV_16U)
             {
-                double channelMin;
-                double channelMax;
-                Cv2.MinMaxLoc(channel, out channelMin, out channelMax);
-                minValue = Math.Min(minValue, channelMin);
-                maxValue = Math.Max(maxValue, channelMax);
+                var b16 = ReadSingleChannel<ushort>(channels[0]);
+                var g16 = ReadSingleChannel<ushort>(channels[1]);
+                var r16 = ReadSingleChannel<ushort>(channels[2]);
+                ImageNormalizeCore.QuantizeColorChannels16UTo8U(b16, g16, r16, out var b8, out var g8, out var r8);
+
+                byteBgr = CreateMergedThreeChannelByteMat(b8, g8, r8, rows, cols);
+                if (channels.Length == 4)
+                {
+                    var a16 = ReadSingleChannel<ushort>(channels[3]);
+                    var a8 = ImageNormalizeCore.QuantizeAlpha16UTo8U(a16);
+                    byteAlpha = CreateSingleChannelMat(a8, rows, cols, MatType.CV_8UC1);
+                }
+
+                return true;
             }
 
-            return (minValue, maxValue);
+            if (depth == MatType.CV_32F)
+            {
+                var matTypeName = src.Type().ToString();
+                var b32 = ReadSingleChannel<float>(channels[0]);
+                var g32 = ReadSingleChannel<float>(channels[1]);
+                var r32 = ReadSingleChannel<float>(channels[2]);
+                if (!ImageNormalizeCore.TryQuantizeColorChannels32FTo8U(
+                        b32,
+                        g32,
+                        r32,
+                        plan.ContractMode,
+                        out var b8,
+                        out var g8,
+                        out var r8,
+                        out error,
+                        matTypeName))
+                {
+                    return false;
+                }
+
+                if (channels.Length == 4)
+                {
+                    var a32 = ReadSingleChannel<float>(channels[3]);
+                    if (!ImageNormalizeCore.TryQuantizeAlpha32FTo8U(
+                            a32,
+                            plan.ContractMode,
+                            out var a8,
+                            out error,
+                            matTypeName))
+                    {
+                        return false;
+                    }
+
+                    byteAlpha = CreateSingleChannelMat(a8, rows, cols, MatType.CV_8UC1);
+                }
+
+                byteBgr = CreateMergedThreeChannelByteMat(b8, g8, r8, rows, cols);
+                return true;
+            }
+
+            error = $"{ImageNormalizeCore.DepthUnsupportedFailureCode}: Unsupported depth '{depth}' for LumaOnly histogram normalization.";
+            return false;
         }
         finally
         {
-            foreach (var channel in channels)
+            DisposeMats(channels);
+        }
+    }
+
+    private static Mat CreateMergedThreeChannelByteMat(byte[] b8, byte[] g8, byte[] r8, int rows, int cols)
+    {
+        using var bMat = CreateSingleChannelMat(b8, rows, cols, MatType.CV_8UC1);
+        using var gMat = CreateSingleChannelMat(g8, rows, cols, MatType.CV_8UC1);
+        using var rMat = CreateSingleChannelMat(r8, rows, cols, MatType.CV_8UC1);
+        var merged = new Mat();
+        try
+        {
+            Cv2.Merge([bMat, gMat, rMat], merged);
+            return merged;
+        }
+        catch
+        {
+            merged.Dispose();
+            throw;
+        }
+    }
+
+    private static Mat MergeBgrWithAlpha(Mat bgr, Mat alpha)
+    {
+        Cv2.Split(bgr, out var bgrChannels);
+        try
+        {
+            var bgra = new Mat();
+            try
             {
-                channel.Dispose();
+                Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], alpha], bgra);
+                return bgra;
+            }
+            catch
+            {
+                bgra.Dispose();
+                throw;
             }
         }
+        finally
+        {
+            DisposeMats(bgrChannels);
+        }
     }
 
-    private static (double Alpha, double Beta) ResolveTargetRange(Mat src, double alpha, double beta)
+    private static void DisposeMats(Mat?[] mats)
     {
-        if (Math.Abs(alpha) > 1e-9 || Math.Abs(beta - 255.0) > 1e-9)
+        foreach (var mat in mats)
         {
-            return (alpha, beta);
+            mat?.Dispose();
+        }
+    }
+
+    private static unsafe T[] ReadSingleChannel<T>(Mat channel) where T : unmanaged
+    {
+        var rows = channel.Rows;
+        var cols = channel.Cols;
+        var total = checked(rows * cols);
+        var buffer = new T[total];
+        if (total == 0)
+        {
+            return buffer;
         }
 
-        return src.Depth() switch
+        var rowBytes = (long)cols * sizeof(T);
+        var step = (long)channel.Step();
+        var basePtr = (byte*)channel.DataPointer;
+
+        fixed (T* dstBase = buffer)
         {
-            MatType.CV_16U => (0.0, ushort.MaxValue),
-            MatType.CV_32F or MatType.CV_64F => (0.0, 1.0),
-            _ => (alpha, beta)
-        };
+            if (channel.IsContinuous() && step == rowBytes)
+            {
+                var totalBytes = (long)total * sizeof(T);
+                Buffer.MemoryCopy(basePtr, dstBase, totalBytes, totalBytes);
+            }
+            else
+            {
+                var dstBytes = (byte*)dstBase;
+                for (var y = 0; y < rows; y++)
+                {
+                    Buffer.MemoryCopy(basePtr + (y * step), dstBytes + (y * rowBytes), rowBytes, rowBytes);
+                }
+            }
+        }
+
+        return buffer;
     }
 
-    private static MatType GetMatchingSingleChannelType(Mat src)
+    private static unsafe Mat CreateSingleChannelMat<T>(T[] data, int rows, int cols, MatType matType) where T : unmanaged
     {
-        return src.Depth() switch
+        var mat = new Mat(rows, cols, matType);
+        var total = checked(rows * cols);
+        if (total == 0)
         {
-            MatType.CV_8U => MatType.CV_8UC1,
-            MatType.CV_16U => MatType.CV_16UC1,
-            MatType.CV_32F => MatType.CV_32FC1,
-            MatType.CV_64F => MatType.CV_64FC1,
-            _ => MatType.CV_8UC1
-        };
+            return mat;
+        }
+
+        var rowBytes = (long)cols * sizeof(T);
+        var step = (long)mat.Step();
+        var dstBase = (byte*)mat.DataPointer;
+
+        fixed (T* srcBase = data)
+        {
+            if (mat.IsContinuous() && step == rowBytes)
+            {
+                var totalBytes = (long)total * sizeof(T);
+                Buffer.MemoryCopy(srcBase, dstBase, totalBytes, totalBytes);
+            }
+            else
+            {
+                var srcBytes = (byte*)srcBase;
+                for (var y = 0; y < rows; y++)
+                {
+                    Buffer.MemoryCopy(srcBytes + (y * rowBytes), dstBase + (y * step), rowBytes, rowBytes);
+                }
+            }
+        }
+
+        return mat;
     }
 }

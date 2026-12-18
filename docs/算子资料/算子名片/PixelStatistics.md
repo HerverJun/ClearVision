@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `FeatureExtraction` |
 | 分类 (Category) | 特征提取 |
 | 分类顺序 (CategoryOrder) | 4 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -25,27 +25,24 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算 ROI 或掩码区域内的像素级统计信息。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `全位深掩码像素统计与8位直方图/三路快选稳健分位数计算` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `全位深数值稳定掩码像素统计与8位直方图/防退化三路快选稳健分位数计算` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：裁剪目标 ROI 并对齐可选掩码：针对最常见的 8 位单通道及 3/4 通道 All 模式开辟 256 桶直方图快速通道，单遍指针遍历同步完成均值、方差、极值、精确中位数及 0.5 步长 MAD 计算；针对 16 位/32 位整型与浮点高深位图像，通过 ArrayPool 租借双精度缓冲并采用原地三路分区快速选择（Quickselect）求解精确中位数与 MAD。
+- 核心实现策略：首步按 InvariantCulture 严格校验 ROI 与 Channel 参数并拦截浮点 NaN/Infinity、越界 ROI 及失配掩码；针对 8 位单通道、分通道提取及 3/4 通道 All 模式开辟零堆分配 256 桶直方图快速通道，基于精确 64 位频数加权和与中心化桶偏差计算均值、总体标准差、极值、精确中位数及 0.5 步长 MAD；针对 8S/16U/16S/32S/32F/64F 图像，通过 ArrayPool 租借双精度缓冲，采用两遍 Neumaier 补偿中心化方差（附 Chan 残差修正）彻底消除高均值低方差灾难性相消，并以 Tukey Ninther / Median-of-Three 防退化三路分区快速选择（Quickselect）求解精确中位数与 MAD。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Mask`。
 - 参数解析覆盖 5 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `MeasurementRoiHelper.ResolveRoi -> ResolveMask -> Compute8BitStatistics(256桶直方图O(N)精确中位数与MAD) / SelectKth(ArrayPool三路分区快速选择)`
-- `OperatorBase.Get*Param(...)`
+- `PixelStatisticsCore(TryResolveParameters -> TryResolveRoi -> TryAnalyze8Bit* 256桶中心化补偿方差与0.5步长精确MAD / TryComputeSampleStatisticsInPlace 两遍Neumaier补偿Chan方差与Tukey-Ninther三路快选)`
 - `Cv2.Threshold`
-- `Cv2.ExtractChannel`
+- `Cv2.CheckRange`
 - `Cv2.CvtColor`
-- `MeasurementRoiHelper.ResolveRoi`
-- `MeasurementStatisticsHelper.ComputeConfidenceFromUncertainty`
-- `MeasurementStatisticsHelper.ComputeStandardError`
-- `ImageWrapper`
+- `MeasurementRoiHelper.ClipToImage`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -87,7 +84,11 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `Channel` | metadata; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | - | `PIXEL_STATISTICS_CHANNEL` |
+| `RoiH` | metadata; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | - | `PIXEL_STATISTICS_ROI_H` |
+| `RoiW` | metadata; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | - | `PIXEL_STATISTICS_ROI_W` |
+| `RoiX` | metadata; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | - | `PIXEL_STATISTICS_ROI_X` |
+| `RoiY` | metadata; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | - | `PIXEL_STATISTICS_ROI_Y` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
@@ -113,32 +114,31 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`83E7BC60E43C886C79AB72B84CAC4601918E31584F09221BD2259D6844AB6BCF`
+- 组合指纹 (Generation Fingerprint)：`97A2C9A17B195443EB6CE5C544575680FA875AF83E8974364AD1B0903BC94D33`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsCore`
 - `type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
-| 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
-|------|------|------|
-| `Confidence` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
-| `StatusCode` | `String` | 源码通过顶层输出字典索引赋值写入。 |
-| `StatusMessage` | `String` | 源码通过顶层输出字典索引赋值写入。 |
-| `UncertaintyPx` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
+- 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
 
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 8 位图像为严格线性 O(N)；高深位/浮点图像平均线性 O(N)（N 为有效样本数） |
-| 典型耗时 (Typical Latency) | 1080p 8 位图像直方图快径约 1~4 ms；浮点或 16 位图像快选路径约 5~15 ms |
-| 内存特征 (Memory Profile) | 8 位快径为 O(1)（固定 256/511 整型桶）；高深位路径通过 ArrayPool 租借 O(N) 临时数组 |
+| 时间复杂度 (Time Complexity) | 8 位图像为严格线性 O(N)；高深位/浮点图像平均线性 O(N)（N 为有效样本数，Ninther 枢轴抑制极端序列退化） |
+| 典型耗时 (Typical Latency) | 1080p 8 位图像直方图快径约 1~3 ms；浮点或 16 位图像快选路径约 4~12 ms |
+| 内存特征 (Memory Profile) | 8 位快径为 O(1)（栈上固定 256/511 桶）；高深位路径通过 ArrayPool 租借 O(N) 临时数组 |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 12 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
-- 适合 (Suitable)：结合任意掩码或矩形 ROI 的高深位/8 位图像亮度均值、对比度标准差、极值动态范围及非零像素计数测量。
+- 适合 (Suitable)：结合任意掩码或矩形 ROI 的高深位/8 位图像亮度均值、高均值微弱波动对比度标准差、极值动态范围及非零像素计数测量。
 - 适合 (Suitable)：存在离群坏点或局部反光干扰时利用中位数（Median）与中位绝对偏差（MAD）进行稳健背景强度估计。
 - 不适合 (Not Suitable)：需要获取多峰分布峰值、双峰谷底阈值或可视化频率分布曲线图的场景（应改用 HistogramAnalysis 算子）。
 
@@ -147,9 +147,8 @@
 2. 单通道模式下仅输出顶层聚合统计字段，ChannelStats 分通道字典仅在多通道 All 模式下生成。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-17 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -6,6 +6,7 @@ using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OpenCvSharp;
 using Xunit;
 
 namespace ClearVision.Product.Tests.Operators;
@@ -195,6 +196,204 @@ public class BoxNmsOperatorTests
         var validation = _operator.ValidateParameters(op);
 
         Assert.False(validation.IsValid);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithClassAgnosticEnabled_ShouldSuppressOverlappingBoxesAcrossClasses()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "IouThreshold", 0.45 },
+            { "ScoreThreshold", 0.2 },
+            { "MaxDetections", 10 },
+            { "ClassAgnostic", true }
+        });
+
+        var detections = new DetectionList(new[]
+        {
+            new DetectionResult("scratch", 0.96f, 10, 10, 50, 50),
+            new DetectionResult("dent", 0.88f, 12, 12, 50, 50),
+            new DetectionResult("stain", 0.77f, 120, 120, 40, 40)
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Detections", detections } });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Count"].Should().Be(2);
+        result.OutputData["SuppressedCount"].Should().Be(1);
+        var suppressed = result.OutputData["SuppressedDetections"].Should().BeOfType<DetectionList>().Subject;
+        suppressed.Detections.Single().Label.Should().Be("dent");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithZeroAreaDegenerateAndLowScoreBoxes_ShouldIsolateAndReportExactDiagnostics()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "IouThreshold", 0.5 },
+            { "ScoreThreshold", 0.3 },
+            { "MaxDetections", 10 }
+        });
+
+        var detections = new DetectionList(new[]
+        {
+            new DetectionResult("pin", 0.99f, 15, 15, 0, 25),
+            new DetectionResult("pin", 0.94f, 15, 15, 30, 30),
+            new DetectionResult("pin", 0.82f, 16, 16, 30, 30),
+            new DetectionResult("pin", 0.15f, 90, 90, 20, 20)
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Detections", detections } });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["InputCount"].Should().Be(4);
+        result.OutputData["Count"].Should().Be(1);
+        result.OutputData["SuppressedCount"].Should().Be(1);
+
+        var diagnostics = result.OutputData["Diagnostics"].Should().BeAssignableTo<Dictionary<string, object>>().Subject;
+        diagnostics["DegenerateFilteredCount"].Should().Be(1);
+        diagnostics["BelowScoreFilteredCount"].Should().Be(1);
+        diagnostics["CandidateCount"].Should().Be(2);
+        diagnostics["IouSuppressedCount"].Should().Be(1);
+        diagnostics["MaxDetectionsTrimmedCount"].Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCorruptedDetectionsOrInvalidRuntimeParameters_ShouldFailClosed()
+    {
+        var validOp = CreateOperator();
+
+        var nanResult = await _operator.ExecuteAsync(validOp, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList([new DetectionResult("defect", float.NaN, 10, 10, 20, 20)])
+        });
+        nanResult.IsSuccess.Should().BeFalse();
+
+        var negativeWidthResult = await _operator.ExecuteAsync(validOp, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList([new DetectionResult("defect", 0.9f, 10, 10, -20, 20)])
+        });
+        negativeWidthResult.IsSuccess.Should().BeFalse();
+
+        var invalidParamOp = CreateOperator(new Dictionary<string, object> { ["IouThreshold"] = "0,45" });
+        var invalidParamResult = await _operator.ExecuteAsync(invalidParamOp, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList([new DetectionResult("defect", 0.9f, 10, 10, 20, 20)])
+        });
+        invalidParamResult.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSourceImagePriorityMultiDepthAnd1e7Coordinates_ShouldRenderSafeBgr8Canvas()
+    {
+        var detections = new DetectionList(new[]
+        {
+            new DetectionResult("defect", 0.95f, 20, 24, 50, 40),
+            new DetectionResult("defect", 0.85f, 22, 26, 50, 40),
+            // 部分在画布内、另一端在 1e7 处的超大框，验证 [-16384, 16384] / 视口线段裁剪不触发 XY_SHIFT=16 定点溢出
+            new DetectionResult("edge_span", 0.91f, 30, 80, 1e7f, 30),
+            // 完全在视口外的超大框应跳过绘制
+            new DetectionResult("far_out", 0.89f, 1e7f, 1e7f, 100, 100)
+        });
+
+        // 1. SourceImage (CV_16UC1 洁净黑底) 优先于已污染的 Image (CV_8UC3 全白底)
+        using var cleanSource16U = new Mat(140, 160, MatType.CV_16UC1, new Scalar(0));
+        using var dirtyFallback8U = new Mat(140, 160, MatType.CV_8UC3, new Scalar(255, 255, 255));
+        var opShowSuppressed = CreateOperator(new Dictionary<string, object>
+        {
+            ["IouThreshold"] = 0.5,
+            ["ScoreThreshold"] = 0.2,
+            ["ShowSuppressed"] = true
+        });
+
+        var sourcePriorityResult = await _operator.ExecuteAsync(opShowSuppressed, new Dictionary<string, object>
+        {
+            ["Detections"] = detections,
+            ["SourceImage"] = new ImageWrapper(cleanSource16U.Clone()),
+            ["Image"] = new ImageWrapper(dirtyFallback8U.Clone())
+        });
+
+        sourcePriorityResult.IsSuccess.Should().BeTrue(sourcePriorityResult.ErrorMessage);
+        var visWrapper1 = sourcePriorityResult.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            var visMat1 = visWrapper1.GetMat();
+            visMat1.Type().Should().Be(MatType.CV_8UC3);
+            // 左上角 (2, 2) 未绘制框线处应保持洁净黑底 (0,0,0)，证明选用了 SourceImage 而非全白 Image
+            visMat1.At<Vec3b>(2, 2).Should().Be(new Vec3b(0, 0, 0));
+            // 保留框上边线 (x=40, y=24) 应被绘制为绿色 (0, 255, 0)
+            visMat1.At<Vec3b>(24, 40).Should().Be(new Vec3b(0, 255, 0));
+            // 延伸到 1e7 的框上边线在画布右边界附近 (x=155, y=80) 应被安全裁剪绘制为绿色，无回绕伪影
+            visMat1.At<Vec3b>(80, 155).Should().Be(new Vec3b(0, 255, 0));
+        }
+        finally
+        {
+            visWrapper1.Release();
+        }
+
+        // 2. CV_32FC4 备用底图 + ShowSuppressed = false（不绘制红色被抑制框）
+        using var floatBgra = new Mat(140, 160, MatType.CV_32FC4, new Scalar(0.2, 0.2, 0.2, 1.0));
+        var opHideSuppressed = CreateOperator(new Dictionary<string, object>
+        {
+            ["IouThreshold"] = 0.5,
+            ["ScoreThreshold"] = 0.2,
+            ["ShowSuppressed"] = false
+        });
+
+        var floatResult = await _operator.ExecuteAsync(opHideSuppressed, new Dictionary<string, object>
+        {
+            ["Detections"] = detections,
+            ["Image"] = new ImageWrapper(floatBgra.Clone())
+        });
+
+        floatResult.IsSuccess.Should().BeTrue(floatResult.ErrorMessage);
+        var visWrapper2 = floatResult.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            var visMat2 = visWrapper2.GetMat();
+            visMat2.Type().Should().Be(MatType.CV_8UC3);
+            // 被抑制框底边 (y = 26 + 40 = 66, x = 45) 在 ShowSuppressed=false 下不应出现红色像素
+            visMat2.At<Vec3b>(66, 45).Item2.Should().Be(0);
+        }
+        finally
+        {
+            visWrapper2.Release();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedImageDepthChannelsOrNonFiniteFloat_ShouldFailClosedViaContract()
+    {
+        var op = CreateOperator();
+        var detections = new DetectionList([new DetectionResult("defect", 0.9f, 10, 10, 20, 20)]);
+
+        using var unsupported64F = new Mat(32, 32, MatType.CV_64FC1, new Scalar(0.5));
+        var depthRejected = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = detections,
+            ["Image"] = new ImageWrapper(unsupported64F.Clone())
+        });
+        depthRejected.IsSuccess.Should().BeFalse();
+        depthRejected.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+
+        using var unsupported2Ch = new Mat(32, 32, MatType.CV_8UC2, new Scalar(10, 20));
+        var channelRejected = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = detections,
+            ["SourceImage"] = new ImageWrapper(unsupported2Ch.Clone())
+        });
+        channelRejected.IsSuccess.Should().BeFalse();
+        channelRejected.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+
+        using var nanFloat = new Mat(32, 32, MatType.CV_32FC1, new Scalar(0.5));
+        nanFloat.Set(5, 5, float.NaN);
+        var nonFiniteRejected = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = detections,
+            ["SourceImage"] = new ImageWrapper(nanFloat.Clone())
+        });
+        nonFiniteRejected.IsSuccess.Should().BeFalse();
+        nonFiniteRejected.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
     }
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
