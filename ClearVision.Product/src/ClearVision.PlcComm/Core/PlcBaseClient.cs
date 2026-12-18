@@ -97,15 +97,17 @@ public abstract class PlcBaseClient : IPlcClient
         _logger = logger ?? NullLogger.Instance;
     }
 
+    protected bool IsDisposed => Volatile.Read(ref _disposeState) != 0;
+
     // ─── 生命周期 ───────────────────────────────────────────
     public async Task<bool> ConnectAsync(CancellationToken ct = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
 
         await _connectLock.WaitAsync(ct);
         try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
 
             if (IsConnected)
             {
@@ -139,7 +141,23 @@ public abstract class PlcBaseClient : IPlcClient
                 {
                     var tcpClient = new TcpClient { NoDelay = true };
                     _tcpClient = tcpClient;
+                    if (IsDisposed)
+                    {
+                        await DisconnectInternalAsync(
+                            DisconnectionReason.UserInitiated,
+                            "Client disposed during connect");
+                        throw new ObjectDisposedException(GetType().Name);
+                    }
+
                     await tcpClient.ConnectAsync(IpAddress, Port, connectTimeoutCts.Token);
+                    if (IsDisposed)
+                    {
+                        await DisconnectInternalAsync(
+                            DisconnectionReason.UserInitiated,
+                            "Client disposed during connect");
+                        throw new ObjectDisposedException(GetType().Name);
+                    }
+
                     _networkStream = tcpClient.GetStream();
                     _networkStream.ReadTimeout = ReadTimeout;
                     _networkStream.WriteTimeout = WriteTimeout;
@@ -147,6 +165,14 @@ public abstract class PlcBaseClient : IPlcClient
 
                 // 协议特定握手必须受连接超时约束
                 var result = await ConnectCoreAsync(connectTimeoutCts.Token);
+                if (IsDisposed)
+                {
+                    await DisconnectInternalAsync(
+                        DisconnectionReason.UserInitiated,
+                        "Client disposed during connect");
+                    throw new ObjectDisposedException(GetType().Name);
+                }
+
                 if (!result)
                 {
                     await DisconnectInternalAsync(
@@ -184,6 +210,10 @@ public abstract class PlcBaseClient : IPlcClient
                     $"连接超时 ({ConnectTimeout}ms)");
                 RaiseError(-1, $"连接超时 ({ConnectTimeout}ms)", "Connect");
                 return false;
+            }
+            catch (ObjectDisposedException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -343,8 +373,14 @@ public abstract class PlcBaseClient : IPlcClient
 
     public async Task<OperateResult> WriteStringAsync(string address, string value, CancellationToken ct = default)
     {
-        var text = value ?? string.Empty;
-        var bytes = ByteTransform.GetBytes(text, text.Length, Encoding.ASCII);
+        if (string.IsNullOrEmpty(value))
+        {
+            return OperateResult.Failure("Write value cannot be empty.");
+        }
+
+        // 字协议（MC/FINS）要求偶数字节长度，奇数 ASCII 字符串自动补 '\0' 对齐到字边界
+        var paddedLength = (value.Length + 1) & ~1;
+        var bytes = ByteTransform.GetBytes(value, paddedLength, Encoding.ASCII);
         return await WriteAsync(address, bytes, ct);
     }
 
@@ -700,13 +736,13 @@ public abstract class PlcBaseClient : IPlcClient
         var type = typeof(T);
         return type.Name switch
         {
-            "Boolean" or "Bool" => (1, PlcDataType.Bit),
+            "Boolean" => (1, PlcDataType.Bit),
             "Byte" => (1, PlcDataType.Byte),
-            "Int16" or "UInt16" or "Short" or "UShort" => (2, PlcDataType.Word),
-            "Int32" or "UInt32" or "Int" or "UInt" => (4, PlcDataType.DWord),
-            "Single" or "Float" => (4, PlcDataType.Float),
+            "Int16" or "UInt16" => (2, PlcDataType.Word),
+            "Int32" or "UInt32" => (4, PlcDataType.DWord),
+            "Single" => (4, PlcDataType.Float),
             "Double" => (8, PlcDataType.Double),
-            "Int64" or "UInt64" or "Long" or "ULong" => (8, PlcDataType.LWord),
+            "Int64" or "UInt64" => (8, PlcDataType.LWord),
             _ => throw new NotSupportedException($"不支持的数据类型: {type.Name}")
         };
     }
@@ -716,16 +752,16 @@ public abstract class PlcBaseClient : IPlcClient
         var type = typeof(T);
         object value = type.Name switch
         {
-            "Boolean" or "Bool" => ByteTransform.ToBool(buffer, 0),
+            "Boolean" => buffer.Length > 0 && buffer.Any(b => b != 0),
             "Byte" => buffer.Length > 0 ? buffer[0] : throw new ArgumentOutOfRangeException(nameof(buffer), "Buffer is empty."),
-            "Int16" or "Short" => ByteTransform.ToInt16(buffer, 0),
-            "UInt16" or "UShort" => ByteTransform.ToUInt16(buffer, 0),
-            "Int32" or "Int" => ByteTransform.ToInt32(buffer, 0),
-            "UInt32" or "UInt" => ByteTransform.ToUInt32(buffer, 0),
-            "Single" or "Float" => ByteTransform.ToFloat(buffer, 0),
+            "Int16" => ByteTransform.ToInt16(buffer, 0),
+            "UInt16" => ByteTransform.ToUInt16(buffer, 0),
+            "Int32" => ByteTransform.ToInt32(buffer, 0),
+            "UInt32" => ByteTransform.ToUInt32(buffer, 0),
+            "Single" => ByteTransform.ToFloat(buffer, 0),
             "Double" => ByteTransform.ToDouble(buffer, 0),
-            "Int64" or "Long" => ByteTransform.ToInt64(buffer, 0),
-            "UInt64" or "ULong" => ByteTransform.ToUInt64(buffer, 0),
+            "Int64" => ByteTransform.ToInt64(buffer, 0),
+            "UInt64" => ByteTransform.ToUInt64(buffer, 0),
             _ => throw new NotSupportedException($"不支持的数据类型: {type.Name}")
         };
         return (T)value;
@@ -736,16 +772,16 @@ public abstract class PlcBaseClient : IPlcClient
         var type = typeof(T);
         return type.Name switch
         {
-            "Boolean" or "Bool" => ByteTransform.GetBytes(Convert.ToBoolean(value, CultureInfo.InvariantCulture)),
+            "Boolean" => ByteTransform.GetBytes(Convert.ToBoolean(value, CultureInfo.InvariantCulture)),
             "Byte" => new byte[] { Convert.ToByte(value, CultureInfo.InvariantCulture) },
-            "Int16" or "Short" => ByteTransform.GetBytes(Convert.ToInt16(value, CultureInfo.InvariantCulture)),
-            "UInt16" or "UShort" => ByteTransform.GetBytes(Convert.ToUInt16(value, CultureInfo.InvariantCulture)),
-            "Int32" or "Int" => ByteTransform.GetBytes(Convert.ToInt32(value, CultureInfo.InvariantCulture)),
-            "UInt32" or "UInt" => ByteTransform.GetBytes(Convert.ToUInt32(value, CultureInfo.InvariantCulture)),
-            "Single" or "Float" => ByteTransform.GetBytes(Convert.ToSingle(value, CultureInfo.InvariantCulture)),
+            "Int16" => ByteTransform.GetBytes(Convert.ToInt16(value, CultureInfo.InvariantCulture)),
+            "UInt16" => ByteTransform.GetBytes(Convert.ToUInt16(value, CultureInfo.InvariantCulture)),
+            "Int32" => ByteTransform.GetBytes(Convert.ToInt32(value, CultureInfo.InvariantCulture)),
+            "UInt32" => ByteTransform.GetBytes(Convert.ToUInt32(value, CultureInfo.InvariantCulture)),
+            "Single" => ByteTransform.GetBytes(Convert.ToSingle(value, CultureInfo.InvariantCulture)),
             "Double" => ByteTransform.GetBytes(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
-            "Int64" or "Long" => ByteTransform.GetBytes(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
-            "UInt64" or "ULong" => ByteTransform.GetBytes(Convert.ToUInt64(value, CultureInfo.InvariantCulture)),
+            "Int64" => ByteTransform.GetBytes(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
+            "UInt64" => ByteTransform.GetBytes(Convert.ToUInt64(value, CultureInfo.InvariantCulture)),
             _ => throw new NotSupportedException($"不支持的数据类型: {type.Name}")
         };
     }

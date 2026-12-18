@@ -671,10 +671,16 @@ public sealed class StationCentralStore
                 CreatedAtUtc = now
             });
             db.SaveChanges();
-            return ToDto(command);
+            return null;
         }
 
         var wasTerminal = IsTerminal(currentStatus);
+        if (wasTerminal)
+        {
+            // 终态幂等重报不覆盖已完成命令的消息、错误码与完成时间
+            return ToDto(command);
+        }
+
         command.Status = dto.Status.ToString();
         command.ProgressPercent = dto.ProgressPercent;
         command.ResultMessage = dto.Message;
@@ -688,7 +694,7 @@ public sealed class StationCentralStore
             command.StartedAtUtc ??= now;
         }
 
-        if (IsTerminal(dto.Status) && !wasTerminal)
+        if (IsTerminal(dto.Status))
         {
             AddAudit(db, new StationAuditDto
             {
@@ -809,12 +815,6 @@ public sealed class StationCentralStore
             .OrderBy(item => item.SequenceId)
             .Select(item => item.SequenceId)
             .ToList();
-
-        if (currentCursor == 0 && sequences.Count > 0)
-        {
-            currentCursor = sequences[0];
-            sequences.RemoveAt(0);
-        }
 
         foreach (var sequence in sequences)
         {

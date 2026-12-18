@@ -83,7 +83,7 @@ public sealed class StationCommunicationEndpointsTests
         revealResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         using var revealDocument = JsonDocument.Parse(await revealResponse.Content.ReadAsStringAsync());
         var revealedToken = revealDocument.RootElement.GetProperty("token").GetString();
-        revealedToken.Should().MatchRegex(@"^\d{6}$");
+        revealedToken.Should().MatchRegex("^[0-9a-f]{32}$");
 
         using var regenerateResponse = await adminHost.Client.PostAsync(
             "/api/station-communication/token",
@@ -91,7 +91,7 @@ public sealed class StationCommunicationEndpointsTests
         regenerateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         using var regenerateDocument = JsonDocument.Parse(await regenerateResponse.Content.ReadAsStringAsync());
         var regeneratedToken = regenerateDocument.RootElement.GetProperty("token").GetString();
-        regeneratedToken.Should().MatchRegex(@"^\d{6}$");
+        regeneratedToken.Should().MatchRegex("^[0-9a-f]{32}$");
         regeneratedToken.Should().NotBe(revealedToken);
 
         await using var operatorHost = await StationCommunicationTestHost.CreateAsync(role: "Operator");

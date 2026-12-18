@@ -625,10 +625,4 @@ public sealed class StationPackageStore
         var hash = await SHA256.HashDataAsync(stream, cancellationToken);
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
-
-    private static string ComputeSha256WithPrefix(byte[] bytes)
-    {
-        var hash = SHA256.HashData(bytes);
-        return $"sha256:{Convert.ToHexString(hash).ToLowerInvariant()}";
-    }
 }

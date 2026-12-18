@@ -516,53 +516,6 @@ public sealed class PreviewArtifactMaterializer
         };
     }
 
-    private static bool TryReadKnownFiniteCollection(
-        object value,
-        out int count,
-        out Func<int, object?> readItem,
-        out string itemKind,
-        out Type? itemType)
-    {
-        count = 0;
-        readItem = _ => null;
-        itemKind = string.Empty;
-        itemType = null;
-        var type = value.GetType();
-        itemType = ResolveFiniteCollectionItemType(type);
-        if (itemType == null || !IsSupportedFiniteArtifactItemType(itemType, out itemKind))
-        {
-            return false;
-        }
-
-        if (value is Array array && array.Rank == 1)
-        {
-            count = array.Length;
-            readItem = index => array.GetValue(index);
-            return true;
-        }
-
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) && value is IList list)
-        {
-            count = list.Count;
-            readItem = index => list[index];
-            return true;
-        }
-
-        return false;
-    }
-
-    private static Type? ResolveFiniteCollectionItemType(Type type)
-    {
-        if (type.IsArray)
-        {
-            return type.GetElementType();
-        }
-
-        return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)
-            ? type.GetGenericArguments()[0]
-            : null;
-    }
-
     private static bool IsSupportedFiniteArtifactItemType(Type type, out string kind)
     {
         if (type == typeof(float) ||
@@ -647,7 +600,7 @@ public sealed class PreviewArtifactMaterializer
             return "pointSet";
         }
 
-        return bytes.Length == 0 ? "binary" : "binary";
+        return "binary";
     }
 
     private static string ResolveRole(string? sourceKey, string fallback)

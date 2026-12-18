@@ -186,7 +186,7 @@ public sealed class StationRegistryService
                  (result.SequenceId <= entry.LastAcceptedSequenceId || !entry.AcceptedResultSequences.Add(result.SequenceId)));
             if (_centralStore == null && !duplicate)
             {
-                AdvanceMemoryCursor(entry, result.SequenceId);
+                AdvanceMemoryCursor(entry);
             }
             else if (_centralStore != null)
             {
@@ -1105,14 +1105,8 @@ public sealed class StationRegistryService
         };
     }
 
-    private static void AdvanceMemoryCursor(StationRegistryEntry entry, long sequenceId)
+    private static void AdvanceMemoryCursor(StationRegistryEntry entry)
     {
-        if (entry.LastAcceptedSequenceId == 0 && entry.AcceptedResultSequences.Count == 1)
-        {
-            entry.LastAcceptedSequenceId = sequenceId;
-            return;
-        }
-
         while (entry.AcceptedResultSequences.Contains(entry.LastAcceptedSequenceId + 1))
         {
             entry.LastAcceptedSequenceId++;

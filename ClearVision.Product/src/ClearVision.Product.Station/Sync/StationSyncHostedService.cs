@@ -729,6 +729,11 @@ public sealed class StationSyncHostedService : BackgroundService
                     break;
             }
         }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // 正常停机取消不将进行中命令误记为 Failed
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Station command failed: {CommandId}", command.CommandId);
@@ -1156,7 +1161,7 @@ public sealed class StationSyncHostedService : BackgroundService
         RuntimeHostSnapshot snapshot,
         StationSpoolStore spoolStore)
     {
-        var process = Process.GetCurrentProcess();
+        using var process = Process.GetCurrentProcess();
         var now = DateTimeOffset.UtcNow;
         var dataDirectory = string.IsNullOrWhiteSpace(_options.ResolvedSpoolDirectory)
             ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)

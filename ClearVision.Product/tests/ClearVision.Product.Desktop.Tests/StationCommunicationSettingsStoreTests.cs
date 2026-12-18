@@ -52,7 +52,7 @@ public sealed class StationCommunicationSettingsStoreTests : IDisposable
         ingress.GetProperty("ListenMode").GetString().Should().Be("Loopback");
         ingress.GetProperty("Port").GetInt32().Should().Be(5010);
         var sharedToken = ingress.GetProperty("SharedToken").GetString();
-        sharedToken.Should().MatchRegex(@"^\d{6}$");
+        sharedToken.Should().MatchRegex("^[0-9a-f]{32}$");
         ingress.GetProperty("AllowInsecureDevelopment").GetBoolean().Should().BeFalse();
 
         using var stationDocument = JsonDocument.Parse(File.ReadAllText(store.StationSyncSettingsPath));

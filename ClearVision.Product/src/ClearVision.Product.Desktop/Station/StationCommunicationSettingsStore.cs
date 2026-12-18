@@ -79,7 +79,7 @@ internal sealed class StationCommunicationPersistenceInterruptionException : IOE
 
 public sealed class StationCommunicationSettingsStore
 {
-    private const int GeneratedTokenUpperBound = 1_000_000;
+    private const int GeneratedTokenByteLength = 16;
     private const int CommitMarkerSchemaVersion = 1;
     private const string StudioCandidateFileName = "studio.candidate.json";
     private const string StationCandidateFileName = "station.candidate.json";
@@ -1521,25 +1521,14 @@ public sealed class StationCommunicationSettingsStore
         excludedToken = excludedToken?.Trim();
         for (var attempt = 0; attempt < 5; attempt += 1)
         {
-            var token = FormatToken(RandomNumberGenerator.GetInt32(GeneratedTokenUpperBound));
+            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(GeneratedTokenByteLength)).ToLowerInvariant();
             if (!string.Equals(token, excludedToken, StringComparison.Ordinal))
             {
                 return token;
             }
         }
 
-        if (int.TryParse(excludedToken, NumberStyles.None, CultureInfo.InvariantCulture, out var excludedValue) &&
-            excludedValue is >= 0 and < GeneratedTokenUpperBound)
-        {
-            return FormatToken((excludedValue + 1) % GeneratedTokenUpperBound);
-        }
-
-        return FormatToken(RandomNumberGenerator.GetInt32(GeneratedTokenUpperBound));
-    }
-
-    private static string FormatToken(int value)
-    {
-        return value.ToString("D6", CultureInfo.InvariantCulture);
+        return Convert.ToHexString(RandomNumberGenerator.GetBytes(GeneratedTokenByteLength)).ToLowerInvariant();
     }
 
     private static bool TryNormalizeLanHost(

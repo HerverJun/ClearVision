@@ -113,27 +113,30 @@ internal static class ImagePayloadDecoder
         out string errorMessage,
         out int statusCode)
     {
-        image = new Mat();
+        image = null!;
         if (!TryDecodeBytes(imageBase64, "ImageBase64", out var imageData, out errorMessage, out statusCode))
         {
             return false;
         }
 
+        Mat? decoded = null;
         try
         {
-            image = Cv2.ImDecode(imageData, ImreadModes.Color);
-            if (image.Empty())
+            decoded = Cv2.ImDecode(imageData, ImreadModes.Color);
+            if (decoded.Empty())
             {
-                image.Dispose();
+                decoded.Dispose();
                 errorMessage = "Image decoding failed.";
                 statusCode = StatusCodes.Status400BadRequest;
                 return false;
             }
 
+            image = decoded;
             return true;
         }
         catch (Exception ex)
         {
+            decoded?.Dispose();
             errorMessage = ex.Message;
             statusCode = StatusCodes.Status400BadRequest;
             return false;

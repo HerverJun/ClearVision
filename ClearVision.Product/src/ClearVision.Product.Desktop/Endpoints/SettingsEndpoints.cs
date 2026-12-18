@@ -625,10 +625,27 @@ public static class SettingsEndpoints
         {
             var bindings = cameraManager.GetBindings();
             var discoveredDevices = await cameraManager.EnumerateCamerasAsync();
-            var discoveredLookup = discoveredDevices.ToDictionary(
-                device => device.CameraId,
-                device => device,
-                StringComparer.OrdinalIgnoreCase);
+            var duplicateIds = discoveredDevices
+                .Where(device => !string.IsNullOrWhiteSpace(device.CameraId))
+                .GroupBy(device => device.CameraId, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key)
+                .ToArray();
+            if (duplicateIds.Length > 0)
+            {
+                return Results.Conflict(new
+                {
+                    code = "CAMERA_DUPLICATE_DEVICE_ID",
+                    error = $"检测到重复的相机设备 ID: {string.Join(", ", duplicateIds)}"
+                });
+            }
+
+            var discoveredLookup = discoveredDevices
+                .Where(device => !string.IsNullOrWhiteSpace(device.CameraId))
+                .ToDictionary(
+                    device => device.CameraId,
+                    device => device,
+                    StringComparer.OrdinalIgnoreCase);
 
             var payload = bindings.Select(binding =>
             {
@@ -1452,12 +1469,6 @@ public static class SettingsEndpoints
             metadataOnly = true
         }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
-    private static bool IsDeveloperUiRequested(HttpContext context)
-    {
-        return context.Request.Headers.TryGetValue("X-CV-Developer-UI", out var value) &&
-               value.Any(item => string.Equals(item, "true", StringComparison.OrdinalIgnoreCase));
-    }
-
     private static bool IsSuccessfulAiHealthCheck(string? content)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -1904,21 +1915,6 @@ public static class SettingsEndpoints
         });
     }
 
-    private static CameraStreamUsageSnapshot SnapshotStreamUsageOrDefault(
-        ICameraFrameStreamCoordinator streamCoordinator,
-        string cameraBindingId)
-    {
-        return streamCoordinator.SnapshotStreamUsage(cameraBindingId)
-            ?? new CameraStreamUsageSnapshot(
-                cameraBindingId,
-                false,
-                0,
-                0,
-                0,
-                CameraTriggerMode.Software,
-                CameraTriggerModeExtensions.DefaultTargetFrameRateFps);
-    }
-
     private static ContinuousInspectionConfig CloneContinuousInspection(ContinuousInspectionConfig? config)
     {
         config ??= new ContinuousInspectionConfig();
@@ -1938,51 +1934,6 @@ public static class SettingsEndpoints
             SaveReplayOnNgOnly = config.SaveReplayOnNgOnly,
             ShadowOutputDisabled = config.ShadowOutputDisabled
         };
-    }
-
-    private static bool HasRuntimeCameraSettingsChanged(CameraBindingConfig previous, CameraBindingConfig next)
-    {
-        previous.Normalize();
-        next.Normalize();
-        var previousMode = CameraTriggerModeExtensions.Normalize(previous.TriggerMode);
-        var nextMode = CameraTriggerModeExtensions.Normalize(next.TriggerMode);
-
-        return !string.Equals(previous.SerialNumber, next.SerialNumber, StringComparison.OrdinalIgnoreCase)
-            || Math.Abs(previous.ExposureTimeUs - next.ExposureTimeUs) > 0.001
-            || Math.Abs(previous.GainDb - next.GainDb) > 0.001
-            || !string.Equals(previous.PixelFormat, next.PixelFormat, StringComparison.OrdinalIgnoreCase)
-            || previousMode != nextMode
-            || !string.Equals(previous.SoftwareTriggerSource, next.SoftwareTriggerSource, StringComparison.OrdinalIgnoreCase)
-            || previous.EnterPhotoelectricDebounceMs != next.EnterPhotoelectricDebounceMs
-            || previous.EnterPhotoelectricTimeoutMs != next.EnterPhotoelectricTimeoutMs
-            || previous.IgnoreEnterTriggerWhileBusy != next.IgnoreEnterTriggerWhileBusy
-            || !string.Equals(previous.EnterPhotoelectricDeviceId, next.EnterPhotoelectricDeviceId, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(previous.SerialPhotoelectricPortName, next.SerialPhotoelectricPortName, StringComparison.OrdinalIgnoreCase)
-            || previous.SerialPhotoelectricBaudRate != next.SerialPhotoelectricBaudRate
-            || previous.SerialPhotoelectricDebounceMs != next.SerialPhotoelectricDebounceMs
-            || previous.SerialPhotoelectricTimeoutMs != next.SerialPhotoelectricTimeoutMs
-            || previous.IgnoreSerialPhotoelectricTriggerWhileBusy != next.IgnoreSerialPhotoelectricTriggerWhileBusy
-            || ((previousMode == CameraTriggerMode.External || nextMode == CameraTriggerMode.External) &&
-                !string.Equals(
-                    CameraHardwareTriggerSourceExtensions.Normalize(previous.HardwareTriggerSource),
-                    CameraHardwareTriggerSourceExtensions.Normalize(next.HardwareTriggerSource),
-                    StringComparison.OrdinalIgnoreCase))
-            || CameraTriggerModeExtensions.NormalizeTargetFrameRate(previous.TargetFrameRateFps)
-                != CameraTriggerModeExtensions.NormalizeTargetFrameRate(next.TargetFrameRateFps)
-            || HasContinuousStreamBufferSettingsChanged(previous.ContinuousInspection, next.ContinuousInspection);
-    }
-
-    private static bool HasContinuousStreamBufferSettingsChanged(
-        ContinuousInspectionConfig? previous,
-        ContinuousInspectionConfig? next)
-    {
-        previous ??= new ContinuousInspectionConfig();
-        next ??= new ContinuousInspectionConfig();
-        previous.Normalize();
-        next.Normalize();
-        return previous.BufferCapacity != next.BufferCapacity
-            || previous.PreEventFrames != next.PreEventFrames
-            || previous.PostEventFrames != next.PostEventFrames;
     }
 
     private static object BuildHuarayDiagnostics(int deviceCount)
