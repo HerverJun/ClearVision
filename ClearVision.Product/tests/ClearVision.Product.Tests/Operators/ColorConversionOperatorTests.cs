@@ -235,4 +235,153 @@ public class ColorConversionOperatorTests
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain("不支持的颜色转换代码: BGR2CMYK");
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOptionPipeSyntax_ShouldSucceed_AndRejectInvalidNumericOrSourceChannels()
+    {
+        var pipeOp = new Operator("选项管道", OperatorType.ColorConversion, 0, 0);
+        pipeOp.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", "BGR2Lab|BGR转Lab"));
+
+        using var bgrMat = new Mat(8, 8, MatType.CV_8UC3, new Scalar(40, 120, 200));
+        using var pipeWrapper = new ImageWrapper(bgrMat.Clone());
+        var pipeResult = await _operator.ExecuteAsync(pipeOp, TestHelpers.CreateImageInputs(pipeWrapper));
+
+        pipeResult.IsSuccess.Should().BeTrue(pipeResult.ErrorMessage);
+        pipeResult.OutputData!["ConversionCode"].Should().Be("BGR2Lab");
+        pipeResult.OutputData["Channels"].Should().Be(3);
+        using var pipeOut = pipeResult.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        pipeOut.GetMat().Type().Should().Be(MatType.CV_8UC3);
+
+        var numericCodeOp = new Operator("数字转换码", OperatorType.ColorConversion, 0, 0);
+        numericCodeOp.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", 6));
+        using var numWrapper = new ImageWrapper(bgrMat.Clone());
+        var numericResult = await _operator.ExecuteAsync(numericCodeOp, TestHelpers.CreateImageInputs(numWrapper));
+        numericResult.IsSuccess.Should().BeFalse();
+        numericResult.ErrorMessage.Should().Contain("不支持的颜色转换代码");
+
+        var badChannelsOp = new Operator("非法源通道", OperatorType.ColorConversion, 0, 0);
+        badChannelsOp.AddParameter(new Parameter(Guid.NewGuid(), "SourceChannels", "SourceChannels", string.Empty, "int", 2));
+        using var chWrapper = new ImageWrapper(bgrMat.Clone());
+        var badChannelsResult = await _operator.ExecuteAsync(badChannelsOp, TestHelpers.CreateImageInputs(chWrapper));
+        badChannelsResult.IsSuccess.Should().BeFalse();
+        badChannelsResult.ErrorMessage.Should().Contain("源通道数必须是1、3或4");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCv16ULinearAndChannelConversions_ShouldPreserveFull16BitPrecision()
+    {
+        using var src16A = new Mat(8, 8, MatType.CV_16UC3, new Scalar(10000, 30000, 50000));
+        using var src16B = new Mat(8, 8, MatType.CV_16UC3, new Scalar(10000, 30016, 50000));
+
+        var grayOp = new Operator("16U灰度", OperatorType.ColorConversion, 0, 0);
+        grayOp.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", "BGR2GRAY"));
+
+        using var wrapA = new ImageWrapper(src16A.Clone());
+        using var wrapB = new ImageWrapper(src16B.Clone());
+        var resA = await _operator.ExecuteAsync(grayOp, TestHelpers.CreateImageInputs(wrapA));
+        var resB = await _operator.ExecuteAsync(grayOp, TestHelpers.CreateImageInputs(wrapB));
+
+        resA.IsSuccess.Should().BeTrue(resA.ErrorMessage);
+        resB.IsSuccess.Should().BeTrue(resB.ErrorMessage);
+        resA.OutputData!["InputBitDepth"].Should().Be("CV_16U");
+        resA.OutputData["Channels"].Should().Be(1);
+
+        using var outA = resA.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        using var outB = resB.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outA.GetMat().Type().Should().Be(MatType.CV_16UC1);
+        outB.GetMat().At<ushort>(4, 4).Should().BeGreaterThan(outA.GetMat().At<ushort>(4, 4));
+
+        string[] linear16UCodes = ["BGR2BGRA", "BGR2RGBA", "BGR2RGB", "BGR2YUV", "BGR2XYZ"];
+        foreach (var code in linear16UCodes)
+        {
+            var op = new Operator($"16U_{code}", OperatorType.ColorConversion, 0, 0);
+            op.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", code));
+            using var wrap = new ImageWrapper(src16A.Clone());
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrap));
+            res.IsSuccess.Should().BeTrue($"{code} should support CV_16U: {res.ErrorMessage}");
+            using var outImg = res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            outImg.GetMat().Depth().Should().Be(MatType.CV_16U);
+        }
+    }
+
+    [Theory]
+    [InlineData("BGR2HSV")]
+    [InlineData("HSV2BGR")]
+    [InlineData("BGR2Lab")]
+    [InlineData("Lab2BGR")]
+    [InlineData("BGR2HLS")]
+    [InlineData("HLS2BGR")]
+    public async Task ExecuteAsync_WithCv16UNonlinearPerceptualSpaces_ShouldFailClosedWithoutOpenCvCrash(string conversionCode)
+    {
+        var op = new Operator("16U非线性拦截", OperatorType.ColorConversion, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", conversionCode));
+
+        using var src16 = new Mat(8, 8, MatType.CV_16UC3, new Scalar(12000, 28000, 46000));
+        using var wrapper = new ImageWrapper(src16.Clone());
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(ColorConversionCore.FailureCodeModeDepthUnsupported);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCv32FFiniteAndNonFiniteInputs_ShouldRoundTripFiniteAndRejectNaNOrInfinity()
+    {
+        using var src32 = new Mat(8, 8, MatType.CV_32FC3, new Scalar(0.2, 0.5, 0.8));
+
+        var toHsvOp = new Operator("32F_BGR2HSV", OperatorType.ColorConversion, 0, 0);
+        toHsvOp.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", "BGR2HSV"));
+        using var srcWrap = new ImageWrapper(src32.Clone());
+        var hsvRes = await _operator.ExecuteAsync(toHsvOp, TestHelpers.CreateImageInputs(srcWrap));
+        hsvRes.IsSuccess.Should().BeTrue(hsvRes.ErrorMessage);
+
+        using var hsvOut = hsvRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        hsvOut.GetMat().Type().Should().Be(MatType.CV_32FC3);
+
+        var backOp = new Operator("32F_HSV2BGR", OperatorType.ColorConversion, 0, 0);
+        backOp.AddParameter(new Parameter(Guid.NewGuid(), "ConversionCode", "ConversionCode", string.Empty, "enum", "HSV2BGR"));
+        using var hsvClone = new ImageWrapper(hsvOut.GetMat().Clone());
+        var bgrRes = await _operator.ExecuteAsync(backOp, TestHelpers.CreateImageInputs(hsvClone));
+        bgrRes.IsSuccess.Should().BeTrue(bgrRes.ErrorMessage);
+
+        using var bgrOut = bgrRes.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        var px = bgrOut.GetMat().At<Vec3f>(4, 4);
+        px.Item0.Should().BeApproximately(0.2f, 1e-4f);
+        px.Item1.Should().BeApproximately(0.5f, 1e-4f);
+        px.Item2.Should().BeApproximately(0.8f, 1e-4f);
+
+        foreach (var badValue in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            using var badMat = src32.Clone();
+            badMat.Set(3, 3, new Vec3f(0.2f, badValue, 0.8f));
+            using var badWrap = new ImageWrapper(badMat.Clone());
+
+            var badRes = await _operator.ExecuteAsync(toHsvOp, TestHelpers.CreateImageInputs(badWrap));
+            badRes.IsSuccess.Should().BeFalse();
+            badRes.ErrorMessage.Should().Contain(ColorConversionCore.FailureCodeNonFiniteInput);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedBitDepthsAndTwoChannelLayout_ShouldFailClosed()
+    {
+        var op = new Operator("契约拦截", OperatorType.ColorConversion, 0, 0);
+
+        MatType[] unsupportedTypes = [MatType.CV_64FC3, MatType.CV_16SC3, MatType.CV_32SC3, MatType.CV_8SC3];
+        foreach (var matType in unsupportedTypes)
+        {
+            using var badDepthMat = new Mat(8, 8, matType, new Scalar(10, 20, 30));
+            using var wrap = new ImageWrapper(badDepthMat.Clone());
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrap));
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain(ColorConversionCore.FailureCodeDepthUnsupported);
+        }
+
+        using var twoChMat = new Mat(8, 8, MatType.CV_8UC2, new Scalar(10, 20));
+        using var twoChWrap = new ImageWrapper(twoChMat.Clone());
+        var twoChRes = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(twoChWrap));
+        twoChRes.IsSuccess.Should().BeFalse();
+        twoChRes.ErrorMessage.Should().Contain(ColorConversionCore.FailureCodeChannelsUnsupported);
+    }
 }
