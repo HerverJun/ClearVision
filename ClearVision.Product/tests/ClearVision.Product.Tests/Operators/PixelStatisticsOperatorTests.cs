@@ -199,6 +199,126 @@ public class PixelStatisticsOperatorTests
         sut.ValidateParameters(op).IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_HighMeanLowVariance64FAnd32S_ShouldPreservePrecisionWithoutCatastrophicCancellation()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Channel"] = "Gray" });
+
+        using var mat64F = new Mat(1, 2, MatType.CV_64FC1);
+        mat64F.Set(0, 0, 1e8 - 0.01);
+        mat64F.Set(0, 1, 1e8 + 0.01);
+        var result64F = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(mat64F)));
+
+        result64F.IsSuccess.Should().BeTrue(result64F.ErrorMessage);
+        Convert.ToDouble(result64F.OutputData!["Mean"]).Should().BeApproximately(1e8, 1e-6);
+        Convert.ToDouble(result64F.OutputData["StdDev"]).Should().BeApproximately(0.01, 1e-6);
+        Convert.ToDouble(result64F.OutputData["MedianAbsoluteDeviation"]).Should().BeApproximately(0.01, 1e-6);
+
+        using var mat32S = new Mat(1, 3, MatType.CV_32SC1);
+        mat32S.Set(0, 0, 999_999_999);
+        mat32S.Set(0, 1, 1_000_000_000);
+        mat32S.Set(0, 2, 1_000_000_001);
+        var result32S = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(mat32S)));
+
+        result32S.IsSuccess.Should().BeTrue(result32S.ErrorMessage);
+        Convert.ToDouble(result32S.OutputData!["Mean"]).Should().BeApproximately(1_000_000_000.0, 1e-9);
+        Convert.ToDouble(result32S.OutputData["StdDev"]).Should().BeApproximately(Math.Sqrt(2.0 / 3.0), 1e-12);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NonFiniteFloatAndDoubleInputs_ShouldFailClosedWithNonFiniteDiagnostic()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { ["Channel"] = "Gray" });
+
+        using var nan32F = new Mat(2, 2, MatType.CV_32FC1, new Scalar(1.0));
+        nan32F.Set(0, 1, float.NaN);
+        var nanRes = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(nan32F)));
+        nanRes.IsSuccess.Should().BeFalse();
+        nanRes.ErrorMessage.Should().Contain("NONFINITE");
+
+        using var inf64F = new Mat(2, 2, MatType.CV_64FC1, new Scalar(2.0));
+        inf64F.Set(1, 0, double.NegativeInfinity);
+        var infRes = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(inf64F)));
+        infRes.IsSuccess.Should().BeFalse();
+        infRes.ErrorMessage.Should().Contain("NONFINITE");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OutOfBoundsRoiOrInvalidParameterValues_ShouldFailClosed()
+    {
+        var sut = CreateSut();
+
+        var invalidCases = new[]
+        {
+            new Dictionary<string, object> { ["Channel"] = "Gray", ["RoiX"] = 80, ["RoiY"] = 0, ["RoiW"] = 0, ["RoiH"] = 0 },
+            new Dictionary<string, object> { ["Channel"] = "Gray", ["RoiX"] = 70, ["RoiY"] = 10, ["RoiW"] = 15, ["RoiH"] = 10 },
+            new Dictionary<string, object> { ["Channel"] = "Gray", ["RoiX"] = 10, ["RoiY"] = 50, ["RoiW"] = 10, ["RoiH"] = 15 },
+            new Dictionary<string, object> { ["Channel"] = "Gray", ["RoiX"] = -1 },
+            new Dictionary<string, object> { ["Channel"] = "Gray", ["RoiW"] = "1,000" },
+            new Dictionary<string, object> { ["Channel"] = "Gray", ["RoiH"] = true }
+        };
+
+        foreach (var parameters in invalidCases)
+        {
+            using var image = CreateConstantImage(64);
+            var op = CreateOperator(parameters);
+            var res = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+            res.IsSuccess.Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SubRoiWithBoundaryZeroExtent_RoiMask_AllZeroMask_And16UChannelExtraction_ShouldMatchContract()
+    {
+        var sut = CreateSut();
+
+        // 4x3 CV_16UC3，ROI 从 (1, 1) 延伸至右下边界 (3x2)，配合 ROI 尺寸掩码提取 R 通道
+        using var mat16U = new Mat(3, 4, MatType.CV_16UC3, new Scalar(10, 20, 30));
+        mat16U.Set(1, 1, new Vec3w(100, 200, 1000));
+        mat16U.Set(1, 2, new Vec3w(100, 200, 2000));
+        mat16U.Set(2, 3, new Vec3w(100, 200, 3000));
+
+        using var roiMask = new Mat(2, 3, MatType.CV_8UC1, Scalar.Black);
+        roiMask.Set(0, 0, (byte)255); // -> (1, 1) R=1000
+        roiMask.Set(0, 1, (byte)1);   // == 1 阈值规则下应被排除
+        roiMask.Set(1, 2, (byte)255); // -> (2, 3) R=3000
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Channel"] = "R",
+            ["RoiX"] = 1,
+            ["RoiY"] = 1,
+            ["RoiW"] = 0,
+            ["RoiH"] = 0
+        });
+
+        var inputs = TestHelpers.CreateImageInputs(new ImageWrapper(mat16U));
+        inputs["Mask"] = new ImageWrapper(roiMask);
+
+        var result = await sut.ExecuteAsync(op, inputs);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["SelectedChannel"].Should().Be("R");
+        ((string[])result.OutputData["ChannelsAnalyzed"]).Should().Equal("R");
+        result.OutputData["AggregationMode"].Should().Be("SingleChannel");
+        result.OutputData.Should().NotContainKey("ChannelStats");
+        Convert.ToDouble(result.OutputData["Mean"]).Should().BeApproximately(2000.0, 1e-9);
+        Convert.ToDouble(result.OutputData["StdDev"]).Should().BeApproximately(1000.0, 1e-9);
+        Convert.ToInt32(result.OutputData["SampleCount"]).Should().Be(2);
+
+        // 全零掩码：SampleCount == 0 时返回全 0 摘要
+        using var allZeroMask = new Mat(2, 3, MatType.CV_8UC1, Scalar.Black);
+        var zeroInputs = TestHelpers.CreateImageInputs(new ImageWrapper(mat16U.Clone()));
+        zeroInputs["Mask"] = new ImageWrapper(allZeroMask);
+        var zeroResult = await sut.ExecuteAsync(op, zeroInputs);
+        zeroResult.IsSuccess.Should().BeTrue(zeroResult.ErrorMessage);
+        Convert.ToInt32(zeroResult.OutputData!["SampleCount"]).Should().Be(0);
+        Convert.ToInt32(zeroResult.OutputData["NonZeroCount"]).Should().Be(0);
+        Convert.ToDouble(zeroResult.OutputData["Mean"]).Should().Be(0.0);
+        Convert.ToDouble(zeroResult.OutputData["StdDev"]).Should().Be(0.0);
+    }
+
     private static PixelStatisticsOperator CreateSut()
     {
         return new PixelStatisticsOperator(Substitute.For<ILogger<PixelStatisticsOperator>>());
