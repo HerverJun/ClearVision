@@ -1,6 +1,5 @@
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
-using ClearVision.Product.Infrastructure.AI.Tools;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 
@@ -698,16 +697,6 @@ public sealed class OperatorParameterConstraintProviderTests
                     ["ResponseKeyValueSeparators"] = ":"
                 })
             .Should().BeEmpty();
-    }
-
-    [Fact]
-    public void VisionAgentContract_ShouldCarryTheSameProviderFacts()
-    {
-        var catalog = new VisionAgentOperatorContractCatalog(_factory);
-
-        catalog.TryGet("DeepLearning", out var deepLearning).Should().BeTrue();
-        deepLearning.ParameterConstraints.Should().BeEquivalentTo(
-            _factory.GetMetadata(OperatorType.DeepLearning)!.ParameterConstraints);
     }
 
     private static Dictionary<string, OperatorParameterConstraintState> States(

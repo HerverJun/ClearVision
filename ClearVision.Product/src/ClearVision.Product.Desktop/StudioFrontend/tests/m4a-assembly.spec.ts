@@ -89,7 +89,7 @@ function stubSettingsAndAiApi() {
       if (url.endsWith('/ai/catalog')) return json({ presets: [], customProtocols: [] });
       if (url.endsWith('/ai/models')) return json([{ id: 'm-def', name: 'DeepSeek', displayName: 'DeepSeek', provider: 'OpenAI Compatible', providerId: 'p1', hasApiKey: false, model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com', timeoutMs: 60000, isActive: true, isEnabled: true, protocol: 'openai_compatible', wireApi: 'chat_completions', lastTestStatus: 'untested' }]);
       if (url.endsWith('/ai/providers')) return json([{ id: 'p1', presetId: 'deepseek', name: 'DeepSeek', provider: 'OpenAI Compatible', protocol: 'openai_compatible', defaultWireApi: 'chat_completions', apiFormat: 'openai_chat', baseUrl: 'https://api.deepseek.com', authMode: 'bearer', hasApiKey: false, apiKeyMasked: '', supportsModelDiscovery: true, supportsAgentV2: true, modelCount: 1 }]);
-      if (url.endsWith('/ai/routing')) return json({ activeModelId: 'm-def', plannerModelId: null, fallbackModelId: null });
+      if (url.endsWith('/ai/routing')) return json({ activeModelId: 'm-def' });
       if (url.endsWith('/ai-v2/models')) return json({ models: [] });
       if (url.endsWith('/auth/logout')) return json({ ok: true });
       return json({});

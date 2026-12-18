@@ -99,7 +99,6 @@ internal sealed class AiModelEndpointTestHost : IAsyncDisposable
         var configService = new InMemoryAppConfigAuthority(effectiveConfig);
         builder.Services.AddSingleton<IConfigurationService>(configService);
         builder.Services.AddSingleton(Substitute.For<ClearVision.Product.Core.Cameras.ICameraManager>());
-        builder.Services.AddSingleton<AiAuxiliaryPersistenceHealth>();
 
         var aiConfigStore = new AiConfigStore(
             Options.Create(new AiGenerationOptions

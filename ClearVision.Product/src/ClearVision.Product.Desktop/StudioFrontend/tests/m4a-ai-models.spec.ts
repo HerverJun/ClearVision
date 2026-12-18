@@ -150,7 +150,7 @@ describe('Provider-First AI settings contract', () => {
     mockFetch((m, p) => {
       paths.push(`${m} ${p}`);
       if (p === '/api/ai/models') return json([{ id: 'm_1', displayName: 'DeepSeek', provider: 'OpenAI Compatible', model: 'deepseek-chat', isEnabled: true, isActive: true }]);
-      if (p === '/api/ai/routing') return json({ activeModelId: 'm_1', plannerModelId: null, fallbackModelId: null });
+      if (p === '/api/ai/routing') return json({ activeModelId: 'm_1' });
       return json({}, 404);
     });
 
@@ -167,7 +167,7 @@ describe('Provider-First AI settings contract', () => {
     seedAuth('Admin', ADMIN_CAPS);
     let providers: AiProviderSummary[] = [makeProvider()];
     let models: AiModelItem[] = [makeModel()];
-    let routing: AiRoleRouting = { activeModelId: 'm_1', plannerModelId: null, fallbackModelId: null };
+    let routing: AiRoleRouting = { activeModelId: 'm_1' };
     const createReqs: unknown[] = [];
     const providerPutReqs: Record<string, unknown>[] = [];
     const discoverReqs: unknown[] = [];
@@ -247,11 +247,10 @@ describe('Provider-First AI settings contract', () => {
     expect(modelPutReqs[0]).not.toHaveProperty('apiKey');
     expect(modelPutReqs[0]).not.toHaveProperty('baseUrl');
 
-    // 3) 折叠高级路由设置 Planner
-    await tab.get('[data-testid="btn-toggle-advanced-routing"]').trigger('click');
-    await tab.get('[data-testid="ai-planner-model-select"]').setValue('m_2');
+    // 3) 切换顶部默认模型
+    await tab.get('[data-testid="ai-default-model-select"]').setValue('m_2');
     await flushPromises();
-    expect(routingPutReqs[0]).toEqual({ updatePlanner: true, plannerModelId: 'm_2' });
+    expect(routingPutReqs[0]).toEqual({ activeModelId: 'm_2' });
 
     // 4) 目录添加服务商 + 自定义仅 4 个协议选项
     await tab.get('[data-testid="btn-add-provider"]').trigger('click');

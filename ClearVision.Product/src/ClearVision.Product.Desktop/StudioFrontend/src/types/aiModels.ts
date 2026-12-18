@@ -130,16 +130,10 @@ export interface AiModelUpdateRequest {
 
 export interface AiRoleRouting {
   activeModelId: string | null;
-  plannerModelId: string | null;
-  fallbackModelId: string | null;
 }
 
 export interface AiRoleRoutingUpdateRequest {
   activeModelId?: string | null;
-  updatePlanner?: boolean;
-  plannerModelId?: string | null;
-  updateFallback?: boolean;
-  fallbackModelId?: string | null;
 }
 
 export interface AiDiscoverModelsRequest {

@@ -1,12 +1,12 @@
 using System.Globalization;
+using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Decisions;
-using ClearVision.Product.Core.DTOs;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
-using ClearVision.Product.Infrastructure.AI;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using ClearVision.Product.Runtime;
@@ -26,42 +26,28 @@ public class OperatorCaseSensitivityRegressionTests
     [InlineData("BGR2LAB")]
     [InlineData("Lab2BGR")]
     [InlineData("lab2bgr")]
-    public async Task ColorConversion_AiFlowValidatorAndRuntimePackageExporter_ShouldAcceptLabConversionCodes(string conversionCode)
+    public async Task ColorConversion_AgentV2DraftBuilderAndRuntimePackageExporter_ShouldAcceptLabConversionCodes(string conversionCode)
     {
         var factory = new OperatorFactory();
-        var aiValidator = new AiFlowValidator(factory);
+        var draftBuilder = new AgentV2FlowDraftBuilder(factory);
 
-        if (conversionCode == "BGR2Lab")
-        {
-            var aiFlow = new AiGeneratedFlowJson
-            {
-                Operators =
-                [
-                    new AiGeneratedOperator
+        var draftResult = draftBuilder.BuildDraft(
+            [
+                new DraftNodeInput(
+                    "op_1",
+                    nameof(OperatorType.ColorConversion),
+                    "颜色转换",
+                    new Dictionary<string, JsonElement>
                     {
-                        TempId = "op_1",
-                        OperatorType = nameof(OperatorType.ColorConversion),
-                        DisplayName = "颜色转换",
-                        Parameters = new Dictionary<string, string>
-                        {
-                            ["ConversionCode"] = conversionCode
-                        }
-                    },
-                    new AiGeneratedOperator
-                    {
-                        TempId = "op_2",
-                        OperatorType = nameof(OperatorType.ResultOutput),
-                        DisplayName = "结果输出",
-                        Parameters = new Dictionary<string, string>()
-                    }
-                ],
-                Connections = []
-            };
+                        ["ConversionCode"] = JsonSerializer.SerializeToElement(conversionCode)
+                    }),
+                new DraftNodeInput("op_2", nameof(OperatorType.ResultOutput), "结果输出")
+            ],
+            [],
+            new AgentV2SessionState(Path.GetTempPath()));
 
-            var aiResult = aiValidator.Validate(aiFlow);
-            aiResult.IsValid.Should().BeTrue();
-            aiResult.Diagnostics.Should().NotContain(item => item.Code == "invalid_enum_value");
-        }
+        draftResult.Success.Should().BeTrue(string.Join(Environment.NewLine, draftResult.Errors));
+        draftResult.Errors.Should().BeEmpty();
 
         var root = Path.Combine(Path.GetTempPath(), "ClearVisionRuntimeExporterTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);

@@ -329,30 +329,21 @@ public class AiModelEndpointsTests
         await using var host = await AiModelEndpointTestHost.CreateAsync(persistenceFaultInjector: fault);
         host.AiConfigStore.Add(new AiModelConfig
         {
-            Id = "old-planner",
-            Name = "Old Planner",
+            Id = "candidate-default",
+            Name = "Candidate Default",
             Provider = "OpenAI Compatible",
-            Model = "gpt-4o-mini",
-            RoleBindings = [AiModelConfig.RolePlanner]
-        });
-        host.AiConfigStore.Add(new AiModelConfig
-        {
-            Id = "candidate-planner",
-            Name = "Candidate Planner",
-            Provider = "OpenAI Compatible",
-            Model = "gpt-4o-mini",
-            RoleBindings = [AiModelConfig.RoleGeneration]
+            Model = "gpt-4o-mini"
         });
         var activeBefore = host.AiConfigStore.GetAll().Single(model => model.IsActive).Id;
         fault.FailingStage = AiPersistenceStage.ModelDocumentPrepared;
         fault.SensitiveFailureMessage = sensitiveFault;
 
         using var activate = await host.Client.PostAsync(
-            "/api/ai/models/candidate-planner/activate",
+            "/api/ai/models/candidate-default/activate",
             JsonContent(new { }));
         using var makeDefault = await host.Client.PutAsync(
             "/api/ai/routing",
-            JsonContent(new { updatePlanner = true, plannerModelId = "candidate-planner" }));
+            JsonContent(new { activeModelId = "candidate-default" }));
 
         foreach (var response in new[] { activate, makeDefault })
         {
@@ -368,12 +359,8 @@ public class AiModelEndpointsTests
 
         var inMemory = host.AiConfigStore.GetAll();
         inMemory.Single(model => model.IsActive).Id.Should().Be(activeBefore);
-        inMemory.Single(model => model.Id == "old-planner").RoleBindings.Should().Contain(AiModelConfig.RolePlanner);
-        inMemory.Single(model => model.Id == "candidate-planner").RoleBindings.Should().NotContain(AiModelConfig.RolePlanner);
         var reloaded = host.CreateReloadedStore().GetAll();
         reloaded.Single(model => model.IsActive).Id.Should().Be(activeBefore);
-        reloaded.Single(model => model.Id == "old-planner").RoleBindings.Should().Contain(AiModelConfig.RolePlanner);
-        reloaded.Single(model => model.Id == "candidate-planner").RoleBindings.Should().NotContain(AiModelConfig.RolePlanner);
     }
 
     [Fact]
@@ -425,7 +412,7 @@ public class AiModelEndpointsTests
     }
 
     [Fact]
-    public async Task RoutingEndpoints_ShouldUpdateAndClearActivePlannerAndFallback()
+    public async Task RoutingEndpoints_ShouldUpdateActiveModel()
     {
         await using var host = await AiModelEndpointTestHost.CreateAsync();
         var originalKey = "old" + "-endpoint-key";
@@ -449,27 +436,15 @@ public class AiModelEndpointsTests
 
         using var routeSet = await host.Client.PutAsync(
             "/api/ai/routing",
-            JsonContent(new
-            {
-                activeModelId = "route-model",
-                updatePlanner = true,
-                plannerModelId = "route-model",
-                updateFallback = true,
-                fallbackModelId = "model_default"
-            }));
+            JsonContent(new { activeModelId = "route-model" }));
         routeSet.StatusCode.Should().Be(HttpStatusCode.OK);
         using var routeDoc = JsonDocument.Parse(await routeSet.Content.ReadAsStringAsync());
         routeDoc.RootElement.GetProperty("activeModelId").GetString().Should().Be("route-model");
-        routeDoc.RootElement.GetProperty("plannerModelId").GetString().Should().Be("route-model");
-        routeDoc.RootElement.GetProperty("fallbackModelId").GetString().Should().Be("model_default");
 
-        using var routeClear = await host.Client.PutAsync(
-            "/api/ai/routing",
-            JsonContent(new { updatePlanner = true, plannerModelId = (string?)null, updateFallback = true, fallbackModelId = (string?)null }));
-        routeClear.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var clearedDoc = JsonDocument.Parse(await routeClear.Content.ReadAsStringAsync());
-        clearedDoc.RootElement.GetProperty("plannerModelId").ValueKind.Should().Be(JsonValueKind.Null);
-        clearedDoc.RootElement.GetProperty("fallbackModelId").ValueKind.Should().Be(JsonValueKind.Null);
+        using var routeGet = await host.Client.GetAsync("/api/ai/routing");
+        routeGet.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var getDoc = JsonDocument.Parse(await routeGet.Content.ReadAsStringAsync());
+        getDoc.RootElement.GetProperty("activeModelId").GetString().Should().Be("route-model");
 
         using var modelsResponse = await host.Client.GetAsync("/api/ai/models");
         var modelsJson = await modelsResponse.Content.ReadAsStringAsync();

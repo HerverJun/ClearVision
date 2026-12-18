@@ -312,14 +312,14 @@ public class AiConfigStoreDurabilityTests : AiConfigStoreTestBase
             IsEnabled = true
         });
         Assert.True(store.SetActive("authority-model"));
-        Assert.True(store.SetDefaultForRole("authority-model", AiModelConfig.RolePlanner));
+        var routed = store.UpdateRoleRouting(new AiRoleRoutingUpdate(ActiveModelId: "authority-model"));
+        Assert.Equal("authority-model", routed.ActiveModelId);
         store.UpdateTestStatus("authority-model", "ok", DateTimeOffset.UtcNow, 17);
 
         var restarted = CreateStore();
         var persisted = restarted.GetById("authority-model")!;
         Assert.Equal("updated", persisted.Model);
         Assert.True(persisted.IsActive);
-        Assert.Contains(AiModelConfig.RolePlanner, persisted.RoleBindings!);
         Assert.Equal("ok", persisted.LastTestStatus);
         Assert.Equal(17, persisted.LastTestLatencyMs);
         Assert.Equal("authority-secret", persisted.ApiKey);

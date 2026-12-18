@@ -7,10 +7,8 @@ using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
-using ClearVision.Product.Core.DTOs;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
-using ClearVision.Product.Infrastructure.AI.Agent;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Services;
@@ -692,7 +690,6 @@ public sealed class WorkflowArtifactAdmissionGate : IWorkflowArtifactAdmissionGa
     private readonly WorkflowLegacyScanner _scanner;
     private readonly WorkflowLegacyRepairService _repairService;
     private readonly IWorkflowArtifactQuarantineStore _quarantineStore;
-    private readonly VisionTaskRouteContractRegistry _routeContracts = new();
 
     public WorkflowArtifactAdmissionGate(
         WorkflowLegacyScanner scanner,
@@ -739,21 +736,6 @@ public sealed class WorkflowArtifactAdmissionGate : IWorkflowArtifactAdmissionGa
                 scan.Repairs);
         }
 
-        var routeInspection = AssessRoute(admitted, context);
-        if (routeInspection.Diagnostics.Count > 0)
-        {
-            var previewOnly = IsSafeScaffold(admitted, routeInspection.Diagnostics);
-            return Quarantine(
-                source,
-                original,
-                originalHash,
-                routeInspection.Diagnostics,
-                scan.Repairs,
-                previewOnly ? admitted : null,
-                previewOnly,
-                routeInspection.Evidence);
-        }
-
         var admittedJson = JsonSerializer.Serialize(admitted, JsonOptions);
         var changed = !string.Equals(originalHash, ComputeHash(admittedJson), StringComparison.OrdinalIgnoreCase);
         var disposition = changed || scan.Repairs.Count > 0
@@ -770,7 +752,7 @@ public sealed class WorkflowArtifactAdmissionGate : IWorkflowArtifactAdmissionGa
             canSyncStation: true,
             diagnostics: [],
             repairs: scan.Repairs,
-            routeEvidence: routeInspection.Evidence);
+            routeEvidence: null);
         PreserveIfNeeded(source, original, report);
         return new WorkflowArtifactAdmissionResult
         {
@@ -871,22 +853,6 @@ public sealed class WorkflowArtifactAdmissionGate : IWorkflowArtifactAdmissionGa
         };
     }
 
-    private static bool IsSafeScaffold(
-        OperatorFlowDto flow,
-        IReadOnlyList<WorkflowArtifactDiagnostic> diagnostics)
-    {
-        return diagnostics.Any(item =>
-                   item.Code.Equals("minimum_scaffold_task_incomplete", StringComparison.OrdinalIgnoreCase)) &&
-               diagnostics.All(item =>
-                   item.Code.StartsWith("route_", StringComparison.OrdinalIgnoreCase) ||
-                   item.Code.Equals("minimum_scaffold_task_incomplete", StringComparison.OrdinalIgnoreCase)) &&
-               flow.Operators.Count > 0 &&
-               flow.Operators.All(operatorDto => operatorDto.Type is
-                   OperatorType.ImageAcquisition or
-                   OperatorType.ResultJudgment or
-                   OperatorType.ResultOutput);
-    }
-
     private void PreserveIfNeeded(string source, string original, WorkflowQuarantineReport report)
     {
         if (report.Disposition == WorkflowArtifactAdmissionDisposition.Canonical)
@@ -903,266 +869,6 @@ public sealed class WorkflowArtifactAdmissionGate : IWorkflowArtifactAdmissionGa
             OriginalSnapshot = original
         });
     }
-
-    private RouteInspection AssessRoute(
-        OperatorFlowDto flow,
-        WorkflowArtifactAdmissionContext? context)
-    {
-        var taskType = FirstNonEmpty(
-            context?.TaskType,
-            flow.Operators
-                .Select(op => ReadMetadataString(op.Metadata, "agentTaskType", "taskType"))
-                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)));
-        taskType = VisionTaskRouteContractRegistry.NormalizeTaskType(taskType);
-        var hasArtifactEvidence = !string.IsNullOrWhiteSpace(context?.TaskType) ||
-                                  !string.IsNullOrWhiteSpace(context?.ArtifactFingerprint) ||
-                                  context?.RouteSemanticsSatisfied.HasValue == true ||
-                                  !string.IsNullOrWhiteSpace(taskType) ||
-                                  flow.Operators.Any(op =>
-                                      !string.IsNullOrWhiteSpace(ReadMetadataString(
-                                          op.Metadata,
-                                          "agentArtifactFingerprint",
-                                          "artifactFingerprint")));
-        if (!hasArtifactEvidence)
-        {
-            return new RouteInspection([], null);
-        }
-
-        var diagnostics = new List<WorkflowArtifactDiagnostic>();
-        var metadataFingerprints = flow.Operators
-            .Select(op => ReadMetadataString(op.Metadata, "agentArtifactFingerprint", "artifactFingerprint"))
-            .ToList();
-        var knownFingerprints = metadataFingerprints
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        var metadataFingerprint = knownFingerprints.FirstOrDefault() ?? string.Empty;
-        if ((context != null && string.IsNullOrWhiteSpace(context.ArtifactFingerprint)) ||
-            (flow.Operators.Count > 0 && metadataFingerprints.Any(string.IsNullOrWhiteSpace)))
-        {
-            diagnostics.Add(new(
-                "artifact_fingerprint_missing",
-                "AI workflow admission requires the compiled artifact fingerprint."));
-        }
-        if (knownFingerprints.Count > 1)
-        {
-            diagnostics.Add(new(
-                "artifact_fingerprint_mismatch",
-                "AI workflow operators carry conflicting compiled artifact fingerprints."));
-        }
-
-        if (context != null &&
-            !string.IsNullOrWhiteSpace(context.ArtifactFingerprint) &&
-            !string.IsNullOrWhiteSpace(metadataFingerprint) &&
-            !string.Equals(context.ArtifactFingerprint, metadataFingerprint, StringComparison.OrdinalIgnoreCase))
-        {
-            diagnostics.Add(new(
-                "artifact_fingerprint_mismatch",
-                "The supplied compiled artifact fingerprint does not match the persisted workflow metadata."));
-        }
-
-        if (!string.IsNullOrWhiteSpace(metadataFingerprint))
-        {
-            var planHash = ReadConsistentMetadataValue(flow, "agentPlanHash", "planHash");
-            var catalogVersion = ReadConsistentMetadataValue(flow, "agentCatalogVersion", "catalogVersion");
-            var buildIntent = ReadConsistentMetadataValue(flow, "agentBuildIntent", "buildIntent");
-            if (string.IsNullOrWhiteSpace(planHash) ||
-                string.IsNullOrWhiteSpace(catalogVersion) ||
-                string.IsNullOrWhiteSpace(buildIntent))
-            {
-                diagnostics.Add(new(
-                    "artifact_fingerprint_unverifiable",
-                    "AI workflow artifact fingerprint is missing the canonical Plan/Catalog/Intent identity."));
-            }
-            else
-            {
-                var computedFingerprint = WorkflowArtifactFingerprint.Compute(
-                    planHash,
-                    catalogVersion,
-                    buildIntent,
-                    BuildRouteGraph(flow));
-                if (!string.Equals(computedFingerprint, metadataFingerprint, StringComparison.OrdinalIgnoreCase))
-                {
-                    diagnostics.Add(new(
-                        "artifact_fingerprint_mismatch",
-                        "The persisted workflow graph does not match its compiled artifact fingerprint."));
-                }
-            }
-        }
-
-        var routeSatisfied = context?.RouteSemanticsSatisfied ??
-            flow.Operators
-                .Select(op => ReadMetadataString(op.Metadata, "agentRouteSemanticsSatisfied"))
-                .Where(value => !string.IsNullOrWhiteSpace(value))
-                .Select(value => bool.TryParse(value, out var parsed) && parsed)
-                .Cast<bool?>()
-                .FirstOrDefault();
-        if (routeSatisfied == false)
-        {
-            diagnostics.Add(new(
-                "route_semantics_not_satisfied",
-                "The AI workflow route contract did not pass before artifact admission."));
-        }
-
-        if (context != null &&
-            routeSatisfied.HasValue &&
-            context.RouteSemanticsSatisfied.HasValue &&
-            routeSatisfied.Value != context.RouteSemanticsSatisfied.Value)
-        {
-            diagnostics.Add(new(
-                "route_semantics_evidence_mismatch",
-                "The route result supplied by BuildApplication does not match workflow metadata."));
-        }
-
-        if (string.IsNullOrWhiteSpace(taskType))
-        {
-            diagnostics.Add(new(
-                "unsupported_task_route_contract",
-                "AI workflow artifact does not carry a verifiable task route contract."));
-            return new RouteInspection(
-                diagnostics,
-                new WorkflowArtifactRouteEvidence
-                {
-                    ContractVersion = VisionAgentPlanContractVersions.V2,
-                    Supported = false,
-                    Satisfied = false,
-                    Evidence = ["task_type_missing"]
-                });
-        }
-
-        var graph = BuildRouteGraph(flow);
-        var requiredResults = ReadConsistentMetadataValue(flow, "agentRouteRequiredResults")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
-        var assessment = _routeContracts.Assess(taskType, graph, requiredResults);
-        if (!assessment.Supported || !assessment.Satisfied)
-        {
-            foreach (var reason in assessment.BlockingReasons.DefaultIfEmpty("route_semantics_blocked"))
-            {
-                diagnostics.Add(new(
-                    reason,
-                    $"Task route '{assessment.TaskType}' failed semantic admission."));
-            }
-        }
-
-        return new RouteInspection(diagnostics, ToRouteEvidence(assessment));
-    }
-
-    private static WorkflowArtifactRouteEvidence ToRouteEvidence(VisionTaskRouteAssessment assessment) => new()
-    {
-        TaskType = assessment.TaskType,
-        ContractVersion = assessment.ContractVersion,
-        Supported = assessment.Supported,
-        Satisfied = assessment.Satisfied,
-        RequiredCapabilities = assessment.RequiredCapabilities.ToList(),
-        MatchedCapabilities = assessment.MatchedCapabilities.ToList(),
-        MissingCapabilities = assessment.MissingCapabilities.ToList(),
-        RequiredResultSemantics = assessment.RequiredResultSemantics.ToList(),
-        ReachableResultSemantics = assessment.ReachableResultSemantics.ToList(),
-        MissingResultSemantics = assessment.MissingResultSemantics.ToList(),
-        LegalTerminals = assessment.LegalTerminals.ToList(),
-        ReachedTerminals = assessment.ReachedTerminals.ToList(),
-        Evidence = assessment.Evidence.ToList()
-    };
-
-    private static CanonicalWorkflowGraph BuildRouteGraph(OperatorFlowDto flow)
-    {
-        var nodes = flow.Operators
-            .Select(op => new CanonicalWorkflowNode(
-                FirstNonEmpty(
-                    ReadMetadataString(op.Metadata, "agentTempId", "AgentTempId"),
-                    op.Id.ToString("D")),
-                OperatorTypeAliasResolver.Resolve(op.Type).ToString(),
-                op.Name,
-                (op.Parameters ?? [])
-                    .GroupBy(parameter => parameter.Name, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(
-                        group => group.Key,
-                        group => (string?)Convert.ToString(group.First().Value ?? group.First().DefaultValue),
-                        StringComparer.OrdinalIgnoreCase),
-                (op.InputPorts ?? [])
-                    .Select(port => new VisionAgentPortFingerprint
-                    {
-                        Name = port.Name,
-                        DataType = port.DataType.ToString(),
-                        Required = port.IsRequired
-                    })
-                    .ToList(),
-                (op.OutputPorts ?? [])
-                    .Select(port => new VisionAgentPortFingerprint
-                    {
-                        Name = port.Name,
-                        DataType = port.DataType.ToString(),
-                        Required = port.IsRequired
-                    })
-                    .ToList()))
-            .ToList();
-        var idByGuid = flow.Operators.ToDictionary(
-            op => op.Id,
-            op => FirstNonEmpty(
-                ReadMetadataString(op.Metadata, "agentTempId", "AgentTempId"),
-                op.Id.ToString("D")));
-        var connections = (flow.Connections ?? [])
-            .Where(connection => idByGuid.ContainsKey(connection.SourceOperatorId) &&
-                                 idByGuid.ContainsKey(connection.TargetOperatorId))
-            .Select(connection => new CanonicalWorkflowConnection(
-                idByGuid[connection.SourceOperatorId],
-                flow.Operators
-                    .First(op => op.Id == connection.SourceOperatorId)
-                    .OutputPorts
-                    .FirstOrDefault(port => port.Id == connection.SourcePortId)?.Name ?? string.Empty,
-                idByGuid[connection.TargetOperatorId],
-                flow.Operators
-                    .First(op => op.Id == connection.TargetOperatorId)
-                    .InputPorts
-                    .FirstOrDefault(port => port.Id == connection.TargetPortId)?.Name ?? string.Empty))
-            .ToList();
-        return new CanonicalWorkflowGraph(
-            nodes,
-            connections,
-            nodes.FirstOrDefault()?.TempId ?? string.Empty);
-    }
-
-    private static string ReadConsistentMetadataValue(
-        OperatorFlowDto flow,
-        params string[] keys)
-    {
-        var values = flow.Operators
-            .Select(op => ReadMetadataString(op.Metadata, keys))
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        return values.Count == 1 ? values[0] : string.Empty;
-    }
-
-    private static string ReadMetadataString(
-        IReadOnlyDictionary<string, object?>? metadata,
-        params string[] keys)
-    {
-        if (metadata == null)
-        {
-            return string.Empty;
-        }
-
-        foreach (var key in keys)
-        {
-            var pair = metadata.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrWhiteSpace(pair.Key) && pair.Value != null)
-            {
-                return pair.Value switch
-                {
-                    string text => text.Trim(),
-                    JsonElement element when element.ValueKind == JsonValueKind.String => (element.GetString() ?? string.Empty).Trim(),
-                    _ => pair.Value.ToString()?.Trim() ?? string.Empty
-                };
-            }
-        }
-
-        return string.Empty;
-    }
-
-    private static string FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? string.Empty;
 
     private static WorkflowQuarantineReport BuildReport(
         string source,
@@ -1235,10 +941,6 @@ public sealed class WorkflowArtifactAdmissionGate : IWorkflowArtifactAdmissionGa
         if (value.StartsWith("route_", StringComparison.OrdinalIgnoreCase)) return 300;
         return 0;
     }
-
-    private sealed record RouteInspection(
-        IReadOnlyList<WorkflowArtifactDiagnostic> Diagnostics,
-        WorkflowArtifactRouteEvidence? Evidence);
 
     private static string ComputeHash(string value)
     {

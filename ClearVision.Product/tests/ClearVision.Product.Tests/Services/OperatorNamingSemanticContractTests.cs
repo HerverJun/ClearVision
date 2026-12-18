@@ -1,15 +1,15 @@
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
-using ClearVision.Product.Core.AI.Tools;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
-using ClearVision.Product.Infrastructure.AI.Tools;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace ClearVision.Product.Tests.Services;
 
@@ -45,19 +45,19 @@ public sealed class OperatorNamingSemanticContractTests
     [InlineData(OperatorType.Thresholding, "二值化")]
     [InlineData(OperatorType.RoiManager, "ROI管理器")]
     [InlineData(OperatorType.ModbusCommunication, "Modbus通信")]
-    public async Task LegacyDisplayNames_ShouldRemainSearchableInAiOperatorCatalog(
+    public void LegacyDisplayNames_ShouldRemainSearchableInAiOperatorCatalog(
         OperatorType expectedType,
         string legacyAlias)
     {
-        var tool = new OperatorCatalogTool();
-        var result = await tool.ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new { keyword = legacyAlias, topN = 50 }),
-            CancellationToken.None);
+        var factory = new OperatorFactory();
+        var tools = new AgentV2VisionTools(
+            factory,
+            new AgentV2FlowDraftBuilder(factory),
+            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionEngine>()),
+            new AgentV2SessionState(Path.GetTempPath()));
 
-        result.Success.Should().BeTrue(legacyAlias);
-        var payload = JsonSerializer.SerializeToElement(result.Data);
-        payload.GetProperty("operators")
+        using var payload = JsonDocument.Parse(tools.SearchOperators(query: legacyAlias, limit: 40));
+        payload.RootElement.GetProperty("operators")
             .EnumerateArray()
             .Select(item => item.GetProperty("operatorType").GetString())
             .Should()

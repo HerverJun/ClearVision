@@ -2,10 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
-using ClearVision.Product.Core.DTOs;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
-using ClearVision.Product.Infrastructure.AI.Agent;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 
@@ -53,187 +51,6 @@ public sealed class WorkflowArtifactAdmissionGateTests
             .Value!.ToString().Should().Be("CSharpScript");
         result.Report.Repairs.Should().NotContain(repair =>
             repair.FromValue == "CSharpScript" || repair.ToValue == "CSharpExpression");
-    }
-
-    [Fact]
-    public void EntityRoundTrip_V1ProcessorTerminal_ShouldPreserveMetadataButFailV2Admission()
-    {
-        var factory = new OperatorFactory();
-        var camera = CreateOperator(
-            factory.GetMetadata(OperatorType.ImageAcquisition)!,
-            Guid.NewGuid());
-        var matcher = CreateOperator(
-            factory.GetMetadata(OperatorType.TemplateMatching)!,
-            Guid.NewGuid());
-        camera.Metadata = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["agentTempId"] = "op_cam"
-        };
-        matcher.Metadata = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["agentTempId"] = "op_match"
-        };
-        var sourcePort = camera.OutputPorts.Single(port => port.Name.Equals("Image", StringComparison.OrdinalIgnoreCase));
-        var targetPort = matcher.InputPorts.Single(port => port.Name.Equals("Image", StringComparison.OrdinalIgnoreCase));
-        var flow = new OperatorFlowDto
-        {
-            Id = Guid.NewGuid(),
-            Name = "AI metadata round trip",
-            Operators = [camera, matcher],
-            Connections =
-            [
-                new OperatorConnectionDto
-                {
-                    Id = Guid.NewGuid(),
-                    SourceOperatorId = camera.Id,
-                    SourcePortId = sourcePort.Id,
-                    TargetOperatorId = matcher.Id,
-                    TargetPortId = targetPort.Id
-                }
-            ]
-        };
-        var graph = new CanonicalWorkflowGraph(
-            flow.Operators.Select(op => new CanonicalWorkflowNode(
-                ReadTempId(op),
-                op.Type.ToString(),
-                op.Name,
-                op.Parameters.ToDictionary(
-                    parameter => parameter.Name,
-                    parameter => Convert.ToString(parameter.Value ?? parameter.DefaultValue),
-                    StringComparer.OrdinalIgnoreCase),
-                op.InputPorts.Select(ToFingerprint).ToList(),
-                op.OutputPorts.Select(ToFingerprint).ToList())).ToList(),
-            flow.Connections.Select(connection => new CanonicalWorkflowConnection(
-                ReadTempId(flow.Operators.Single(op => op.Id == connection.SourceOperatorId)),
-                flow.Operators.Single(op => op.Id == connection.SourceOperatorId).OutputPorts.Single(port => port.Id == connection.SourcePortId).Name,
-                ReadTempId(flow.Operators.Single(op => op.Id == connection.TargetOperatorId)),
-                flow.Operators.Single(op => op.Id == connection.TargetOperatorId).InputPorts.Single(port => port.Id == connection.TargetPortId).Name)).ToList(),
-            "op_cam");
-        var fingerprint = WorkflowArtifactFingerprint.Compute(
-            "sha256:plan",
-            "catalog:v1",
-            "new",
-            graph);
-        foreach (var op in flow.Operators)
-        {
-            op.Metadata!["agentTaskType"] = "template_matching";
-            op.Metadata["agentArtifactFingerprint"] = fingerprint;
-            op.Metadata["agentPlanHash"] = "sha256:plan";
-            op.Metadata["agentCatalogVersion"] = "catalog:v1";
-            op.Metadata["agentBuildIntent"] = "new";
-            op.Metadata["agentRouteSemanticsSatisfied"] = true;
-            op.Metadata["agentRouteContractVersion"] = "v1";
-        }
-
-        var entity = flow.ToEntity();
-        entity.Operators.Select(op => op.Metadata!["agentArtifactFingerprint"])
-            .Should().OnlyContain(value => Equals(value, fingerprint));
-
-        var result = CreateGate().Inspect(
-            entity,
-            "test.entity-round-trip",
-            context: new WorkflowArtifactAdmissionContext
-            {
-                TaskType = "template_matching",
-                ArtifactFingerprint = fingerprint,
-                RouteSemanticsSatisfied = true
-            });
-
-        result.Disposition.Should().Be(WorkflowArtifactAdmissionDisposition.Quarantined);
-        result.Entity.Should().BeNull();
-        result.Report.OriginalArtifactPreserved.Should().BeTrue();
-        result.Report.Diagnostics.Select(item => item.Code).Should().Contain(
-            ["route_missing_result_output", "route_missing_judgment"]);
-        result.Report.RouteEvidence.Should().NotBeNull();
-        result.Report.RouteEvidence!.ContractVersion.Should().Be(VisionAgentPlanContractVersions.V2);
-        result.Report.RouteEvidence.TaskType.Should().Be(AiVisionTaskTypes.TemplateLocation);
-        result.Report.RouteEvidence.RequiredCapabilities.Should().Contain("TemplateMatching");
-        result.Report.RouteEvidence.MissingCapabilities.Should().Contain("TemplateMatching");
-        result.Report.RouteEvidence.RequiredResultSemantics.Should().Contain(VisionPortSemantics.TemplateMatches);
-        result.Report.RouteEvidence.MissingResultSemantics.Should().Contain(VisionPortSemantics.TemplateMatches);
-        result.Report.RouteEvidence.LegalTerminals.Should().Contain("ResultOutput");
-        result.Report.RouteEvidence.ReachedTerminals.Should().BeEmpty();
-        result.Report.RouteEvidence.Evidence.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public void SafeScaffoldRoute_ShouldRemainPreviewOnlyAndNeverExecutable()
-    {
-        var factory = new OperatorFactory();
-        var flow = new OperatorFlowDto
-        {
-            Id = Guid.NewGuid(),
-            Name = "safe scaffold",
-            Operators =
-            [
-                CreateOperator(factory.GetMetadata(OperatorType.ImageAcquisition)!, Guid.NewGuid()),
-                CreateOperator(factory.GetMetadata(OperatorType.ResultJudgment)!, Guid.NewGuid()),
-                CreateOperator(factory.GetMetadata(OperatorType.ResultOutput)!, Guid.NewGuid())
-            ]
-        };
-
-        var tempIds = new[] { "op_cam", "op_judge", "op_out" };
-        for (var index = 0; index < flow.Operators.Count; index++)
-        {
-            flow.Operators[index].Metadata = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["agentTempId"] = tempIds[index],
-                ["agentTaskType"] = "surface_defect_detection",
-                ["agentPlanHash"] = "sha256:plan",
-                ["agentCatalogVersion"] = "catalog:v1",
-                ["agentBuildIntent"] = "new",
-                ["agentRouteSemanticsSatisfied"] = false,
-                ["agentRouteContractVersion"] = "v1"
-            };
-        }
-
-        var graph = new CanonicalWorkflowGraph(
-            flow.Operators.Select((op, index) => new CanonicalWorkflowNode(
-                tempIds[index],
-                op.Type.ToString(),
-                op.Name,
-                op.Parameters.ToDictionary(
-                    parameter => parameter.Name,
-                    parameter => Convert.ToString(parameter.Value ?? parameter.DefaultValue),
-                    StringComparer.OrdinalIgnoreCase),
-                op.InputPorts.Select(ToFingerprint).ToList(),
-                op.OutputPorts.Select(ToFingerprint).ToList())).ToList(),
-            [],
-            "op_cam");
-        var fingerprint = WorkflowArtifactFingerprint.Compute(
-            "sha256:plan",
-            "catalog:v1",
-            "new",
-            graph);
-        foreach (var op in flow.Operators)
-        {
-            op.Metadata!["agentArtifactFingerprint"] = fingerprint;
-        }
-
-        var result = CreateGate().Inspect(
-            flow,
-            "test.safe-scaffold",
-            context: new WorkflowArtifactAdmissionContext
-            {
-                TaskType = "surface_defect_detection",
-                RouteSemanticsSatisfied = false,
-                ArtifactFingerprint = fingerprint
-            });
-
-        result.Disposition.Should().Be(WorkflowArtifactAdmissionDisposition.Quarantined);
-        result.Report.PreviewOnly.Should().BeTrue();
-        result.Flow.Should().NotBeNull();
-        result.AllowedToPersist.Should().BeFalse();
-        result.AllowedToRun.Should().BeFalse();
-        result.AllowedToExport.Should().BeFalse();
-        result.AllowedToSyncStation.Should().BeFalse();
-        result.Report.Diagnostics.Select(item => item.Code).Should().Contain("minimum_scaffold_task_incomplete");
-        result.Report.Diagnostics.Select(item => item.Code).Should().Contain("route_semantics_not_satisfied");
-        result.Report.PrimaryDiagnostic.Should().NotBeNull();
-        result.Report.PrimaryDiagnostic!.Code.Should().Be("route_missing_task_processor");
-        result.Report.SecondaryDiagnostics.Select(item => item.Code)
-            .Should().Contain("route_semantics_not_satisfied");
-        result.Report.SecondaryDiagnostics.Count.Should().Be(result.Report.Diagnostics.Count - 1);
     }
 
     [Fact]
@@ -497,16 +314,6 @@ public sealed class WorkflowArtifactAdmissionGateTests
             }).ToList()
         };
     }
-
-    private static string ReadTempId(OperatorDto op) =>
-        op.Metadata!["agentTempId"]?.ToString() ?? string.Empty;
-
-    private static VisionAgentPortFingerprint ToFingerprint(PortDto port) => new()
-    {
-        Name = port.Name,
-        DataType = port.DataType.ToString(),
-        Required = port.IsRequired
-    };
 
     private static void AssertQuarantined(
         WorkflowArtifactAdmissionResult result,

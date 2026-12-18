@@ -66,11 +66,6 @@ internal sealed class WebMessageAdmissionService
         {
             [nameof(ClearVision.Product.Contracts.Messages.PickFileCommand)] =
                 ClearVisionAuthorizationPolicies.CanEditProject,
-            ["ListAiSessions"] = ClearVisionAuthorizationPolicies.RequireAuthenticated,
-            ["GetAiSession"] = ClearVisionAuthorizationPolicies.RequireAuthenticated,
-            ["DeleteAiSession"] = ClearVisionAuthorizationPolicies.RequireAuthenticated,
-            ["GenerateFlow"] = ClearVisionAuthorizationPolicies.RequireAuthenticated,
-            ["CancelGenerateFlow"] = ClearVisionAuthorizationPolicies.RequireAuthenticated,
             ["planar2d:solve"] = ClearVisionAuthorizationPolicies.RequireAuthenticated,
             ["planar2d:save"] = ClearVisionAuthorizationPolicies.CanEditProject,
             [BindingChangedMessageType] = ClearVisionAuthorizationPolicies.RequireAuthenticated

@@ -36,3 +36,12 @@ public class AiTokenUsage
     public int? CacheReadTokens { get; set; }
     public int? CacheWriteTokens { get; set; }
 }
+
+public record AiStreamChunk(string ChunkType, string Content);
+
+public static class AiStreamChunkType
+{
+    public const string Thinking = "thinking";
+    public const string Content = "content";
+    public const string Done = "done";
+}

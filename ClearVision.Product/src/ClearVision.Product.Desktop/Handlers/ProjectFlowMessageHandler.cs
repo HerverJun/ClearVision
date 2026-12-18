@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Contracts.Messages;
-using ClearVision.Product.Core.DTOs;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.DependencyInjection;

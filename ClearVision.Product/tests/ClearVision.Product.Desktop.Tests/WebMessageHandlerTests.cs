@@ -128,7 +128,7 @@ public class WebMessageHandlerTests
         using var handler = CreateHandler(serviceProvider, operatorFactory);
 
         var response = await handler.DispatchWebMessageAsync(
-            CreateAuthenticatedEnvelope("ListAiSessions", "token-a", new { }),
+            CreateAuthenticatedEnvelope("planar2d:solve", "token-a", new { }),
             source);
 
         response.Success.Should().BeFalse();
@@ -148,7 +148,7 @@ public class WebMessageHandlerTests
         using var handler = CreateHandler(serviceProvider, operatorFactory);
 
         var response = await handler.DispatchWebMessageAsync(
-            CreateAuthenticatedEnvelope("ListAiSessions", token, new { }),
+            CreateAuthenticatedEnvelope("planar2d:solve", token, new { }),
             WebMessageAdmissionService.TrustedOrigin);
 
         response.Success.Should().BeFalse();
@@ -193,7 +193,7 @@ public class WebMessageHandlerTests
 
         var response = await handler.HandleAsync(new WebMessage
         {
-            Type = "ListAiSessions",
+            Type = "planar2d:solve",
             Id = "alternate-entry",
             Payload = JsonSerializer.Serialize(new
             {

@@ -12,7 +12,6 @@ using ClearVision.Product.Application.Analysis;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
 using ClearVision.Product.Contracts.Messages;
-using ClearVision.Product.Core.DTOs;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Events;
@@ -21,7 +20,6 @@ using ClearVision.Product.Core.Services;
 using ClearVision.Product.Desktop.Extensions;
 using ClearVision.Product.Desktop.Inspection;
 using ClearVision.Product.Desktop.PreviewArtifacts;
-using ClearVision.Product.Infrastructure.AI.AgentRun;
 using ClearVision.Product.Infrastructure.Calibration;
 using ClearVision.Product.Infrastructure.Data;
 using ClearVision.Product.Infrastructure.Services;
@@ -30,87 +28,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
-using ConversationSessionAccessException = ClearVision.Product.Infrastructure.AI.ConversationSessionAccessException;
 
 namespace ClearVision.Product.Desktop.Handlers;
-
-internal readonly record struct GenerateFlowRequestIdentity(
-    string OwnerHash,
-    string SessionId,
-    string RequestId)
-{
-    public static GenerateFlowRequestIdentity CreateForRegistration(
-        string ownerHash,
-        string? sessionId,
-        string requestId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(ownerHash);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
-
-        return new GenerateFlowRequestIdentity(
-            ownerHash.Trim(),
-            sessionId.Trim(),
-            requestId.Trim());
-    }
-
-    public static bool TryCreateExact(
-        string ownerHash,
-        string? sessionId,
-        string? requestId,
-        out GenerateFlowRequestIdentity identity)
-    {
-        if (string.IsNullOrWhiteSpace(ownerHash) ||
-            string.IsNullOrWhiteSpace(sessionId) ||
-            string.IsNullOrWhiteSpace(requestId))
-        {
-            identity = default;
-            return false;
-        }
-
-        identity = CreateForRegistration(ownerHash, sessionId, requestId);
-        return true;
-    }
-}
-
-internal sealed class GenerateFlowRequestRegistry<TRequest>
-    where TRequest : class
-{
-    private readonly ConcurrentDictionary<GenerateFlowRequestIdentity, TRequest> _requests = new();
-
-    public int Count => _requests.Count;
-
-    public bool TryRegister(GenerateFlowRequestIdentity identity, TRequest request) =>
-        _requests.TryAdd(identity, request);
-
-    public bool TryResolveExact(
-        string ownerHash,
-        string? sessionId,
-        string? requestId,
-        out TRequest request)
-    {
-        if (GenerateFlowRequestIdentity.TryCreateExact(
-                ownerHash,
-                sessionId,
-                requestId,
-                out var identity) &&
-            _requests.TryGetValue(identity, out request!))
-        {
-            return true;
-        }
-
-        request = null!;
-        return false;
-    }
-
-    public bool CompareAndRemove(GenerateFlowRequestIdentity identity, TRequest expectedRequest) =>
-        ((ICollection<KeyValuePair<GenerateFlowRequestIdentity, TRequest>>)_requests)
-        .Remove(new KeyValuePair<GenerateFlowRequestIdentity, TRequest>(identity, expectedRequest));
-
-    public IReadOnlyList<TRequest> Snapshot() => _requests.Values.ToArray();
-
-    public void Clear() => _requests.Clear();
-}
 
 /// <summary>
 /// WebView2 消息处理器
@@ -123,7 +42,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
     private readonly IInspectionEventBus _eventBus;
     private readonly ILogger<WebMessageHandler> _logger;
     private readonly FilePickerMessageHandler _filePickerHandler;
-    private readonly AiSessionMessageHandler _aiSessionHandler;
     private readonly WebMessageAdmissionService _admissionService;
     private WebView2? _webViewControl;
     private CoreWebView2? _webView;
@@ -132,7 +50,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
     private int _pendingWebMessageCount;
     private int _webMessageDrainScheduled;
     private long _droppedWebMessageCount;
-    private readonly GenerateFlowRequestRegistry<ActiveGenerateFlowRequest> _activeGenerateFlowRequests = new();
     private readonly object _bindingGate = new();
     private WebMessageDeliveryBinding? _currentDeliveryBinding;
     private long _deliveryEpoch;
@@ -163,10 +80,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
         _filePickerHandler = new FilePickerMessageHandler(
             this,
             loggerFactory.CreateLogger<FilePickerMessageHandler>());
-        _aiSessionHandler = new AiSessionMessageHandler(
-            scopeFactory,
-            this,
-            loggerFactory.CreateLogger<AiSessionMessageHandler>());
         _admissionService = new WebMessageAdmissionService(scopeFactory);
     }
 
@@ -332,21 +245,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
                 case nameof(PickFileCommand):
                     await _filePickerHandler.HandleAsync(commandJson, binding);
                     break;
-                case "ListAiSessions":
-                    await _aiSessionHandler.HandleListAsync(principal, binding);
-                    break;
-                case "GetAiSession":
-                    await _aiSessionHandler.HandleGetAsync(commandJson, principal, binding);
-                    break;
-                case "DeleteAiSession":
-                    await _aiSessionHandler.HandleDeleteAsync(commandJson, principal, binding);
-                    break;
-                case "GenerateFlow":
-                    await HandleGenerateFlowCommand(commandJson, principal, binding);
-                    break;
-                case "CancelGenerateFlow":
-                    HandleCancelGenerateFlowCommand(commandJson, principal, binding);
-                    break;
                 case "planar2d:solve":
                     await HandlePlanarScaleOffsetSolveCommand(commandJson, principal, binding);
                     break;
@@ -361,24 +259,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
             {
                 RequestId = admission.RequestId,
                 Success = true
-            };
-        }
-        catch (ConversationSessionAccessException)
-        {
-            SendBoundProgressMessage("WebMessageCommandFailed", new
-            {
-                success = false,
-                requestId = admission.RequestId,
-                messageType = admission.MessageType,
-                code = WebMessageErrorCodes.NotFound,
-                errorMessage = "Resource not found."
-            }, binding);
-            return new WebMessageResponse
-            {
-                RequestId = admission.RequestId,
-                Success = false,
-                Data = JsonSerializer.Serialize(new { code = WebMessageErrorCodes.NotFound }, _jsonOptions),
-                Error = "Resource not found."
             };
         }
         catch (JsonException)
@@ -457,7 +337,7 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
         string clientBindingId,
         long navigationEpoch)
     {
-        List<ActiveGenerateFlowRequest>? requestsToCancel = null;
+        var hadPreviousBinding = false;
         WebMessageDeliveryBinding binding;
         lock (_bindingGate)
         {
@@ -470,10 +350,7 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
                 return current;
             }
 
-            if (current != null)
-            {
-                requestsToCancel = _activeGenerateFlowRequests.Snapshot().ToList();
-            }
+            hadPreviousBinding = current != null;
 
             binding = new WebMessageDeliveryBinding(
                 Interlocked.Increment(ref _deliveryEpoch),
@@ -483,8 +360,7 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
             _currentDeliveryBinding = binding;
         }
 
-        CancelAndRemoveRequests(requestsToCancel);
-        if (requestsToCancel != null)
+        if (hadPreviousBinding)
         {
             ClearPendingBoundWebMessages();
         }
@@ -498,42 +374,16 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
 
     private void InvalidateDeliveryBinding(string reason)
     {
-        List<ActiveGenerateFlowRequest> requests;
         lock (_bindingGate)
         {
             _currentDeliveryBinding = null;
             Interlocked.Increment(ref _deliveryEpoch);
-            requests = _activeGenerateFlowRequests.Snapshot().ToList();
         }
 
-        CancelAndRemoveRequests(requests);
         ClearPendingBoundWebMessages();
         _logger.LogInformation(
             "[WebMessageHandler] Delivery binding invalidated. Reason={Reason}",
             reason);
-    }
-
-    private void CancelAndRemoveRequests(IEnumerable<ActiveGenerateFlowRequest>? requests)
-    {
-        if (requests == null)
-        {
-            return;
-        }
-
-        foreach (var request in requests)
-        {
-            if (TryRemoveActiveGenerateFlowRequest(request))
-            {
-                try
-                {
-                    request.CancellationTokenSource.Cancel();
-                    CancelAgentRunForGenerateFlow(request);
-                }
-                catch (ObjectDisposedException)
-                {
-                }
-            }
-        }
     }
 
     private bool MatchesCurrentBinding(WebMessageDeliveryBinding binding)
@@ -542,311 +392,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
         {
             return _currentDeliveryBinding == binding;
         }
-    }
-
-    /// <summary>
-    /// 处理 AI 生成工作流请求
-    /// </summary>
-    private async Task HandleGenerateFlowCommand(
-        string messageJson,
-        AuthenticatedWebMessagePrincipal principal,
-        WebMessageDeliveryBinding binding)
-    {
-        ActiveGenerateFlowRequest? activeRequest = null;
-        try
-        {
-            using var doc = JsonDocument.Parse(messageJson);
-            var payload = doc.RootElement.GetProperty("payload");
-            var description = payload.GetProperty("description").GetString() ?? "";
-            var hint = payload.TryGetProperty("hint", out var hintElement)
-                ? hintElement.GetString()
-                : null;
-            var sessionId = payload.TryGetProperty("sessionId", out var sessionElement)
-                ? sessionElement.GetString()
-                : null;
-            var mode = GenerateFlowModeExtensions.ParseOrAuto(TryGetMessageString(payload, "mode"));
-            var debugPrompt = TryGetBoolean(payload, "debugPrompt") ??
-                              TryGetBoolean(doc.RootElement, "debugPrompt") ??
-                              false;
-            var requestId = TryGetMessageString(payload, "requestId")
-                ?? TryGetMessageString(doc.RootElement, "requestId")
-                ?? Guid.NewGuid().ToString("N");
-            if (string.IsNullOrWhiteSpace(sessionId))
-            {
-                var response = new GenerateFlowResponse
-                {
-                    Success = false,
-                    Status = AiFlowGenerationResult.CompletionStatusFailed,
-                    Code = WebMessageErrorCodes.Validation,
-                    ErrorMessage = "GenerateFlow requires an explicit sessionId.",
-                    FailureSummary = "generate_flow_session_required: GenerateFlow requires an explicit sessionId.",
-                    SessionId = null,
-                    RequestId = requestId,
-                    ClarificationRequired = false,
-                    CompletionStatus = AiFlowGenerationResult.CompletionStatusFailed,
-                    InteractionState = AiInteractionStates.Failed,
-                    FirstFixRecommendation = "请重新打开 AI 会话后再发起生成。"
-                };
-                PostWebMessageJson(SerializeGenerateFlowResponse(
-                    response,
-                    AiFlowGenerationResult.FailureTypeSystemError), binding);
-                return;
-            }
-
-            sessionId = sessionId.Trim();
-            var requirementMode = TryGetMessageString(payload, "requirementMode")
-                ?? TryGetMessageString(doc.RootElement, "requirementMode");
-            var templateSelection = TryGetTemplateSelection(payload);
-            VisionAgentBuildFromPlanRequest? buildFromPlan;
-            try
-            {
-                buildFromPlan = TryGetBuildFromPlan(payload);
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogWarning(ex, "Invalid BuildFromPlan payload received from WebView2.");
-                var response = new GenerateFlowResponse
-                {
-                    Success = false,
-                    Status = AiFlowGenerationResult.CompletionStatusFailed,
-                    Code = WebMessageErrorCodes.Validation,
-                    ErrorMessage = "BuildFromPlan payload is invalid.",
-                    FailureSummary = "build_from_plan_payload_invalid: BuildFromPlan payload is invalid.",
-                    SessionId = sessionId,
-                    RequestId = requestId,
-                    ClarificationRequired = false,
-                    CompletionStatus = AiFlowGenerationResult.CompletionStatusFailed,
-                    InteractionState = AiInteractionStates.Failed,
-                    FirstFixRecommendation = "请回到左侧 Plan 工作台重新确认计划后再开始构建。"
-                };
-                PostWebMessageJson(SerializeGenerateFlowResponse(
-                    response,
-                    AiFlowGenerationResult.FailureTypeSystemError),
-                    binding);
-                return;
-            }
-            var useVisionAgentGenerateFlow = TryGetBoolean(payload, "useVisionAgentGenerateFlow") ?? false;
-            var agentGenerateFlowMode = TryGetMessageString(payload, "agentGenerateFlowMode")
-                ?? TryGetMessageString(doc.RootElement, "agentGenerateFlowMode");
-            var runtimePreviewConsent = TryGetBoolean(payload, "runtimePreviewConsent") ?? false;
-            var existingFlowJson = TryGetExistingFlowJson(payload);
-            var attachments = payload.TryGetProperty("attachments", out var attachmentElement) &&
-                              attachmentElement.ValueKind == JsonValueKind.Array
-                ? attachmentElement.EnumerateArray()
-                    .Where(item => item.ValueKind == JsonValueKind.String)
-                    .Select(item => item.GetString())
-                    .Where(path => !string.IsNullOrWhiteSpace(path))
-                    .Cast<string>()
-                    .ToList()
-                : null;
-
-            using var scope = _scopeFactory.CreateScope();
-            var handler = scope.ServiceProvider.GetRequiredService<ClearVision.Product.Infrastructure.AI.GenerateFlowMessageHandler>();
-            if (!TryRegisterGenerateFlowRequest(
-                    requestId,
-                    sessionId,
-                    principal.OwnerHash,
-                    binding,
-                    out var registeredRequest))
-            {
-                var conflictResponse = new GenerateFlowResponse
-                {
-                    Success = false,
-                    Status = AiFlowGenerationResult.CompletionStatusFailed,
-                    Code = WebMessageErrorCodes.Conflict,
-                    ErrorMessage = "An active generation already uses this request or session identifier.",
-                    FailureSummary = "An active generation already uses this request or session identifier.",
-                    SessionId = sessionId,
-                    RequestId = requestId,
-                    CompletionStatus = AiFlowGenerationResult.CompletionStatusFailed,
-                    InteractionState = AiInteractionStates.Failed
-                };
-                PostWebMessageJson(
-                    SerializeGenerateFlowResponse(
-                        conflictResponse,
-                        AiFlowGenerationResult.FailureTypeSystemError),
-                    binding);
-                return;
-            }
-            activeRequest = registeredRequest;
-
-            // 在后台线程执行 AI 生成，避免 WebView2/UI 线程被流式解析和回调压满。
-            var resultJson = await Task.Run(() => handler.HandleAsync(
-                description,
-                sessionId,
-                existingFlowJson,
-                hint,
-                mode,
-                debugPrompt,
-                requestId,
-                attachments,
-                requirementMode,
-                templateSelection,
-                buildFromPlan,
-                useVisionAgentGenerateFlow,
-                agentGenerateFlowMode,
-                runtimePreviewConsent,
-                ownerHash: principal.OwnerHash,
-                onMessage: (type, payload) =>
-                {
-                    // payload 已是 JSON 字符串，直接拼接外层 envelope，避免反序列化再序列化的额外开销。
-                    var progressJson = $"{{\"messageType\":{JsonSerializer.Serialize(type)},\"payload\":{payload}}}";
-                    PostWebMessageJson(progressJson, binding);
-                },
-                cancellationToken: registeredRequest.CancellationTokenSource.Token,
-                onAgentRunCreated: runId =>
-                {
-                    registeredRequest.AgentRunId = runId;
-                }));
-
-            // 发回前端（原始 JSON）
-            PostWebMessageJson(resultJson, binding);
-        }
-        catch (HttpRequestException ex) when (ex.InnerException is System.Net.Sockets.SocketException)
-        {
-            _logger.LogWarning(ex, "AI 服务连接被拦截");
-            SendBoundProgressMessage("AiFirewallBlocked", new
-            {
-                message = "检测到网络连接被阻断（可能被防火墙拦截）",
-                detail = ex.Message,
-                timestamp = DateTime.Now
-            }, binding);
-        }
-        catch (TaskCanceledException ex)
-        {
-            _logger.LogWarning(ex, "AI 服务请求超时");
-            SendBoundProgressMessage("AiFirewallBlocked", new
-            {
-                message = "AI 服务连接超时（可能被防火墙拦截）",
-                detail = "请检查网络环境或代理设置",
-                timestamp = DateTime.Now
-            }, binding);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "处理 AI 生成请求失败");
-
-            var errorResponse = new GenerateFlowResponse
-            {
-                Success = false,
-                Status = AiFlowGenerationResult.CompletionStatusFailed,
-                Code = WebMessageErrorCodes.Conflict,
-                ErrorMessage = "系统错误，请查看后端日志。",
-                FailureSummary = "系统错误，请查看后端日志。",
-                CompletionStatus = AiFlowGenerationResult.CompletionStatusFailed
-            };
-
-            var json = JsonSerializer.Serialize(errorResponse, new JsonSerializerOptions
-            {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-            });
-
-            PostWebMessageJson(json, binding);
-        }
-        finally
-        {
-            if (activeRequest != null)
-            {
-                UnregisterGenerateFlowRequest(activeRequest);
-            }
-        }
-    }
-
-    private static string SerializeGenerateFlowResponse(
-        GenerateFlowResponse response,
-        string? failureType)
-    {
-        return JsonSerializer.Serialize(new
-        {
-            response.Type,
-            response.Success,
-            response.Status,
-            response.Code,
-            response.ErrorMessage,
-            response.FailureSummary,
-            response.ClarificationRequired,
-            response.SessionId,
-            response.RequestId,
-            response.FirstFixRecommendation,
-            response.CompletionStatus,
-            response.InteractionState,
-            FailureType = failureType
-        }, _jsonOptions);
-    }
-
-    private static AiTemplateSelectionInfo? TryGetTemplateSelection(JsonElement payload)
-    {
-        if (!payload.TryGetProperty("templateSelection", out var selection) &&
-            !payload.TryGetProperty("TemplateSelection", out selection))
-        {
-            return null;
-        }
-
-        if (selection.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return null;
-
-        if (selection.ValueKind != JsonValueKind.Object)
-            return null;
-
-        var mode = TryGetMessageString(selection, "mode");
-        var templateId = TryGetMessageString(selection, "templateId");
-        var scenarioKey = TryGetMessageString(selection, "scenarioKey");
-        if (string.IsNullOrWhiteSpace(mode) &&
-            string.IsNullOrWhiteSpace(templateId) &&
-            string.IsNullOrWhiteSpace(scenarioKey))
-        {
-            return null;
-        }
-
-        return new AiTemplateSelectionInfo
-        {
-            Mode = mode ?? string.Empty,
-            TemplateId = templateId,
-            ScenarioKey = scenarioKey
-        };
-    }
-
-    private static string? TryGetExistingFlowJson(JsonElement payload)
-    {
-        if (payload.ValueKind != JsonValueKind.Object)
-            return null;
-
-        if (!payload.TryGetProperty("existingFlowJson", out var flowElement) &&
-            !payload.TryGetProperty("ExistingFlowJson", out flowElement))
-        {
-            return null;
-        }
-
-        return flowElement.ValueKind switch
-        {
-            JsonValueKind.String => string.IsNullOrWhiteSpace(flowElement.GetString()) ? null : flowElement.GetString(),
-            JsonValueKind.Object or JsonValueKind.Array => flowElement.GetRawText(),
-            _ => null
-        };
-    }
-
-    private static T? TryGetPayloadObject<T>(JsonElement payload, string propertyName)
-        where T : class
-    {
-        if (payload.ValueKind != JsonValueKind.Object)
-            return null;
-
-        if (!payload.TryGetProperty(propertyName, out var property))
-        {
-            var pascalCase = char.ToUpperInvariant(propertyName[0]) + propertyName[1..];
-            if (!payload.TryGetProperty(pascalCase, out property))
-                return null;
-        }
-
-        if (property.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return null;
-
-        return property.Deserialize<T>(_jsonOptions);
-    }
-
-    private static VisionAgentBuildFromPlanRequest? TryGetBuildFromPlan(JsonElement payload)
-    {
-        return TryGetPayloadObject<VisionAgentBuildFromPlanRequest>(payload, "buildFromPlan");
     }
 
     /// <summary>
@@ -1096,179 +641,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
         }, binding);
     }
 
-    private void HandleCancelGenerateFlowCommand(
-        string messageJson,
-        AuthenticatedWebMessagePrincipal principal,
-        WebMessageDeliveryBinding binding)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(messageJson);
-            var payload = doc.RootElement.TryGetProperty("payload", out var payloadElement) &&
-                          payloadElement.ValueKind == JsonValueKind.Object
-                ? payloadElement
-                : default;
-
-            // The envelope requestId identifies this WebMessage. Cancellation authority
-            // comes only from the explicit owner + sessionId + generation requestId tuple.
-            var requestId = TryGetMessageString(payload, "requestId");
-            var sessionId = TryGetMessageString(payload, "sessionId");
-
-            if (!TryResolveGenerateFlowRequest(
-                    principal.OwnerHash,
-                    requestId,
-                    sessionId,
-                    out var activeRequest))
-            {
-                _logger.LogInformation(
-                    "收到取消 AI 生成请求，但未找到活动任务。RequestId={RequestId}, SessionId={SessionId}",
-                    requestId,
-                    sessionId);
-                PostWebMessageJson(JsonSerializer.Serialize(new CancelGenerateFlowResponse
-                {
-                    Success = false,
-                    Status = "not_found",
-                    Code = WebMessageErrorCodes.NotFound,
-                    SessionId = sessionId,
-                    RequestId = requestId,
-                    ErrorMessage = "未找到可取消的生成任务。"
-                }, _jsonOptions), binding);
-                return;
-            }
-
-            if (!activeRequest.CancellationTokenSource.IsCancellationRequested)
-            {
-                activeRequest.CancellationTokenSource.Cancel();
-            }
-
-            CancelAgentRunForGenerateFlow(activeRequest);
-
-            _logger.LogInformation(
-                "已取消 AI 生成请求。RequestId={RequestId}, SessionId={SessionId}",
-                activeRequest.RequestId,
-                activeRequest.SessionId);
-
-            PostWebMessageJson(JsonSerializer.Serialize(new CancelGenerateFlowResponse
-            {
-                Success = true,
-                Status = "cancelled",
-                SessionId = activeRequest.SessionId,
-                RequestId = activeRequest.RequestId,
-                Message = "已发送取消请求。"
-            }, _jsonOptions), binding);
-
-            SendBoundProgressMessage("GenerateFlowProgress", new
-            {
-                message = "正在取消本次生成...",
-                phase = "cancelling",
-                requestId = activeRequest.RequestId,
-                sessionId = activeRequest.SessionId
-            }, binding);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "处理取消 AI 生成请求失败");
-            PostWebMessageJson(JsonSerializer.Serialize(new CancelGenerateFlowResponse
-            {
-                Success = false,
-                Status = "failed",
-                Code = WebMessageErrorCodes.Conflict,
-                SessionId = null,
-                RequestId = null,
-                ErrorMessage = "Cancellation could not be completed."
-            }, _jsonOptions), binding);
-        }
-    }
-
-    private void CancelAgentRunForGenerateFlow(ActiveGenerateFlowRequest activeRequest)
-    {
-        if (string.IsNullOrWhiteSpace(activeRequest.AgentRunId))
-        {
-            return;
-        }
-
-        try
-        {
-            using var scope = _scopeFactory.CreateScope();
-            var streamService = scope.ServiceProvider.GetService<IAgentRunEventStreamService>();
-            if (streamService?.IsRunOwner(activeRequest.AgentRunId, activeRequest.OwnerHash) == true)
-            {
-                streamService.Cancel(activeRequest.AgentRunId);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "Failed to cancel AgentRun for GenerateFlow WebMessage request. RunId={RunId}, RequestId={RequestId}",
-                activeRequest.AgentRunId,
-                activeRequest.RequestId);
-        }
-    }
-
-    private bool TryRegisterGenerateFlowRequest(
-        string requestId,
-        string? sessionId,
-        string ownerHash,
-        WebMessageDeliveryBinding binding,
-        out ActiveGenerateFlowRequest activeRequest)
-    {
-        var identity = GenerateFlowRequestIdentity.CreateForRegistration(
-            ownerHash,
-            sessionId,
-            requestId);
-        var candidate = new ActiveGenerateFlowRequest(
-            identity,
-            binding,
-            new CancellationTokenSource());
-
-        lock (_bindingGate)
-        {
-            if (_currentDeliveryBinding != binding)
-            {
-                candidate.Dispose();
-                activeRequest = null!;
-                return false;
-            }
-
-            if (!_activeGenerateFlowRequests.TryRegister(identity, candidate))
-            {
-                candidate.Dispose();
-                activeRequest = null!;
-                return false;
-            }
-        }
-
-        activeRequest = candidate;
-        return true;
-    }
-
-    private void UnregisterGenerateFlowRequest(ActiveGenerateFlowRequest activeRequest)
-    {
-        TryRemoveActiveGenerateFlowRequest(activeRequest);
-        activeRequest.Dispose();
-    }
-
-    private bool TryRemoveActiveGenerateFlowRequest(ActiveGenerateFlowRequest activeRequest)
-    {
-        return _activeGenerateFlowRequests.CompareAndRemove(
-            activeRequest.Identity,
-            activeRequest);
-    }
-
-    private bool TryResolveGenerateFlowRequest(
-        string ownerHash,
-        string? requestId,
-        string? sessionId,
-        out ActiveGenerateFlowRequest activeRequest)
-    {
-        return _activeGenerateFlowRequests.TryResolveExact(
-            ownerHash,
-            sessionId,
-            requestId,
-            out activeRequest);
-    }
-
     private static string? TryGetMessageString(JsonElement element, string propertyName)
     {
         if (element.ValueKind != JsonValueKind.Object)
@@ -1282,27 +654,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
             return property.GetString();
 
         return null;
-    }
-
-    private static bool? TryGetBoolean(JsonElement element, string propertyName)
-    {
-        if (element.ValueKind != JsonValueKind.Object)
-            return null;
-
-        if (!element.TryGetProperty(propertyName, out var property))
-        {
-            var pascalCase = char.ToUpperInvariant(propertyName[0]) + propertyName[1..];
-            if (!element.TryGetProperty(pascalCase, out property))
-                return null;
-        }
-
-        return property.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.String when bool.TryParse(property.GetString(), out var parsed) => parsed,
-            _ => null
-        };
     }
 
     private static Guid? TryGetGuid(JsonElement element, string propertyName)
@@ -1631,31 +982,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
 
         ClearPendingWebMessages();
 
-        var activeGenerateFlowRequests = _activeGenerateFlowRequests.Snapshot();
-        foreach (var activeRequest in activeGenerateFlowRequests)
-        {
-            try
-            {
-                if (!activeRequest.CancellationTokenSource.IsCancellationRequested)
-                {
-                    activeRequest.CancellationTokenSource.Cancel();
-                }
-
-                CancelAgentRunForGenerateFlow(activeRequest);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "[WebMessageHandler] 取消活动 AI 生成请求失败");
-            }
-        }
-
-        foreach (var activeRequest in activeGenerateFlowRequests)
-        {
-            activeRequest.Dispose();
-        }
-
-        _activeGenerateFlowRequests.Clear();
-
         foreach (var subscription in _subscriptions)
         {
             try
@@ -1710,40 +1036,6 @@ public class WebMessageHandler : IWebMessageClient, IDisposable
         catch (COMException ex)
         {
             _logger.LogDebug(ex, "[WebMessageHandler] WebView2 COM cleanup is already in progress.");
-        }
-    }
-
-    private sealed class ActiveGenerateFlowRequest : IDisposable
-    {
-        public ActiveGenerateFlowRequest(
-            GenerateFlowRequestIdentity identity,
-            WebMessageDeliveryBinding binding,
-            CancellationTokenSource cancellationTokenSource)
-        {
-            Identity = identity;
-            Binding = binding;
-            CancellationTokenSource = cancellationTokenSource;
-        }
-
-        public GenerateFlowRequestIdentity Identity { get; }
-
-        public string RequestId => Identity.RequestId;
-
-        public string? SessionId => string.IsNullOrEmpty(Identity.SessionId)
-            ? null
-            : Identity.SessionId;
-
-        public string OwnerHash => Identity.OwnerHash;
-
-        public WebMessageDeliveryBinding Binding { get; }
-
-        public string? AgentRunId { get; set; }
-
-        public CancellationTokenSource CancellationTokenSource { get; }
-
-        public void Dispose()
-        {
-            CancellationTokenSource.Dispose();
         }
     }
 

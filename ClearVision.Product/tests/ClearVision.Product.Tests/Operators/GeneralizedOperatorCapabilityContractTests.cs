@@ -2,12 +2,14 @@ using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
-using ClearVision.Product.Infrastructure.AI.Tools;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace ClearVision.Product.Tests.Operators;
 
@@ -50,10 +52,15 @@ public sealed class GeneralizedOperatorCapabilityContractTests
                 "SegmentationMap", "ClassMasks"
             ]);
 
-        VisionAgentReadOnlyCatalog.Schemas.Should().ContainKey("Filtering");
-        AssertAiSchemaMatchesMetadata(VisionAgentReadOnlyCatalog.Schemas["Filtering"], filtering);
-        AssertAiSchemaMatchesMetadata(VisionAgentReadOnlyCatalog.Schemas["Measurement"], measurement);
-        AssertAiSchemaMatchesMetadata(VisionAgentReadOnlyCatalog.Schemas["DeepLearning"], deepLearning);
+        var tools = new AgentV2VisionTools(
+            factory,
+            new AgentV2FlowDraftBuilder(factory),
+            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionEngine>()),
+            new AgentV2SessionState(Path.GetTempPath()));
+
+        AssertAgentV2SpecMatchesMetadata(tools, "Filtering", filtering);
+        AssertAgentV2SpecMatchesMetadata(tools, "Measurement", measurement);
+        AssertAgentV2SpecMatchesMetadata(tools, "DeepLearning", deepLearning);
     }
 
     [Fact]
@@ -150,13 +157,19 @@ public sealed class GeneralizedOperatorCapabilityContractTests
         };
     }
 
-    private static void AssertAiSchemaMatchesMetadata(
-        OperatorSchemaItem schema,
+    private static void AssertAgentV2SpecMatchesMetadata(
+        AgentV2VisionTools tools,
+        string operatorType,
         ClearVision.Product.Core.Services.OperatorMetadata metadata)
     {
-        schema.InputPorts.Should().BeEquivalentTo(metadata.InputPorts.Select(port => port.Name));
-        schema.OutputPorts.Should().BeEquivalentTo(metadata.OutputPorts.Select(port => port.Name));
-        schema.Parameters.Select(parameter => parameter.Name)
+        using var specDoc = JsonDocument.Parse(tools.GetOperatorSpec(operatorType));
+        var root = specDoc.RootElement;
+        root.GetProperty("found").GetBoolean().Should().BeTrue();
+        root.GetProperty("inputPorts").EnumerateArray().Select(item => item.GetProperty("name").GetString())
+            .Should().BeEquivalentTo(metadata.InputPorts.Select(port => port.Name));
+        root.GetProperty("outputPorts").EnumerateArray().Select(item => item.GetProperty("name").GetString())
+            .Should().BeEquivalentTo(metadata.OutputPorts.Select(port => port.Name));
+        root.GetProperty("parameters").EnumerateArray().Select(item => item.GetProperty("name").GetString())
             .Should().BeEquivalentTo(metadata.Parameters.Select(parameter => parameter.Name));
     }
 }

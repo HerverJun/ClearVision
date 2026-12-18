@@ -306,16 +306,11 @@ public static class VisionRuntimeServiceCollectionExtensions
         // 共享 Runtime 核心（算子注册、FlowExecutionService 等）
         services.AddVisionRuntimeCoreServices();
 
-        services.AddScoped<ClearVision.Product.Infrastructure.AI.DryRun.DryRunService>();
-
-        services.AddScoped<ClearVision.Product.Infrastructure.AI.PromptBuilder>();
-        services.AddSingleton<ClearVision.Product.Infrastructure.AI.DryRun.DryRunStubRegistry>();
-        services.AddSingleton<ClearVision.Product.Infrastructure.AI.DryRun.StubRegistryBuilder>();
-
         services.AddScoped<IOperatorService, OperatorService>();
         services.AddScoped<IImageAcquisitionService, ImageAcquisitionService>();
         services.AddScoped<IPlanarScaleOffsetCalibrationService, PlanarScaleOffsetCalibrationService>();
         services.AddScoped<DemoProjectService>();
+        services.AddSingleton<IFlowTemplateService, FlowTemplateService>();
         services.AddScoped<IResultAnalysisService, ResultAnalysisService>();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(ClearVision.Product.Application.Commands.Projects.CreateProjectCommand).Assembly));
