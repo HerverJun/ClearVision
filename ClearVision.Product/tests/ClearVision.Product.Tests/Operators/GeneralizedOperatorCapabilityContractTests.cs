@@ -55,7 +55,7 @@ public sealed class GeneralizedOperatorCapabilityContractTests
         var tools = new AgentV2VisionTools(
             factory,
             new AgentV2FlowDraftBuilder(factory),
-            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionEngine>()),
+            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionService>()),
             new AgentV2SessionState(Path.GetTempPath()));
 
         AssertAgentV2SpecMatchesMetadata(tools, "Filtering", filtering);

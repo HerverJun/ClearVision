@@ -22,15 +22,6 @@ public sealed class OcrEngineProvider : IDisposable
         _logger = logger;
     }
 
-    public PaddleOCREngine GetEngine()
-    {
-        lock (_syncRoot)
-        {
-            ThrowIfDisposed();
-            return EnsureEngineLocked();
-        }
-    }
-
     public OCRResult DetectText(byte[] imageBytes)
     {
         if (imageBytes == null || imageBytes.Length == 0)

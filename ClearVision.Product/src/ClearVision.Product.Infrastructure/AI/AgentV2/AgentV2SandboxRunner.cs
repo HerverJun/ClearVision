@@ -10,7 +10,7 @@ namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
 /// <summary>
 /// 阶段 1 纯图像闭环沙盒执行器：
-/// 直接复用 ExecutionFlowIdentity.CloneFlow、ExecutionSideEffectCatalog 与 IFlowExecutionEngine.ExecuteFlowDebugAsync，
+/// 直接复用 ExecutionFlowIdentity.CloneFlow、ExecutionSideEffectCatalog 与 IFlowExecutionService.ExecuteDebugWithSnapshotAsync，
 /// 零修改公共执行引擎；自动隔离写副作用，并将输出图按语义区分保存为 Input / ActualOutput / RenderedOverlay。
 /// </summary>
 public sealed class AgentV2SandboxRunner
@@ -62,11 +62,11 @@ public sealed class AgentV2SandboxRunner
         "UndistortedImage"
     };
 
-    private readonly IFlowExecutionEngine _executionEngine;
+    private readonly IFlowExecutionService _executionService;
 
-    public AgentV2SandboxRunner(IFlowExecutionEngine executionEngine)
+    public AgentV2SandboxRunner(IFlowExecutionService executionService)
     {
-        _executionEngine = executionEngine;
+        _executionService = executionService;
     }
 
     public async Task<AgentV2SandboxRunRecord> RunAsync(
@@ -143,18 +143,26 @@ public sealed class AgentV2SandboxRunner
             ImageFormat = ".png"
         };
 
+        var snapshot = new ExecutionSnapshot(
+            projectId: clonedFlow.Id != Guid.Empty ? clonedFlow.Id : debugOptions.DebugSessionId,
+            flow: clonedFlow,
+            persistenceRevision: 0,
+            source: ExecutionSnapshotSource.Draft,
+            runMode: ExecutionRunMode.Debug,
+            sessionId: debugOptions.DebugSessionId);
+
         FlowDebugExecutionResult debugResult;
         try
         {
-            debugResult = await _executionEngine.ExecuteFlowDebugAsync(
-                clonedFlow,
+            debugResult = await _executionService.ExecuteDebugWithSnapshotAsync(
+                snapshot,
                 debugOptions,
                 inputData,
-                cancellationToken);
+                cancellationToken: cancellationToken);
         }
         finally
         {
-            await _executionEngine.ClearDebugCacheAsync(debugOptions.DebugSessionId);
+            await _executionService.ClearDebugCacheAsync(debugOptions.DebugSessionId);
         }
 
         // 3. 收集每节点摘要与精确分类的三类图像（严禁静默拿输入图冒充输出图）

@@ -135,7 +135,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
             logger,
             lifetime,
             metrics,
-            new ClearVision.Product.Infrastructure.Repositories.ImageCacheRepository(),
+            new ClearVision.Product.Infrastructure.Repositories.LruImageCacheRepository(),
             new AnalysisDataBuilder())
     {
     }
@@ -155,7 +155,7 @@ public class InspectionWorker : IHostedService, IInspectionWorker, IAsyncDisposa
             logger,
             lifetime,
             metrics,
-            new ClearVision.Product.Infrastructure.Repositories.ImageCacheRepository(),
+            new ClearVision.Product.Infrastructure.Repositories.LruImageCacheRepository(),
             analysisDataBuilder)
     {
     }

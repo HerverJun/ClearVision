@@ -81,7 +81,15 @@ public class ImageCropOperator : OperatorBase
         var roi = new Rect(x, y, width, height);
         using var cropped = new Mat(src, roi);
         var dst = MatPool.Shared.Rent(width, height, src.Type());
-        cropped.CopyTo(dst);
+        try
+        {
+            cropped.CopyTo(dst);
+        }
+        catch
+        {
+            MatPool.Shared.Return(dst);
+            throw;
+        }
 
         // P0: 使用ImageWrapper实现零拷贝输出
         return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst)));

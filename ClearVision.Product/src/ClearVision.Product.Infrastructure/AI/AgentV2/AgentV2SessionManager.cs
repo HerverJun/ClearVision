@@ -246,7 +246,7 @@ public sealed class AgentV2SessionManager
         var runTask = Task.Run(async () =>
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
-            var executionEngine = scope.ServiceProvider.GetRequiredService<IFlowExecutionEngine>();
+            var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
 
             managed.State.ActiveProgressSink = ev => channel.Writer.TryWrite(ev);
             try
@@ -281,7 +281,7 @@ public sealed class AgentV2SessionManager
                 var agent = await managed.EnsureAgentAsync(
                     selectedModel,
                     _operatorFactory,
-                    executionEngine,
+                    executionService,
                     maxToolIterations,
                     linkedCts.Token);
 
@@ -610,19 +610,19 @@ public sealed class AgentV2SessionManager
         public async Task<ChatClientAgent> EnsureAgentAsync(
             AiModelConfig modelConfig,
             IOperatorFactory operatorFactory,
-            IFlowExecutionEngine executionEngine,
+            IFlowExecutionService executionService,
             int maxToolIterations,
             CancellationToken cancellationToken)
         {
             var fingerprint = $"{modelConfig.Id}|{modelConfig.Model}|{modelConfig.BaseUrl}|{modelConfig.WireApi}|{modelConfig.UpdatedAt}";
-            // 每轮使用当前 DI Scope 的 executionEngine 重建工具与 Agent，同工程复用同一个 AgentSession 保留完整多轮对话历史
+            // 每轮使用当前 DI Scope 的 executionService 重建工具与 Agent，同工程复用同一个 AgentSession 保留完整多轮对话历史
             var chatClient = AgentV2ChatClientFactory.CreateChatClient(
                 modelConfig,
                 State,
                 maxToolIterations);
 
             var draftBuilder = new AgentV2FlowDraftBuilder(operatorFactory);
-            var sandboxRunner = new AgentV2SandboxRunner(executionEngine);
+            var sandboxRunner = new AgentV2SandboxRunner(executionService);
             var tools = new AgentV2VisionTools(operatorFactory, draftBuilder, sandboxRunner, State);
 
             Agent = new ChatClientAgent(

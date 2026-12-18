@@ -390,7 +390,7 @@ public sealed class OperatorProductMetadataGovernanceTests
         new(
             factory,
             new AgentV2FlowDraftBuilder(factory),
-            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionEngine>()),
+            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionService>()),
             new AgentV2SessionState(Path.GetTempPath()));
 
     private static IReadOnlyList<string> GetAgentV2OperatorTypes(string searchJson)

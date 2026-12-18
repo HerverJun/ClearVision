@@ -108,8 +108,11 @@ public sealed class ModelValidatorTests
 
     private static string ResolveTestDataPath(string relativePath)
     {
+        var normalizedRelativePath = relativePath
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
         var baseDir = AppContext.BaseDirectory;
-        var candidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "TestData", relativePath));
+        var candidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "TestData", normalizedRelativePath));
         if (File.Exists(candidate))
         {
             return candidate;
@@ -123,7 +126,7 @@ public sealed class ModelValidatorTests
 
         if (dir != null)
         {
-            candidate = Path.Combine(dir.FullName, "tests", "TestData", relativePath);
+            candidate = Path.Combine(dir.FullName, "tests", "TestData", normalizedRelativePath);
         }
 
         return candidate;

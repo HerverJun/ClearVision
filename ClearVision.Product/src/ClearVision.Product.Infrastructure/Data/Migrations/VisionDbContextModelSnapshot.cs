@@ -349,7 +349,8 @@ namespace ClearVision.Product.Infrastructure.Data.Migrations
                     b.HasIndex("IsActive");
 
                     b.HasIndex("Username")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = 0");
 
                     b.ToTable("Users");
                 });

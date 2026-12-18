@@ -49,7 +49,7 @@ npm run test:unit
 npm run build
 ```
 
-UI/Playwright tests live in `ClearVision.Product/tests/ClearVision.Product.UI.Tests` (`npm run test:unit`, `npm run test:preview-smoke`, `npx playwright test`).
+UI/Playwright tests live in `ClearVision.Product/tests/ClearVision.Product.UI.Tests` (`npm run test:studio-smoke`).
 
 OperatorLibrary pack + smoke:
 ```powershell
@@ -78,7 +78,7 @@ CI enforces these on PRs — run them before pushing if you touched the relevant
 - **`ClearVision.Product.Runtime` / `.Runtime.Abstractions`** — flow execution host, runtime package export/load/validate for shipping flows to Stations.
 - **`ClearVision.Product.Desktop`** — Windows entry point (`Program.cs`, `MainForm.cs`), WebView2 host, and the embedded ASP.NET Core server. HTTP handlers are minimal-API style in `Endpoints/` (`ApiEndpoints.cs`, `StationEndpoints.cs`, `PlcEndpoints.cs`, etc.); SignalR hubs in `Hubs/`. The server auto-binds a port in the 5000–5010 range.
 - **`ClearVision.Product.Station` / `.Station.Simulator`** — field-side sync/run surface and its simulator.
-- **`ClearVision.PlcComm`** — industrial protocol comms (Modbus, S7, MC, FINS, TCP/serial).
+- **`ClearVision.PlcComm`** — industrial protocol comms over TCP (Siemens S7, Mitsubishi MC 3E Binary, Omron FINS/TCP). Modbus TCP, generic TCP, and serial communications live in `ClearVision.Product.Infrastructure/Operators/`.
 
 ### Operator system (the core extension point)
 
