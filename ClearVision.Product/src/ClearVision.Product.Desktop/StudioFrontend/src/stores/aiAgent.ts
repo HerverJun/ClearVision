@@ -378,7 +378,11 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       ...(revision !== null ? { persistenceRevision: revision } : {}),
       flow: nextFlow,
     };
-    useWorkspaceStore().syncCurrentProjectDetail(detail);
+    const workspace = useWorkspaceStore();
+    if (workspace.currentProject?.id === baseProject.id) {
+      workspace.discardUnsavedChanges();
+    }
+    workspace.syncCurrentProjectDetail(detail);
     useProjectsStore().upsertProjectSummary(detail);
     return revision;
   }

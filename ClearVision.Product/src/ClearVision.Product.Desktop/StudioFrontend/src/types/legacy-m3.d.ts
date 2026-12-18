@@ -104,10 +104,6 @@ declare module '@/engine/features/results/portDataTypeRenderer.mjs' {
     outputData: Record<string, unknown> | null | undefined,
     options?: { labelMap?: Record<string, string>; portTypes?: Record<string, string>; status?: string }
   ): ResultCard[];
-  export function renderResultCardHtml(
-    card: Record<string, unknown> | Partial<ResultCard> | null | undefined,
-    options?: { fallbackStatus?: string; maxFields?: number }
-  ): string;
   export function summarizeResultField(field: ResultField | null | undefined): string;
 }
 

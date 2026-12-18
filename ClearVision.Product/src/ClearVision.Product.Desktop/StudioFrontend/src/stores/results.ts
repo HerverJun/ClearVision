@@ -193,6 +193,7 @@ export const useResultsStore = defineStore('results', () => {
   const detailImageUrl = ref<string | null>(null);
   const loadingImage = ref(false), imageError = ref('');
   let imageRequestSeq = 0;
+  let querySeq = 0;
 
   const evidenceManifest = ref<EvidenceManifestResponse | null>(null);
   const lastEvidenceExport = ref<EvidenceExportResult | null>(null);
@@ -264,6 +265,7 @@ export const useResultsStore = defineStore('results', () => {
 
   async function query(nextPageIndex?: number): Promise<void> {
     if (typeof nextPageIndex === 'number') filters.value.pageIndex = Math.max(0, nextPageIndex);
+    const seq = ++querySeq;
     listError.value = ''; analyticsError.value = ''; budgetError.value = '';
     if (filters.value.source === 'station') {
       loadingList.value = true; loadingAnalytics.value = true;
@@ -271,6 +273,7 @@ export const useResultsStore = defineStore('results', () => {
         apiClient.get<PagedResponse<StationResultItem>>(buildStationResultsQueryPath(filters.value)),
         apiClient.get<Record<string, unknown>>(buildStationStatisticsQueryPath(filters.value)),
       ]);
+      if (seq !== querySeq) return;
       loadingList.value = false; loadingAnalytics.value = false;
       if ([listRes, statsRes].some((r) => r.status === 'rejected' && isStaleSessionError(r.reason))) return;
       applyPage(listRes, normalizeStationRow, '加载工站结果列表失败');
@@ -284,7 +287,7 @@ export const useResultsStore = defineStore('results', () => {
       return;
     }
     const projectId = filters.value.projectId.trim();
-    if (!projectId) { clearListAndAnalytics(); return; }
+    if (!projectId) { loadingList.value = false; loadingAnalytics.value = false; clearListAndAnalytics(); return; }
     loadingList.value = true; loadingAnalytics.value = true;
     const pid = encodeURIComponent(projectId);
     const aq = buildProjectAnalysisQuery(filters.value, false);
@@ -295,6 +298,7 @@ export const useResultsStore = defineStore('results', () => {
       apiClient.get<Record<string, unknown>>(`/analysis/defect-distribution/${pid}?${aq}`),
       apiClient.get<Record<string, unknown>>(`/analysis/trend/${pid}?${tq}`),
     ]);
+    if (seq !== querySeq) return;
     loadingList.value = false; loadingAnalytics.value = false;
     if ([histRes, statsRes, defRes, trendRes].some((r) => r.status === 'rejected' && isStaleSessionError(r.reason))) return;
     applyPage(histRes, normalizeProjectRow, '加载工程历史列表失败');

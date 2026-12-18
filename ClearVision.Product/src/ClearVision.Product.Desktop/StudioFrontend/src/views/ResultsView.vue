@@ -6,7 +6,7 @@ import { useProjectsStore } from '@/stores/projects';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { useResultsStore } from '@/stores/results';
 import { Capabilities } from '@/lib/permissions';
-import { isStaleSessionError } from '@/lib/apiClient';
+import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
 import ResultsFilterBar from '@/components/results/ResultsFilterBar.vue';
@@ -51,6 +51,9 @@ async function initializeData(): Promise<void> {
     }
   } catch (err) {
     if (isStaleSessionError(err)) return;
+    const message = describeApiError(err, '初始化结果追溯数据失败');
+    resultsStore.listError = message;
+    pushToast(message, 'error');
   }
 }
 
