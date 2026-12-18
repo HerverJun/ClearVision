@@ -462,27 +462,19 @@ internal static class CoordinateTransformCore
                 return Fail("Transform2D Homography matrix is zero or underflow-degenerate.", out error);
             }
 
-            // 以最大元素绝对值预归一化后再计算 |det(H)| <= 1e-12 * frobNorm^3，防止极端尺度下 frobNorm^3 溢出或下溢
+            // 在预归一化矩阵 N = H / max|H_ij| 上消除目标物理原点偏移（绕齐次分母作 2x2 Schur 补雅可比分解），
+            // 并在源原点恰好落于射影消隐线 w ≈ 0 时沿消隐线法向平移源参考点复核，防止大物理原点偏移淹没小像素比例尺导致合法标定包被误拒。
             var (n00, n01, n02) = (h00 / maxAbs, h01 / maxAbs, h02 / maxAbs);
             var (n10, n11, n12) = (h10 / maxAbs, h11 / maxAbs, h12 / maxAbs);
             var (n20, n21, n22) = (h20 / maxAbs, h21 / maxAbs, h22 / maxAbs);
 
-            var frobNormScaled = Math.Sqrt(
-                (n00 * n00) + (n01 * n01) + (n02 * n02) +
-                (n10 * n10) + (n11 * n11) + (n12 * n12) +
-                (n20 * n20) + (n21 * n21) + (n22 * n22));
-            var frobNormCubedScaled = frobNormScaled * frobNormScaled * frobNormScaled;
-            var detScaled =
-                (n00 * ((n11 * n22) - (n12 * n21))) -
-                (n01 * ((n10 * n22) - (n12 * n20))) +
-                (n02 * ((n10 * n21) - (n11 * n20)));
-
-            if (!double.IsFinite(detScaled) ||
-                !double.IsFinite(frobNormCubedScaled) ||
-                Math.Abs(detScaled) <= SingularityTolerance * frobNormCubedScaled)
+            if (!IsWellConditionedNormalizedHomography(
+                    n00, n01, n02,
+                    n10, n11, n12,
+                    n20, n21, n22))
             {
                 return Fail(
-                    "Transform2D Homography 3x3 matrix is singular or rank-deficient (|det(H)| <= 1e-12 * ||H||_F^3).",
+                    "Transform2D Homography 3x3 matrix is singular or rank-deficient in normalized source/target coordinate domains.",
                     out error);
             }
 
@@ -1277,6 +1269,91 @@ internal static class CoordinateTransformCore
 
         value = CanonicalZero(parsed);
         return true;
+    }
+
+    private static bool IsWellConditionedNormalizedHomography(
+        double n00, double n01, double n02,
+        double n10, double n11, double n12,
+        double n20, double n21, double n22)
+    {
+        if (IsWellConditionedHomographySchurAtOrigin(
+                n00, n01, n02,
+                n10, n11, n12,
+                n20, n21, n22))
+        {
+            return true;
+        }
+
+        // 源原点 (0, 0) 恰好位于或紧邻射影消隐线 (n20*x + n21*y + n22 = 0) 时，
+        // 沿消隐线法向平移源参考点至 |w'| = 1 + |n22| >= 1（不放大浮点噪声）后复核局部雅可比秩。
+        var pNormSq = (n20 * n20) + (n21 * n21);
+        if (!double.IsFinite(pNormSq) || pNormSq < MinNormalMatrixScale)
+        {
+            return false;
+        }
+
+        var sign = n22 >= 0.0 ? 1.0 : -1.0;
+        var shiftX = sign * n20 / pNormSq;
+        var shiftY = sign * n21 / pNormSq;
+        if (!double.IsFinite(shiftX) || !double.IsFinite(shiftY))
+        {
+            return false;
+        }
+
+        var shifted02 = (n00 * shiftX) + (n01 * shiftY) + n02;
+        var shifted12 = (n10 * shiftX) + (n11 * shiftY) + n12;
+        var shifted22 = (n20 * shiftX) + (n21 * shiftY) + n22;
+
+        return IsWellConditionedHomographySchurAtOrigin(
+            n00, n01, shifted02,
+            n10, n11, shifted12,
+            n20, n21, shifted22);
+    }
+
+    private static bool IsWellConditionedHomographySchurAtOrigin(
+        double m00, double m01, double m02,
+        double m10, double m11, double m12,
+        double m20, double m21, double m22)
+    {
+        if (!double.IsFinite(m22) || Math.Abs(m22) < MinNormalMatrixScale)
+        {
+            return false;
+        }
+
+        var targetOriginX = m02 / m22;
+        var targetOriginY = m12 / m22;
+        if (!double.IsFinite(targetOriginX) || !double.IsFinite(targetOriginY))
+        {
+            return false;
+        }
+
+        var s00 = m00 - (targetOriginX * m20);
+        var s01 = m01 - (targetOriginX * m21);
+        var s10 = m10 - (targetOriginY * m20);
+        var s11 = m11 - (targetOriginY * m21);
+        if (!double.IsFinite(s00) || !double.IsFinite(s01) ||
+            !double.IsFinite(s10) || !double.IsFinite(s11))
+        {
+            return false;
+        }
+
+        var maxLinearAbs = Math.Max(Math.Max(Math.Abs(s00), Math.Abs(s01)), Math.Max(Math.Abs(s10), Math.Abs(s11)));
+        if (!double.IsFinite(maxLinearAbs) || maxLinearAbs < MinNormalMatrixScale)
+        {
+            return false;
+        }
+
+        var u00 = s00 / maxLinearAbs;
+        var u01 = s01 / maxLinearAbs;
+        var u10 = s10 / maxLinearAbs;
+        var u11 = s11 / maxLinearAbs;
+
+        var maxRowNormSq = Math.Max((u00 * u00) + (u01 * u01), (u10 * u10) + (u11 * u11));
+        var det2 = (u00 * u11) - (u01 * u10);
+
+        return double.IsFinite(det2) &&
+               double.IsFinite(maxRowNormSq) &&
+               Math.Abs(det2) > SingularityTolerance * maxRowNormSq;
     }
 
     private static double MaxAbs9(

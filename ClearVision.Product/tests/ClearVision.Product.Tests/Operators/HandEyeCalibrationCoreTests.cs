@@ -690,6 +690,89 @@ public sealed class HandEyeCalibrationCoreTests
             .Should().BeLessThan(1e-3);
     }
 
+    [Fact]
+    public void LargeCapture100Poses_TrajectoryValidationAndPureSolve_ShouldRunInQuadraticTimeWithoutQuarticBlowup()
+    {
+        // Codex P2 回归测试：100 组位姿对（4950 个相对运动对）须走 O(N^2) 有界/谱秩轨迹校验，消除 O(N^4) 千万级临时数组分配
+        const int poseCount = 100;
+        var expectedCameraToTool = CreatePoseFromAxisAngle(new Vector3(0.035f, -0.020f, 0.085f), (0.35, -0.55, 0.75), 17.5);
+        var targetToBase = CreatePoseFromAxisAngle(new Vector3(0.450f, 0.120f, 0.250f), (0.1, 0.2, 0.97), 6.0);
+        var invCameraToTool = HandEyeCalibrationCore.InvertRigidPose(in expectedCameraToTool);
+
+        var robotPoses = new List<HandEyeCalibrationPoseMatrix>(poseCount);
+        var boardPoses = new List<HandEyeCalibrationPoseMatrix>(poseCount);
+        for (var i = 0; i < poseCount; i++)
+        {
+            var phase = i * 0.37;
+            var t = new Vector3(
+                (float)(0.10 + 0.08 * Math.Cos(phase)),
+                (float)(-0.05 + 0.07 * Math.Sin(phase * 1.3)),
+                (float)(0.30 + 0.06 * Math.Sin(phase * 0.7)));
+            var axis = (Math.Cos(phase), Math.Sin(phase * 1.1), 0.6 * Math.Cos(phase * 0.5));
+            var angleDeg = 12.0 + (i % 7) * 4.5;
+
+            var baseToTool = CreatePoseFromAxisAngle(t, axis, angleDeg);
+            var targetToCamera = targetToBase * baseToTool * invCameraToTool;
+            robotPoses.Add(baseToTool);
+            boardPoses.Add(HandEyeCalibrationCore.InvertRigidPose(in targetToCamera));
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var solved = HandEyeCalibrationCore.SolvePure(
+            robotPoses,
+            boardPoses,
+            HandEyeCalibrationConfigurationKind.EyeInHand,
+            HandEyeCalibrationSolverKind.Park);
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        sw.Stop();
+
+        solved.Success.Should().BeTrue(solved.ErrorMessage);
+        solved.MotionDiagnostics.PosePairCount.Should().Be(poseCount);
+        solved.MotionDiagnostics.TotalRelativePairs.Should().Be(poseCount * (poseCount - 1) / 2);
+        solved.MotionDiagnostics.MaxRobotAxisSeparationDegrees.Should().BeGreaterThan(60.0);
+        TranslationDistance(solved.HandEyeMatrix, expectedCameraToTool).Should().BeLessThan(1e-11);
+        HandEyeCalibrationCore.GeodesicRotationDistanceDegrees(solved.HandEyeMatrix, expectedCameraToTool).Should().BeLessThan(1e-9);
+        sw.ElapsedMilliseconds.Should().BeLessThan(1500, "O(N^2) trajectory gate and solver for N=100 poses should finish in tens of milliseconds");
+        allocatedBytes.Should().BeLessThan(16L * 1024 * 1024, "N=100 trajectory validation must avoid O(N^4) temporary Cross3 allocations");
+
+        // N=100 单轴平行旋转退化轨迹依然严格拦截
+        var singleAxisRobots = new List<HandEyeCalibrationPoseMatrix>(poseCount);
+        var singleAxisBoards = new List<HandEyeCalibrationPoseMatrix>(poseCount);
+        for (var i = 0; i < poseCount; i++)
+        {
+            var bt = CreatePoseFromAxisAngle(new Vector3(0.1f + 0.002f * i, -0.03f, 0.35f), (0.0, 0.0, 1.0), -30.0 + i * 0.65);
+            var tc = targetToBase * bt * invCameraToTool;
+            singleAxisRobots.Add(bt);
+            singleAxisBoards.Add(HandEyeCalibrationCore.InvertRigidPose(in tc));
+        }
+
+        HandEyeCalibrationCore.TryAnalyzeTrajectoryMotion(
+                singleAxisRobots,
+                singleAxisBoards,
+                HandEyeCalibrationConfigurationKind.EyeInHand,
+                out _,
+                out var parallel100Err)
+            .Should().BeFalse();
+        parallel100Err.Should().Contain(HandEyeCalibrationCore.ParallelAxesTrajectoryErrorCode);
+
+        // N=100 采样错位/非共轭轨迹（打乱标定板位姿对应顺序，破坏 AX=XB SO(3) 共轭不变量）在 O(N^2) 门禁下依然严格拦截
+        var axisCorruptedBoards = new List<HandEyeCalibrationPoseMatrix>(poseCount);
+        for (var i = 0; i < poseCount; i++)
+        {
+            axisCorruptedBoards.Add(boardPoses[(i * 7 + 3) % poseCount]);
+        }
+
+        HandEyeCalibrationCore.TryAnalyzeTrajectoryMotion(
+                robotPoses,
+                axisCorruptedBoards,
+                HandEyeCalibrationConfigurationKind.EyeInHand,
+                out _,
+                out var conjugacy100Err)
+            .Should().BeFalse();
+        conjugacy100Err.Should().Contain(HandEyeCalibrationCore.IncompatibleMotionAnglesErrorCode);
+    }
+
     private static Matrix4x4 CreateFloatYawPitchRollTransform(Vector3 translation, float rollDeg, float pitchDeg, float yawDeg)
     {
         var radScale = MathF.PI / 180f;

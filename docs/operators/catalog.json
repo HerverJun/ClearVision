@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T04:13:28.4546725+00:00",
-  "generationFingerprint": "D7570CE4A08176DE7C69215FCCAA9177A041B14537ED52271383519A4C5DE220",
+  "generatedAt": "2026-12-18T05:17:17.6772682+00:00",
+  "generationFingerprint": "24D323B4A05F51848C7B91FB6E0A473BFC882FD01D57172E413F767232C82CF9",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -44675,7 +44675,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "A0D083102AF2908A2D4615A39B269E7E3C7A11BF1963BB17D61AA43C28E5782F",
+      "generationFingerprint": "493BEF5D71BA09DED8648CC256C65D3D78F60683B5FFC03669CD7F79A6868A25",
       "docPath": "算子资料/算子名片/CoordinateTransform.md"
     },
     {
@@ -45782,7 +45782,7 @@
         "type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization",
         "type:ClearVision.Product.Infrastructure.Operators.HandEyeCalibrationCore"
       ],
-      "generationFingerprint": "366A9D9DBD2A799B02A3E9BBE064B4F9A16C3484A880E9698109040866934161",
+      "generationFingerprint": "053BF1981109586E74866F54D57AF116F32B75CDBBEA9DCB254B4D5795F347A8",
       "docPath": "算子资料/算子名片/HandEyeCalibration.md"
     },
     {

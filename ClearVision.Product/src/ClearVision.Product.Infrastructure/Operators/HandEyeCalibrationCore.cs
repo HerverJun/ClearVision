@@ -1182,9 +1182,25 @@ internal static class HandEyeCalibrationCore
         IReadOnlyList<HandEyeCalibrationPoseMatrix> cameraToTargetPoses,
         HandEyeCalibrationConfigurationKind configuration,
         out HandEyeCalibrationMotionDiagnostics diagnostics,
+        out string error) =>
+        TryAnalyzeTrajectoryMotionCore(
+            baseToToolPoses,
+            cameraToTargetPoses,
+            configuration,
+            out diagnostics,
+            out _,
+            out error);
+
+    private static bool TryAnalyzeTrajectoryMotionCore(
+        IReadOnlyList<HandEyeCalibrationPoseMatrix> baseToToolPoses,
+        IReadOnlyList<HandEyeCalibrationPoseMatrix> cameraToTargetPoses,
+        HandEyeCalibrationConfigurationKind configuration,
+        out HandEyeCalibrationMotionDiagnostics diagnostics,
+        out HandEyeCalibrationRelativeMotionPair[] relativePairs,
         out string error)
     {
         diagnostics = default;
+        relativePairs = [];
         error = string.Empty;
 
         if (baseToToolPoses == null || cameraToTargetPoses == null)
@@ -1231,20 +1247,23 @@ internal static class HandEyeCalibrationCore
             baseToToolPoses,
             cameraToTargetPoses,
             configuration,
-            out var relativePairs);
+            out relativePairs);
 
         var minRotRad = DegreesToRadians(MinEffectiveRotationDegrees);
         var minAxisSin = Math.Sin(DegreesToRadians(MinAxisSeparationDegrees));
 
-        var robotAxes = new List<double[]>(relativePairs.Count);
-        var boardAxes = new List<double[]>(relativePairs.Count);
+        var robotAxes = new HandEyeCalibrationVec3[relativePairs.Length];
+        var boardAxes = new HandEyeCalibrationVec3[relativePairs.Length];
+        var robotAxisCount = 0;
+        var boardAxisCount = 0;
         var maxRobotRotDeg = 0d;
         var maxBoardRotDeg = 0d;
         var sqMismatchSum = 0d;
         var maxMismatchDeg = 0d;
 
-        foreach (var pair in relativePairs)
+        for (var i = 0; i < relativePairs.Length; i++)
         {
+            ref readonly var pair = ref relativePairs[i];
             var thetaADeg = RadiansToDegrees(pair.AngleARad);
             var thetaBDeg = RadiansToDegrees(pair.AngleBRad);
             maxRobotRotDeg = Math.Max(maxRobotRotDeg, thetaADeg);
@@ -1256,28 +1275,28 @@ internal static class HandEyeCalibrationCore
 
             if (pair.AngleARad >= minRotRad)
             {
-                robotAxes.Add(pair.AxisA);
+                robotAxes[robotAxisCount++] = pair.AxisA;
             }
 
             if (pair.AngleBRad >= minRotRad)
             {
-                boardAxes.Add(pair.AxisB);
+                boardAxes[boardAxisCount++] = pair.AxisB;
             }
         }
 
-        var rmsMismatchDeg = relativePairs.Count > 0
-            ? Math.Sqrt(sqMismatchSum / relativePairs.Count)
+        var rmsMismatchDeg = relativePairs.Length > 0
+            ? Math.Sqrt(sqMismatchSum / relativePairs.Length)
             : 0d;
 
-        var maxRobotAxisSin = ComputeMaxAxisCrossNorm(robotAxes);
-        var maxBoardAxisSin = ComputeMaxAxisCrossNorm(boardAxes);
+        var maxRobotAxisSin = ComputeMaxAxisCrossNorm(robotAxes.AsSpan(0, robotAxisCount));
+        var maxBoardAxisSin = ComputeMaxAxisCrossNorm(boardAxes.AsSpan(0, boardAxisCount));
         var maxRobotAxisDeg = RadiansToDegrees(Math.Asin(Math.Clamp(maxRobotAxisSin, 0d, 1d)));
         var maxBoardAxisDeg = RadiansToDegrees(Math.Asin(Math.Clamp(maxBoardAxisSin, 0d, 1d)));
 
         diagnostics = new HandEyeCalibrationMotionDiagnostics(
             PosePairCount: baseToToolPoses.Count,
-            TotalRelativePairs: relativePairs.Count,
-            EffectiveRotationPairCount: Math.Min(robotAxes.Count, boardAxes.Count),
+            TotalRelativePairs: relativePairs.Length,
+            EffectiveRotationPairCount: Math.Min(robotAxisCount, boardAxisCount),
             MaxRobotRotationDegrees: maxRobotRotDeg,
             MaxBoardRotationDegrees: maxBoardRotDeg,
             MaxRobotAxisSeparationSin: maxRobotAxisSin,
@@ -1287,7 +1306,7 @@ internal static class HandEyeCalibrationCore
             RmsRotationAngleMismatchDegrees: rmsMismatchDeg,
             MaxRotationAngleMismatchDegrees: maxMismatchDeg);
 
-        if (robotAxes.Count < 2 || boardAxes.Count < 2)
+        if (robotAxisCount < 2 || boardAxisCount < 2)
         {
             error = string.Create(
                 CultureInfo.InvariantCulture,
@@ -1330,7 +1349,13 @@ internal static class HandEyeCalibrationCore
             ? HandEyeCalibrationSolver.EyeInHandMatrixConvention
             : HandEyeCalibrationSolver.EyeToHandMatrixConvention;
 
-        if (!TryAnalyzeTrajectoryMotion(baseToToolPoses, cameraToTargetPoses, configuration, out var motionDiagnostics, out var motionError))
+        if (!TryAnalyzeTrajectoryMotionCore(
+                baseToToolPoses,
+                cameraToTargetPoses,
+                configuration,
+                out var motionDiagnostics,
+                out var relativePairs,
+                out var motionError))
         {
             return new HandEyeCalibrationPureSolveResult(
                 false,
@@ -1344,8 +1369,6 @@ internal static class HandEyeCalibrationCore
                 motionDiagnostics,
                 default);
         }
-
-        BuildCanonicalPairs(baseToToolPoses, cameraToTargetPoses, configuration, out var relativePairs);
 
         double[,]? rX;
         if (solver == HandEyeCalibrationSolverKind.Tsai)
@@ -1406,7 +1429,7 @@ internal static class HandEyeCalibrationCore
         }
 
         var inverseHandEye = InvertRigidPose(in handEye);
-        var residuals = EvaluateResiduals(baseToToolPoses, cameraToTargetPoses, in handEye, configuration);
+        var residuals = EvaluateResidualsCore(baseToToolPoses, cameraToTargetPoses, in handEye, configuration, relativePairs);
 
         return new HandEyeCalibrationPureSolveResult(
             true,
@@ -1429,7 +1452,16 @@ internal static class HandEyeCalibrationCore
     {
         ArgumentNullException.ThrowIfNull(baseToToolPoses);
         ArgumentNullException.ThrowIfNull(cameraToTargetPoses);
+        return EvaluateResidualsCore(baseToToolPoses, cameraToTargetPoses, in handEyeMatrix, configuration, prebuiltPairs: null);
+    }
 
+    private static HandEyeCalibrationResidualMetrics EvaluateResidualsCore(
+        IReadOnlyList<HandEyeCalibrationPoseMatrix> baseToToolPoses,
+        IReadOnlyList<HandEyeCalibrationPoseMatrix> cameraToTargetPoses,
+        in HandEyeCalibrationPoseMatrix handEyeMatrix,
+        HandEyeCalibrationConfigurationKind configuration,
+        HandEyeCalibrationRelativeMotionPair[]? prebuiltPairs)
+    {
         var count = Math.Min(baseToToolPoses.Count, cameraToTargetPoses.Count);
         if (count == 0)
         {
@@ -1505,14 +1537,20 @@ internal static class HandEyeCalibrationCore
         var meanRotErrDeg = sumRotErrDeg / count;
 
         // 同时评估成对 AX = XB 残差
-        BuildCanonicalPairs(baseToToolPoses, cameraToTargetPoses, configuration, out var pairs);
+        var pairs = prebuiltPairs;
+        if (pairs is null)
+        {
+            BuildCanonicalPairs(baseToToolPoses, cameraToTargetPoses, configuration, out pairs);
+        }
+
         var rXCol = normalizedX.ExtractColumnRotation();
         var tXCol = normalizedX.Translation;
         var pairTransSum = 0d;
         var pairRotSumDeg = 0d;
 
-        foreach (var pair in pairs)
+        for (var i = 0; i < pairs.Length; i++)
         {
+            ref readonly var pair = ref pairs[i];
             var rArX = Multiply3x3(pair.RotA, rXCol);
             var rXrB = Multiply3x3(rXCol, pair.RotB);
             pairRotSumDeg += GeodesicRotationDistanceDegrees(rArX, rXrB);
@@ -1526,7 +1564,7 @@ internal static class HandEyeCalibrationCore
             pairTransSum += Math.Sqrt(ex * ex + ey * ey + ez * ez);
         }
 
-        var pairCount = Math.Max(1, pairs.Count);
+        var pairCount = Math.Max(1, pairs.Length);
         var quality = ClassifyQuality(meanTransErr, maxTransErr, meanRotErrDeg);
 
         return new HandEyeCalibrationResidualMetrics(
@@ -1535,8 +1573,8 @@ internal static class HandEyeCalibrationCore
             MaxTranslationError: maxTransErr,
             MeanRotationErrorDegrees: meanRotErrDeg,
             MaxRotationErrorDegrees: maxRotErrDeg,
-            PairwiseMeanTranslationResidual: pairs.Count > 0 ? pairTransSum / pairCount : 0d,
-            PairwiseMeanRotationResidualDegrees: pairs.Count > 0 ? pairRotSumDeg / pairCount : 0d,
+            PairwiseMeanTranslationResidual: pairs.Length > 0 ? pairTransSum / pairCount : 0d,
+            PairwiseMeanRotationResidualDegrees: pairs.Length > 0 ? pairRotSumDeg / pairCount : 0d,
             Quality: quality);
     }
 
@@ -1553,27 +1591,37 @@ internal static class HandEyeCalibrationCore
         return RadiansToDegrees(angleRad);
     }
 
+    private readonly record struct HandEyeCalibrationVec3(double X, double Y, double Z);
+
     private readonly record struct HandEyeCalibrationRelativeMotionPair(
         double[,] RotA,
         (double X, double Y, double Z) TransA,
         double[,] RotB,
         (double X, double Y, double Z) TransB,
         double AngleARad,
-        double[] AxisA,
-        double[] LogA,
+        HandEyeCalibrationVec3 AxisA,
+        HandEyeCalibrationVec3 LogA,
         double AngleBRad,
-        double[] AxisB,
-        double[] LogB);
+        HandEyeCalibrationVec3 AxisB,
+        HandEyeCalibrationVec3 LogB);
 
     private static void BuildCanonicalPairs(
         IReadOnlyList<HandEyeCalibrationPoseMatrix> baseToToolPoses,
         IReadOnlyList<HandEyeCalibrationPoseMatrix> cameraToTargetPoses,
         HandEyeCalibrationConfigurationKind configuration,
-        out List<HandEyeCalibrationRelativeMotionPair> pairs)
+        out HandEyeCalibrationRelativeMotionPair[] pairs)
     {
         var n = Math.Min(baseToToolPoses.Count, cameraToTargetPoses.Count);
+        if (n < 2)
+        {
+            pairs = [];
+            return;
+        }
+
         var gCol = new (double[,] R, (double X, double Y, double Z) T)[n];
+        var gInv = new (double[,] R, (double X, double Y, double Z) T)[n];
         var cCol = new (double[,] R, (double X, double Y, double Z) T)[n];
+        var cInv = new (double[,] R, (double X, double Y, double Z) T)[n];
 
         for (var i = 0; i < n; i++)
         {
@@ -1583,35 +1631,40 @@ internal static class HandEyeCalibrationCore
             var cPose = InvertRigidPose(cameraToTargetPoses[i]);
 
             gCol[i] = (gPose.ExtractColumnRotation(), gPose.Translation);
+            gInv[i] = InvertColumnSe3(gCol[i].R, gCol[i].T);
             cCol[i] = (cPose.ExtractColumnRotation(), cPose.Translation);
+            cInv[i] = InvertColumnSe3(cCol[i].R, cCol[i].T);
         }
 
-        pairs = new List<HandEyeCalibrationRelativeMotionPair>(n * (n - 1) / 2);
+        pairs = new HandEyeCalibrationRelativeMotionPair[n * (n - 1) / 2];
+        var writeIdx = 0;
         for (var i = 0; i < n; i++)
         {
-            var cInvI = InvertColumnSe3(cCol[i].R, cCol[i].T);
+            var gI = gCol[i];
+            var cInvI = cInv[i];
             for (var j = i + 1; j < n; j++)
             {
                 // A_ij = G_j^{-1} * G_i
-                var gInvJ = InvertColumnSe3(gCol[j].R, gCol[j].T);
-                var a = MultiplyColumnSe3(gInvJ.R, gInvJ.T, gCol[i].R, gCol[i].T);
+                var gInvJ = gInv[j];
+                var a = MultiplyColumnSe3(gInvJ.R, gInvJ.T, gI.R, gI.T);
 
                 // B_ij = C_j * C_i^{-1}
-                var b = MultiplyColumnSe3(cCol[j].R, cCol[j].T, cInvI.R, cInvI.T);
+                var cJ = cCol[j];
+                var b = MultiplyColumnSe3(cJ.R, cJ.T, cInvI.R, cInvI.T);
 
                 ExtractRotationAxisAngle(a.R, out var angleA, out var axisA, out var logA);
                 ExtractRotationAxisAngle(b.R, out var angleB, out var axisB, out var logB);
 
-                pairs.Add(new HandEyeCalibrationRelativeMotionPair(
+                pairs[writeIdx++] = new HandEyeCalibrationRelativeMotionPair(
                     a.R, a.T, b.R, b.T,
                     angleA, axisA, logA,
-                    angleB, axisB, logB));
+                    angleB, axisB, logB);
             }
         }
     }
 
     private static bool TrySolveRotationPark(
-        IReadOnlyList<HandEyeCalibrationRelativeMotionPair> pairs,
+        ReadOnlySpan<HandEyeCalibrationRelativeMotionPair> pairs,
         out double[,]? rX)
     {
         rX = null;
@@ -1620,35 +1673,55 @@ internal static class HandEyeCalibrationCore
         var minAxisSin = Math.Sin(DegreesToRadians(MinAxisSeparationDegrees));
 
         // 优先选用远离 180° 分支割线的有效运动对，避免 ±π 对数符号翻转
-        var selected = pairs
-            .Where(p => p.AngleARad >= minRad && p.AngleBRad >= minRad && p.AngleARad <= safeMaxRad && p.AngleBRad <= safeMaxRad)
-            .ToList();
+        var safeAxesA = new HandEyeCalibrationVec3[pairs.Length];
+        var safeAxesB = new HandEyeCalibrationVec3[pairs.Length];
+        var safeIndices = new int[pairs.Length];
+        var safeCount = 0;
 
-        if (selected.Count < 2 ||
-            ComputeMaxAxisCrossNorm(selected.Select(p => p.AxisA).ToList()) < minAxisSin ||
-            ComputeMaxAxisCrossNorm(selected.Select(p => p.AxisB).ToList()) < minAxisSin)
+        for (var i = 0; i < pairs.Length; i++)
         {
-            selected = pairs
-                .Where(p => p.AngleARad >= minRad && p.AngleBRad >= minRad)
-                .ToList();
+            ref readonly var p = ref pairs[i];
+            if (p.AngleARad >= minRad && p.AngleBRad >= minRad && p.AngleARad <= safeMaxRad && p.AngleBRad <= safeMaxRad)
+            {
+                safeAxesA[safeCount] = p.AxisA;
+                safeAxesB[safeCount] = p.AxisB;
+                safeIndices[safeCount] = i;
+                safeCount++;
+            }
         }
 
-        if (selected.Count < 2)
-        {
-            return false;
-        }
+        var useAllAboveMin = safeCount < 2 ||
+                             ComputeMaxAxisCrossNorm(safeAxesA.AsSpan(0, safeCount)) < minAxisSin ||
+                             ComputeMaxAxisCrossNorm(safeAxesB.AsSpan(0, safeCount)) < minAxisSin;
 
         // K = sum_k alpha_k * beta_k^T
         var kMat = new double[3, 3];
-        foreach (var pair in selected)
+        var usedCount = 0;
+        if (!useAllAboveMin)
         {
-            for (var r = 0; r < 3; r++)
+            usedCount = safeCount;
+            for (var idx = 0; idx < safeCount; idx++)
             {
-                for (var c = 0; c < 3; c++)
+                ref readonly var pair = ref pairs[safeIndices[idx]];
+                AccumulateOuterProduct3x3(pair.LogA, pair.LogB, kMat);
+            }
+        }
+        else
+        {
+            for (var i = 0; i < pairs.Length; i++)
+            {
+                ref readonly var pair = ref pairs[i];
+                if (pair.AngleARad >= minRad && pair.AngleBRad >= minRad)
                 {
-                    kMat[r, c] += pair.LogA[r] * pair.LogB[c];
+                    usedCount++;
+                    AccumulateOuterProduct3x3(pair.LogA, pair.LogB, kMat);
                 }
             }
+        }
+
+        if (usedCount < 2)
+        {
+            return false;
         }
 
         var projected = ProjectToSo3(kMat, out var sigmas);
@@ -1661,53 +1734,72 @@ internal static class HandEyeCalibrationCore
         return true;
     }
 
+    private static void AccumulateOuterProduct3x3(
+        HandEyeCalibrationVec3 a,
+        HandEyeCalibrationVec3 b,
+        double[,] target)
+    {
+        target[0, 0] += a.X * b.X;
+        target[0, 1] += a.X * b.Y;
+        target[0, 2] += a.X * b.Z;
+        target[1, 0] += a.Y * b.X;
+        target[1, 1] += a.Y * b.Y;
+        target[1, 2] += a.Y * b.Z;
+        target[2, 0] += a.Z * b.X;
+        target[2, 1] += a.Z * b.Y;
+        target[2, 2] += a.Z * b.Z;
+    }
+
     private static bool TrySolveRotationTsai(
-        IReadOnlyList<HandEyeCalibrationRelativeMotionPair> pairs,
+        ReadOnlySpan<HandEyeCalibrationRelativeMotionPair> pairs,
         out double[,]? rX)
     {
         rX = null;
         var minRad = DegreesToRadians(MinEffectiveRotationDegrees);
         var safeMaxRad = DegreesToRadians(172.0);
 
-        var selected = pairs
-            .Where(p => p.AngleARad >= minRad && p.AngleBRad >= minRad && p.AngleARad <= safeMaxRad && p.AngleBRad <= safeMaxRad)
-            .ToList();
-
-        if (selected.Count < 2)
-        {
-            return false;
-        }
-
         // [p_A + p_B]_x * p'_X = p_B - p_A
         var normal = new double[3, 3];
         var rhs = new double[3];
+        var selectedCount = 0;
 
-        foreach (var pair in selected)
+        for (var i = 0; i < pairs.Length; i++)
         {
+            ref readonly var pair = ref pairs[i];
+            if (pair.AngleARad < minRad || pair.AngleBRad < minRad ||
+                pair.AngleARad > safeMaxRad || pair.AngleBRad > safeMaxRad)
+            {
+                continue;
+            }
+
+            selectedCount++;
             var sA = 2d * Math.Sin(0.5 * pair.AngleARad);
             var sB = 2d * Math.Sin(0.5 * pair.AngleBRad);
 
-            var pAx = sA * pair.AxisA[0];
-            var pAy = sA * pair.AxisA[1];
-            var pAz = sA * pair.AxisA[2];
+            var pAx = sA * pair.AxisA.X;
+            var pAy = sA * pair.AxisA.Y;
+            var pAz = sA * pair.AxisA.Z;
 
-            var pBx = sB * pair.AxisB[0];
-            var pBy = sB * pair.AxisB[1];
-            var pBz = sB * pair.AxisB[2];
+            var pBx = sB * pair.AxisB.X;
+            var pBy = sB * pair.AxisB.Y;
+            var pBz = sB * pair.AxisB.Z;
 
             var sx = pAx + pBx;
             var sy = pAy + pBy;
             var sz = pAz + pBz;
 
-            var skew = new[,]
-            {
-                { 0d, -sz, sy },
-                { sz, 0d, -sx },
-                { -sy, sx, 0d }
-            };
-            var d = new[] { pBx - pAx, pBy - pAy, pBz - pAz };
+            AccumulateNormalEquations3x3(
+                0d, -sz, sy,
+                sz, 0d, -sx,
+                -sy, sx, 0d,
+                pBx - pAx, pBy - pAy, pBz - pAz,
+                normal,
+                rhs);
+        }
 
-            AccumulateNormalEquations3x3(skew, d, normal, rhs);
+        if (selectedCount < 2)
+        {
+            return false;
         }
 
         if (!TrySolveLinear3x3(normal, rhs, out var pPrime))
@@ -1747,48 +1839,54 @@ internal static class HandEyeCalibrationCore
     }
 
     private static bool TrySolveTranslationLeastSquares(
-        IReadOnlyList<HandEyeCalibrationRelativeMotionPair> pairs,
+        ReadOnlySpan<HandEyeCalibrationRelativeMotionPair> pairs,
         double[,] rX,
         out (double X, double Y, double Z) tX)
     {
         var normal = new double[3, 3];
         var rhs = new double[3];
 
-        foreach (var pair in pairs)
+        for (var i = 0; i < pairs.Length; i++)
         {
-            // (R_A - I) * t_X = R_X * t_B - t_A
-            var aBlock = new[,]
-            {
-                { pair.RotA[0, 0] - 1d, pair.RotA[0, 1], pair.RotA[0, 2] },
-                { pair.RotA[1, 0], pair.RotA[1, 1] - 1d, pair.RotA[1, 2] },
-                { pair.RotA[2, 0], pair.RotA[2, 1], pair.RotA[2, 2] - 1d }
-            };
-
+            ref readonly var pair = ref pairs[i];
             var rXtB = ApplyRotation(rX, pair.TransB);
-            var bVec = new[]
-            {
+            AccumulateNormalEquations3x3(
+                pair.RotA[0, 0] - 1d, pair.RotA[0, 1], pair.RotA[0, 2],
+                pair.RotA[1, 0], pair.RotA[1, 1] - 1d, pair.RotA[1, 2],
+                pair.RotA[2, 0], pair.RotA[2, 1], pair.RotA[2, 2] - 1d,
                 rXtB.X - pair.TransA.X,
                 rXtB.Y - pair.TransA.Y,
-                rXtB.Z - pair.TransA.Z
-            };
-
-            AccumulateNormalEquations3x3(aBlock, bVec, normal, rhs);
+                rXtB.Z - pair.TransA.Z,
+                normal,
+                rhs);
         }
 
         return TrySolveLinear3x3(normal, rhs, out tX);
     }
 
-    private static void AccumulateNormalEquations3x3(double[,] a, double[] b, double[,] normal, double[] rhs)
+    private static void AccumulateNormalEquations3x3(
+        double a00, double a01, double a02,
+        double a10, double a11, double a12,
+        double a20, double a21, double a22,
+        double b0, double b1, double b2,
+        double[,] normal,
+        double[] rhs)
     {
-        for (var r = 0; r < 3; r++)
-        {
-            for (var c = 0; c < 3; c++)
-            {
-                normal[r, c] += a[0, r] * a[0, c] + a[1, r] * a[1, c] + a[2, r] * a[2, c];
-            }
+        normal[0, 0] += a00 * a00 + a10 * a10 + a20 * a20;
+        normal[0, 1] += a00 * a01 + a10 * a11 + a20 * a21;
+        normal[0, 2] += a00 * a02 + a10 * a12 + a20 * a22;
 
-            rhs[r] += a[0, r] * b[0] + a[1, r] * b[1] + a[2, r] * b[2];
-        }
+        normal[1, 0] += a01 * a00 + a11 * a10 + a21 * a20;
+        normal[1, 1] += a01 * a01 + a11 * a11 + a21 * a21;
+        normal[1, 2] += a01 * a02 + a11 * a12 + a21 * a22;
+
+        normal[2, 0] += a02 * a00 + a12 * a10 + a22 * a20;
+        normal[2, 1] += a02 * a01 + a12 * a11 + a22 * a21;
+        normal[2, 2] += a02 * a02 + a12 * a12 + a22 * a22;
+
+        rhs[0] += a00 * b0 + a10 * b1 + a20 * b2;
+        rhs[1] += a01 * b0 + a11 * b1 + a21 * b2;
+        rhs[2] += a02 * b0 + a12 * b1 + a22 * b2;
     }
 
     private static bool TrySolveLinear3x3(double[,] matrix, double[] rhs, out (double X, double Y, double Z) solution)
@@ -1878,8 +1976,8 @@ internal static class HandEyeCalibrationCore
     private static void ExtractRotationAxisAngle(
         double[,] r,
         out double angleRad,
-        out double[] unitAxis,
-        out double[] logVec)
+        out HandEyeCalibrationVec3 unitAxis,
+        out HandEyeCalibrationVec3 logVec)
     {
         var vx = 0.5 * (r[2, 1] - r[1, 2]);
         var vy = 0.5 * (r[0, 2] - r[2, 0]);
@@ -1891,112 +1989,368 @@ internal static class HandEyeCalibrationCore
         if (angleRad < 1e-12)
         {
             angleRad = 0d;
-            unitAxis = [0d, 0d, 1d];
-            logVec = [0d, 0d, 0d];
+            unitAxis = new HandEyeCalibrationVec3(0d, 0d, 1d);
+            logVec = new HandEyeCalibrationVec3(0d, 0d, 0d);
             return;
         }
 
         if (sinNorm > 1e-6)
         {
-            unitAxis = [vx / sinNorm, vy / sinNorm, vz / sinNorm];
-            logVec = [angleRad * unitAxis[0], angleRad * unitAxis[1], angleRad * unitAxis[2]];
+            var invSin = 1d / sinNorm;
+            var ux = vx * invSin;
+            var uy = vy * invSin;
+            var uz = vz * invSin;
+            unitAxis = new HandEyeCalibrationVec3(ux, uy, uz);
+            logVec = new HandEyeCalibrationVec3(angleRad * ux, angleRad * uy, angleRad * uz);
             return;
         }
 
-        // 近 180° (sin(theta) -> 0, cos(theta) -> -1)：从 B = 0.5 * (R + R^T) - cos(theta) * I 提取主轴列
-        var b = new double[3, 3];
-        for (var row = 0; row < 3; row++)
-        {
-            for (var col = 0; col < 3; col++)
-            {
-                b[row, col] = 0.5 * (r[row, col] + r[col, row]) - (row == col ? cosTheta : 0d);
-            }
-        }
-
-        var bestCol = 0;
+        // 近 180° (sin(theta) -> 0, cos(theta) -> -1)：从 B = 0.5 * (R + R^T) - cos(theta) * I 无分配提取主轴列
+        var bestX = 0d;
+        var bestY = 0d;
+        var bestZ = 0d;
         var bestNormSq = -1d;
         for (var col = 0; col < 3; col++)
         {
-            var nSq = b[0, col] * b[0, col] + b[1, col] * b[1, col] + b[2, col] * b[2, col];
+            var bx = 0.5 * (r[0, col] + r[col, 0]) - (col == 0 ? cosTheta : 0d);
+            var by = 0.5 * (r[1, col] + r[col, 1]) - (col == 1 ? cosTheta : 0d);
+            var bz = 0.5 * (r[2, col] + r[col, 2]) - (col == 2 ? cosTheta : 0d);
+            var nSq = bx * bx + by * by + bz * bz;
             if (nSq > bestNormSq)
             {
                 bestNormSq = nSq;
-                bestCol = col;
+                bestX = bx;
+                bestY = by;
+                bestZ = bz;
             }
         }
 
-        unitAxis = [b[0, bestCol], b[1, bestCol], b[2, bestCol]];
-        if (!TryNormalizeVector3(unitAxis))
+        var bestNorm = Math.Sqrt(bestNormSq);
+        double ax;
+        double ay;
+        double az;
+        if (!double.IsFinite(bestNorm) || bestNorm <= 1e-15)
         {
-            unitAxis = [1d, 0d, 0d];
+            ax = 1d;
+            ay = 0d;
+            az = 0d;
+        }
+        else
+        {
+            ax = bestX / bestNorm;
+            ay = bestY / bestNorm;
+            az = bestZ / bestNorm;
         }
 
-        if (sinNorm > 0d && (vx * unitAxis[0] + vy * unitAxis[1] + vz * unitAxis[2]) < 0d)
+        if (sinNorm > 0d && (vx * ax + vy * ay + vz * az) < 0d)
         {
-            unitAxis[0] = -unitAxis[0];
-            unitAxis[1] = -unitAxis[1];
-            unitAxis[2] = -unitAxis[2];
+            ax = -ax;
+            ay = -ay;
+            az = -az;
         }
 
-        logVec = [angleRad * unitAxis[0], angleRad * unitAxis[1], angleRad * unitAxis[2]];
+        unitAxis = new HandEyeCalibrationVec3(ax, ay, az);
+        logVec = new HandEyeCalibrationVec3(angleRad * ax, angleRad * ay, angleRad * az);
     }
 
-    private static double ComputeRmsInterAxisAngleMismatchDegrees(IReadOnlyList<HandEyeCalibrationRelativeMotionPair> pairs)
+    private const int ExactPairwiseAxisLimit = 64;
+
+    private static double ComputeRmsInterAxisAngleMismatchDegrees(ReadOnlySpan<HandEyeCalibrationRelativeMotionPair> pairs)
     {
         var minRad = DegreesToRadians(3.0);
         var maxRad = DegreesToRadians(170.0);
-        var active = new List<HandEyeCalibrationRelativeMotionPair>(pairs.Count);
-        for (var i = 0; i < pairs.Count; i++)
+        var activeIndices = new int[pairs.Length];
+        var activeCount = 0;
+
+        for (var i = 0; i < pairs.Length; i++)
         {
-            var p = pairs[i];
+            ref readonly var p = ref pairs[i];
             if (p.AngleARad >= minRad && p.AngleARad <= maxRad &&
                 p.AngleBRad >= minRad && p.AngleBRad <= maxRad)
             {
-                active.Add(p);
+                activeIndices[activeCount++] = i;
             }
         }
 
-        if (active.Count < 2)
+        if (activeCount < 2)
         {
             return 0d;
         }
 
-        var sqSum = 0d;
-        var count = 0;
-        for (var i = 0; i < active.Count; i++)
+        if (activeCount <= ExactPairwiseAxisLimit)
         {
-            for (var j = i + 1; j < active.Count; j++)
+            var sqSum = 0d;
+            var count = 0;
+            for (var i = 0; i < activeCount; i++)
             {
-                var dotA = Math.Clamp(Dot3(active[i].AxisA, active[j].AxisA), -1d, 1d);
-                var dotB = Math.Clamp(Dot3(active[i].AxisB, active[j].AxisB), -1d, 1d);
-                var angleADeg = RadiansToDegrees(Math.Acos(dotA));
-                var angleBDeg = RadiansToDegrees(Math.Acos(dotB));
-                var diff = angleADeg - angleBDeg;
-                sqSum += diff * diff;
-                count++;
+                ref readonly var pi = ref pairs[activeIndices[i]];
+                for (var j = i + 1; j < activeCount; j++)
+                {
+                    ref readonly var pj = ref pairs[activeIndices[j]];
+                    var diff = ComputeInterAxisMismatchDegrees(in pi, in pj);
+                    sqSum += diff * diff;
+                    count++;
+                }
+            }
+
+            return count > 0 ? Math.Sqrt(sqSum / count) : 0d;
+        }
+
+        // 大样本轨迹（M > 64）采用 O(1) 均匀步长网格抽样 + O(M) 双正交基准锚点全覆盖扫描，避免 O(N^4) 四次方复杂度
+        Span<int> sampledIndices = stackalloc int[ExactPairwiseAxisLimit];
+        for (var s = 0; s < ExactPairwiseAxisLimit; s++)
+        {
+            var pos = (int)((long)s * (activeCount - 1) / (ExactPairwiseAxisLimit - 1));
+            sampledIndices[s] = activeIndices[pos];
+        }
+
+        var sampleSqSum = 0d;
+        var samplePairCount = 0;
+        for (var i = 0; i < ExactPairwiseAxisLimit; i++)
+        {
+            ref readonly var pi = ref pairs[sampledIndices[i]];
+            for (var j = i + 1; j < ExactPairwiseAxisLimit; j++)
+            {
+                ref readonly var pj = ref pairs[sampledIndices[j]];
+                var diff = ComputeInterAxisMismatchDegrees(in pi, in pj);
+                sampleSqSum += diff * diff;
+                samplePairCount++;
             }
         }
 
-        return count > 0 ? Math.Sqrt(sqSum / count) : 0d;
+        var sampledRms = samplePairCount > 0 ? Math.Sqrt(sampleSqSum / samplePairCount) : 0d;
+
+        var anchor0Idx = activeIndices[0];
+        ref readonly var anchor0 = ref pairs[anchor0Idx];
+        var anchor1Idx = activeIndices[1];
+        var bestAnchorSin = -1d;
+        for (var k = 1; k < activeCount; k++)
+        {
+            var candidateIdx = activeIndices[k];
+            var sinVal = CrossNormVec3(anchor0.AxisA, pairs[candidateIdx].AxisA);
+            if (sinVal > bestAnchorSin)
+            {
+                bestAnchorSin = sinVal;
+                anchor1Idx = candidateIdx;
+            }
+        }
+
+        ref readonly var anchor1 = ref pairs[anchor1Idx];
+        var anchorSqSum = 0d;
+        var anchorCount = 0;
+        for (var k = 0; k < activeCount; k++)
+        {
+            var idx = activeIndices[k];
+            ref readonly var pk = ref pairs[idx];
+            if (idx != anchor0Idx)
+            {
+                var diff0 = ComputeInterAxisMismatchDegrees(in anchor0, in pk);
+                anchorSqSum += diff0 * diff0;
+                anchorCount++;
+            }
+
+            if (idx != anchor1Idx && anchor1Idx != anchor0Idx)
+            {
+                var diff1 = ComputeInterAxisMismatchDegrees(in anchor1, in pk);
+                anchorSqSum += diff1 * diff1;
+                anchorCount++;
+            }
+        }
+
+        var anchorRms = anchorCount > 0 ? Math.Sqrt(anchorSqSum / anchorCount) : 0d;
+        return Math.Max(sampledRms, anchorRms);
     }
 
-    private static double ComputeMaxAxisCrossNorm(IReadOnlyList<double[]> axes)
+    private static double ComputeInterAxisMismatchDegrees(
+        in HandEyeCalibrationRelativeMotionPair left,
+        in HandEyeCalibrationRelativeMotionPair right)
     {
-        var maxSin = 0d;
-        for (var i = 0; i < axes.Count; i++)
+        var dotA = Math.Clamp(DotVec3(left.AxisA, right.AxisA), -1d, 1d);
+        var dotB = Math.Clamp(DotVec3(left.AxisB, right.AxisB), -1d, 1d);
+        return RadiansToDegrees(Math.Acos(dotA) - Math.Acos(dotB));
+    }
+
+    private static double ComputeMaxAxisCrossNorm(ReadOnlySpan<HandEyeCalibrationVec3> axes)
+    {
+        var count = axes.Length;
+        if (count < 2)
         {
-            for (var j = i + 1; j < axes.Count; j++)
+            return 0d;
+        }
+
+        if (count <= ExactPairwiseAxisLimit)
+        {
+            var maxSinSmall = 0d;
+            for (var i = 0; i < count; i++)
             {
-                var c = Cross3(axes[i], axes[j]);
-                var norm = Math.Sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
-                if (norm > maxSin)
+                ref readonly var ai = ref axes[i];
+                for (var j = i + 1; j < count; j++)
                 {
-                    maxSin = norm;
+                    var norm = CrossNormVec3(ai, axes[j]);
+                    if (norm > maxSinSmall)
+                    {
+                        maxSinSmall = norm;
+                    }
+                }
+            }
+
+            return Math.Min(1d, maxSinSmall);
+        }
+
+        // M > 64 时采用 3x3 二阶散度矩阵特征分解 + 切平面 16 向极值包络 + RP^2 远点迭代，保持 O(M) = O(N^2) 与零堆分配
+        var scatter = new double[3, 3];
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var u = ref axes[i];
+            scatter[0, 0] += u.X * u.X;
+            scatter[0, 1] += u.X * u.Y;
+            scatter[0, 2] += u.X * u.Z;
+            scatter[1, 1] += u.Y * u.Y;
+            scatter[1, 2] += u.Y * u.Z;
+            scatter[2, 2] += u.Z * u.Z;
+        }
+
+        scatter[1, 0] = scatter[0, 1];
+        scatter[2, 0] = scatter[0, 2];
+        scatter[2, 1] = scatter[1, 2];
+
+        JacobiEigenSymmetric3x3(scatter, out var evals, out var evecs);
+        var idx0 = 0;
+        var idx1 = 1;
+        var idx2 = 2;
+        if (evals[idx1] > evals[idx0])
+        {
+            (idx0, idx1) = (idx1, idx0);
+        }
+
+        if (evals[idx2] > evals[idx0])
+        {
+            (idx0, idx2) = (idx2, idx0);
+        }
+
+        if (evals[idx2] > evals[idx1])
+        {
+            (idx1, idx2) = (idx2, idx1);
+        }
+
+        var e0 = new HandEyeCalibrationVec3(evecs[0, idx0], evecs[1, idx0], evecs[2, idx0]);
+        var e1 = new HandEyeCalibrationVec3(evecs[0, idx1], evecs[1, idx1], evecs[2, idx1]);
+        var e2 = new HandEyeCalibrationVec3(evecs[0, idx2], evecs[1, idx2], evecs[2, idx2]);
+
+        const int AngularBins = 16;
+        Span<double> dirCos = stackalloc double[AngularBins];
+        Span<double> dirSin = stackalloc double[AngularBins];
+        Span<double> bestProj = stackalloc double[AngularBins];
+        Span<int> bestIdx = stackalloc int[AngularBins];
+
+        for (var d = 0; d < AngularBins; d++)
+        {
+            var phi = d * (Math.PI / 8d);
+            dirCos[d] = Math.Cos(phi);
+            dirSin[d] = Math.Sin(phi);
+            bestProj[d] = double.NegativeInfinity;
+            bestIdx[d] = 0;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var u = ref axes[i];
+            var sign = DotVec3(u, e0) < 0d ? -1d : 1d;
+            var tx = sign * DotVec3(u, e1);
+            var ty = sign * DotVec3(u, e2);
+            for (var d = 0; d < AngularBins; d++)
+            {
+                var proj = tx * dirCos[d] + ty * dirSin[d];
+                if (proj > bestProj[d])
+                {
+                    bestProj[d] = proj;
+                    bestIdx[d] = i;
+                }
+            }
+        }
+
+        Span<int> pivots = stackalloc int[AngularBins + 4];
+        var pivotCount = 0;
+        var maxSin = 0d;
+
+        var currentPivot = 0;
+        for (var sweep = 0; sweep < 3; sweep++)
+        {
+            AddUniquePivot(pivots, ref pivotCount, currentPivot);
+            ref readonly var pVec = ref axes[currentPivot];
+            var farthestIdx = currentPivot;
+            var farthestSin = -1d;
+            for (var i = 0; i < count; i++)
+            {
+                var sinVal = CrossNormVec3(pVec, axes[i]);
+                if (sinVal > farthestSin)
+                {
+                    farthestSin = sinVal;
+                    farthestIdx = i;
+                }
+            }
+
+            if (farthestSin > maxSin)
+            {
+                maxSin = farthestSin;
+                if (maxSin >= 1d - 1e-15)
+                {
+                    return 1d;
+                }
+            }
+
+            currentPivot = farthestIdx;
+        }
+
+        var scannedSweepCount = pivotCount;
+        AddUniquePivot(pivots, ref pivotCount, currentPivot);
+        for (var d = 0; d < AngularBins; d++)
+        {
+            AddUniquePivot(pivots, ref pivotCount, bestIdx[d]);
+        }
+
+        for (var p = scannedSweepCount; p < pivotCount; p++)
+        {
+            ref readonly var pVec = ref axes[pivots[p]];
+            for (var i = 0; i < count; i++)
+            {
+                var sinVal = CrossNormVec3(pVec, axes[i]);
+                if (sinVal > maxSin)
+                {
+                    maxSin = sinVal;
+                    if (maxSin >= 1d - 1e-15)
+                    {
+                        return 1d;
+                    }
                 }
             }
         }
 
         return Math.Min(1d, maxSin);
+    }
+
+    private static void AddUniquePivot(Span<int> pivots, ref int count, int candidate)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            if (pivots[i] == candidate)
+            {
+                return;
+            }
+        }
+
+        pivots[count++] = candidate;
+    }
+
+    private static double DotVec3(HandEyeCalibrationVec3 a, HandEyeCalibrationVec3 b) =>
+        a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+    private static double CrossNormVec3(HandEyeCalibrationVec3 a, HandEyeCalibrationVec3 b)
+    {
+        var cx = a.Y * b.Z - a.Z * b.Y;
+        var cy = a.Z * b.X - a.X * b.Z;
+        var cz = a.X * b.Y - a.Y * b.X;
+        return Math.Sqrt(cx * cx + cy * cy + cz * cz);
     }
 
     private static void JacobiEigenSymmetric3x3(double[,] symmetric, out double[] eigenvalues, out double[,] eigenvectors)

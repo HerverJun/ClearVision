@@ -124,6 +124,27 @@ public static class HandEyeCalibrationSolver
             };
         }
 
+        return SolvePrevalidated(
+            baseToToolPoses,
+            cameraToTargetPoses,
+            coreRobotPoses,
+            coreBoardPoses,
+            calibrationType,
+            method);
+    }
+
+    internal static RobotHandEyeCalibrationResult SolvePrevalidated(
+        IReadOnlyList<Matrix4x4> baseToToolPoses,
+        IReadOnlyList<Matrix4x4> cameraToTargetPoses,
+        IReadOnlyList<HandEyeCalibrationPoseMatrix> coreRobotPoses,
+        IReadOnlyList<HandEyeCalibrationPoseMatrix> coreBoardPoses,
+        RobotHandEyeCalibrationType calibrationType,
+        HandEyeCalibrationMethod method)
+    {
+        var methodText = Enum.IsDefined(typeof(HandEyeCalibrationMethod), method)
+            ? method.ToString()
+            : ((int)method).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         try
         {
             return calibrationType switch

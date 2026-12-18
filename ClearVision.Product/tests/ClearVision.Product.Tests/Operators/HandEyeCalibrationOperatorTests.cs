@@ -285,6 +285,47 @@ public sealed class HandEyeCalibrationOperatorTests
         reflectionSolved.ErrorMessage.Should().Contain(HandEyeCalibrationCore.ReflectionPoseErrorCode);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_With100SyntheticEyeInHandPoses_ShouldRecoverAccuratelyWithoutQuarticLatency()
+    {
+        var sut = new HandEyeCalibrationOperator(Substitute.For<ILogger<HandEyeCalibrationOperator>>());
+        var op = CreateCalibrationOperator("eye_in_hand");
+        var expectedCameraToTool = CreateTransform(new Vector3(0.030f, -0.015f, 0.080f), 5f, -8f, 12f);
+        var targetToBase = CreateTransform(new Vector3(0.450f, 0.120f, 0.250f), 0f, 0f, 0f);
+        var inverseCameraToTool = Invert(expectedCameraToTool);
+
+        const int poseCount = 100;
+        var robotPoses = new List<Matrix4x4>(poseCount);
+        var boardPoses = new List<Matrix4x4>(poseCount);
+        for (var i = 0; i < poseCount; i++)
+        {
+            var phase = i * 0.41f;
+            var t = new Vector3(
+                0.12f + 0.05f * MathF.Cos(phase),
+                -0.02f + 0.05f * MathF.Sin(phase * 1.2f),
+                0.34f + 0.04f * MathF.Sin(phase * 0.8f));
+            var roll = 14f * MathF.Sin(phase);
+            var pitch = 16f * MathF.Cos(phase * 0.9f);
+            var yaw = 20f * MathF.Sin(phase * 0.6f + 0.4f);
+
+            var baseToTool = CreateTransform(t, roll, pitch, yaw);
+            var targetToCamera = targetToBase * baseToTool * inverseCameraToTool;
+            robotPoses.Add(baseToTool);
+            boardPoses.Add(Invert(targetToCamera));
+        }
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["RobotPoses"] = robotPoses,
+            ["CalibrationBoardPoses"] = boardPoses
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var estimated = ExtractHandEyeTransform(result);
+        TranslationError(estimated, expectedCameraToTool).Should().BeLessThan(0.005);
+        RotationErrorDegrees(estimated, expectedCameraToTool).Should().BeLessThan(0.5);
+    }
+
     private static Operator CreateCalibrationOperator(string calibrationType)
     {
         var op = new Operator("handeye", OperatorType.HandEyeCalibration, 0, 0);

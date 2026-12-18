@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T04:13:28.4546725\u002B00:00",
+  "generatedAt": "2026-12-18T05:17:17.6772682\u002B00:00",
   "operators": [
     {
       "id": "AdaptiveThreshold",
@@ -84,7 +84,7 @@
           "version": "1.1.0",
           "sourceHash": "4B3144E84865C0D71F9F297FF4093D995B4BD500EF5C52EE14EA3FD95D95A9F8",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -3015,7 +3015,7 @@
           "version": "1.1.0",
           "sourceHash": "CEDA48827AC847C7AF4C8D3795118813E28B6EDBF2159B1D999805D53C5C5865",
           "fingerprintVersion": "operator-runtime-metadata-v2",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -3199,9 +3199,9 @@
         },
         {
           "version": "1.1.0",
-          "sourceHash": "A0D083102AF2908A2D4615A39B269E7E3C7A11BF1963BB17D61AA43C28E5782F",
+          "sourceHash": "493BEF5D71BA09DED8648CC256C65D3D78F60683B5FFC03669CD7F79A6868A25",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -4329,7 +4329,7 @@
           "version": "1.1.0",
           "sourceHash": "1626D5E14E0D6A7AD065A7F2CAD82EF6E53FAFFD88D84D895DA625B58C92C2B2",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -6027,7 +6027,7 @@
           "version": "1.1.0",
           "sourceHash": "A20C1B6D88E62FBF9AC5BB675029A9CCC0CF6C77705C777A2024C7711C2632DA",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -6253,9 +6253,9 @@
         },
         {
           "version": "1.2.0",
-          "sourceHash": "366A9D9DBD2A799B02A3E9BBE064B4F9A16C3484A880E9698109040866934161",
+          "sourceHash": "053BF1981109586E74866F54D57AF116F32B75CDBBEA9DCB254B4D5795F347A8",
           "fingerprintVersion": "operator-runtime-metadata-v2",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -6483,7 +6483,7 @@
           "version": "1.2.0",
           "sourceHash": "5CB7EF0D8977B108E7CA93521C765D5EE2E45537CCB5D4955BB45801817272E7",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -6576,7 +6576,7 @@
           "version": "1.1.0",
           "sourceHash": "C317F017896F313F45F0B25109E89D6FB57DFCDF5EE753F8352715E0796B72FD",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -11058,7 +11058,7 @@
           "version": "1.1.0",
           "sourceHash": "F74C9C3C7CE846BD67AA4A1E4C0D0C25284A6A974C369C464FA36C379516E35C",
           "fingerprintVersion": "operator-runtime-metadata-v2",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },
@@ -11175,7 +11175,7 @@
           "version": "1.1.0",
           "sourceHash": "9F0FB1CAB75B7A53FE04B362E49C5508702E07609DEC229DC9341F9AEBB6A103",
           "fingerprintVersion": "operator-runtime-metadata-v2",
-          "recordedAt": "2026-12-18T04:13:28.4546725\u002B00:00"
+          "recordedAt": "2026-12-18T05:17:17.6772682\u002B00:00"
         }
       ]
     },

@@ -604,6 +604,97 @@ public sealed class CoordinateTransformCoreTests
         nonStringPortRes.ErrorMessage.Should().Contain("CalibrationData");
     }
 
+    [Fact]
+    public async Task Homography_WithSmallPixelScaleAndLargeRobotOriginOffset_ShouldSucceedWhileRejectingCollapsedAxes()
+    {
+        // Codex P2 回归测试：小像素到物理比例尺 + 大机械手原点偏移 H = [[0.01, 0, 1000], [0, 0.01, 0], [0, 0, 1]]
+        // 原始 |det(H)| / ||H||_F^3 ≈ 1e-13，但在归一化源/目标坐标域下局部雅可比条件数为 1，绝不可误判为奇异。
+        var offsetHomography = new CalibrationTransform2DV2
+        {
+            Model = TransformModelV2.Homography,
+            Matrix =
+            [
+                [0.01, 0.0, 1000.0],
+                [0.0, 0.01, 0.0],
+                [0.0, 0.0, 1.0]
+            ]
+        };
+        CoordinateTransformCore.TryCreateValidatedMatrix(offsetHomography, out var offsetMatrix, out var offsetErr)
+            .Should().BeTrue(offsetErr);
+        CoordinateTransformCore.TryApplyForward(in offsetMatrix, 100.0, 200.0, out var px, out var py, out var applyErr)
+            .Should().BeTrue(applyErr);
+        px.Should().BeApproximately(1001.0, 1e-12);
+        py.Should().BeApproximately(2.0, 1e-12);
+
+        // 微米级比例尺（1e-8 m/px）+ 千米级原点偏移 + 透视倾角，同样必须通过
+        var tiltedOffsetBundle = CreateBundleJson(
+            CalibrationKindV2.PlanarTransform2D,
+            TransformModelV2.Homography,
+            [
+                [-0.19, 0.0, 1000.0],
+                [-0.10, 0.01, 500.0],
+                [-2e-4, 0.0, 1.0]
+            ]);
+        var sut = new CoordinateTransformOperator(NullLogger<CoordinateTransformOperator>.Instance);
+        var execRes = await sut.ExecuteAsync(
+            CreateOperator(("PixelX", 100.0), ("PixelY", 200.0)),
+            new Dictionary<string, object> { ["CalibrationData"] = tiltedOffsetBundle });
+        execRes.IsSuccess.Should().BeTrue(execRes.ErrorMessage);
+        ((double)execRes.OutputData!["PhysicalX"]).Should().BeApproximately((-19.0 + 1000.0) / 0.98, 1e-10);
+        ((double)execRes.OutputData["PhysicalY"]).Should().BeApproximately((-10.0 + 2.0 + 500.0) / 0.98, 1e-10);
+
+        // 源原点 (0, 0) 恰好位于消隐线 w = 0 上但非退化的合法射影单应矩阵，同样通过
+        var horizonAtOrigin = new CalibrationTransform2DV2
+        {
+            Model = TransformModelV2.Homography,
+            Matrix =
+            [
+                [0.01, 0.0, 1000.0],
+                [0.0, 0.01, 500.0],
+                [1e-3, 0.0, 0.0]
+            ]
+        };
+        CoordinateTransformCore.TryCreateValidatedMatrix(horizonAtOrigin, out var horizonMat, out var horizonErr)
+            .Should().BeTrue(horizonErr);
+        CoordinateTransformCore.TryApplyForward(in horizonMat, 1000.0, 200.0, out var hx, out var hy, out var hApplyErr)
+            .Should().BeTrue(hApplyErr);
+        hx.Should().BeApproximately(1010.0, 1e-12);
+        hy.Should().BeApproximately(502.0, 1e-12);
+
+        // 真实秩亏单应矩阵（例如 Y 轴坍缩为常数 Y=20 或 X 轴恒等于 1000）依然严格失败关闭
+        CoordinateTransformCore.TryCreateValidatedMatrix(
+                new CalibrationTransform2DV2
+                {
+                    Model = TransformModelV2.Homography,
+                    Matrix =
+                    [
+                        [0.01, 0.0, 1000.0],
+                        [1e-18, 1e-18, 20.0],
+                        [0.0, 0.0, 1.0]
+                    ]
+                },
+                out _,
+                out var collapsedYErr)
+            .Should().BeFalse();
+        collapsedYErr.Should().Contain("singular");
+
+        CoordinateTransformCore.TryCreateValidatedMatrix(
+                new CalibrationTransform2DV2
+                {
+                    Model = TransformModelV2.Homography,
+                    Matrix =
+                    [
+                        [0.01, 0.0, 1000.0],
+                        [0.0, 0.01, 0.0],
+                        [1e-5, 0.0, 1.0]
+                    ]
+                },
+                out _,
+                out var constantXErr)
+            .Should().BeFalse();
+        constantXErr.Should().Contain("singular");
+    }
+
     private static Operator CreateOperator(params (string Name, object Value)[] parameters)
     {
         var op = new Operator("CoordinateTransform", OperatorType.CoordinateTransform, 0, 0);

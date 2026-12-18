@@ -103,7 +103,13 @@ public sealed class HandEyeCalibrationOperator : OperatorBase
         try
         {
             result = await RunCpuBoundWork(
-                () => HandEyeCalibrationSolver.Solve(robotPoses, boardPoses, calibrationType, openCvMethod),
+                () => HandEyeCalibrationSolver.SolvePrevalidated(
+                    robotPoses,
+                    boardPoses,
+                    coreRobotPoses,
+                    coreBoardPoses,
+                    calibrationType,
+                    openCvMethod),
                 cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -41,6 +41,7 @@
 - `Cv2.CalibrateHandEye`
 - `HandEyeCalibrationSolver.Solve`
 - `HandEyeCalibrationValidator.Validate`
+- `HandEyeCalibrationSolver.SolvePrevalidated`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -86,7 +87,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`366A9D9DBD2A799B02A3E9BBE064B4F9A16C3484A880E9698109040866934161`
+- 组合指纹 (Generation Fingerprint)：`053BF1981109586E74866F54D57AF116F32B75CDBBEA9DCB254B4D5795F347A8`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationAssetCandidateOutput`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`

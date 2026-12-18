@@ -263,4 +263,52 @@ public class CoordinateTransformOperatorTests
             horizonRes.ErrorMessage.Should().Contain("Projective singularity");
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_HomographyWithSmallScaleAndLargeRobotOffset_ShouldSucceedEndToEndWithOverlay()
+    {
+        var offsetHomographyBundle = CalibrationBundleV2Json.Serialize(new CalibrationBundleV2
+        {
+            SchemaVersion = 2,
+            CalibrationKind = CalibrationKindV2.PlanarTransform2D,
+            TransformModel = TransformModelV2.Homography,
+            SourceFrame = "image",
+            TargetFrame = "robot",
+            Unit = "mm",
+            Transform2D = new CalibrationTransform2DV2
+            {
+                Model = TransformModelV2.Homography,
+                Matrix =
+                [
+                    [0.01, 0.0, 1000.0],
+                    [0.0, 0.01, 0.0],
+                    [0.0, 0.0, 1.0]
+                ]
+            },
+            Quality = new CalibrationQualityV2
+            {
+                Accepted = true,
+                MeanError = 0.005,
+                MaxError = 0.01,
+                InlierCount = 9,
+                TotalSampleCount = 9
+            },
+            ProducerOperator = nameof(CoordinateTransformOperatorTests)
+        });
+
+        var op = new Operator("大偏移小比例尺单应测试", OperatorType.CoordinateTransform, 0, 0);
+        using var img = TestHelpers.CreateTestImage(240, 240);
+        var res = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = img,
+            ["PixelX"] = 100.0,
+            ["PixelY"] = 200.0,
+            ["CalibrationData"] = offsetHomographyBundle
+        });
+
+        res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+        using var outImg = res.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        ((double)res.OutputData["PhysicalX"]).Should().BeApproximately(1001.0, 1e-12);
+        ((double)res.OutputData["PhysicalY"]).Should().BeApproximately(2.0, 1e-12);
+    }
 }
