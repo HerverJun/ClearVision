@@ -310,6 +310,7 @@ public static class VisionRuntimeServiceCollectionExtensions
         services.AddScoped<IImageAcquisitionService, ImageAcquisitionService>();
         services.AddScoped<IPlanarScaleOffsetCalibrationService, PlanarScaleOffsetCalibrationService>();
         services.AddScoped<DemoProjectService>();
+        services.AddSingleton<IFlowTemplateService, FlowTemplateService>();
         services.AddScoped<IResultAnalysisService, ResultAnalysisService>();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(ClearVision.Product.Application.Commands.Projects.CreateProjectCommand).Assembly));

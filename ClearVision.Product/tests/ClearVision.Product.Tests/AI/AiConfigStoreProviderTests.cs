@@ -189,7 +189,7 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void AddProvider_WithPresetId_AndRoleRouting_ShouldApplyCatalogDefaultsAndClearableRoles()
+    public void AddProvider_WithPresetId_AndRoleRouting_ShouldApplyCatalogDefaultsAndSwitchActiveModel()
     {
         var store = CreateStore();
         var provider = store.AddProvider(new AiProviderConfig { PresetId = "deepseek", ApiKey = "ds-key" });
@@ -203,23 +203,12 @@ public class AiConfigStoreProviderTests : AiConfigStoreTestBase
             new AiModelConfig { Name = "reasoner", Model = "deepseek-reasoner" }
         })!;
 
-        var routed = store.UpdateRoleRouting(new AiRoleRoutingUpdate(
-            ActiveModelId: added[0].Id,
-            UpdatePlanner: true,
-            PlannerModelId: added[1].Id,
-            UpdateFallback: true,
-            FallbackModelId: added[0].Id));
+        var routed = store.UpdateRoleRouting(new AiRoleRoutingUpdate(ActiveModelId: added[0].Id));
         Assert.Equal(added[0].Id, routed.ActiveModelId);
-        Assert.Equal(added[1].Id, routed.PlannerModelId);
-        Assert.Equal(added[0].Id, routed.FallbackModelId);
 
-        var cleared = store.UpdateRoleRouting(new AiRoleRoutingUpdate(
-            UpdatePlanner: true,
-            PlannerModelId: null,
-            UpdateFallback: true,
-            FallbackModelId: null));
-        Assert.Null(cleared.PlannerModelId);
-        Assert.Null(cleared.FallbackModelId);
+        var switched = store.UpdateRoleRouting(new AiRoleRoutingUpdate(ActiveModelId: added[1].Id));
+        Assert.Equal(added[1].Id, switched.ActiveModelId);
+        Assert.Equal(added[1].Id, store.GetRoleRouting().ActiveModelId);
     }
 
     [Fact]

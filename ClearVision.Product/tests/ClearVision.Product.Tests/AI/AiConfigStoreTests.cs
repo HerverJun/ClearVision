@@ -426,31 +426,6 @@ public class AiConfigStoreTests : AiConfigStoreTestBase
     }
 
     [Fact]
-    public void SetDefaultForRole_ShouldBindPlannerRoleAndEnableModel()
-    {
-        var store = CreateStore();
-        store.Add(new AiModelConfig
-        {
-            Id = "planner-model",
-            Name = "Planner Model",
-            Provider = "OpenAI Compatible",
-            Model = "planner",
-            IsEnabled = false,
-            RoleBindings = new List<string> { AiModelConfig.RoleGeneration },
-            Priority = 50
-        });
-
-        var ok = store.SetDefaultForRole("planner-model", AiModelConfig.RolePlanner);
-
-        Assert.True(ok);
-        var updated = store.GetById("planner-model")!;
-        Assert.True(updated.IsEnabled);
-        Assert.Contains(AiModelConfig.RolePlanner, updated.RoleBindings!);
-        Assert.Equal(AiModelConfig.RolePlanner, updated.ModelRole);
-        Assert.Equal(1, updated.Priority);
-    }
-
-    [Fact]
     public void Add_ProductizedFields_ShouldPersistAndHydrate()
     {
         var store = CreateStore();

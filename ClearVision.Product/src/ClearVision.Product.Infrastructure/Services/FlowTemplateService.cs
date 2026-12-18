@@ -5,9 +5,8 @@
 using System.Text;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
-using ClearVision.Product.Infrastructure.Services;
 
-namespace ClearVision.Product.Infrastructure.AI;
+namespace ClearVision.Product.Infrastructure.Services;
 
 public interface IFlowTemplateService
 {

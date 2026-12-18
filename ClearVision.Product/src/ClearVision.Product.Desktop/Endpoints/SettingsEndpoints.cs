@@ -372,9 +372,7 @@ public static class SettingsEndpoints
             var routing = configStore.GetRoleRouting();
             return Results.Ok(new
             {
-                activeModelId = routing.ActiveModelId,
-                plannerModelId = routing.PlannerModelId,
-                fallbackModelId = routing.FallbackModelId
+                activeModelId = routing.ActiveModelId
             });
         });
 
@@ -388,16 +386,10 @@ public static class SettingsEndpoints
             try
             {
                 var updated = configStore.UpdateRoleRouting(new AiRoleRoutingUpdate(
-                    ActiveModelId: request.ActiveModelId,
-                    UpdatePlanner: request.UpdatePlanner,
-                    PlannerModelId: request.PlannerModelId,
-                    UpdateFallback: request.UpdateFallback,
-                    FallbackModelId: request.FallbackModelId));
+                    ActiveModelId: request.ActiveModelId));
                 return Results.Ok(new
                 {
-                    activeModelId = updated.ActiveModelId,
-                    plannerModelId = updated.PlannerModelId,
-                    fallbackModelId = updated.FallbackModelId
+                    activeModelId = updated.ActiveModelId
                 });
             }
             catch (AiConfigPersistenceException ex)
@@ -2540,10 +2532,6 @@ public class AiModelUpdateRequest
 public class AiRoleRoutingRequest
 {
     public string? ActiveModelId { get; set; }
-    public bool UpdatePlanner { get; set; }
-    public string? PlannerModelId { get; set; }
-    public bool UpdateFallback { get; set; }
-    public string? FallbackModelId { get; set; }
 }
 
 /// <summary>软触发抓图请求</summary>

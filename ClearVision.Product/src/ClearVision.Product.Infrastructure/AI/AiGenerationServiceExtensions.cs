@@ -37,9 +37,6 @@ public static class AiGenerationServiceExtensions
         })
         .ConfigurePrimaryHttpMessageHandler(AiUpstreamModelCatalog.CreateHttpMessageHandler);
 
-        // 工作区模板库（/api/templates 与启动迁移仍依赖 IFlowTemplateService）
-        services.AddSingleton<IFlowTemplateService, FlowTemplateService>();
-
         return services;
     }
 

@@ -3,7 +3,7 @@ using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 
-namespace ClearVision.Product.Tests.AI;
+namespace ClearVision.Product.Tests.Services;
 
 [TestClassification(TestDomain.Ai, TestPurpose.Regression, TestLane.Nightly, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Medium, TestFlakyPolicy.Blocking, "vision-agent")]
 public class WireSequenceScenarioPackageTests

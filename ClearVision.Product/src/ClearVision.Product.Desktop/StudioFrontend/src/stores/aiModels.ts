@@ -19,8 +19,6 @@ import type {
 
 const EMPTY_ROUTING = (): AiRoleRouting => ({
   activeModelId: null,
-  plannerModelId: null,
-  fallbackModelId: null,
 });
 
 export const useAiModelsStore = defineStore('aiModels', () => {

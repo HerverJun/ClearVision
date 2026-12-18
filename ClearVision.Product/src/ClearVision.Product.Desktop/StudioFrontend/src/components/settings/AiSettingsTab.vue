@@ -3,8 +3,6 @@ import { computed, onMounted, ref } from 'vue';
 import {
   AlertTriangle,
   Bot,
-  ChevronDown,
-  ChevronRight,
   Lock,
   Plus,
   RefreshCw,
@@ -33,7 +31,6 @@ const auth = useAuthStore();
 const store = useAiModelsStore();
 
 const addingProvider = ref(false);
-const routingExpanded = ref(false);
 const errorBanner = ref('');
 
 const isAdmin = computed(() => auth.isAdmin);
@@ -116,20 +113,6 @@ const handleDeleteModel = (id: string) =>
 const handleSetDefault = (modelId: string) =>
   void runAction(() => store.updateRouting({ activeModelId: modelId }), '默认模型已切换', '切换默认模型失败');
 
-const handleSetPlanner = (modelId: string) =>
-  void runAction(
-    () => store.updateRouting({ updatePlanner: true, plannerModelId: modelId || null }),
-    '规划模型路由已更新',
-    '更新规划模型失败'
-  );
-
-const handleSetFallback = (modelId: string) =>
-  void runAction(
-    () => store.updateRouting({ updateFallback: true, fallbackModelId: modelId || null }),
-    '备用模型路由已更新',
-    '更新备用模型失败'
-  );
-
 async function handleTestModel(id: string): Promise<void> {
   const res = await runAction(() => store.testModel(id), null, '测试连接失败');
   if (res) {
@@ -171,8 +154,8 @@ onMounted(() => {
 
 <template>
   <div class="flex h-full flex-col gap-4 overflow-y-auto bg-bg p-4" data-testid="ai-settings-tab">
-    <!-- 顶部栏：默认模型与折叠高级路由 -->
-    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card space-y-3">
+    <!-- 顶部栏：默认模型 -->
+    <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <Bot class="size-4 text-action" />
@@ -198,52 +181,6 @@ onMounted(() => {
           <UiButton variant="secondary" size="xs" :disabled="store.loading" data-testid="btn-ai-reload" @click="handleReload">
             <RefreshCw class="size-3.5" :class="{ 'animate-spin': store.loading }" /><span>刷新</span>
           </UiButton>
-        </div>
-      </div>
-
-      <!-- 折叠的高级路由（Planner / Fallback） -->
-      <div v-if="isAdmin" class="border-t border-border pt-2.5">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg cursor-pointer"
-          data-testid="btn-toggle-advanced-routing"
-          @click="routingExpanded = !routingExpanded"
-        >
-          <ChevronDown v-if="routingExpanded" class="size-3.5" /><ChevronRight v-else class="size-3.5" />
-          <span>高级角色路由（规划 / 备用模型，默认全部跟随默认模型）</span>
-        </button>
-
-        <div v-if="routingExpanded" class="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="ai-advanced-routing-panel">
-          <label class="grid gap-1 text-xs">
-            <span class="text-fg-muted">规划模型 (Planner)</span>
-            <select
-              :value="store.routing.plannerModelId ?? ''"
-              :disabled="!canSetDefault || store.mutating"
-              data-testid="ai-planner-model-select"
-              :class="SELECT_CLS"
-              @change="handleSetPlanner(($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">跟随默认模型</option>
-              <option v-for="m in store.enabledModels" :key="m.id" :value="m.id">
-                {{ getAiModelDisplayLabel(m) }} ({{ m.model }})
-              </option>
-            </select>
-          </label>
-          <label class="grid gap-1 text-xs">
-            <span class="text-fg-muted">故障备用模型 (Fallback)</span>
-            <select
-              :value="store.routing.fallbackModelId ?? ''"
-              :disabled="!canSetDefault || store.mutating"
-              data-testid="ai-fallback-model-select"
-              :class="SELECT_CLS"
-              @change="handleSetFallback(($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">不单独指定</option>
-              <option v-for="m in store.enabledModels" :key="m.id" :value="m.id">
-                {{ getAiModelDisplayLabel(m) }} ({{ m.model }})
-              </option>
-            </select>
-          </label>
         </div>
       </div>
     </section>

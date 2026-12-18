@@ -7,17 +7,9 @@ using Microsoft.Extensions.Options;
 
 namespace ClearVision.Product.Infrastructure.AI;
 
-public sealed record AiRoleRoutingSnapshot(
-    string? ActiveModelId,
-    string? PlannerModelId,
-    string? FallbackModelId);
+public sealed record AiRoleRoutingSnapshot(string? ActiveModelId);
 
-public sealed record AiRoleRoutingUpdate(
-    string? ActiveModelId = null,
-    bool UpdatePlanner = false,
-    string? PlannerModelId = null,
-    bool UpdateFallback = false,
-    string? FallbackModelId = null);
+public sealed record AiRoleRoutingUpdate(string? ActiveModelId = null);
 
 /// <summary>
 /// Runtime store for AI providers and model profiles.
@@ -144,9 +136,7 @@ public partial class AiConfigStore
         {
             var active = _models.FirstOrDefault(x => x.IsActive && x.IsEnabled)
                          ?? _models.FirstOrDefault(x => x.IsEnabled);
-            var planner = FindExplicitRoleModelLocked(AiModelConfig.RolePlanner);
-            var fallback = FindExplicitRoleModelLocked(AiModelConfig.RoleFallback);
-            return new AiRoleRoutingSnapshot(active?.Id, planner?.Id, fallback?.Id);
+            return new AiRoleRoutingSnapshot(active?.Id);
         }
     }
 
@@ -475,25 +465,6 @@ public partial class AiConfigStore
         return true;
     }
 
-    public bool SetDefaultForRole(string id, string role)
-    {
-        var normalizedRole = AiModelConfig.NormalizeRoleName(role);
-        lock (_lock)
-        {
-            ReloadAuthoritativeModelsLocked();
-            var candidateModels = _models.Select(CloneModel).ToList();
-            var target = candidateModels.FirstOrDefault(x => x.Id == id);
-            if (target == null)
-                return false;
-
-            BindExclusiveRole(candidateModels, target, normalizedRole);
-            CommitAndActivateCandidateLocked(candidateModels, "set_default_role");
-        }
-
-        _logger.LogInformation("[AiConfigStore] Set default model role {Role}: {Id}", SanitizeLogValue(normalizedRole), SanitizeLogValue(id));
-        return true;
-    }
-
     public AiRoleRoutingSnapshot UpdateRoleRouting(AiRoleRoutingUpdate update)
     {
         lock (_lock)
@@ -511,40 +482,10 @@ public partial class AiConfigStore
                 target.UpdatedAt = DateTimeOffset.UtcNow;
             }
 
-            if (update.UpdatePlanner)
-            {
-                if (string.IsNullOrWhiteSpace(update.PlannerModelId))
-                {
-                    StripRoleFromAll(candidateModels, AiModelConfig.RolePlanner);
-                }
-                else
-                {
-                    var target = candidateModels.FirstOrDefault(x => x.Id == update.PlannerModelId.Trim())
-                        ?? throw new InvalidOperationException($"模型 {update.PlannerModelId} 不存在。");
-                    BindExclusiveRole(candidateModels, target, AiModelConfig.RolePlanner);
-                }
-            }
-
-            if (update.UpdateFallback)
-            {
-                if (string.IsNullOrWhiteSpace(update.FallbackModelId))
-                {
-                    StripRoleFromAll(candidateModels, AiModelConfig.RoleFallback);
-                }
-                else
-                {
-                    var target = candidateModels.FirstOrDefault(x => x.Id == update.FallbackModelId.Trim())
-                        ?? throw new InvalidOperationException($"模型 {update.FallbackModelId} 不存在。");
-                    BindExclusiveRole(candidateModels, target, AiModelConfig.RoleFallback);
-                }
-            }
-
             CommitAndActivateCandidateLocked(candidateModels, "update_role_routing");
             var active = _models.FirstOrDefault(x => x.IsActive && x.IsEnabled)
                          ?? _models.FirstOrDefault(x => x.IsEnabled);
-            var planner = FindExplicitRoleModelLocked(AiModelConfig.RolePlanner);
-            var fallback = FindExplicitRoleModelLocked(AiModelConfig.RoleFallback);
-            return new AiRoleRoutingSnapshot(active?.Id, planner?.Id, fallback?.Id);
+            return new AiRoleRoutingSnapshot(active?.Id);
         }
     }
 
@@ -588,50 +529,6 @@ public partial class AiConfigStore
         TryDeleteLegacyConfigFile();
         _logger.LogInformation("[AiConfigStore] AI 模型配置已重置为默认值");
         return resetModels;
-    }
-
-    private AiModelConfig? FindExplicitRoleModelLocked(string role) =>
-        _models
-            .Where(m => m.IsEnabled &&
-                        AiModelConfig.NormalizeRoleBindings(m.RoleBindings, m.ModelRole)
-                            .Contains(role, StringComparer.OrdinalIgnoreCase))
-            .OrderByDescending(m => m.IsActive)
-            .ThenBy(m => m.Priority ?? 100)
-            .FirstOrDefault();
-
-    private static void StripRoleFromAll(List<AiModelConfig> models, string normalizedRole)
-    {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var model in models)
-        {
-            var current = AiModelConfig.NormalizeRoleBindings(model.RoleBindings, model.ModelRole);
-            if (!current.Contains(normalizedRole, StringComparer.OrdinalIgnoreCase))
-                continue;
-
-            var remaining = current
-                .Where(item => !string.Equals(item, normalizedRole, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (remaining.Count == 0)
-                remaining.Add(AiModelConfig.RoleGeneration);
-
-            model.RoleBindings = remaining;
-            model.ModelRole = remaining[0];
-            model.UpdatedAt = now;
-        }
-    }
-
-    private static void BindExclusiveRole(List<AiModelConfig> models, AiModelConfig target, string normalizedRole)
-    {
-        StripRoleFromAll(models, normalizedRole);
-        target.RoleBindings = AiModelConfig.NormalizeRoleBindings(target.RoleBindings, target.ModelRole);
-        if (!target.RoleBindings.Contains(normalizedRole, StringComparer.OrdinalIgnoreCase))
-            target.RoleBindings.Insert(0, normalizedRole);
-
-        target.ModelRole = normalizedRole;
-        target.Priority = Math.Min(target.Priority ?? 100, 1);
-        target.IsEnabled = true;
-        target.UpdatedAt = DateTimeOffset.UtcNow;
-        target.NormalizeAdvancedFields();
     }
 
     private static void ApplyModelOwnValues(AiModelConfig candidate, AiModelConfig updated, bool updateIsEnabled)
