@@ -6,7 +6,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
-using ClearVision.Product.Infrastructure.AI.Tools;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using Microsoft.CodeAnalysis;
@@ -167,7 +166,7 @@ public static class AuditEngine
             CreateSurface("catalog", "ClearVision.OperatorLibrary.Modules.OperatorModuleCatalog", catalogNames),
             operatorLibrarySurface,
             CreateSurface("infrastructureSource", "ClearVision.Product.Infrastructure/Operators Roslyn source observation", sourceAnalysis.Observations.Keys),
-            CreateSurface("aiContract", "VisionAgentOperatorContractCatalog", aiNames)
+            CreateSurface("aiContract", "AgentV2 OperatorFactory.GetAllMetadata", aiNames)
         };
 
         var identityDifferences = BuildIdentityDifferences(surfaces);
@@ -572,50 +571,13 @@ public static class AuditEngine
         IReadOnlyList<string> aiNames,
         IReadOnlyDictionary<string, OperatorMetadata> factoryByName)
     {
-        var aiCatalog = new VisionAgentOperatorContractCatalog(new OperatorFactory());
         var knownParameterNames = metadata
             .SelectMany(item =>
                 item.Parameters.Select(parameter => parameter.Name)
                     .Concat(item.ParameterConstraints.Select(constraint => constraint.Parameter)))
             .ToHashSet(Comparer);
 
-        foreach (var contract in aiCatalog.Operators.OrderBy(item => item.OperatorType, Comparer))
-        {
-            var canonical = Canonicalize(contract.OperatorType);
-            if (!factoryByName.TryGetValue(canonical, out var operatorMetadata))
-            {
-                findings.Add(new AuditFinding(
-                    "EXPLICIT_PARAMETER_REFERENCE_UNRESOLVED",
-                    "warning",
-                    "medium",
-                    "candidate",
-                    contract.OperatorType,
-                    "operator",
-                    ["VisionAgentOperatorContractCatalog contains an operator without a factory metadata identity."],
-                    "Agent-visible contract coverage may refer to a supplemental or unavailable operator.",
-                    "Confirm whether the contract is intentionally supplemental; otherwise bind it to the factory metadata."));
-                continue;
-            }
-
-            foreach (var parameter in contract.Parameters.OrderBy(item => item.Name, Comparer))
-            {
-                if (operatorMetadata.Parameters.Any(item => item.Name.Equals(parameter.Name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    continue;
-                }
-
-                findings.Add(new AuditFinding(
-                    "EXPLICIT_PARAMETER_REFERENCE_UNRESOLVED",
-                    "warning",
-                    "high",
-                    "confirmed",
-                    canonical,
-                    parameter.Name,
-                    [$"VisionAgentOperatorContractCatalog.{contract.OperatorType}.Parameters references {parameter.Name}; factory metadata does not define it."],
-                    "Agent-generated flows may emit a parameter that the runtime factory cannot resolve.",
-                    "Align the formal AI contract with OperatorFactory metadata or remove the explicit reference."));
-            }
-        }
+        _ = factoryByName;
 
         var frontendRoot = Path.Combine(
             repoRoot,
@@ -973,8 +935,8 @@ public static class AuditEngine
 
     private static IReadOnlyList<string> ReadAiContractIdentities(OperatorFactory factory)
     {
-        return new VisionAgentOperatorContractCatalog(factory).Operators
-            .Select(item => Canonicalize(item.OperatorType))
+        return factory.GetAllMetadata()
+            .Select(item => Canonicalize(item.Type.ToString()))
             .Distinct(Comparer)
             .OrderBy(item => item, Comparer)
             .ToArray();

@@ -1,13 +1,12 @@
 using System.Text.Json;
 using ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Application.Services;
-using ClearVision.Product.Core.AI.Tools;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Interfaces;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
-using ClearVision.Product.Infrastructure.AI.Tools;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
@@ -51,14 +50,10 @@ public sealed class OperatorProductMetadataGovernanceTests
         var service = new OperatorService(Substitute.For<IOperatorRepository>(), factory);
         var application = (await service.GetLibraryAsync())
             .ToDictionary(item => Enum.Parse<OperatorType>(item.Type));
-        var aiContracts = new VisionAgentOperatorContractCatalog(factory).Operators
-            .ToDictionary(item => Enum.Parse<OperatorType>(item.OperatorType));
+        var tools = CreateAgentV2Tools(factory);
 
         scanned.Should().HaveCount(runtime.Count);
         application.Should().HaveCount(runtime.Count);
-        aiContracts.Should().HaveCount(runtime.Count);
-        VisionAgentReadOnlyCatalog.Operators.Should().HaveCount(runtime.Count);
-        VisionAgentReadOnlyCatalog.Schemas.Should().HaveCount(runtime.Count);
 
         foreach (var (type, metadata) in runtime)
         {
@@ -85,47 +80,21 @@ public sealed class OperatorProductMetadataGovernanceTests
             dto.ImageInputContracts.Should().BeEquivalentTo(metadata.ImageInputContracts);
             dto.ImageInputContractPresentations.Should().BeEquivalentTo(metadata.ImageInputContractPresentations);
 
-            var ai = aiContracts[type];
-            ai.DisplayName.Should().Be(metadata.DisplayName, type.ToString());
-            ai.CategoryId.Should().Be(metadata.CategoryId, type.ToString());
-            ai.CategoryOrder.Should().Be(OperatorCategoryCatalog.GetOrder(metadata.CategoryId), type.ToString());
-            ai.Category.Should().Be(metadata.Category, type.ToString());
-            ai.Lifecycle.Should().Be(metadata.Lifecycle, type.ToString());
-            ai.QualityState.Should().BeEquivalentTo(metadata.QualityState, type.ToString());
-            ai.DefaultHidden.Should().Be(metadata.DefaultHidden, type.ToString());
-            ai.DefaultAiRecommendation.Should().Be(
-                ImageContractPresentationBuilder.IsDefaultAiRecommendation(
-                    metadata.Lifecycle,
-                    metadata.ImageInputContracts),
-                type.ToString());
-            ai.RequiresLifecycleDisclosure.Should().Be(
-                ImageContractPresentationBuilder.RequiresAiDisclosure(
-                    metadata.Lifecycle,
-                    metadata.ImageInputContracts),
-                type.ToString());
-            ai.InputPorts.Select(item => item.Name).Should().Equal(metadata.InputPorts.Select(item => item.Name));
-            ai.OutputPorts.Select(item => item.Name).Should().Equal(metadata.OutputPorts.Select(item => item.Name));
-            ai.Parameters.Select(item => item.Name).Should().Equal(metadata.Parameters.Select(item => item.Name));
-            ai.ParameterConstraints.Should().BeEquivalentTo(metadata.ParameterConstraints);
-            ai.OutputAvailabilityRules.Should().BeEquivalentTo(metadata.OutputAvailabilityRules);
-            ai.ImageInputContracts.Should().BeEquivalentTo(metadata.ImageInputContracts);
-
-            var schema = VisionAgentReadOnlyCatalog.Schemas[type.ToString()];
-            schema.Metadata.Type.Should().Be(metadata.Type);
-            schema.CategoryId.Should().Be(metadata.CategoryId);
-            schema.Lifecycle.Should().Be(metadata.Lifecycle);
-            schema.QualityState.Should().BeEquivalentTo(metadata.QualityState, type.ToString());
-            schema.InputPorts.Should().Equal(metadata.InputPorts.Select(item => item.Name));
-            schema.OutputPorts.Should().Equal(metadata.OutputPorts.Select(item => item.Name));
-            schema.Parameters.Select(item => item.Name).Should().Equal(metadata.Parameters.Select(item => item.Name));
-            schema.ParameterConstraints.Should().BeEquivalentTo(metadata.ParameterConstraints);
-            schema.OutputAvailabilityRules.Should().BeEquivalentTo(metadata.OutputAvailabilityRules);
-            schema.ImageInputContracts.Should().BeEquivalentTo(metadata.ImageInputContracts);
+            using var specDoc = JsonDocument.Parse(tools.GetOperatorSpec(type.ToString()));
+            var spec = specDoc.RootElement;
+            spec.GetProperty("found").GetBoolean().Should().BeTrue(type.ToString());
+            spec.GetProperty("displayName").GetString().Should().Be(metadata.DisplayName, type.ToString());
+            spec.GetProperty("inputPorts").EnumerateArray().Select(item => item.GetProperty("name").GetString())
+                .Should().Equal(metadata.InputPorts.Select(item => item.Name));
+            spec.GetProperty("outputPorts").EnumerateArray().Select(item => item.GetProperty("name").GetString())
+                .Should().Equal(metadata.OutputPorts.Select(item => item.Name));
+            spec.GetProperty("parameters").EnumerateArray().Select(item => item.GetProperty("name").GetString())
+                .Should().Equal(metadata.Parameters.Select(item => item.Name));
         }
     }
 
     [Fact]
-    public async Task LifecyclePolicy_ShouldHideCompatibilityOperatorsAndDiscloseNonStableOperators()
+    public void LifecyclePolicy_ShouldHideCompatibilityOperatorsAndDiscloseNonStableOperators()
     {
         var factory = new OperatorFactory();
         var metadata = factory.GetAllMetadata().ToDictionary(item => item.Type);
@@ -142,53 +111,28 @@ public sealed class OperatorProductMetadataGovernanceTests
         OperatorLifecyclePolicy.IsDefaultAiRecommendation(OperatorLifecycle.Reference).Should().BeFalse();
         OperatorLifecyclePolicy.IsDefaultAiRecommendation(OperatorLifecycle.Legacy).Should().BeFalse();
 
-        var tool = new OperatorCatalogTool();
-        var defaultResult = await tool.ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new { keyword = "形态学（旧版）", topN = 50 }),
-            CancellationToken.None);
-        GetOperatorTypes(defaultResult).Should().NotContain(nameof(OperatorType.Morphology));
-
-        var compatibilityResult = await tool.ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new { keyword = "形态学（旧版）", topN = 50, includeCompatibility = true }),
-            CancellationToken.None);
-        GetOperatorTypes(compatibilityResult).Should().Contain(nameof(OperatorType.Morphology));
-
-        var referenceResult = await tool.ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new { keyword = "亚像素边缘", topN = 50 }),
-            CancellationToken.None);
-        var referencePayload = JsonSerializer.SerializeToElement(referenceResult.Data);
-        var reference = referencePayload.GetProperty("operators")
-            .EnumerateArray()
-            .Single(item => item.GetProperty("operatorType").GetString() == nameof(OperatorType.SubpixelEdgeDetection));
-        reference.GetProperty("defaultAiRecommendation").GetBoolean().Should().BeFalse();
-        reference.GetProperty("requiresLifecycleDisclosure").GetBoolean().Should().BeTrue();
+        var tools = CreateAgentV2Tools(factory);
+        GetAgentV2OperatorTypes(tools.SearchOperators(query: "形态学", limit: 40))
+            .Should().NotContain(nameof(OperatorType.Morphology));
+        GetAgentV2OperatorTypes(tools.SearchOperators(query: "亚像素边缘", limit: 40))
+            .Should().Contain(nameof(OperatorType.SubpixelEdgeDetection));
 
         var compatibilityOnlyMetadata = metadata.Values
             .FirstOrDefault(item => ImageContractPresentationBuilder.Summarize(item.ImageInputContracts).CompatibilityOnly);
         if (compatibilityOnlyMetadata is not null)
         {
-            var compatibilityOnlyResult = await tool.ExecuteAsync(
-                new VisionAgentToolContext(),
-                JsonSerializer.SerializeToElement(new
-                {
-                    keyword = compatibilityOnlyMetadata.Type.ToString(),
-                    topN = 50
-                }),
-                CancellationToken.None);
-            var compatibilityOnlyPayload = JsonSerializer.SerializeToElement(compatibilityOnlyResult.Data);
-            var compatibilityOnly = compatibilityOnlyPayload.GetProperty("operators")
-                .EnumerateArray()
-                .Single(item => item.GetProperty("operatorType").GetString() == compatibilityOnlyMetadata.Type.ToString());
-            compatibilityOnly.GetProperty("defaultAiRecommendation").GetBoolean().Should().BeFalse();
-            compatibilityOnly.GetProperty("requiresLifecycleDisclosure").GetBoolean().Should().BeTrue();
-            var imageContractSummary = compatibilityOnly.GetProperty("imageContract");
-            imageContractSummary.GetProperty("CompatibilityOnly").GetBoolean().Should().BeTrue();
-            imageContractSummary.GetProperty("HasProductionSupport").GetBoolean().Should().BeFalse();
-            imageContractSummary.GetProperty("EvidenceSummary").GetString()
-                .Should().Be(ImageContractPresentationBuilder.LegacyCompatibilityNotice);
+            var summary = ImageContractPresentationBuilder.Summarize(compatibilityOnlyMetadata.ImageInputContracts);
+            ImageContractPresentationBuilder.IsDefaultAiRecommendation(
+                    compatibilityOnlyMetadata.Lifecycle,
+                    compatibilityOnlyMetadata.ImageInputContracts)
+                .Should().BeFalse();
+            ImageContractPresentationBuilder.RequiresAiDisclosure(
+                    compatibilityOnlyMetadata.Lifecycle,
+                    compatibilityOnlyMetadata.ImageInputContracts)
+                .Should().BeTrue();
+            summary.CompatibilityOnly.Should().BeTrue();
+            summary.HasProductionSupport.Should().BeFalse();
+            summary.EvidenceSummary.Should().Be(ImageContractPresentationBuilder.LegacyCompatibilityNotice);
         }
 
         factory.CreateOperator(OperatorType.Morphology, "旧版形态学", 1, 2).Type
@@ -433,52 +377,26 @@ public sealed class OperatorProductMetadataGovernanceTests
     }
 
     [Fact]
-    public async Task OperatorSchemaTool_ShouldReturnCompactCompleteExactImageContract()
+    public void AgentV2OperatorSpec_ScriptOperator_ShouldExposeOnlyExpressionLanguage()
     {
-        var result = await new OperatorSchemaTool().ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new { operatorType = nameof(OperatorType.SharpnessEvaluation) }),
-            CancellationToken.None);
+        var tools = CreateAgentV2Tools(new OperatorFactory());
+        var json = tools.GetOperatorSpec(nameof(OperatorType.ScriptOperator));
 
-        result.Success.Should().BeTrue(result.ErrorMessage);
-        var json = JsonSerializer.Serialize(result.Data);
-        json.Length.Should().BeLessThanOrEqualTo(new VisionAgentToolContext().MaxToolResultChars);
-        json.Should().Contain("VerifiedSupport");
-        json.Should().Contain("VerifiedRejection");
-
-        var detailResult = await new OperatorSchemaTool().ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new
-            {
-                operatorType = nameof(OperatorType.SharpnessEvaluation),
-                imageMode = "Laplacian:PerMethodDefault:FullOverlay"
-            }),
-            CancellationToken.None);
-        detailResult.Success.Should().BeTrue(detailResult.ErrorMessage);
-        var detailJson = JsonSerializer.Serialize(detailResult.Data);
-        detailJson.Length.Should().BeLessThanOrEqualTo(new VisionAgentToolContext().MaxToolResultChars);
-        detailJson.Should().Contain("\"Variants\"");
-    }
-
-    [Fact]
-    public async Task OperatorSchemaTool_ScriptOperator_ShouldExposeOnlyExpressionLanguage()
-    {
-        var result = await new OperatorSchemaTool().ExecuteAsync(
-            new VisionAgentToolContext(),
-            JsonSerializer.SerializeToElement(new { operatorType = nameof(OperatorType.ScriptOperator) }),
-            CancellationToken.None);
-
-        result.Success.Should().BeTrue(result.ErrorMessage);
-        var json = JsonSerializer.Serialize(result.Data);
         json.Should().Contain("CSharpExpression");
         json.Should().NotContain("CSharpScript");
     }
 
-    private static IReadOnlyList<string> GetOperatorTypes(VisionAgentToolResult result)
+    private static AgentV2VisionTools CreateAgentV2Tools(IOperatorFactory factory) =>
+        new(
+            factory,
+            new AgentV2FlowDraftBuilder(factory),
+            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionEngine>()),
+            new AgentV2SessionState(Path.GetTempPath()));
+
+    private static IReadOnlyList<string> GetAgentV2OperatorTypes(string searchJson)
     {
-        result.Success.Should().BeTrue();
-        var payload = JsonSerializer.SerializeToElement(result.Data);
-        return payload.GetProperty("operators")
+        using var doc = JsonDocument.Parse(searchJson);
+        return doc.RootElement.GetProperty("operators")
             .EnumerateArray()
             .Select(item => item.GetProperty("operatorType").GetString()!)
             .ToList();

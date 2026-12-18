@@ -1,8 +1,8 @@
 using System.Text.Json;
-using ClearVision.Product.Core.DTOs;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.AI;
+using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Services;
 using FluentAssertions;
 
@@ -23,8 +23,6 @@ public sealed class IndustrialTemplateLibraryTests
         "参考图表面缺陷检测",
         "清晰度对焦质量门"
     ];
-
-    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     [Fact(DisplayName = "FlowTemplateService - 新增传统视觉模板应可解析且不依赖深度学习")]
     public async Task FlowTemplateService_NewIndustrialTemplates_ShouldBeParseableAndTraditional()
@@ -56,10 +54,10 @@ public sealed class IndustrialTemplateLibraryTests
                 document.RootElement.GetProperty("parametersNeedingReview").EnumerateObject()
                     .Should().NotBeEmpty();
 
-                var flow = DeserializeFlow(template);
-                flow.Operators.Select(item => item.OperatorType).Should().NotContain("DeepLearning");
-                flow.Operators.Select(item => item.OperatorType).Should().Contain("ResultOutput");
-                flow.Connections.Should().NotBeEmpty();
+                var (nodes, connections) = ParseTemplateDraft(template);
+                nodes.Select(item => item.OperatorType).Should().NotContain("DeepLearning");
+                nodes.Select(item => item.OperatorType).Should().Contain("ResultOutput");
+                connections.Should().NotBeEmpty();
             }
         }
         finally
@@ -68,7 +66,7 @@ public sealed class IndustrialTemplateLibraryTests
         }
     }
 
-    [Fact(DisplayName = "FlowTemplateService - 新增工业模板端口应通过 AI 校验器")]
+    [Fact(DisplayName = "FlowTemplateService - 新增工业模板端口应通过流程建图校验")]
     public async Task FlowTemplateService_NewIndustrialTemplates_ShouldUseValidOperatorPorts()
     {
         var tempRoot = CreateTempRoot();
@@ -81,17 +79,15 @@ public sealed class IndustrialTemplateLibraryTests
                 .ToList();
 
             templates.Should().HaveCount(NewTraditionalTemplateNames.Length);
-            var validator = new AiFlowValidator(new OperatorFactory());
+            var builder = new AgentV2FlowDraftBuilder(new OperatorFactory());
 
             foreach (var template in templates)
             {
-                var flow = DeserializeFlow(template);
-                var result = validator.Validate(flow);
+                var (nodes, connections) = ParseTemplateDraft(template);
+                var result = builder.BuildDraft(nodes, connections, new AgentV2SessionState(tempRoot), template.Name);
 
-                result.IsValid.Should().BeTrue($"{template.Name} should be structurally valid: {string.Join(Environment.NewLine, result.Errors)}");
-                result.Diagnostics
-                    .Where(IsPortContractDiagnostic)
-                    .Should().BeEmpty($"{template.Name} should only use declared operator ports and compatible port types");
+                result.Success.Should().BeTrue($"{template.Name} should be structurally valid: {string.Join(Environment.NewLine, result.Errors)}");
+                result.Errors.Should().BeEmpty($"{template.Name} should only use declared operator ports and compatible port types");
             }
         }
         finally
@@ -138,31 +134,41 @@ public sealed class IndustrialTemplateLibraryTests
         }
     }
 
-    private static AiGeneratedFlowJson DeserializeFlow(FlowTemplate template)
+    private static (List<DraftNodeInput> Nodes, List<DraftConnectionInput> Connections) ParseTemplateDraft(FlowTemplate template)
     {
-        var flow = JsonSerializer.Deserialize<AiGeneratedFlowJson>(template.FlowJson, JsonOptions);
-        flow.Should().NotBeNull();
-        return flow!;
-    }
-
-    private static bool IsPortContractDiagnostic(AiValidationDiagnostic diagnostic)
-    {
-        return diagnostic.Code is
-            "missing_source_operator" or
-            "missing_target_operator" or
-            "missing_output_port" or
-            "missing_input_port" or
-            "incompatible_port_type";
-    }
-
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions
+        using var document = JsonDocument.Parse(template.FlowJson);
+        var root = document.RootElement;
+        var nodes = new List<DraftNodeInput>();
+        foreach (var op in root.GetProperty("operators").EnumerateArray())
         {
-            PropertyNameCaseInsensitive = true
-        };
-        options.Converters.Add(new FlexibleStringDictionaryJsonConverter());
-        return options;
+            Dictionary<string, JsonElement>? parameters = null;
+            if (op.TryGetProperty("parameters", out var paramEl) && paramEl.ValueKind == JsonValueKind.Object)
+            {
+                parameters = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                foreach (var prop in paramEl.EnumerateObject())
+                {
+                    parameters[prop.Name] = prop.Value.Clone();
+                }
+            }
+
+            nodes.Add(new DraftNodeInput(
+                op.GetProperty("tempId").GetString() ?? string.Empty,
+                op.GetProperty("operatorType").GetString() ?? string.Empty,
+                op.TryGetProperty("displayName", out var displayName) ? displayName.GetString() : null,
+                parameters));
+        }
+
+        var connections = new List<DraftConnectionInput>();
+        foreach (var conn in root.GetProperty("connections").EnumerateArray())
+        {
+            connections.Add(new DraftConnectionInput(
+                conn.GetProperty("sourceTempId").GetString() ?? string.Empty,
+                conn.GetProperty("sourcePortName").GetString() ?? string.Empty,
+                conn.GetProperty("targetTempId").GetString() ?? string.Empty,
+                conn.GetProperty("targetPortName").GetString() ?? string.Empty));
+        }
+
+        return (nodes, connections);
     }
 
     private static string CreateTempRoot()

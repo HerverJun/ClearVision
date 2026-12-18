@@ -14,7 +14,6 @@ using ClearVision.Product.Desktop.PreviewArtifacts;
 using ClearVision.Product.Desktop.Station;
 using ClearVision.Product.Desktop.Triggers;
 using ClearVision.Product.Infrastructure.AI;
-using ClearVision.Product.Infrastructure.AI.AgentRun;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using ClearVision.Product.Infrastructure.Logging;
 using ClearVision.Product.Infrastructure.Metrics;
@@ -156,9 +155,34 @@ static class Program
         string? installPath = null)
     {
         var defaultStorePath = string.IsNullOrWhiteSpace(dataPath)
-            ? ConversationalFlowService.ResolveStoragePath()
+            ? ResolveDefaultConversationLeasePath()
             : dataPath.Trim();
         return BuildStoreLeaseMutexName("conversation", defaultStorePath, userName);
+    }
+
+    private static string ResolveDefaultConversationLeasePath() =>
+        Path.Combine(
+            Path.GetFullPath(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "ClearVision")),
+            "conversation_sessions.json");
+
+    private static string ResolveDefaultGovernanceLeaseDirectory()
+    {
+        var configured = Environment.GetEnvironmentVariable("CV_AGENT_RUN_EVENT_STORE");
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return configured;
+        }
+
+        var governanceStore = Environment.GetEnvironmentVariable("CV_RUNTIME_PREVIEW_GOVERNANCE_STORE");
+        if (!string.IsNullOrWhiteSpace(governanceStore))
+        {
+            return governanceStore;
+        }
+
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(localAppData, "ClearVision", "RuntimePreviewGovernance");
     }
 
     internal static string BuildStoreLeaseMutexName(
@@ -176,8 +200,8 @@ static class Program
     {
         return TryAcquireStoreLeaseMutexes(
             [
-                ConversationalFlowService.ResolveStoragePath(),
-                AgentRunEventStore.GetDefaultDirectory()
+                ResolveDefaultConversationLeasePath(),
+                ResolveDefaultGovernanceLeaseDirectory()
             ],
             out mutexes);
     }
@@ -360,7 +384,6 @@ static class Program
         app.MapVisionApiEndpoints();
         app.MapSettingsEndpoints();
         app.MapTemplateMaintenanceEndpoints();
-        app.MapAgentRunEndpoints();
         app.MapVisionAgentV2Endpoints();
         app.MapPlcEndpoints();
         app.MapTcpEndpoints();
