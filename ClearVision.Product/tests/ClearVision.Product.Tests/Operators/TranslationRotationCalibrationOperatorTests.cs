@@ -378,4 +378,181 @@ public class TranslationRotationCalibrationOperatorTests
                 $"matrix[{row}][{column}] expected {expected[row][column]:G17}, actual {actual[row][column]:G17}");
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPortCalibrationPointsAndDefaultParameter_ShouldPassStaticValidationAndExecute()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "LeastSquares" },
+            { "CalibrationPoints", "[]" }
+        });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+
+        var unwired = await sut.ExecuteAsync(op, null);
+        Assert.False(unwired.IsSuccess);
+
+        var wired = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["CalibrationPoints"] = BuildKnownTransformPoints(10)
+        });
+        Assert.True(wired.IsSuccess, wired.ErrorMessage);
+        AssertMatricesClose(ReadMatrix(wired), ExpectedMatrix(), 1e-12);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithExtremeGeodeticOffsetAnd1e120Scale_ShouldRemainFiniteAndIsolateInactiveParameters()
+    {
+        var sut = CreateSut();
+        const double offset = 1e8;
+        const double rad = 22.0 * Math.PI / 180.0;
+        var cos = Math.Cos(rad);
+        var sin = Math.Sin(rad);
+        var local = new[] { (0.0, 0.0), (1e-3, 0.0), (0.0, 1e-3), (1e-3, 1e-3), (2e-3, 0.5e-3) };
+        var geodeticPoints = JsonSerializer.Serialize(local.Select(p => new
+        {
+            imageX = offset + p.Item1,
+            imageY = -offset + p.Item2,
+            robotX = (2.0 * offset) + ((cos * p.Item1) - (sin * p.Item2)),
+            robotY = (3.0 * offset) + ((sin * p.Item1) + (cos * p.Item2))
+        }));
+
+        var geodeticOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "SVD",
+            ["RobustMode"] = "None",
+            ["CalibrationPoints"] = geodeticPoints,
+            ["RobustResidualThreshold"] = -999.0,
+            ["RobustMaxIterations"] = "corrupted",
+            ["RobustMinInlierRatio"] = "NaN",
+            ["HuberDelta"] = true
+        });
+        Assert.True(sut.ValidateParameters(geodeticOp).IsValid);
+        var geodeticRes = await sut.ExecuteAsync(geodeticOp, null);
+        Assert.True(geodeticRes.IsSuccess, geodeticRes.ErrorMessage);
+        Assert.True(Math.Abs((double)geodeticRes.OutputData!["RotationDeg"] - 22.0) < 1e-3);
+        Assert.True(double.IsFinite((double)geodeticRes.OutputData["CalibrationError"]));
+
+        const double huge = 1e120;
+        var hugeCoords = new[] { (-huge, -huge), (huge, -huge), (-huge, huge), (huge, huge), (2 * huge, 0.0) };
+        var hugePoints = JsonSerializer.Serialize(hugeCoords.Select(p => new
+        {
+            imageX = p.Item1,
+            imageY = p.Item2,
+            robotX = -2.0 * p.Item2,
+            robotY = 2.0 * p.Item1
+        }));
+        var hugeOp = CreateOperator(new Dictionary<string, object>
+        {
+            ["Method"] = "LeastSquares",
+            ["RobustMode"] = "Ransac",
+            ["RobustResidualThreshold"] = 0.30,
+            ["HuberDelta"] = "NaN",
+            ["CalibrationPoints"] = hugePoints
+        });
+        Assert.True(sut.ValidateParameters(hugeOp).IsValid);
+        var hugeRes = await sut.ExecuteAsync(hugeOp, null);
+        Assert.True(hugeRes.IsSuccess, hugeRes.ErrorMessage);
+        Assert.True(Math.Abs((double)hugeRes.OutputData!["RotationDeg"] - 90.0) < 1e-9);
+        Assert.True(double.IsFinite((double)hugeRes.OutputData["AllPointCalibrationError"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOptionalImageAcrossSupportedDepthsAndChannels_ShouldRenderBgr8CanvasAndClipExtremeCoordinates()
+    {
+        var sut = CreateSut();
+        var matrix = ExpectedMatrix();
+        var rawPoints = new (double X, double Y, double OutlierOffset)[]
+        {
+            (15.0, 20.0, 0.0),
+            (60.0, 20.0, 0.0),
+            (15.0, 55.0, 0.0),
+            (60.0, 55.0, 0.0),
+            (1e9, -1e9, 0.0),
+            (35.0, 35.0, 45.0)
+        };
+        var pointsJson = JsonSerializer.Serialize(rawPoints.Select(p => new
+        {
+            imageX = p.X,
+            imageY = p.Y,
+            robotX = (matrix[0][0] * p.X) + (matrix[0][1] * p.Y) + matrix[0][2] + p.OutlierOffset,
+            robotY = (matrix[1][0] * p.X) + (matrix[1][1] * p.Y) + matrix[1][2] - p.OutlierOffset
+        }));
+
+        var admittedTypes = new[]
+        {
+            OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.MatType.CV_8UC3, OpenCvSharp.MatType.CV_8UC4,
+            OpenCvSharp.MatType.CV_16UC1, OpenCvSharp.MatType.CV_16UC3, OpenCvSharp.MatType.CV_16UC4,
+            OpenCvSharp.MatType.CV_32FC1, OpenCvSharp.MatType.CV_32FC3, OpenCvSharp.MatType.CV_32FC4
+        };
+
+        foreach (var matType in admittedTypes)
+        {
+            var op = CreateOperator(new Dictionary<string, object>
+            {
+                ["Method"] = "LeastSquares",
+                ["RobustMode"] = "Ransac",
+                ["CalibrationPoints"] = pointsJson
+            });
+
+            using var mat = new OpenCvSharp.Mat(80, 96, matType, new OpenCvSharp.Scalar(32, 64, 96, 255));
+            using var wrapper = new ImageWrapper(mat.Clone());
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = wrapper.AddRef()
+            });
+
+            Assert.True(result.IsSuccess, $"{matType}: {result.ErrorMessage}");
+            using var outImg = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+            Assert.Equal(OpenCvSharp.MatType.CV_8UC3, outImg.MatReadOnly.Type());
+            Assert.Equal(96, outImg.Width);
+            Assert.Equal(80, outImg.Height);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatImageOrLowercaseInvalidImageKey_ShouldFailClosedWithContractCode()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["CalibrationPoints"] = BuildKnownTransformPoints(8)
+        });
+
+        using (var nanMat = new OpenCvSharp.Mat(32, 32, OpenCvSharp.MatType.CV_32FC1, new OpenCvSharp.Scalar(0.5)))
+        {
+            nanMat.Set(4, 5, float.NaN);
+            using var nanWrapper = new ImageWrapper(nanMat.Clone());
+            var nanRes = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = nanWrapper.AddRef() });
+            Assert.False(nanRes.IsSuccess);
+            Assert.Contains("IMAGE_NONFINITE_INPUT", nanRes.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        using (var nanLowerMat = new OpenCvSharp.Mat(32, 32, OpenCvSharp.MatType.CV_32FC3, new OpenCvSharp.Scalar(0.2, 0.4, 0.6)))
+        {
+            nanLowerMat.Set(2, 3, new OpenCvSharp.Vec3f(0.1f, float.PositiveInfinity, 0.3f));
+            using var nanLowerWrapper = new ImageWrapper(nanLowerMat.Clone());
+            var nanLowerRes = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["image"] = nanLowerWrapper.AddRef() });
+            Assert.False(nanLowerRes.IsSuccess);
+            Assert.Contains("IMAGE_NONFINITE_INPUT", nanLowerRes.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        using (var depth64Mat = new OpenCvSharp.Mat(32, 32, OpenCvSharp.MatType.CV_64FC1, new OpenCvSharp.Scalar(1.0)))
+        using (var depth64Wrapper = new ImageWrapper(depth64Mat.Clone()))
+        {
+            var depthRes = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["image"] = depth64Wrapper.AddRef() });
+            Assert.False(depthRes.IsSuccess);
+            Assert.Contains("IMAGE_DEPTH_UNSUPPORTED", depthRes.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        using (var twoChMat = new OpenCvSharp.Mat(32, 32, OpenCvSharp.MatType.CV_8UC2, new OpenCvSharp.Scalar(10, 20)))
+        using (var twoChWrapper = new ImageWrapper(twoChMat.Clone()))
+        {
+            var chRes = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["image"] = twoChWrapper.AddRef() });
+            Assert.False(chRes.IsSuccess);
+            Assert.Contains("IMAGE_CHANNELS_UNSUPPORTED", chRes.ErrorMessage, StringComparison.Ordinal);
+        }
+    }
 }
