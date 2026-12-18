@@ -1,6 +1,9 @@
 // PhaseClosureOperator.cs
 // 相位解缠绕算子
 
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -19,13 +22,17 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.0.1"
 )]
 [OperatorImageContractProvider(typeof(PhaseClosureImageContractProvider))]
+[OperatorGenerationDependency(typeof(PhaseClosureCore))]
+[OperatorGenerationDependency(typeof(PhaseClosureImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [AlgorithmInfo(
     Name = "Itoh 行列积分与质量图优先引导二维相位解缠绕",
-    CoreApi = "PrepareWrappedPhaseInput(CV_32FC1 包裹相位归一化) -> ItohUnwrap / QualityGuidedUnwrap(PriorityQueue) / FloodFillUnwrap -> DetectDiscontinuities, Cv2.Sobel/ApplyColorMap",
-    ImplementationStrategy = "将输入图像归一化并折叠至 (-π, π] 单精度包裹相位图，按配置执行 Itoh 先行后列一维包裹相位差分积分、基于 Sobel 梯度倒数（或外部质量图）的优先队列质量引导扩展、或四邻域广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场，并同步输出 2π 跳变不连续掩膜与三联伪彩可视化图像。",
+    CoreApi = "PhaseClosureCore(TryPrepareWrappedPhaseFromGrayscaleDoubles / ItohUnwrapRadians / QualityGuidedUnwrapRadians / FloodFillUnwrapRadians / DetectDiscontinuities / TryQuantizeToDisplayBytes) + Cv2.CheckRange / Cv2.ApplyColorMap",
+    ImplementationStrategy = "前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、或四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。",
     TimeComplexity = "质量引导模式（quality）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H)",
     TypicalLatency = "22 个合成 Golden 基准用例实测平均 1.429 ms，最大 4.590 ms",
-    SpaceComplexity = "O(W*H)（32 位浮点包裹/解缠相位矩阵、访问标记、优先队列与三联可视化缓冲）",
+    SpaceComplexity = "O(W*H)（包裹/解缠相位缓冲、访问标记、确定性优先队列与三联可视化画布）",
     SuitableUseCases = new[]
     {
         "相邻像素真实相位步长满足平滑采样条件（|Δφ| < π）的连续二维包裹相位图解缠绕。",
@@ -53,8 +60,6 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "横向三联拼接伪彩色可视化图像（依次显示包裹相位 Wrapped、解缠相位 Unwrapped 及不连续掩膜叠加图）。")]
 public class PhaseClosureOperator : OperatorBase
 {
-    private const double TwoPi = 2.0 * Math.PI;
-
     public override OperatorType OperatorType => OperatorType.PhaseClosure;
 
     public PhaseClosureOperator(ILogger<PhaseClosureOperator> logger) : base(logger) { }
@@ -64,366 +69,533 @@ public class PhaseClosureOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "PhaseImage", out var phaseWrapper) || phaseWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!PhaseClosureCore.TryNormalizeInputPortKeys(inputs, out var keyError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(keyError));
+        }
+
+        if (inputs is null ||
+            !inputs.TryGetValue("PhaseImage", out var rawPhase) ||
+            IsNullOrJsonNull(rawPhase))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("PhaseImage required."));
         }
 
+        if (!TryGetInputImage(inputs, "PhaseImage", out var phaseWrapper) || phaseWrapper is null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("PhaseImage must be a valid image."));
+        }
+
+        ImageWrapper? qualityWrapper = null;
+        if (inputs.TryGetValue("QualityMap", out var rawQuality) && !IsNullOrJsonNull(rawQuality))
+        {
+            if (!TryGetInputImage(inputs, "QualityMap", out qualityWrapper) || qualityWrapper is null)
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("QualityMap must be a valid image."));
+            }
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
         var sourcePhase = phaseWrapper.GetMat();
-        if (sourcePhase.Empty())
+        if (sourcePhase.Empty() || sourcePhase.Rows <= 0 || sourcePhase.Cols <= 0)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("PhaseImage is empty."));
         }
 
-        var wavelength = GetDouble(inputs, "Wavelength", 0.0);
-        var method = GetString(inputs, "UnwrapMethod", "itoh").Trim().ToLowerInvariant();
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-
-        using var wrappedPhase = PrepareWrappedPhaseInput(sourcePhase);
-        using var qualityMap = TryGetOptionalQualityMap(inputs);
-        if (qualityMap != null && (qualityMap.Empty() || qualityMap.Size() != wrappedPhase.Size()))
+        if (!PhaseClosureCore.TryValidateImageLayout(
+                sourcePhase.Cols,
+                sourcePhase.Rows,
+                sourcePhase.Depth(),
+                sourcePhase.Channels(),
+                "PhaseImage",
+                out var phaseLayoutError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("QualityMap must match PhaseImage dimensions."));
+            return Task.FromResult(OperatorExecutionOutput.Failure(phaseLayoutError));
         }
 
-        Mat unwrappedPhase;
-        double quality;
-
-        switch (method)
+        Mat? sourceQuality = null;
+        if (qualityWrapper is not null)
         {
-            case "quality":
-                (unwrappedPhase, quality) = QualityGuidedUnwrap(wrappedPhase, qualityMap);
-                break;
-            case "floodfill":
-                (unwrappedPhase, quality) = FloodFillUnwrap(wrappedPhase);
-                break;
-            case "itoh":
-            default:
-                (unwrappedPhase, quality) = ItohUnwrap(wrappedPhase);
-                break;
-        }
-
-        var scaledPhase = wavelength > 0
-            ? ConvertPhaseToPhysicalDisplacement(unwrappedPhase, wavelength)
-            : unwrappedPhase.Clone();
-        unwrappedPhase.Dispose();
-
-        var discontinuities = DetectDiscontinuities(wrappedPhase);
-        var visualization = CreateVisualization(wrappedPhase, scaledPhase, discontinuities);
-
-        stopwatch.Stop();
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(visualization, new Dictionary<string, object>
-        {
-            { "UnwrappedPhase", new ImageWrapper(scaledPhase) },
-            { "Discontinuities", new ImageWrapper(discontinuities) },
-            { "Quality", quality },
-            { "Wavelength", wavelength },
-            { "Method", method },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        })));
-    }
-
-    private static Mat PrepareWrappedPhaseInput(Mat source)
-    {
-        using var gray = source.Channels() == 1
-            ? source.Clone()
-            : source.CvtColor(ColorConversionCodes.BGR2GRAY);
-
-        using var phase32 = new Mat();
-        var depth = gray.Depth();
-        var scale = depth switch
-        {
-            MatType.CV_8U => TwoPi / 255.0,
-            MatType.CV_16U => TwoPi / 65535.0,
-            MatType.CV_32F => 1.0,
-            MatType.CV_64F => 1.0,
-            _ => 1.0
-        };
-
-        gray.ConvertTo(phase32, MatType.CV_32FC1, scale);
-        var wrapped = new Mat(phase32.Size(), MatType.CV_32FC1);
-        for (var y = 0; y < phase32.Rows; y++)
-        {
-            for (var x = 0; x < phase32.Cols; x++)
+            sourceQuality = qualityWrapper.GetMat();
+            if (sourceQuality.Empty() || sourceQuality.Rows <= 0 || sourceQuality.Cols <= 0)
             {
-                wrapped.Set(y, x, WrapToPi(phase32.At<float>(y, x)));
+                return Task.FromResult(OperatorExecutionOutput.Failure("QualityMap must match PhaseImage dimensions."));
+            }
+
+            if (!PhaseClosureCore.TryValidateImageLayout(
+                    sourceQuality.Cols,
+                    sourceQuality.Rows,
+                    sourceQuality.Depth(),
+                    sourceQuality.Channels(),
+                    "QualityMap",
+                    out var qualityLayoutError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(qualityLayoutError));
+            }
+
+            if (!PhaseClosureCore.TryValidateQualityMapDimensions(
+                    sourcePhase.Cols,
+                    sourcePhase.Rows,
+                    sourceQuality.Cols,
+                    sourceQuality.Rows,
+                    out var dimError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(dimError));
             }
         }
 
-        return wrapped;
-    }
-
-    private Mat? TryGetOptionalQualityMap(Dictionary<string, object>? inputs)
-    {
-        if (!TryGetInputImage(inputs, "QualityMap", out var qualityWrapper) || qualityWrapper == null)
+        if (!PhaseClosureCore.TryResolveSettings(@operator, inputs, out var settings, out var settingsError))
         {
-            return null;
+            return Task.FromResult(OperatorExecutionOutput.Failure(settingsError));
         }
 
-        using var gray = qualityWrapper.GetMat().Channels() == 1
-            ? qualityWrapper.GetMat().Clone()
-            : qualityWrapper.GetMat().CvtColor(ColorConversionCodes.BGR2GRAY);
+        var stopwatch = Stopwatch.StartNew();
+        var width = sourcePhase.Cols;
+        var height = sourcePhase.Rows;
 
-        var quality = new Mat();
-        gray.ConvertTo(quality, MatType.CV_32FC1);
-        return quality;
-    }
+        Mat? unwrappedMat = null;
+        Mat? discontinuitiesMat = null;
+        Mat? visualizationMat = null;
+        ImageWrapper? unwrappedOutputWrapper = null;
+        ImageWrapper? discontinuitiesOutputWrapper = null;
 
-    private static (Mat unwrapped, double quality) ItohUnwrap(Mat wrapped)
-    {
-        var unwrapped = wrapped.Clone();
-
-        for (var y = 0; y < wrapped.Rows; y++)
+        try
         {
-            var running = wrapped.At<float>(y, 0);
-            unwrapped.Set(y, 0, running);
-            for (var x = 1; x < wrapped.Cols; x++)
+            if (!TryExtractFiniteGrayscaleDoubles(sourcePhase, "PhaseImage", cancellationToken, out var phaseGray, out var phaseExtractError))
             {
-                var currentWrapped = wrapped.At<float>(y, x);
-                running += WrappedDifference(currentWrapped, wrapped.At<float>(y, x - 1));
-                unwrapped.Set(y, x, running);
+                return Task.FromResult(OperatorExecutionOutput.Failure(phaseExtractError));
             }
-        }
 
-        for (var x = 0; x < wrapped.Cols; x++)
-        {
-            var running = unwrapped.At<float>(0, x);
-            for (var y = 1; y < wrapped.Rows; y++)
+            if (!PhaseClosureCore.TryPrepareWrappedPhaseFromGrayscaleDoubles(
+                    phaseGray,
+                    width,
+                    height,
+                    sourcePhase.Depth(),
+                    out var wrappedPhase,
+                    out var wrapError))
             {
-                var currentUnwrapped = unwrapped.At<float>(y, x);
-                running += WrappedDifference(currentUnwrapped, unwrapped.At<float>(y - 1, x));
-                unwrapped.Set(y, x, running);
+                return Task.FromResult(OperatorExecutionOutput.Failure(wrapError));
             }
-        }
 
-        return (unwrapped, CalculateQuality(unwrapped));
-    }
-
-    private static (Mat unwrapped, double quality) QualityGuidedUnwrap(Mat wrapped, Mat? externalQualityMap)
-    {
-        using var quality = externalQualityMap?.Clone() ?? BuildQualityMap(wrapped);
-        var unwrapped = new Mat(wrapped.Size(), MatType.CV_32FC1, Scalar.All(float.NaN));
-        var visited = new bool[wrapped.Rows, wrapped.Cols];
-        var queue = new PriorityQueue<Point, float>();
-
-        Cv2.MinMaxLoc(quality, out _, out _, out _, out var seed);
-        unwrapped.Set(seed.Y, seed.X, wrapped.At<float>(seed.Y, seed.X));
-        visited[seed.Y, seed.X] = true;
-        queue.Enqueue(seed, -quality.At<float>(seed.Y, seed.X));
-
-        ProcessUnwrapQueue(wrapped, quality, unwrapped, visited, queue, usePriority: true);
-        FillRemainingIslands(wrapped, quality, unwrapped, visited, usePriority: true);
-
-        return (unwrapped, CalculateQuality(unwrapped));
-    }
-
-    private static (Mat unwrapped, double quality) FloodFillUnwrap(Mat wrapped)
-    {
-        using var quality = BuildQualityMap(wrapped);
-        var unwrapped = new Mat(wrapped.Size(), MatType.CV_32FC1, Scalar.All(float.NaN));
-        var visited = new bool[wrapped.Rows, wrapped.Cols];
-        var queue = new PriorityQueue<Point, float>();
-
-        var seed = new Point(0, 0);
-        unwrapped.Set(seed.Y, seed.X, wrapped.At<float>(seed.Y, seed.X));
-        visited[seed.Y, seed.X] = true;
-        queue.Enqueue(seed, 0f);
-
-        ProcessUnwrapQueue(wrapped, quality, unwrapped, visited, queue, usePriority: false);
-        FillRemainingIslands(wrapped, quality, unwrapped, visited, usePriority: false);
-
-        return (unwrapped, CalculateQuality(unwrapped));
-    }
-
-    private static void FillRemainingIslands(Mat wrapped, Mat quality, Mat unwrapped, bool[,] visited, bool usePriority)
-    {
-        for (var y = 0; y < wrapped.Rows; y++)
-        {
-            for (var x = 0; x < wrapped.Cols; x++)
+            var qualityWeights = Array.Empty<double>();
+            if (sourceQuality is not null)
             {
-                if (visited[y, x])
+                if (!TryExtractFiniteGrayscaleDoubles(sourceQuality, "QualityMap", cancellationToken, out var qualityGray, out var qualityExtractError))
                 {
-                    continue;
+                    return Task.FromResult(OperatorExecutionOutput.Failure(qualityExtractError));
                 }
 
-                var queue = new PriorityQueue<Point, float>();
-                unwrapped.Set(y, x, wrapped.At<float>(y, x));
-                visited[y, x] = true;
-                queue.Enqueue(new Point(x, y), usePriority ? -quality.At<float>(y, x) : 0f);
-                ProcessUnwrapQueue(wrapped, quality, unwrapped, visited, queue, usePriority);
-            }
-        }
-    }
-
-    private static void ProcessUnwrapQueue(
-        Mat wrapped,
-        Mat quality,
-        Mat unwrapped,
-        bool[,] visited,
-        PriorityQueue<Point, float> queue,
-        bool usePriority)
-    {
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            var currentWrapped = wrapped.At<float>(current.Y, current.X);
-            var currentUnwrapped = unwrapped.At<float>(current.Y, current.X);
-
-            foreach (var neighbor in EnumerateNeighbors(current, wrapped.Size()))
-            {
-                if (visited[neighbor.Y, neighbor.X])
+                if (!PhaseClosureCore.TryPrepareQualityWeightsFromGrayscaleDoubles(
+                        qualityGray,
+                        width,
+                        height,
+                        sourceQuality.Cols,
+                        sourceQuality.Rows,
+                        out qualityWeights,
+                        out var qualityPrepError))
                 {
-                    continue;
-                }
-
-                var neighborWrapped = wrapped.At<float>(neighbor.Y, neighbor.X);
-                var delta = WrappedDifference(neighborWrapped, currentWrapped);
-                unwrapped.Set(neighbor.Y, neighbor.X, currentUnwrapped + delta);
-                visited[neighbor.Y, neighbor.X] = true;
-                queue.Enqueue(neighbor, usePriority ? -quality.At<float>(neighbor.Y, neighbor.X) : 0f);
-            }
-        }
-    }
-
-    private static IEnumerable<Point> EnumerateNeighbors(Point point, Size size)
-    {
-        var offsets = new[]
-        {
-            new Point(-1, 0),
-            new Point(1, 0),
-            new Point(0, -1),
-            new Point(0, 1)
-        };
-
-        foreach (var offset in offsets)
-        {
-            var nx = point.X + offset.X;
-            var ny = point.Y + offset.Y;
-            if (nx >= 0 && nx < size.Width && ny >= 0 && ny < size.Height)
-            {
-                yield return new Point(nx, ny);
-            }
-        }
-    }
-
-    private static Mat BuildQualityMap(Mat wrapped)
-    {
-        using var dx = new Mat();
-        using var dy = new Mat();
-        using var magnitude = new Mat();
-
-        Cv2.Sobel(wrapped, dx, MatType.CV_32FC1, 1, 0, 3);
-        Cv2.Sobel(wrapped, dy, MatType.CV_32FC1, 0, 1, 3);
-        Cv2.Magnitude(dx, dy, magnitude);
-
-        var quality = new Mat();
-        Cv2.Add(magnitude, Scalar.All(1.0), quality);
-        Cv2.Divide(1.0, quality, quality);
-        return quality;
-    }
-
-    private static float WrappedDifference(float current, float reference)
-    {
-        return WrapToPi(current - reference);
-    }
-
-    private static float WrapToPi(double value)
-    {
-        return (float)Math.Atan2(Math.Sin(value), Math.Cos(value));
-    }
-
-    private static Mat ConvertPhaseToPhysicalDisplacement(Mat phase, double wavelength)
-    {
-        var scaled = new Mat();
-        phase.ConvertTo(scaled, MatType.CV_32FC1, wavelength / TwoPi);
-        return scaled;
-    }
-
-    private static Mat DetectDiscontinuities(Mat wrapped)
-    {
-        var discontinuities = new Mat(wrapped.Size(), MatType.CV_8UC1, Scalar.Black);
-
-        for (var y = 1; y < wrapped.Rows; y++)
-        {
-            for (var x = 1; x < wrapped.Cols; x++)
-            {
-                var current = wrapped.At<float>(y, x);
-                var left = wrapped.At<float>(y, x - 1);
-                var top = wrapped.At<float>(y - 1, x);
-
-                var diffLeft = Math.Abs(WrappedDifference(current, left));
-                var diffTop = Math.Abs(WrappedDifference(current, top));
-                if (diffLeft > Math.PI * 0.9 || diffTop > Math.PI * 0.9)
-                {
-                    discontinuities.Set(y, x, (byte)255);
+                    return Task.FromResult(OperatorExecutionOutput.Failure(qualityPrepError));
                 }
             }
+
+            if (!PhaseClosureCore.TryExecute(
+                    wrappedPhase,
+                    width,
+                    height,
+                    settings,
+                    qualityWeights,
+                    out var coreResult,
+                    out var execError,
+                    cancellationToken))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(execError));
+            }
+
+            unwrappedMat = CreateSingleChannelFloatMat(coreResult.UnwrappedPhase, width, height);
+            if (!Cv2.CheckRange(unwrappedMat, quiet: true) || !double.IsFinite(coreResult.Quality))
+            {
+                unwrappedMat.Dispose();
+                unwrappedMat = null;
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    "PhaseClosure produced non-finite UnwrappedPhase or Quality output."));
+            }
+
+            discontinuitiesMat = CreateSingleChannelByteMat(coreResult.Discontinuities, width, height);
+            if (!TryCreateVisualization(
+                    coreResult.WrappedPhase,
+                    coreResult.UnwrappedPhase,
+                    discontinuitiesMat,
+                    width,
+                    height,
+                    out visualizationMat,
+                    out var visError) ||
+                visualizationMat is null)
+            {
+                unwrappedMat.Dispose();
+                unwrappedMat = null;
+                discontinuitiesMat.Dispose();
+                discontinuitiesMat = null;
+                visualizationMat?.Dispose();
+                visualizationMat = null;
+                return Task.FromResult(OperatorExecutionOutput.Failure(visError));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            stopwatch.Stop();
+
+            unwrappedOutputWrapper = new ImageWrapper(unwrappedMat);
+            unwrappedMat = null;
+
+            discontinuitiesOutputWrapper = new ImageWrapper(discontinuitiesMat);
+            discontinuitiesMat = null;
+
+            var output = CreateImageOutput(visualizationMat, new Dictionary<string, object>
+            {
+                { "UnwrappedPhase", unwrappedOutputWrapper },
+                { "Discontinuities", discontinuitiesOutputWrapper },
+                { "Quality", coreResult.Quality },
+                { "Wavelength", coreResult.Wavelength },
+                { "Method", coreResult.CanonicalMethod },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            });
+
+            visualizationMat = null;
+            unwrappedOutputWrapper = null;
+            discontinuitiesOutputWrapper = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-
-        return discontinuities;
-    }
-
-    private static double CalculateQuality(Mat unwrapped)
-    {
-        using var dx = new Mat();
-        using var dy = new Mat();
-        using var magnitude = new Mat();
-
-        Cv2.Sobel(unwrapped, dx, MatType.CV_32FC1, 1, 0, 3);
-        Cv2.Sobel(unwrapped, dy, MatType.CV_32FC1, 0, 1, 3);
-        Cv2.Magnitude(dx, dy, magnitude);
-        Cv2.MeanStdDev(magnitude, out _, out var stddev);
-
-        var quality = 1.0 / (1.0 + Math.Max(0.0, stddev.Val0));
-        return double.IsFinite(quality) ? quality : 0.0;
-    }
-
-    private static Mat CreateVisualization(Mat wrapped, Mat unwrapped, Mat discontinuities)
-    {
-        using var wrappedVis = NormalizeForDisplay(wrapped);
-        using var unwrappedVis = NormalizeForDisplay(unwrapped);
-        using var discontinuityColor = new Mat();
-
-        Cv2.CvtColor(discontinuities, discontinuityColor, ColorConversionCodes.GRAY2BGR);
-
-        var combined = new Mat(wrapped.Rows, wrapped.Cols * 3, MatType.CV_8UC3, Scalar.Black);
-        using (var roi0 = new Mat(combined, new Rect(0, 0, wrapped.Cols, wrapped.Rows)))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            wrappedVis.CopyTo(roi0);
+            unwrappedOutputWrapper?.Dispose();
+            discontinuitiesOutputWrapper?.Dispose();
+            unwrappedMat?.Dispose();
+            discontinuitiesMat?.Dispose();
+            visualizationMat?.Dispose();
+            Logger.LogWarning(ex, "[PhaseClosure] 执行异常");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"PhaseClosure execution failed: {ex.Message}"));
         }
-
-        using (var roi1 = new Mat(combined, new Rect(wrapped.Cols, 0, wrapped.Cols, wrapped.Rows)))
-        {
-            unwrappedVis.CopyTo(roi1);
-        }
-
-        using (var roi2 = new Mat(combined, new Rect(wrapped.Cols * 2, 0, wrapped.Cols, wrapped.Rows)))
-        {
-            Cv2.AddWeighted(unwrappedVis, 0.7, discontinuityColor, 0.5, 0, roi2);
-        }
-
-        Cv2.PutText(combined, "Wrapped", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
-        Cv2.PutText(combined, "Unwrapped", new Point(wrapped.Cols + 10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
-        Cv2.PutText(combined, "Discontinuities", new Point((wrapped.Cols * 2) + 10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
-        return combined;
     }
-
-    private static Mat NormalizeForDisplay(Mat source)
-    {
-        using var normalized = new Mat();
-        Cv2.Normalize(source, normalized, 0, 255, NormTypes.MinMax);
-        normalized.ConvertTo(normalized, MatType.CV_8UC1);
-
-        var colored = new Mat();
-        Cv2.ApplyColorMap(normalized, colored, ColormapTypes.Jet);
-        return colored;
-    }
-
-    private static double GetDouble(Dictionary<string, object>? inputs, string key, double defaultValue) =>
-        inputs?.TryGetValue(key, out var value) == true ? Convert.ToDouble(value) : defaultValue;
-
-    private static string GetString(Dictionary<string, object>? inputs, string key, string defaultValue) =>
-        inputs?.TryGetValue(key, out var value) == true ? value?.ToString() ?? defaultValue : defaultValue;
 
     public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
+
+    private static bool TryExtractFiniteGrayscaleDoubles(
+        Mat source,
+        string portName,
+        CancellationToken cancellationToken,
+        out double[] grayValues,
+        out string error)
+    {
+        grayValues = Array.Empty<double>();
+        error = string.Empty;
+
+        var depth = source.Depth();
+        var channels = source.Channels();
+
+        // 浮点输入在任何转灰度或缩放前前置拦截 NaN / ±Infinity
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(source, quiet: true))
+        {
+            error = $"{portName} contains non-finite floating-point values (NaN or Infinity).";
+            return false;
+        }
+
+        if (channels == 1)
+        {
+            return TryCopySingleChannelMatToDoubles(source, portName, cancellationToken, out grayValues, out error);
+        }
+
+        // CV_64FC3 不受 OpenCV CvtColor(BGR2GRAY) 支持，按精确 BT.601 连续双精度亮度转单通道后复核 CheckRange
+        if (depth == MatType.CV_64F)
+        {
+            using var gray64 = ConvertBgr64FToGrayMat(source, cancellationToken);
+            if (!Cv2.CheckRange(gray64, quiet: true))
+            {
+                error = $"{portName} grayscale conversion produced non-finite floating-point values.";
+                return false;
+            }
+
+            return TryCopySingleChannelMatToDoubles(gray64, portName, cancellationToken, out grayValues, out error);
+        }
+
+        using var gray = new Mat();
+        Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);
+        if (gray.Depth() == MatType.CV_32F && !Cv2.CheckRange(gray, quiet: true))
+        {
+            error = $"{portName} grayscale conversion produced non-finite floating-point values.";
+            return false;
+        }
+
+        return TryCopySingleChannelMatToDoubles(gray, portName, cancellationToken, out grayValues, out error);
+    }
+
+    private static unsafe Mat ConvertBgr64FToGrayMat(Mat source64Fc3, CancellationToken cancellationToken)
+    {
+        var rows = source64Fc3.Rows;
+        var cols = source64Fc3.Cols;
+        var gray64 = new Mat(rows, cols, MatType.CV_64FC1);
+        var srcStep = (long)source64Fc3.Step();
+        var dstStep = (long)gray64.Step();
+        var srcBase = (byte*)source64Fc3.DataPointer;
+        var dstBase = (byte*)gray64.DataPointer;
+
+        for (var y = 0; y < rows; y++)
+        {
+            if ((y & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var srcRow = (double*)(srcBase + (y * srcStep));
+            var dstRow = (double*)(dstBase + (y * dstStep));
+            for (var x = 0; x < cols; x++)
+            {
+                var offset = x * 3;
+                dstRow[x] = PhaseClosureCore.ComputeBt601Grayscale(
+                    srcRow[offset],
+                    srcRow[offset + 1],
+                    srcRow[offset + 2]);
+            }
+        }
+
+        return gray64;
+    }
+
+    private static unsafe bool TryCopySingleChannelMatToDoubles(
+        Mat singleChannel,
+        string portName,
+        CancellationToken cancellationToken,
+        out double[] values,
+        out string error)
+    {
+        var rows = singleChannel.Rows;
+        var cols = singleChannel.Cols;
+        var output = new double[rows * cols];
+        var step = (long)singleChannel.Step();
+        var basePtr = (byte*)singleChannel.DataPointer;
+        var depth = singleChannel.Depth();
+
+        for (var y = 0; y < rows; y++)
+        {
+            if ((y & 63) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            var rowOffset = y * cols;
+            var rowPtr = basePtr + (y * step);
+
+            switch (depth)
+            {
+                case MatType.CV_8U:
+                {
+                    for (var x = 0; x < cols; x++)
+                    {
+                        output[rowOffset + x] = rowPtr[x];
+                    }
+
+                    break;
+                }
+                case MatType.CV_16U:
+                {
+                    var u16Row = (ushort*)rowPtr;
+                    for (var x = 0; x < cols; x++)
+                    {
+                        output[rowOffset + x] = u16Row[x];
+                    }
+
+                    break;
+                }
+                case MatType.CV_32F:
+                {
+                    var f32Row = (float*)rowPtr;
+                    for (var x = 0; x < cols; x++)
+                    {
+                        var v = f32Row[x];
+                        if (!float.IsFinite(v))
+                        {
+                            values = Array.Empty<double>();
+                            error = $"{portName} contains non-finite floating-point values (NaN or Infinity).";
+                            return false;
+                        }
+
+                        output[rowOffset + x] = v;
+                    }
+
+                    break;
+                }
+                case MatType.CV_64F:
+                {
+                    var f64Row = (double*)rowPtr;
+                    for (var x = 0; x < cols; x++)
+                    {
+                        var v = f64Row[x];
+                        if (!double.IsFinite(v))
+                        {
+                            values = Array.Empty<double>();
+                            error = $"{portName} contains non-finite floating-point values (NaN or Infinity).";
+                            return false;
+                        }
+
+                        output[rowOffset + x] = v;
+                    }
+
+                    break;
+                }
+                default:
+                    values = Array.Empty<double>();
+                    error = $"IMAGE_DEPTH_UNSUPPORTED: InputPort={portName}; Depth={depth}.";
+                    return false;
+            }
+        }
+
+        values = output;
+        error = string.Empty;
+        return true;
+    }
+
+    private static Mat CreateSingleChannelFloatMat(float[] values, int width, int height)
+    {
+        var mat = new Mat(height, width, MatType.CV_32FC1);
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(values, 0, mat.Data, values.Length);
+            return mat;
+        }
+
+        var step = (long)mat.Step();
+        var baseAddr = mat.Data.ToInt64();
+        for (var y = 0; y < height; y++)
+        {
+            Marshal.Copy(values, y * width, new IntPtr(baseAddr + (y * step)), width);
+        }
+
+        return mat;
+    }
+
+    private static Mat CreateSingleChannelByteMat(byte[] values, int width, int height)
+    {
+        var mat = new Mat(height, width, MatType.CV_8UC1);
+        if (mat.IsContinuous())
+        {
+            Marshal.Copy(values, 0, mat.Data, values.Length);
+            return mat;
+        }
+
+        var step = (long)mat.Step();
+        var baseAddr = mat.Data.ToInt64();
+        for (var y = 0; y < height; y++)
+        {
+            Marshal.Copy(values, y * width, new IntPtr(baseAddr + (y * step)), width);
+        }
+
+        return mat;
+    }
+
+    private static bool TryCreateVisualization(
+        ReadOnlySpan<float> wrappedPhase,
+        ReadOnlySpan<float> unwrappedPhase,
+        Mat discontinuities,
+        int width,
+        int height,
+        out Mat? combined,
+        out string error)
+    {
+        combined = null;
+        if (!TryRenderJetColorMap(wrappedPhase, width, height, out var wrappedVis, out error) ||
+            wrappedVis is null)
+        {
+            return false;
+        }
+
+        using (wrappedVis)
+        {
+            if (!TryRenderJetColorMap(unwrappedPhase, width, height, out var unwrappedVis, out error) ||
+                unwrappedVis is null)
+            {
+                return false;
+            }
+
+            using (unwrappedVis)
+            using (var discontinuityColor = new Mat())
+            {
+                Cv2.CvtColor(discontinuities, discontinuityColor, ColorConversionCodes.GRAY2BGR);
+
+                var canvas = new Mat(height, width * 3, MatType.CV_8UC3, Scalar.Black);
+                try
+                {
+                    // 在各子面板局部坐标系绘制文本（x=10 <= 16384），杜绝宽幅图像触发 OpenCV XY_SHIFT=16 定点溢出及窄图跨栏串字
+                    using (var roi0 = new Mat(canvas, new Rect(0, 0, width, height)))
+                    {
+                        wrappedVis.CopyTo(roi0);
+                        Cv2.PutText(roi0, "Wrapped", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
+                    }
+
+                    using (var roi1 = new Mat(canvas, new Rect(width, 0, width, height)))
+                    {
+                        unwrappedVis.CopyTo(roi1);
+                        Cv2.PutText(roi1, "Unwrapped", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
+                    }
+
+                    using (var roi2 = new Mat(canvas, new Rect(width * 2, 0, width, height)))
+                    {
+                        Cv2.AddWeighted(unwrappedVis, 0.7, discontinuityColor, 0.5, 0, roi2);
+                        Cv2.PutText(roi2, "Discontinuities", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, Scalar.White, 2);
+                    }
+
+                    combined = canvas;
+                    error = string.Empty;
+                    return true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    canvas.Dispose();
+                    error = $"Visualization rendering failed: {ex.Message}";
+                    return false;
+                }
+            }
+        }
+    }
+
+    private static bool TryRenderJetColorMap(
+        ReadOnlySpan<float> values,
+        int width,
+        int height,
+        out Mat? colored,
+        out string error)
+    {
+        colored = null;
+        var quantized = new byte[width * height];
+        if (!PhaseClosureCore.TryQuantizeToDisplayBytes(values, quantized, out error))
+        {
+            return false;
+        }
+
+        using var gray8U = CreateSingleChannelByteMat(quantized, width, height);
+        var colorMap = new Mat();
+        try
+        {
+            Cv2.ApplyColorMap(gray8U, colorMap, ColormapTypes.Jet);
+            colored = colorMap;
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            colorMap.Dispose();
+            error = $"Jet colormap rendering failed: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static bool IsNullOrJsonNull(object? value) =>
+        value is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined };
 }
