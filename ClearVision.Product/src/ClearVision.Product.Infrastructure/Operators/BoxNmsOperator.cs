@@ -127,9 +127,8 @@ public class BoxNmsOperator : OperatorBase
                 DrawClippedBoxes(canvas, overlayPlan.SuppressedBoxes, new Scalar(0, 0, 255), thickness: 1);
                 DrawClippedBoxes(canvas, overlayPlan.KeptBoxes, new Scalar(0, 255, 0), thickness: 2);
 
-                var outputMat = canvas;
+                var imageOutput = CreateImageOutput(canvas, outputPayload);
                 canvas = null;
-                var imageOutput = CreateImageOutput(outputMat, outputPayload);
                 return Task.FromResult(OperatorExecutionOutput.Success(imageOutput));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

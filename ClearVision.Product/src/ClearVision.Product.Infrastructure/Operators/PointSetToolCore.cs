@@ -724,18 +724,37 @@ internal static class PointSetToolCore
             return true;
         }
 
-        // 局部锚点平移 Shoelace 公式，彻底消除 1e10+ 大坐标平移灾难性相消
+        // 局部锚点平移 + 二进制指数无损缩放 Shoelace 公式，同时消除 1e10+ 大坐标相消、1e154+ 叉积上溢与 1e-165 下溢
         var anchorX = polygon[0].X;
         var anchorY = polygon[0].Y;
+        var maxDelta = 0.0;
+        for (var i = 1; i < polygon.Count; i++)
+        {
+            var dx = Math.Abs(polygon[i].X - anchorX);
+            var dy = Math.Abs(polygon[i].Y - anchorY);
+            if (!double.IsFinite(dx) || !double.IsFinite(dy))
+            {
+                return Fail("Point set polygon area overflows finite IEEE-754 double range.", out error);
+            }
+
+            maxDelta = Math.Max(maxDelta, Math.Max(dx, dy));
+        }
+
+        if (maxDelta == 0.0)
+        {
+            return true;
+        }
+
+        var exp = Math.ILogB(maxDelta);
         var sumTwoArea = 0.0;
         var compTwoArea = 0.0;
 
         for (var i = 1; i < polygon.Count - 1; i++)
         {
-            var dx1 = polygon[i].X - anchorX;
-            var dy1 = polygon[i].Y - anchorY;
-            var dx2 = polygon[i + 1].X - anchorX;
-            var dy2 = polygon[i + 1].Y - anchorY;
+            var dx1 = Math.ScaleB(polygon[i].X - anchorX, -exp);
+            var dy1 = Math.ScaleB(polygon[i].Y - anchorY, -exp);
+            var dx2 = Math.ScaleB(polygon[i + 1].X - anchorX, -exp);
+            var dy2 = Math.ScaleB(polygon[i + 1].Y - anchorY, -exp);
             var cross = (dx1 * dy2) - (dy1 * dx2);
 
             if (!double.IsFinite(cross))
@@ -746,7 +765,8 @@ internal static class PointSetToolCore
             NeumaierAdd(ref sumTwoArea, ref compTwoArea, cross);
         }
 
-        var computedArea = 0.5 * Math.Abs(sumTwoArea + compTwoArea);
+        var scaledArea = 0.5 * Math.Abs(sumTwoArea + compTwoArea);
+        var computedArea = scaledArea == 0.0 ? 0.0 : Math.ScaleB(scaledArea, 2 * exp);
         if (!double.IsFinite(computedArea))
         {
             return Fail("Point set polygon area overflows finite IEEE-754 double range.", out error);
@@ -1100,16 +1120,13 @@ internal static class PointSetToolCore
             return false;
         }
 
-        var scaledGlobalMax = globalMaxAbs;
-        if (maxDelta > SafeProductComponentThreshold || globalMaxAbs > SafeProductComponentThreshold)
-        {
-            var scale = 1.0 / Math.Max(maxDelta, globalMaxAbs);
-            abX *= scale;
-            abY *= scale;
-            acX *= scale;
-            acY *= scale;
-            scaledGlobalMax *= scale;
-        }
+        var scaleBase = Math.Max(maxDelta, globalMaxAbs);
+        var exp = Math.ILogB(scaleBase);
+        abX = Math.ScaleB(abX, -exp);
+        abY = Math.ScaleB(abY, -exp);
+        acX = Math.ScaleB(acX, -exp);
+        acY = Math.ScaleB(acY, -exp);
+        var scaledGlobalMax = Math.ScaleB(globalMaxAbs, -exp);
 
         var cross = (abX * acY) - (abY * acX);
         if (cross <= 0.0)
@@ -1149,16 +1166,13 @@ internal static class PointSetToolCore
             return true;
         }
 
-        var scaledGlobalMax = globalMaxAbs;
-        if (maxDelta > SafeProductComponentThreshold || globalMaxAbs > SafeProductComponentThreshold)
-        {
-            var scale = 1.0 / Math.Max(maxDelta, globalMaxAbs);
-            abX *= scale;
-            abY *= scale;
-            acX *= scale;
-            acY *= scale;
-            scaledGlobalMax *= scale;
-        }
+        var scaleBase = Math.Max(maxDelta, globalMaxAbs);
+        var exp = Math.ILogB(scaleBase);
+        abX = Math.ScaleB(abX, -exp);
+        abY = Math.ScaleB(abY, -exp);
+        acX = Math.ScaleB(acX, -exp);
+        acY = Math.ScaleB(acY, -exp);
+        var scaledGlobalMax = Math.ScaleB(globalMaxAbs, -exp);
 
         absCross = Math.Abs((abX * acY) - (abY * acX));
         var lenAb = double.Hypot(abX, abY);

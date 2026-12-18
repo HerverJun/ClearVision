@@ -536,6 +536,53 @@ public sealed class PointSetToolCoreTests
         Convert.ToDouble(bboxDict["MaxY"], CultureInfo.InvariantCulture).Should().BeApproximately(-8.0e9 + 5.5, 1e-5);
     }
 
+    [Fact]
+    public void ConvexHullAndPolygonArea_AtTinyAndLargeScales_ShouldPreserveVerticesAndAvoidIntermediateOverflow()
+    {
+        var tinyTriangle = new List<PointSetToolPoint2D>
+        {
+            new(0.0, 0.0),
+            new(1e-165, 0.0),
+            new(0.0, 1e-165)
+        };
+        var hullParams = new PointSetToolParameters(
+            PointSetToolOperation.ConvexHull,
+            "ConvexHull",
+            PointSetToolSortBy.X,
+            "X",
+            PointSetToolCore.DefaultFilterMin,
+            PointSetToolCore.DefaultFilterMin,
+            PointSetToolCore.DefaultFilterMax,
+            PointSetToolCore.DefaultFilterMax);
+
+        PointSetToolCore.TryExecutePoints(tinyTriangle, in hullParams, out var tinyHullRes, out var tinyErr)
+            .Should().BeTrue(tinyErr);
+        tinyHullRes.Count.Should().Be(3);
+
+        // 1.5e154 right triangle has true area 1.125e308 < double.MaxValue, while unscaled dx1 * dy2 = 2.25e308 overflows
+        var largeTriangle = new List<PointSetToolPoint2D>
+        {
+            new(0.0, 0.0),
+            new(1.5e154, 0.0),
+            new(0.0, 1.5e154)
+        };
+        PointSetToolCore.TryComputePolygonArea(largeTriangle, out var largeArea, out var areaErr)
+            .Should().BeTrue(areaErr);
+        largeArea.Should().BeApproximately(1.125e308, 1e295);
+
+        // 1e-160 square has representable subnormal area 1e-320 without intermediate product underflow
+        var tinySquare = new List<PointSetToolPoint2D>
+        {
+            new(0.0, 0.0),
+            new(1e-160, 0.0),
+            new(1e-160, 1e-160),
+            new(0.0, 1e-160)
+        };
+        PointSetToolCore.TryComputePolygonArea(tinySquare, out var tinyArea, out var tinyAreaErr)
+            .Should().BeTrue(tinyAreaErr);
+        tinyArea.Should().BeGreaterThan(0.0);
+    }
+
     private static Operator CreateOperator(params (string Name, object? Value)[] parameters)
     {
         var op = new Operator("PointSetTool", OperatorType.PointSetTool, 0, 0);

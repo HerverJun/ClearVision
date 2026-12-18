@@ -391,18 +391,7 @@ internal static class ImageInputRuntimeContractEvaluator
         out string mode,
         out string error)
     {
-        var method = Canonical(GetString(@operator, "Method", "MinMax"), "MinMax", "ZScore", "Histogram");
-        var colorMode = Canonical(GetString(@operator, "ColorMode", "LumaOnly"), "LumaOnly", "PerChannel");
-        if (method is null || colorMode is null)
-        {
-            mode = string.Empty;
-            error = "Method or ColorMode is invalid.";
-            return false;
-        }
-
-        mode = inputChannels == 1 ? $"{method}:Gray" : $"{method}:{colorMode}";
-        error = string.Empty;
-        return true;
+        return ImageNormalizeCore.TryResolveRuntimeContractMode(@operator, inputChannels, out mode, out error);
     }
 
     private static bool TryResolveShadingCorrectionMode(

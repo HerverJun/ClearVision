@@ -604,6 +604,31 @@ public sealed class ImageNormalizeCoreTests
         epsHist.Should().Equal(0, 128, 255);
     }
 
+    [Fact]
+    public void TryResolveRuntimeContractMode_WithPipeLabelWhitespaceAndJsonNull_ShouldMatchValidateParameters()
+    {
+        var pipeOp = CreateOperator(new Dictionary<string, object?>
+        {
+            ["Method"] = "MinMax|极值范围映射",
+            ["ColorMode"] = " PerChannel|逐通道独立处理 "
+        });
+        ImageNormalizeCore.TryParseParameters(pipeOp, out _, out var parseErr).Should().BeTrue(parseErr);
+        ImageNormalizeCore.TryResolveRuntimeContractMode(pipeOp, 3, out var pipeMode, out var pipeErr)
+            .Should().BeTrue(pipeErr);
+        pipeMode.Should().Be("MinMax:PerChannel");
+
+        using var nullDoc = System.Text.Json.JsonDocument.Parse("null");
+        var jsonNullOp = CreateOperator(new Dictionary<string, object?>
+        {
+            ["Method"] = nullDoc.RootElement.Clone(),
+            ["ColorMode"] = " LumaOnly "
+        });
+        ImageNormalizeCore.TryParseParameters(jsonNullOp, out _, out var nullParseErr).Should().BeTrue(nullParseErr);
+        ImageNormalizeCore.TryResolveRuntimeContractMode(jsonNullOp, 1, out var grayMode, out var grayErr)
+            .Should().BeTrue(grayErr);
+        grayMode.Should().Be("MinMax:Gray");
+    }
+
     private static Operator CreateOperator(Dictionary<string, object?> parameters)
     {
         var op = new Operator("ImageNormalize", OperatorType.ImageNormalize, 0, 0);

@@ -679,6 +679,39 @@ public class MeasureDistanceCoreTests
         res.ClosestPoint1.Y.Should().BeApproximately(0.0, 1e138);
     }
 
+    [Fact]
+    public void TryComputeLineToLineGeometry_ToleranceTouchAndExtremeMidpoint_ShouldStayConsistentAndFinite()
+    {
+        // Tolerance touch in endpoint-projection fallback must report Distance == 0 together with HasIntersection == true
+        MeasureDistanceCore.TryComputeLineToLineGeometry(
+            new MeasureDistanceLine2D(0.0, 0.0, 10.0, 0.0),
+            0.0,
+            new MeasureDistanceLine2D(10.0, 5e-12, 20.0, 0.01745),
+            0.0,
+            MeasureDistanceLineModel.Segment,
+            "Segment",
+            0.01,
+            out var touchRes,
+            out var touchErr).Should().BeTrue(touchErr);
+        touchRes.Distance.Should().Be(0.0);
+        touchRes.HasIntersection.Should().BeTrue();
+        touchRes.Intersection.X.Should().BeApproximately(10.0, 1e-9);
+        touchRes.Intersection.Y.Should().BeApproximately(0.0, 1e-9);
+
+        // Extreme same-sign 1e308 coordinates must not overflow local origin midpoint calculation
+        MeasureDistanceCore.TryComputeLineToLineGeometry(
+            new MeasureDistanceLine2D(1e308, 0.0, 1e308 + 1e295, 0.0),
+            0.0,
+            new MeasureDistanceLine2D(1e308, 1e295, 1e308 + 1e295, 1e295),
+            0.0,
+            MeasureDistanceLineModel.Segment,
+            "Segment",
+            0.1,
+            out var extremeRes,
+            out var extremeErr).Should().BeTrue(extremeErr);
+        extremeRes.Distance.Should().BeApproximately(1e295, 1e283);
+    }
+
     private static MeasureDistanceOperator CreateOperatorExecutor() =>
         new(Substitute.For<ILogger<MeasureDistanceOperator>>());
 

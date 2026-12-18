@@ -662,13 +662,21 @@ internal static class BoxNmsCore
         var maxArea = Math.Max(areaA, areaB);
         var minArea = Math.Min(areaA, areaB);
         var clampedInter = Math.Min(inter, minArea);
-        var union = (maxArea - clampedInter) + minArea;
-        if (union <= 0.0 || !double.IsFinite(union))
+        if (maxArea <= 0.0)
         {
             return 0.0;
         }
 
-        return Math.Clamp(clampedInter / union, 0.0, 1.0);
+        // 按 maxArea 归一化交并比，避免大尺寸框 (如 areaA = areaB = 1.44e308) 并集相加溢出为 +Infinity
+        var rInter = clampedInter / maxArea;
+        var rMin = minArea / maxArea;
+        var rUnion = (1.0 - rInter) + rMin;
+        if (rUnion <= 0.0 || !double.IsFinite(rUnion))
+        {
+            return 0.0;
+        }
+
+        return Math.Clamp(rInter / rUnion, 0.0, 1.0);
     }
 
     public static double ComputeOverlap1D(double aStart, double aLength, double bStart, double bLength)

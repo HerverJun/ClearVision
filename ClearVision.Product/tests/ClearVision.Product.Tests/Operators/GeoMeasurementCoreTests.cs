@@ -816,6 +816,64 @@ public sealed class GeoMeasurementCoreTests
         segRes.ClosestPoint1.Y.Should().BeApproximately(0.0, 1e138);
     }
 
+    [Fact]
+    public void EvaluateLineLine_ShortOrthogonalLinesAtHighOffset_ShouldNotMisclassifyAsParallel()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { ["DistanceModel"] = "InfiniteLine" });
+
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Element1"] = new Dictionary<string, object> { ["StartX"] = 1e5, ["StartY"] = 0.0, ["EndX"] = 1e5 + 2e-9, ["EndY"] = 0.0 },
+                ["Element2"] = new Dictionary<string, object> { ["StartX"] = 1e5, ["StartY"] = 0.0, ["EndX"] = 1e5, ["EndY"] = 2e-9 }
+            },
+            out var res,
+            out var err).Should().BeTrue(err);
+
+        res.Angle.Should().BeApproximately(90.0, 1e-6);
+        res.Relation.Should().Be("Intersecting");
+        res.IntersectionCount.Should().Be(1);
+        res.Intersection1.X.Should().BeApproximately(1e5, 1e-9);
+        res.Intersection1.Y.Should().BeApproximately(0.0, 1e-9);
+    }
+
+    [Fact]
+    public void EvaluateCircleCircle_TinyConcentricEqualRadiusCircles_ShouldClassifyAsCoincidentNotTangent()
+    {
+        var op = CreateOperator();
+
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Element1"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = 1e-12 },
+                ["Element2"] = new Dictionary<string, object> { ["CenterX"] = 0.0, ["CenterY"] = 0.0, ["Radius"] = 1e-12 }
+            },
+            out var res1,
+            out var err1).Should().BeTrue(err1);
+
+        res1.Relation.Should().Be("Coincident");
+        res1.IntersectionCount.Should().Be(0);
+        double.IsNaN(res1.Intersection1.X).Should().BeTrue();
+        res1.Distance.Should().Be(0.0);
+
+        GeoMeasurementCore.TryExecute(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Element1"] = new Dictionary<string, object> { ["CenterX"] = 1e8, ["CenterY"] = 1e8, ["Radius"] = 1e-7 },
+                ["Element2"] = new Dictionary<string, object> { ["CenterX"] = 1e8, ["CenterY"] = 1e8, ["Radius"] = 1e-7 }
+            },
+            out var res2,
+            out var err2).Should().BeTrue(err2);
+
+        res2.Relation.Should().Be("Coincident");
+        res2.IntersectionCount.Should().Be(0);
+        double.IsNaN(res2.Intersection1.X).Should().BeTrue();
+        res2.Distance.Should().Be(0.0);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("GeoMeasurement", OperatorType.GeoMeasurement, 0, 0);

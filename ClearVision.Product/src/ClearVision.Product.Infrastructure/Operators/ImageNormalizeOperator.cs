@@ -519,9 +519,17 @@ public class ImageNormalizeOperator : OperatorBase
             }
 
             var merged = new Mat();
-            Cv2.Merge(processed, merged);
-            dst = merged;
-            return true;
+            try
+            {
+                Cv2.Merge(processed, merged);
+                dst = merged;
+                return true;
+            }
+            catch
+            {
+                merged.Dispose();
+                throw;
+            }
         }
         finally
         {
@@ -605,7 +613,15 @@ public class ImageNormalizeOperator : OperatorBase
                 Cv2.Merge(yuvChannels, mergedYuv);
 
                 var normalizedBgr = new Mat();
-                Cv2.CvtColor(mergedYuv, normalizedBgr, ColorConversionCodes.YUV2BGR);
+                try
+                {
+                    Cv2.CvtColor(mergedYuv, normalizedBgr, ColorConversionCodes.YUV2BGR);
+                }
+                catch
+                {
+                    normalizedBgr.Dispose();
+                    throw;
+                }
 
                 if (extractedAlpha is null)
                 {
@@ -665,7 +681,15 @@ public class ImageNormalizeOperator : OperatorBase
                 Cv2.Merge(yuvChannels, mergedYuv);
 
                 var equalizedBgr = new Mat();
-                Cv2.CvtColor(mergedYuv, equalizedBgr, ColorConversionCodes.YUV2BGR);
+                try
+                {
+                    Cv2.CvtColor(mergedYuv, equalizedBgr, ColorConversionCodes.YUV2BGR);
+                }
+                catch
+                {
+                    equalizedBgr.Dispose();
+                    throw;
+                }
 
                 if (byteAlpha is null)
                 {
@@ -799,8 +823,16 @@ public class ImageNormalizeOperator : OperatorBase
         using var gMat = CreateSingleChannelMat(g8, rows, cols, MatType.CV_8UC1);
         using var rMat = CreateSingleChannelMat(r8, rows, cols, MatType.CV_8UC1);
         var merged = new Mat();
-        Cv2.Merge([bMat, gMat, rMat], merged);
-        return merged;
+        try
+        {
+            Cv2.Merge([bMat, gMat, rMat], merged);
+            return merged;
+        }
+        catch
+        {
+            merged.Dispose();
+            throw;
+        }
     }
 
     private static Mat MergeBgrWithAlpha(Mat bgr, Mat alpha)
@@ -809,8 +841,16 @@ public class ImageNormalizeOperator : OperatorBase
         try
         {
             var bgra = new Mat();
-            Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], alpha], bgra);
-            return bgra;
+            try
+            {
+                Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], alpha], bgra);
+                return bgra;
+            }
+            catch
+            {
+                bgra.Dispose();
+                throw;
+            }
         }
         finally
         {

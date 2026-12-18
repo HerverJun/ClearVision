@@ -542,6 +542,8 @@ public sealed class PixelStatisticsCoreTests
         oppSummary.Median.Should().Be(0.0);
         oppSummary.MedianAbsoluteDeviation.Should().Be(1e308);
         oppSummary.StdDev.Should().Be(1e308);
+        double.IsFinite(oppSummary.Range).Should().BeTrue();
+        oppSummary.Range.Should().Be(double.MaxValue);
         double.IsFinite(oppSummary.StdError).Should().BeTrue();
 
         // Full IEEE-754 bounds [-double.MaxValue, double.MaxValue]
@@ -551,6 +553,8 @@ public sealed class PixelStatisticsCoreTests
         maxSummary.Median.Should().Be(0.0);
         maxSummary.MedianAbsoluteDeviation.Should().Be(double.MaxValue);
         maxSummary.StdDev.Should().Be(double.MaxValue);
+        double.IsFinite(maxSummary.Range).Should().BeTrue();
+        maxSummary.Range.Should().Be(double.MaxValue);
 
         // Same-sign extreme positive [1e308, 1.6e308] and negative [-1.6e308, -1e308]: lower + upper would overflow, span path stays exact
         PixelStatisticsCore.TryComputeStatistics([1e308, 1.6e308], out var posSummary, out var posErr)
@@ -579,6 +583,20 @@ public sealed class PixelStatisticsCoreTests
         PixelStatisticsCore.TryComputeStatistics([1e-200, 2e-200, 3e-200], out var tinyVarSummary, out var tinyVarErr)
             .Should().BeTrue(tinyVarErr);
         tinyVarSummary.StdDev.Should().BeApproximately(Math.Sqrt(2.0 / 3.0) * 1e-200, 1e-212);
+    }
+
+    [Theory]
+    [InlineData("Gray|灰度强度", "Gray")]
+    [InlineData("All|全部通道展平与分通道统计", "All")]
+    [InlineData("R|R红色通道", "R")]
+    public void TryParseChannel_WithPipeLabel_ShouldNormalizeCanonicalChannel(
+        string raw,
+        string expectedCanonical)
+    {
+        PixelStatisticsCore.TryParseChannel(raw, out var channel, out var canonical, out var error)
+            .Should().BeTrue(error);
+        channel.Should().Be(Enum.Parse<PixelStatisticsChannel>(expectedCanonical));
+        canonical.Should().Be(expectedCanonical);
     }
 
     private static Operator CreateOperator(Dictionary<string, object?>? parameters = null)

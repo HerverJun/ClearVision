@@ -63,8 +63,8 @@ internal readonly record struct MeasureDistanceLine2D(double StartX, double Star
 {
     public double DeltaX => EndX - StartX;
     public double DeltaY => EndY - StartY;
-    public double MidX => StartX + ((EndX - StartX) * 0.5);
-    public double MidY => StartY + ((EndY - StartY) * 0.5);
+    public double MidX => MeasureDistanceCore.SymmetricMidpoint(StartX, EndX);
+    public double MidY => MeasureDistanceCore.SymmetricMidpoint(StartY, EndY);
     public double Length => MeasureDistanceCore.SafeHypot(EndX - StartX, EndY - StartY);
 }
 
@@ -709,9 +709,9 @@ internal static class MeasureDistanceCore
             return Fail("[DegenerateGeometry] Input line is zero length or degenerate.", out error);
         }
 
-        // 对称局部原点 O = 0.5 * (M1 + M2) 平移，消除 1e8+ 大坐标偏移下的交叉乘积灾难性抵消
-        var originX = (line1.MidX + line2.MidX) * 0.5;
-        var originY = (line1.MidY + line2.MidY) * 0.5;
+        // 对称局部原点 O = 0.5 * (M1 + M2) 平移，消除 1e8+ 大坐标偏移下的交叉乘积灾难性抵消与 1e308 均值上溢
+        var originX = SymmetricMidpoint(line1.MidX, line2.MidX);
+        var originY = SymmetricMidpoint(line1.MidY, line2.MidY);
         if (!double.IsFinite(originX) || !double.IsFinite(originY))
         {
             return Fail("[DegenerateGeometry] Line midpoint coordinates overflowed finite double bounds.", out error);
@@ -2187,11 +2187,40 @@ internal static class MeasureDistanceCore
             optCount++;
         }
 
+        var c1x = (sumP1X / optCount) + originX;
+        var c1y = (sumP1Y / optCount) + originY;
+        var c2x = (sumP2X / optCount) + originX;
+        var c2y = (sumP2Y / optCount) + originY;
+
+        if (minDist <= numericalTol)
+        {
+            var ix = SymmetricMidpoint(c1x, c2x);
+            var iy = SymmetricMidpoint(c1y, c2y);
+            hasIntersection = true;
+            intersection = new Position(ix, iy);
+            distance = 0.0;
+            closest1 = intersection;
+            closest2 = intersection;
+            return;
+        }
+
         hasIntersection = false;
         intersection = NoIntersection;
-        distance = minDist <= numericalTol ? 0.0 : minDist;
-        closest1 = new Position((sumP1X / optCount) + originX, (sumP1Y / optCount) + originY);
-        closest2 = new Position((sumP2X / optCount) + originX, (sumP2Y / optCount) + originY);
+        distance = minDist;
+        closest1 = new Position(c1x, c1y);
+        closest2 = new Position(c2x, c2y);
+    }
+
+    internal static double SymmetricMidpoint(double a, double b)
+    {
+        if (a == b)
+        {
+            return a;
+        }
+
+        return (a < 0.0) != (b < 0.0)
+            ? (a + b) * 0.5
+            : a + ((b - a) * 0.5);
     }
 
     private static bool TrySolveInfiniteLineGeometryLocal(

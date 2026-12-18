@@ -163,6 +163,28 @@ internal static class ImageNormalizeCore
         return true;
     }
 
+    public static bool TryResolveRuntimeContractMode(
+        Operator @operator,
+        int inputChannels,
+        out string mode,
+        out string error)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        if (!TryReadStrictStringParam(@operator, "Method", DefaultMethod, out var rawMethod) ||
+            !TryNormalizeMethod(rawMethod, out _, out var normalizedMethod) ||
+            !TryReadStrictStringParam(@operator, "ColorMode", DefaultColorMode, out var rawColorMode) ||
+            !TryNormalizeColorMode(rawColorMode, out _, out var normalizedColorMode))
+        {
+            mode = string.Empty;
+            error = "Method or ColorMode is invalid.";
+            return false;
+        }
+
+        mode = inputChannels == 1 ? $"{normalizedMethod}:Gray" : $"{normalizedMethod}:{normalizedColorMode}";
+        error = string.Empty;
+        return true;
+    }
+
     public static bool TryNormalizeMethod(
         string? rawMethod,
         out ImageNormalizeMethod method,

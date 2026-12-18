@@ -179,14 +179,14 @@ internal static class PixelStatisticsCore
             return true;
         }
 
-        var text = raw switch
+        var rawText = raw switch
         {
             string str => str,
             JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
             _ => null
         };
 
-        if (!string.IsNullOrEmpty(text))
+        if (TryExtractEnumToken(rawText, out var text))
         {
             if (text.Equals("Gray", StringComparison.OrdinalIgnoreCase))
             {
@@ -232,6 +232,40 @@ internal static class PixelStatisticsCore
         canonicalName = string.Empty;
         error = "Channel must be Gray, R, G, B or All.";
         return false;
+    }
+
+    private static bool TryExtractEnumToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrEmpty(raw) || char.IsWhiteSpace(raw[0]) || char.IsWhiteSpace(raw[^1]))
+        {
+            return false;
+        }
+
+        var pipeIdx = raw.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = raw;
+            return true;
+        }
+
+        if (pipeIdx == 0 || raw.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var label = raw[(pipeIdx + 1)..];
+        var candidate = raw[..pipeIdx];
+        if (string.IsNullOrWhiteSpace(label) ||
+            string.IsNullOrEmpty(candidate) ||
+            char.IsWhiteSpace(candidate[0]) ||
+            char.IsWhiteSpace(candidate[^1]))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     public static bool TryParseStrictNonNegativeInt(object? raw, out int value)
@@ -1175,11 +1209,14 @@ internal static class PixelStatisticsCore
         var median = ComputeMedianInPlace(samples);
         for (var i = 0; i < count; i++)
         {
-            samples[i] = Math.Abs(samples[i] - median);
+            var deviation = Math.Abs(samples[i] - median);
+            samples[i] = double.IsFinite(deviation) ? deviation : double.MaxValue;
         }
 
         var mad = ComputeMedianInPlace(samples);
         var stdError = MeasurementStatisticsHelper.ComputeStandardError(stdDev, count);
+        var rawRange = max - min;
+        var range = double.IsFinite(rawRange) ? NormalizeZero(rawRange) : double.MaxValue;
 
         summary = new PixelStatisticsSummary(
             Mean: NormalizeZero(mean),
@@ -1187,7 +1224,7 @@ internal static class PixelStatisticsCore
             Min: NormalizeZero(min),
             Max: NormalizeZero(max),
             Median: NormalizeZero(median),
-            Range: NormalizeZero(max - min),
+            Range: range,
             MedianAbsoluteDeviation: NormalizeZero(mad),
             StdError: NormalizeZero(stdError),
             NonZeroCount: nonZeroCount,

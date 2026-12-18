@@ -135,7 +135,7 @@
 | `UncertaintyDeg` | ALL(MeasureType == ThreePointAngle) | `MEASUREMENT_ANGLE_UNCERTAINTY_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`35AEB701D6E2587F17A818C6C22630338A18F7C73A8151AE4CB1EA0A16BCFDFE`
+- 组合指纹 (Generation Fingerprint)：`E7860C3D5146F4AD198CD4C4CC1284EC392C1CAE3959A3DC535963D5DD812001`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasureDistanceCore`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasureDistanceImageContractProvider`
@@ -176,4 +176,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-18 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

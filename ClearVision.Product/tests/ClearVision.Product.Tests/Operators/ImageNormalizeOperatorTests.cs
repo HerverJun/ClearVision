@@ -927,6 +927,32 @@ public class ImageNormalizeOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithPipeLabeledAndTrimmedEnumParameters_ShouldMatchValidateParameters()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Method", "MinMax|极值范围映射" },
+            { "ColorMode", " PerChannel|逐通道独立处理 " },
+            { "Alpha", 0.0 },
+            { "Beta", 255.0 }
+        });
+
+        Assert.True(sut.ValidateParameters(op).IsValid);
+
+        using var mat = new Mat(4, 4, MatType.CV_8UC3, new Scalar(10, 20, 30));
+        mat.Set(0, 0, new Vec3b(100, 120, 140));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal("MinMax", result.OutputData!["Method"]);
+        Assert.Equal("PerChannel", result.OutputData["ColorMode"]);
+        using var outputImage = Assert.IsType<ImageWrapper>(result.OutputData["Image"]);
+        Assert.Equal(MatType.CV_8UC3, outputImage.GetMat().Type());
+    }
+
     private static ImageWrapper CreateBgraGradient16U(ushort alphaValue)
     {
         var mat = new Mat(16, 20, MatType.CV_16UC4);

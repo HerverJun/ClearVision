@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T13:17:55.3324849+00:00",
-  "generationFingerprint": "0DD39FD6360B60DDCD5E75A80600E9046327CCCFCBA54F491431E97DF0106AA0",
+  "generatedAt": "2026-12-19T01:00:09.8432646+08:00",
+  "generationFingerprint": "A1F0996C187458DA880A1ECA60BBF86EF9B03B6EEC7409DEC3B94A6F526A0491",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -2432,7 +2432,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ColorConversionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "3D6EA52374F45A8FE6AAABD69B0D5929FE5499430507E1B1A3547CF6F089789A",
+      "generationFingerprint": "65851C9C45E7A3EDFAB1DFACC4251D5A7F4CDD928E26E1430EC7048A54E12536",
       "docPath": "算子资料/算子名片/ColorConversion.md"
     },
     {
@@ -4347,7 +4347,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "C317F017896F313F45F0B25109E89D6FB57DFCDF5EE753F8352715E0796B72FD",
+      "generationFingerprint": "E3A0C0253394473EF86267ADD43EA04ACE75D6B7A9DB52FD26652B2779B45AA4",
       "docPath": "算子资料/算子名片/HistogramEqualization.md"
     },
     {
@@ -6198,7 +6198,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider"
       ],
-      "generationFingerprint": "204B859A03726BFFE66DBF39F2947C80A1525DBACC6CFF505612BA33B69DC589",
+      "generationFingerprint": "E553E08B7637884BE04C089A6A849968AFCEA2E2A30BE03EBF73897866F00841",
       "docPath": "算子资料/算子名片/ImageNormalize.md"
     },
     {
@@ -7775,7 +7775,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenCore",
         "type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider"
       ],
-      "generationFingerprint": "57F6F23FF54E9BCC3A0B45C975CBC529447A5C63CB4034F150292A60F4CD01FD",
+      "generationFingerprint": "3720FA1174AA3506F157B087FA84D8F17E9BFCD63CEF01422DF2316CE440438F",
       "docPath": "算子资料/算子名片/LaplacianSharpen.md"
     },
     {
@@ -12066,7 +12066,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "4B3144E84865C0D71F9F297FF4093D995B4BD500EF5C52EE14EA3FD95D95A9F8",
+      "generationFingerprint": "93BEE4D6E464A8198817F75E6BBDE11A2F43E4F8FFED4563D7F8797EF86ADF8A",
       "docPath": "算子资料/算子名片/AdaptiveThreshold.md"
     },
     {
@@ -19907,7 +19907,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "1626D5E14E0D6A7AD065A7F2CAD82EF6E53FAFFD88D84D895DA625B58C92C2B2",
+      "generationFingerprint": "42D9222C5386A62DB9A89B750A7057769E49622680012C7BEB6182C933732565",
       "docPath": "算子资料/算子名片/EdgeDetection.md"
     },
     {
@@ -20276,7 +20276,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "A20C1B6D88E62FBF9AC5BB675029A9CCC0CF6C77705C777A2024C7711C2632DA",
+      "generationFingerprint": "0FECDA53942A02D88900FFE7F03A3F8F68A8A45B32A77F55B052D41A2F06F4BC",
       "docPath": "算子资料/算子名片/GlcmTexture.md"
     },
     {
@@ -20800,7 +20800,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper"
       ],
-      "generationFingerprint": "5CB7EF0D8977B108E7CA93521C765D5EE2E45537CCB5D4955BB45801817272E7",
+      "generationFingerprint": "56F9DF2EE1576F0ACAD55A61754FE8550234B067386947DDA62B1199AE5AF43F",
       "docPath": "算子资料/算子名片/HistogramAnalysis.md"
     },
     {
@@ -21346,7 +21346,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LawsTextureFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "744DD2855A1B4F3C2DB709354C4431593F9C861468DAE181DF2836D8D7A010F2",
+      "generationFingerprint": "A4775A4B937BB7003178A613145BE99D4248F3636B996222D10CC616E19EFCF9",
       "docPath": "算子资料/算子名片/LawsTextureFilter.md"
     },
     {
@@ -21843,7 +21843,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelStatisticsImageContractProvider"
       ],
-      "generationFingerprint": "5F59546A4F66856B283A93EC8EA370A16FE0EE7B8A2766EFF669F225480A81A1",
+      "generationFingerprint": "97A2C9A17B195443EB6CE5C544575680FA875AF83E8974364AD1B0903BC94D33",
       "docPath": "算子资料/算子名片/PixelStatistics.md"
     },
     {
@@ -23587,7 +23587,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessEvaluationCore",
         "type:ClearVision.Product.Infrastructure.Operators.SharpnessImageContractProvider"
       ],
-      "generationFingerprint": "ECD4BA65667C16D68353067D34FFD57A1620875A41C14FC62CDB66BB9361A6A7",
+      "generationFingerprint": "3FD02BF4B3D82BE850F6D6B8576C18F7E8171533D51BDD88E1CA0B9039CE36A8",
       "docPath": "算子资料/算子名片/SharpnessEvaluation.md"
     },
     {
@@ -24031,7 +24031,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SubpixelEdgeDetectionCore",
         "type:ClearVision.Product.Infrastructure.Operators.SubpixelEdgeDetectionImageContractProvider"
       ],
-      "generationFingerprint": "66B41FC57B4F1E116AB8533A67D17C15869877239866692BF78EB2F5FD7047D0",
+      "generationFingerprint": "9B6A8782FB71C4ADC74462369D4B16766986CFC0020C54B7126256BF37AB6123",
       "docPath": "算子资料/算子名片/SubpixelEdgeDetection.md"
     },
     {
@@ -28103,7 +28103,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingCore",
         "type:ClearVision.Product.Infrastructure.Operators.PlanarMatchingImageContractProvider"
       ],
-      "generationFingerprint": "109F3F1F15872549C123E37E4E398F1BCC4F244CE44E4C1FCCB14F8773268487",
+      "generationFingerprint": "E95D1680211300CFC98ACD2C0E6794142ECC82C44649503DBA1AFB8E3792387F",
       "docPath": "算子资料/算子名片/PlanarMatching.md"
     },
     {
@@ -39978,7 +39978,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.GeoMeasurementCore"
       ],
-      "generationFingerprint": "80C8B960837E1A39F4E325A17055B4017718BF7820BEB3FBFDA3F12A00A2FBF4",
+      "generationFingerprint": "CC2D631113B59316CCFC0DDA63A43DC975BFAECB910268CD964BACD1BBE41197",
       "docPath": "算子资料/算子名片/GeoMeasurement.md"
     },
     {
@@ -41120,7 +41120,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "A2857D9102993932E8602D411500939DB0F2B6E1BD75669B248B66F36C50EFCF",
+      "generationFingerprint": "5F27C359B8E9D0C701A5B15058032D127D8ED6FD239DDF2558D61968F9B90447",
       "docPath": "算子资料/算子名片/GeometricTolerance.md"
     },
     {
@@ -43047,7 +43047,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "35AEB701D6E2587F17A818C6C22630338A18F7C73A8151AE4CB1EA0A16BCFDFE",
+      "generationFingerprint": "E7860C3D5146F4AD198CD4C4CC1284EC392C1CAE3959A3DC535963D5DD812001",
       "docPath": "算子资料/算子名片/Measurement.md"
     },
     {
@@ -54518,7 +54518,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "282E51E0C0295B25C5431053CB2C0D6AC33A3A9C0A69C9782BC9E7B5A4E53804",
+      "generationFingerprint": "5BBB52C3E7593B6FB9F190D35991291D9DA64FF3D3F9F1E5C536F07876235284",
       "docPath": "算子资料/算子名片/BoxNms.md"
     },
     {
@@ -55495,7 +55495,7 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.PointSetToolCore"
       ],
-      "generationFingerprint": "D2674885A7E0CBF86EDEFABAD31BA546C5C6F99FB6EEBC074E2CCAA38C1C7E8A",
+      "generationFingerprint": "AC4FC4A95BC8F21EA653AF5E16F274405B4A75733BEA267C99ECCDE773E34DA4",
       "docPath": "算子资料/算子名片/PointSetTool.md"
     },
     {

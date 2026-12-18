@@ -336,6 +336,8 @@ public class PixelStatisticsOperatorTests
             Convert.ToDouble(oppResult.OutputData["Median"]).Should().Be(0.0);
             Convert.ToDouble(oppResult.OutputData["MedianAbsoluteDeviation"]).Should().Be(1e308);
             Convert.ToDouble(oppResult.OutputData["StdDev"]).Should().Be(1e308);
+            double.IsFinite(Convert.ToDouble(oppResult.OutputData["Range"])).Should().BeTrue();
+            Convert.ToDouble(oppResult.OutputData["Range"]).Should().Be(double.MaxValue);
             double.IsFinite(Convert.ToDouble(oppResult.OutputData["StdError"])).Should().BeTrue();
             double.IsFinite(Convert.ToDouble(oppResult.OutputData["Confidence"])).Should().BeTrue();
         }

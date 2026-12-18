@@ -489,6 +489,26 @@ public sealed class BoxNmsCoreTests
         hideSuppressedPlan.KeptBoxes.Should().HaveCount(2);
     }
 
+    [Fact]
+    public void ComputeIoU_WithLargeBoxesWhoseUnionWouldOverflowDouble_ShouldNormalizeAndSuppressCorrectly()
+    {
+        var iou = BoxNmsCore.ComputeIoU(
+            0.0, 0.0, 1.2e154, 1.2e154,
+            3.6e153, 0.0, 1.2e154, 1.2e154);
+        iou.Should().BeApproximately(0.7 / 1.3, 1e-12);
+
+        var boxes = new[]
+        {
+            new BoxNmsInputBox("obj", 0.9, 0.0, 0.0, 1.2e154, 1.2e154, 0),
+            new BoxNmsInputBox("obj", 0.8, 3.6e153, 0.0, 1.2e154, 1.2e154, 1)
+        };
+        var parameters = new BoxNmsParameters(0.45, 0.1, 10, ShowSuppressed: false, ClassAgnostic: false);
+        BoxNmsCore.TryRunNms(boxes, in parameters, out var outcome, out var error)
+            .Should().BeTrue(error);
+        outcome.KeptCount.Should().Be(1);
+        outcome.IouSuppressedCount.Should().Be(1);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object?> parameters)
     {
         var op = new Operator("BoxNms", OperatorType.BoxNms, 0, 0);

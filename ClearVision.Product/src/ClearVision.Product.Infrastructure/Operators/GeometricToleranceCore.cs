@@ -1102,19 +1102,18 @@ internal static class GeometricToleranceCore
         GeometricToleranceLine2D datumLine,
         Func<GeometricToleranceLine2D, GeometricToleranceLine2D, double> evaluator)
     {
-        // 所有几何公差带对全局平移严格不变，先平移到被测特征起点局部坐标系再做有限差分，彻底消除 1e8+ 差分步长膨胀
-        var anchorX = featureLine.StartX;
-        var anchorY = featureLine.StartY;
+        // 平行度/垂直度对两条线段各自平移严格不变，分别以各自起点作为局部原点做有限差分，
+        // 既消除 1e8+ 差分步长膨胀，又避免 ±1e308 极端坐标跨线相减产生非必要上溢
         var localVars = new[]
         {
             0.0,
             0.0,
-            featureLine.EndX - anchorX,
-            featureLine.EndY - anchorY,
-            datumLine.StartX - anchorX,
-            datumLine.StartY - anchorY,
-            datumLine.EndX - anchorX,
-            datumLine.EndY - anchorY
+            featureLine.EndX - featureLine.StartX,
+            featureLine.EndY - featureLine.StartY,
+            0.0,
+            0.0,
+            datumLine.EndX - datumLine.StartX,
+            datumLine.EndY - datumLine.StartY
         };
         var sigmas = new[]
         {

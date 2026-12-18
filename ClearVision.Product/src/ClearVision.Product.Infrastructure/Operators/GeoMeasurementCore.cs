@@ -134,6 +134,7 @@ internal static class GeoMeasurementCore
     public const double DoubleMachineEpsilon = 2.2204460492503131e-16; // IEEE-754 binary64 2^-52
     public const double MinAbsolutePrimitiveExtent = 1e-12;
     public const double BaseAdaptiveToleranceFloor = 1e-11;
+    public const double MaxParallelSinTolerance = 1e-4;
     public const int SafeFixedPointDrawLimit = 16_384;
     public const double DefaultViewportMarginPx = 64.0;
 
@@ -844,9 +845,10 @@ internal static class GeoMeasurementCore
 
         var rawCoordScale = Math.Max(ComputeLineCoordScale(line1), ComputeLineCoordScale(line2));
         var spatialTol = ComputeAdaptiveTolerance(rawCoordScale);
-        var parallelSinTol = Math.Max(
-            BaseAdaptiveToleranceFloor,
-            64.0 * DoubleMachineEpsilon * rawCoordScale * ((1.0 / len1) + (1.0 / len2)));
+        var rawParallelSinTol = 64.0 * DoubleMachineEpsilon * rawCoordScale * ((1.0 / len1) + (1.0 / len2));
+        var parallelSinTol = double.IsFinite(rawParallelSinTol)
+            ? Math.Clamp(rawParallelSinTol, BaseAdaptiveToleranceFloor, MaxParallelSinTolerance)
+            : MaxParallelSinTolerance;
 
         double distance;
         double? maxDistance;
@@ -1274,7 +1276,16 @@ internal static class GeoMeasurementCore
         var fullRadialSigma = Math.Sqrt(Math.Max(0.0, combinedVar));
         double uncertaintyPx;
 
-        if (d > rSum + tol)
+        if (d <= tol && rDiff <= tol)
+        {
+            // 同心等半径重合圆（优先于外切判定，防止小半径圆在 rSum <= tol 时被误判为外切并输出圆心为切点）
+            distance = 0.0;
+            relation = "Coincident";
+            closest1 = new GeoMeasurementPoint2D(c1.CenterX + c1.Radius, c1.CenterY);
+            closest2 = new GeoMeasurementPoint2D(c2.CenterX + c2.Radius, c2.CenterY);
+            uncertaintyPx = 0.5 * fullRadialSigma;
+        }
+        else if (d > rSum + tol)
         {
             // 外离
             distance = NormalizeZero(d - rSum);
@@ -1284,23 +1295,6 @@ internal static class GeoMeasurementCore
             closest1 = new GeoMeasurementPoint2D(c1.CenterX + (c1.Radius * ux), c1.CenterY + (c1.Radius * uy));
             closest2 = new GeoMeasurementPoint2D(c2.CenterX - (c2.Radius * ux), c2.CenterY - (c2.Radius * uy));
             uncertaintyPx = fullRadialSigma;
-        }
-        else if (Math.Abs(d - rSum) <= tol)
-        {
-            // 外切（双向均值对称切点）
-            distance = 0.0;
-            relation = "Tangent";
-            var (ux, uy) = d > MinAbsolutePrimitiveExtent ? (dx / d, dy / d) : (1.0, 0.0);
-            var p1x = c1.CenterX + (c1.Radius * ux);
-            var p1y = c1.CenterY + (c1.Radius * uy);
-            var p2x = c2.CenterX - (c2.Radius * ux);
-            var p2y = c2.CenterY - (c2.Radius * uy);
-            var tangent = new GeoMeasurementPoint2D(SymmetricMidpoint(p1x, p2x), SymmetricMidpoint(p1y, p2y));
-            intersection1 = tangent.ToPosition();
-            intersectionCount = 1;
-            closest1 = tangent;
-            closest2 = tangent;
-            uncertaintyPx = 0.5 * fullRadialSigma;
         }
         else if (d < rDiff - tol)
         {
@@ -1330,47 +1324,51 @@ internal static class GeoMeasurementCore
 
             uncertaintyPx = fullRadialSigma;
         }
+        else if (Math.Abs(d - rSum) <= tol && Math.Abs(d - rSum) <= Math.Abs(d - rDiff))
+        {
+            // 外切（双向均值对称切点）
+            distance = 0.0;
+            relation = "Tangent";
+            var (ux, uy) = d > MinAbsolutePrimitiveExtent ? (dx / d, dy / d) : (1.0, 0.0);
+            var p1x = c1.CenterX + (c1.Radius * ux);
+            var p1y = c1.CenterY + (c1.Radius * uy);
+            var p2x = c2.CenterX - (c2.Radius * ux);
+            var p2y = c2.CenterY - (c2.Radius * uy);
+            var tangent = new GeoMeasurementPoint2D(SymmetricMidpoint(p1x, p2x), SymmetricMidpoint(p1y, p2y));
+            intersection1 = tangent.ToPosition();
+            intersectionCount = 1;
+            closest1 = tangent;
+            closest2 = tangent;
+            uncertaintyPx = 0.5 * fullRadialSigma;
+        }
         else if (Math.Abs(d - rDiff) <= tol)
         {
-            if (d <= tol)
+            // 内切（双向均值对称切点）
+            distance = 0.0;
+            relation = "Tangent";
+            var (ux, uy) = d > MinAbsolutePrimitiveExtent ? (dx / d, dy / d) : (1.0, 0.0);
+            double p1x, p1y, p2x, p2y;
+            if (c1.Radius >= c2.Radius)
             {
-                // 同心等半径重合圆
-                distance = 0.0;
-                relation = "Coincident";
-                closest1 = new GeoMeasurementPoint2D(c1.CenterX + c1.Radius, c1.CenterY);
-                closest2 = new GeoMeasurementPoint2D(c2.CenterX + c2.Radius, c2.CenterY);
-                uncertaintyPx = 0.5 * fullRadialSigma;
+                p1x = c1.CenterX + (c1.Radius * ux);
+                p1y = c1.CenterY + (c1.Radius * uy);
+                p2x = c2.CenterX + (c2.Radius * ux);
+                p2y = c2.CenterY + (c2.Radius * uy);
             }
             else
             {
-                // 内切（双向均值对称切点）
-                distance = 0.0;
-                relation = "Tangent";
-                var ux = dx / d;
-                var uy = dy / d;
-                double p1x, p1y, p2x, p2y;
-                if (c1.Radius >= c2.Radius)
-                {
-                    p1x = c1.CenterX + (c1.Radius * ux);
-                    p1y = c1.CenterY + (c1.Radius * uy);
-                    p2x = c2.CenterX + (c2.Radius * ux);
-                    p2y = c2.CenterY + (c2.Radius * uy);
-                }
-                else
-                {
-                    p1x = c1.CenterX - (c1.Radius * ux);
-                    p1y = c1.CenterY - (c1.Radius * uy);
-                    p2x = c2.CenterX - (c2.Radius * ux);
-                    p2y = c2.CenterY - (c2.Radius * uy);
-                }
-
-                var tangent = new GeoMeasurementPoint2D(SymmetricMidpoint(p1x, p2x), SymmetricMidpoint(p1y, p2y));
-                intersection1 = tangent.ToPosition();
-                intersectionCount = 1;
-                closest1 = tangent;
-                closest2 = tangent;
-                uncertaintyPx = 0.5 * fullRadialSigma;
+                p1x = c1.CenterX - (c1.Radius * ux);
+                p1y = c1.CenterY - (c1.Radius * uy);
+                p2x = c2.CenterX - (c2.Radius * ux);
+                p2y = c2.CenterY - (c2.Radius * uy);
             }
+
+            var tangent = new GeoMeasurementPoint2D(SymmetricMidpoint(p1x, p2x), SymmetricMidpoint(p1y, p2y));
+            intersection1 = tangent.ToPosition();
+            intersectionCount = 1;
+            closest1 = tangent;
+            closest2 = tangent;
+            uncertaintyPx = 0.5 * fullRadialSigma;
         }
         else
         {

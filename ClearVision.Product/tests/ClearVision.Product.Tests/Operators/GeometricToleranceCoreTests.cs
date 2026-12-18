@@ -582,6 +582,39 @@ public sealed class GeometricToleranceCoreTests
         plan.LabelAnchor.Y.Should().BeInRange(0, 511);
     }
 
+    [Fact]
+    public void TryEvaluateParallelism_WithOppositeSignExtremeCoordinates_ShouldNotOverflowUncertaintyPropagation()
+    {
+        var op = CreateOperator(new Dictionary<string, object?>
+        {
+            ["ToleranceType"] = "Parallelism",
+            ["ZoneSize"] = 1.0
+        });
+        var inputs = new Dictionary<string, object>
+        {
+            ["FeaturePrimary"] = new Dictionary<string, object>
+            {
+                ["StartX"] = -1e308,
+                ["StartY"] = 0.0,
+                ["EndX"] = -1e308 + 1e295,
+                ["EndY"] = 0.0
+            },
+            ["DatumA"] = new Dictionary<string, object>
+            {
+                ["StartX"] = 1e308,
+                ["StartY"] = 0.0,
+                ["EndX"] = 1e308 + 1e295,
+                ["EndY"] = 0.0
+            }
+        };
+
+        GeometricToleranceCore.TryEvaluate(op, inputs, out var result, out var error)
+            .Should().BeTrue(error);
+        result.ZoneDeviation.Should().Be(0.0);
+        result.Accepted.Should().BeTrue();
+        double.IsFinite(result.UncertaintyPx).Should().BeTrue();
+    }
+
     private static Operator CreateOperator(IReadOnlyDictionary<string, object?> parameters)
     {
         var op = new Operator("gtol-core-test", OperatorType.GeometricTolerance, 0, 0);
