@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-18 05:17:17 +00:00`
+> 生成时间 / Generated At: `2026-12-18 10:13:06 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -41,7 +41,7 @@
 | `OperatorType.AffineTransform` | 仿射变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 9 | `1.1.0` | 二维图像仿射几何变换 | [AffineTransform](./operators/AffineTransform.md) |
 | `OperatorType.BilateralFilter` | 双边滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 3 | `1.1.0` | 保边双边平滑滤波 | [BilateralFilter](./operators/BilateralFilter.md) |
 | `OperatorType.ClaheEnhancement` | CLAHE增强 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.1.0` | 限制对比度自适应直方图均衡化（CLAHE） | [ClaheEnhancement](./operators/ClaheEnhancement.md) |
-| `OperatorType.ColorConversion` | 颜色空间转换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 2 | `1.0.0` | 图像颜色空间映射转换 | [ColorConversion](./operators/ColorConversion.md) |
+| `OperatorType.ColorConversion` | 颜色空间转换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 2 | `1.1.0` | 图像颜色空间映射转换 | [ColorConversion](./operators/ColorConversion.md) |
 | `OperatorType.CopyMakeBorder` | 边界填充 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 6 | `1.0.0` | 图像四周边界扩充填充 | [CopyMakeBorder](./operators/CopyMakeBorder.md) |
 | `OperatorType.FFT1D` | 信号/图像傅里叶变换（FFT） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 0 | `1.1.0` | 一维信号与二维图像离散傅里叶变换（DFT） | [FFT1D](./operators/FFT1D.md) |
 | `OperatorType.Filtering` | 滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 8 | `1.2.0` | 统一空域平滑滤波（高斯/均值/中值/双边） | [Filtering](./operators/Filtering.md) |
@@ -101,7 +101,7 @@
 | `OperatorType.HistogramAnalysis` | 直方图分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 18 | 6 | `1.2.0` | 8位固定值域通道直方图、两遍补偿统计、香农信息熵与双峰谷底分布分析 | [HistogramAnalysis](./operators/HistogramAnalysis.md) |
 | `OperatorType.ImageDiff` | 图像差异率分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 0 | `1.0.1` | 逐像素绝对差分与非零差异像素率统计 | [ImageDiff](./operators/ImageDiff.md) |
 | `OperatorType.LawsTextureFilter` | Laws纹理滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 5 | `1.1.0` | Laws 5x5 二维外积微纹理滤波与局部平方能量计算 | [LawsTextureFilter](./operators/LawsTextureFilter.md) |
-| `OperatorType.PixelStatistics` | 像素统计 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 14 | 5 | `1.0.1` | 全位深掩码像素统计与8位直方图/三路快选稳健分位数计算 | [PixelStatistics](./operators/PixelStatistics.md) |
+| `OperatorType.PixelStatistics` | 像素统计 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 14 | 5 | `1.1.0` | 全位深数值稳定掩码像素统计与8位直方图/防退化三路快选稳健分位数计算 | [PixelStatistics](./operators/PixelStatistics.md) |
 | `OperatorType.SharpnessEvaluation` | 清晰度评估 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 8 | `1.2.0` | 多算子双精度焦点清晰度评估与分块不确定度估计 | [SharpnessEvaluation](./operators/SharpnessEvaluation.md) |
 | `OperatorType.SubpixelEdgeDetection` | 亚像素边缘 | `Implemented` | `Unknown` | `Reference` | `NotValidated` | 1 | 2 | 5 | `1.0.0` | 多引擎亚像素边缘定位（Devernay连续高斯导数 / Steger海森特征 / 法向梯度插值） | [SubpixelEdgeDetection](./operators/SubpixelEdgeDetection.md) |
 
@@ -144,9 +144,9 @@
 | `OperatorType.ColorMeasurement` | 颜色测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 8 | 9 | `2.1.0` | ROI 感知均匀 CIE Lab 色差计量与 HSV 圆周方向统计 | [ColorMeasurement](./operators/ColorMeasurement.md) |
 | `OperatorType.ContourMeasurement` | 轮廓测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 4 | `1.1.0` | 局部包围盒 P95 稳健灰度归一化亚像素轮廓几何计量 | [ContourMeasurement](./operators/ContourMeasurement.md) |
 | `OperatorType.GapMeasurement` | 间隙测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 8 | `1.1.0` | 点集主轴差分与多子带聚合投影卡尺间隙统计 | [GapMeasurement](./operators/GapMeasurement.md) |
-| `OperatorType.GeoMeasurement` | 几何测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.0.0` | 二维多态几何元素解析、距离交点求解与一阶不确定度传播 | [GeoMeasurement](./operators/GeoMeasurement.md) |
+| `OperatorType.GeoMeasurement` | 几何测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.1.0` | 二维多态几何图元双精度局部锚点解析、距离交点求解与一阶不确定度传播 | [GeoMeasurement](./operators/GeoMeasurement.md) |
 | `OperatorType.GeometricFitting` | 几何拟合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 12 | `1.2.0` | 多源亚像素点云与正交几何距离 IRLS 鲁棒图元拟合 | [GeometricFitting](./operators/GeometricFitting.md) |
-| `OperatorType.GeometricTolerance` | 二维几何公差判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 7 | 5 | `1.0.1` | 二维基准系构建与受限 GD&T 几何公差带数值评定 | [GeometricTolerance](./operators/GeometricTolerance.md) |
+| `OperatorType.GeometricTolerance` | 二维几何公差判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 7 | 5 | `1.1.0` | 局部锚点双精度二维基准系构建与受限 GD&T 几何公差带数值评定 | [GeometricTolerance](./operators/GeometricTolerance.md) |
 | `OperatorType.LineLineDistance` | 线线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.1.0` | 二维双线对称解析距离、无向方向夹角、最近点对/交点求解与双精度一阶不确定度传播 | [LineLineDistance](./operators/LineLineDistance.md) |
 | `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 8 | `1.3.0` | 霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量 | [LineMeasurement](./operators/LineMeasurement.md) |
 | `OperatorType.Measurement` | 测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 17 | 8 | `1.1.0` | 统一二维基础几何距离与角度测量门面算子 | [Measurement](./operators/Measurement.md) |
@@ -195,12 +195,12 @@
 | `OperatorType.Aggregator` | 数据聚合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 6 | 1 | `1.0.0` | 多路数据列表合并与有限数值统计聚合 | [Aggregator](./operators/Aggregator.md) |
 | `OperatorType.ArrayIndexer` | 数组索引器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.0` | 集合索引寻址与检测目标度量择优提取 | [ArrayIndexer](./operators/ArrayIndexer.md) |
 | `OperatorType.BoxFilter` | 候选框筛选 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 9 | `1.0.0` | 检测边界框多维条件过滤与叠加可视化 | [BoxFilter](./operators/BoxFilter.md) |
-| `OperatorType.BoxNms` | 候选框抑制 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 7 | 4 | `1.0.0` | 按类别分组贪心非极大值抑制（Class-wise Greedy NMS） | [BoxNms](./operators/BoxNms.md) |
+| `OperatorType.BoxNms` | 候选框抑制 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 7 | 5 | `1.1.0` | 双精度贪心非极大值抑制与安全视口可视化（Double-Precision Greedy NMS） | [BoxNms](./operators/BoxNms.md) |
 | `OperatorType.Comparator` | 数值比较 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.0.1` | 双精度标量关系比较与容差区间判定 | [Comparator](./operators/Comparator.md) |
 | `OperatorType.JsonExtractor` | JSON 提取器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 4 | `1.0.0` | 基于 JsonNode 的轻量级路径寻址与类型转换提取 | [JsonExtractor](./operators/JsonExtractor.md) |
 | `OperatorType.LogicGate` | 逻辑门 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.0.0` | 布尔代数单目与双目逻辑门求值 | [LogicGate](./operators/LogicGate.md) |
 | `OperatorType.MathOperation` | 数值计算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 1 | `1.0.0` | 有限双精度标量算术与初等函数运算 | [MathOperation](./operators/MathOperation.md) |
-| `OperatorType.PointSetTool` | 点集工具 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 6 | `1.0.0` | 二维点集拼接、排序、轴对齐裁剪与凸包/包围盒计算 | [PointSetTool](./operators/PointSetTool.md) |
+| `OperatorType.PointSetTool` | 点集工具 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 6 | `1.1.0` | 双精度二维点集合并、确定性排序、轴对齐裁剪与 Andrew 单调链凸包/包围盒计算 | [PointSetTool](./operators/PointSetTool.md) |
 | `OperatorType.ScriptOperator` | 脚本算子 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 2 | 3 | `1.0.1` | 受限沙箱多语句赋值与 DataTable.Compute 算术逻辑表达式求值 | [ScriptOperator](./operators/ScriptOperator.md) |
 | `OperatorType.Statistics` | 统计分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 7 | 5 | `1.0.1` | 基于单调双端队列与增量平方和的滚动窗口 SPC 过程能力统计 | [Statistics](./operators/Statistics.md) |
 | `OperatorType.StringFormat` | 字符串格式化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.0.0` | 占位符模板替换、多参数分隔拼接与本地日期时间格式化 | [StringFormat](./operators/StringFormat.md) |

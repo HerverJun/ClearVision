@@ -29,18 +29,21 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：在 CV_32F 浮点域计算保留正负符号的拉普拉斯二阶微分响应（三通道彩色图先提取灰度亮度计算二阶响应再广播回 BGR 三通道），按 dst = src - SharpenStrength × laplacian 线性叠加后显式转换回输入原始位深。
+- 核心实现策略：前置严格校验参数与 CV_32F 输入有限性，在 CV_64F 连续双精度浮点域提取无整数二次量化损失的精确亮度（Y = 0.114*B + 0.587*G + 0.299*R）并计算保留正负符号的拉普拉斯二阶微分响应（三通道彩色图将有符号亮度二阶导等量广播回 BGR 三通道），按 dst = src - SharpenStrength × Scale × laplacian 线性叠加后经有限性门禁饱和转换回输入原始位深。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Cv2.CvtColor / Cv2.Laplacian / Cv2.AddWeighted / Mat.ConvertTo`
-- `OperatorBase.Get*Param(...)`
-- `Cv2.CvtColor`
+- `LaplacianSharpenCore.TryParseParameters / Cv2.CheckRange / Cv2.Split / Cv2.Laplacian / Cv2.AddWeighted / Mat.ConvertTo`
+- `Cv2.CheckRange`
+- `Cv2.Split`
 - `Cv2.Laplacian`
 - `Cv2.AddWeighted`
+- `Cv2.Merge`
+- `Cv2.ScaleAdd`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -100,7 +103,9 @@
 | `SharpenStrength` | - | `LAPLACIAN_SHARPEN_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B470CDBA73A77C4EB52401A054E48871F9ED606B85E9CD38E9F1A74CF0770160`
+- 组合指纹 (Generation Fingerprint)：`57F6F23FF54E9BCC3A0B45C975CBC529447A5C63CB4034F150292A60F4CD01FD`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenCore`
 - `type:ClearVision.Product.Infrastructure.Operators.LaplacianSharpenImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -113,24 +118,24 @@
 | 指标 (Metric) | 值 (Value) |
 |------|------|
 | 时间复杂度 (Time Complexity) | O(W×H×K²) |
-| 典型耗时 (Typical Latency) | 百万像素图像在 3×3 或 5×5 核尺寸下浮点拉普拉斯锐化耗时约 2~5 毫秒（SharpenStrength=0 时直接克隆原图） |
+| 典型耗时 (Typical Latency) | 百万像素图像在 3×3 或 5×5 核尺寸下浮点拉普拉斯锐化耗时约 2~5 毫秒（SharpenStrength=0 时经输入有限性校验后直接克隆原图） |
 | 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：轻微离焦模糊的条码边缘、刻印字符、PCB 走线或精密零件轮廓的边缘陡峭度增强
-- 适合 (Suitable)：彩色工业图像在不引入独立通道伪彩边缘（色边）前提下的亮度细节锐化
+- 适合 (Suitable)：彩色工业图像在不引入独立通道伪彩边缘（色边）与整数灰度二次量化阶梯噪声前提下的亮度细节锐化
 - 不适合 (Not Suitable)：未经平滑预处理的高传感器噪声或强颗粒背景图像直接大幅锐化（二阶微分会急剧放大高频噪点）
 - 不适合 (Not Suitable)：四通道（BGRA）或双精度浮点（CV_64F）图像输入（当前准入校验会直接拒绝）
 
 ## 已知限制 / Known Limitations
 1. 仅支持 1 通道或 3 通道且位深为 CV_8U、CV_16U 或 CV_32F 的输入图像
-2. 彩色图像固定采用亮度通道拉普拉斯响应向 BGR 等量广播（LuminanceBroadcast），对等亮度纯色度跳变边界不产生锐化响应
+2. 彩色图像固定采用连续浮点亮度通道拉普拉斯响应向 BGR 等量广播（LuminanceBroadcast），对等亮度纯色度跳变边界不产生锐化响应
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -138,4 +143,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.3 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.3 | 2026-12-18 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
