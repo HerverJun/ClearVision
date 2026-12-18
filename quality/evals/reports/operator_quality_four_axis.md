@@ -1,6 +1,6 @@
 # Operator Quality Four-Axis State
 
-GeneratedAtUtc: `2026-12-18T10:13:06.0651756+00:00`
+GeneratedAtUtc: `2026-12-18T10:57:47.7608359+00:00`
 
 > Execution, AlgorithmQuality, ProductionReadiness and FieldValidation are independent. Synthetic/public-dataset evidence is not Release Ready or Field Verified evidence.
 

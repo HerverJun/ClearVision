@@ -131,6 +131,16 @@ public class ImageNormalizeOperator : OperatorBase
                 return Task.FromResult(OperatorExecutionOutput.Failure(executionError));
             }
 
+            if ((result.Depth() == MatType.CV_32F || result.Depth() == MatType.CV_64F) &&
+                !Cv2.CheckRange(result, quiet: true))
+            {
+                var nonFiniteOutputType = result.Type().ToString();
+                result.Dispose();
+                result = null;
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    ImageNormalizeCore.FormatNonFiniteOutputError(plan.ContractMode, nonFiniteOutputType)));
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
 
             var output = CreateImageOutput(result, new Dictionary<string, object>

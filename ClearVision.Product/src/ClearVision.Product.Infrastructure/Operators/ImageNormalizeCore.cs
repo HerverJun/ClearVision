@@ -74,12 +74,14 @@ internal static class ImageNormalizeCore
     public const string DepthCv64F = "CV_64F";
 
     public const string NonFiniteFailureCode = "IMAGE_NORMALIZE_NONFINITE_INPUT";
+    public const string NonFiniteOutputFailureCode = "IMAGE_NORMALIZE_NONFINITE_OUTPUT";
     public const string ModeUnsupportedFailureCode = "IMAGE_MODE_UNSUPPORTED";
     public const string ModeDepthUnsupportedFailureCode = "IMAGE_MODE_DEPTH_UNSUPPORTED";
     public const string DepthUnsupportedFailureCode = "IMAGE_DEPTH_UNSUPPORTED";
     public const string ChannelsUnsupportedFailureCode = "IMAGE_CHANNELS_UNSUPPORTED";
 
     public const string NonFiniteDiagnostic = "Input contains NaN or Infinity.";
+    public const string NonFiniteOutputDiagnostic = "Normalized output contains NaN or Infinity.";
     public const string Float32OverflowDiagnostic = "Finite CV_64F input contains values outside the representable CV_32F range.";
 
     private const int ByteHistogramBins = 256;
@@ -341,6 +343,17 @@ internal static class ImageNormalizeCore
             : $"InputMatType={inputMatType}; ";
         return $"{NonFiniteFailureCode}: OperatorType={OperatorType.ImageNormalize}; InputPort=Image; " +
                $"{matTypeSegment}Mode={contractMode}; Diagnostic={diagnostic}";
+    }
+
+    public static string FormatNonFiniteOutputError(
+        string contractMode,
+        string? outputMatType = null)
+    {
+        var matTypeSegment = string.IsNullOrWhiteSpace(outputMatType)
+            ? string.Empty
+            : $"OutputMatType={outputMatType}; ";
+        return $"{NonFiniteOutputFailureCode}: OperatorType={OperatorType.ImageNormalize}; InputPort=Image; " +
+               $"{matTypeSegment}Mode={contractMode}; Diagnostic={NonFiniteOutputDiagnostic}";
     }
 
     public static bool TryValidateFloatingValues32F(
@@ -633,13 +646,36 @@ internal static class ImageNormalizeCore
         }
 
         var range = smax - smin;
-        if (double.IsFinite(range) && range > 0.0)
+        if (range <= 0.0)
         {
-            var scale = (dmax - dmin) / range;
-            for (var i = 0; i < src.Length; i++)
+            Array.Fill(dst, dmin);
+            return true;
+        }
+
+        var targetSpan = dmax - dmin;
+        if (double.IsFinite(range))
+        {
+            var scale = double.IsFinite(targetSpan) ? targetSpan / range : double.PositiveInfinity;
+            if (double.IsNormal(scale) && double.IsFinite(range * scale))
             {
-                var mapped = dmin + ((src[i] - smin) * scale);
-                dst[i] = Math.Clamp(mapped, dmin, dmax);
+                for (var i = 0; i < src.Length; i++)
+                {
+                    var mapped = dmin + ((src[i] - smin) * scale);
+                    dst[i] = Math.Clamp(mapped, dmin, dmax);
+                }
+            }
+            else
+            {
+                // 防止次正规/极小极差（如 1e-310）求倒数 targetSpan / range 上溢为 +Infinity（导致 0 * Infinity = NaN），
+                // 或超大源极差配极小目标跨度时 scale 下溢损失精度
+                for (var i = 0; i < src.Length; i++)
+                {
+                    var t = Math.Clamp((src[i] - smin) / range, 0.0, 1.0);
+                    var mapped = double.IsFinite(targetSpan)
+                        ? dmin + (t * targetSpan)
+                        : ((1.0 - t) * dmin) + (t * dmax);
+                    dst[i] = Math.Clamp(mapped, dmin, dmax);
+                }
             }
         }
         else
@@ -647,11 +683,12 @@ internal static class ImageNormalizeCore
             // 防止 [-double.MaxValue, +double.MaxValue] 量级极差溢出为 +Infinity
             var halfMin = smin * 0.5;
             var halfRange = (smax * 0.5) - halfMin;
-            var targetSpan = dmax - dmin;
             for (var i = 0; i < src.Length; i++)
             {
-                var t = ((src[i] * 0.5) - halfMin) / halfRange;
-                var mapped = dmin + (t * targetSpan);
+                var t = Math.Clamp(((src[i] * 0.5) - halfMin) / halfRange, 0.0, 1.0);
+                var mapped = double.IsFinite(targetSpan)
+                    ? dmin + (t * targetSpan)
+                    : ((1.0 - t) * dmin) + (t * dmax);
                 dst[i] = Math.Clamp(mapped, dmin, dmax);
             }
         }
@@ -984,12 +1021,30 @@ internal static class ImageNormalizeCore
         }
 
         var range = smax - smin;
-        if (double.IsFinite(range) && range > 0.0)
+        if (range <= 0.0)
+        {
+            dst.AsSpan().Fill(QuantizeFlatFloatSampleToByte(smin));
+            return true;
+        }
+
+        if (double.IsFinite(range))
         {
             var scale = 255.0 / range;
-            for (var i = 0; i < src.Length; i++)
+            if (double.IsNormal(scale) && double.IsFinite(range * scale))
             {
-                dst[i] = SaturateToByte((src[i] - smin) * scale);
+                for (var i = 0; i < src.Length; i++)
+                {
+                    dst[i] = SaturateToByte((src[i] - smin) * scale);
+                }
+            }
+            else
+            {
+                // 防止次正规/极小极差（如 1e-310）求倒数 255.0 / range 上溢为 +Infinity 导致中间值全部饱和为 255
+                for (var i = 0; i < src.Length; i++)
+                {
+                    var t = Math.Clamp((src[i] - smin) / range, 0.0, 1.0);
+                    dst[i] = SaturateToByte(t * 255.0);
+                }
             }
         }
         else
@@ -998,7 +1053,7 @@ internal static class ImageNormalizeCore
             var halfRange = (smax * 0.5) - halfMin;
             for (var i = 0; i < src.Length; i++)
             {
-                var t = ((src[i] * 0.5) - halfMin) / halfRange;
+                var t = Math.Clamp(((src[i] * 0.5) - halfMin) / halfRange, 0.0, 1.0);
                 dst[i] = SaturateToByte(t * 255.0);
             }
         }

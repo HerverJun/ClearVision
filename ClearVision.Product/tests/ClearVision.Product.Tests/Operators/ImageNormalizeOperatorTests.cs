@@ -845,6 +845,88 @@ public class ImageNormalizeOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_64FSubnormalSmallRangeInMinMaxAndHistogram_ShouldReturnFiniteExactValuesWithoutNaN()
+    {
+        var sut = CreateSut();
+
+        using (var grayMat = new Mat(1, 3, MatType.CV_64FC1))
+        {
+            grayMat.Set(0, 0, 1e-310);
+            grayMat.Set(0, 1, 1.5e-310);
+            grayMat.Set(0, 2, 2e-310);
+
+            using (var mmGrayInput = new ImageWrapper(grayMat.Clone()))
+            {
+                var mmGrayResult = await sut.ExecuteAsync(
+                    CreateOperator(new Dictionary<string, object> { { "Method", "MinMax" } }),
+                    TestHelpers.CreateImageInputs(mmGrayInput));
+
+                Assert.True(mmGrayResult.IsSuccess, mmGrayResult.ErrorMessage);
+                using var mmGrayOut = Assert.IsType<ImageWrapper>(mmGrayResult.OutputData!["Image"]);
+                var outMat = mmGrayOut.GetMat();
+                Assert.Equal(MatType.CV_64FC1, outMat.Type());
+                Assert.True(Cv2.CheckRange(outMat, quiet: true));
+                Assert.Equal(0.0, outMat.At<double>(0, 0), 12);
+                Assert.Equal(0.5, outMat.At<double>(0, 1), 12);
+                Assert.Equal(1.0, outMat.At<double>(0, 2), 12);
+            }
+
+            using (var histGrayInput = new ImageWrapper(grayMat.Clone()))
+            {
+                var histGrayResult = await sut.ExecuteAsync(
+                    CreateOperator(new Dictionary<string, object> { { "Method", "Histogram" } }),
+                    TestHelpers.CreateImageInputs(histGrayInput));
+
+                Assert.True(histGrayResult.IsSuccess, histGrayResult.ErrorMessage);
+                using var histGrayOut = Assert.IsType<ImageWrapper>(histGrayResult.OutputData!["Image"]);
+                var outMat = histGrayOut.GetMat();
+                Assert.Equal(MatType.CV_8UC1, outMat.Type());
+                Assert.Equal((byte)0, outMat.At<byte>(0, 0));
+                Assert.Equal((byte)128, outMat.At<byte>(0, 1));
+                Assert.Equal((byte)255, outMat.At<byte>(0, 2));
+            }
+        }
+
+        using (var colorMat = new Mat(1, 3, MatType.CV_64FC3))
+        {
+            colorMat.Set(0, 0, new Vec3d(1e-310, 3.0 * double.Epsilon, -2e-315));
+            colorMat.Set(0, 1, new Vec3d(1.5e-310, 2.0 * double.Epsilon, -1.5e-315));
+            colorMat.Set(0, 2, new Vec3d(2e-310, double.Epsilon, -1e-315));
+
+            using (var mmColorInput = new ImageWrapper(colorMat.Clone()))
+            {
+                var mmColorResult = await sut.ExecuteAsync(
+                    CreateOperator(new Dictionary<string, object>
+                    {
+                        { "Method", "MinMax" },
+                        { "ColorMode", "PerChannel" },
+                        { "Alpha", -10.0 },
+                        { "Beta", 10.0 }
+                    }),
+                    TestHelpers.CreateImageInputs(mmColorInput));
+
+                Assert.True(mmColorResult.IsSuccess, mmColorResult.ErrorMessage);
+                using var mmColorOut = Assert.IsType<ImageWrapper>(mmColorResult.OutputData!["Image"]);
+                var outMat = mmColorOut.GetMat();
+                Assert.Equal(MatType.CV_64FC3, outMat.Type());
+                Assert.True(Cv2.CheckRange(outMat, quiet: true));
+                var p0 = outMat.At<Vec3d>(0, 0);
+                var p1 = outMat.At<Vec3d>(0, 1);
+                var p2 = outMat.At<Vec3d>(0, 2);
+                Assert.Equal(-10.0, p0.Item0, 9);
+                Assert.Equal(10.0, p0.Item1, 9);
+                Assert.Equal(-10.0, p0.Item2, 9);
+                Assert.Equal(0.0, p1.Item0, 9);
+                Assert.Equal(0.0, p1.Item1, 9);
+                Assert.Equal(0.0, p1.Item2, 9);
+                Assert.Equal(10.0, p2.Item0, 9);
+                Assert.Equal(-10.0, p2.Item1, 9);
+                Assert.Equal(10.0, p2.Item2, 9);
+            }
+        }
+    }
+
     private static ImageWrapper CreateBgraGradient16U(ushort alphaValue)
     {
         var mat = new Mat(16, 20, MatType.CV_16UC4);

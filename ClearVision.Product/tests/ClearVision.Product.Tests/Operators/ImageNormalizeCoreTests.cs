@@ -538,6 +538,72 @@ public sealed class ImageNormalizeCoreTests
         r8.Should().Equal(0, 128);
     }
 
+    [Fact]
+    public void NormalizeMinMax64F_AndEqualizeHistogram64F_WithSubnormalAndExtremeTinyRanges_ShouldNotOverflowReciprocalOrEmitNaN()
+    {
+        // Subnormal CV_64F range where (dmax - dmin) / range = 1.0 / 1e-310 overflows to +Infinity
+        double[] subnormalSamples = [1e-310, 1.5e-310, 2e-310];
+
+        ImageNormalizeCore.TryNormalizeMinMax64F(
+                subnormalSamples,
+                0.0,
+                255.0,
+                "MinMax:Gray",
+                out var subnormalMinMax,
+                out var mmErr)
+            .Should().BeTrue(mmErr);
+        subnormalMinMax.Should().OnlyContain(v => double.IsFinite(v));
+        subnormalMinMax[0].Should().BeApproximately(0.0, 1e-12);
+        subnormalMinMax[1].Should().BeApproximately(0.5, 1e-12);
+        subnormalMinMax[2].Should().BeApproximately(1.0, 1e-12);
+
+        // Explicit large target span [-10000, 10000] on minimum IEEE-754 subnormal step double.Epsilon
+        double[] epsilonSamples = [double.Epsilon, 2.0 * double.Epsilon, 3.0 * double.Epsilon];
+        ImageNormalizeCore.TryNormalizeMinMax64F(
+                epsilonSamples,
+                -10000.0,
+                10000.0,
+                "MinMax:PerChannel",
+                out var epsMinMax,
+                out var epsErr)
+            .Should().BeTrue(epsErr);
+        epsMinMax.Should().OnlyContain(v => double.IsFinite(v));
+        epsMinMax[0].Should().BeApproximately(-10000.0, 1e-9);
+        epsMinMax[1].Should().BeApproximately(0.0, 1e-9);
+        epsMinMax[2].Should().BeApproximately(10000.0, 1e-9);
+
+        // Converse extreme: large source span [-1e300, 1e300] mapped into tiny target span [0, 1e-300] (scale underflows to 0)
+        ImageNormalizeCore.TryNormalizeMinMax64F(
+                [-1e300, 0.0, 1e300],
+                0.0,
+                1e-300,
+                "MinMax:Gray",
+                out var tinyTargetOut,
+                out var tinyTargetErr)
+            .Should().BeTrue(tinyTargetErr);
+        tinyTargetOut.Should().OnlyContain(v => double.IsFinite(v));
+        tinyTargetOut[0].Should().Be(0.0);
+        tinyTargetOut[1].Should().BeApproximately(0.5e-300, 1e-312);
+        tinyTargetOut[2].Should().BeApproximately(1.0e-300, 1e-312);
+
+        // Histogram 64F quantization on subnormal range must preserve midpoint 128 rather than saturating to 255
+        ImageNormalizeCore.TryEqualizeHistogram64FTo8U(
+                subnormalSamples,
+                "Histogram:Gray",
+                out var subnormalHist,
+                out var histErr)
+            .Should().BeTrue(histErr);
+        subnormalHist.Should().Equal(0, 128, 255);
+
+        ImageNormalizeCore.TryEqualizeHistogram64FTo8U(
+                epsilonSamples,
+                "Histogram:PerChannel",
+                out var epsHist,
+                out var epsHistErr)
+            .Should().BeTrue(epsHistErr);
+        epsHist.Should().Equal(0, 128, 255);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object?> parameters)
     {
         var op = new Operator("ImageNormalize", OperatorType.ImageNormalize, 0, 0);
