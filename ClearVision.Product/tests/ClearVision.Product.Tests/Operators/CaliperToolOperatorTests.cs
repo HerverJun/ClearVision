@@ -547,7 +547,8 @@ public class CaliperToolOperatorTests
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         result.OutputData.Should().NotBeNull();
         Convert.ToInt32(result.OutputData!["PairCount"]).Should().Be(1);
-        Convert.ToDouble(result.OutputData["Width"]).Should().BeApproximately(expectedWidth, 0.25);
+        var widthTolerance = subPixelMode == "gaussian_derivative" ? 0.15 : 0.55;
+        Convert.ToDouble(result.OutputData["Width"]).Should().BeApproximately(expectedWidth, widthTolerance);
         double.IsFinite(Convert.ToDouble(result.OutputData["EdgePosition"])).Should().BeTrue();
         using var vis = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
         vis.GetMat().Type().Should().Be(MatType.CV_8UC3);

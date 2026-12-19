@@ -531,6 +531,16 @@ public sealed class RoiManagerCoreTests
         // y=0 处 Δy=50，halfChord = sqrt(50000 * 50100) ≈ 50049.975 -> x ∈ [0, 49] 为 255，x=50 为 0
         mask[(0 * 200) + 49].Should().Be(255);
         mask[(0 * 200) + 50].Should().Be(0);
+
+        // Codex P2 #4986290032 回归：圆心 (10,10) 半径 5 在常规画布与 16001 宽画布下均须包含四向极点 (10,5), (10,15), (5,10), (15,10)
+        var smallCircleMask = new byte[32 * 32];
+        RoiManagerCore.RasterizeCircleMask(smallCircleMask, 32, 32, 32, 10, 10, 5);
+        smallCircleMask[(5 * 32) + 10].Should().Be(255);
+        smallCircleMask[(15 * 32) + 10].Should().Be(255);
+        smallCircleMask[(10 * 32) + 5].Should().Be(255);
+        smallCircleMask[(10 * 32) + 15].Should().Be(255);
+        smallCircleMask[(16 * 32) + 10].Should().Be(0);
+        smallCircleMask[(10 * 32) + 16].Should().Be(0);
     }
 
     [Fact]

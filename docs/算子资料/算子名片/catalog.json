@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T04:39:52.6930214+00:00",
-  "generationFingerprint": "D1BC5CC763A67E8E3C785E5F4097CE4CF573D866D415E11288CC979298CA1566",
+  "generatedAt": "2026-12-19T05:12:10.5305158+00:00",
+  "generationFingerprint": "F43647307F6D2FB5640112D0315CCA12687BEF8556D8489653AF4AEA1E0837E4",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -11682,7 +11682,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RoiManagerCore",
         "type:ClearVision.Product.Infrastructure.Operators.RoiManagerImageContractProvider"
       ],
-      "generationFingerprint": "4398F41B216958306AA9CC489D2E641E02894CD5EA1D217ADD697A847F5B5613",
+      "generationFingerprint": "1E1CE27E79C557084E43D9C640131B10FADB3397135B919C7E31A96A66CDDA2E",
       "docPath": "算子资料/算子名片/RoiManager.md"
     },
     {

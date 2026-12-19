@@ -625,5 +625,65 @@ public class RoiManagerOperatorTests
             DisposeOutputImages(smallRes.OutputData);
             DisposeOutputImages(largeRes.OutputData);
         }
+
+        // 3. Codex P2 #4986290032 回归：Circle Mask 在 64×32（原生 Cv2.Circle）与 16001×32（纯托管回退）下像素级一致，保留底边极点 (10,15)
+        foreach (var r in new[] { 1, 3, 5, 8, 12 })
+        {
+            using var nativeCircleMask = new OpenCvSharp.Mat(32, 32, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
+            OpenCvSharp.Cv2.Circle(nativeCircleMask, new OpenCvSharp.Point(15, 15), r, OpenCvSharp.Scalar.All(255), -1);
+
+            var managedCircleMask = new byte[32 * 32];
+            RoiManagerCore.RasterizeCircleMask(managedCircleMask, 32, 32, 32, 15, 15, r);
+
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    managedCircleMask[(y * 32) + x].Should().Be(
+                        nativeCircleMask.At<byte>(y, x),
+                        $"circle r={r} pixel ({x},{y}) must match Cv2.Circle");
+                }
+            }
+        }
+
+        var circleMaskOp = CreateOperator("Circle", "Mask");
+        AddParameter(circleMaskOp, "CenterX", 10);
+        AddParameter(circleMaskOp, "CenterY", 10);
+        AddParameter(circleMaskOp, "Radius", 5);
+
+        using var smallCircleSrc = new ImageWrapper(
+            new OpenCvSharp.Mat(32, 64, OpenCvSharp.MatType.CV_8UC1, new OpenCvSharp.Scalar(210)));
+        using var wideCircleSrc = new ImageWrapper(
+            new OpenCvSharp.Mat(32, 16001, OpenCvSharp.MatType.CV_8UC1, new OpenCvSharp.Scalar(210)));
+
+        var smallCircleRes = await _operator.ExecuteAsync(circleMaskOp, new Dictionary<string, object> { ["Image"] = smallCircleSrc.AddRef() });
+        var wideCircleRes = await _operator.ExecuteAsync(circleMaskOp, new Dictionary<string, object> { ["Image"] = wideCircleSrc.AddRef() });
+        try
+        {
+            smallCircleRes.IsSuccess.Should().BeTrue(smallCircleRes.ErrorMessage);
+            wideCircleRes.IsSuccess.Should().BeTrue(wideCircleRes.ErrorMessage);
+
+            var smallCircleImg = Assert.IsType<ImageWrapper>(smallCircleRes.OutputData!["Image"]).MatReadOnly;
+            var smallCircleOutMask = Assert.IsType<ImageWrapper>(smallCircleRes.OutputData["Mask"]).MatReadOnly;
+            var wideCircleImg = Assert.IsType<ImageWrapper>(wideCircleRes.OutputData!["Image"]).MatReadOnly;
+            var wideCircleOutMask = Assert.IsType<ImageWrapper>(wideCircleRes.OutputData["Mask"]).MatReadOnly;
+
+            wideCircleOutMask.At<byte>(15, 10).Should().Be(255);
+            wideCircleImg.At<byte>(15, 10).Should().Be(210);
+
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    wideCircleOutMask.At<byte>(y, x).Should().Be(smallCircleOutMask.At<byte>(y, x));
+                    wideCircleImg.At<byte>(y, x).Should().Be(smallCircleImg.At<byte>(y, x));
+                }
+            }
+        }
+        finally
+        {
+            DisposeOutputImages(smallCircleRes.OutputData);
+            DisposeOutputImages(wideCircleRes.OutputData);
+        }
     }
 }

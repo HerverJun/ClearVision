@@ -270,7 +270,7 @@ public class RoiManagerOperator : OperatorBase
     {
         if (RoiManagerCore.RequiresManagedCircleRasterization(centerX, centerY, radius, src.Width, src.Height))
         {
-            RasterizeManagedCircleIntoMat(mask, regionBounds, centerX, centerY, radius);
+            RasterizeManagedCircleIntoMat(mask, centerX, centerY, radius);
         }
         else
         {
@@ -337,13 +337,17 @@ public class RoiManagerOperator : OperatorBase
 
     private static unsafe void RasterizeManagedCircleIntoMat(
         Mat mask,
-        RoiManagerRect regionBounds,
         int centerX,
         int centerY,
         int radius)
     {
+        if (!RoiManagerCore.TryGetCircleInclusiveYRange(mask.Rows, centerY, radius, out var yTop, out var yBottom))
+        {
+            return;
+        }
+
         var width = mask.Cols;
-        for (var y = regionBounds.Y; y < regionBounds.Bottom; y++)
+        for (var y = yTop; y <= yBottom; y++)
         {
             var rowSpan = new Span<byte>((void*)mask.Ptr(y), width);
             RoiManagerCore.RasterizeCircleRow(rowSpan, y, centerX, centerY, radius);

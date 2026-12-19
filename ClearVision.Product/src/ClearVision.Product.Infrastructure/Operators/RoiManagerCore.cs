@@ -495,7 +495,37 @@ internal static class RoiManagerCore
         imageHeight > SafePolygonOpenCvCanvasLimit;
 
     /// <summary>
-    /// 采用无 R^2 平方上溢的差积公式 Δx = sqrt((R - |Δy|)(R + |Δy|)) 计算圆在第 y 行的有效像素列闭区间 [xLeft, xRight]。
+    /// 计算实心圆在画布 [0, imageHeight - 1] 内的精确包含式行区间 [yTopInclusive, yBottomInclusive]（与 OpenCV Cv2.Circle 含底边极点 centerY + radius 语义严格一致）。
+    /// </summary>
+    public static bool TryGetCircleInclusiveYRange(
+        int imageHeight,
+        int centerY,
+        int radius,
+        out int yTopInclusive,
+        out int yBottomInclusive)
+    {
+        yTopInclusive = 0;
+        yBottomInclusive = -1;
+
+        if (imageHeight <= 0 || radius < 1)
+        {
+            return false;
+        }
+
+        var rawTop = (long)centerY - radius;
+        var rawBottom = (long)centerY + radius;
+        if (rawBottom < 0L || rawTop >= imageHeight)
+        {
+            return false;
+        }
+
+        yTopInclusive = (int)Math.Max(0L, rawTop);
+        yBottomInclusive = (int)Math.Min((long)imageHeight - 1L, rawBottom);
+        return yTopInclusive <= yBottomInclusive;
+    }
+
+    /// <summary>
+    /// 采用 Int128 精确整数不等式 dx^2 + dy^2 <= R^2（与 OpenCV icvDrawCircle 中点圆填充算法代数等价）计算圆在第 y 行的有效像素列闭区间 [xLeft, xRight]。
     /// </summary>
     public static bool TryGetCircleRowSpan(
         int y,
@@ -514,44 +544,35 @@ internal static class RoiManagerCore
             return false;
         }
 
-        var absDy = Math.Abs((double)y - centerY);
-        if (absDy > radius)
+        var rLong = (long)radius;
+        var absDy = Math.Abs((long)y - centerY);
+        if (absDy > rLong)
         {
             return false;
         }
 
-        var halfChord = Math.Sqrt(((double)radius - absDy) * ((double)radius + absDy));
-        var minX = Math.Ceiling((double)centerX - halfChord - NearIntegerSnapEpsilon);
-        var maxX = Math.Floor((double)centerX + halfChord + NearIntegerSnapEpsilon);
+        var remSq = ((Int128)(rLong - absDy)) * ((Int128)(rLong + absDy));
+        var halfChord = (long)Math.Floor(Math.Sqrt((double)remSq));
+        while (((Int128)(halfChord + 1L) * (halfChord + 1L)) <= remSq)
+        {
+            halfChord++;
+        }
 
-        if (maxX < 0.0 || minX >= imageWidth)
+        while (halfChord > 0L && ((Int128)halfChord * halfChord) > remSq)
+        {
+            halfChord--;
+        }
+
+        var minX = (long)centerX - halfChord;
+        var maxX = (long)centerX + halfChord;
+        if (maxX < 0L || minX >= imageWidth)
         {
             return false;
         }
 
-        var clampedLeft = (int)Math.Max(0.0, minX);
-        var clampedRight = (int)Math.Min((double)(imageWidth - 1), maxX);
-
-        while (clampedLeft <= clampedRight &&
-               Math.Abs((double)clampedLeft - centerX) > halfChord + NearIntegerSnapEpsilon)
-        {
-            clampedLeft++;
-        }
-
-        while (clampedRight >= clampedLeft &&
-               Math.Abs((double)clampedRight - centerX) > halfChord + NearIntegerSnapEpsilon)
-        {
-            clampedRight--;
-        }
-
-        if (clampedLeft > clampedRight)
-        {
-            return false;
-        }
-
-        xLeft = clampedLeft;
-        xRight = clampedRight;
-        return true;
+        xLeft = (int)Math.Max(0L, minX);
+        xRight = (int)Math.Min((long)imageWidth - 1L, maxX);
+        return xLeft <= xRight;
     }
 
     public static void RasterizeCircleRow(
@@ -587,12 +608,13 @@ internal static class RoiManagerCore
             throw new ArgumentException("Mask buffer is smaller than required stride * height.", nameof(maskBuffer));
         }
 
-        if (!TryCreateCircleBounds(imageWidth, imageHeight, centerX, centerY, radius, out var bounds))
+        if (!TryCreateCircleBounds(imageWidth, imageHeight, centerX, centerY, radius, out _) ||
+            !TryGetCircleInclusiveYRange(imageHeight, centerY, radius, out var yTop, out var yBottom))
         {
             return;
         }
 
-        for (var y = bounds.Y; y < bounds.Bottom; y++)
+        for (var y = yTop; y <= yBottom; y++)
         {
             var rowSpan = maskBuffer.AsSpan(y * stride, imageWidth);
             RasterizeCircleRow(rowSpan, y, centerX, centerY, radius);
