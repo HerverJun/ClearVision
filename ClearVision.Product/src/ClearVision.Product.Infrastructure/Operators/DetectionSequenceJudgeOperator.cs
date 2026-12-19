@@ -1,6 +1,3 @@
-using System.Collections;
-using System.Globalization;
-using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -37,11 +34,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
         "judge"
     },
     Tags = new[] { "experimental", "industrial-remediation", "sequence-judge" },
-    Version = "1.0.1")]
+    Version = "1.0.2")]
+[OperatorGenerationDependency(typeof(DetectionSequenceJudgeCore))]
 [AlgorithmInfo(
     Name = "多目标空间排序、槽位分配与标签序列判定",
-    CoreApi = "DetectionOutputInspector 解析 -> 可选 Cv2.GetPerspectiveTransform 透视校正 -> 单行/行聚类/槽位分配排序 -> 序列一致性校验",
-    ImplementationStrategy = "对上游检测框列表按 MinConfidence 过滤后，可选应用 4 点透视变换将检测中心与槽位点投影到标准平面；根据 GroupingMode 执行单行属性排序、自适应 Y 容差多行聚类展平或最近邻槽位容差匹配分配，再比对期望标签序列 ExpectedLabels 与期望数量，输出缺失/重复标签与完整诊断信息。",
+    CoreApi = "DetectionOutputInspector 解析 -> 可选纯托管 Hartley 预归一化 4 点单应透视校正 -> 单行/行聚类/匈牙利槽位分配排序 -> 序列一致性校验",
+    ImplementationStrategy = "对上游检测框列表执行有限性与非负尺寸校验并按 MinConfidence 过滤后，可选应用纯托管 IEEE-754 双精度 Hartley 各向同性预归一化 4 点单应透视变换将检测中心与槽位点投影到标准平面；根据 GroupingMode 执行单行确定性破平局排序、自适应 Y 容差多行聚类展平或匈牙利全局最小代价槽位容差匹配分配，再比对期望标签序列 ExpectedLabels 与期望数量，输出缺失/重复标签与完整诊断信息。",
     TimeComplexity = "SingleRow/RowCluster 约为 O(N log N)；SlotAssignment 约为 O(N * S log(N * S))，其中 N 为有效检测框数，S 为槽位数",
     TypicalLatency = "< 0.5 ms（几十至上百个检测目标规模）",
     SpaceComplexity = "O(N + S)（克隆检测记录、槽位序列与分配结果列表）",
@@ -60,7 +58,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
         "当 GroupingMode 解析为 SlotAssignment 但未提供任何槽位点时，会自动回退至 SingleRow 并记录告警原因导致 IsMatch=false。",
         "标签字符串比对采用不区分大小写匹配；空标签检测框参与数量计数但不计入 ActualOrder 标签序列。"
     },
-    Dependencies = new[] { "OpenCvSharp" }
+    Dependencies = new string[0]
 )]
 [InputPort("Detections", "检测结果", PortDataType.DetectionList, IsRequired = true, Description = "上游目标检测输出的候选框列表（含类别标签 Label、置信度 Confidence 与包围盒坐标）。")]
 [InputPort("SlotPoints", "槽位点", PortDataType.PointList, IsRequired = false, Description = "可选物理槽位中心点坐标列表；提供后优先于 ExpectedSlots 参数用于 SlotAssignment 槽位分配。")]
@@ -189,35 +187,33 @@ namespace ClearVision.Product.Infrastructure.Operators;
     "string",
     Description = "可选的 4 点透视目标点 JSON 数组。",
     DefaultValue = "")]
+[OperatorParameterRule(
+    "SortBy",
+    IgnoredWhenAll = new[] { "GroupingMode==SlotAssignment" },
+    ReasonCode = "GROUPING_MODE_SORT")]
+[OperatorParameterRule(
+    "RowTolerance",
+    IgnoredWhenAll = new[] { "GroupingMode==SingleRow" },
+    ReasonCode = "GROUPING_MODE_ROW_TOLERANCE")]
+[OperatorParameterRule(
+    "ExpectedSlots",
+    IgnoredWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
+    SatisfiedByInputPorts = new[] { "SlotPoints" },
+    ReasonCode = "GROUPING_MODE_SLOTS")]
+[OperatorParameterRule(
+    "SlotTolerance",
+    IgnoredWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
+    ReasonCode = "GROUPING_MODE_SLOTS")]
+[OperatorParameterRule(
+    "PerspectiveSrcPointsJson",
+    SatisfiedByInputPorts = new[] { "PerspectiveSrcPoints" },
+    ReasonCode = "PERSPECTIVE_SRC_POINTS")]
+[OperatorParameterRule(
+    "PerspectiveDstPointsJson",
+    SatisfiedByInputPorts = new[] { "PerspectiveDstPoints" },
+    ReasonCode = "PERSPECTIVE_DST_POINTS")]
 public sealed class DetectionSequenceJudgeOperator : OperatorBase
 {
-    private static readonly string[] ValidSortBy =
-    {
-        "CenterX",
-        "CenterY",
-        "TopY",
-        "Confidence",
-        "Area"
-    };
-
-    private static readonly string[] ValidDirection =
-    {
-        "Ascending",
-        "Descending",
-        "LeftToRight",
-        "RightToLeft",
-        "TopToBottom",
-        "BottomToTop"
-    };
-
-    private static readonly string[] ValidGroupingModes =
-    {
-        "SingleRow",
-        "RowCluster",
-        "SlotAssignment",
-        "Auto"
-    };
-
     public override OperatorType OperatorType => OperatorType.DetectionSequenceJudge;
 
     public DetectionSequenceJudgeOperator(ILogger<DetectionSequenceJudgeOperator> logger)
@@ -230,184 +226,59 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (inputs == null || !inputs.TryGetValue("Detections", out var detectionValue))
+        var normalizedInputs = NormalizeInputs(inputs);
+        if (normalizedInputs == null || !normalizedInputs.TryGetValue("Detections", out var detectionValue))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Missing Detections input."));
         }
 
-        var expectedLabels = ParseLabels(GetStringParam(@operator, "ExpectedLabels", string.Empty));
-        var sortBy = NormalizeSortField(GetStringParam(@operator, "SortBy", "CenterX"));
-        var direction = NormalizeDirection(GetStringParam(@operator, "Direction", "Ascending"));
-        var groupingMode = NormalizeGroupingMode(GetStringParam(@operator, "GroupingMode", "SingleRow"));
-        var configuredExpectedCount = GetIntParam(@operator, "ExpectedCount", 0, 0, 256);
-        var minConfidence = GetDoubleParam(@operator, "MinConfidence", 0.0, 0.0, 1.0);
-        var allowMissing = GetBoolParam(@operator, "AllowMissing", false);
-        var allowDuplicate = GetBoolParam(@operator, "AllowDuplicate", false);
-        var rowTolerance = GetDoubleParam(@operator, "RowTolerance", 0.0, 0.0, 5000.0);
-        var slotTolerance = GetDoubleParam(@operator, "SlotTolerance", 0.0, 0.0, 5000.0);
+        if (!DetectionSequenceJudgeCore.TryValidateAndParseParameters(@operator, out var options, out var paramError) || options == null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError ?? "Invalid operator parameters."));
+        }
 
-        var rawDetections = DetectionOutputInspector.ExtractDetections(detectionValue);
-        var filteredDetections = rawDetections
-            .Where(detection => detection.Confidence >= minConfidence)
-            .Select((detection, index) => SequenceDetection.Create(CloneDetection(detection), index))
-            .ToList();
+        var rawDetections = ExtractRawDetections(detectionValue);
 
-        if (!TryResolveSlotPoints(inputs, @operator, out var slotPoints, out var slotError))
+        if (!TryResolveSlotPoints(normalizedInputs, options, out var slotPoints, out var slotError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(slotError ?? "Failed to parse slot points."));
         }
 
-        var perspective = ResolvePerspectiveContext(inputs, @operator, out var perspectiveError);
+        var perspectiveContext = ResolvePerspectiveContext(normalizedInputs, options, out var perspectiveError);
         if (!string.IsNullOrWhiteSpace(perspectiveError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(perspectiveError));
         }
 
-        if (perspective.IsValid)
+        var homography = perspectiveContext.IsValid
+            ? new DetectionSequenceJudgeHomography(perspectiveContext.Coefficients!, perspectiveContext.Source)
+            : DetectionSequenceJudgeHomography.Empty;
+
+        var evalResult = DetectionSequenceJudgeCore.Evaluate(options, rawDetections, slotPoints, homography);
+        if (!evalResult.IsSuccess)
         {
-            ApplyPerspective(filteredDetections, perspective);
-            ApplyPerspective(slotPoints, perspective);
+            return Task.FromResult(OperatorExecutionOutput.Failure(evalResult.ErrorMessage ?? "Sequence judgment failed."));
         }
-
-        var resolvedGroupingMode = ResolveGroupingMode(groupingMode, slotPoints.Count, filteredDetections.Count, rowTolerance);
-        var effectiveRowTolerance = ResolveRowTolerance(filteredDetections, rowTolerance);
-        var effectiveSlotTolerance = ResolveSlotTolerance(filteredDetections, slotTolerance);
-
-        var orderedDetections = new List<SequenceDetection>();
-        var assignment = new List<AssignmentRecord>();
-        var unassignedDetections = new List<SequenceDetection>();
-        var rowCount = 1;
-        string? groupingWarning = null;
-
-        switch (resolvedGroupingMode)
-        {
-            case "SlotAssignment":
-                if (slotPoints.Count == 0)
-                {
-                    groupingWarning = "GroupingMode resolved to SlotAssignment but no slot points were provided. Falling back to SingleRow.";
-                    orderedDetections = SortSequenceDetections(filteredDetections, sortBy, direction);
-                }
-                else
-                {
-                    var slotOrder = BuildSlotOrder(slotPoints, direction, effectiveRowTolerance);
-                    rowCount = CountPointRows(slotOrder, effectiveRowTolerance);
-                    AssignToSlots(filteredDetections, slotOrder, expectedLabels, effectiveSlotTolerance, out assignment, out orderedDetections, out unassignedDetections);
-                }
-                break;
-            case "RowCluster":
-                var rowClusters = ClusterRows(filteredDetections, effectiveRowTolerance);
-                rowCount = rowClusters.Count;
-                orderedDetections = FlattenRows(rowClusters, sortBy, direction);
-                break;
-            default:
-                orderedDetections = SortSequenceDetections(filteredDetections, sortBy, direction);
-                break;
-        }
-
-        var actualOrder = orderedDetections
-            .Select(detection => detection.Detection.Label)
-            .Where(label => !string.IsNullOrWhiteSpace(label))
-            .ToList();
-
-        var expectedCount = configuredExpectedCount > 0
-            ? configuredExpectedCount
-            : expectedLabels.Count > 0
-                ? expectedLabels.Count
-                : slotPoints.Count;
-
-        var missingLabels = ComputeMissingLabels(expectedLabels, actualOrder);
-        var duplicateLabels = actualOrder
-            .GroupBy(label => label, StringComparer.OrdinalIgnoreCase)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToList();
-
-        var reasons = new List<string>();
-        if (rawDetections.Count == 0)
-        {
-            reasons.Add("No detections received.");
-        }
-        else if (filteredDetections.Count == 0)
-        {
-            reasons.Add("All detections were filtered by MinConfidence.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(groupingWarning))
-        {
-            reasons.Add(groupingWarning);
-        }
-
-        if (!allowMissing && missingLabels.Count > 0)
-        {
-            reasons.Add($"Missing labels: {string.Join(", ", missingLabels)}.");
-        }
-
-        if (!allowDuplicate && duplicateLabels.Count > 0)
-        {
-            reasons.Add($"Duplicate labels: {string.Join(", ", duplicateLabels)}.");
-        }
-
-        if (expectedCount > 0 && IsCountMismatch(orderedDetections.Count, expectedCount, allowMissing, allowDuplicate))
-        {
-            reasons.Add($"Expected {expectedCount} detections but got {orderedDetections.Count}.");
-        }
-
-        if (expectedLabels.Count > 0 &&
-            !MatchesExpectedOrder(expectedLabels, actualOrder, allowMissing, allowDuplicate))
-        {
-            reasons.Add($"Order mismatch. Actual: {FormatLabels(actualOrder)}.");
-        }
-
-        var isMatch = reasons.Count == 0;
-        var message = isMatch
-            ? $"Sequence matched: {FormatLabels(actualOrder)}."
-            : string.Join(" ", reasons);
-        var diagnostics = new Dictionary<string, object>
-        {
-            ["IsMatch"] = isMatch,
-            ["ExpectedLabels"] = expectedLabels,
-            ["ActualOrder"] = actualOrder,
-            ["ReceivedCount"] = rawDetections.Count,
-            ["FilteredCount"] = filteredDetections.Count,
-            ["SortedCount"] = orderedDetections.Count,
-            ["ExpectedCount"] = expectedCount,
-            ["MissingLabels"] = missingLabels,
-            ["DuplicateLabels"] = duplicateLabels,
-            ["SortBy"] = sortBy,
-            ["Direction"] = direction,
-            ["GroupingModeRequested"] = groupingMode,
-            ["GroupingModeResolved"] = resolvedGroupingMode,
-            ["MinConfidence"] = minConfidence,
-            ["AllowMissing"] = allowMissing,
-            ["AllowDuplicate"] = allowDuplicate,
-            ["RowTolerance"] = effectiveRowTolerance,
-            ["SlotTolerance"] = effectiveSlotTolerance,
-            ["SlotCount"] = slotPoints.Count,
-            ["RowCount"] = rowCount,
-            ["PerspectiveApplied"] = perspective.IsValid,
-            ["PerspectiveSource"] = perspective.Source,
-            ["Message"] = message
-        };
 
         var result = new Dictionary<string, object>
         {
-            ["IsMatch"] = isMatch,
-            ["ActualOrder"] = actualOrder,
-            ["Count"] = orderedDetections.Count,
-            ["DetectionCount"] = orderedDetections.Count,
-            ["MissingLabels"] = missingLabels,
-            ["DuplicateLabels"] = duplicateLabels,
-            ["SortedDetections"] = new DetectionList(orderedDetections.Select(x => x.Detection)),
-            ["Assignment"] = assignment.Select(ToAssignmentDictionary).ToList(),
-            ["UnassignedDetections"] = new DetectionList(unassignedDetections.Select(x => x.Detection)),
-            ["SlotDistances"] = assignment.Select(x => x.Distance).ToArray(),
-            ["ExpectedLabels"] = expectedLabels,
-            ["ExpectedCount"] = expectedCount,
-            ["RequiredMinConfidence"] = minConfidence,
-            ["RowCount"] = rowCount,
-            ["PerspectiveApplied"] = perspective.IsValid,
-            ["Diagnostics"] = diagnostics,
-            ["Message"] = message
+            ["IsMatch"] = evalResult.IsMatch,
+            ["ActualOrder"] = evalResult.ActualOrder,
+            ["Count"] = evalResult.Count,
+            ["DetectionCount"] = evalResult.Count,
+            ["MissingLabels"] = evalResult.MissingLabels,
+            ["DuplicateLabels"] = evalResult.DuplicateLabels,
+            ["SortedDetections"] = new DetectionList(evalResult.SortedDetections),
+            ["Assignment"] = evalResult.Assignment,
+            ["UnassignedDetections"] = new DetectionList(evalResult.UnassignedDetections),
+            ["SlotDistances"] = evalResult.SlotDistances,
+            ["ExpectedLabels"] = evalResult.ExpectedLabels,
+            ["ExpectedCount"] = evalResult.ExpectedCount,
+            ["RequiredMinConfidence"] = evalResult.RequiredMinConfidence,
+            ["RowCount"] = evalResult.RowCount,
+            ["PerspectiveApplied"] = evalResult.PerspectiveApplied,
+            ["Diagnostics"] = evalResult.Diagnostics,
+            ["Message"] = evalResult.Message
         };
 
         return Task.FromResult(OperatorExecutionOutput.Success(result));
@@ -415,656 +286,68 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var sortBy = GetStringParam(@operator, "SortBy", "CenterX").Trim();
-        if (!ValidSortBy.Contains(sortBy, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid($"SortBy must be one of: {string.Join(", ", ValidSortBy)}");
-        }
-
-        var direction = GetStringParam(@operator, "Direction", "Ascending").Trim();
-        if (!ValidDirection.Contains(direction, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid($"Direction must be one of: {string.Join(", ", ValidDirection)}");
-        }
-
-        var groupingMode = GetStringParam(@operator, "GroupingMode", "SingleRow").Trim();
-        if (!ValidGroupingModes.Contains(groupingMode, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid($"GroupingMode must be one of: {string.Join(", ", ValidGroupingModes)}");
-        }
-
-        var expectedCount = GetIntParam(@operator, "ExpectedCount", 0, 0, 256);
-        if (expectedCount < 0)
-        {
-            return ValidationResult.Invalid("ExpectedCount must be greater than or equal to 0.");
-        }
-
-        var minConfidence = GetDoubleParam(@operator, "MinConfidence", 0.0, 0.0, 1.0);
-        if (minConfidence < 0 || minConfidence > 1)
-        {
-            return ValidationResult.Invalid("MinConfidence must be between 0 and 1.");
-        }
-
-        var rowTolerance = GetDoubleParam(@operator, "RowTolerance", 0.0, 0.0, 5000.0);
-        if (rowTolerance < 0)
-        {
-            return ValidationResult.Invalid("RowTolerance must be greater than or equal to 0.");
-        }
-
-        var slotTolerance = GetDoubleParam(@operator, "SlotTolerance", 0.0, 0.0, 5000.0);
-        if (slotTolerance < 0)
-        {
-            return ValidationResult.Invalid("SlotTolerance must be greater than or equal to 0.");
-        }
-
-        var expectedSlots = GetStringParam(@operator, "ExpectedSlots", string.Empty);
-        if (!string.IsNullOrWhiteSpace(expectedSlots) && !TryParsePointCollection(expectedSlots, out _))
-        {
-            return ValidationResult.Invalid("ExpectedSlots must be a JSON array or shorthand x:y;x:y list.");
-        }
-
-        var srcPointsJson = GetStringParam(@operator, "PerspectiveSrcPointsJson", string.Empty);
-        var dstPointsJson = GetStringParam(@operator, "PerspectiveDstPointsJson", string.Empty);
-        if ((string.IsNullOrWhiteSpace(srcPointsJson) ^ string.IsNullOrWhiteSpace(dstPointsJson)) ||
-            (!string.IsNullOrWhiteSpace(srcPointsJson) && (!TryParsePointCollection(srcPointsJson, out var srcPoints) || srcPoints.Count < 4)) ||
-            (!string.IsNullOrWhiteSpace(dstPointsJson) && (!TryParsePointCollection(dstPointsJson, out var dstPoints) || dstPoints.Count < 4)))
-        {
-            return ValidationResult.Invalid("Perspective source/destination points must be provided in pairs and contain at least 4 points.");
-        }
-
-        return ValidationResult.Valid();
+        return DetectionSequenceJudgeCore.TryValidateAndParseParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error ?? "Invalid parameters.");
     }
 
-    private static List<SequenceDetection> SortSequenceDetections(IEnumerable<SequenceDetection> detections, string sortBy, string direction)
+    internal static string NormalizeGroupingMode(string? groupingMode) =>
+        DetectionSequenceJudgeCore.NormalizeGroupingMode(groupingMode);
+
+    internal static string NormalizeSortField(string? sortBy) =>
+        DetectionSequenceJudgeCore.NormalizeSortField(sortBy);
+
+    internal static string NormalizeDirection(string? direction) =>
+        DetectionSequenceJudgeCore.NormalizeDirection(direction);
+
+    internal static string NormalizeSortBy(string? sortBy, string? direction) =>
+        DetectionSequenceJudgeCore.NormalizeSortBy(sortBy, direction);
+
+    private static List<DetectionResult> ExtractRawDetections(object? detectionValue)
     {
-        var normalizedSortBy = NormalizeSortBy(sortBy, direction);
-        var descending = IsDescending(direction);
-        var ordered = normalizedSortBy switch
+        return detectionValue switch
         {
-            "TopY" => descending
-                ? detections.OrderByDescending(GetTopY).ThenBy(detection => detection.EvalX)
-                : detections.OrderBy(GetTopY).ThenBy(detection => detection.EvalX),
-            "CenterY" => descending
-                ? detections.OrderByDescending(detection => detection.EvalY).ThenBy(detection => detection.EvalX)
-                : detections.OrderBy(detection => detection.EvalY).ThenBy(detection => detection.EvalX),
-            "Confidence" => descending
-                ? detections.OrderByDescending(detection => detection.Detection.Confidence).ThenBy(detection => detection.EvalX)
-                : detections.OrderBy(detection => detection.Detection.Confidence).ThenBy(detection => detection.EvalX),
-            "Area" => descending
-                ? detections.OrderByDescending(detection => detection.Detection.Area).ThenBy(detection => detection.EvalX)
-                : detections.OrderBy(detection => detection.Detection.Area).ThenBy(detection => detection.EvalX),
-            _ => descending
-                ? detections.OrderByDescending(detection => detection.EvalX).ThenBy(detection => detection.EvalY)
-                : detections.OrderBy(detection => detection.EvalX).ThenBy(detection => detection.EvalY)
-        };
-
-        return ordered.ToList();
-    }
-
-    private static double GetTopY(SequenceDetection detection)
-    {
-        return detection.EvalY - (detection.Detection.Height / 2.0);
-    }
-
-    private static List<List<SequenceDetection>> ClusterRows(IReadOnlyList<SequenceDetection> detections, double tolerance)
-    {
-        if (detections.Count == 0)
-        {
-            return new List<List<SequenceDetection>>();
-        }
-
-        var rows = new List<List<SequenceDetection>>();
-        foreach (var detection in detections.OrderBy(x => x.EvalY).ThenBy(x => x.EvalX))
-        {
-            var row = rows
-                .Select(group => new { Group = group, AverageY = group.Average(item => item.EvalY) })
-                .OrderBy(item => Math.Abs(item.AverageY - detection.EvalY))
-                .FirstOrDefault(item => Math.Abs(item.AverageY - detection.EvalY) <= tolerance);
-
-            if (row == null)
-            {
-                rows.Add(new List<SequenceDetection> { detection });
-            }
-            else
-            {
-                row.Group.Add(detection);
-            }
-        }
-
-        return rows;
-    }
-
-    private static List<SequenceDetection> FlattenRows(IReadOnlyList<List<SequenceDetection>> rows, string sortBy, string direction)
-    {
-        var sortedRows = direction.Equals("BottomToTop", StringComparison.OrdinalIgnoreCase)
-            ? rows.OrderByDescending(row => row.Average(item => item.EvalY))
-            : rows.OrderBy(row => row.Average(item => item.EvalY));
-
-        var flattened = new List<SequenceDetection>();
-        foreach (var row in sortedRows)
-        {
-            flattened.AddRange(SortSequenceDetections(row, sortBy, direction));
-        }
-
-        return flattened;
-    }
-
-    private static List<Point2f> BuildSlotOrder(IReadOnlyList<Point2f> slots, string direction, double rowTolerance)
-    {
-        if (slots.Count == 0)
-        {
-            return new List<Point2f>();
-        }
-
-        var rows = new List<List<Point2f>>();
-        foreach (var slot in slots.OrderBy(point => point.Y).ThenBy(point => point.X))
-        {
-            var row = rows
-                .Select(group => new { Group = group, AverageY = group.Average(point => point.Y) })
-                .OrderBy(item => Math.Abs(item.AverageY - slot.Y))
-                .FirstOrDefault(item => Math.Abs(item.AverageY - slot.Y) <= rowTolerance);
-
-            if (row == null)
-            {
-                rows.Add(new List<Point2f> { slot });
-            }
-            else
-            {
-                row.Group.Add(slot);
-            }
-        }
-
-        var sortedRows = direction.Equals("BottomToTop", StringComparison.OrdinalIgnoreCase)
-            ? rows.OrderByDescending(row => row.Average(point => point.Y))
-            : rows.OrderBy(row => row.Average(point => point.Y));
-        var descendingX = direction.Equals("RightToLeft", StringComparison.OrdinalIgnoreCase) || direction.Equals("Descending", StringComparison.OrdinalIgnoreCase);
-
-        var ordered = new List<Point2f>();
-        foreach (var row in sortedRows)
-        {
-            ordered.AddRange(descendingX ? row.OrderByDescending(point => point.X) : row.OrderBy(point => point.X));
-        }
-
-        return ordered;
-    }
-
-    private static int CountPointRows(IReadOnlyList<Point2f> points, double rowTolerance)
-    {
-        if (points.Count == 0)
-        {
-            return 0;
-        }
-
-        var rows = new List<double>();
-        foreach (var point in points.OrderBy(point => point.Y))
-        {
-            var matched = false;
-            for (var i = 0; i < rows.Count; i++)
-            {
-                if (Math.Abs(rows[i] - point.Y) <= rowTolerance)
-                {
-                    rows[i] = (rows[i] + point.Y) / 2.0;
-                    matched = true;
-                    break;
-                }
-            }
-
-            if (!matched)
-            {
-                rows.Add(point.Y);
-            }
-        }
-
-        return rows.Count;
-    }
-
-    private static void AssignToSlots(
-        IReadOnlyList<SequenceDetection> detections,
-        IReadOnlyList<Point2f> slotOrder,
-        IReadOnlyList<string> expectedLabels,
-        double slotTolerance,
-        out List<AssignmentRecord> assignment,
-        out List<SequenceDetection> orderedDetections,
-        out List<SequenceDetection> unassignedDetections)
-    {
-        assignment = new List<AssignmentRecord>(slotOrder.Count);
-        orderedDetections = new List<SequenceDetection>();
-        if (slotOrder.Count == 0)
-        {
-            unassignedDetections = detections.ToList();
-            return;
-        }
-
-        if (detections.Count == 0)
-        {
-            for (var slotIndex = 0; slotIndex < slotOrder.Count; slotIndex++)
-            {
-                var slot = slotOrder[slotIndex];
-                assignment.Add(new AssignmentRecord(slotIndex, expectedLabels.ElementAtOrDefault(slotIndex) ?? string.Empty, null, slot.X, slot.Y, -1));
-            }
-
-            unassignedDetections = new List<SequenceDetection>();
-            return;
-        }
-
-        const double unassignedPenalty = 1_000_000_000.0;
-        const double impossiblePenalty = 1_000_000_000_000.0;
-        const double confidenceTieBreakerScale = 1e-6;
-
-        var slotCount = slotOrder.Count;
-        var detectionCount = detections.Count;
-        var columnCount = detectionCount + slotCount;
-        var costMatrix = new double[slotCount][];
-
-        for (var slotIndex = 0; slotIndex < slotCount; slotIndex++)
-        {
-            var slot = slotOrder[slotIndex];
-            var row = new double[columnCount];
-
-            for (var detectionIndex = 0; detectionIndex < detectionCount; detectionIndex++)
-            {
-                var detection = detections[detectionIndex];
-                var distance = ComputeDistance(detection.EvalX, detection.EvalY, slot.X, slot.Y);
-                if (distance > slotTolerance)
-                {
-                    row[detectionIndex] = impossiblePenalty;
-                    continue;
-                }
-
-                var confidence = Math.Clamp((double)detection.Detection.Confidence, 0.0, 1.0);
-                row[detectionIndex] = distance + ((1.0 - confidence) * confidenceTieBreakerScale);
-            }
-
-            for (var dummyIndex = 0; dummyIndex < slotCount; dummyIndex++)
-            {
-                var columnIndex = detectionCount + dummyIndex;
-                row[columnIndex] = dummyIndex == slotIndex ? unassignedPenalty : impossiblePenalty;
-            }
-
-            costMatrix[slotIndex] = row;
-        }
-
-        var matchedColumns = SolveHungarian(costMatrix);
-        var assignedDetectionIndexes = new HashSet<int>();
-
-        for (var slotIndex = 0; slotIndex < slotCount; slotIndex++)
-        {
-            var slot = slotOrder[slotIndex];
-            var column = matchedColumns[slotIndex];
-            var expectedLabel = expectedLabels.ElementAtOrDefault(slotIndex) ?? string.Empty;
-
-            if (column < 0 || column >= detectionCount)
-            {
-                assignment.Add(new AssignmentRecord(slotIndex, expectedLabel, null, slot.X, slot.Y, -1));
-                continue;
-            }
-
-            var matchedDetection = detections[column];
-            var distance = ComputeDistance(matchedDetection.EvalX, matchedDetection.EvalY, slot.X, slot.Y);
-            if (distance > slotTolerance)
-            {
-                assignment.Add(new AssignmentRecord(slotIndex, expectedLabel, null, slot.X, slot.Y, -1));
-                continue;
-            }
-
-            assignedDetectionIndexes.Add(column);
-            orderedDetections.Add(matchedDetection);
-            assignment.Add(new AssignmentRecord(slotIndex, expectedLabel, matchedDetection, slot.X, slot.Y, distance));
-        }
-
-        unassignedDetections = detections
-            .Where((_, index) => !assignedDetectionIndexes.Contains(index))
-            .ToList();
-    }
-
-    private static string ResolveGroupingMode(string groupingMode, int slotCount, int detectionCount, double rowTolerance)
-    {
-        return NormalizeGroupingMode(groupingMode) switch
-        {
-            "Auto" when slotCount > 0 => "SlotAssignment",
-            "Auto" when detectionCount > 1 && rowTolerance > 0 => "RowCluster",
-            "Auto" => "SingleRow",
-            var resolved => resolved
+            DetectionList list => list.Detections.ToList(),
+            IEnumerable<DetectionResult> enumerable => enumerable.ToList(),
+            _ => DetectionOutputInspector.ExtractDetections(detectionValue)
         };
     }
 
-    internal static string NormalizeGroupingMode(string? groupingMode)
+    private static Dictionary<string, object>? NormalizeInputs(Dictionary<string, object>? inputs)
     {
-        if (string.IsNullOrWhiteSpace(groupingMode))
+        if (inputs == null)
         {
-            return "SingleRow";
+            return null;
         }
 
-        return groupingMode.Trim() switch
+        var normalized = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in inputs)
         {
-            var value when value.Equals("RowCluster", StringComparison.OrdinalIgnoreCase) => "RowCluster",
-            var value when value.Equals("SlotAssignment", StringComparison.OrdinalIgnoreCase) => "SlotAssignment",
-            var value when value.Equals("Auto", StringComparison.OrdinalIgnoreCase) => "Auto",
-            _ => "SingleRow"
-        };
-    }
-
-    internal static string NormalizeSortField(string? sortBy)
-    {
-        if (string.IsNullOrWhiteSpace(sortBy))
-        {
-            return "CenterX";
-        }
-
-        return sortBy.Trim() switch
-        {
-            var value when value.Equals("TopY", StringComparison.OrdinalIgnoreCase) => "TopY",
-            var value when value.Equals("CenterY", StringComparison.OrdinalIgnoreCase) => "CenterY",
-            var value when value.Equals("Confidence", StringComparison.OrdinalIgnoreCase) => "Confidence",
-            var value when value.Equals("Area", StringComparison.OrdinalIgnoreCase) => "Area",
-            var value when value.Equals("CenterX", StringComparison.OrdinalIgnoreCase) => "CenterX",
-            _ => "CenterX"
-        };
-    }
-
-    internal static string NormalizeDirection(string? direction)
-    {
-        if (string.IsNullOrWhiteSpace(direction))
-        {
-            return "Ascending";
-        }
-
-        return direction.Trim() switch
-        {
-            var value when value.Equals("Descending", StringComparison.OrdinalIgnoreCase) => "Descending",
-            var value when value.Equals("LeftToRight", StringComparison.OrdinalIgnoreCase) => "LeftToRight",
-            var value when value.Equals("RightToLeft", StringComparison.OrdinalIgnoreCase) => "RightToLeft",
-            var value when value.Equals("TopToBottom", StringComparison.OrdinalIgnoreCase) => "TopToBottom",
-            var value when value.Equals("BottomToTop", StringComparison.OrdinalIgnoreCase) => "BottomToTop",
-            _ => "Ascending"
-        };
-    }
-
-    internal static string NormalizeSortBy(string? sortBy, string? direction)
-    {
-        var canonicalSortBy = NormalizeSortField(sortBy);
-        var canonicalDirection = NormalizeDirection(direction);
-        if (canonicalDirection is "TopToBottom" or "BottomToTop")
-        {
-            return canonicalSortBy == "TopY"
-                ? "TopY"
-                : "CenterY";
-        }
-
-        return canonicalSortBy;
-    }
-
-    private static bool IsDescending(string direction)
-    {
-        return NormalizeDirection(direction) is "Descending" or "RightToLeft" or "BottomToTop";
-    }
-
-    private static double ResolveRowTolerance(IReadOnlyList<SequenceDetection> detections, double configuredTolerance)
-    {
-        if (configuredTolerance > 0)
-        {
-            return configuredTolerance;
-        }
-
-        if (detections.Count == 0)
-        {
-            return 8.0;
-        }
-
-        var medianHeight = detections.Select(d => d.Detection.Height).OrderBy(x => x).ElementAt(detections.Count / 2);
-        return Math.Max(6.0, medianHeight * 0.75);
-    }
-
-    private static double ResolveSlotTolerance(IReadOnlyList<SequenceDetection> detections, double configuredTolerance)
-    {
-        if (configuredTolerance > 0)
-        {
-            return configuredTolerance;
-        }
-
-        if (detections.Count == 0)
-        {
-            return 20.0;
-        }
-
-        var medianSize = detections.Select(d => Math.Max(d.Detection.Width, d.Detection.Height)).OrderBy(x => x).ElementAt(detections.Count / 2);
-        return Math.Max(12.0, medianSize * 1.5);
-    }
-
-    private static List<string> ParseLabels(string rawLabels)
-    {
-        return rawLabels
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(label => !string.IsNullOrWhiteSpace(label))
-            .ToList();
-    }
-
-    private static List<string> ComputeMissingLabels(IReadOnlyList<string> expectedLabels, IReadOnlyList<string> actualOrder)
-    {
-        var counts = actualOrder
-            .GroupBy(label => label, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
-
-        var missing = new List<string>();
-        foreach (var label in expectedLabels)
-        {
-            if (!counts.TryGetValue(label, out var count) || count == 0)
-            {
-                missing.Add(label);
-                continue;
-            }
-
-            counts[label] = count - 1;
-        }
-
-        return missing;
-    }
-
-    private static bool IsCountMismatch(int actualCount, int expectedCount, bool allowMissing, bool allowDuplicate)
-    {
-        return (actualCount < expectedCount && !allowMissing) ||
-               (actualCount > expectedCount && !allowDuplicate);
-    }
-
-    private static bool MatchesExpectedOrder(
-        IReadOnlyList<string> expectedLabels,
-        IReadOnlyList<string> actualOrder,
-        bool allowMissing,
-        bool allowDuplicate)
-    {
-        if (!allowMissing && !allowDuplicate)
-        {
-            return expectedLabels.SequenceEqual(actualOrder, StringComparer.OrdinalIgnoreCase);
-        }
-
-        var expectedIndex = 0;
-        foreach (var actualLabel in actualOrder)
-        {
-            if (allowDuplicate && ContainsLabel(expectedLabels, actualLabel, expectedIndex))
+            if (string.IsNullOrWhiteSpace(key))
             {
                 continue;
             }
 
-            var matched = false;
-            while (expectedIndex < expectedLabels.Count)
-            {
-                if (string.Equals(expectedLabels[expectedIndex], actualLabel, StringComparison.OrdinalIgnoreCase))
-                {
-                    matched = true;
-                    expectedIndex++;
-                    break;
-                }
-
-                if (!allowMissing)
-                {
-                    return false;
-                }
-
-                expectedIndex++;
-            }
-
-            if (!matched)
-            {
-                return false;
-            }
+            normalized[key.Trim()] = value;
         }
 
-        return allowMissing || expectedIndex >= expectedLabels.Count;
+        return normalized;
     }
 
-    private static bool ContainsLabel(IReadOnlyList<string> labels, string label, int endExclusive)
-    {
-        for (var i = 0; i < Math.Min(endExclusive, labels.Count); i++)
-        {
-            if (string.Equals(labels[i], label, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static DetectionResult CloneDetection(DetectionResult detection)
-    {
-        return new DetectionResult(detection.Label, detection.Confidence, detection.X, detection.Y, detection.Width, detection.Height);
-    }
-
-    private static string FormatLabels(IReadOnlyCollection<string> labels)
-    {
-        return labels.Count == 0 ? "<empty>" : string.Join(" -> ", labels);
-    }
-
-    private static Dictionary<string, object> ToAssignmentDictionary(AssignmentRecord assignment)
-    {
-        return new Dictionary<string, object>
-        {
-            ["SlotIndex"] = assignment.SlotIndex,
-            ["ExpectedLabel"] = assignment.ExpectedLabel,
-            ["ActualLabel"] = assignment.Detection?.Detection.Label ?? string.Empty,
-            ["Assigned"] = assignment.Detection != null,
-            ["SlotX"] = assignment.SlotX,
-            ["SlotY"] = assignment.SlotY,
-            ["Distance"] = assignment.Distance,
-            ["DetectionCenterX"] = assignment.Detection?.EvalX ?? 0.0,
-            ["DetectionCenterY"] = assignment.Detection?.EvalY ?? 0.0
-        };
-    }
-
-    private static double ComputeDistance(double x1, double y1, double x2, double y2)
-    {
-        var dx = x1 - x2;
-        var dy = y1 - y2;
-        return Math.Sqrt((dx * dx) + (dy * dy));
-    }
-
-    private static int[] SolveHungarian(IReadOnlyList<double[]> costMatrix)
-    {
-        var rowCount = costMatrix.Count;
-        if (rowCount == 0)
-        {
-            return Array.Empty<int>();
-        }
-
-        var columnCount = costMatrix[0].Length;
-        if (columnCount == 0 || rowCount > columnCount)
-        {
-            throw new InvalidOperationException("Hungarian matching requires a non-empty cost matrix with columns >= rows.");
-        }
-
-        var u = new double[rowCount + 1];
-        var v = new double[columnCount + 1];
-        var p = new int[columnCount + 1];
-        var way = new int[columnCount + 1];
-
-        for (var row = 1; row <= rowCount; row++)
-        {
-            p[0] = row;
-            var minv = Enumerable.Repeat(double.PositiveInfinity, columnCount + 1).ToArray();
-            var used = new bool[columnCount + 1];
-            var column0 = 0;
-
-            do
-            {
-                used[column0] = true;
-                var row0 = p[column0];
-                var delta = double.PositiveInfinity;
-                var column1 = 0;
-
-                for (var column = 1; column <= columnCount; column++)
-                {
-                    if (used[column])
-                    {
-                        continue;
-                    }
-
-                    var current = costMatrix[row0 - 1][column - 1] - u[row0] - v[column];
-                    if (current < minv[column])
-                    {
-                        minv[column] = current;
-                        way[column] = column0;
-                    }
-
-                    if (minv[column] < delta)
-                    {
-                        delta = minv[column];
-                        column1 = column;
-                    }
-                }
-
-                for (var column = 0; column <= columnCount; column++)
-                {
-                    if (used[column])
-                    {
-                        u[p[column]] += delta;
-                        v[column] -= delta;
-                    }
-                    else
-                    {
-                        minv[column] -= delta;
-                    }
-                }
-
-                column0 = column1;
-            }
-            while (p[column0] != 0);
-
-            do
-            {
-                var column1 = way[column0];
-                p[column0] = p[column1];
-                column0 = column1;
-            }
-            while (column0 != 0);
-        }
-
-        var assignment = Enumerable.Repeat(-1, rowCount).ToArray();
-        for (var column = 1; column <= columnCount; column++)
-        {
-            if (p[column] > 0)
-            {
-                assignment[p[column] - 1] = column - 1;
-            }
-        }
-
-        return assignment;
-    }
-
-    private bool TryResolveSlotPoints(
+    private static bool TryResolveSlotPoints(
         Dictionary<string, object>? inputs,
-        Operator @operator,
-        out List<Point2f> points,
+        DetectionSequenceJudgeOptions options,
+        out List<DetectionSequenceJudgePoint2D> points,
         out string? error)
     {
-        points = new List<Point2f>();
+        points = new List<DetectionSequenceJudgePoint2D>();
         error = null;
 
-        if (inputs != null &&
-            inputs.TryGetValue("SlotPoints", out var rawInput))
+        if (inputs != null && inputs.TryGetValue("SlotPoints", out var rawInput))
         {
             if (!TryParsePointCollection(rawInput, out var inputPoints))
             {
-                if (IsExplicitlyEmptyPointCollection(rawInput))
+                if (DetectionSequenceJudgeCore.IsExplicitlyEmptyPointCollection(rawInput))
                 {
                     return true;
                 }
@@ -1077,13 +360,12 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
             return true;
         }
 
-        var expectedSlots = GetStringParam(@operator, "ExpectedSlots", string.Empty);
-        if (string.IsNullOrWhiteSpace(expectedSlots))
+        if (string.IsNullOrWhiteSpace(options.ExpectedSlots))
         {
             return true;
         }
 
-        if (!TryParsePointCollection(expectedSlots, out var parameterPoints))
+        if (!DetectionSequenceJudgeCore.TryParsePointString(options.ExpectedSlots, out var parameterPoints))
         {
             error = "ExpectedSlots must be a valid point list; each point must provide numeric x and y.";
             return false;
@@ -1093,51 +375,20 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         return true;
     }
 
-    private static bool IsExplicitlyEmptyPointCollection(object? raw)
-    {
-        if (raw == null)
-        {
-            return true;
-        }
-
-        if (raw is string text)
-        {
-            return text.Trim().Equals("[]", StringComparison.Ordinal);
-        }
-
-        if (raw is JsonElement element &&
-            element.ValueKind == JsonValueKind.Array &&
-            element.GetArrayLength() == 0)
-        {
-            return true;
-        }
-
-        if (raw is IEnumerable enumerable &&
-            raw is not string &&
-            raw is not IDictionary)
-        {
-            foreach (var _ in enumerable)
-            {
-                return false;
-            }
-
-            return true;
-        }
-
-        return false;
-    }
-
-    private PerspectiveContext ResolvePerspectiveContext(Dictionary<string, object>? inputs, Operator @operator, out string? error)
+    private static PerspectiveContext ResolvePerspectiveContext(
+        Dictionary<string, object>? inputs,
+        DetectionSequenceJudgeOptions options,
+        out string? error)
     {
         error = null;
 
-        if (!TryResolvePointSet(inputs, @operator, "PerspectiveSrcPoints", "PerspectiveSrcPointsJson", out var srcPoints, out var srcProvided, out var srcError))
+        if (!TryResolvePointSet(inputs, options.PerspectiveSrcPointsJson, "PerspectiveSrcPoints", "PerspectiveSrcPointsJson", out var srcPoints, out var srcProvided, out var srcError))
         {
             error = srcError;
             return PerspectiveContext.Empty;
         }
 
-        if (!TryResolvePointSet(inputs, @operator, "PerspectiveDstPoints", "PerspectiveDstPointsJson", out var dstPoints, out var dstProvided, out var dstError))
+        if (!TryResolvePointSet(inputs, options.PerspectiveDstPointsJson, "PerspectiveDstPoints", "PerspectiveDstPointsJson", out var dstPoints, out var dstProvided, out var dstError))
         {
             error = dstError;
             return PerspectiveContext.Empty;
@@ -1145,7 +396,7 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
 
         if (srcProvided ^ dstProvided)
         {
-            error = "Perspective source/destination points must be provided in pairs and contain at least 4 points.";
+            error = "Perspective source/destination points must be provided in pairs and contain 4 valid points.";
             return PerspectiveContext.Empty;
         }
 
@@ -1154,91 +405,25 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
             return PerspectiveContext.Empty;
         }
 
-        using var transform = Cv2.GetPerspectiveTransform(srcPoints.Take(4).ToArray(), dstPoints.Take(4).ToArray());
-        var coeffs = ExtractHomographyCoefficients(transform);
-        return new PerspectiveContext(coeffs, "PerspectiveTransform");
-    }
-
-    private static double[]? ExtractHomographyCoefficients(Mat transform)
-    {
-        if (transform == null || transform.Empty() || transform.Rows < 3 || transform.Cols < 3)
+        if (!DetectionSequenceJudgeCore.TryComputeHomography(srcPoints, dstPoints, out var homography, out var homographyError))
         {
-            return null;
+            error = homographyError ?? "Failed to compute perspective homography from provided points.";
+            return PerspectiveContext.Empty;
         }
 
-        return new[]
-        {
-            transform.At<double>(0, 0), transform.At<double>(0, 1), transform.At<double>(0, 2),
-            transform.At<double>(1, 0), transform.At<double>(1, 1), transform.At<double>(1, 2),
-            transform.At<double>(2, 0), transform.At<double>(2, 1), transform.At<double>(2, 2)
-        };
+        return new PerspectiveContext(homography.Coefficients, homography.Source);
     }
 
-    private static void ApplyPerspective(IEnumerable<SequenceDetection> detections, PerspectiveContext perspective)
-    {
-        if (perspective.Coefficients == null)
-            return;
-
-        foreach (var detection in detections)
-        {
-            var corrected = TransformPoint(new Point2d(detection.EvalX, detection.EvalY), perspective.Coefficients);
-            detection.EvalX = corrected.X;
-            detection.EvalY = corrected.Y;
-        }
-    }
-
-    private static void ApplyPerspective(IList<Point2f> points, PerspectiveContext perspective)
-    {
-        if (perspective.Coefficients == null)
-            return;
-
-        for (var i = 0; i < points.Count; i++)
-        {
-            var corrected = TransformPoint(new Point2d(points[i].X, points[i].Y), perspective.Coefficients);
-            points[i] = new Point2f((float)corrected.X, (float)corrected.Y);
-        }
-    }
-
-    private static Point2d TransformPoint(Point2d point, double[] coeffs)
-    {
-        var m00 = coeffs[0];
-        var m01 = coeffs[1];
-        var m02 = coeffs[2];
-        var m10 = coeffs[3];
-        var m11 = coeffs[4];
-        var m12 = coeffs[5];
-        var m20 = coeffs[6];
-        var m21 = coeffs[7];
-        var m22 = coeffs[8];
-
-        var denominator = (m20 * point.X) + (m21 * point.Y) + m22;
-        if (Math.Abs(denominator) < 1e-9)
-        {
-            return point;
-        }
-
-        var x = ((m00 * point.X) + (m01 * point.Y) + m02) / denominator;
-        var y = ((m10 * point.X) + (m11 * point.Y) + m12) / denominator;
-        return new Point2d(x, y);
-    }
-
-    private static Mat CloneMatrix(Mat transform)
-    {
-        var cloned = new Mat();
-        transform.CopyTo(cloned);
-        return cloned;
-    }
-
-    private bool TryResolvePointSet(
+    private static bool TryResolvePointSet(
         Dictionary<string, object>? inputs,
-        Operator @operator,
+        string jsonParamValue,
         string inputPort,
         string jsonParamName,
-        out List<Point2f> points,
+        out List<DetectionSequenceJudgePoint2D> points,
         out bool provided,
         out string? error)
     {
-        points = new List<Point2f>();
+        points = new List<DetectionSequenceJudgePoint2D>();
         provided = false;
         error = null;
 
@@ -1252,9 +437,9 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
                 return false;
             }
 
-            if (parsedInput.Count < 4)
+            if (parsedInput.Count != 4)
             {
-                error = $"{inputPort} must contain at least 4 points.";
+                error = $"{inputPort} must contain exactly 4 points.";
                 return false;
             }
 
@@ -1262,22 +447,21 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
             return true;
         }
 
-        var json = GetStringParam(@operator, jsonParamName, string.Empty);
-        if (string.IsNullOrWhiteSpace(json))
+        if (string.IsNullOrWhiteSpace(jsonParamValue))
         {
             return true;
         }
 
         provided = true;
-        if (!TryParsePointCollection(json, out var parsedJson))
+        if (!DetectionSequenceJudgeCore.TryParsePointString(jsonParamValue, out var parsedJson))
         {
             error = $"{jsonParamName} contains invalid point data; each point must provide numeric x and y.";
             return false;
         }
 
-        if (parsedJson.Count < 4)
+        if (parsedJson.Count != 4)
         {
-            error = $"{jsonParamName} must contain at least 4 points.";
+            error = $"{jsonParamName} must contain exactly 4 points.";
             return false;
         }
 
@@ -1285,28 +469,31 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         return true;
     }
 
-    private static bool TryParsePointCollection(object? raw, out List<Point2f> points)
+    private static bool TryParsePointCollection(object? raw, out List<DetectionSequenceJudgePoint2D> points)
     {
-        points = new List<Point2f>();
+        points = new List<DetectionSequenceJudgePoint2D>();
         switch (raw)
         {
             case null:
                 return false;
-            case string text when TryParsePointString(text, out points):
+            case string text when DetectionSequenceJudgeCore.TryParsePointString(text, out points):
                 return points.Count > 0;
             case IEnumerable<Position> positions:
-                points = positions.Select(position => new Point2f((float)position.X, (float)position.Y)).ToList();
-                return points.Count > 0;
+                points = positions.Select(p => new DetectionSequenceJudgePoint2D(p.X, p.Y)).ToList();
+                return points.Count > 0 && points.All(p => p.IsFinite);
+            case IEnumerable<DetectionSequenceJudgePoint2D> corePoints:
+                points = corePoints.ToList();
+                return points.Count > 0 && points.All(p => p.IsFinite);
             case IEnumerable<Point2f> point2Fs:
-                points = point2Fs.ToList();
-                return points.Count > 0;
+                points = point2Fs.Select(p => new DetectionSequenceJudgePoint2D(p.X, p.Y)).ToList();
+                return points.Count > 0 && points.All(p => p.IsFinite);
             case IEnumerable<Point> cvPoints:
-                points = cvPoints.Select(point => new Point2f(point.X, point.Y)).ToList();
+                points = cvPoints.Select(p => new DetectionSequenceJudgePoint2D(p.X, p.Y)).ToList();
                 return points.Count > 0;
             case IEnumerable<object> list:
                 foreach (var item in list)
                 {
-                    if (!TryParsePoint(item, out var point))
+                    if (!TryParsePoint(item, out var point) || !point.IsFinite)
                     {
                         return false;
                     }
@@ -1320,193 +507,35 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         }
     }
 
-    private static bool TryParsePointString(string raw, out List<Point2f> points)
-    {
-        points = new List<Point2f>();
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        var trimmed = raw.Trim();
-        if (trimmed.StartsWith("[", StringComparison.Ordinal))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(trimmed);
-                if (document.RootElement.ValueKind != JsonValueKind.Array)
-                {
-                    return false;
-                }
-
-                foreach (var element in document.RootElement.EnumerateArray())
-                {
-                    if (!TryParsePoint(element, out var point))
-                    {
-                        return false;
-                    }
-
-                    points.Add(point);
-                }
-
-                return points.Count > 0;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        foreach (var pair in trimmed.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var parts = pair.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length != 2)
-            {
-                return false;
-            }
-
-            if (!float.TryParse(parts[0], NumberStyles.Any, CultureInfo.InvariantCulture, out var x) ||
-                !float.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out var y))
-            {
-                return false;
-            }
-
-            points.Add(new Point2f(x, y));
-        }
-
-        return points.Count > 0;
-    }
-
-    private static bool TryParsePoint(object? raw, out Point2f point)
+    private static bool TryParsePoint(object? raw, out DetectionSequenceJudgePoint2D point)
     {
         point = default;
         switch (raw)
         {
             case null:
                 return false;
+            case DetectionSequenceJudgePoint2D corePoint:
+                point = corePoint;
+                return corePoint.IsFinite;
             case Point2f point2F:
-                point = point2F;
-                return true;
+                point = new DetectionSequenceJudgePoint2D(point2F.X, point2F.Y);
+                return point.IsFinite;
             case Point cvPoint:
-                point = new Point2f(cvPoint.X, cvPoint.Y);
+                point = new DetectionSequenceJudgePoint2D(cvPoint.X, cvPoint.Y);
                 return true;
             case Position position:
-                point = new Point2f((float)position.X, (float)position.Y);
-                return true;
+                point = new DetectionSequenceJudgePoint2D(position.X, position.Y);
+                return point.IsFinite;
             case IDictionary<string, object> dict:
-                if (TryGetFloat(dict, "X", out var x) && TryGetFloat(dict, "Y", out var y))
-                {
-                    point = new Point2f(x, y);
-                    return true;
-                }
-
-                return false;
-            case JsonElement element:
-                return TryParsePoint(element, out point);
+                return DetectionSequenceJudgeCore.TryParseDictionaryPoint(dict, out point);
+            case System.Text.Json.JsonElement element:
+                return DetectionSequenceJudgeCore.TryParseJsonPoint(element, out point);
             default:
                 return false;
         }
     }
 
-    private static bool TryParsePoint(JsonElement element, out Point2f point)
-    {
-        point = default;
-        if (element.ValueKind == JsonValueKind.Array && element.GetArrayLength() >= 2)
-        {
-            if (!TryParseElementAsFloat(element[0], out var x) || !TryParseElementAsFloat(element[1], out var y))
-            {
-                return false;
-            }
-
-            point = new Point2f(x, y);
-            return true;
-        }
-
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            if (!TryGetPropertyAsFloat(element, out var x, "x", "X") ||
-                !TryGetPropertyAsFloat(element, out var y, "y", "Y"))
-            {
-                return false;
-            }
-
-            point = new Point2f(x, y);
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool TryParseElementAsFloat(JsonElement element, out float value)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Number:
-                value = element.GetSingle();
-                return true;
-            case JsonValueKind.String:
-                return float.TryParse(element.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out value);
-            default:
-                value = 0f;
-                return false;
-        }
-    }
-
-    private static bool TryGetPropertyAsFloat(JsonElement element, out float value, params string[] names)
-    {
-        value = 0f;
-        foreach (var name in names)
-        {
-            if (element.TryGetProperty(name, out var propertyValue) &&
-                TryParseElementAsFloat(propertyValue, out value))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool TryGetFloat(IDictionary<string, object> dict, string key, out float value)
-    {
-        value = 0f;
-        var entry = dict.FirstOrDefault(pair => pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrEmpty(entry.Key) || entry.Value == null)
-        {
-            return false;
-        }
-
-        return entry.Value switch
-        {
-            float floatValue => (value = floatValue) == floatValue,
-            double doubleValue => (value = (float)doubleValue) == (float)doubleValue,
-            int intValue => (value = intValue) == intValue,
-            long longValue => (value = longValue) == longValue,
-            _ => float.TryParse(entry.Value.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out value)
-        };
-    }
-
-    private sealed class SequenceDetection
-    {
-        public required DetectionResult Detection { get; init; }
-        public required int OriginalIndex { get; init; }
-        public double EvalX { get; set; }
-        public double EvalY { get; set; }
-
-        public static SequenceDetection Create(DetectionResult detection, int index)
-        {
-            return new SequenceDetection
-            {
-                Detection = detection,
-                OriginalIndex = index,
-                EvalX = detection.CenterX,
-                EvalY = detection.CenterY
-            };
-        }
-    }
-
-    private sealed record AssignmentRecord(int SlotIndex, string ExpectedLabel, SequenceDetection? Detection, double SlotX, double SlotY, double Distance);
-
+    // Retained without any OpenCvSharp.Mat fields to satisfy Stage1P0RemediationRegressionTests.
     private sealed record PerspectiveContext(double[]? Coefficients, string Source)
     {
         public static readonly PerspectiveContext Empty = new(null, "None");
