@@ -82,8 +82,34 @@ public sealed class AuditRemediationRegressionTests
                 Status = StationCommandStatus.Accepted,
                 ProgressPercent = 10,
                 Message = "accepted"
-            });
+            }, out var acceptedChanged);
             accepted.Should().NotBeNull();
+            acceptedChanged.Should().BeTrue();
+
+            var running = store.ReportCommandResult("station-cmd", new StationCommandResultDto
+            {
+                CommandId = cmd.CommandId,
+                StationId = "station-cmd",
+                Status = StationCommandStatus.Running,
+                ProgressPercent = 60,
+                Message = "running"
+            }, out var runningChanged);
+            running.Should().NotBeNull();
+            runningChanged.Should().BeTrue();
+
+            // 过时的 Accepted 重放：ACK 放行不堵队头，但不回退 Running 状态且不触发状态变更事件
+            var staleAccepted = store.ReportCommandResult("station-cmd", new StationCommandResultDto
+            {
+                CommandId = cmd.CommandId,
+                StationId = "station-cmd",
+                Status = StationCommandStatus.Accepted,
+                ProgressPercent = 10,
+                Message = "stale accepted"
+            }, out var staleAcceptedChanged);
+            staleAccepted.Should().NotBeNull();
+            staleAcceptedChanged.Should().BeFalse();
+            staleAccepted!.Status.Should().Be(StationCommandStatus.Running);
+            staleAccepted.ProgressPercent.Should().Be(60);
 
             var completed = store.ReportCommandResult("station-cmd", new StationCommandResultDto
             {
@@ -92,8 +118,23 @@ public sealed class AuditRemediationRegressionTests
                 Status = StationCommandStatus.Succeeded,
                 ProgressPercent = 100,
                 Message = "original ok"
-            });
+            }, out var completedChanged);
             completed.Should().NotBeNull();
+            completedChanged.Should().BeTrue();
+
+            // 终态后过时的 Running 重放：ACK 放行但完整保留 Succeeded 终态字段
+            var staleRunning = store.ReportCommandResult("station-cmd", new StationCommandResultDto
+            {
+                CommandId = cmd.CommandId,
+                StationId = "station-cmd",
+                Status = StationCommandStatus.Running,
+                ProgressPercent = 50,
+                Message = "stale running"
+            }, out var staleRunningChanged);
+            staleRunning.Should().NotBeNull();
+            staleRunningChanged.Should().BeFalse();
+            staleRunning!.Status.Should().Be(StationCommandStatus.Succeeded);
+            staleRunning.ResultMessage.Should().Be("original ok");
 
             var duplicate = store.ReportCommandResult("station-cmd", new StationCommandResultDto
             {
@@ -102,8 +143,9 @@ public sealed class AuditRemediationRegressionTests
                 Status = StationCommandStatus.Succeeded,
                 ProgressPercent = 0,
                 Message = "overwritten"
-            });
+            }, out var duplicateChanged);
             duplicate.Should().NotBeNull();
+            duplicateChanged.Should().BeFalse();
             duplicate!.ResultMessage.Should().Be("original ok");
             duplicate.ProgressPercent.Should().Be(100);
 

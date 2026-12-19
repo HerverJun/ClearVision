@@ -429,11 +429,21 @@ public sealed class StationRegistryService
             return false;
         }
 
-        var command = _centralStore?.ReportCommandResult(normalizedStationId, result);
+        if (_centralStore == null)
+        {
+            return false;
+        }
+
+        var command = _centralStore.ReportCommandResult(normalizedStationId, result, out var stateChanged);
         if (command is null ||
             !string.Equals(command.StationId, normalizedStationId, StringComparison.OrdinalIgnoreCase))
         {
             return false;
+        }
+
+        if (!stateChanged)
+        {
+            return true;
         }
 
         StoredStationRegistryEvent storedEvent;
