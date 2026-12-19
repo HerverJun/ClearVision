@@ -685,5 +685,45 @@ public class RoiManagerOperatorTests
             DisposeOutputImages(smallCircleRes.OutputData);
             DisposeOutputImages(wideCircleRes.OutputData);
         }
+
+        // 4. Codex P2 #4986817154 回归：非 45° 从右向左斜边 [[12,11],[10,10],[10,14]] 与逆序顶点在原生 Cv2.FillPoly 及 >16384 托管路径下逐像素等价
+        foreach (var polyJson in new[] { "[[12,11],[10,10],[10,14]]", "[[10,14],[10,10],[12,11]]" })
+        {
+            var diagOp = CreateOperator("Polygon", "Mask");
+            AddParameter(diagOp, "PolygonPoints", polyJson, "string");
+
+            using var smallDiagSrc = new ImageWrapper(
+                new OpenCvSharp.Mat(32, 64, OpenCvSharp.MatType.CV_8UC1, new OpenCvSharp.Scalar(195)));
+            using var wideDiagSrc = new ImageWrapper(
+                new OpenCvSharp.Mat(32, 16400, OpenCvSharp.MatType.CV_8UC1, new OpenCvSharp.Scalar(195)));
+
+            var smallDiagRes = await _operator.ExecuteAsync(diagOp, new Dictionary<string, object> { ["Image"] = smallDiagSrc.AddRef() });
+            var wideDiagRes = await _operator.ExecuteAsync(diagOp, new Dictionary<string, object> { ["Image"] = wideDiagSrc.AddRef() });
+            try
+            {
+                smallDiagRes.IsSuccess.Should().BeTrue(smallDiagRes.ErrorMessage);
+                wideDiagRes.IsSuccess.Should().BeTrue(wideDiagRes.ErrorMessage);
+
+                var smallDiagMask = Assert.IsType<ImageWrapper>(smallDiagRes.OutputData!["Mask"]).MatReadOnly;
+                var wideDiagMask = Assert.IsType<ImageWrapper>(wideDiagRes.OutputData!["Mask"]).MatReadOnly;
+                var smallDiagImg = Assert.IsType<ImageWrapper>(smallDiagRes.OutputData["Image"]).MatReadOnly;
+                var wideDiagImg = Assert.IsType<ImageWrapper>(wideDiagRes.OutputData["Image"]).MatReadOnly;
+
+                wideDiagMask.At<byte>(10, 11).Should().Be(255);
+                for (var y = 0; y < 32; y++)
+                {
+                    for (var x = 0; x < 32; x++)
+                    {
+                        wideDiagMask.At<byte>(y, x).Should().Be(smallDiagMask.At<byte>(y, x), $"poly={polyJson} ({x},{y})");
+                        wideDiagImg.At<byte>(y, x).Should().Be(smallDiagImg.At<byte>(y, x), $"poly={polyJson} ({x},{y})");
+                    }
+                }
+            }
+            finally
+            {
+                DisposeOutputImages(smallDiagRes.OutputData);
+                DisposeOutputImages(wideDiagRes.OutputData);
+            }
+        }
     }
 }

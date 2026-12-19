@@ -713,6 +713,33 @@ public sealed class RoiManagerCoreTests
         planErr.Should().Contain("ROI区域超出图像边界");
     }
 
+    [Fact]
+    public void RasterizePolygonMask_RightToLeftNon45DegreeEdge_ShouldMatchLeftToRightAndIncludeBoundaryTiePixel()
+    {
+        // Reproducer [[12,11],[10,10],[10,14]]: right-to-left top diagonal (12,11)->(10,10) must include (11,10)
+        // and produce bit-identical mask regardless of vertex winding order.
+        var clockwise = new[]
+        {
+            new RoiManagerIntPoint(12, 11),
+            new RoiManagerIntPoint(10, 10),
+            new RoiManagerIntPoint(10, 14)
+        };
+        var reversed = new[]
+        {
+            new RoiManagerIntPoint(10, 14),
+            new RoiManagerIntPoint(10, 10),
+            new RoiManagerIntPoint(12, 11)
+        };
+
+        var maskCw = new byte[32 * 32];
+        var maskRev = new byte[32 * 32];
+        RoiManagerCore.RasterizePolygonMask(maskCw, 32, 32, 32, clockwise);
+        RoiManagerCore.RasterizePolygonMask(maskRev, 32, 32, 32, reversed);
+
+        maskCw[(10 * 32) + 11].Should().Be(255);
+        maskCw.Should().Equal(maskRev);
+    }
+
     private static Dictionary<string, OperatorParameterConstraintState> EvaluateStates(
         OperatorMetadata metadata,
         string shape) =>

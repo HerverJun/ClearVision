@@ -913,9 +913,23 @@ internal static class RoiManagerCore
         long cy0 = y0;
         long cx1 = x1;
         long cy1 = y1;
+        // 与 OpenCV LineIterator(LINE_8, leftToRight=true) 保持一致：先按从左到右归一化端点，
+        // 避免从右向左绘制非 45° 斜边时因 Bresenham 半步破平局方向不同而漏点，并保证顶点正/逆序结果完全一致
+        if (cx0 > cx1)
+        {
+            (cx0, cx1) = (cx1, cx0);
+            (cy0, cy1) = (cy1, cy0);
+        }
+
         if (!TryClipLineToViewport(ref cx0, ref cy0, ref cx1, ref cy1, imageWidth - 1L, imageHeight - 1L))
         {
             return;
+        }
+
+        if (cx0 > cx1)
+        {
+            (cx0, cx1) = (cx1, cx0);
+            (cy0, cy1) = (cy1, cy0);
         }
 
         var dx = Math.Abs(cx1 - cx0);
