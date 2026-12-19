@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-19 15:36:16 +08:00`
+> 生成时间 / Generated At: `2026-12-19 10:54:56 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -55,7 +55,7 @@
 | `OperatorType.ImageNormalize` | 图像归一化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 4 | `1.0.3` | 极值范围归一化、浮点标准分（Z-Score）与直方图归一化 | [ImageNormalize](./ImageNormalize.md) |
 | `OperatorType.ImageResize` | 图像缩放 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.0.0` | 二维图像多插值核尺寸缩放重采样 | [ImageResize](./ImageResize.md) |
 | `OperatorType.ImageRotate` | 图像旋转 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.0.0` | 二维图像任意角度旋转与外接画布自适应重采样 | [ImageRotate](./ImageRotate.md) |
-| `OperatorType.ImageStitching` | 图像拼接 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 3 | `1.0.0` | 基于 ORB 特征单应性配准与距离羽化/多频段金字塔融合的双图拼接 | [ImageStitching](./ImageStitching.md) |
+| `OperatorType.ImageStitching` | 图像拼接 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 3 | `1.1.0` | 基于 ORB 特征单应性配准与距离羽化/多频段金字塔融合的双图拼接 | [ImageStitching](./ImageStitching.md) |
 | `OperatorType.ImageSubtract` | 图像减法 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 1 | `1.0.0` | 双图像逐像素差分与差异统计 | [ImageSubtract](./ImageSubtract.md) |
 | `OperatorType.ImageTiling` | 图像切片 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 4 | `1.0.0` | 图像规则网格分块与重叠扩展切分 | [ImageTiling](./ImageTiling.md) |
 | `OperatorType.InverseFFT1D` | 信号/图像逆傅里叶变换（IFFT） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 0 | `1.1.0` | 一维信号与二维图像逆离散傅里叶变换（IDFT） | [InverseFFT1D](./InverseFFT1D.md) |
@@ -129,7 +129,7 @@
 ### 缺陷检测 / `DefectDetection` (4)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 4 | 13 | 13 | `1.0.1` | 多目标空间排序、槽位分配与标签序列判定 | [DetectionSequenceJudge](./DetectionSequenceJudge.md) |
+| `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 4 | 13 | 13 | `1.0.2` | 多目标空间排序、槽位分配与标签序列判定 | [DetectionSequenceJudge](./DetectionSequenceJudge.md) |
 | `OperatorType.DualModalVoting` | 双模态投票 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `1.0.1` | 深度学习与传统视觉双模态决策融合 | [DualModalVoting](./DualModalVoting.md) |
 | `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 4 | 7 | `1.1.0` | 双边法向剖面边缘间距凹凸缺陷检测 | [EdgePairDefect](./EdgePairDefect.md) |
 | `OperatorType.SurfaceDefectDetection` | 表面缺陷检测 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 8 | 24 | `2.0.1` | 多模式传统表面缺陷响应增强与连通域精筛 | [SurfaceDefectDetection](./SurfaceDefectDetection.md) |
@@ -194,7 +194,7 @@
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.Aggregator` | 数据聚合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 6 | 1 | `1.0.0` | 多路数据列表合并与有限数值统计聚合 | [Aggregator](./Aggregator.md) |
 | `OperatorType.ArrayIndexer` | 数组索引器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.0` | 集合索引寻址与检测目标度量择优提取 | [ArrayIndexer](./ArrayIndexer.md) |
-| `OperatorType.BoxFilter` | 候选框筛选 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 9 | `1.0.0` | 检测边界框多维条件过滤与叠加可视化 | [BoxFilter](./BoxFilter.md) |
+| `OperatorType.BoxFilter` | 候选框筛选 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 9 | `1.1.0` | 检测边界框多维条件过滤与安全视口叠加可视化 | [BoxFilter](./BoxFilter.md) |
 | `OperatorType.BoxNms` | 候选框抑制 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 7 | 5 | `1.1.0` | 双精度贪心非极大值抑制与安全视口可视化（Double-Precision Greedy NMS） | [BoxNms](./BoxNms.md) |
 | `OperatorType.Comparator` | 数值比较 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.0.1` | 双精度标量关系比较与容差区间判定 | [Comparator](./Comparator.md) |
 | `OperatorType.JsonExtractor` | JSON 提取器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 4 | `1.0.0` | 基于 JsonNode 的轻量级路径寻址与类型转换提取 | [JsonExtractor](./JsonExtractor.md) |
@@ -218,7 +218,7 @@
 | `OperatorType.CycleCounter` | 循环计数器 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 5 | 2 | `1.0.0` | 运行上下文循环计数器读写、上限门控自增与进度核算 | [CycleCounter](./CycleCounter.md) |
 | `OperatorType.Delay` | 延时 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 1 | `1.0.0` | 基于 Task.Delay 的协作式异步非阻塞延时与数据流透传 | [Delay](./Delay.md) |
 | `OperatorType.ForEach` | ForEach 循环 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.0.1` | 受控权限快照绑定的集合迭代子图并行/串行调度 | [ForEach](./ForEach.md) |
-| `OperatorType.FrameChangeTrigger` | 帧变化触发 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 20 | `1.0.1` | 基于 ROI 灰度帧差、参考背景更新与边沿冷却的视频流到料软触发 | [FrameChangeTrigger](./FrameChangeTrigger.md) |
+| `OperatorType.FrameChangeTrigger` | 帧变化触发 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 20 | `1.0.1` | 基于 ROI 灰度帧差、参考背景更新与单调时钟边沿冷却的视频流到料软触发 | [FrameChangeTrigger](./FrameChangeTrigger.md) |
 | `OperatorType.ResultJudgment` | 结果判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 8 | `1.0.1` | 带置信度门限与绝对/相对双容差的工位业务 OK/NG 综合判定 | [ResultJudgment](./ResultJudgment.md) |
 | `OperatorType.TriggerModule` | 触发模块 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.1` | 基于实例状态隔离的软件、定时间隔与外部电平触发状态机 | [TriggerModule](./TriggerModule.md) |
 | `OperatorType.TryCatch` | Try分支透传 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 3 | `1.0.0` | 兼容拓扑的 Try 分支零拷贝/引用计数透传 | [TryCatch](./TryCatch.md) |

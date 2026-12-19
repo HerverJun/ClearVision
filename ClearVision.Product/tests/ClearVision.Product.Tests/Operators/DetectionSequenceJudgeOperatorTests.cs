@@ -508,6 +508,106 @@ public class DetectionSequenceJudgeOperatorTests
         result.OutputData["IsMatch"].Should().Be(true);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithCaseInsensitiveInputPortKeys_ShouldSucceed()
+    {
+        var op = CreateOperator(
+            expectedLabels: "Wire_1,Wire_2",
+            groupingMode: "SlotAssignment",
+            expectedSlots: "");
+        var detections = new[]
+        {
+            CreateDetection("Wire_2", new Point2f(40, 10)),
+            CreateDetection("Wire_1", new Point2f(10, 10))
+        };
+
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["detections"] = new DetectionList(detections),
+            ["slotpoints"] = "10:10;40:10"
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        result.OutputData["ActualOrder"].Should().BeEquivalentTo(
+            new[] { "Wire_1", "Wire_2" },
+            options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDegeneratePerspectivePoints_ShouldFailClosed()
+    {
+        var op = CreateOperator(expectedLabels: "Wire_1", groupingMode: "SingleRow");
+        op.AddParameter(TestHelpers.CreateParameter("PerspectiveSrcPointsJson", "[[0,0],[50,0],[100,0],[0,100]]", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("PerspectiveDstPointsJson", "[[0,0],[100,0],[100,100],[0,100]]", "string"));
+
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(new[] { CreateDetection("Wire_1", new Point2f(10, 10)) })
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("collinear");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNegativeWidthDetection_ShouldFailClosed()
+    {
+        var op = CreateOperator(expectedLabels: "Wire_1", groupingMode: "SingleRow");
+        var badDetection = new DetectionResult("Wire_1", 0.95f, 10f, 10f, -8f, 8f);
+
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(new[] { badDetection })
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("negative width or height");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPureManagedLargeCoordPerspective_ShouldMatchWithoutOpenCv()
+    {
+        const float offset = 10000f;
+        var op = CreateOperator(
+            expectedLabels: "Wire_1,Wire_2,Wire_3",
+            groupingMode: "SlotAssignment",
+            direction: "LeftToRight",
+            rowTolerance: 10.0,
+            slotTolerance: 8.0);
+        op.AddParameter(TestHelpers.CreateParameter(
+            "PerspectiveSrcPointsJson",
+            $"[[{offset},{offset}],[{offset + 100},{offset}],[{offset + 100},{offset + 100}],[{offset},{offset + 100}]]",
+            "string"));
+        op.AddParameter(TestHelpers.CreateParameter(
+            "PerspectiveDstPointsJson",
+            "[[0,0],[100,0],[100,100],[0,100]]",
+            "string"));
+
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(new[]
+            {
+                CreateDetection("Wire_3", new Point2f(offset + 80, offset + 50)),
+                CreateDetection("Wire_1", new Point2f(offset + 20, offset + 50)),
+                CreateDetection("Wire_2", new Point2f(offset + 50, offset + 50))
+            }),
+            ["SlotPoints"] = new[]
+            {
+                new Point2f(offset + 20, offset + 50),
+                new Point2f(offset + 50, offset + 50),
+                new Point2f(offset + 80, offset + 50)
+            }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+        result.OutputData["PerspectiveApplied"].Should().Be(true);
+        result.OutputData["ActualOrder"].Should().BeEquivalentTo(
+            new[] { "Wire_1", "Wire_2", "Wire_3" },
+            options => options.WithStrictOrdering());
+    }
+
     private static Operator CreateOperator(
         string expectedLabels,
         double minConfidence = 0.0,
