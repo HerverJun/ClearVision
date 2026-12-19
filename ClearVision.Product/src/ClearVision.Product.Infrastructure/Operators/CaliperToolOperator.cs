@@ -58,6 +58,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
+[OperatorGenerationDependency(typeof(MeasurementEvidenceFactory))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行一维卡尺边缘扫描的输入图像（支持 CV_8U / CV_16U / CV_32F 位深的 1 通道灰度、3 通道 BGR 或 4 通道 BGRA 图像，计算于像素域 px）。")]

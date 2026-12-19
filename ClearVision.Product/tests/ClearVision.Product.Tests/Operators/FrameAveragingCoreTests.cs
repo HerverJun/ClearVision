@@ -33,18 +33,18 @@ public sealed class FrameAveragingCoreTests : IDisposable
         providerAttr.Should().NotBeNull();
         providerAttr!.ProviderType.Should().Be(typeof(FrameAveragingImageContractProvider));
 
-        var dependencies = operatorClrType
+        var dependencyAttrs = operatorClrType
             .GetCustomAttributes<OperatorGenerationDependencyAttribute>(inherit: false)
-            .Select(attr => attr.DependencyType)
             .ToArray();
-        dependencies.Should().Contain(
+        dependencyAttrs.Select(attr => attr.DependencyType).Should().Contain(
         [
             typeof(FrameAveragingCore),
             typeof(FrameAveragingWindowStore),
             typeof(FrameAveragingImageContractProvider),
-            typeof(ExecutionStateKey),
             typeof(ImageInputRuntimeContractEvaluator)
         ]);
+        dependencyAttrs.Select(attr => attr.SourcePath)
+            .Should().Contain("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs");
 
         var paramRules = operatorClrType
             .GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false)

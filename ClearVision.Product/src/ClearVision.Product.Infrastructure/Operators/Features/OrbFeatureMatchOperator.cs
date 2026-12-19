@@ -27,6 +27,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
+[OperatorGenerationDependency(typeof(ResourceFingerprint))]
 [OperatorParameterRule(
     "TemplatePath",
     RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
@@ -546,9 +547,14 @@ public class OrbFeatureMatchOperator : FeatureMatchOperatorBase
             return false;
         }
 
-        if (ownsCreatedWrapper)
+        if (!string.Equals(matchedKey, expectedPortName, StringComparison.Ordinal))
         {
-            inputs[matchedKey] = resolvedWrapper;
+            inputs.Remove(matchedKey);
+            inputs[expectedPortName] = ownsCreatedWrapper ? resolvedWrapper : matchedValue;
+        }
+        else if (ownsCreatedWrapper)
+        {
+            inputs[expectedPortName] = resolvedWrapper;
         }
 
         wrapper = resolvedWrapper;
@@ -601,7 +607,7 @@ public class OrbFeatureMatchOperator : FeatureMatchOperatorBase
         {
             fileBytes = File.ReadAllBytes(templatePath);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             error = $"读取模板图像文件失败 ('{templatePath}'): {ex.Message}";
             return false;

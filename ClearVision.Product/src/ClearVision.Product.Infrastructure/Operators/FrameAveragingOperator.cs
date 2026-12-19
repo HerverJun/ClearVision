@@ -29,7 +29,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(FrameAveragingCore))]
 [OperatorGenerationDependency(typeof(FrameAveragingWindowStore))]
 [OperatorGenerationDependency(typeof(FrameAveragingImageContractProvider))]
-[OperatorGenerationDependency(typeof(ExecutionStateKey))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs")]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [AlgorithmInfo(
     Name = "多帧滑动窗口时域均值与中值融合",
@@ -65,13 +65,7 @@ public class FrameAveragingOperator : OperatorBase, IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // ① 前置严格解析与边界校验（失败关闭，绝不触碰滑动窗口历史状态）
-        if (!FrameAveragingCore.TryResolveParameters(@operator, out var parameters, out var paramError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
-        }
-
-        // ② 大小写无关输入键提取、小写 "image" 键规范化与权威图像契约校验
+        // ① 大小写无关输入键提取、小写 "image" 键原地规范化与权威图像契约前置校验（与 OperatorBase 标准键契约优先级一致）
         if (!FrameAveragingCore.TryGetInputEntryCaseInsensitive(
                 inputs,
                 "Image",
@@ -83,12 +77,7 @@ public class FrameAveragingOperator : OperatorBase, IDisposable
             return Task.FromResult(OperatorExecutionOutput.Failure(imageKeyError));
         }
 
-        if (!hasImageValue || inputs == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
-        }
-
-        if (!inputs.ContainsKey("Image"))
+        if (hasImageValue && inputs != null && !inputs.ContainsKey("Image"))
         {
             inputs.Remove(matchedImageKey);
             inputs["Image"] = rawImagePayload!;
@@ -101,6 +90,17 @@ public class FrameAveragingOperator : OperatorBase, IDisposable
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
             }
+        }
+
+        // ② 前置严格解析与边界校验（失败关闭，绝不触碰滑动窗口历史状态）
+        if (!FrameAveragingCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!hasImageValue || inputs == null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
         }
 
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)

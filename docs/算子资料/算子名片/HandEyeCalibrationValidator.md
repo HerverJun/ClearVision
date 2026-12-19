@@ -29,7 +29,7 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：解析独立验证集的机器人位姿、标定板位姿与 HandEye 类型 CalibrationBundleV2 标定包，基于静态参考系闭环约束评估眼在手上或眼在手外构型下的平移与旋转一致性，输出标量误差、质量评级、HTML 报告、改进建议及更新质量元数据后的标定包。
+- 核心实现策略：严格按 InvariantCulture 解析 CalibrationType 与多格式三维机器人位姿、标定板位姿及 HandEye 类型 CalibrationBundleV2 标定包，对全部位姿与手眼矩阵执行 SE(3) 右手正交刚体门禁与构型一致性校验；在纯托管双精度下基于静态参考系闭环约束、SO(3) Kabsch 投影均值、Atan2 反对称轴角残差与防上溢 SafeHypot3D 评估平移与旋转一致性，输出有限值门禁复核后的标量误差、质量评级、HTML 安全转义诊断报告、改进建议及更新质量元数据后的标定包。
 - 先校验必填输入：`RobotPoses`、`CalibrationBoardPoses`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`CalibrationData`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -38,8 +38,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `CalibrationBundleV2Json.TryDeserialize -> HandEyeCalibrationValidator.Validate`
-- `HandEyeCalibrationValidator.Validate`
+- `HandEyeCalibrationValidatorCore (SE(3) Rigid Guard & Double-Precision Closed-Loop Atan2/SafeHypot3D Evaluator) -> CalibrationBundleV2Json`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -80,8 +79,13 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`80FF43D18C360A378C3A11E25FAD7C169E1789A6DAF23F3D946D4FA3FDF6E7A7`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`7D1317F07CD9C7557E03212AC4AD4973AC600238416D56622B9620298DA31E1C`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2PoseHelpers`
+- `type:ClearVision.Product.Infrastructure.Calibration.HandEyeCalibrationValidator`
+- `type:ClearVision.Product.Infrastructure.Calibration.Pose3DSerialization`
+- `type:ClearVision.Product.Infrastructure.Operators.HandEyeCalibrationValidatorCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -91,25 +95,25 @@
 |------|------|
 | 时间复杂度 (Time Complexity) | O(N)（N 为验证位姿对数量） |
 | 典型耗时 (Typical Latency) | HandEyeCalibrationValidatorContractRunner 契约基线：24 组用例通过，合成位姿包平均耗时约 1.8 ms |
-| 内存特征 (Memory Profile) | O(N)（存储 N 组验证位姿矩阵与一致性报告数据） |
+| 内存特征 (Memory Profile) | O(N)（存储 N 组双精度验证位姿矩阵与一致性报告数据） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：使用独立采集的机器人与标定板位姿样本，对手眼标定结果进行离线复核或现场调试一致性检验。
 - 适合 (Suitable)：在下游坐标转换算子消费 CalibrationBundleV2 之前执行自动化质量门禁拦截。
 - 适合 (Suitable)：生成面向现场工程师的可视化 HTML 精度诊断报告与补充验证位姿建议。
 - 不适合 (Not Suitable)：从零求解手眼变换矩阵本身（AX=XB 求解请使用 HandEyeCalibration 算子）。
-- 不适合 (Not Suitable)：直接输入未按平台标准位姿 Schema 归一化的任意畸形位姿数组。
+- 不适合 (Not Suitable)：直接输入未按平台标准位姿 Schema 归一化的任意畸形位姿数组或非刚体仿射/反射矩阵。
 - 不适合 (Not Suitable)：将 HTML 报告文本作为下游自动化解析契约（自动化逻辑应消费标量误差与 Quality 端口）。
 
 ## 已知限制 / Known Limitations
-1. 缺失 RobotPoses 或 CalibrationBoardPoses 会触发执行失败，调用方不应硬编码绑定具体错误文本。
-2. 位姿 JSON 必须遵循 Pose3DSerialization 使用的平台 Matrix4x4 行主序序列化格式。
+1. 缺失 RobotPoses、CalibrationBoardPoses 或有效位姿对少于 2 组会触发执行失败，调用方不应硬编码绑定具体错误文本。
+2. 位姿 JSON 必须遵循 Pose3DSerialization 使用的平台 Matrix4x4 行主序序列化格式，且所有位姿与手眼矩阵须满足 SE(3) 右手正交刚体约束。
 3. 质量阈值是基于验证样本闭环一致性的工程门禁，不等同于完整的产线计量不确定度模型。
 4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
@@ -117,4 +121,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

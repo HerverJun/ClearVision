@@ -130,30 +130,28 @@ public class TranslationRotationCalibrationOperator : OperatorBase
         Mat? sourceImage = null;
         if (hasImageInput && inputs != null)
         {
-            var normalizedInputs = inputs;
             if (!inputs.ContainsKey("Image"))
             {
-                normalizedInputs = new Dictionary<string, object>(inputs, StringComparer.Ordinal);
-                var matchedImageKey = inputs.Keys.FirstOrDefault(k => k.Equals("Image", StringComparison.OrdinalIgnoreCase));
+                var matchedImageKey = inputs.Keys.FirstOrDefault(
+                    k => k.Equals("Image", StringComparison.OrdinalIgnoreCase));
                 if (matchedImageKey != null)
                 {
-                    normalizedInputs.Remove(matchedImageKey);
+                    inputs.Remove(matchedImageKey);
                 }
 
-                normalizedInputs["Image"] = rawImagePayload!;
+                inputs["Image"] = rawImagePayload!;
+                if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                        GetType(),
+                        OperatorType,
+                        @operator,
+                        inputs,
+                        out var contractError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+                }
             }
 
-            if (!ImageInputRuntimeContractEvaluator.TryValidate(
-                    GetType(),
-                    OperatorType,
-                    @operator,
-                    normalizedInputs,
-                    out var contractError))
-            {
-                return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
-            }
-
-            if (!TryGetInputImage(normalizedInputs, "Image", out var imageWrapper) || imageWrapper == null)
+            if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
             {
                 return Task.FromResult(OperatorExecutionOutput.Failure("Input reference image is invalid."));
             }

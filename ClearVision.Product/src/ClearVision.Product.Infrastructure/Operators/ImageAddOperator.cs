@@ -104,6 +104,17 @@ public class ImageAddOperator : OperatorBase
             }
         }
 
+        if (hadNonCanonicalPortKey &&
+            !ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var runtimeContractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(runtimeContractError));
+        }
+
         if (!TryGetInputImage(inputs, "Image1", out var image1Wrapper) || image1Wrapper is null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供第一幅输入图像(Image1)"));
@@ -125,17 +136,6 @@ public class ImageAddOperator : OperatorBase
             src2.Empty() || src2.Rows <= 0 || src2.Cols <= 0)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
-        }
-
-        if (hadNonCanonicalPortKey &&
-            !ImageInputRuntimeContractEvaluator.TryValidate(
-                GetType(),
-                OperatorType,
-                @operator,
-                inputs,
-                out var runtimeContractError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(runtimeContractError));
         }
 
         var depth1Name = ImageInputRuntimeContractEvaluator.ToDepthName(src1.Depth());

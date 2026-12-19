@@ -57,12 +57,18 @@ public class ThresholdOperator : OperatorBase, IOperatorExecutor
     public new Task<OperatorExecutionOutput> ExecuteAsync(
         Operator @operator,
         Dictionary<string, object>? inputs = null,
+        CancellationToken cancellationToken = default) =>
+        ExecuteWithLifecycleAsync(@operator, inputs, cancellationToken);
+
+    public new Task<OperatorExecutionOutput> ExecuteWithLifecycleAsync(
+        Operator @operator,
+        Dictionary<string, object>? inputs = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(@operator);
         MigrateSingleNonCanonicalImageKey(inputs);
         var evaluatorOperator = ThresholdCore.CreateEvaluatorCompatibleOperatorOrSelf(@operator);
-        return ExecuteWithLifecycleAsync(evaluatorOperator, inputs, cancellationToken);
+        return base.ExecuteWithLifecycleAsync(evaluatorOperator, inputs, cancellationToken);
     }
 
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(

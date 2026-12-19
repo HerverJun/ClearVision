@@ -132,6 +132,11 @@ internal static class RoiManagerCore
         parameters = default;
         error = string.Empty;
 
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
         if (!TryResolveShape(@operator, out var shape, out var canonicalShape, out error))
         {
             return false;
@@ -1604,6 +1609,32 @@ internal static class RoiManagerCore
         sum = t;
     }
 
+    private static bool TryValidateNoDuplicateParameters(Operator @operator, out string error)
+    {
+        error = string.Empty;
+        if (@operator.Parameters is null || @operator.Parameters.Count <= 1)
+        {
+            return true;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var param in @operator.Parameters)
+        {
+            if (param is null || string.IsNullOrWhiteSpace(param.Name))
+            {
+                return Fail("算子包含空名称参数项。", out error);
+            }
+
+            var trimmed = param.Name.Trim();
+            if (!seen.Add(trimmed))
+            {
+                return Fail($"算子包含大小写重复冲突的参数 '{trimmed}'。", out error);
+            }
+        }
+
+        return true;
+    }
+
     private static Parameter? FindParameter(Operator @operator, string paramName) =>
         @operator.Parameters.FirstOrDefault(
             p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
@@ -1630,6 +1661,17 @@ internal static class RoiManagerCore
         var pipeIndex = trimmed.IndexOf('|');
         if (pipeIndex >= 0)
         {
+            if (pipeIndex == 0 || trimmed.IndexOf('|', pipeIndex + 1) >= 0)
+            {
+                return false;
+            }
+
+            var label = trimmed[(pipeIndex + 1)..].Trim();
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                return false;
+            }
+
             trimmed = trimmed[..pipeIndex].Trim();
         }
 

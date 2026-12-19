@@ -632,6 +632,25 @@ public sealed class RoiManagerCoreTests
         conflictErr.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Theory]
+    [InlineData("Rectangle|")]
+    [InlineData("|矩形")]
+    [InlineData("Rectangle|矩形|extra")]
+    public void ValidateParameters_MalformedPipeEnumOptions_ShouldFailClosed(string malformedShape)
+    {
+        var op = CreateRawOperator(("Shape", malformedShape));
+        var validation = RoiManagerCore.ValidateParameters(op);
+        validation.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ValidateParameters_DuplicateCaseInsensitiveParameters_ShouldFailClosed()
+    {
+        var op = CreateRawOperator(("Shape", "Rectangle"), ("shape", "Circle"));
+        var validation = RoiManagerCore.ValidateParameters(op);
+        validation.IsValid.Should().BeFalse();
+    }
+
     private static Dictionary<string, OperatorParameterConstraintState> EvaluateStates(
         OperatorMetadata metadata,
         string shape) =>
