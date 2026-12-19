@@ -1,6 +1,5 @@
 // ImageStitchingOperator.cs
-// 图像拼接算子
-// 使用特征匹配将多图配准并拼接成全景
+// 图像拼接算子 - 特征单应配准与线性羽化/多频段金字塔融合双图全景拼接（核心参数/规则/单应退化校验/画布防OOM规划/契约委托给 ImageStitchingCore）
 // 作者：蘅芜君
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
@@ -8,6 +7,7 @@ using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 [OperatorMeta(
@@ -15,32 +15,41 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "将两张图像拼接成更大的全景式输出。",
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "stitch",
-    Keywords = new[] { "stitch", "panorama", "merge image" }
+    Keywords = new[] { "stitch", "panorama", "merge image" },
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(ImageStitchingImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageStitchingCore))]
+[OperatorGenerationDependency(typeof(ImageStitchingImageContractProvider))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorParameterRule(
+    "OverlapPercent",
+    DisabledWhenAll = new[] { "Method!=Manual" },
+    HiddenWhenAll = new[] { "Method!=Manual" },
+    IgnoredWhenAll = new[] { "Method!=Manual" },
+    ReasonCode = ImageStitchingCore.OverlapPercentRuleReasonCode)]
 [AlgorithmInfo(
     Name = "基于 ORB 特征单应性配准与距离羽化/多频段金字塔融合的双图拼接",
-    CoreApi = "ORB.DetectAndCompute / BFMatcher.KnnMatch / Cv2.FindHomography / Cv2.WarpPerspective / Cv2.DistanceTransform / Cv2.PyrDown / Cv2.PyrUp",
-    ImplementationStrategy = "将 4 通道输入或单/多通道混拼输入统一规范化为 3 通道 BGR（双单通道输入保持 1 通道）；FeatureBased 模式提取最多 1200 个 ORB 特征点，经汉明距离 KNN 与 0.75 比率筛选及 RANSAC 单应性矩阵估计（至少 8 对有效匹配，失败自动回退手动水平重叠拼接）将两图透视投影至联合包围盒画布；再使用欧氏距离变换羽化或最高 5 层拉普拉斯金字塔多频段融合消除接缝。",
+    CoreApi = "ImageStitchingCore.TryResolveParameters / ImageStitchingCore.PlanFeatureStitchCanvas / ImageStitchingCore.PlanManualHorizontalLayout / ImageStitchingCore.DeterminePyramidLevels / ORB.DetectAndCompute / BFMatcher.KnnMatch / Cv2.FindHomography / Cv2.WarpPerspective / Cv2.DistanceTransform / Cv2.PyrDown / Cv2.PyrUp / Cv2.CheckRange",
+    ImplementationStrategy = "将 4 通道输入或单/多通道混拼输入统一规范化为 3 通道 BGR（双单通道输入保持 1 通道）；FeatureBased 模式先将灰度安全量化至 8UC1 提取最多 1200 个 ORB 特征点，经汉明距离 KNN 与 0.75 比率筛选及 RANSAC 单应性矩阵估计（至少 8 对有效匹配），再经纯托管齐次分母同号、局部雅可比保向非奇异、凸四边形与画布面积膨胀防 OOM 校验后透视投影至联合包围盒画布（失败自动回退手动水平重叠拼接）；最后使用欧氏距离变换羽化或自适应层数拉普拉斯金字塔多频段融合消除接缝，并对 32F 输出执行有限值门禁。",
     TimeComplexity = "O(F² + W_out×H_out×C)",
     TypicalLatency = "含 ORB 特征匹配、托管像素级距离权重循环及金字塔构建，百万像素双图拼接通常在数十至上百毫秒量级",
     SpaceComplexity = "O(W_out×H_out×C)",
     SuitableUseCases = new[] { "大尺寸 PCB、长条形铝型材或宽幅卷材的双相机重叠视场全景拼图", "表面具有丰富角点与纹理特征且近似处于同一平面的相邻工位局部图像无缝合成" },
     UnsuitableUseCases = new[] { "大面积纯色、高反光无纹理或高重复规则网格表面在 FeatureBased 模式下的自动配准（特征不足或误匹配将回退或错位）", "存在显著三维景深视差的非平面大角度多视角图像拼接（单一平面单应性矩阵无法消除视差重影）" },
-    KnownLimitations = new[] { "特征配准失败时不会直接报错，而是自动降级为按 OverlapPercent 计算水平重叠的左右手动平移拼接（ManualHorizontalStitch）", "4 通道 BGRA 输入与 1/3/4 通道混合拼接会自动转为 3 通道 BGR 输出（丢弃 Alpha 通道），且有效掩膜通过灰度阈值 >1 判定，画面边缘纯黑区域（灰度<=1）会被视为背景空洞" },
+    KnownLimitations = new[] { "特征配准失败时不会直接报错，而是自动降级为按默认或指定 OverlapPercent 计算水平重叠的左右手动平移拼接（ManualHorizontalStitch）", "4 通道 BGRA 输入与 1/3/4 通道混合拼接会自动转为 3 通道 BGR 输出（丢弃 Alpha 通道）；仅支持 CV_8U/CV_16U/CV_32F 且两图位深须一致" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1/3/4 通道图像。")]
+[InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "作为拼接基准坐标系（手动模式下位于左侧）的第一幅输入图像，支持 1/3/4 通道（CV_8U/CV_16U/CV_32F）。")]
 [InputPort("Image2", "输入图像2", PortDataType.Image, IsRequired = true, Description = "待配准投影或向右拼接的第二幅输入图像，位深须与输入图像1一致（4 通道或跨通道输入会自动对齐为 3 通道 BGR）。")]
-[OutputPort("Image", "拼接图像", PortDataType.Image, Description = "完成几何配准与重叠区接缝融合后的全景拼接图像（双单通道输入输出 1 通道，其余输出 3 通道 BGR）。")]
+[OutputPort("Image", "拼接图像", PortDataType.Image, Description = "完成几何配准与重叠区接缝融合后的全景拼接图像（双单通道输入输出 1 通道，其余输出 3 通道 BGR，位深与输入一致）。")]
 [OutputPort("OverlapRatio", "重叠比例", PortDataType.Float, Description = "两幅图像有效区域的实际重叠率（0.0~1.0）：特征模式下为有效掩膜交并比，手动模式下为重叠宽度占较窄图宽度的比例。")]
 [OperatorParam("Method", "Method", "enum", Description = "配准拼接方式：FeatureBased 使用 ORB 特征与单应性矩阵自动配准（失败时回退手动拼接），Manual 按固定重叠率水平左右拼接。", DefaultValue = "FeatureBased", Options = new[] { "FeatureBased|特征点自动配准", "Manual|手动水平拼接" })]
-[OperatorParam("OverlapPercent", "Overlap Percent", "double", Description = "手动模式（或特征配准失败回退时）两图水平重叠宽度占较窄图像宽度的百分比（单位 %，范围 0.0~90.0）。", DefaultValue = 20.0, Min = 0.0, Max = 90.0)]
+[OperatorParam("OverlapPercent", "Overlap Percent", "double", Description = "手动模式（Method=Manual）两图水平重叠宽度占较窄图像宽度的百分比（单位 %，范围 0.0~90.0）。", DefaultValue = 20.0, Min = 0.0, Max = 90.0)]
 [OperatorParam("BlendMode", "Blend Mode", "enum", Description = "重叠区域接缝融合策略：Linear 采用掩膜距离变换线性羽化过渡，MultiBand 采用拉普拉斯金字塔多频段融合抑制鬼影与曝光差。", DefaultValue = "Linear", Options = new[] { "Linear|距离羽化融合", "MultiBand|多频段金字塔融合" })]
 public class ImageStitchingOperator : OperatorBase
 {
-    private const string LinearBlendImplementation = "FeatherDistanceBlend";
-    private const string MultiBandBlendImplementation = "LaplacianPyramidMultiBand";
-
     public override OperatorType OperatorType => OperatorType.ImageStitching;
 
     public ImageStitchingOperator(ILogger<ImageStitchingOperator> logger) : base(logger)
@@ -52,81 +61,187 @@ public class ImageStitchingOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image1", out var image1) || image1 == null ||
-            !TryGetInputImage(inputs, "Image2", out var image2) || image2 == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!ImageStitchingCore.TryResolveInputEntries(
+                inputs,
+                out var image1Key,
+                out var rawImage1,
+                out var image2Key,
+                out var rawImage2,
+                out var inputEntryError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputEntryError));
+        }
+
+        // 原位规范化大小写非标准端口键，确保运行时图像契约校验与基类生命周期释放生效，防止 ImageWrapper 泄漏
+        var hadNonCanonicalPortKey = false;
+        if (inputs is not null)
+        {
+            if (!string.Equals(image1Key, "Image1", StringComparison.Ordinal))
+            {
+                inputs.Remove(image1Key);
+                inputs["Image1"] = rawImage1!;
+                hadNonCanonicalPortKey = true;
+            }
+
+            if (!string.Equals(image2Key, "Image2", StringComparison.Ordinal))
+            {
+                inputs.Remove(image2Key);
+                inputs["Image2"] = rawImage2!;
+                hadNonCanonicalPortKey = true;
+            }
+        }
+
+        if (hadNonCanonicalPortKey &&
+            !ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var runtimeContractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(runtimeContractError));
+        }
+
+        if (!TryGetInputImage(inputs, "Image1", out var image1) || image1 is null ||
+            !TryGetInputImage(inputs, "Image2", out var image2) || image2 is null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Image1 and Image2 are required"));
         }
 
+        if (!ImageStitchingCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
         var rawSrc1 = image1.GetMat();
         var rawSrc2 = image2.GetMat();
-        if (rawSrc1.Empty() || rawSrc2.Empty())
+        if (rawSrc1.Empty() || rawSrc2.Empty() ||
+            rawSrc1.Rows <= 0 || rawSrc1.Cols <= 0 ||
+            rawSrc2.Rows <= 0 || rawSrc2.Cols <= 0)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input images are invalid"));
         }
 
-        if (rawSrc1.Depth() != rawSrc2.Depth())
+        var depth1Name = ImageInputRuntimeContractEvaluator.ToDepthName(rawSrc1.Depth());
+        if (!ImageStitchingCore.TryValidateImageLayout(depth1Name, rawSrc1.Channels(), "Image1", out var depth1, out _, out var layoutError1))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError1));
+        }
+
+        var depth2Name = ImageInputRuntimeContractEvaluator.ToDepthName(rawSrc2.Depth());
+        if (!ImageStitchingCore.TryValidateImageLayout(depth2Name, rawSrc2.Channels(), "Image2", out var depth2, out _, out var layoutError2))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError2));
+        }
+
+        if (depth1 != depth2)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(
                 $"Input images must have matching bit depths (Image1: {rawSrc1.Type()}, Image2: {rawSrc2.Type()})"));
         }
 
-        if (!TryNormalizeInputPair(rawSrc1, rawSrc2, out var normalized1, out var normalized2, out var channelError))
+        if (depth1 == ImageStitchingDepth.Cv32F)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(channelError));
+            if (!Cv2.CheckRange(rawSrc1, quiet: true))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"{ImageStitchingCore.FailureCodeNonFiniteInput}: Input port Image1 ({rawSrc1.Type()}) contains NaN or Infinity pixel values."));
+            }
+
+            if (!Cv2.CheckRange(rawSrc2, quiet: true))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"{ImageStitchingCore.FailureCodeNonFiniteInput}: Input port Image2 ({rawSrc2.Type()}) contains NaN or Infinity pixel values."));
+            }
         }
 
-        using var owned1 = normalized1;
-        using var owned2 = normalized2;
-        var src1 = owned1 ?? rawSrc1;
-        var src2 = owned2 ?? rawSrc2;
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var method = GetStringParam(@operator, "Method", "FeatureBased");
-        var overlapPercent = GetDoubleParam(@operator, "OverlapPercent", 20.0, 0.0, 90.0);
-        var blendMode = GetStringParam(@operator, "BlendMode", "Linear");
-
-        Mat stitched;
-        double overlapRatio;
-
-        if (method.Equals("FeatureBased", StringComparison.OrdinalIgnoreCase) &&
-            TryFeatureBasedStitch(src1, src2, blendMode, out var featureStitched, out overlapRatio) &&
-            featureStitched != null)
+        Mat? normalized1 = null;
+        Mat? normalized2 = null;
+        Mat? stitched = null;
+        try
         {
-            stitched = featureStitched;
+            if (!TryNormalizeInputPair(rawSrc1, rawSrc2, out normalized1, out normalized2, out var channelError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(channelError));
+            }
+
+            var src1 = normalized1 ?? rawSrc1;
+            var src2 = normalized2 ?? rawSrc2;
+
+            double overlapRatio;
+            string methodApplied;
+
+            if (parameters.Method == ImageStitchingMethod.FeatureBased &&
+                TryFeatureBasedStitch(src1, src2, parameters.BlendMode, cancellationToken, out var featureStitched, out overlapRatio) &&
+                featureStitched is not null)
+            {
+                stitched = featureStitched;
+                methodApplied = "FeatureBased";
+            }
+            else
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!TryManualHorizontalStitch(
+                        src1,
+                        src2,
+                        parameters.OverlapPercent,
+                        parameters.BlendMode,
+                        cancellationToken,
+                        out stitched,
+                        out overlapRatio,
+                        out var manualError) ||
+                    stitched is null)
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(manualError));
+                }
+
+                methodApplied = parameters.CanonicalMethod;
+            }
+
+            if (stitched.Depth() == MatType.CV_32F && !Cv2.CheckRange(stitched, quiet: true))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"{ImageStitchingCore.FailureCodeNonFiniteOutput}: Stitched CV_32F output contains NaN or Infinity values."));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var outputMat = stitched;
+            stitched = null;
+
+            var output = new Dictionary<string, object>
+            {
+                { "OverlapRatio", overlapRatio },
+                { "BlendModeApplied", parameters.CanonicalBlendMode },
+                { "BlendImplementation", ImageStitchingCore.ResolveBlendImplementation(parameters.BlendMode) },
+                { "MethodApplied", methodApplied }
+            };
+
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(outputMat, output)));
         }
-        else
+        catch (OperationCanceledException)
         {
-            stitched = ManualHorizontalStitch(src1, src2, overlapPercent, blendMode, out overlapRatio);
+            throw;
         }
-
-        var output = new Dictionary<string, object>
+        catch (Exception ex)
         {
-            { "OverlapRatio", overlapRatio },
-            { "BlendModeApplied", blendMode },
-            { "BlendImplementation", ResolveBlendImplementation(blendMode) },
-            { "MethodApplied", method }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(stitched, output)));
+            Logger.LogWarning(ex, "ImageStitching execution failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"ImageStitching execution failed: {ex.Message}"));
+        }
+        finally
+        {
+            normalized1?.Dispose();
+            normalized2?.Dispose();
+            stitched?.Dispose();
+        }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var method = GetStringParam(@operator, "Method", "FeatureBased");
-        var validMethods = new[] { "FeatureBased", "Manual" };
-        if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Method must be FeatureBased or Manual");
-        }
-
-        var overlap = GetDoubleParam(@operator, "OverlapPercent", 20.0);
-        if (overlap < 0 || overlap >= 100)
-        {
-            return ValidationResult.Invalid("OverlapPercent must be in [0, 100)");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ImageStitchingCore.ValidateParameters(@operator);
 
     private static bool TryNormalizeInputPair(
         Mat src1,
@@ -147,19 +262,19 @@ public class ImageStitchingOperator : OperatorBase
             return false;
         }
 
-        // Both grayscale: preserve single-channel pipeline without conversion.
+        // 双单通道保持 1 通道流水线
         if (ch1 == 1 && ch2 == 1)
         {
             return true;
         }
 
-        // Both already 3-channel BGR: zero extra copy.
+        // 双 3 通道零额外拷贝
         if (ch1 == 3 && ch2 == 3)
         {
             return true;
         }
 
-        // Normalize 4-channel inputs or mixed C1+C3/C4 pairs into uniform 3-channel BGR.
+        // 4 通道 BGRA 或混合 C1/C3/C4 输入统一对齐为 3 通道 BGR
         try
         {
             if (ch1 != 3)
@@ -184,19 +299,35 @@ public class ImageStitchingOperator : OperatorBase
         }
     }
 
-    private static bool TryFeatureBasedStitch(Mat src1, Mat src2, string blendMode, out Mat? stitched, out double overlapRatio)
+    private static bool TryFeatureBasedStitch(
+        Mat src1,
+        Mat src2,
+        ImageStitchingBlendMode blendMode,
+        CancellationToken cancellationToken,
+        out Mat? stitched,
+        out double overlapRatio)
     {
         stitched = null;
         overlapRatio = 0.0;
 
-        using var gray1 = OperatorImageDepthHelper.EnsureSingleChannelGray(src1);
-        using var gray2 = OperatorImageDepthHelper.EnsureSingleChannelGray(src2);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var grayRaw1 = OperatorImageDepthHelper.EnsureSingleChannelGray(src1);
+        using var grayRaw2 = OperatorImageDepthHelper.EnsureSingleChannelGray(src2);
+        using var gray1 = grayRaw1.Depth() == MatType.CV_8U
+            ? grayRaw1.Clone()
+            : OperatorImageDepthHelper.ConvertSingleChannelToByte(grayRaw1, out _, out _);
+        using var gray2 = grayRaw2.Depth() == MatType.CV_8U
+            ? grayRaw2.Clone()
+            : OperatorImageDepthHelper.ConvertSingleChannelToByte(grayRaw2, out _, out _);
 
         using var orb = ORB.Create(1200);
         using var desc1 = new Mat();
         using var desc2 = new Mat();
         orb.DetectAndCompute(gray1, null, out var kp1, desc1);
         orb.DetectAndCompute(gray2, null, out var kp2, desc2);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (desc1.Empty() || desc2.Empty() || kp1.Length < 8 || kp2.Length < 8)
         {
@@ -230,153 +361,184 @@ public class ImageStitchingOperator : OperatorBase
 
         using var mask = new Mat();
         using var homography = Cv2.FindHomography(InputArray.Create(srcPts), InputArray.Create(dstPts), HomographyMethods.Ransac, 3, mask);
-        if (homography.Empty())
+        if (homography.Empty() || homography.Rows != 3 || homography.Cols != 3)
         {
             return false;
         }
 
-        var src1Corners = new[]
+        var hData = new double[9];
+        for (var r = 0; r < 3; r++)
         {
-            new Point2f(0, 0),
-            new Point2f(src1.Width, 0),
-            new Point2f(src1.Width, src1.Height),
-            new Point2f(0, src1.Height)
-        };
-        var src2Corners = new[]
-        {
-            new Point2f(0, 0),
-            new Point2f(src2.Width, 0),
-            new Point2f(src2.Width, src2.Height),
-            new Point2f(0, src2.Height)
-        };
-        var warpedCorners = Cv2.PerspectiveTransform(src2Corners, homography);
-        var allCorners = src1Corners.Concat(warpedCorners).ToArray();
-        if (allCorners.Any(point => !float.IsFinite(point.X) || !float.IsFinite(point.Y)))
+            for (var c = 0; c < 3; c++)
+            {
+                hData[(r * 3) + c] = homography.At<double>(r, c);
+            }
+        }
+
+        var canvasPlan = ImageStitchingCore.PlanFeatureStitchCanvas(
+            src1.Width,
+            src1.Height,
+            src2.Width,
+            src2.Height,
+            hData);
+        if (!canvasPlan.IsValid)
         {
             return false;
         }
 
-        var minX = Math.Floor(allCorners.Min(point => point.X));
-        var minY = Math.Floor(allCorners.Min(point => point.Y));
-        var maxX = Math.Ceiling(allCorners.Max(point => point.X));
-        var maxY = Math.Ceiling(allCorners.Max(point => point.Y));
-        var spanX = maxX - minX;
-        var spanY = maxY - minY;
-        var maxCanvasWidth = Math.Max(4096, (src1.Width + src2.Width) * 3);
-        var maxCanvasHeight = Math.Max(4096, (src1.Height + src2.Height) * 3);
-        if (!double.IsFinite(spanX) || !double.IsFinite(spanY) ||
-            spanX <= 0 || spanY <= 0 ||
-            spanX > maxCanvasWidth || spanY > maxCanvasHeight ||
-            spanX * spanY > 64_000_000.0)
-        {
-            return false;
-        }
-
-        var width = Math.Max(1, (int)spanX);
-        var height = Math.Max(1, (int)spanY);
+        cancellationToken.ThrowIfCancellationRequested();
 
         using var translation = Mat.Eye(3, 3, MatType.CV_64FC1).ToMat();
-        translation.Set(0, 2, -minX);
-        translation.Set(1, 2, -minY);
+        translation.Set(0, 2, canvasPlan.OffsetX);
+        translation.Set(1, 2, canvasPlan.OffsetY);
         using var translatedHomography = new Mat();
         using var noMatrix = new Mat();
         Cv2.Gemm(translation, homography, 1.0, noMatrix, 0.0, translatedHomography);
 
+        var canvasSize = new Size(canvasPlan.CanvasWidth, canvasPlan.CanvasHeight);
         using var warped1 = new Mat();
         using var warped2 = new Mat();
-        Cv2.WarpPerspective(src1, warped1, translation, new Size(width, height));
-        Cv2.WarpPerspective(src2, warped2, translatedHomography, new Size(width, height));
+        Cv2.WarpPerspective(src1, warped1, translation, canvasSize);
+        Cv2.WarpPerspective(src2, warped2, translatedHomography, canvasSize);
 
-        using var mask1 = CreateNonZeroMask(warped1);
-        using var mask2 = CreateNonZeroMask(warped2);
-        stitched = BlendWarpedImages(warped1, warped2, mask1, mask2, blendMode);
+        cancellationToken.ThrowIfCancellationRequested();
 
+        using var mask1 = CreateNonZeroMask8U(warped1);
+        using var mask2 = CreateNonZeroMask8U(warped2);
         using var overlapMask = new Mat();
         Cv2.BitwiseAnd(mask1, mask2, overlapMask);
         var overlapPixels = Cv2.CountNonZero(overlapMask);
         using var unionMask = new Mat();
         Cv2.BitwiseOr(mask1, mask2, unionMask);
         var unionPixels = Cv2.CountNonZero(unionMask);
-        overlapRatio = overlapPixels / (double)Math.Max(1, unionPixels);
-        overlapRatio = Math.Clamp(overlapRatio, 0.0, 1.0);
+
+        var estimatedOverlapWidth = Math.Min(canvasPlan.CanvasWidth, Math.Max(0, overlapPixels / Math.Max(1, canvasPlan.CanvasHeight)));
+        stitched = BlendWarpedImages(warped1, warped2, mask1, mask2, blendMode, estimatedOverlapWidth, cancellationToken);
+        overlapRatio = Math.Clamp(overlapPixels / (double)Math.Max(1, unionPixels), 0.0, 1.0);
         return true;
     }
 
-    private static Mat ManualHorizontalStitch(Mat src1, Mat src2, double overlapPercent, string blendMode, out double overlapRatio)
+    private static bool TryManualHorizontalStitch(
+        Mat src1,
+        Mat src2,
+        double overlapPercent,
+        ImageStitchingBlendMode blendMode,
+        CancellationToken cancellationToken,
+        out Mat? stitched,
+        out double overlapRatio,
+        out string error)
     {
-        var overlap = (int)Math.Round(Math.Min(src1.Width, src2.Width) * overlapPercent / 100.0);
-        overlap = Math.Clamp(overlap, 0, Math.Min(src1.Width, src2.Width) - 1);
+        stitched = null;
+        overlapRatio = 0.0;
+        error = string.Empty;
 
-        var width = src1.Width + src2.Width - overlap;
-        var height = Math.Max(src1.Height, src2.Height);
-        var stitched = new Mat(height, width, src1.Type(), Scalar.Black);
+        var layout = ImageStitchingCore.PlanManualHorizontalLayout(
+            src1.Width,
+            src1.Height,
+            src2.Width,
+            src2.Height,
+            overlapPercent);
+        if (!layout.IsValid)
+        {
+            error = layout.FailureReason;
+            return false;
+        }
 
-        using (var roi1 = new Mat(stitched, new Rect(0, 0, src1.Width, src1.Height)))
+        if (layout.OverlapWidth <= 0)
+        {
+            var direct = new Mat(layout.CanvasHeight, layout.CanvasWidth, src1.Type(), Scalar.All(0));
+            try
+            {
+                using (var roi1 = new Mat(direct, new Rect(0, 0, src1.Width, src1.Height)))
+                {
+                    src1.CopyTo(roi1);
+                }
+
+                using (var roi2 = new Mat(direct, new Rect(layout.Image2StartX, 0, src2.Width, src2.Height)))
+                {
+                    src2.CopyTo(roi2);
+                }
+
+                stitched = direct;
+                direct = null;
+                overlapRatio = layout.OverlapRatio;
+                return true;
+            }
+            finally
+            {
+                direct?.Dispose();
+            }
+        }
+
+        using var warped1 = new Mat(layout.CanvasHeight, layout.CanvasWidth, src1.Type(), Scalar.All(0));
+        using var warped2 = new Mat(layout.CanvasHeight, layout.CanvasWidth, src1.Type(), Scalar.All(0));
+        using var mask1 = new Mat(layout.CanvasHeight, layout.CanvasWidth, MatType.CV_8UC1, Scalar.Black);
+        using var mask2 = new Mat(layout.CanvasHeight, layout.CanvasWidth, MatType.CV_8UC1, Scalar.Black);
+
+        using (var roi1 = new Mat(warped1, new Rect(0, 0, src1.Width, src1.Height)))
+        using (var maskRoi1 = new Mat(mask1, new Rect(0, 0, src1.Width, src1.Height)))
         {
             src1.CopyTo(roi1);
+            maskRoi1.SetTo(Scalar.White);
         }
 
-        var startX = src1.Width - overlap;
-        using (var roi2 = new Mat(stitched, new Rect(startX, 0, src2.Width, src2.Height)))
+        using (var roi2 = new Mat(warped2, new Rect(layout.Image2StartX, 0, src2.Width, src2.Height)))
+        using (var maskRoi2 = new Mat(mask2, new Rect(layout.Image2StartX, 0, src2.Width, src2.Height)))
         {
             src2.CopyTo(roi2);
+            maskRoi2.SetTo(Scalar.White);
         }
 
-        if (overlap > 0)
-        {
-            using var warped1 = new Mat(height, width, src1.Type(), Scalar.Black);
-            using var warped2 = new Mat(height, width, src1.Type(), Scalar.Black);
-            using var mask1 = new Mat(height, width, MatType.CV_8UC1, Scalar.Black);
-            using var mask2 = new Mat(height, width, MatType.CV_8UC1, Scalar.Black);
+        cancellationToken.ThrowIfCancellationRequested();
 
-            using (var roi1 = new Mat(warped1, new Rect(0, 0, src1.Width, src1.Height)))
-            using (var maskRoi1 = new Mat(mask1, new Rect(0, 0, src1.Width, src1.Height)))
-            {
-                src1.CopyTo(roi1);
-                maskRoi1.SetTo(Scalar.White);
-            }
-
-            using (var roi2 = new Mat(warped2, new Rect(startX, 0, src2.Width, src2.Height)))
-            using (var maskRoi2 = new Mat(mask2, new Rect(startX, 0, src2.Width, src2.Height)))
-            {
-                src2.CopyTo(roi2);
-                maskRoi2.SetTo(Scalar.White);
-            }
-
-            stitched.Dispose();
-            stitched = BlendWarpedImages(warped1, warped2, mask1, mask2, blendMode);
-        }
-
-        overlapRatio = overlap / (double)Math.Max(1, Math.Min(src1.Width, src2.Width));
-        return stitched;
+        stitched = BlendWarpedImages(warped1, warped2, mask1, mask2, blendMode, layout.OverlapWidth, cancellationToken);
+        overlapRatio = layout.OverlapRatio;
+        return true;
     }
 
-    private static Mat CreateNonZeroMask(Mat image)
+    private static Mat CreateNonZeroMask8U(Mat image)
     {
         using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(image);
-        var mask = new Mat();
-        Cv2.Threshold(gray, mask, 1, 255, ThresholdTypes.Binary);
-        return mask;
-    }
-
-    private static Mat BlendWarpedImages(Mat first, Mat second, Mat firstMask, Mat secondMask, string blendMode)
-    {
-        if (string.Equals(blendMode, "MultiBand", StringComparison.OrdinalIgnoreCase))
+        using var maskRaw = new Mat();
+        var thresholdValue = gray.Depth() == MatType.CV_16U
+            ? 257.0
+            : gray.Depth() == MatType.CV_32F
+                ? 1.0 / 255.0
+                : 1.0;
+        Cv2.Threshold(gray, maskRaw, thresholdValue, 255.0, ThresholdTypes.Binary);
+        if (maskRaw.Type() == MatType.CV_8UC1)
         {
-            return MultiBandBlend(first, second, firstMask, secondMask);
+            return maskRaw.Clone();
         }
 
-        return FeatherBlend(first, second, firstMask, secondMask);
+        var mask8u = new Mat();
+        maskRaw.ConvertTo(mask8u, MatType.CV_8UC1);
+        return mask8u;
     }
 
-    private static string ResolveBlendImplementation(string blendMode)
+    private static Mat BlendWarpedImages(
+        Mat first,
+        Mat second,
+        Mat firstMask,
+        Mat secondMask,
+        ImageStitchingBlendMode blendMode,
+        int overlapWidth,
+        CancellationToken cancellationToken)
     {
-        return string.Equals(blendMode, "MultiBand", StringComparison.OrdinalIgnoreCase)
-            ? MultiBandBlendImplementation
-            : LinearBlendImplementation;
+        if (blendMode == ImageStitchingBlendMode.MultiBand)
+        {
+            return MultiBandBlend(first, second, firstMask, secondMask, overlapWidth, cancellationToken);
+        }
+
+        return FeatherBlend(first, second, firstMask, secondMask, cancellationToken);
     }
 
-    private static Mat FeatherBlend(Mat first, Mat second, Mat firstMask, Mat secondMask)
+    private static Mat FeatherBlend(
+        Mat first,
+        Mat second,
+        Mat firstMask,
+        Mat secondMask,
+        CancellationToken cancellationToken)
     {
         using var firstDistance = new Mat();
         using var secondDistance = new Mat();
@@ -389,61 +551,89 @@ public class ImageStitchingOperator : OperatorBase
         second.ConvertTo(secondFloat, MatType.MakeType(MatType.CV_32F, second.Channels()));
 
         using var blendedFloat = new Mat(first.Size(), firstFloat.Type(), Scalar.All(0));
-        var result = new Mat(first.Size(), first.Type(), Scalar.Black);
-
-        for (var y = 0; y < first.Rows; y++)
+        var result = new Mat(first.Size(), first.Type(), Scalar.All(0));
+        try
         {
-            for (var x = 0; x < first.Cols; x++)
+            var isSingleChannel = first.Channels() == 1;
+            for (var y = 0; y < first.Rows; y++)
             {
-                var inFirst = firstMask.At<byte>(y, x) > 0;
-                var inSecond = secondMask.At<byte>(y, x) > 0;
-                if (!inFirst && !inSecond)
+                if ((y & 31) == 0)
                 {
-                    continue;
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
 
-                if (first.Channels() == 1)
+                for (var x = 0; x < first.Cols; x++)
                 {
-                    var value = ResolveBlendValue(
-                        inFirst ? firstFloat.At<float>(y, x) : 0f,
-                        inSecond ? secondFloat.At<float>(y, x) : 0f,
-                        inFirst ? firstDistance.At<float>(y, x) : 0f,
-                        inSecond ? secondDistance.At<float>(y, x) : 0f,
-                        inFirst,
-                        inSecond);
-                    blendedFloat.Set(y, x, value);
-                    continue;
-                }
+                    var inFirst = firstMask.At<byte>(y, x) > 0;
+                    var inSecond = secondMask.At<byte>(y, x) > 0;
+                    if (!inFirst && !inSecond)
+                    {
+                        continue;
+                    }
 
-                var firstPixel = inFirst ? firstFloat.At<Vec3f>(y, x) : new Vec3f();
-                var secondPixel = inSecond ? secondFloat.At<Vec3f>(y, x) : new Vec3f();
-                var firstWeight = inFirst ? firstDistance.At<float>(y, x) : 0f;
-                var secondWeight = inSecond ? secondDistance.At<float>(y, x) : 0f;
-                blendedFloat.Set(y, x, ResolveBlendValue(firstPixel, secondPixel, firstWeight, secondWeight, inFirst, inSecond));
+                    var firstWeight = inFirst ? firstDistance.At<float>(y, x) : 0f;
+                    var secondWeight = inSecond ? secondDistance.At<float>(y, x) : 0f;
+                    var firstRatio = ImageStitchingCore.ComputeLinearFeatherWeight(firstWeight, secondWeight, inFirst, inSecond);
+                    var secondRatio = 1.0f - firstRatio;
+
+                    if (isSingleChannel)
+                    {
+                        var v1 = inFirst ? firstFloat.At<float>(y, x) : 0f;
+                        var v2 = inSecond ? secondFloat.At<float>(y, x) : 0f;
+                        blendedFloat.Set(y, x, (v1 * firstRatio) + (v2 * secondRatio));
+                        continue;
+                    }
+
+                    var p1 = inFirst ? firstFloat.At<Vec3f>(y, x) : new Vec3f();
+                    var p2 = inSecond ? secondFloat.At<Vec3f>(y, x) : new Vec3f();
+                    blendedFloat.Set(y, x, new Vec3f(
+                        (p1.Item0 * firstRatio) + (p2.Item0 * secondRatio),
+                        (p1.Item1 * firstRatio) + (p2.Item1 * secondRatio),
+                        (p1.Item2 * firstRatio) + (p2.Item2 * secondRatio)));
+                }
             }
-        }
 
-        blendedFloat.ConvertTo(result, first.Type());
-        return result;
+            blendedFloat.ConvertTo(result, first.Type());
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
-    private static Mat MultiBandBlend(Mat first, Mat second, Mat firstMask, Mat secondMask)
+    private static Mat MultiBandBlend(
+        Mat first,
+        Mat second,
+        Mat firstMask,
+        Mat secondMask,
+        int overlapWidth,
+        CancellationToken cancellationToken)
     {
         using var firstFloat = new Mat();
         using var secondFloat = new Mat();
         first.ConvertTo(firstFloat, MatType.MakeType(MatType.CV_32F, first.Channels()));
         second.ConvertTo(secondFloat, MatType.MakeType(MatType.CV_32F, second.Channels()));
 
-        using var firstWeight = CreateFeatherWeight(firstMask, secondMask);
-        var levels = DeterminePyramidLevels(first.Size());
-        using var blendedFloat = BlendPyramid(firstFloat, secondFloat, firstWeight, levels);
+        using var firstWeight = CreateFeatherWeight(firstMask, secondMask, cancellationToken);
+        var levels = ImageStitchingCore.DeterminePyramidLevels(first.Width, first.Height, overlapWidth);
+        using var blendedFloat = BlendPyramid(firstFloat, secondFloat, firstWeight, levels, cancellationToken);
 
-        var result = new Mat(first.Size(), first.Type(), Scalar.Black);
-        blendedFloat.ConvertTo(result, first.Type());
-        return result;
+        var result = new Mat(first.Size(), first.Type(), Scalar.All(0));
+        try
+        {
+            blendedFloat.ConvertTo(result, first.Type());
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
-    private static Mat CreateFeatherWeight(Mat firstMask, Mat secondMask)
+    private static Mat CreateFeatherWeight(Mat firstMask, Mat secondMask, CancellationToken cancellationToken)
     {
         using var firstDistance = new Mat();
         using var secondDistance = new Mat();
@@ -451,59 +641,65 @@ public class ImageStitchingOperator : OperatorBase
         Cv2.DistanceTransform(secondMask, secondDistance, DistanceTypes.L2, DistanceTransformMasks.Mask3);
 
         var weight = new Mat(firstMask.Size(), MatType.CV_32FC1, Scalar.All(0));
-        for (var y = 0; y < firstMask.Rows; y++)
+        try
         {
-            for (var x = 0; x < firstMask.Cols; x++)
+            for (var y = 0; y < firstMask.Rows; y++)
             {
-                var inFirst = firstMask.At<byte>(y, x) > 0;
-                var inSecond = secondMask.At<byte>(y, x) > 0;
-                if (inFirst && !inSecond)
+                if ((y & 31) == 0)
                 {
-                    weight.Set(y, x, 1f);
-                    continue;
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
 
-                if (!inFirst || !inSecond)
+                for (var x = 0; x < firstMask.Cols; x++)
                 {
-                    continue;
-                }
+                    var inFirst = firstMask.At<byte>(y, x) > 0;
+                    var inSecond = secondMask.At<byte>(y, x) > 0;
+                    if (!inFirst && !inSecond)
+                    {
+                        continue;
+                    }
 
-                var firstWeight = firstDistance.At<float>(y, x);
-                var secondWeight = secondDistance.At<float>(y, x);
-                var sum = Math.Max(1e-6f, firstWeight + secondWeight);
-                weight.Set(y, x, firstWeight / sum);
+                    var firstWeight = inFirst ? firstDistance.At<float>(y, x) : 0f;
+                    var secondWeight = inSecond ? secondDistance.At<float>(y, x) : 0f;
+                    weight.Set(y, x, ImageStitchingCore.ComputeLinearFeatherWeight(firstWeight, secondWeight, inFirst, inSecond));
+                }
             }
+
+            return weight;
         }
-
-        return weight;
-    }
-
-    private static int DeterminePyramidLevels(Size size)
-    {
-        var minDimension = Math.Min(size.Width, size.Height);
-        var levels = 1;
-        while (levels < 5 && minDimension >= 32)
+        catch
         {
-            levels++;
-            minDimension /= 2;
+            weight.Dispose();
+            throw;
         }
-
-        return levels;
     }
 
-    private static Mat BlendPyramid(Mat first, Mat second, Mat weight, int levels)
+    private static Mat BlendPyramid(
+        Mat first,
+        Mat second,
+        Mat weight,
+        int levels,
+        CancellationToken cancellationToken)
     {
-        var firstGaussian = BuildGaussianPyramid(first, levels);
-        var secondGaussian = BuildGaussianPyramid(second, levels);
-        var weightGaussian = BuildGaussianPyramid(weight, levels);
-        var firstLaplacian = BuildLaplacianPyramid(firstGaussian);
-        var secondLaplacian = BuildLaplacianPyramid(secondGaussian);
+        var firstGaussian = new List<Mat>(levels);
+        var secondGaussian = new List<Mat>(levels);
+        var weightGaussian = new List<Mat>(levels);
+        var firstLaplacian = new List<Mat>(levels);
+        var secondLaplacian = new List<Mat>(levels);
         var blendedLevels = new List<Mat>(levels);
 
         try
         {
+            BuildGaussianPyramidInto(first, levels, firstGaussian);
+            BuildGaussianPyramidInto(second, levels, secondGaussian);
+            BuildGaussianPyramidInto(weight, levels, weightGaussian);
+            BuildLaplacianPyramidInto(firstGaussian, firstLaplacian);
+            BuildLaplacianPyramidInto(secondGaussian, secondLaplacian);
+
             for (var i = 0; i < levels; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 using var weightForChannels = ExpandWeightChannels(weightGaussian[i], first.Channels());
                 using var inverseWeight = new Mat();
                 Cv2.Subtract(Scalar.All(1.0), weightForChannels, inverseWeight);
@@ -514,8 +710,16 @@ public class ImageStitchingOperator : OperatorBase
                 Cv2.Multiply(secondLaplacian[i], inverseWeight, weightedSecond);
 
                 var blended = new Mat();
-                Cv2.Add(weightedFirst, weightedSecond, blended);
-                blendedLevels.Add(blended);
+                try
+                {
+                    Cv2.Add(weightedFirst, weightedSecond, blended);
+                    blendedLevels.Add(blended);
+                }
+                catch
+                {
+                    blended.Dispose();
+                    throw;
+                }
             }
 
             Mat? current = null;
@@ -524,12 +728,22 @@ public class ImageStitchingOperator : OperatorBase
                 current = blendedLevels[^1].Clone();
                 for (var i = levels - 2; i >= 0; i--)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+
                     using var up = new Mat();
                     Cv2.PyrUp(current, up, blendedLevels[i].Size());
                     var next = new Mat();
-                    Cv2.Add(up, blendedLevels[i], next);
-                    current.Dispose();
-                    current = next;
+                    try
+                    {
+                        Cv2.Add(up, blendedLevels[i], next);
+                        current.Dispose();
+                        current = next;
+                    }
+                    catch
+                    {
+                        next.Dispose();
+                        throw;
+                    }
                 }
 
                 return current;
@@ -542,40 +756,54 @@ public class ImageStitchingOperator : OperatorBase
         }
         finally
         {
-            foreach (var mat in firstGaussian.Concat(secondGaussian).Concat(weightGaussian).Concat(firstLaplacian).Concat(secondLaplacian).Concat(blendedLevels))
+            DisposeMatList(firstGaussian);
+            DisposeMatList(secondGaussian);
+            DisposeMatList(weightGaussian);
+            DisposeMatList(firstLaplacian);
+            DisposeMatList(secondLaplacian);
+            DisposeMatList(blendedLevels);
+        }
+    }
+
+    private static void BuildGaussianPyramidInto(Mat source, int levels, List<Mat> target)
+    {
+        target.Add(source.Clone());
+        for (var i = 1; i < levels; i++)
+        {
+            var down = new Mat();
+            try
             {
-                mat.Dispose();
+                Cv2.PyrDown(target[i - 1], down);
+                target.Add(down);
+            }
+            catch
+            {
+                down.Dispose();
+                throw;
             }
         }
     }
 
-    private static List<Mat> BuildGaussianPyramid(Mat source, int levels)
+    private static void BuildLaplacianPyramidInto(IReadOnlyList<Mat> gaussian, List<Mat> target)
     {
-        var pyramid = new List<Mat>(levels) { source.Clone() };
-        for (var i = 1; i < levels; i++)
-        {
-            var down = new Mat();
-            Cv2.PyrDown(pyramid[i - 1], down);
-            pyramid.Add(down);
-        }
-
-        return pyramid;
-    }
-
-    private static List<Mat> BuildLaplacianPyramid(IReadOnlyList<Mat> gaussian)
-    {
-        var laplacian = new List<Mat>(gaussian.Count);
         for (var i = 0; i < gaussian.Count - 1; i++)
         {
             using var up = new Mat();
             Cv2.PyrUp(gaussian[i + 1], up, gaussian[i].Size());
             var level = new Mat();
-            Cv2.Subtract(gaussian[i], up, level);
-            laplacian.Add(level);
+            try
+            {
+                Cv2.Subtract(gaussian[i], up, level);
+                target.Add(level);
+            }
+            catch
+            {
+                level.Dispose();
+                throw;
+            }
         }
 
-        laplacian.Add(gaussian[^1].Clone());
-        return laplacian;
+        target.Add(gaussian[^1].Clone());
     }
 
     private static Mat ExpandWeightChannels(Mat weight, int channels)
@@ -587,44 +815,25 @@ public class ImageStitchingOperator : OperatorBase
 
         var weights = Enumerable.Repeat(weight, channels).ToArray();
         var expanded = new Mat();
-        Cv2.Merge(weights, expanded);
-        return expanded;
+        try
+        {
+            Cv2.Merge(weights, expanded);
+            return expanded;
+        }
+        catch
+        {
+            expanded.Dispose();
+            throw;
+        }
     }
 
-    private static float ResolveBlendValue(float firstValue, float secondValue, float firstWeight, float secondWeight, bool inFirst, bool inSecond)
+    private static void DisposeMatList(List<Mat> mats)
     {
-        if (inFirst && !inSecond)
+        foreach (var mat in mats)
         {
-            return firstValue;
+            mat?.Dispose();
         }
 
-        if (!inFirst && inSecond)
-        {
-            return secondValue;
-        }
-
-        var weightSum = Math.Max(1e-6f, firstWeight + secondWeight);
-        return (firstValue * (firstWeight / weightSum)) + (secondValue * (secondWeight / weightSum));
-    }
-
-    private static Vec3f ResolveBlendValue(Vec3f firstValue, Vec3f secondValue, float firstWeight, float secondWeight, bool inFirst, bool inSecond)
-    {
-        if (inFirst && !inSecond)
-        {
-            return firstValue;
-        }
-
-        if (!inFirst && inSecond)
-        {
-            return secondValue;
-        }
-
-        var weightSum = Math.Max(1e-6f, firstWeight + secondWeight);
-        var firstRatio = firstWeight / weightSum;
-        var secondRatio = secondWeight / weightSum;
-        return new Vec3f(
-            (firstValue.Item0 * firstRatio) + (secondValue.Item0 * secondRatio),
-            (firstValue.Item1 * firstRatio) + (secondValue.Item1 * secondRatio),
-            (firstValue.Item2 * firstRatio) + (secondValue.Item2 * secondRatio));
+        mats.Clear();
     }
 }
