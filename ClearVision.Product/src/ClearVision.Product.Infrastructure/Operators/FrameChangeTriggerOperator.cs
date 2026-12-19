@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Globalization;
-using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -19,24 +16,61 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "触发", "到料", "帧差", "视频流", "连续采集", "软触发", "去重", "冷却", "trigger", "arrival", "frame change", "continuous", "video" },
     Version = "1.0.1"
 )]
+[OperatorParameterRule("ShortCircuitWhenNotTriggered", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("Profile", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("PixelThreshold", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("MinChangeRatio", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("MinChangePixels", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("CooldownMs", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("RoiX", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("RoiY", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("RoiW", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("RoiH", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("BlurSize", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("MorphOpenSize", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("NormalizeMode", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("ReferenceUpdateMode", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("ReferenceUpdateAlpha", DisabledWhenAny = new[] { "Enabled==false", "ReferenceUpdateMode!=ExponentialMovingAverage" }, ReasonCode = FrameChangeTriggerCore.RuleReasonReferenceUpdate)]
+[OperatorParameterRule("AdaptivePixelThreshold", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("MinConsecutiveChangedFrames", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("TriggerOnRisingEdgeOnly", DisabledWhenAll = new[] { "Enabled==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEnablement)]
+[OperatorParameterRule("ResetAfterNoChangeFrames", DisabledWhenAny = new[] { "Enabled==false", "TriggerOnRisingEdgeOnly==false" }, ReasonCode = FrameChangeTriggerCore.RuleReasonEdgeReset)]
+[OperatorOutputRule("Image", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("Triggered", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("ChangeScore", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("ChangedPixels", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("Reason", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("BaselineReady", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("TotalPixels", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("CooldownRemainingMs", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("EffectivePixelThreshold", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorOutputRule("EffectiveMinChangeRatio", ReasonCode = FrameChangeTriggerCore.RuleReasonOutput)]
+[OperatorImageContractProvider(typeof(FrameChangeTriggerImageContractProvider))]
+[OperatorGenerationDependency(typeof(FrameChangeTriggerCore))]
+[OperatorGenerationDependency(typeof(FrameChangeTriggerCoreEngine))]
+[OperatorGenerationDependency(typeof(FrameChangeTriggerCoreStateStore))]
+[OperatorGenerationDependency(typeof(FrameChangeTriggerImageContractProvider))]
+[OperatorGenerationDependency(typeof(FrameChangeTriggerKernel))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs")]
 [AlgorithmInfo(
-    Name = "基于 ROI 灰度帧差、参考背景更新与边沿冷却的视频流到料软触发",
-    CoreApi = "FrameChangeTriggerKernel.BuildGrayRoi / Evaluate + ExecutionStateKey + OperatorExecutionOutput.ShortCircuit",
-    ImplementationStrategy = "按算子实例维护参考灰度 ROI 状态机，提取并可选模糊/亮度归一化当前帧 ROI，与上一帧、稳定背景或 EMA 参考帧做绝对灰度差分及可选形态学开运算，结合像素数/占比双门限、连续变化帧确认、上升沿锁定与冷却窗口判定到料；未触发且开启跳过开关时直接发出 ShortCircuit 短路下游推理。",
+    Name = "基于 ROI 灰度帧差、参考背景更新与单调时钟边沿冷却的视频流到料软触发",
+    CoreApi = "FrameChangeTriggerCore / FrameChangeTriggerCoreEngine / FrameChangeTriggerCoreStateStore / ExecutionStateKey + OperatorExecutionOutput.ShortCircuit",
+    ImplementationStrategy = "前置严格解析参数与证据档位，规范化输入图像键并执行 28 变体精确图像契约校验与 CV_32F 非有限值门禁；按 ExecutionStateKey 隔离维护带 TTL 与容量上限 LRU 淘汰的纯托管基线状态机，提取并安全线性映射 ROI 至 CV_8UC1（可选高斯模糊与亮度归一化），采用绝对灰度差分、自适应门限与纯托管形态学开运算，结合连续变化帧确认、上升沿锁定与单调时钟冷却窗口判定到料；未触发且开启跳过开关时直接发出 ShortCircuit 短路下游推理。",
     TimeComplexity = "O(W_roi * H_roi)，与检测区域像素面积呈线性关系",
     TypicalLatency = "0.5~3 ms（典型 1080p 局部或全幅 ROI）",
-    SpaceComplexity = "O(W_roi * H_roi) 每活跃算子实例（缓存参考帧与克隆透传帧）",
+    SpaceComplexity = "O(W_roi * H_roi) 每活跃算子实例（缓存参考灰度 ROI 与克隆透传帧）",
     SuitableUseCases = new[] { "连续视频流采集中检测传送带端子/工件进入视野并仅在到料上升沿放行下游深度学习检测。", "存在轻微环境光照波动或机械微颤现场的抗噪到料去重触发。" },
-    UnsuitableUseCases = new[] { "相机本身处于运动扫描状态导致全幅背景剧烈位移的场景。", "单帧离线静态图片批处理（首帧仅用于建立基线 BaselineReady=false，默认不会触发）。" },
-    KnownLimitations = new[] { "首帧进入时需建立参考基线（BaselineReady=false），在启用检测时首帧不会触发放行。", "空闲超过 30 分钟（StateTtl）未执行的实例状态会被后台清理，再次运行时将重新经历首帧建基线过程。" },
+    UnsuitableUseCases = new[] { "相机本身处于运动扫描状态导致全幅背景剧烈位移的场景。", "单帧离线静态图片批处理（首帧仅用于建立基线 BaselineReady=true / Triggered=false，默认不会触发）。" },
+    KnownLimitations = new[] { "首帧进入时需建立参考基线（Triggered=false，Reason=baseline），在启用检测时首帧不会触发放行。", "空闲超过 30 分钟（StateTtl）或超出 1024 个活跃状态槽位（LRU）的实例状态会被清理，再次运行时将重新经历首帧建基线过程。" },
     Dependencies = new[] { "OpenCvSharp4" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "连续采集的当前帧输入图像（非空 Mat），用于 ROI 帧差分析并在放行时克隆透传。")]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "连续采集的当前帧输入图像（支持 CV_8U、CV_16U、有限 CV_32F 的 1/3/4 通道非空 Mat），用于 ROI 帧差分析并在放行时克隆透传。")]
 [OutputPort("Image", "输出图像", PortDataType.Image, Description = "原样克隆透传的当前帧图像，供触发放行后的下游视觉或 AI 算子继续处理。")]
 [OutputPort("Triggered", "是否触发", PortDataType.Boolean, Description = "本帧是否满足到料变化、边沿与冷却条件并触发放行（关闭启用检测时恒为 true）。")]
 [OutputPort("ChangeScore", "变化比例", PortDataType.Float, Description = "当前检测 ROI 内超过有效灰度差阈值的变化像素占总像素比例（0.0~1.0）。")]
 [OutputPort("ChangedPixels", "变化像素数", PortDataType.Integer, Description = "当前检测 ROI 内超过有效灰度差阈值的变化像素总个数。")]
-[OutputPort("Reason", "判定原因", PortDataType.String, Description = "本帧触发或抑制的内部状态码说明（如 baseline_init、cooldown、below_threshold、triggered、disabled 等）。")]
+[OutputPort("Reason", "判定原因", PortDataType.String, Description = "本帧触发或抑制的内部状态码说明（如 baseline、cooldown、below_threshold、change_detected、disabled 等）。")]
 [OutputPort("BaselineReady", "基线已建立", PortDataType.Boolean, Description = "当前实例是否已完成参考基线帧初始化并具备帧差比对条件。")]
 [OutputPort("TotalPixels", "有效像素数", PortDataType.Integer, Description = "实际生效的裁剪后检测 ROI 区域总像素数量（宽 × 高）。")]
 [OutputPort("CooldownRemainingMs", "剩余冷却时间(ms)", PortDataType.Integer, Description = "前一次触发后当前仍处于重复触发抑制窗口的剩余毫秒数（未处于冷却期时为 0）。")]
@@ -64,12 +98,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("TriggerOnRisingEdgeOnly", "仅上升沿触发", "bool", Description = "开启后持续变化只在进入变化状态的边沿触发一次。", DefaultValue = true)]
 public sealed class FrameChangeTriggerOperator : OperatorBase, IDisposable
 {
-    private static readonly TimeSpan StateTtl = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan CleanupInterval = TimeSpan.FromMinutes(5);
-
-    private readonly ConcurrentDictionary<ExecutionStateKey, FrameChangeState> _states = new();
-    private readonly object _cleanupSync = new();
-    private DateTime _lastCleanupUtc = DateTime.MinValue;
+    private readonly FrameChangeTriggerCoreStateStore _stateStore = new();
 
     public override OperatorType OperatorType => OperatorType.FrameChangeTrigger;
 
@@ -82,31 +111,78 @@ public sealed class FrameChangeTriggerOperator : OperatorBase, IDisposable
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var validation = ValidateParameters(@operator);
-        if (!validation.IsValid)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!FrameChangeTriggerCore.TryGetInputEntryCaseInsensitive(
+                inputs,
+                "Image",
+                out var matchedImageKey,
+                out var hasImageValue,
+                out var rawImagePayload,
+                out var imageKeyError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(
-                "FrameChangeTrigger parameter invalid: " + string.Join("; ", validation.Errors)));
+            return Task.FromResult(OperatorExecutionOutput.Failure(imageKeyError));
         }
 
-        if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
+        if (hasImageValue && inputs != null && !inputs.ContainsKey("Image"))
+        {
+            inputs.Remove(matchedImageKey);
+            inputs["Image"] = rawImagePayload!;
+            if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                    GetType(),
+                    OperatorType,
+                    @operator,
+                    inputs,
+                    out var contractError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+            }
+        }
+
+        if (!FrameChangeTriggerCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                "FrameChangeTrigger parameter invalid: " + paramError));
+        }
+
+        if (!hasImageValue || inputs == null || !TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("必须提供输入图像。"));
         }
 
         var src = imageWrapper.GetMat();
-        if (src.Empty())
+        if (src.Empty() || src.Rows <= 0 || src.Cols <= 0)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("输入图像为空。"));
         }
 
-        var enabled = ReadBoolParam(@operator, "Enabled", true);
-        var options = CreateOptions(@operator);
-        var roi = ResolveRoi(@operator, src);
-        if (!enabled)
+        var depth = src.Depth();
+        var channels = src.Channels();
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(depth);
+        var hasNonFiniteInput = depth == MatType.CV_32F && !Cv2.CheckRange(src, quiet: true);
+        if (!FrameChangeTriggerCore.TryValidateImageLayout(
+                depthName,
+                channels,
+                hasNonFiniteInput,
+                out _,
+                out var layoutError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(layoutError));
+        }
+
+        var roi = FrameChangeTriggerCoreEngine.ResolveRoiClamped(
+            parameters.RoiX,
+            parameters.RoiY,
+            parameters.RoiW,
+            parameters.RoiH,
+            src.Width,
+            src.Height);
+        var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
+
+        if (!parameters.Enabled)
         {
             var totalPixels = Math.Max(1, roi.Width * roi.Height);
-            var disabledDecision = new FrameChangeTriggerDecision(
+            var disabledDecision = new FrameChangeTriggerCoreDecision(
                 Triggered: true,
                 ChangeScore: 0.0,
                 ChangedPixels: 0,
@@ -114,120 +190,128 @@ public sealed class FrameChangeTriggerOperator : OperatorBase, IDisposable
                 BaselineReady: false,
                 TotalPixels: totalPixels,
                 CooldownRemainingMs: 0,
-                EffectivePixelThreshold: options.PixelThreshold,
-                EffectiveMinChangeRatio: options.MinChangeRatio,
+                EffectivePixelThreshold: parameters.PixelThreshold,
+                EffectiveMinChangeRatio: parameters.MinChangeRatio,
                 ConsecutiveChangedFrames: 0,
                 NoChangeFrames: 0);
             return Task.FromResult(OperatorExecutionOutput.Success(
-                CreatePassThroughOutput(src, disabledDecision, roi, ExecutionStateKey.ForOperator(@operator.Id))));
+                CreatePassThroughOutput(src, disabledDecision, roi, stateKey)));
         }
 
-        var shortCircuitWhenNotTriggered = ReadBoolParam(@operator, "ShortCircuitWhenNotTriggered", true);
+        var cvRoi = new OpenCvSharp.Rect(roi.X, roi.Y, roi.Width, roi.Height);
+        using var grayRoi8U = BuildNormalizedGrayRoi8U(src, cvRoi, depth, parameters.BlurSize);
+        var grayBuffer = ExtractGrayByteBuffer(grayRoi8U);
+        var monotonicNowMs = FrameChangeTriggerCoreEngine.GetMonotonicMilliseconds();
         var nowUtc = DateTime.UtcNow;
-        var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
-        var state = _states.GetOrAdd(stateKey, static _ => new FrameChangeState());
-        FrameChangeTriggerDecision decision;
 
-        using var grayRoi = FrameChangeTriggerKernel.BuildGrayRoi(src, roi, options);
-        lock (state.SyncRoot)
-        {
-            decision = FrameChangeTriggerKernel.Evaluate(state.KernelState, grayRoi, options, nowUtc);
-            state.LastTouchedUtc = nowUtc;
-        }
+        var decision = _stateStore.Evaluate(
+            stateKey,
+            grayBuffer,
+            grayRoi8U.Cols,
+            grayRoi8U.Rows,
+            depthName,
+            channels,
+            parameters,
+            monotonicNowMs,
+            nowUtc);
 
-        TryCleanupStaleStates(nowUtc);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var output = CreatePassThroughOutput(src, decision, roi, stateKey);
 
         return Task.FromResult(
-            decision.Triggered || !shortCircuitWhenNotTriggered
+            decision.Triggered || !parameters.ShortCircuitWhenNotTriggered
                 ? OperatorExecutionOutput.Success(output)
                 : OperatorExecutionOutput.ShortCircuit(output));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var errors = new List<string>();
-
-        ValidateBool(@operator, "Enabled", errors);
-        ValidateBool(@operator, "ShortCircuitWhenNotTriggered", errors);
-        ValidateBool(@operator, "AdaptivePixelThreshold", errors);
-        ValidateBool(@operator, "TriggerOnRisingEdgeOnly", errors);
-        ValidateProfile(@operator, errors);
-        ValidateEnum<FrameChangeNormalizeMode>(@operator, "NormalizeMode", errors);
-        ValidateEnum<FrameChangeReferenceUpdateMode>(@operator, "ReferenceUpdateMode", errors);
-
-        ValidateIntRange(@operator, "PixelThreshold", 30, 1, 255, errors);
-        ValidateDoubleRange(@operator, "MinChangeRatio", 0.02, 0.0, 1.0, errors);
-        ValidateIntRange(@operator, "MinChangePixels", 500, 0, null, errors);
-        ValidateIntRange(@operator, "CooldownMs", 1200, 0, 60_000, errors);
-        ValidateIntRange(@operator, "RoiX", 0, 0, null, errors);
-        ValidateIntRange(@operator, "RoiY", 0, 0, null, errors);
-        ValidateIntRange(@operator, "RoiW", 0, 0, null, errors);
-        ValidateIntRange(@operator, "RoiH", 0, 0, null, errors);
-        ValidateOddKernel(@operator, "BlurSize", errors);
-        ValidateOddKernel(@operator, "MorphOpenSize", errors);
-        ValidateDoubleRange(@operator, "ReferenceUpdateAlpha", 0.05, 0.0, 1.0, errors);
-        ValidateIntRange(@operator, "MinConsecutiveChangedFrames", 1, 1, null, errors);
-        ValidateIntRange(@operator, "ResetAfterNoChangeFrames", 1, 0, null, errors);
-
-        if (errors.Count == 0)
-        {
-            return ValidationResult.Valid();
-        }
-
-        return new ValidationResult
-        {
-            IsValid = false,
-            Errors = errors
-        };
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        FrameChangeTriggerCore.ValidateParameters(@operator);
 
     public void Dispose()
     {
-        foreach (var state in _states.Values)
+        _stateStore.Dispose();
+    }
+
+    private static Mat BuildNormalizedGrayRoi8U(Mat src, OpenCvSharp.Rect roi, MatType depth, int blurSize)
+    {
+        using var cropped = new Mat(src, roi);
+        using var grayNative = OperatorImageDepthHelper.EnsureSingleChannelGray(cropped);
+
+        Mat gray8U;
+        if (depth == MatType.CV_8U)
         {
-            lock (state.SyncRoot)
+            gray8U = grayNative.Clone();
+        }
+        else if (depth == MatType.CV_16U)
+        {
+            gray8U = new Mat();
+            grayNative.ConvertTo(gray8U, MatType.CV_8UC1, 255.0 / 65535.0, 0.0);
+        }
+        else if (depth == MatType.CV_32F)
+        {
+            gray8U = new Mat();
+            grayNative.ConvertTo(gray8U, MatType.CV_8UC1, 255.0, 0.0);
+        }
+        else
+        {
+            throw new InvalidOperationException($"{FrameChangeTriggerCore.FailureCodeDepthUnsupported}: Unsupported image depth '{depth}'.");
+        }
+
+        if (blurSize > 1)
+        {
+            try
             {
-                state.Clear();
+                using var blurred = new Mat();
+                Cv2.GaussianBlur(gray8U, blurred, new Size(blurSize, blurSize), 0);
+                gray8U.Dispose();
+                gray8U = blurred.Clone();
+            }
+            catch
+            {
+                gray8U.Dispose();
+                throw;
             }
         }
 
-        _states.Clear();
+        return gray8U;
     }
 
-    private static FrameChangeTriggerOptions CreateOptions(Operator @operator)
+    private static unsafe byte[] ExtractGrayByteBuffer(Mat gray8U)
     {
-        var profile = ReadStringParam(@operator, "Profile", "line_fast_default").Trim();
-        var defaults = profile.ToLowerInvariant() switch
-        {
-            "line_noise_guard" => FrameChangeTriggerOptions.LineNoiseGuard,
-            "line_low_contrast" => FrameChangeTriggerOptions.LineLowContrast,
-            _ => FrameChangeTriggerOptions.LineFastDefault
-        };
+        var rows = gray8U.Rows;
+        var cols = gray8U.Cols;
+        var total = checked(rows * cols);
+        var destination = new byte[total];
+        var step = (long)gray8U.Step();
+        var basePtr = (byte*)gray8U.DataPointer;
 
-        return defaults with
+        fixed (byte* dstBase = destination)
         {
-            PixelThreshold = ReadIntParam(@operator, "PixelThreshold", defaults.PixelThreshold),
-            MinChangeRatio = ReadDoubleParam(@operator, "MinChangeRatio", defaults.MinChangeRatio),
-            MinChangePixels = ReadIntParam(@operator, "MinChangePixels", defaults.MinChangePixels),
-            CooldownMs = ReadIntParam(@operator, "CooldownMs", defaults.CooldownMs),
-            BlurSize = ReadIntParam(@operator, "BlurSize", defaults.BlurSize),
-            MorphOpenSize = ReadIntParam(@operator, "MorphOpenSize", defaults.MorphOpenSize),
-            NormalizeMode = ReadEnumParam(@operator, "NormalizeMode", defaults.NormalizeMode),
-            ReferenceUpdateMode = ReadEnumParam(@operator, "ReferenceUpdateMode", defaults.ReferenceUpdateMode),
-            ReferenceUpdateAlpha = ReadDoubleParam(@operator, "ReferenceUpdateAlpha", defaults.ReferenceUpdateAlpha),
-            AdaptivePixelThreshold = ReadBoolParam(@operator, "AdaptivePixelThreshold", defaults.AdaptivePixelThreshold),
-            MinConsecutiveChangedFrames = ReadIntParam(@operator, "MinConsecutiveChangedFrames", defaults.MinConsecutiveChangedFrames),
-            ResetAfterNoChangeFrames = ReadIntParam(@operator, "ResetAfterNoChangeFrames", defaults.ResetAfterNoChangeFrames),
-            TriggerOnRisingEdgeOnly = ReadBoolParam(@operator, "TriggerOnRisingEdgeOnly", defaults.TriggerOnRisingEdgeOnly)
-        };
+            if (gray8U.IsContinuous() && step == cols)
+            {
+                Buffer.MemoryCopy(basePtr, dstBase, total, total);
+            }
+            else
+            {
+                for (var r = 0; r < rows; r++)
+                {
+                    Buffer.MemoryCopy(
+                        basePtr + (r * step),
+                        dstBase + ((long)r * cols),
+                        cols,
+                        cols);
+                }
+            }
+        }
+
+        return destination;
     }
 
     private Dictionary<string, object> CreatePassThroughOutput(
         Mat src,
-        FrameChangeTriggerDecision decision,
-        OpenCvSharp.Rect roi,
+        FrameChangeTriggerCoreDecision decision,
+        FrameChangeTriggerRoiRect roi,
         ExecutionStateKey stateKey)
     {
         var output = CreateImageOutput(src.Clone(), new Dictionary<string, object>
@@ -253,323 +337,5 @@ public sealed class FrameChangeTriggerOperator : OperatorBase, IDisposable
         output["StateScope"] = "Project/Session/Flow/Run/Operator";
         output["StateKey"] = stateKey.ToString();
         return output;
-    }
-
-    private OpenCvSharp.Rect ResolveRoi(Operator @operator, Mat src)
-    {
-        var x = ReadIntParam(@operator, "RoiX", 0);
-        var y = ReadIntParam(@operator, "RoiY", 0);
-        var configuredWidth = ReadIntParam(@operator, "RoiW", 0);
-        var configuredHeight = ReadIntParam(@operator, "RoiH", 0);
-
-        return FrameChangeTriggerKernel.ResolveRoi(
-            x,
-            y,
-            configuredWidth,
-            configuredHeight,
-            src.Width,
-            src.Height);
-    }
-
-    private void TryCleanupStaleStates(DateTime nowUtc)
-    {
-        if ((nowUtc - _lastCleanupUtc) < CleanupInterval)
-        {
-            return;
-        }
-
-        lock (_cleanupSync)
-        {
-            if ((nowUtc - _lastCleanupUtc) < CleanupInterval)
-            {
-                return;
-            }
-
-            var staleBefore = nowUtc - StateTtl;
-            foreach (var entry in _states)
-            {
-                var state = entry.Value;
-                var shouldRemove = false;
-                lock (state.SyncRoot)
-                {
-                    shouldRemove = state.LastTouchedUtc < staleBefore;
-                }
-
-                if (!shouldRemove || !_states.TryRemove(entry.Key, out var removedState))
-                {
-                    continue;
-                }
-
-                lock (removedState.SyncRoot)
-                {
-                    removedState.Clear();
-                }
-            }
-
-            _lastCleanupUtc = nowUtc;
-        }
-    }
-
-    private static void ValidateProfile(Operator @operator, List<string> errors)
-    {
-        var profile = ReadStringParam(@operator, "Profile", "line_fast_default").Trim();
-        if (profile.Equals("line_fast_default", StringComparison.OrdinalIgnoreCase) ||
-            profile.Equals("line_noise_guard", StringComparison.OrdinalIgnoreCase) ||
-            profile.Equals("line_low_contrast", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        errors.Add("Profile must be line_fast_default, line_noise_guard, or line_low_contrast.");
-    }
-
-    private static void ValidateBool(Operator @operator, string name, List<string> errors)
-    {
-        if (!TryReadBoolParam(@operator, name, false, out _, out var error))
-        {
-            errors.Add(error);
-        }
-    }
-
-    private static void ValidateEnum<TEnum>(Operator @operator, string name, List<string> errors)
-        where TEnum : struct, Enum
-    {
-        if (!TryReadEnumParam<TEnum>(@operator, name, default, out _, out var error))
-        {
-            errors.Add(error);
-        }
-    }
-
-    private static void ValidateOddKernel(Operator @operator, string name, List<string> errors)
-    {
-        if (!TryReadIntParam(@operator, name, 0, out var value, out var error))
-        {
-            errors.Add(error);
-            return;
-        }
-
-        if (value == 0)
-        {
-            return;
-        }
-
-        if (value < 3 || value > 15 || value % 2 == 0)
-        {
-            errors.Add($"{name} must be 0 or an odd integer from 3 to 15.");
-        }
-    }
-
-    private static void ValidateIntRange(
-        Operator @operator,
-        string name,
-        int defaultValue,
-        int? min,
-        int? max,
-        List<string> errors)
-    {
-        if (!TryReadIntParam(@operator, name, defaultValue, out var value, out var error))
-        {
-            errors.Add(error);
-            return;
-        }
-
-        if (min.HasValue && value < min.Value)
-        {
-            errors.Add($"{name} must be >= {min.Value}.");
-        }
-
-        if (max.HasValue && value > max.Value)
-        {
-            errors.Add($"{name} must be <= {max.Value}.");
-        }
-    }
-
-    private static void ValidateDoubleRange(
-        Operator @operator,
-        string name,
-        double defaultValue,
-        double min,
-        double max,
-        List<string> errors)
-    {
-        if (!TryReadDoubleParam(@operator, name, defaultValue, out var value, out var error))
-        {
-            errors.Add(error);
-            return;
-        }
-
-        if (double.IsNaN(value) || double.IsInfinity(value) || value < min || value > max)
-        {
-            errors.Add($"{name} must be between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)}.");
-        }
-    }
-
-    private static bool TryReadIntParam(
-        Operator @operator,
-        string name,
-        int defaultValue,
-        out int value,
-        out string error)
-    {
-        if (!TryGetRawParameterValue(@operator, name, out var raw) || raw == null)
-        {
-            value = defaultValue;
-            error = string.Empty;
-            return true;
-        }
-
-        try
-        {
-            value = raw is JsonElement element
-                ? element.GetInt32()
-                : Convert.ToInt32(raw, CultureInfo.InvariantCulture);
-            error = string.Empty;
-            return true;
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or JsonException)
-        {
-            value = defaultValue;
-            error = $"{name} must be an integer.";
-            return false;
-        }
-    }
-
-    private static bool TryReadDoubleParam(
-        Operator @operator,
-        string name,
-        double defaultValue,
-        out double value,
-        out string error)
-    {
-        if (!TryGetRawParameterValue(@operator, name, out var raw) || raw == null)
-        {
-            value = defaultValue;
-            error = string.Empty;
-            return true;
-        }
-
-        try
-        {
-            value = raw is JsonElement element
-                ? element.GetDouble()
-                : Convert.ToDouble(raw, CultureInfo.InvariantCulture);
-            error = string.Empty;
-            return true;
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or JsonException)
-        {
-            value = defaultValue;
-            error = $"{name} must be a number.";
-            return false;
-        }
-    }
-
-    private static bool TryReadBoolParam(
-        Operator @operator,
-        string name,
-        bool defaultValue,
-        out bool value,
-        out string error)
-    {
-        if (!TryGetRawParameterValue(@operator, name, out var raw) || raw == null)
-        {
-            value = defaultValue;
-            error = string.Empty;
-            return true;
-        }
-
-        try
-        {
-            value = raw is JsonElement element
-                ? element.GetBoolean()
-                : Convert.ToBoolean(raw, CultureInfo.InvariantCulture);
-            error = string.Empty;
-            return true;
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or JsonException)
-        {
-            value = defaultValue;
-            error = $"{name} must be a boolean.";
-            return false;
-        }
-    }
-
-    private static bool TryReadEnumParam<TEnum>(
-        Operator @operator,
-        string name,
-        TEnum defaultValue,
-        out TEnum value,
-        out string error)
-        where TEnum : struct, Enum
-    {
-        if (!TryGetRawParameterValue(@operator, name, out var raw) || raw == null)
-        {
-            value = defaultValue;
-            error = string.Empty;
-            return true;
-        }
-
-        var text = raw is JsonElement element ? element.ToString() : Convert.ToString(raw, CultureInfo.InvariantCulture);
-        if (!string.IsNullOrWhiteSpace(text) && Enum.TryParse<TEnum>(text.Trim(), ignoreCase: true, out value))
-        {
-            error = string.Empty;
-            return true;
-        }
-
-        value = defaultValue;
-        error = $"{name} must be one of: {string.Join(", ", Enum.GetNames<TEnum>())}.";
-        return false;
-    }
-
-    private static int ReadIntParam(Operator @operator, string name, int defaultValue)
-    {
-        return TryReadIntParam(@operator, name, defaultValue, out var value, out _) ? value : defaultValue;
-    }
-
-    private static double ReadDoubleParam(Operator @operator, string name, double defaultValue)
-    {
-        return TryReadDoubleParam(@operator, name, defaultValue, out var value, out _) ? value : defaultValue;
-    }
-
-    private static bool ReadBoolParam(Operator @operator, string name, bool defaultValue)
-    {
-        return TryReadBoolParam(@operator, name, defaultValue, out var value, out _) ? value : defaultValue;
-    }
-
-    private static string ReadStringParam(Operator @operator, string name, string defaultValue)
-    {
-        if (!TryGetRawParameterValue(@operator, name, out var raw) || raw == null)
-        {
-            return defaultValue;
-        }
-
-        return raw is JsonElement element
-            ? element.ToString()
-            : Convert.ToString(raw, CultureInfo.InvariantCulture) ?? defaultValue;
-    }
-
-    private static TEnum ReadEnumParam<TEnum>(Operator @operator, string name, TEnum defaultValue)
-        where TEnum : struct, Enum
-    {
-        return TryReadEnumParam(@operator, name, defaultValue, out var value, out _) ? value : defaultValue;
-    }
-
-    private static bool TryGetRawParameterValue(Operator @operator, string name, out object? value)
-    {
-        var parameter = @operator.Parameters.FirstOrDefault(item => item.Name == name);
-        value = parameter?.Value;
-        return parameter != null;
-    }
-
-    private sealed class FrameChangeState
-    {
-        public object SyncRoot { get; } = new();
-        public FrameChangeTriggerKernelState KernelState { get; } = new();
-        public DateTime LastTouchedUtc { get; set; } = DateTime.UtcNow;
-
-        public void Clear()
-        {
-            KernelState.Dispose();
-        }
     }
 }
