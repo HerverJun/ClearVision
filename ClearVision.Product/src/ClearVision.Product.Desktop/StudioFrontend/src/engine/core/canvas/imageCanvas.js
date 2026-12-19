@@ -182,6 +182,9 @@ class ImageCanvas {
         // 交互模式
         this.interactionMode = options.interactionMode || 'legacy';
         this.onOverlayChanged = options.onOverlayChanged || null;
+        this.onViewStateChange = typeof options.onViewStateChange === 'function' ? options.onViewStateChange : null;
+        this.stageTone = options.stageTone || 'theme';
+        this.showLegacyInfoOverlay = options.showLegacyInfoOverlay === true;
         this.enableRightButtonPan = options.enableRightButtonPan ?? this.interactionMode === 'roi-rect';
         this.handleSize = options.handleSize || 10;
         this.minimumOverlaySize = options.minimumOverlaySize || 1;
@@ -511,8 +514,19 @@ class ImageCanvas {
         // 居中显示
         this.offset.x = (canvasWidth - imageWidth * this.scale) / 2;
         this.offset.y = (canvasHeight - imageHeight * this.scale) / 2;
-        
+
+        this._notifyViewStateChange();
         this.invalidate();
+    }
+
+    /**
+     * 通知外层 HUD 视图缩放/偏移变更
+     * @private
+     */
+    _notifyViewStateChange() {
+        if (typeof this.onViewStateChange === 'function') {
+            this.onViewStateChange(this.getViewState());
+        }
     }
 
     /**
@@ -530,6 +544,7 @@ class ImageCanvas {
         this.scale = 1;
         this.offset.x = (this._logicalWidth - this.image.width) / 2;
         this.offset.y = (this._logicalHeight - this.image.height) / 2;
+        this._notifyViewStateChange();
         this.invalidate();
     }
 
@@ -712,10 +727,10 @@ class ImageCanvas {
             ? this.overlays.find(overlay => overlay.id === this.activeOverlayId)
             : null;
         const overlayStyle = {
-            color: options.color || '#1890ff',
+            color: options.color || '#38bdf8',
             lineWidth: options.lineWidth || 2,
             fill: options.fill ?? true,
-            fillColor: options.fillColor || 'rgba(24, 144, 255, 0.14)',
+            fillColor: options.fillColor || 'rgba(56, 189, 248, 0.14)',
             visible: true,
             editable: true
         };
@@ -790,6 +805,40 @@ class ImageCanvas {
     }
 
     /**
+     * 绘制暗室微点阵（仅 darkroom 舞台启用）
+     * @private
+     */
+    _drawDarkroomBackdrop(w, h) {
+        if (this.stageTone !== 'darkroom' || w <= 0 || h <= 0) return;
+        const step = 24;
+        this.ctx.save();
+        this.ctx.fillStyle = 'rgba(148, 163, 184, 0.11)';
+        for (let y = step / 2; y < h; y += step) {
+            for (let x = step / 2; x < w; x += step) {
+                this.ctx.fillRect(x, y, 1, 1);
+            }
+        }
+        this.ctx.restore();
+    }
+
+    /**
+     * 双层对比描边，确保 ROI 在高反光亮图与深黑暗场都锐利清晰
+     * @private
+     */
+    _strokeWithContrast(color, baseLineWidth) {
+        const scaledWidth = baseLineWidth / this.scale;
+        this.ctx.save();
+        this.ctx.strokeStyle = 'rgba(7, 10, 15, 0.72)';
+        this.ctx.lineWidth = scaledWidth + 2 / this.scale;
+        this.ctx.stroke();
+        this.ctx.restore();
+
+        this.ctx.strokeStyle = color;
+        this.ctx.lineWidth = scaledWidth;
+        this.ctx.stroke();
+    }
+
+    /**
      * 绘制图像
      */
     drawImage() {
@@ -802,6 +851,12 @@ class ImageCanvas {
         this.ctx.translate(this.offset.x, this.offset.y);
         this.ctx.scale(this.scale, this.scale);
         this.ctx.drawImage(this.image, 0, 0);
+
+        if (this.stageTone === 'darkroom') {
+            this.ctx.strokeStyle = 'rgba(226, 232, 240, 0.16)';
+            this.ctx.lineWidth = 1 / this.scale;
+            this.ctx.strokeRect(0, 0, this.image.width, this.image.height);
+        }
         this.ctx.restore();
     }
 
@@ -839,13 +894,13 @@ class ImageCanvas {
                 if (command.fill) {
                     this.ctx.fill();
                 }
-                this.ctx.stroke();
+                this._strokeWithContrast(command.color, command.lineWidth);
 
                 if (command.text) {
                     this.ctx.fillStyle = command.color;
-                    this.ctx.font = '14px sans-serif';
+                    this.ctx.font = `${12 / this.scale}px sans-serif`;
                     this.ctx.textBaseline = 'bottom';
-                    this.ctx.fillText(command.text, command.x, command.y - 2);
+                    this.ctx.fillText(command.text, command.x, command.y - 3 / this.scale);
                 }
                 break;
 
@@ -860,7 +915,7 @@ class ImageCanvas {
                 if (command.fill) {
                     this.ctx.fill();
                 }
-                this.ctx.stroke();
+                this._strokeWithContrast(command.color, command.lineWidth);
                 break;
             }
 
@@ -958,18 +1013,29 @@ class ImageCanvas {
 
                 points.forEach((point, index) => {
                     const enabled = point.enabled !== false;
-                    const radius = 4;
+                    const radius = 4.5 / this.scale;
+                    const isSelected = overlay.selectedPointIndex === index;
                     this.ctx.beginPath();
-                    this.ctx.fillStyle = enabled ? 'rgba(34, 197, 94, 0.85)' : 'rgba(148, 163, 184, 0.45)';
-                    this.ctx.strokeStyle = overlay.selectedPointIndex === index ? '#f59e0b' : (enabled ? '#15803d' : '#64748b');
-                    this.ctx.lineWidth = (overlay.selectedPointIndex === index ? 3 : 2) / this.scale;
-                    this.ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+                    this.ctx.fillStyle = enabled ? 'rgba(52, 211, 153, 0.92)' : 'rgba(148, 163, 184, 0.5)';
+                    this.ctx.strokeStyle = isSelected ? '#f59e0b' : '#0b0e14';
+                    this.ctx.lineWidth = (isSelected ? 2.5 : 1.5) / this.scale;
+                    this.ctx.arc(point.x, point.y, isSelected ? radius * 1.25 : radius, 0, Math.PI * 2);
                     this.ctx.fill();
                     this.ctx.stroke();
-                    this.ctx.fillStyle = enabled ? '#0f172a' : '#64748b';
-                    this.ctx.font = `${12 / this.scale}px sans-serif`;
+
+                    const label = String(index + 1);
+                    const fontSize = 11 / this.scale;
+                    const padX = 4 / this.scale;
+                    const padY = 2 / this.scale;
+                    const lx = point.x + 7 / this.scale;
+                    const ly = point.y - 7 / this.scale;
+                    this.ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Consolas, monospace`;
+                    const textW = this.ctx.measureText ? this.ctx.measureText(label).width : fontSize * label.length * 0.65;
+                    this.ctx.fillStyle = isSelected ? 'rgba(245, 158, 11, 0.92)' : 'rgba(11, 14, 20, 0.84)';
+                    this.ctx.fillRect(lx - padX, ly - fontSize - padY, textW + padX * 2, fontSize + padY * 2);
+                    this.ctx.fillStyle = isSelected ? '#0b0e14' : (enabled ? '#f8fafc' : '#94a3b8');
                     this.ctx.textBaseline = 'bottom';
-                    this.ctx.fillText(String(index + 1), point.x + 6, point.y - 5);
+                    this.ctx.fillText(label, lx, ly);
                 });
                 break;
             }
@@ -1012,11 +1078,33 @@ class ImageCanvas {
             return;
         }
 
-        this.ctx.strokeStyle = '#1890ff';
-        this.ctx.lineWidth = 3 / this.scale;
-        this.ctx.setLineDash([5 / this.scale, 5 / this.scale]);
-        this.ctx.strokeRect(bounds.x - 5, bounds.y - 5, bounds.width + 10, bounds.height + 10);
-        this.ctx.setLineDash([]);
+        // 精密中心十字准星（矩形 / 圆 / 圆环 / 搜索圆）
+        if (
+            overlay.type === 'rectangle' ||
+            overlay.type === 'circle' ||
+            overlay.type === 'annulus' ||
+            overlay.type === 'arc' ||
+            overlay.type === 'circleSearchV2'
+        ) {
+            const cx = bounds.x + bounds.width / 2;
+            const cy = bounds.y + bounds.height / 2;
+            const arm = 7 / this.scale;
+            this.ctx.save();
+            this.ctx.beginPath();
+            this.ctx.moveTo(cx - arm, cy);
+            this.ctx.lineTo(cx + arm, cy);
+            this.ctx.moveTo(cx, cy - arm);
+            this.ctx.lineTo(cx, cy + arm);
+            this._strokeWithContrast('#38bdf8', 1.25);
+            this.ctx.restore();
+        } else if (overlay.type !== 'pointSequence' && overlay.type !== 'polygon') {
+            this.ctx.save();
+            this.ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+            this.ctx.lineWidth = 1.25 / this.scale;
+            this.ctx.setLineDash([4 / this.scale, 4 / this.scale]);
+            this.ctx.strokeRect(bounds.x - 3 / this.scale, bounds.y - 3 / this.scale, bounds.width + 6 / this.scale, bounds.height + 6 / this.scale);
+            this.ctx.restore();
+        }
 
         if (this.interactionMode === 'roi-rect' && overlay.editable) {
             this.drawResizeHandles(overlay);
@@ -1052,9 +1140,10 @@ class ImageCanvas {
         // 清空画布
         this.ctx.clearRect(0, 0, w, h);
 
-        // 绘制背景 - 浅色主题
-        this.ctx.fillStyle = '#f5f5f5';
+        // 绘制背景（darkroom 模式恒为光学暗室，theme 模式沿用主题变量）
+        this.ctx.fillStyle = this._resolveCanvasBackground();
         this.ctx.fillRect(0, 0, w, h);
+        this._drawDarkroomBackdrop(w, h);
 
         // 绘制图像
         this.drawImage();
@@ -1062,10 +1151,32 @@ class ImageCanvas {
         // 绘制标注
         this.drawOverlays();
 
-        // 显示信息
-        this.drawInfo();
+        // 旧版左上角黑框信息叠层仅在显式开启时绘制，默认交由外层 Vue HUD 呈现
+        if (this.showLegacyInfoOverlay) {
+            this.drawInfo();
+        }
     }
 
+    _resolveCanvasBackground() {
+        if (this.stageTone === 'darkroom') {
+            return '#0b0e14';
+        }
+        if (typeof document !== 'undefined' && document.documentElement) {
+            const root = document.documentElement;
+            const style = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+                ? window.getComputedStyle(root)
+                : null;
+            const themeBg = style?.getPropertyValue('--flow-canvas-background')?.trim()
+                || style?.getPropertyValue('--cv-bg')?.trim();
+            if (themeBg) {
+                return themeBg;
+            }
+            if (root.dataset?.theme === 'dark' || root.classList?.contains('dark')) {
+                return '#11161d';
+            }
+        }
+        return '#f5f5f5';
+    }
     /**
      * 绘制信息
      */
@@ -1307,6 +1418,7 @@ class ImageCanvas {
             this.offset.x = mouseX - (mouseX - this.offset.x) * (newScale / this.scale);
             this.offset.y = mouseY - (mouseY - this.offset.y) * (newScale / this.scale);
             this.scale = newScale;
+            this._notifyViewStateChange();
             this.invalidate();
         }
     }
@@ -1340,6 +1452,7 @@ class ImageCanvas {
     setViewState(state) {
         this.scale = state.scale;
         this.offset = { ...state.offset };
+        this._notifyViewStateChange();
         this.invalidate();
     }
 
@@ -1655,15 +1768,22 @@ class ImageCanvas {
 
     drawResizeHandles(overlay) {
         const handles = this.getEditableHandlePoints(overlay);
-        const radius = this.handleSize / this.scale / 2;
+        const radius = Math.max(3.5, this.handleSize * 0.45) / this.scale;
         Object.entries(handles).forEach(([handle, point]) => {
             const selectedIndex = this.getHandlePointIndex(handle);
             const isSelected = selectedIndex !== null && overlay.selectedPointIndex === selectedIndex;
+            const r = isSelected ? radius * 1.25 : radius;
+            // 外暗环保障对比度
+            this.ctx.beginPath();
+            this.ctx.fillStyle = 'rgba(7, 10, 15, 0.72)';
+            this.ctx.arc(point.x, point.y, r + 1.5 / this.scale, 0, Math.PI * 2);
+            this.ctx.fill();
+
             this.ctx.beginPath();
             this.ctx.fillStyle = '#ffffff';
-            this.ctx.strokeStyle = isSelected ? '#f59e0b' : '#1890ff';
-            this.ctx.lineWidth = (isSelected ? 3 : 2) / this.scale;
-            this.ctx.arc(point.x, point.y, isSelected ? radius * 1.2 : radius, 0, Math.PI * 2);
+            this.ctx.strokeStyle = isSelected ? '#f59e0b' : '#38bdf8';
+            this.ctx.lineWidth = (isSelected ? 2.4 : 1.8) / this.scale;
+            this.ctx.arc(point.x, point.y, r, 0, Math.PI * 2);
             this.ctx.fill();
             this.ctx.stroke();
         });

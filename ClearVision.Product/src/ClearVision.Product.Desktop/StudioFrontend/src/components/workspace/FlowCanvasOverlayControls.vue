@@ -8,6 +8,7 @@ import {
   Map as MapIcon,
   Maximize2,
   Minus,
+  Network,
   Play,
   Plus,
   Power,
@@ -34,6 +35,7 @@ const props = defineProps<{
   canUndo: boolean;
   canRedo: boolean;
   canPaste: boolean;
+  canAutoLayout?: boolean;
   boxSelectMode: boolean;
   zoomPercent: number;
   showMinimap: boolean;
@@ -51,6 +53,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   undo: [];
   redo: [];
+  'auto-layout': [];
   'toggle-box-select': [];
   'zoom-in': [];
   'zoom-out': [];
@@ -123,9 +126,9 @@ function focusNextIncompatibleEdge(): void {
     </button>
   </div>
 
-  <!-- 底部悬浮工具条（撤销/重做 + 框选切换 + 缩放/适应 + 小地图切换） -->
+  <!-- 底部悬浮工具条（撤销/重做 + 框选切换 + 缩放/适应 + 自动整理 + 小地图切换） -->
   <div
-    class="absolute left-3.5 bottom-3.5 z-[110] inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface/95 p-1 backdrop-blur-xs cv-shadow-float"
+    class="absolute left-3.5 bottom-3.5 z-[110] inline-flex items-center gap-0.5 rounded-xl border border-border bg-surface/95 p-1 backdrop-blur-sm cv-shadow-float"
     data-testid="canvas-zoom-controls"
   >
     <template v-if="!readOnly">
@@ -212,6 +215,18 @@ function focusNextIncompatibleEdge(): void {
         @click="emit('fit-view')"
       >
         <Maximize2 class="size-4" />
+      </button>
+    </UiTooltip>
+    <UiTooltip v-if="!readOnly" content="自动整理布局（支持撤销）" side="top">
+      <button
+        type="button"
+        aria-label="自动整理布局"
+        data-testid="canvas-btn-auto-layout"
+        :disabled="!canAutoLayout"
+        class="inline-flex size-7.5 items-center justify-center rounded-md text-fg-muted hover:bg-action-soft hover:text-action disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+        @click="emit('auto-layout')"
+      >
+        <Network class="size-4" />
       </button>
     </UiTooltip>
     <UiTooltip :content="minimapUserVisible ? '隐藏小地图' : '显示小地图'" side="top">
@@ -303,6 +318,17 @@ function focusNextIncompatibleEdge(): void {
         <ClipboardPaste class="size-3.5 text-fg-muted" />
         <span>粘贴算子</span>
         <span class="ml-auto font-mono text-xs text-fg-subtle">Ctrl+V</span>
+      </button>
+      <button
+        v-if="!readOnly"
+        type="button"
+        data-testid="ctx-auto-layout"
+        :disabled="!canAutoLayout"
+        class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+        @click="emit('auto-layout'); emit('close-menu')"
+      >
+        <Network class="size-3.5 text-fg-muted" />
+        <span>自动整理布局</span>
       </button>
       <button
         type="button"

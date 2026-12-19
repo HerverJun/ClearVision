@@ -1,10 +1,11 @@
-import type { Connection } from '@vue-flow/core';
+import { MarkerType, type Connection } from '@vue-flow/core';
 import {
   arePortTypesCompatible,
-  getPortTypeColor,
   getPortTypeMismatchMessage,
   resolveCanonicalPortType,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
+import { getRefinedPortColor, type NodeRuntimeStatus } from '@/lib/flowNodeVisuals';
+import type { ActiveConnectionContext, NodeConnectedPorts } from '@/lib/flowPortVisibility';
 import type { OperatorMetadata, OperatorParameter } from '@/types/studio';
 import {
   clonePlain,
@@ -19,7 +20,19 @@ export interface StudioCanvasOverlayContext {
   decisionSourceNodeId: { readonly value: string | null };
   globalVarBadges: { readonly value: Map<string, NodeGlobalVarBadges> };
   readOnly: { readonly value: boolean };
+  connectedPortIndex: { readonly value: Map<string, NodeConnectedPorts> };
+  expandedNodeIds: { readonly value: ReadonlySet<string> };
+  activeConnection: { readonly value: ActiveConnectionContext | null };
+  nodeRuntimeStatuses: { readonly value: ReadonlyMap<string, NodeRuntimeStatus> };
   onDoubleClickNode: (nodeId: string) => void;
+  onToggleExpand: (nodeId: string) => void;
+  onRefreshNodeInternals: (nodeId: string) => void;
+  onRunNode: (nodeId: string) => void;
+  onToggleDisabled: (nodeId: string) => void;
+  onDuplicateNode: (nodeId: string) => void;
+  onDeleteNode: (nodeId: string) => void;
+  onOpenHelp: (nodeId: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
 }
 
 export const STUDIO_CANVAS_OVERLAY_KEY = Symbol('cv-studio-canvas-overlay');
@@ -151,7 +164,7 @@ export function validateAndBuildEdge(
     .filter((e) => e.target === connection.target && e.targetHandle === connection.targetHandle)
     .map((e) => e.id);
 
-  const stroke = getPortTypeColor(sourceType) || '#5ac8fa';
+  const stroke = getRefinedPortColor(sourceType);
   return {
     ok: true,
     replacedEdgeIds,
@@ -161,8 +174,14 @@ export function validateAndBuildEdge(
       target: connection.target,
       sourceHandle: sourcePort.id,
       targetHandle: targetPort.id,
-      type: 'default',
+      type: 'studio',
       animated: false,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        width: 15,
+        height: 15,
+        color: stroke,
+      },
       style: { stroke, strokeWidth: 2 },
       data: {
         sourcePortName: sourcePort.name,

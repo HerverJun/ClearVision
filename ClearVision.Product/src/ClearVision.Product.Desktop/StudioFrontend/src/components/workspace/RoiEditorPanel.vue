@@ -36,6 +36,7 @@ const loadingImage = ref(false);
 const imageError = ref('');
 const imageBounds = ref<RoiImageBounds | null>(null);
 const draftGeometry = ref<RoiGeometry | null>(null);
+const zoomPercent = ref<number>(100);
 
 let imageCanvas: ImageCanvas | null = null;
 let stageResizeObserver: ResizeObserver | null = null;
@@ -106,7 +107,12 @@ async function mountCanvasSession(): Promise<void> {
 
   imageCanvas = new ImageCanvas(canvasId, {
     interactionMode: 'roi-rect',
+    stageTone: 'darkroom',
+    showLegacyInfoOverlay: false,
     onOverlayChanged: handleOverlayChanged,
+    onViewStateChange: (state) => {
+      zoomPercent.value = Math.max(1, Math.round((state.scale || 1) * 100));
+    },
   });
 
   if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
@@ -279,6 +285,13 @@ onBeforeUnmount(() => disposeCanvas());
             </div>
 
             <div class="flex shrink-0 items-center gap-1.5">
+              <span
+                v-if="imageBounds"
+                class="mr-1 rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted"
+                data-testid="roi-zoom-label"
+              >
+                {{ zoomPercent }}%
+              </span>
               <UiButton variant="secondary" size="xs" :disabled="!imageSrc" @click="handleFitWindow">
                 <Maximize2 class="size-3.5" /><span>适应窗口</span>
               </UiButton>
@@ -303,7 +316,7 @@ onBeforeUnmount(() => disposeCanvas());
             </div>
           </div>
 
-          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#101318]" data-testid="roi-modal-stage">
+          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0b0e14]" data-testid="roi-modal-stage">
             <canvas v-if="imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
 
             <div

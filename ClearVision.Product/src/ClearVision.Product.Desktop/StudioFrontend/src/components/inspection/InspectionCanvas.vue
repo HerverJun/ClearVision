@@ -207,7 +207,12 @@ onMounted(async () => {
   await nextTick();
   const el = document.getElementById(canvasId);
   if (!el) return;
-  imageCanvas = new ImageCanvas(canvasId, { interactionMode: 'legacy' });
+  imageCanvas = new ImageCanvas(canvasId, {
+    interactionMode: 'legacy',
+    stageTone: 'darkroom',
+    showLegacyInfoOverlay: false,
+    onViewStateChange: () => syncZoomPercent(),
+  });
   if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
     stageResizeObserver = new ResizeObserver(() => {
       imageCanvas?.resize();
@@ -239,28 +244,28 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-[#0d1015]"
+    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-[#0b0e14]"
     data-testid="inspection-canvas-panel"
   >
     <!-- Top Canvas Toolbar -->
-    <div class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#141820] px-3 text-xs text-slate-200">
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#12161f] px-3 text-xs text-slate-200">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="font-medium text-slate-200">检测图像</span>
+        <span class="font-medium tracking-tight text-slate-100">检测图像</span>
         <span
           v-if="outcomeLabel"
-          class="inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold"
+          class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
           :class="outcomeBadgeClass"
           data-testid="canvas-outcome-badge"
         >
           {{ outcomeLabel }}
         </span>
-        <span v-if="imageSize" class="font-mono text-xs tabular-nums text-slate-400">
+        <span v-if="imageSize" class="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300">
           {{ imageSize.width }} × {{ imageSize.height }}
         </span>
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
-        <span class="mr-1 font-mono text-xs tabular-nums text-slate-400" data-testid="canvas-zoom-label">
+        <span class="mr-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300" data-testid="canvas-zoom-label">
           {{ zoomPercent }}%
         </span>
         <button
@@ -268,7 +273,7 @@ onBeforeUnmount(() => {
           :disabled="!imageSize"
           title="缩小"
           data-testid="btn-canvas-zoom-out"
-          class="inline-flex size-6 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex size-6.5 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
           @click="handleZoomBy(0.8)"
         >
           <ZoomOut class="size-3.5" />
@@ -278,7 +283,7 @@ onBeforeUnmount(() => {
           :disabled="!imageSize"
           title="放大"
           data-testid="btn-canvas-zoom-in"
-          class="inline-flex size-6 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex size-6.5 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
           @click="handleZoomBy(1.25)"
         >
           <ZoomIn class="size-3.5" />
@@ -288,7 +293,7 @@ onBeforeUnmount(() => {
           :disabled="!imageSize"
           title="适应窗口"
           data-testid="btn-canvas-fit"
-          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
           @click="handleFitToScreen"
         >
           <Maximize2 class="size-3" /><span>适应</span>
@@ -298,7 +303,7 @@ onBeforeUnmount(() => {
           :disabled="!imageSize"
           title="1:1 原始大小"
           data-testid="btn-canvas-actual"
-          class="inline-flex h-6 items-center gap-1 rounded border border-white/10 px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
           @click="handleActualSize"
         >
           <RotateCcw class="size-3" /><span>1:1</span>
@@ -309,7 +314,7 @@ onBeforeUnmount(() => {
     <!-- ImageCanvas Stage -->
     <div
       ref="stageRef"
-      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-[#090b0f]"
+      class="relative flex-1 min-h-[240px] w-full overflow-hidden bg-[#0b0e14]"
       data-testid="inspection-canvas-stage"
       @mousemove="handlePointerMove"
       @mouseleave="handlePointerLeave"
@@ -346,7 +351,7 @@ onBeforeUnmount(() => {
 
     <!-- Bottom Pixel Probe Bar -->
     <div
-      class="flex min-h-[28px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#141820] px-3 py-1 font-mono text-xs tabular-nums text-slate-300"
+      class="flex min-h-[30px] shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#12161f] px-3 py-1 font-mono text-[11px] tabular-nums text-slate-300"
       data-testid="inspection-pixel-probe"
     >
       <span class="truncate" :title="probeText">{{ probeText }}</span>

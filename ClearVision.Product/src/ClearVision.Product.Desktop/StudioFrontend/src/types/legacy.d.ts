@@ -116,6 +116,7 @@ declare module '@/engine/core/canvas/portTypeCompatibility.mjs' {
     message: string;
   }
   export function normalizePortType(type: unknown): number;
+  export function resolvePortTypeName(type: unknown): string;
   export function canonicalizeOperatorPortType(
     operatorType: string,
     portName: string,

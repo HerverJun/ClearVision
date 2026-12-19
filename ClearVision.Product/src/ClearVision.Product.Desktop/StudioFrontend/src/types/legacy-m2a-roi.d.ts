@@ -297,6 +297,9 @@ declare module '@/engine/core/canvas/imageCanvas.js' {
     enableRightButtonPan?: boolean;
     handleSize?: number;
     minimumOverlaySize?: number;
+    stageTone?: 'theme' | 'darkroom';
+    showLegacyInfoOverlay?: boolean;
+    onViewStateChange?: ((state: { scale: number; offset: { x: number; y: number } }) => void) | null;
   }
 
   export interface ImageCanvasOverlayItem {

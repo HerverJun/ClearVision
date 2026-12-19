@@ -10,6 +10,7 @@ import { describeApiError, isPersistenceConflictError, isStaleSessionError } fro
 import { pushToast } from '@/lib/toast';
 import { mergeFlowWithBaseMetadata, safePanelStorage } from '@/lib/utils';
 import type { FlowTemplateDto } from '@/lib/templateFlowConverter';
+import { buildNodeRuntimeStatuses } from '@/lib/flowNodeVisuals';
 import UiButton from '@/components/ui/UiButton.vue';
 import WorkspaceTopbarActions from '@/components/workspace/WorkspaceTopbarActions.vue';
 import OperatorSidebar from '@/components/workspace/OperatorSidebar.vue';
@@ -63,6 +64,14 @@ const activeProjectId = computed(() => workspace.currentProject?.id ?? projectId
 const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
 const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft);
 const roiSourceImageBase64 = computed(() => workspace.previewResult?.inputImageBase64 || workspace.previewInputImageBase64 || null);
+const nodeRuntimeStatuses = computed(() =>
+  buildNodeRuntimeStatuses({
+    previewResult: workspace.previewResult,
+    previewLoading: workspace.previewLoading,
+    previewError: workspace.previewError,
+    selectedNodeId: workspace.selectedNode?.id ?? null,
+  })
+);
 const wireAssistFlow = computed<ProjectFlowData | null>(() => {
   if (workspace.selectedNode?.type !== 'DetectionSequenceJudge') return null;
   void workspace.flowRevision;
@@ -492,7 +501,8 @@ onUnmounted(() => {
           <SplitterPanel :default-size="50" :min-size="32" class="min-w-[360px] h-full">
             <FlowCanvasHost
               ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
-              :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
+              :global-variables="workspace.currentProject?.globalVariables ?? null"
+              :node-runtime-statuses="nodeRuntimeStatuses" :read-only="isReadOnly"
               @selection-change="handleSelectionChange" @structure-change="handleStructureChange"
               @run-node="(id) => handlePreviewNode(id)" @operator-dropped="handleOperatorDropped"
             />

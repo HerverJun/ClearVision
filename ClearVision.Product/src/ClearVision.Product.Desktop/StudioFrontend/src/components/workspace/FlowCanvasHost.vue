@@ -1,17 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, useId, watch } from 'vue';
-import { VueFlow, useVueFlow, type Connection, type NodeMouseEvent } from '@vue-flow/core';
+import {
+  VueFlow,
+  useVueFlow,
+  type Connection,
+  type NodeMouseEvent,
+  type OnConnectStartParams,
+} from '@vue-flow/core';
 import { Background } from '@vue-flow/background';
 import { MiniMap } from '@vue-flow/minimap';
 import OperatorFlowNode from '@/components/workspace/OperatorFlowNode.vue';
+import FlowEdge from '@/components/workspace/FlowEdge.vue';
 import FlowCanvasOverlayControls, { type CanvasContextMenuState } from '@/components/workspace/FlowCanvasOverlayControls.vue';
 import {
-  buildNodeHelpText, clampCanvasMenuPos, clonePlain, computeGlobalVarBadgeMap, createOperatorFlowNode,
-  deserializeFlowToGraph, duplicateSubgraph, extractFinalDecisionSourceNodeId,
-  findIncompatibleFlowEdges, FlowHistoryStack, patchNodeParametersInGraph, serializeGraphToFlow,
-  STUDIO_CANVAS_OVERLAY_KEY, toFlowOperatorNode, validateAndBuildEdge,
-  type FlowClipboardPayload, type FlowGraphSnapshot, type StudioFlowEdge, type StudioFlowNode,
+  buildNodeHelpText, clampCanvasMenuPos, clonePlain, computeGlobalVarBadgeMap,
+  deserializeFlowToGraph, extractFinalDecisionSourceNodeId, findIncompatibleFlowEdges,
+  resolveCanonicalPortType, serializeGraphToFlow, STUDIO_CANVAS_OVERLAY_KEY, toFlowOperatorNode,
+  type StudioFlowEdge, type StudioFlowNode,
 } from '@/lib/flowGraphBridge';
+import { resolveNodeVisualPreset, type NodeRuntimeStatus } from '@/lib/flowNodeVisuals';
+import { buildConnectedPortIndex, type ActiveConnectionContext } from '@/lib/flowPortVisibility';
+import { useFlowCanvasMutations } from '@/lib/useFlowCanvasMutations';
 import { OPERATOR_DRAG_MIME, screenClientPointToWorld } from '@/lib/canvasCoords';
 import { pushToast } from '@/lib/toast';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
@@ -21,9 +30,10 @@ const props = withDefaults(
     flow: ProjectFlowData | null;
     operatorMap: Map<string, OperatorMetadata>;
     globalVariables?: Record<string, unknown> | null;
+    nodeRuntimeStatuses?: ReadonlyMap<string, NodeRuntimeStatus> | null;
     readOnly?: boolean;
   }>(),
-  { globalVariables: null, readOnly: false }
+  { globalVariables: null, nodeRuntimeStatuses: null, readOnly: false }
 );
 
 const emit = defineEmits<{
@@ -40,6 +50,10 @@ const edges = shallowRef<StudioFlowEdge[]>([]);
 const decisionConfig = ref<Record<string, unknown> | null>(null);
 const globalVarSchema = ref<Record<string, unknown> | null>(props.globalVariables ?? null);
 
+// 展开态仅保留在前端内存，绝不写入工程序列化 DTO
+const expandedNodeIds = shallowRef<Set<string>>(new Set());
+const activeConnection = shallowRef<ActiveConnectionContext | null>(null);
+
 const selectedNodeId = ref<string | null>(null);
 const selectedEdgeId = ref<string | null>(null);
 const flowRevision = ref(0);
@@ -49,11 +63,6 @@ const boxSelectMode = ref(false);
 const minimapOverride = ref<boolean | null>(null);
 const hostWidth = ref(960);
 
-const history = new FlowHistoryStack(40);
-const canUndo = ref(false);
-const canRedo = ref(false);
-const clipboard = shallowRef<FlowClipboardPayload | null>(null);
-let dragStartSnapshot: FlowGraphSnapshot | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
 const nodeHelp = ref({ open: false, title: '', subtitle: '', content: '' });
@@ -64,36 +73,27 @@ const showMinimap = computed(() => (minimapOverride.value !== null ? minimapOver
 const decisionSourceNodeId = computed(() => extractFinalDecisionSourceNodeId(decisionConfig.value));
 const globalVarBadges = computed(() => computeGlobalVarBadgeMap(globalVarSchema.value));
 const incompatibleEdges = computed(() => findIncompatibleFlowEdges(nodes.value, edges.value));
+const connectedPortIndex = computed(() => buildConnectedPortIndex(edges.value));
 const readOnlyRef = computed(() => Boolean(props.readOnly));
+const runtimeStatusMap = computed<ReadonlyMap<string, NodeRuntimeStatus>>(
+  () => props.nodeRuntimeStatuses ?? new Map()
+);
 const contextNode = computed(() =>
   contextMenu.value.nodeId ? nodes.value.find((n) => n.id === contextMenu.value.nodeId) ?? null : null
 );
 
-provide(STUDIO_CANVAS_OVERLAY_KEY, {
-  decisionSourceNodeId,
-  globalVarBadges,
-  readOnly: readOnlyRef,
-  onDoubleClickNode: (nodeId: string) => {
-    if (!props.readOnly) emit('run-node', nodeId);
-  },
-});
-
-const syncHistoryFlags = () => {
-  canUndo.value = history.canUndo;
-  canRedo.value = history.canRedo;
-};
-const captureSnapshot = (): FlowGraphSnapshot => ({ nodes: clonePlain(nodes.value), edges: clonePlain(edges.value) });
-const closeContextMenu = () => {
-  if (contextMenu.value.open) contextMenu.value = { ...contextMenu.value, open: false };
-};
+const closeContextMenu = () => { if (contextMenu.value.open) contextMenu.value = { ...contextMenu.value, open: false }; };
 const syncZoomBadge = () => {
   const z = vueFlow.viewport.value.zoom;
   zoomPercent.value = Math.round((Number.isFinite(z) && z > 0 ? z : 1) * 100);
 };
-const markStructureChanged = () => {
-  flowRevision.value += 1;
-  emit('structure-change', flowRevision.value);
-};
+const markStructureChanged = () => { flowRevision.value += 1; emit('structure-change', flowRevision.value); };
+
+function refreshNodeInternals(nodeIds: string | string[]): void {
+  const list = Array.isArray(nodeIds) ? nodeIds : [nodeIds];
+  if (list.length === 0) return;
+  void nextTick(() => { vueFlow.updateNodeInternals(list); });
+}
 
 function emitSelection(nodeId: string | null): void {
   selectedNodeId.value = nodeId;
@@ -109,11 +109,78 @@ function getSelectedNodeIds(): string[] {
   return selectedNodeId.value ? [selectedNodeId.value] : [];
 }
 
+function getViewState() {
+  const vp = vueFlow.viewport.value;
+  const scale = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1;
+  return {
+    selectedNode: selectedNodeId.value,
+    selectedConnection: selectedEdgeId.value,
+    scale,
+    offset: { x: Number.isFinite(vp.x) ? -vp.x / scale : 0, y: Number.isFinite(vp.y) ? -vp.y / scale : 0 },
+    nodeCount: nodes.value.length,
+    connectionCount: edges.value.length,
+  };
+}
+
+function fitToView(): void {
+  if (nodes.value.length === 0) {
+    void vueFlow.setViewport({ x: 0, y: 0, zoom: 1 });
+    zoomPercent.value = 100;
+    return;
+  }
+  void vueFlow.fitView({ padding: 0.16, minZoom: 0.45, maxZoom: 1.1, duration: 150 });
+  void nextTick(syncZoomBadge);
+}
+
+const mutations = useFlowCanvasMutations({
+  nodes,
+  edges,
+  expandedNodeIds,
+  selectedNodeId,
+  selectedEdgeId,
+  readOnly: () => Boolean(props.readOnly),
+  vueFlow,
+  getSelectedNodeIds,
+  getViewportInsertOrigin: () => {
+    const viewState = getViewState();
+    const rect = hostRef.value?.getBoundingClientRect();
+    return {
+      x: Math.round(viewState.offset.x + (rect?.width || 800) / (2 * viewState.scale) - 118),
+      y: Math.round(viewState.offset.y + (rect?.height || 500) / (2 * viewState.scale) - 52),
+    };
+  },
+  emitSelection,
+  emitSelectedNodeUpdated: (node) => emit('selection-change', node),
+  markStructureChanged,
+  refreshNodeInternals,
+  fitToView,
+});
+
+provide(STUDIO_CANVAS_OVERLAY_KEY, {
+  decisionSourceNodeId,
+  globalVarBadges,
+  readOnly: readOnlyRef,
+  connectedPortIndex,
+  expandedNodeIds,
+  activeConnection,
+  nodeRuntimeStatuses: runtimeStatusMap,
+  onDoubleClickNode: (nodeId: string) => { if (!props.readOnly) emit('run-node', nodeId); },
+  onToggleExpand: mutations.toggleNodeExpanded,
+  onRefreshNodeInternals: (nodeId: string) => refreshNodeInternals(nodeId),
+  onRunNode: (nodeId: string) => { if (!props.readOnly) emit('run-node', nodeId); },
+  onToggleDisabled: (nodeId: string) => { mutations.toggleNodeDisabled(nodeId); },
+  onDuplicateNode: (nodeId: string) => { mutations.duplicateNodeOrSelection(nodeId); },
+  onDeleteNode: (nodeId: string) => { mutations.deleteNodeById(nodeId); },
+  onOpenHelp: (nodeId: string) => { openNodeHelp(nodeId); },
+  onDeleteEdge: (edgeId: string) => { mutations.deleteEdgeById(edgeId); },
+});
+
 function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
   closeContextMenu();
-  history.clear();
-  syncHistoryFlags();
+  mutations.clearHistory();
   selectedEdgeId.value = null;
+  activeConnection.value = null;
+  expandedNodeIds.value = new Set();
 
   if (flow) {
     const parsed = deserializeFlowToGraph(clonePlain(flow), props.operatorMap);
@@ -159,157 +226,25 @@ function serializeFlow(): ProjectFlowData | null {
   return serializeGraphToFlow(nodes.value, edges.value, decisionConfig.value);
 }
 
-function patchNodeParameters(
-  nodeId: string,
-  patch: Record<string, unknown>,
-  parameterDefinitions?: Record<string, unknown>[]
-): boolean {
-  if (props.readOnly) return false;
-  const result = patchNodeParametersInGraph(nodes.value, nodeId, clonePlain(patch), parameterDefinitions);
-  if (!result.updated) return false;
-  history.push(captureSnapshot());
-  nodes.value = result.nodes;
-  syncHistoryFlags();
-  if (selectedNodeId.value === nodeId) emit('selection-change', toFlowOperatorNode(result.updatedNode));
-  markStructureChanged();
-  return true;
+function handleConnectStart(params: OnConnectStartParams): void {
+  if (props.readOnly || !params.nodeId || !params.handleType) return;
+  const node = nodes.value.find((n) => n.id === params.nodeId);
+  if (!node?.data) return;
+  const direction = params.handleType === 'source' ? 'output' : 'input';
+  const ports = direction === 'output' ? node.data.outputs : node.data.inputs;
+  const port = ports.find((p) => p.id === params.handleId) ?? ports[0];
+  if (!port) return;
+  const dataType = resolveCanonicalPortType(node.data.operatorType, port.name, direction, port.dataType || port.type);
+  activeConnection.value = { nodeId: params.nodeId, handleId: port.id, handleType: params.handleType, dataType };
 }
 
-function addOperatorAt(operator: OperatorMetadata, worldX: number, worldY: number): FlowOperatorNode | null {
-  if (props.readOnly) return null;
-  history.push(captureSnapshot());
-  const created = createOperatorFlowNode(operator, worldX, worldY);
-  nodes.value = [...nodes.value.map((n) => ({ ...n, selected: false })), { ...created, selected: true }];
-  syncHistoryFlags();
-  emitSelection(created.id);
-  markStructureChanged();
-  return toFlowOperatorNode(created);
-}
-
-function addOperator(operator: OperatorMetadata): FlowOperatorNode | null {
-  if (props.readOnly) return null;
-  const viewState = getViewState();
-  const rect = hostRef.value?.getBoundingClientRect();
-  let worldX = Math.round(viewState.offset.x + (rect?.width || 800) / (2 * viewState.scale) - 104);
-  let worldY = Math.round(viewState.offset.y + (rect?.height || 500) / (2 * viewState.scale) - 48);
-  for (let i = 0; i < 12; i += 1) {
-    if (!nodes.value.some((n) => Math.abs(n.position.x - worldX) < 180 && Math.abs(n.position.y - worldY) < 110)) break;
-    worldY += 130;
-  }
-  return addOperatorAt(operator, worldX, worldY);
+function handleConnectEnd(): void {
+  if (activeConnection.value) activeConnection.value = null;
 }
 
 function handleConnect(connection: Connection): void {
-  if (props.readOnly) return;
-  const result = validateAndBuildEdge(connection, nodes.value, edges.value);
-  if (!result.ok) {
-    pushToast(result.message, 'warning', 2600);
-    return;
-  }
-  history.push(captureSnapshot());
-  const replaced = new Set(result.replacedEdgeIds);
-  edges.value = [...edges.value.filter((e) => !replaced.has(e.id)), result.edge];
-  syncHistoryFlags();
-  markStructureChanged();
-}
-
-function deleteSelection(): boolean {
-  if (props.readOnly) return false;
-  const nodeIds = new Set(getSelectedNodeIds().filter((id) => !nodes.value.find((n) => n.id === id)?.data?.systemNode));
-  const edgeIds = new Set<string>([
-    ...vueFlow.getSelectedEdges.value.map((e) => e.id),
-    ...edges.value.filter((e) => e.selected).map((e) => e.id),
-  ]);
-  if (selectedEdgeId.value) edgeIds.add(selectedEdgeId.value);
-  if (nodeIds.size === 0 && edgeIds.size === 0) return false;
-
-  history.push(captureSnapshot());
-  nodes.value = nodes.value.filter((n) => !nodeIds.has(n.id));
-  edges.value = edges.value.filter((e) => !edgeIds.has(e.id) && !nodeIds.has(e.source) && !nodeIds.has(e.target));
-  syncHistoryFlags();
-  selectedEdgeId.value = null;
-  if (selectedNodeId.value && nodeIds.has(selectedNodeId.value)) emitSelection(null);
-  markStructureChanged();
-  return true;
-}
-
-function toggleNodeDisabled(nodeId: string): boolean {
-  if (props.readOnly) return false;
-  const idx = nodes.value.findIndex((n) => n.id === nodeId);
-  if (idx === -1) return false;
-  history.push(captureSnapshot());
-  const target = nodes.value[idx]!;
-  const updated: StudioFlowNode = { ...target, data: { ...target.data!, disabled: !target.data!.disabled } };
-  const next = nodes.value.slice();
-  next[idx] = updated;
-  nodes.value = next;
-  syncHistoryFlags();
-  if (selectedNodeId.value === nodeId) emit('selection-change', toFlowOperatorNode(updated));
-  markStructureChanged();
-  return true;
-}
-
-function copySelectedNodes(): boolean {
-  const ids = new Set(getSelectedNodeIds());
-  if (ids.size === 0) return false;
-  const pickedNodes = nodes.value.filter((n) => ids.has(n.id));
-  const pickedEdges = edges.value.filter((e) => ids.has(e.source) && ids.has(e.target));
-  clipboard.value = { nodes: clonePlain(pickedNodes), edges: clonePlain(pickedEdges) };
-  pushToast(`已复制 ${pickedNodes.length} 个算子节点`, 'info', 1800);
-  return true;
-}
-
-function pasteClipboardNodes(): boolean {
-  if (props.readOnly || !clipboard.value || clipboard.value.nodes.length === 0) return false;
-  history.push(captureSnapshot());
-  const dup = duplicateSubgraph(clipboard.value.nodes, clipboard.value.edges, 48, 128);
-  nodes.value = [...nodes.value.map((n) => ({ ...n, selected: false })), ...dup.nodes];
-  edges.value = [...edges.value.map((e) => ({ ...e, selected: false })), ...dup.edges];
-  clipboard.value = { nodes: clonePlain(dup.nodes), edges: clonePlain(dup.edges) };
-  syncHistoryFlags();
-  emitSelection(dup.nodes[0]?.id ?? null);
-  markStructureChanged();
-  return true;
-}
-
-function duplicateNodeOrSelection(targetNodeId?: string): boolean {
-  if (props.readOnly) return false;
-  const ids = targetNodeId ? new Set([targetNodeId]) : new Set(getSelectedNodeIds());
-  const pickedNodes = nodes.value.filter((n) => ids.has(n.id));
-  if (pickedNodes.length === 0) return false;
-  const pickedEdges = edges.value.filter((e) => ids.has(e.source) && ids.has(e.target));
-  history.push(captureSnapshot());
-  const dup = duplicateSubgraph(pickedNodes, pickedEdges, 48, 128);
-  nodes.value = [...nodes.value.map((n) => ({ ...n, selected: false })), ...dup.nodes];
-  edges.value = [...edges.value.map((e) => ({ ...e, selected: false })), ...dup.edges];
-  syncHistoryFlags();
-  emitSelection(dup.nodes[0]?.id ?? null);
-  markStructureChanged();
-  return true;
-}
-
-function undo(): boolean {
-  if (props.readOnly) return false;
-  const prev = history.undo(captureSnapshot());
-  if (!prev) return false;
-  nodes.value = prev.nodes;
-  edges.value = prev.edges;
-  syncHistoryFlags();
-  emitSelection(selectedNodeId.value && nodes.value.some((n) => n.id === selectedNodeId.value) ? selectedNodeId.value : null);
-  markStructureChanged();
-  return true;
-}
-
-function redo(): boolean {
-  if (props.readOnly) return false;
-  const next = history.redo(captureSnapshot());
-  if (!next) return false;
-  nodes.value = next.nodes;
-  edges.value = next.edges;
-  syncHistoryFlags();
-  emitSelection(selectedNodeId.value && nodes.value.some((n) => n.id === selectedNodeId.value) ? selectedNodeId.value : null);
-  markStructureChanged();
-  return true;
+  activeConnection.value = null;
+  mutations.connectPorts(connection);
 }
 
 function openNodeHelp(nodeId: string): void {
@@ -348,24 +283,6 @@ function handlePaneContextMenu(event: MouseEvent): void {
   contextMenu.value = { open: true, kind: 'pane', x: pos.x, y: pos.y, nodeId: null };
 }
 
-function handleNodeDragStop(): void {
-  if (props.readOnly || !dragStartSnapshot) {
-    dragStartSnapshot = null;
-    return;
-  }
-  const before = dragStartSnapshot;
-  dragStartSnapshot = null;
-  const moved = before.nodes.some((prev) => {
-    const curr = nodes.value.find((n) => n.id === prev.id);
-    return curr && (Math.round(curr.position.x) !== Math.round(prev.position.x) || Math.round(curr.position.y) !== Math.round(prev.position.y));
-  });
-  if (moved) {
-    history.push(before);
-    syncHistoryFlags();
-    markStructureChanged();
-  }
-}
-
 function setViewportTransform(scale: number, offset: { x: number; y: number }): void {
   const clamped = Math.max(0.25, Math.min(2.5, scale));
   void vueFlow.setViewport({ x: -offset.x * clamped, y: -offset.y * clamped, zoom: clamped });
@@ -378,37 +295,10 @@ function zoomBy(factor: number): void {
   zoomPercent.value = Math.round(next * 100);
 }
 
-function resetZoom(): void {
-  void vueFlow.zoomTo(1, { duration: 120 });
-  zoomPercent.value = 100;
-}
-
-function fitToView(): void {
-  if (nodes.value.length === 0) {
-    void vueFlow.setViewport({ x: 0, y: 0, zoom: 1 });
-    zoomPercent.value = 100;
-    return;
-  }
-  void vueFlow.fitView({ padding: 0.16, minZoom: 0.45, maxZoom: 1.1, duration: 150 });
-  void nextTick(syncZoomBadge);
-}
-
+function resetZoom(): void { void vueFlow.zoomTo(1, { duration: 120 }); zoomPercent.value = 100; }
 const resizeCanvas = () => { hostWidth.value = hostRef.value?.clientWidth || hostWidth.value; };
 const setDecisionConfiguration = (c: Record<string, unknown> | null) => { decisionConfig.value = c ? clonePlain(c) : null; };
 const setGlobalVariableSchema = (s: Record<string, unknown> | null) => { globalVarSchema.value = s ? clonePlain(s) : null; };
-
-function getViewState() {
-  const vp = vueFlow.viewport.value;
-  const scale = Number.isFinite(vp.zoom) && vp.zoom > 0 ? vp.zoom : 1;
-  return {
-    selectedNode: selectedNodeId.value,
-    selectedConnection: selectedEdgeId.value,
-    scale,
-    offset: { x: Number.isFinite(vp.x) ? -vp.x / scale : 0, y: Number.isFinite(vp.y) ? -vp.y / scale : 0 },
-    nodeCount: nodes.value.length,
-    connectionCount: edges.value.length,
-  };
-}
 
 function handleDragOver(event: DragEvent): void {
   if (props.readOnly) return;
@@ -431,16 +321,15 @@ function handleDrop(event: DragEvent): void {
   }
   if (!operator && rawType) operator = props.operatorMap.get(rawType.trim());
   if (!operator) return;
-
   event.preventDefault();
   const rect = hostRef.value?.getBoundingClientRect() ?? { left: 0, top: 0 };
   const vs = getViewState();
-  const world = screenClientPointToWorld(event.clientX, event.clientY, rect, vs.offset, vs.scale, { width: 104, height: 42 });
-  if (addOperatorAt(operator, world.x, world.y)) emit('operator-dropped', operator);
+  const world = screenClientPointToWorld(event.clientX, event.clientY, rect, vs.offset, vs.scale, { width: 118, height: 48 });
+  if (mutations.addOperatorAt(operator, world.x, world.y)) emit('operator-dropped', operator);
 }
 
 function handleWindowKeyDown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') { closeContextMenu(); return; }
+  if (event.key === 'Escape') { closeContextMenu(); activeConnection.value = null; return; }
   const el = event.target instanceof Element ? event.target : null;
   const tag = el?.tagName?.toLowerCase();
   if (props.readOnly || tag === 'input' || tag === 'textarea' || tag === 'select' ||
@@ -449,14 +338,14 @@ function handleWindowKeyDown(event: KeyboardEvent): void {
 
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
-  if (mod && key === 'z' && !event.shiftKey && canUndo.value) { event.preventDefault(); undo(); }
-  else if (((mod && key === 'y') || (mod && event.shiftKey && key === 'z')) && canRedo.value) { event.preventDefault(); redo(); }
-  else if (mod && key === 'c' && getSelectedNodeIds().length > 0) { event.preventDefault(); copySelectedNodes(); }
-  else if (mod && key === 'v' && clipboard.value?.nodes.length) { event.preventDefault(); pasteClipboardNodes(); }
-  else if (mod && key === 'd' && getSelectedNodeIds().length > 0) { event.preventDefault(); duplicateNodeOrSelection(); }
+  if (mod && key === 'z' && !event.shiftKey && mutations.canUndo.value) { event.preventDefault(); mutations.undo(); }
+  else if (((mod && key === 'y') || (mod && event.shiftKey && key === 'z')) && mutations.canRedo.value) { event.preventDefault(); mutations.redo(); }
+  else if (mod && key === 'c' && getSelectedNodeIds().length > 0) { event.preventDefault(); mutations.copySelectedNodes(); }
+  else if (mod && key === 'v' && mutations.clipboard.value?.nodes.length) { event.preventDefault(); mutations.pasteClipboardNodes(); }
+  else if (mod && key === 'd' && getSelectedNodeIds().length > 0) { event.preventDefault(); mutations.duplicateNodeOrSelection(); }
   else if ((event.key === 'Delete' || event.key === 'Backspace') && (getSelectedNodeIds().length > 0 || selectedEdgeId.value)) {
     event.preventDefault();
-    deleteSelection();
+    mutations.deleteSelection();
   }
 }
 
@@ -466,9 +355,15 @@ function handleDocumentMouseDown(event: MouseEvent): void {
   closeContextMenu();
 }
 
+function resolveMiniMapNodeColor(node: { selected?: boolean; data?: { disabled?: boolean; operatorType?: string; category?: string } }): string {
+  if (node.selected) return 'var(--cv-action)';
+  if (node.data?.disabled) return 'var(--cv-fg-subtle)';
+  return resolveNodeVisualPreset(node.data?.operatorType ?? '', node.data?.category).accent;
+}
+
 watch(() => props.flow, (nextFlow) => syncFlowIntoCanvas(nextFlow));
 watch(() => props.globalVariables, (nextSchema) => setGlobalVariableSchema(nextSchema ?? null));
-watch(() => props.readOnly, (ro) => { if (ro) { isDragOver.value = false; closeContextMenu(); } });
+watch(() => props.readOnly, (ro) => { if (ro) { isDragOver.value = false; activeConnection.value = null; closeContextMenu(); } });
 watch(() => vueFlow.viewport.value.zoom, syncZoomBadge);
 
 onMounted(() => {
@@ -496,10 +391,25 @@ onUnmounted(() => {
 });
 
 defineExpose({
-  serializeFlow, patchNodeParameters, addOperator, addOperatorAt, selectNode,
-  setDecisionConfiguration, setGlobalVariableSchema, fitToView, resizeCanvas,
-  setViewportTransform, getViewState, undo, redo, duplicateNodeOrSelection,
-  deleteSelection, toggleNodeDisabled,
+  serializeFlow,
+  patchNodeParameters: mutations.patchNodeParameters,
+  addOperator: mutations.addOperator,
+  addOperatorAt: mutations.addOperatorAt,
+  selectNode,
+  setDecisionConfiguration,
+  setGlobalVariableSchema,
+  fitToView,
+  resizeCanvas,
+  setViewportTransform,
+  getViewState,
+  undo: mutations.undo,
+  redo: mutations.redo,
+  duplicateNodeOrSelection: mutations.duplicateNodeOrSelection,
+  deleteSelection: mutations.deleteSelection,
+  toggleNodeDisabled: mutations.toggleNodeDisabled,
+  toggleNodeExpanded: mutations.toggleNodeExpanded,
+  autoLayout: mutations.autoLayout,
+  deleteEdgeById: mutations.deleteEdgeById,
 });
 </script>
 
@@ -521,6 +431,7 @@ defineExpose({
       :max-zoom="2.5"
       :snap-to-grid="true"
       :snap-grid="[16, 16]"
+      :connection-radius="24"
       :nodes-draggable="!readOnly"
       :nodes-connectable="!readOnly"
       :elements-selectable="true"
@@ -530,19 +441,25 @@ defineExpose({
       :delete-key-code="null"
       class="h-full w-full cv-vue-flow"
       @connect="handleConnect"
+      @connect-start="handleConnectStart"
+      @connect-end="handleConnectEnd"
       @node-click="(evt) => { closeContextMenu(); selectedEdgeId = null; emitSelection(evt.node.id); }"
       @edge-click="(evt) => selectEdge(evt.edge.id)"
       @pane-click="() => { closeContextMenu(); selectedEdgeId = null; if (selectedNodeId !== null) emitSelection(null); }"
       @node-context-menu="handleNodeContextMenu"
       @pane-context-menu="handlePaneContextMenu"
-      @node-drag-start="() => { closeContextMenu(); if (!readOnly) dragStartSnapshot = captureSnapshot(); }"
-      @node-drag-stop="handleNodeDragStop"
+      @node-drag-start="() => { closeContextMenu(); mutations.beginNodeDrag(); }"
+      @node-drag-stop="mutations.endNodeDrag"
     >
       <template #node-operator="nodeProps">
         <OperatorFlowNode v-bind="nodeProps" />
       </template>
 
-      <Background variant="dots" :gap="20" :size="1.25" pattern-color="var(--flow-canvas-grid)" />
+      <template #edge-studio="edgeProps">
+        <FlowEdge v-bind="edgeProps" />
+      </template>
+
+      <Background variant="dots" :gap="20" :size="1.2" pattern-color="var(--flow-canvas-grid)" />
 
       <MiniMap
         v-if="showMinimap"
@@ -550,15 +467,16 @@ defineExpose({
         zoomable
         position="bottom-right"
         class="cv-vf-minimap"
-        :node-color="(n) => (n.selected ? 'var(--cv-action)' : (n.data?.disabled ? 'var(--cv-fg-subtle)' : (n.data?.color || '#3b82f6')))"
+        :node-color="resolveMiniMapNodeColor"
       />
     </VueFlow>
 
     <FlowCanvasOverlayControls
       :read-only="readOnly"
-      :can-undo="canUndo"
-      :can-redo="canRedo"
-      :can-paste="Boolean(clipboard && clipboard.nodes.length > 0)"
+      :can-undo="mutations.canUndo.value"
+      :can-redo="mutations.canRedo.value"
+      :can-paste="Boolean(mutations.clipboard.value && mutations.clipboard.value.nodes.length > 0)"
+      :can-auto-layout="!readOnly && nodes.length > 1"
       :box-select-mode="boxSelectMode"
       :zoom-percent="zoomPercent"
       :show-minimap="showMinimap"
@@ -571,8 +489,9 @@ defineExpose({
       :help-content="nodeHelp.content"
       :incompatible-edges="incompatibleEdges"
       :selected-edge-id="selectedEdgeId"
-      @undo="undo"
-      @redo="redo"
+      @undo="mutations.undo"
+      @redo="mutations.redo"
+      @auto-layout="mutations.autoLayout"
       @toggle-box-select="boxSelectMode = !boxSelectMode"
       @zoom-in="zoomBy(1.15)"
       @zoom-out="zoomBy(1 / 1.15)"
@@ -581,11 +500,11 @@ defineExpose({
       @toggle-minimap="minimapOverride = !showMinimap"
       @close-menu="closeContextMenu"
       @run-node="(id) => emit('run-node', id)"
-      @toggle-disabled="toggleNodeDisabled"
-      @duplicate-node="duplicateNodeOrSelection"
+      @toggle-disabled="mutations.toggleNodeDisabled"
+      @duplicate-node="mutations.duplicateNodeOrSelection"
       @open-help="openNodeHelp"
-      @delete-selection="deleteSelection"
-      @paste-nodes="pasteClipboardNodes"
+      @delete-selection="mutations.deleteSelection"
+      @paste-nodes="mutations.pasteClipboardNodes"
       @update:help-open="(v) => (nodeHelp.open = v)"
       @copy-help="copyNodeHelp"
       @select-incompatible-edge="selectEdge"

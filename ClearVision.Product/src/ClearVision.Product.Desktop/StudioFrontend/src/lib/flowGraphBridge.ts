@@ -1,13 +1,13 @@
-import type { Edge, Node } from '@vue-flow/core';
+import { MarkerType, type Edge, type Node } from '@vue-flow/core';
 import {
   arePortTypesCompatible,
   findIncompatibleFlowEdges,
-  getPortTypeColor,
   getPortTypeMismatchMessage,
   normalizePortType,
   resolveCanonicalPortType,
   type IncompatibleFlowEdgeDiagnostic,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
+import { getRefinedPortColor } from '@/lib/flowNodeVisuals';
 import {
   buildOperatorNodeConfig,
   getOperatorColor,
@@ -257,16 +257,22 @@ export function deserializeFlowToGraph(
       ? ''
       : getPortTypeMismatchMessage(sourceType, targetType);
     const stroke = isCompatible
-      ? getPortTypeColor(sourceType) || '#5ac8fa'
-      : '#ef4444';
+      ? getRefinedPortColor(sourceType)
+      : '#d12f3f';
     edges.push({
       id,
       source: sourceId,
       target: targetId,
       sourceHandle: sourcePort.id,
       targetHandle: targetPort.id,
-      type: 'default',
+      type: 'studio',
       animated: false,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        width: 15,
+        height: 15,
+        color: stroke,
+      },
       style: isCompatible
         ? { stroke, strokeWidth: 2 }
         : { stroke, strokeWidth: 2, strokeDasharray: '6 4' },
