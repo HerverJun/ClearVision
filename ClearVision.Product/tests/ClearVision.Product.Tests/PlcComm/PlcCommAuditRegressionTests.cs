@@ -27,7 +27,7 @@ public sealed class PlcCommAuditRegressionTests
     }
 
     [Fact]
-    public async Task WriteStringAsync_ShouldPadOddAsciiLengthAndRejectEmpty()
+    public async Task WriteStringAsync_ByteOrientedProtocol_ShouldNotPadOddAsciiLength()
     {
         byte[]? captured = null;
         using var client = new StubPlcClient
@@ -40,8 +40,30 @@ public sealed class PlcCommAuditRegressionTests
         };
         await client.ConnectAsync();
 
-        var emptyResult = await client.WriteStringAsync("D100", string.Empty);
+        var emptyResult = await client.WriteStringAsync("DB1.DBB0", string.Empty);
         emptyResult.IsSuccess.Should().BeFalse();
+
+        var oddResult = await client.WriteStringAsync("DB1.DBB0", "ABC");
+        oddResult.IsSuccess.Should().BeTrue();
+        captured.Should().NotBeNull();
+        captured!.Length.Should().Be(3);
+        Encoding.ASCII.GetString(captured).Should().Be("ABC");
+    }
+
+    [Fact]
+    public async Task WriteStringAsync_WordOrientedProtocol_ShouldPadOddAsciiLength()
+    {
+        byte[]? captured = null;
+        using var client = new StubPlcClient
+        {
+            WordAlignedStringWrite = true,
+            WriteHandler = (_, data) =>
+            {
+                captured = data;
+                return Task.FromResult(OperateResult.Success());
+            }
+        };
+        await client.ConnectAsync();
 
         var oddResult = await client.WriteStringAsync("D100", "ABC");
         oddResult.IsSuccess.Should().BeTrue();
@@ -49,6 +71,20 @@ public sealed class PlcCommAuditRegressionTests
         captured!.Length.Should().Be(4);
         Encoding.ASCII.GetString(captured, 0, 3).Should().Be("ABC");
         captured[3].Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SiemensS7Client_WriteStringAsync_ShouldPreserveExactOddByteLength()
+    {
+        using var client = new RecordingS7Client();
+        await client.ConnectAsync();
+
+        var result = await client.WriteStringAsync("DB1.DBB0", "ABC");
+
+        result.IsSuccess.Should().BeTrue();
+        client.LastWrittenBytes.Should().NotBeNull();
+        client.LastWrittenBytes!.Length.Should().Be(3);
+        Encoding.ASCII.GetString(client.LastWrittenBytes).Should().Be("ABC");
     }
 
     [Fact]
@@ -96,6 +132,8 @@ public sealed class PlcCommAuditRegressionTests
 
         public override int DefaultPort => 502;
         protected override bool UsesManagedTcpTransport => false;
+        public bool WordAlignedStringWrite { get; init; }
+        protected override bool RequiresWordAlignedStringWrite(string address) => WordAlignedStringWrite;
         private bool _connected;
         public override bool IsConnected => _connected;
         public int DisconnectCount { get; private set; }
@@ -139,6 +177,7 @@ public sealed class PlcCommAuditRegressionTests
         }
 
         public List<string> WrittenBitAddresses { get; } = [];
+        public byte[]? LastWrittenBytes { get; private set; }
 
         protected override Task<bool> ConnectCoreAsync(CancellationToken ct) => Task.FromResult(true);
 
@@ -149,6 +188,12 @@ public sealed class PlcCommAuditRegressionTests
         protected override Task<OperateResult> WriteBoolProtocolAsync(string address, bool value, CancellationToken ct)
         {
             WrittenBitAddresses.Add(address);
+            return Task.FromResult(OperateResult.Success());
+        }
+
+        protected override Task<OperateResult> WriteBytesProtocolAsync(string address, byte[] value, CancellationToken ct)
+        {
+            LastWrittenBytes = value;
             return Task.FromResult(OperateResult.Success());
         }
     }

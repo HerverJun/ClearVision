@@ -230,7 +230,8 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         ExecutionSnapshot snapshot,
         CancellationToken cancellationToken)
     {
-        if (snapshot.Source == ExecutionSnapshotSource.RuntimePackage || _projectSaveCoordinator == null)
+        if (snapshot.Source is ExecutionSnapshotSource.RuntimePackage or ExecutionSnapshotSource.SandboxDraft ||
+            _projectSaveCoordinator == null)
         {
             return null;
         }
@@ -249,7 +250,8 @@ public sealed class GovernedFlowExecutionService : IFlowExecutionService, IFlowD
         ExecutionSnapshot snapshot,
         CancellationToken cancellationToken)
     {
-        if (snapshot.Source == ExecutionSnapshotSource.RuntimePackage || _projectRepository == null)
+        if (snapshot.Source is ExecutionSnapshotSource.RuntimePackage or ExecutionSnapshotSource.SandboxDraft ||
+            _projectRepository == null)
         {
             return null;
         }

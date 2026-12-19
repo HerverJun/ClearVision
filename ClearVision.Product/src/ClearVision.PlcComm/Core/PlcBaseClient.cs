@@ -371,6 +371,8 @@ public abstract class PlcBaseClient : IPlcClient
         return OperateResult<string>.Success(str);
     }
 
+    protected virtual bool RequiresWordAlignedStringWrite(string address) => false;
+
     public async Task<OperateResult> WriteStringAsync(string address, string value, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(value))
@@ -378,9 +380,11 @@ public abstract class PlcBaseClient : IPlcClient
             return OperateResult.Failure("Write value cannot be empty.");
         }
 
-        // 字协议（MC/FINS）要求偶数字节长度，奇数 ASCII 字符串自动补 '\0' 对齐到字边界
-        var paddedLength = (value.Length + 1) & ~1;
-        var bytes = ByteTransform.GetBytes(value, paddedLength, Encoding.ASCII);
+        // 仅在字对齐协议（如 MC/FINS 字地址）下对奇数 ASCII 字符串补 '\0' 对齐到字边界，避免按字节直写协议（如 S7）覆写相邻字段
+        var targetLength = RequiresWordAlignedStringWrite(address)
+            ? ((value.Length + 1) & ~1)
+            : value.Length;
+        var bytes = ByteTransform.GetBytes(value, targetLength, Encoding.ASCII);
         return await WriteAsync(address, bytes, ct);
     }
 

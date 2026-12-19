@@ -44,7 +44,7 @@ public sealed class ServerExecutionResourceAuthority : IExecutionResourceAuthori
     public ExecutionResourceAuthorityResult Validate(ExecutionSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.Source == ExecutionSnapshotSource.Draft &&
+        if (snapshot.Source is ExecutionSnapshotSource.Draft or ExecutionSnapshotSource.SandboxDraft &&
             snapshot.ExternalCapabilities == ExecutionSideEffect.None)
         {
             return ExecutionResourceAuthorityResult.Allow();

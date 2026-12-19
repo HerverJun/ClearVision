@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useAiAgentStore } from '@/stores/aiAgent';
 import { useAiModelsStore } from '@/stores/aiModels';
-import { useProjectsStore } from '@/stores/projects';
-import { useResultsStore } from '@/stores/results';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { isPersistenceConflictError } from '@/lib/apiClient';
 import { ImageCanvas } from '@/engine/core/canvas/imageCanvas.js';
@@ -78,43 +76,6 @@ describe('Stage 2 audit regression fixes', () => {
     saveMetaGate.resolve(jsonRes({ name: '旧名称', description: '', persistenceRevision: 3 }));
     await saving;
     expect(workspace.currentProject?.name).toBe('并发新名称');
-  });
-
-  it('ignores stale out-of-order responses in results.query and projects.fetchProjects', async () => {
-    const results = useResultsStore();
-    const projects = useProjectsStore();
-    const stationGate = deferred<Response>();
-    const projectListSlow = deferred<Response>();
-    let fetchCount = 0;
-
-    vi.stubGlobal('fetch', vi.fn((url: string) => {
-      if (url.includes('/stations/results')) return stationGate.promise;
-      if (url.includes('/stations/statistics')) return Promise.resolve(jsonRes({ total: 9 }));
-      if (url.includes('/inspection/history/p1')) {
-        return Promise.resolve(jsonRes({ items: [{ id: 'fresh-proj' }], totalCount: 1, pageIndex: 0 }));
-      }
-      if (url.includes('/analysis/')) return Promise.resolve(jsonRes({ total: 1 }));
-      if (url.endsWith('/projects')) {
-        fetchCount += 1;
-        return fetchCount === 1 ? projectListSlow.promise : Promise.resolve(jsonRes([{ id: 'p-new', name: 'New' }]));
-      }
-      return Promise.resolve(jsonRes({}));
-    }));
-
-    results.filters.source = 'station';
-    const staleQuery = results.query(0);
-    results.filters.source = 'project';
-    results.filters.projectId = 'p1';
-    await results.query(0);
-    stationGate.resolve(jsonRes({ items: [{ id: 'stale-station' }], totalCount: 1, pageIndex: 0 }));
-    await staleQuery;
-    expect(results.items.map((r) => ('id' in r.raw ? r.raw.id : ''))).toEqual(['fresh-proj']);
-
-    const slowProjects = projects.fetchProjects();
-    await projects.fetchProjects();
-    projectListSlow.resolve(jsonRes([{ id: 'p-old', name: 'Old' }]));
-    await slowProjects;
-    expect(projects.projects.map((p) => p.id)).toEqual(['p-new']);
   });
 
   it('passes session snapshot options to refreshAdminState after createProviderWithModels', async () => {

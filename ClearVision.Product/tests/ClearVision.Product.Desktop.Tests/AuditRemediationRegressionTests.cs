@@ -75,6 +75,16 @@ public sealed class AuditRemediationRegressionTests
             invalidBeforeDelivery.Should().BeNull();
 
             store.PollCommand("station-cmd").Should().NotBeNull();
+            var accepted = store.ReportCommandResult("station-cmd", new StationCommandResultDto
+            {
+                CommandId = cmd.CommandId,
+                StationId = "station-cmd",
+                Status = StationCommandStatus.Accepted,
+                ProgressPercent = 10,
+                Message = "accepted"
+            });
+            accepted.Should().NotBeNull();
+
             var completed = store.ReportCommandResult("station-cmd", new StationCommandResultDto
             {
                 CommandId = cmd.CommandId,

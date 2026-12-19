@@ -29,6 +29,9 @@ public class OmronFinsClient : PlcBaseClient
 
     public override int DefaultPort => 9600;
 
+    protected override bool RequiresWordAlignedStringWrite(string address) =>
+        _addressParser.Parse(address) is { IsSuccess: true, Content.DataType: not PlcDataType.Bit };
+
     public byte ClientNode => _clientNode;
     public byte ServerNode => _serverNode;
 

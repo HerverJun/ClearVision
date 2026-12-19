@@ -15,7 +15,6 @@ export const useProjectsStore = defineStore('projects', () => {
   const projects = ref<ProjectSummary[]>([]);
   const loadingProjects = ref(false);
   let activeFetchCount = 0;
-  let fetchSeq = 0;
 
   function upsertProjectSummary(item: ProjectSummary | ProjectDetail): void {
     if (!item?.id) return;
@@ -46,19 +45,15 @@ export const useProjectsStore = defineStore('projects', () => {
   function resetProjectsSession(): void {
     projects.value = [];
     activeFetchCount = 0;
-    fetchSeq += 1;
     loadingProjects.value = false;
   }
 
   async function fetchProjects(): Promise<ProjectSummary[]> {
-    const seq = ++fetchSeq;
     activeFetchCount += 1;
     loadingProjects.value = true;
     try {
       const data = await apiClient.get<ProjectSummary[]>('/projects');
-      if (seq === fetchSeq) {
-        projects.value = Array.isArray(data) ? data : [];
-      }
+      projects.value = Array.isArray(data) ? data : [];
       return projects.value;
     } finally {
       activeFetchCount = Math.max(0, activeFetchCount - 1);

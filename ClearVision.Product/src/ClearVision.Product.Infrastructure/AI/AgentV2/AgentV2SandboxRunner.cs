@@ -147,7 +147,7 @@ public sealed class AgentV2SandboxRunner
             projectId: clonedFlow.Id != Guid.Empty ? clonedFlow.Id : debugOptions.DebugSessionId,
             flow: clonedFlow,
             persistenceRevision: 0,
-            source: ExecutionSnapshotSource.Draft,
+            source: ExecutionSnapshotSource.SandboxDraft,
             runMode: ExecutionRunMode.Debug,
             sessionId: debugOptions.DebugSessionId);
 

@@ -20,7 +20,8 @@ public enum ExecutionSnapshotSource
     Draft = 1,
     RuntimePackage = 2,
     ShadowBaseline = 3,
-    ShadowCandidate = 4
+    ShadowCandidate = 4,
+    SandboxDraft = 5
 }
 
 /// <summary>Execution intent used by the single side-effect policy.</summary>

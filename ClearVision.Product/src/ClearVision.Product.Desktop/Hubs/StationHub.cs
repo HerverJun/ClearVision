@@ -123,6 +123,12 @@ public sealed class StationHub : Hub
         return Task.FromResult(_registryService.UpsertLogSummary(Context.ConnectionId, log));
     }
 
+    public Task<StationReplayCursorDto> GetReplayCursor(string stationId)
+    {
+        stationId = EnsureAuthorizedForStation(stationId);
+        return Task.FromResult(_registryService.GetReplayCursor(stationId));
+    }
+
     public Task<StationCommandDto?> PollCommand(string stationId)
     {
         stationId = EnsureAuthorizedForStation(stationId);

@@ -264,6 +264,88 @@ public sealed class RuntimeAuditFixesTests
         admission.Violations.Should().ContainSingle(v => v.OperatorType == OperatorType.TextSave);
     }
 
+    [Fact]
+    public async Task GovernedFlowExecutionService_SandboxDraft_ShouldAllowProjectIndependentSideEffectFreeDebugRun()
+    {
+        var flow = new OperatorFlow("agent-v2-sandbox-draft");
+        flow.AddOperator(new Operator(Guid.NewGuid(), "ResultJudgment", OperatorType.ResultJudgment, 0, 0));
+
+        var engine = Substitute.For<IFlowExecutionEngine>();
+        engine.ValidateFlow(Arg.Any<OperatorFlow>()).Returns(new FlowValidationResult { IsValid = true });
+        engine.ExecuteFlowDebugAsync(
+                Arg.Any<OperatorFlow>(),
+                Arg.Any<DebugOptions>(),
+                Arg.Any<Dictionary<string, object>?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new FlowDebugExecutionResult
+            {
+                DebugSessionId = Guid.NewGuid(),
+                IsSuccess = true
+            });
+
+        var projectRepo = Substitute.For<IProjectRepository>();
+        projectRepo.GetByIdFreshAsync(Arg.Any<Guid>()).Returns((Project?)null);
+        var governed = new GovernedFlowExecutionService(
+            engine,
+            new ServerExecutionResourceAuthority(configurationService: null),
+            projectRepo);
+
+        var snapshot = new ExecutionSnapshot(
+            projectId: flow.Id,
+            flow: flow,
+            persistenceRevision: 0,
+            source: ExecutionSnapshotSource.SandboxDraft,
+            runMode: ExecutionRunMode.Debug);
+
+        var result = await governed.ExecuteDebugWithSnapshotAsync(
+            snapshot,
+            new DebugOptions { DebugSessionId = Guid.NewGuid() });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        await projectRepo.DidNotReceive().GetByIdFreshAsync(Arg.Any<Guid>());
+    }
+
+    [Fact]
+    public void ExecutionAuthorityMatrix_SandboxDraft_ShouldRejectExternalSideEffectsOperatorAndFormalMode()
+    {
+        var ioFlow = new OperatorFlow("sandbox-with-io");
+        ioFlow.AddOperator(new Operator(Guid.NewGuid(), "SaveText", OperatorType.TextSave, 0, 0));
+
+        var ioSnapshot = new ExecutionSnapshot(
+            projectId: ioFlow.Id,
+            flow: ioFlow,
+            persistenceRevision: 0,
+            source: ExecutionSnapshotSource.SandboxDraft,
+            runMode: ExecutionRunMode.Debug);
+        var ioDecision = ExecutionAuthorityMatrix.Validate(ioSnapshot);
+        ioDecision.Allowed.Should().BeFalse();
+        ioDecision.Code.Should().Be("ADMISSION_SANDBOX_SIDE_EFFECT_BLOCKED");
+
+        var pureFlow = new OperatorFlow("sandbox-pure");
+        pureFlow.AddOperator(new Operator(Guid.NewGuid(), "ResultJudgment", OperatorType.ResultJudgment, 0, 0));
+
+        var formalSnapshot = new ExecutionSnapshot(
+            projectId: pureFlow.Id,
+            flow: pureFlow,
+            persistenceRevision: 0,
+            source: ExecutionSnapshotSource.SandboxDraft,
+            runMode: ExecutionRunMode.FormalPrimary);
+        var formalDecision = ExecutionAuthorityMatrix.Validate(formalSnapshot);
+        formalDecision.Allowed.Should().BeFalse();
+        formalDecision.Code.Should().Be("ADMISSION_SOURCE_MODE_MISMATCH");
+
+        var operatorSnapshot = new ExecutionSnapshot(
+            projectId: pureFlow.Id,
+            flow: pureFlow,
+            persistenceRevision: 0,
+            source: ExecutionSnapshotSource.SandboxDraft,
+            runMode: ExecutionRunMode.Debug,
+            principal: new ExecutionPrincipal("op-1", "Operator User", "Operator", true));
+        var operatorDecision = ExecutionAuthorityMatrix.Validate(operatorSnapshot);
+        operatorDecision.Allowed.Should().BeFalse();
+        operatorDecision.Code.Should().Be("ADMISSION_OPERATOR_AUTHORITATIVE_SOURCE_REQUIRED");
+    }
+
     private static async Task<RuntimePackageExportResult> ExportMinimalPackageAsync(string root, string name)
     {
         var exporter = new RuntimePackageExporter(new OperatorFactory(), NullLogger<RuntimePackageExporter>.Instance);
