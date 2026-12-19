@@ -32,6 +32,24 @@ const labelY = computed(() => pathData.value[2]);
 const isIncompatible = computed(() => props.data?.isCompatible === false);
 const isReadOnly = computed(() => Boolean(overlay?.readOnly.value));
 const isActive = computed(() => Boolean(props.selected) || hovered.value);
+const activeHoveredNodeId = computed(() =>
+  overlay?.activeConnection.value ? null : (overlay?.hoveredNodeId.value ?? null)
+);
+const isDirectToHoveredNode = computed(
+  () =>
+    activeHoveredNodeId.value !== null &&
+    (props.source === activeHoveredNodeId.value || props.target === activeHoveredNodeId.value)
+);
+const isDimmedByNodeHover = computed(
+  () =>
+    activeHoveredNodeId.value !== null &&
+    !isDirectToHoveredNode.value &&
+    !isActive.value &&
+    !isIncompatible.value
+);
+const edgeTraceState = computed<'direct' | 'dimmed' | 'normal'>(() =>
+  isDirectToHoveredNode.value ? 'direct' : isDimmedByNodeHover.value ? 'dimmed' : 'normal'
+);
 
 const computedEdgeStyle = computed(() => {
   const base = (props.style ?? {}) as Record<string, unknown>;
@@ -41,11 +59,12 @@ const computedEdgeStyle = computed(() => {
     : isActive.value
       ? 'var(--cv-action)'
       : baseStroke;
+  const strokeWidth = isDirectToHoveredNode.value ? 2.8 : isActive.value ? 2.6 : 2;
 
   return {
     ...base,
     stroke,
-    strokeWidth: isActive.value ? 2.6 : 2,
+    strokeWidth,
     ...(isIncompatible.value ? { strokeDasharray: '6 4' } : {}),
   };
 });
@@ -59,6 +78,8 @@ function handleDeleteEdge(): void {
 <template>
   <g
     class="cv-studio-edge-group"
+    :data-edge-trace="edgeTraceState"
+    :style="{ opacity: isDimmedByNodeHover ? 0.28 : 1 }"
     @mouseenter="hovered = true"
     @mouseleave="hovered = false"
   >
@@ -74,7 +95,6 @@ function handleDeleteEdge(): void {
     <BaseEdge
       :id="id"
       :path="edgePath"
-      :marker-end="markerEnd"
       :style="computedEdgeStyle"
     />
   </g>

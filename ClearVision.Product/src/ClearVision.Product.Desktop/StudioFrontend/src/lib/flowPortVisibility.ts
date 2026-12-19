@@ -97,7 +97,15 @@ const PRIMARY_RESULT_PORT_NAMES = new Set([
 ]);
 
 const DIAGNOSTIC_PORT_NAME_RE =
-  /^(requested|resolved|omitted|allsample|inlier|outlier|normalized|raw|subpixel|peakcurvature|taskresolution|modelsource|modelprovenance|postprocess|diagnostics|statuscode|statusmessage|failurereason|skipreason|writeskipped|updatedat|updatedby|readsource|variableid|version|outputformat|compensationmode|analysismode|measurementtype|transformmodel|robustmode|angleconstraint|missingresponse|parseerror|requestpayload|cyclecount|exists|stderror|medianabsolute|modebin|medianbin|peakbin|nonzero|samplecount|cornersinside|arearatio|ambiguity|stability|verificationpassed|caliperfit|slotdistances|rowcount|unassigned|assignment|originalimage|classmaskcount|presentclasses|classificationtopk|classificationresult|tasktype|missinglabels|duplicatelabels)/i;
+  /^(requested|resolved|omitted|allsample|inlier|outlier|normalized|raw|subpixel|peakcurvature|taskresolution|modelsource|modelprovenance|postprocess|diagnostics|statuscode|statusmessage|failurereason|skipreason|writeskipped|updatedat|updatedby|readsource|variableid|version|outputformat|compensationmode|analysismode|measurementtype|transformmodel|robustmode|angleconstraint|missingresponse|parseerror|requestpayload|cyclecount|exists|stderror|medianabsolute|modebin|medianbin|peakbin|valleybin|nonzero|samplecount|cornersinside|arearatio|ambiguity|stability|verificationpassed|caliperfit|slotdistances|rowcount|unassigned|assignment|originalimage|classmaskcount|presentclasses|classificationtopk|classificationresult|tasktype|missinglabels|duplicatelabels|filtermode|calibrationasset|calibrationcontenthash)/i;
+
+const DIAGNOSTIC_PORT_SUFFIX_RE =
+  /(diagnostics|evidence|failurereason|rejectedreason|provenance)$/i;
+
+export function isDiagnosticOutputPort(port: FlowPortData): boolean {
+  const name = String(port.name || '');
+  return DIAGNOSTIC_PORT_NAME_RE.test(name) || DIAGNOSTIC_PORT_SUFFIX_RE.test(name);
+}
 
 function readParameterString(
   parameters: OperatorParameter[] | undefined,
@@ -116,16 +124,19 @@ function readParameterString(
 function getOperatorPreferredOutputNames(
   operatorType: string,
   parameters: OperatorParameter[] | undefined
-): string[] | null {
+): { names: string[]; exact?: boolean } | null {
   if (operatorType === 'DeepLearning') {
     const taskType = readParameterString(parameters, 'TaskType').toLowerCase();
     if (taskType === 'imageclassification' || taskType === 'classification') {
-      return ['Image', 'TopClassLabel', 'TopClassConfidence'];
+      return { names: ['Image', 'TopClassLabel', 'TopClassConfidence'] };
     }
     if (taskType === 'semanticsegmentation' || taskType === 'segmentation') {
-      return ['Image', 'SegmentationMap', 'ClassMasks'];
+      return { names: ['Image', 'SegmentationMap', 'ClassMasks'] };
     }
-    return ['Image', 'DetectionList', 'ObjectCount'];
+    return { names: ['Image', 'DetectionList', 'ObjectCount'] };
+  }
+  if (operatorType === 'Filtering') {
+    return { names: ['Image'], exact: true };
   }
   return null;
 }
@@ -134,7 +145,7 @@ function scoreOutputPort(port: FlowPortData, index: number): number {
   const nameLower = String(port.name || '').toLowerCase();
   const dataType = String(port.dataType || port.type || 'Any');
 
-  if (DIAGNOSTIC_PORT_NAME_RE.test(port.name || '')) {
+  if (isDiagnosticOutputPort(port)) {
     return 100 - index * 0.01;
   }
   if (PRIMARY_STRUCTURAL_PORT_NAMES.has(nameLower)) {
@@ -275,12 +286,12 @@ export function resolveNodeVisiblePorts(
     }
   }
 
-  // 2. Output ports: connected always visible; core semantic ports fill up to maxOutputs (excluding extra connected).
+  // 2. Output ports: connected always visible; core semantic ports fill up to maxOutputs without padding diagnostic ports.
   const selectedOutputIds = new Set<string>();
-  const preferredNames = getOperatorPreferredOutputNames(data.operatorType, data.parameters);
+  const preferred = getOperatorPreferredOutputNames(data.operatorType, data.parameters);
 
-  if (preferredNames) {
-    for (const pref of preferredNames) {
+  if (preferred) {
+    for (const pref of preferred.names) {
       if (selectedOutputIds.size >= maxOutputs) break;
       const matched = outputs.find(
         (p) => p.name.toLowerCase() === pref.toLowerCase()
@@ -289,14 +300,20 @@ export function resolveNodeVisiblePorts(
     }
   }
 
-  if (selectedOutputIds.size < maxOutputs) {
+  const shouldFillMore = !(preferred?.exact && selectedOutputIds.size > 0);
+  if (shouldFillMore && selectedOutputIds.size < maxOutputs) {
     const ranked = outputs
       .map((port, idx) => ({ port, score: scoreOutputPort(port, idx) }))
+      .filter((item) => !isDiagnosticOutputPort(item.port))
       .sort((a, b) => b.score - a.score);
     for (const item of ranked) {
       if (selectedOutputIds.size >= maxOutputs) break;
       selectedOutputIds.add(item.port.id);
     }
+  }
+
+  if (selectedOutputIds.size === 0 && outputs.length > 0) {
+    selectedOutputIds.add(outputs[0]!.id);
   }
 
   // Ensure every connected output port is always visible even beyond maxOutputs.

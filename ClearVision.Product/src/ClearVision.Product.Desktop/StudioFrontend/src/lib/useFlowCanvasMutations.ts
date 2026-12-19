@@ -22,7 +22,6 @@ export interface UseFlowCanvasMutationsOptions {
   edges: ShallowRef<StudioFlowEdge[]>;
   expandedNodeIds: ShallowRef<Set<string>>;
   selectedNodeId: Ref<string | null>;
-  selectedEdgeId: Ref<string | null>;
   readOnly: () => boolean;
   vueFlow: VueFlowStore;
   getSelectedNodeIds: () => string[];
@@ -46,9 +45,10 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     canRedo.value = history.canRedo;
   };
 
-  const captureSnapshot = (): FlowGraphSnapshot => ({
-    nodes: clonePlain(opts.nodes.value),
-    edges: clonePlain(opts.edges.value),
+  // History clones on entry. Dragging needs a copy before Vue Flow moves the nodes.
+  const currentGraph = (): FlowGraphSnapshot => ({
+    nodes: opts.nodes.value,
+    edges: opts.edges.value,
   });
 
   const clearHistory = () => {
@@ -77,7 +77,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
       parameterDefinitions
     );
     if (!result.updated) return false;
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     opts.nodes.value = result.nodes;
     syncHistoryFlags();
     if (opts.selectedNodeId.value === nodeId) {
@@ -94,7 +94,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     worldY: number
   ): FlowOperatorNode | null {
     if (opts.readOnly()) return null;
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     const created = createOperatorFlowNode(operator, worldX, worldY);
     opts.nodes.value = [
       ...opts.nodes.value.map((n) => ({ ...n, selected: false })),
@@ -131,7 +131,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
       pushToast(result.message, 'warning', 2600);
       return;
     }
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     const replaced = new Set(result.replacedEdgeIds);
     opts.edges.value = [...opts.edges.value.filter((e) => !replaced.has(e.id)), result.edge];
     syncHistoryFlags();
@@ -142,9 +142,8 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
   function deleteEdgeById(edgeId: string): boolean {
     if (opts.readOnly()) return false;
     if (!opts.edges.value.some((e) => e.id === edgeId)) return false;
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     opts.edges.value = opts.edges.value.filter((e) => e.id !== edgeId);
-    if (opts.selectedEdgeId.value === edgeId) opts.selectedEdgeId.value = null;
     syncHistoryFlags();
     opts.markStructureChanged();
     return true;
@@ -154,7 +153,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     if (opts.readOnly()) return false;
     const target = opts.nodes.value.find((n) => n.id === nodeId);
     if (!target || target.data?.systemNode) return false;
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     opts.nodes.value = opts.nodes.value.filter((n) => n.id !== nodeId);
     opts.edges.value = opts.edges.value.filter((e) => e.source !== nodeId && e.target !== nodeId);
     if (opts.expandedNodeIds.value.has(nodeId)) {
@@ -175,20 +174,15 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
         (id) => !opts.nodes.value.find((n) => n.id === id)?.data?.systemNode
       )
     );
-    const edgeIds = new Set<string>([
-      ...opts.vueFlow.getSelectedEdges.value.map((e) => e.id),
-      ...opts.edges.value.filter((e) => e.selected).map((e) => e.id),
-    ]);
-    if (opts.selectedEdgeId.value) edgeIds.add(opts.selectedEdgeId.value);
+    const edgeIds = new Set(opts.vueFlow.getSelectedEdges.value.map((e) => e.id));
     if (nodeIds.size === 0 && edgeIds.size === 0) return false;
 
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     opts.nodes.value = opts.nodes.value.filter((n) => !nodeIds.has(n.id));
     opts.edges.value = opts.edges.value.filter(
       (e) => !edgeIds.has(e.id) && !nodeIds.has(e.source) && !nodeIds.has(e.target)
     );
     syncHistoryFlags();
-    opts.selectedEdgeId.value = null;
     if (opts.selectedNodeId.value && nodeIds.has(opts.selectedNodeId.value)) {
       opts.emitSelection(null);
     }
@@ -200,7 +194,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     if (opts.readOnly()) return false;
     const idx = opts.nodes.value.findIndex((n) => n.id === nodeId);
     if (idx === -1) return false;
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     const target = opts.nodes.value[idx]!;
     const updated: StudioFlowNode = {
       ...target,
@@ -241,7 +235,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
       opts.fitToView();
       return false;
     }
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     opts.nodes.value = laidOut;
     syncHistoryFlags();
     opts.markStructureChanged();
@@ -261,7 +255,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
 
   function pasteClipboardNodes(): boolean {
     if (opts.readOnly() || !clipboard.value || clipboard.value.nodes.length === 0) return false;
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     const dup = duplicateSubgraph(clipboard.value.nodes, clipboard.value.edges, 48, 128);
     opts.nodes.value = [...opts.nodes.value.map((n) => ({ ...n, selected: false })), ...dup.nodes];
     opts.edges.value = [...opts.edges.value.map((e) => ({ ...e, selected: false })), ...dup.edges];
@@ -278,7 +272,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
     const pickedNodes = opts.nodes.value.filter((n) => ids.has(n.id));
     if (pickedNodes.length === 0) return false;
     const pickedEdges = opts.edges.value.filter((e) => ids.has(e.source) && ids.has(e.target));
-    history.push(captureSnapshot());
+    history.push(currentGraph());
     const dup = duplicateSubgraph(pickedNodes, pickedEdges, 48, 128);
     opts.nodes.value = [...opts.nodes.value.map((n) => ({ ...n, selected: false })), ...dup.nodes];
     opts.edges.value = [...opts.edges.value.map((e) => ({ ...e, selected: false })), ...dup.edges];
@@ -290,7 +284,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
 
   function undo(): boolean {
     if (opts.readOnly()) return false;
-    const prev = history.undo(captureSnapshot());
+    const prev = history.undo(currentGraph());
     if (!prev) return false;
     opts.nodes.value = prev.nodes;
     opts.edges.value = prev.edges;
@@ -307,7 +301,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
 
   function redo(): boolean {
     if (opts.readOnly()) return false;
-    const next = history.redo(captureSnapshot());
+    const next = history.redo(currentGraph());
     if (!next) return false;
     opts.nodes.value = next.nodes;
     opts.edges.value = next.edges;
@@ -323,7 +317,7 @@ export function useFlowCanvasMutations(opts: UseFlowCanvasMutationsOptions) {
   }
 
   function beginNodeDrag(): void {
-    if (!opts.readOnly()) dragStartSnapshot = captureSnapshot();
+    if (!opts.readOnly()) dragStartSnapshot = clonePlain(currentGraph());
   }
 
   function endNodeDrag(): void {

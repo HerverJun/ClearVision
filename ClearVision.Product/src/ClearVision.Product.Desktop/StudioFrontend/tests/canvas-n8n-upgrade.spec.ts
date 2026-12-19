@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createApp, nextTick } from 'vue';
-import { MarkerType } from '@vue-flow/core';
 import FlowCanvasHost from '@/components/workspace/FlowCanvasHost.vue';
-import { deserializeFlowToGraph, type OperatorNodeData } from '@/lib/flowGraphBridge';
+import { deserializeFlowToGraph, validateAndBuildEdge, type OperatorNodeData } from '@/lib/flowGraphBridge';
 import {
   buildConnectedPortIndex,
   isPortCompatibleWithActiveConnection,
@@ -64,7 +63,7 @@ describe('P1-P5 Canvas n8n upgrade contracts', () => {
     ).toBe(false);
   });
 
-  it('produces studio bezier edges with arrows, non-overlapping Dagre layout, undoable edge delete, and clean serialization', async () => {
+  it('produces arrowless studio bezier edges, non-overlapping Dagre layout, undoable edge delete, and clean serialization', async () => {
     const flow: ProjectFlowData = {
       operators: [
         {
@@ -84,8 +83,21 @@ describe('P1-P5 Canvas n8n upgrade contracts', () => {
     };
 
     const parsed = deserializeFlowToGraph(flow);
+    expect(parsed.edges).toHaveLength(1);
     expect(parsed.edges[0]?.type).toBe('studio');
-    expect((parsed.edges[0]?.markerEnd as { type?: string })?.type).toBe(MarkerType.ArrowClosed);
+    expect(parsed.edges[0]?.markerEnd).toBeUndefined();
+    const built = validateAndBuildEdge(
+      { source: 'n1', target: 'n2', sourceHandle: 'p1', targetHandle: 'p2' },
+      parsed.nodes,
+      []
+    );
+    expect(built.ok).toBe(true);
+    if (built.ok) {
+      expect(built.edge.type).toBe('studio');
+      expect(built.edge.sourceHandle).toBe('p1');
+      expect(built.edge.targetHandle).toBe('p2');
+      expect(built.edge.markerEnd).toBeUndefined();
+    }
     expect(buildConnectedPortIndex(parsed.edges).get('n2')?.inputs.has('p2')).toBe(true);
 
     const laidOut = computeAutoLayoutNodes(parsed.nodes, parsed.edges);

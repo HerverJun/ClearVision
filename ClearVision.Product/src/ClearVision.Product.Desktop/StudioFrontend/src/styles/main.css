@@ -214,6 +214,9 @@
 .cv-vue-flow .vue-flow__edge-path {
   transition: stroke 120ms ease, stroke-width 120ms ease;
 }
+.cv-studio-edge-group {
+  transition: opacity 150ms ease;
+}
 .cv-vue-flow .vue-flow__connection-path {
   stroke: var(--cv-action);
   stroke-width: 2;
@@ -231,6 +234,13 @@
   border: 2px solid var(--cv-surface);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--cv-border-strong) 85%, transparent);
   transition: transform 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
+}
+.cv-vf-handle.vue-flow__handle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  background: transparent;
 }
 .cv-vf-handle.vue-flow__handle:hover {
   transform: scale(1.28);

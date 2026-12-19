@@ -1,4 +1,4 @@
-import { MarkerType, type Connection } from '@vue-flow/core';
+import type { Connection } from '@vue-flow/core';
 import {
   arePortTypesCompatible,
   getPortTypeMismatchMessage,
@@ -23,8 +23,8 @@ export interface StudioCanvasOverlayContext {
   connectedPortIndex: { readonly value: Map<string, NodeConnectedPorts> };
   expandedNodeIds: { readonly value: ReadonlySet<string> };
   activeConnection: { readonly value: ActiveConnectionContext | null };
+  hoveredNodeId: { readonly value: string | null };
   nodeRuntimeStatuses: { readonly value: ReadonlyMap<string, NodeRuntimeStatus> };
-  onDoubleClickNode: (nodeId: string) => void;
   onToggleExpand: (nodeId: string) => void;
   onRefreshNodeInternals: (nodeId: string) => void;
   onRunNode: (nodeId: string) => void;
@@ -176,12 +176,6 @@ export function validateAndBuildEdge(
       targetHandle: targetPort.id,
       type: 'studio',
       animated: false,
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        width: 15,
-        height: 15,
-        color: stroke,
-      },
       style: { stroke, strokeWidth: 2 },
       data: {
         sourcePortName: sourcePort.name,
@@ -359,14 +353,14 @@ export class FlowHistoryStack {
     const previous = this.past.pop();
     if (!previous) return null;
     this.future.push(clonePlain(current));
-    return clonePlain(previous);
+    return previous;
   }
 
   redo(current: FlowGraphSnapshot): FlowGraphSnapshot | null {
     const next = this.future.pop();
     if (!next) return null;
     this.past.push(clonePlain(current));
-    return clonePlain(next);
+    return next;
   }
 
   clear(): void {

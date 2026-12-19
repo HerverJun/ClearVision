@@ -140,15 +140,8 @@ function getPortConnectionState(
 
 function formatDurationBadge(ms?: number | null): string {
   if (ms === null || ms === undefined || !Number.isFinite(ms)) return '';
-  if (ms < 1) return `${ms.toFixed(1)}ms`;
   if (ms < 100) return `${ms.toFixed(1)}ms`;
   return `${Math.round(ms)}ms`;
-}
-
-function handleDoubleClick(): void {
-  if (overlay && !overlay.readOnly.value) {
-    overlay.onDoubleClickNode(props.id);
-  }
 }
 
 const cardStateClass = computed(() => {
@@ -167,12 +160,12 @@ const cardStateClass = computed(() => {
 
 <template>
   <div
-    class="cv-vf-node group relative w-[244px] rounded-xl border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
+    class="cv-vf-node group relative w-[212px] rounded-[10px] border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
     :class="[cardStateClass, data.disabled && 'opacity-60 border-dashed']"
     :data-testid="`flow-node-${id}`"
     :data-operator-type="data.operatorType"
     :data-expanded="isExpanded ? 'true' : 'false'"
-    @dblclick.stop="handleDoubleClick"
+    @dblclick.stop="overlay?.onRunNode(id)"
   >
     <!-- n8n 风格悬停/选中快捷操作浮条（底部留透明热区，防鼠标移动闪烁） -->
     <div
@@ -241,11 +234,11 @@ const cardStateClass = computed(() => {
 
     <!-- 节点头部：精致线性图标徽章 + 标题 + 摘要 + 运行状态 -->
     <header
-      class="flex items-center gap-2.5 px-3 py-2.5"
+      class="flex items-center gap-2 px-2.5 py-2"
       :class="(portRows.length > 0 || canToggleExpand) && 'border-b border-border/70'"
     >
       <span
-        class="inline-flex size-7.5 shrink-0 items-center justify-center rounded-lg border"
+        class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border"
         :style="{
           color: data.disabled ? 'var(--cv-fg-subtle)' : visual.accent,
           backgroundColor: data.disabled ? 'var(--cv-surface-2)' : visual.softBg,
@@ -255,7 +248,7 @@ const cardStateClass = computed(() => {
         }"
         aria-hidden="true"
       >
-        <component :is="visual.icon" class="size-4 stroke-[1.9]" />
+        <component :is="visual.icon" class="size-3.5 stroke-[1.9]" />
       </span>
 
       <div class="min-w-0 flex-1">
@@ -266,7 +259,7 @@ const cardStateClass = computed(() => {
           {{ data.title }}
         </div>
         <div
-          class="mt-0.5 truncate text-[11px] leading-tight text-fg-subtle"
+          class="mt-0.5 truncate text-[11px] leading-tight text-fg-muted"
           :title="`${compactSummary} · ${data.operatorType}`"
         >
           {{ compactSummary }}
@@ -342,7 +335,7 @@ const cardStateClass = computed(() => {
     <!-- 端口行区（Handle 精准锚定卡片左右边线） -->
     <div
       v-if="isExpanded && baselineCollapsedPorts.totalHiddenCount > 0"
-      class="flex items-center justify-between border-b border-border/55 bg-toolbar/55 px-3 py-1 text-[10.5px] text-fg-subtle"
+      class="flex items-center justify-between border-b border-border/55 bg-toolbar/55 px-2.5 py-1 text-[10.5px] text-fg-muted"
       @mousedown.stop
       @click.stop
     >
@@ -362,7 +355,7 @@ const cardStateClass = computed(() => {
       <div
         v-for="row in portRows"
         :key="row.idx"
-        class="relative flex h-6 items-center justify-between gap-2 px-3 text-xs"
+        class="relative flex h-6 items-center justify-between gap-1.5 px-2.5 text-xs"
       >
         <!-- 输入端口 -->
         <div
@@ -393,8 +386,8 @@ const cardStateClass = computed(() => {
               class="truncate text-[11.5px] leading-none transition-colors"
               :class="
                 getPortConnectionState(row.input, 'input') === 'compatible'
-                  ? 'font-medium text-fg'
-                  : 'text-fg-muted'
+                  ? 'font-semibold text-fg'
+                  : 'font-medium text-fg/85'
               "
               :title="portTitle(row.input, 'input')"
             >
@@ -416,8 +409,8 @@ const cardStateClass = computed(() => {
               class="truncate text-right text-[11.5px] leading-none transition-colors"
               :class="
                 getPortConnectionState(row.output, 'output') === 'compatible'
-                  ? 'font-medium text-fg'
-                  : 'text-fg-muted'
+                  ? 'font-semibold text-fg'
+                  : 'font-medium text-fg/85'
               "
               :title="portTitle(row.output, 'output')"
             >
@@ -459,7 +452,7 @@ const cardStateClass = computed(() => {
       <button
         type="button"
         :data-testid="`node-ports-expand-${id}`"
-        class="flex w-full items-center justify-center gap-1 rounded-md py-0.5 text-[11px] font-medium text-fg-subtle hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
+        class="flex w-full items-center justify-center gap-1 rounded-md py-0.5 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors cursor-pointer"
         @click="overlay?.onToggleExpand(id)"
       >
         <template v-if="isExpanded">

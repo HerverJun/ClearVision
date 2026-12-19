@@ -55,21 +55,23 @@ const expandedNodeIds = shallowRef<Set<string>>(new Set());
 const activeConnection = shallowRef<ActiveConnectionContext | null>(null);
 
 const selectedNodeId = ref<string | null>(null);
-const selectedEdgeId = ref<string | null>(null);
+const rawHoveredNodeId = ref<string | null>(null);
 const flowRevision = ref(0);
 const zoomPercent = ref(100);
 const isDragOver = ref(false);
 const boxSelectMode = ref(false);
-const minimapOverride = ref<boolean | null>(null);
-const hostWidth = ref(960);
-
-let resizeObserver: ResizeObserver | null = null;
+const showMinimap = ref(false);
 
 const nodeHelp = ref({ open: false, title: '', subtitle: '', content: '' });
 const contextMenu = ref<CanvasContextMenuState>({ open: false, kind: 'pane', x: 0, y: 0, nodeId: null });
 
 const vueFlow = useVueFlow(flowId);
-const showMinimap = computed(() => (minimapOverride.value !== null ? minimapOverride.value : hostWidth.value >= 560));
+const selectedEdgeId = computed(() => vueFlow.getSelectedEdges.value[0]?.id ?? null);
+const hoveredNodeId = computed(() =>
+  rawHoveredNodeId.value && nodes.value.some((n) => n.id === rawHoveredNodeId.value)
+    ? rawHoveredNodeId.value
+    : null
+);
 const decisionSourceNodeId = computed(() => extractFinalDecisionSourceNodeId(decisionConfig.value));
 const globalVarBadges = computed(() => computeGlobalVarBadgeMap(globalVarSchema.value));
 const incompatibleEdges = computed(() => findIncompatibleFlowEdges(nodes.value, edges.value));
@@ -137,7 +139,6 @@ const mutations = useFlowCanvasMutations({
   edges,
   expandedNodeIds,
   selectedNodeId,
-  selectedEdgeId,
   readOnly: () => Boolean(props.readOnly),
   vueFlow,
   getSelectedNodeIds,
@@ -145,7 +146,7 @@ const mutations = useFlowCanvasMutations({
     const viewState = getViewState();
     const rect = hostRef.value?.getBoundingClientRect();
     return {
-      x: Math.round(viewState.offset.x + (rect?.width || 800) / (2 * viewState.scale) - 118),
+      x: Math.round(viewState.offset.x + (rect?.width || 800) / (2 * viewState.scale) - 106),
       y: Math.round(viewState.offset.y + (rect?.height || 500) / (2 * viewState.scale) - 52),
     };
   },
@@ -163,8 +164,8 @@ provide(STUDIO_CANVAS_OVERLAY_KEY, {
   connectedPortIndex,
   expandedNodeIds,
   activeConnection,
+  hoveredNodeId,
   nodeRuntimeStatuses: runtimeStatusMap,
-  onDoubleClickNode: (nodeId: string) => { if (!props.readOnly) emit('run-node', nodeId); },
   onToggleExpand: mutations.toggleNodeExpanded,
   onRefreshNodeInternals: (nodeId: string) => refreshNodeInternals(nodeId),
   onRunNode: (nodeId: string) => { if (!props.readOnly) emit('run-node', nodeId); },
@@ -178,8 +179,8 @@ provide(STUDIO_CANVAS_OVERLAY_KEY, {
 function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
   closeContextMenu();
   mutations.clearHistory();
-  selectedEdgeId.value = null;
   activeConnection.value = null;
+  rawHoveredNodeId.value = null;
   expandedNodeIds.value = new Set();
 
   if (flow) {
@@ -205,7 +206,6 @@ function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
 
 function selectEdge(edgeId: string): void {
   closeContextMenu();
-  selectedEdgeId.value = edgeId;
   nodes.value = nodes.value.map((n) => (n.selected ? { ...n, selected: false } : n));
   edges.value = edges.value.map((e) => ({ ...e, selected: e.id === edgeId }));
   emitSelection(null);
@@ -217,7 +217,6 @@ function selectNode(nodeId: string | null): boolean {
   if (nodeId && !nodes.value.some((n) => n.id === nodeId)) return false;
   nodes.value = nodes.value.map((n) => ({ ...n, selected: nodeId !== null && n.id === nodeId }));
   edges.value = edges.value.map((e) => ({ ...e, selected: false }));
-  selectedEdgeId.value = null;
   emitSelection(nodeId);
   return true;
 }
@@ -296,7 +295,7 @@ function zoomBy(factor: number): void {
 }
 
 function resetZoom(): void { void vueFlow.zoomTo(1, { duration: 120 }); zoomPercent.value = 100; }
-const resizeCanvas = () => { hostWidth.value = hostRef.value?.clientWidth || hostWidth.value; };
+const resizeCanvas = () => {};
 const setDecisionConfiguration = (c: Record<string, unknown> | null) => { decisionConfig.value = c ? clonePlain(c) : null; };
 const setGlobalVariableSchema = (s: Record<string, unknown> | null) => { globalVarSchema.value = s ? clonePlain(s) : null; };
 
@@ -324,7 +323,7 @@ function handleDrop(event: DragEvent): void {
   event.preventDefault();
   const rect = hostRef.value?.getBoundingClientRect() ?? { left: 0, top: 0 };
   const vs = getViewState();
-  const world = screenClientPointToWorld(event.clientX, event.clientY, rect, vs.offset, vs.scale, { width: 118, height: 48 });
+  const world = screenClientPointToWorld(event.clientX, event.clientY, rect, vs.offset, vs.scale, { width: 106, height: 48 });
   if (mutations.addOperatorAt(operator, world.x, world.y)) emit('operator-dropped', operator);
 }
 
@@ -334,7 +333,7 @@ function handleWindowKeyDown(event: KeyboardEvent): void {
   const tag = el?.tagName?.toLowerCase();
   if (props.readOnly || tag === 'input' || tag === 'textarea' || tag === 'select' ||
       (el instanceof HTMLElement && el.isContentEditable) ||
-      document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')) return;
+      document.querySelector(':is([role="dialog"], [role="alertdialog"], [aria-modal="true"]):not([data-state="closed"])')) return;
 
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
@@ -369,24 +368,12 @@ watch(() => vueFlow.viewport.value.zoom, syncZoomBadge);
 onMounted(() => {
   window.addEventListener('keydown', handleWindowKeyDown);
   document.addEventListener('mousedown', handleDocumentMouseDown);
-  if (hostRef.value) {
-    hostWidth.value = hostRef.value.clientWidth || 960;
-    if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver((entries) => {
-        const w = entries[0]?.contentRect.width;
-        if (w) hostWidth.value = w;
-      });
-      resizeObserver.observe(hostRef.value);
-    }
-  }
   syncFlowIntoCanvas(props.flow);
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleWindowKeyDown);
   document.removeEventListener('mousedown', handleDocumentMouseDown);
-  resizeObserver?.disconnect();
-  resizeObserver = null;
   closeContextMenu();
 });
 
@@ -443,9 +430,11 @@ defineExpose({
       @connect="handleConnect"
       @connect-start="handleConnectStart"
       @connect-end="handleConnectEnd"
-      @node-click="(evt) => { closeContextMenu(); selectedEdgeId = null; emitSelection(evt.node.id); }"
+      @node-click="(evt) => { closeContextMenu(); emitSelection(evt.node.id); }"
+      @node-mouse-enter="(evt) => { rawHoveredNodeId = evt.node.id; }"
+      @node-mouse-leave="(evt) => { if (rawHoveredNodeId === evt.node.id) rawHoveredNodeId = null; }"
       @edge-click="(evt) => selectEdge(evt.edge.id)"
-      @pane-click="() => { closeContextMenu(); selectedEdgeId = null; if (selectedNodeId !== null) emitSelection(null); }"
+      @pane-click="() => { closeContextMenu(); if (selectedNodeId !== null) emitSelection(null); }"
       @node-context-menu="handleNodeContextMenu"
       @pane-context-menu="handlePaneContextMenu"
       @node-drag-start="() => { closeContextMenu(); mutations.beginNodeDrag(); }"
@@ -497,7 +486,7 @@ defineExpose({
       @zoom-out="zoomBy(1 / 1.15)"
       @reset-zoom="resetZoom"
       @fit-view="fitToView"
-      @toggle-minimap="minimapOverride = !showMinimap"
+      @toggle-minimap="showMinimap = !showMinimap"
       @close-menu="closeContextMenu"
       @run-node="(id) => emit('run-node', id)"
       @toggle-disabled="mutations.toggleNodeDisabled"

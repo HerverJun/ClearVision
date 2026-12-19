@@ -1,4 +1,4 @@
-import { MarkerType, type Edge, type Node } from '@vue-flow/core';
+import type { Edge, Node } from '@vue-flow/core';
 import {
   arePortTypesCompatible,
   findIncompatibleFlowEdges,
@@ -267,12 +267,6 @@ export function deserializeFlowToGraph(
       targetHandle: targetPort.id,
       type: 'studio',
       animated: false,
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        width: 15,
-        height: 15,
-        color: stroke,
-      },
       style: isCompatible
         ? { stroke, strokeWidth: 2 }
         : { stroke, strokeWidth: 2, strokeDasharray: '6 4' },

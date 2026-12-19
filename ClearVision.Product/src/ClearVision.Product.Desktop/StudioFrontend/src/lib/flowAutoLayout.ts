@@ -14,8 +14,8 @@ export interface AutoLayoutOptions {
   measuredDimensions?: ReadonlyMap<string, { width: number; height: number }>;
 }
 
-const DEFAULT_NODE_WIDTH = 244;
-const HEADER_HEIGHT = 58;
+const DEFAULT_NODE_WIDTH = 212;
+const HEADER_HEIGHT = 54;
 const PORT_ROW_HEIGHT = 24;
 const PORT_SECTION_PADDING = 14;
 const EXPAND_FOOTER_HEIGHT = 28;

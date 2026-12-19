@@ -266,14 +266,14 @@ onBeforeUnmount(() => disposeCanvas());
       <span>{{ roiState.readonlyMessage }}</span>
     </div>
 
-    <DialogRoot :open="modalOpen" @update:open="(v) => (modalOpen = v)">
+    <DialogRoot v-model:open="modalOpen" :unmount-on-hide="false">
       <DialogPortal>
         <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
         <DialogContent
           class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(720px,calc(100vh-32px))] w-[min(920px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
           data-testid="roi-editor-modal"
         >
-          <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <DialogTitle class="truncate text-sm font-semibold text-fg">ROI 交互编辑 · {{ nodeDisplayName }}</DialogTitle>
@@ -317,7 +317,7 @@ onBeforeUnmount(() => disposeCanvas());
           </div>
 
           <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0b0e14]" data-testid="roi-modal-stage">
-            <canvas v-if="imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
+            <canvas v-if="modalOpen && imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
 
             <div
               v-if="!imageSrc"
