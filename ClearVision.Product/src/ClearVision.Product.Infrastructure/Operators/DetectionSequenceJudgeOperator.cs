@@ -36,6 +36,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Tags = new[] { "experimental", "industrial-remediation", "sequence-judge" },
     Version = "1.0.2")]
 [OperatorGenerationDependency(typeof(DetectionSequenceJudgeCore))]
+[OperatorGenerationDependency(typeof(DetectionOutputInspector))]
 [AlgorithmInfo(
     Name = "多目标空间排序、槽位分配与标签序列判定",
     CoreApi = "DetectionOutputInspector 解析 -> 可选纯托管 Hartley 预归一化 4 点单应透视校正 -> 单行/行聚类/匈牙利槽位分配排序 -> 序列一致性校验",
@@ -82,7 +83,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     "期望标签序列",
     "string",
     Description = "按顺序填写的期望标签，使用逗号分隔。",
-    DefaultValue = "")]
+    DefaultValue = "",
+    IsRequired = false)]
 [OperatorParam(
     "SortBy",
     "排序字段",
@@ -158,7 +160,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     "期望槽位",
     "string",
     Description = "期望槽位中心点，支持 JSON 数组或 x:y;x:y 简写。",
-    DefaultValue = "")]
+    DefaultValue = "",
+    IsRequired = false)]
 [OperatorParam(
     "RowTolerance",
     "行容差",
@@ -180,36 +183,49 @@ namespace ClearVision.Product.Infrastructure.Operators;
     "透视源点 JSON",
     "string",
     Description = "可选的 4 点透视源点 JSON 数组。",
-    DefaultValue = "")]
+    DefaultValue = "",
+    IsRequired = false)]
 [OperatorParam(
     "PerspectiveDstPointsJson",
     "透视目标点 JSON",
     "string",
     Description = "可选的 4 点透视目标点 JSON 数组。",
-    DefaultValue = "")]
+    DefaultValue = "",
+    IsRequired = false)]
 [OperatorParameterRule(
     "SortBy",
+    DisabledWhenAll = new[] { "GroupingMode==SlotAssignment" },
+    HiddenWhenAll = new[] { "GroupingMode==SlotAssignment" },
     IgnoredWhenAll = new[] { "GroupingMode==SlotAssignment" },
     ReasonCode = "GROUPING_MODE_SORT")]
 [OperatorParameterRule(
     "RowTolerance",
+    DisabledWhenAll = new[] { "GroupingMode==SingleRow" },
+    HiddenWhenAll = new[] { "GroupingMode==SingleRow" },
     IgnoredWhenAll = new[] { "GroupingMode==SingleRow" },
     ReasonCode = "GROUPING_MODE_ROW_TOLERANCE")]
 [OperatorParameterRule(
     "ExpectedSlots",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    DisabledWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
+    HiddenWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
     IgnoredWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
     SatisfiedByInputPorts = new[] { "SlotPoints" },
     ReasonCode = "GROUPING_MODE_SLOTS")]
 [OperatorParameterRule(
     "SlotTolerance",
+    DisabledWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
+    HiddenWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
     IgnoredWhenAny = new[] { "GroupingMode==SingleRow", "GroupingMode==RowCluster" },
     ReasonCode = "GROUPING_MODE_SLOTS")]
 [OperatorParameterRule(
     "PerspectiveSrcPointsJson",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     SatisfiedByInputPorts = new[] { "PerspectiveSrcPoints" },
     ReasonCode = "PERSPECTIVE_SRC_POINTS")]
 [OperatorParameterRule(
     "PerspectiveDstPointsJson",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     SatisfiedByInputPorts = new[] { "PerspectiveDstPoints" },
     ReasonCode = "PERSPECTIVE_DST_POINTS")]
 public sealed class DetectionSequenceJudgeOperator : OperatorBase
@@ -226,13 +242,29 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var normalizedInputs = NormalizeInputs(inputs);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TryNormalizeInputsInPlace(inputs, out var normalizedInputs, out var inputKeyError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputKeyError));
+        }
+
         if (normalizedInputs == null || !normalizedInputs.TryGetValue("Detections", out var detectionValue))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Missing Detections input."));
         }
 
-        if (!DetectionSequenceJudgeCore.TryValidateAndParseParameters(@operator, out var options, out var paramError) || options == null)
+        var hasSlotPointsPort = normalizedInputs.ContainsKey("SlotPoints");
+        var hasPerspectiveSrcPort = normalizedInputs.ContainsKey("PerspectiveSrcPoints");
+        var hasPerspectiveDstPort = normalizedInputs.ContainsKey("PerspectiveDstPoints");
+
+        if (!DetectionSequenceJudgeCore.TryValidateAndParseParameters(
+                @operator,
+                out var options,
+                out var paramError,
+                hasSlotPointsPort: hasSlotPointsPort,
+                hasPerspectiveSrcPort: hasPerspectiveSrcPort,
+                hasPerspectiveDstPort: hasPerspectiveDstPort) || options == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError ?? "Invalid operator parameters."));
         }
@@ -313,14 +345,54 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
         };
     }
 
-    private static Dictionary<string, object>? NormalizeInputs(Dictionary<string, object>? inputs)
+    private static readonly string[] CanonicalInputPorts =
     {
+        "Detections",
+        "SlotPoints",
+        "PerspectiveSrcPoints",
+        "PerspectiveDstPoints"
+    };
+
+    private static bool TryNormalizeInputsInPlace(
+        Dictionary<string, object>? inputs,
+        out Dictionary<string, object>? normalized,
+        out string error)
+    {
+        normalized = null;
+        error = string.Empty;
         if (inputs == null)
         {
-            return null;
+            return true;
         }
 
-        var normalized = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var canonical in CanonicalInputPorts)
+        {
+            string? matchedKey = null;
+            foreach (var key in inputs.Keys)
+            {
+                if (!string.Equals(key?.Trim(), canonical, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (matchedKey is not null)
+                {
+                    error = $"Duplicate input port key detected for '{canonical}': '{matchedKey}' and '{key}'.";
+                    return false;
+                }
+
+                matchedKey = key;
+            }
+
+            if (matchedKey is not null && !string.Equals(matchedKey, canonical, StringComparison.Ordinal))
+            {
+                var val = inputs[matchedKey];
+                inputs.Remove(matchedKey);
+                inputs[canonical] = val;
+            }
+        }
+
+        var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in inputs)
         {
             if (string.IsNullOrWhiteSpace(key))
@@ -328,10 +400,16 @@ public sealed class DetectionSequenceJudgeOperator : OperatorBase
                 continue;
             }
 
-            normalized[key.Trim()] = value;
+            var trimmed = key.Trim();
+            if (!result.TryAdd(trimmed, value))
+            {
+                error = $"Duplicate input port key detected: '{trimmed}'.";
+                return false;
+            }
         }
 
-        return normalized;
+        normalized = result;
+        return true;
     }
 
     private static bool TryResolveSlotPoints(

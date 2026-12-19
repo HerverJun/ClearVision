@@ -67,6 +67,11 @@ public class ImageResizeOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(inputKeyError));
         }
 
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
@@ -75,11 +80,6 @@ public class ImageResizeOperator : OperatorBase
         if (!ImageResizeCore.TryResolveParameters(@operator, out var parameters, out var paramError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
-        }
-
-        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
         }
 
         var src = imageWrapper.GetMat();

@@ -235,11 +235,13 @@ public class FrameChangeTriggerOperatorTests : IDisposable
             var baseline = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = frame1 });
             baseline.IsSuccess.Should().BeTrue($"{matType}: {baseline.ErrorMessage}");
             baseline.OutputData!["Reason"].Should().Be("baseline");
+            using var baselineOut = baseline.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
 
             var changed = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = frame2 });
             changed.IsSuccess.Should().BeTrue($"{matType}: {changed.ErrorMessage}");
             changed.OutputData!["Triggered"].Should().Be(true);
             changed.OutputData["Reason"].Should().Be("change_detected");
+            using var changedOut = changed.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
         }
 
         // Reject NaN and Infinity for CV_32F
@@ -275,20 +277,24 @@ public class FrameChangeTriggerOperatorTests : IDisposable
         var first = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = small });
         first.IsSuccess.Should().BeTrue(first.ErrorMessage);
         first.OutputData!["Reason"].Should().Be("baseline");
+        using var firstOut = first.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
 
         var afterResize = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = resized });
         afterResize.IsSuccess.Should().BeTrue(afterResize.ErrorMessage);
         afterResize.ShouldShortCircuitFlow.Should().BeTrue();
         afterResize.OutputData!["Reason"].Should().Be("baseline");
         afterResize.OutputData["TotalPixels"].Should().Be(1024);
+        using var afterResizeOut = afterResize.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
 
-        // Disabled mode passes through without short-circuit
+        // Disabled mode passes through without short-circuit (use a fresh ImageWrapper since ExecuteAsync released `small`)
+        using var disabledImg = CreateGrayImage(16, 16, 10);
         var disabledOp = CreateOperator(new Dictionary<string, object> { ["Enabled"] = false });
-        var disabledResult = await _operator.ExecuteAsync(disabledOp, new Dictionary<string, object> { ["Image"] = small });
+        var disabledResult = await _operator.ExecuteAsync(disabledOp, new Dictionary<string, object> { ["Image"] = disabledImg });
         disabledResult.IsSuccess.Should().BeTrue(disabledResult.ErrorMessage);
         disabledResult.ShouldShortCircuitFlow.Should().BeFalse();
         disabledResult.OutputData!["Triggered"].Should().Be(true);
         disabledResult.OutputData["Reason"].Should().Be("disabled");
+        using var disabledOut = disabledResult.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
     }
 
     [Fact]
@@ -300,6 +306,7 @@ public class FrameChangeTriggerOperatorTests : IDisposable
         var result = await _operator.ExecuteAsync(CreateOperator(), inputs);
 
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var resultOut = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
         inputs.Should().ContainKey("Image");
         inputs.Should().NotContainKey("image");
     }

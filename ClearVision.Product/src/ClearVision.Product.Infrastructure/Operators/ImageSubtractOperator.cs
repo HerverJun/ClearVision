@@ -20,6 +20,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorImageContractProvider(typeof(ImageSubtractImageContractProvider))]
 [OperatorGenerationDependency(typeof(ImageSubtractCore))]
 [OperatorGenerationDependency(typeof(ImageSubtractImageContractProvider))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [AlgorithmInfo(
     Name = "双图像逐像素差分与差异统计",

@@ -59,9 +59,9 @@ public class ImageRotateOperator : OperatorBase
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryNormalizeImageInputPortKey(inputs, ImageRotateCore.InputPortImage))
+        if (!TryNormalizeImageInputPortKey(inputs, ImageRotateCore.InputPortImage, out var portKeyError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(portKeyError));
         }
 
         if (!ImageInputRuntimeContractEvaluator.TryValidate(
@@ -149,26 +149,32 @@ public class ImageRotateOperator : OperatorBase
         return ImageRotateCore.ValidateParameters(@operator);
     }
 
-    private static bool TryNormalizeImageInputPortKey(Dictionary<string, object>? inputs, string canonicalKey)
+    private static bool TryNormalizeImageInputPortKey(
+        Dictionary<string, object>? inputs,
+        string canonicalKey,
+        out string error)
     {
+        error = "未提供输入图像";
         if (inputs is null || inputs.Count == 0)
         {
             return false;
         }
 
-        if (inputs.ContainsKey(canonicalKey))
-        {
-            return true;
-        }
-
         string? matchedKey = null;
         foreach (var key in inputs.Keys)
         {
-            if (string.Equals(key, canonicalKey, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(key, canonicalKey, StringComparison.OrdinalIgnoreCase))
             {
-                matchedKey = key;
-                break;
+                continue;
             }
+
+            if (matchedKey is not null)
+            {
+                error = $"Duplicate input port key detected for '{canonicalKey}': '{matchedKey}' and '{key}'.";
+                return false;
+            }
+
+            matchedKey = key;
         }
 
         if (matchedKey is null)
@@ -176,9 +182,14 @@ public class ImageRotateOperator : OperatorBase
             return false;
         }
 
-        var value = inputs[matchedKey];
-        inputs.Remove(matchedKey);
-        inputs[canonicalKey] = value;
+        error = string.Empty;
+        if (!string.Equals(matchedKey, canonicalKey, StringComparison.Ordinal))
+        {
+            var value = inputs[matchedKey];
+            inputs.Remove(matchedKey);
+            inputs[canonicalKey] = value;
+        }
+
         return true;
     }
 
@@ -191,9 +202,7 @@ public class ImageRotateOperator : OperatorBase
             return true;
         }
 
-        var minVal = depth == MatType.CV_32F ? -float.MaxValue : -double.MaxValue;
-        var maxVal = depth == MatType.CV_32F ? float.MaxValue : double.MaxValue;
-        if (!Cv2.CheckRange(mat, quiet: true, out _, minVal, maxVal))
+        if (!Cv2.CheckRange(mat, quiet: true))
         {
             error = $"IMAGE_NONFINITE_INPUT: {roleLabel}包含 NaN 或 Infinity 非有限浮点像素值。";
             return false;

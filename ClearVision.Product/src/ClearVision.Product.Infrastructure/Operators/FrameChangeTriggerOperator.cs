@@ -51,6 +51,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(FrameChangeTriggerCoreStateStore))]
 [OperatorGenerationDependency(typeof(FrameChangeTriggerImageContractProvider))]
 [OperatorGenerationDependency(typeof(FrameChangeTriggerKernel))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs")]
 [AlgorithmInfo(

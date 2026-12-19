@@ -50,7 +50,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("FilterMode", "Filter Mode", "enum", DefaultValue = "Area", Options = new[] { "Area|按面积", "Class|按类别", "Region|按区域", "Score|按分数" }, Description = "主筛选维度：按框像素面积区间、目标类别白名单、中心点所在矩形区域或置信度分数过滤。")]
 [OperatorParam("MinArea", "Min Area", "int", DefaultValue = 0, Min = 0, Description = "Area 模式下的最小包围盒面积阈值（平方像素，含边界），需小于等于 MaxArea。")]
 [OperatorParam("MaxArea", "Max Area", "int", DefaultValue = 9999999, Min = 0, Description = "Area 模式下的最大包围盒面积阈值（平方像素，含边界），需大于等于 MinArea。")]
-[OperatorParam("TargetClasses", "Target Classes", "string", DefaultValue = "", Description = "Class 模式下允许保留的目标类别名称列表，多个类别以英文逗号分隔（忽略大小写）；留空则保留全部类别。")]
+[OperatorParam("TargetClasses", "Target Classes", "string", DefaultValue = "", IsRequired = false, Description = "Class 模式下允许保留的目标类别名称列表，多个类别以英文逗号分隔（忽略大小写）；留空则保留全部类别。")]
 [OperatorParam("MinScore", "Min Score", "double", DefaultValue = 0.0, Min = 0.0, Max = 1.0, Description = "最低置信度阈值（0.0~1.0）；在 Score 模式作为主条件，在其他模式下大于 0 时也会作为后置附加过滤条件生效。")]
 [OperatorParam("RegionX", "Region X", "int", DefaultValue = 0, Description = "Region 模式下有效筛选矩形左上角 X 坐标（像素），仅保留中心点落入该矩形的候选框。")]
 [OperatorParam("RegionY", "Region Y", "int", DefaultValue = 0, Description = "Region 模式下有效筛选矩形左上角 Y 坐标（像素），仅保留中心点落入该矩形的候选框。")]
@@ -70,6 +70,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     ReasonCode = BoundingBoxFilterCore.MaxAreaRuleReasonCode)]
 [OperatorParameterRule(
     "TargetClasses",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     DisabledWhenAll = new[] { "FilterMode!=Class" },
     HiddenWhenAll = new[] { "FilterMode!=Class" },
     IgnoredWhenAll = new[] { "FilterMode!=Class" },

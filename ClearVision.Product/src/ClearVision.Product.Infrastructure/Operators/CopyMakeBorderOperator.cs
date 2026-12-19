@@ -32,6 +32,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorImageContractProvider(typeof(CopyMakeBorderImageContractProvider))]
 [OperatorGenerationDependency(typeof(CopyMakeBorderCore))]
 [OperatorGenerationDependency(typeof(CopyMakeBorderImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
 [OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待在四周添加扩展边框的源图像，支持 CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 位深的单通道、三通道 BGR 或四通道 BGRA 图像。")]
 [OutputPort("Image", "输出图像", PortDataType.Image, Description = "四周扩充边界后的输出图像，分辨率为 (Width+Left+Right)×(Height+Top+Bottom)，保持原通道数与位深。")]

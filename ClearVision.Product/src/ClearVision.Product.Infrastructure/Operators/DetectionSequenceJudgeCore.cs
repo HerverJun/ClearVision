@@ -112,7 +112,10 @@ public static class DetectionSequenceJudgeCore
     public static bool TryValidateAndParseParameters(
         Operator @operator,
         out DetectionSequenceJudgeOptions? options,
-        out string? error)
+        out string? error,
+        bool hasSlotPointsPort = false,
+        bool hasPerspectiveSrcPort = false,
+        bool hasPerspectiveDstPort = false)
     {
         options = null;
         error = null;
@@ -143,27 +146,9 @@ public static class DetectionSequenceJudgeCore
         }
 
         if (!TryReadStringParam(paramMap, "ExpectedLabels", string.Empty, out var rawExpectedLabels, out error) ||
-            !TryReadStringParam(paramMap, "SortBy", "CenterX", out var rawSortBy, out error) ||
             !TryReadStringParam(paramMap, "Direction", "Ascending", out var rawDirection, out error) ||
-            !TryReadStringParam(paramMap, "GroupingMode", "SingleRow", out var rawGroupingMode, out error) ||
-            !TryReadStringParam(paramMap, "ExpectedSlots", string.Empty, out var expectedSlots, out error) ||
-            !TryReadStringParam(paramMap, "PerspectiveSrcPointsJson", string.Empty, out var srcPointsJson, out error) ||
-            !TryReadStringParam(paramMap, "PerspectiveDstPointsJson", string.Empty, out var dstPointsJson, out error))
+            !TryReadStringParam(paramMap, "GroupingMode", "SingleRow", out var rawGroupingMode, out error))
         {
-            return false;
-        }
-
-        var sortByTrimmed = rawSortBy.Trim();
-        if (!ValidSortBy.Contains(sortByTrimmed, StringComparer.OrdinalIgnoreCase))
-        {
-            error = $"SortBy must be one of: {string.Join(", ", ValidSortBy)}";
-            return false;
-        }
-
-        var directionTrimmed = rawDirection.Trim();
-        if (!ValidDirection.Contains(directionTrimmed, StringComparer.OrdinalIgnoreCase))
-        {
-            error = $"Direction must be one of: {string.Join(", ", ValidDirection)}";
             return false;
         }
 
@@ -174,6 +159,34 @@ public static class DetectionSequenceJudgeCore
             return false;
         }
 
+        var groupingMode = NormalizeGroupingMode(groupingModeTrimmed);
+
+        // Physically isolate SortBy when GroupingMode == SlotAssignment (matches OperatorParameterRule IgnoredWhenAll).
+        var normalizedSortBy = "CenterX";
+        if (!string.Equals(groupingMode, "SlotAssignment", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryReadStringParam(paramMap, "SortBy", "CenterX", out var rawSortBy, out error))
+            {
+                return false;
+            }
+
+            var sortByTrimmed = rawSortBy.Trim();
+            if (!ValidSortBy.Contains(sortByTrimmed, StringComparer.OrdinalIgnoreCase))
+            {
+                error = $"SortBy must be one of: {string.Join(", ", ValidSortBy)}";
+                return false;
+            }
+
+            normalizedSortBy = NormalizeSortField(sortByTrimmed);
+        }
+
+        var directionTrimmed = rawDirection.Trim();
+        if (!ValidDirection.Contains(directionTrimmed, StringComparer.OrdinalIgnoreCase))
+        {
+            error = $"Direction must be one of: {string.Join(", ", ValidDirection)}";
+            return false;
+        }
+
         if (!TryReadIntParam(paramMap, "ExpectedCount", 0, 0, 256, out var expectedCount, out error) ||
             !TryReadDoubleParam(paramMap, "MinConfidence", 0.0, 0.0, 1.0, out var minConfidence, out error) ||
             !TryReadBoolParam(paramMap, "AllowMissing", false, out var allowMissing, out error) ||
@@ -181,8 +194,6 @@ public static class DetectionSequenceJudgeCore
         {
             return false;
         }
-
-        var groupingMode = NormalizeGroupingMode(groupingModeTrimmed);
 
         // Physically isolate inactive grouping-mode parameters during validation.
         var rowTolerance = 0.0;
@@ -195,6 +206,7 @@ public static class DetectionSequenceJudgeCore
         }
 
         var slotTolerance = 0.0;
+        var expectedSlots = string.Empty;
         var slotParamsActive = groupingMode is "SlotAssignment" or "Auto";
         if (slotParamsActive)
         {
@@ -203,33 +215,78 @@ public static class DetectionSequenceJudgeCore
                 return false;
             }
 
-            if (!string.IsNullOrWhiteSpace(expectedSlots) &&
-                !TryParsePointString(expectedSlots, out _))
+            if (!hasSlotPointsPort)
             {
-                error = "ExpectedSlots must be a JSON array or shorthand x:y;x:y list.";
-                return false;
+                if (!TryReadStringParam(paramMap, "ExpectedSlots", string.Empty, out expectedSlots, out error))
+                {
+                    return false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedSlots) &&
+                    !TryParsePointString(expectedSlots, out _))
+                {
+                    error = "ExpectedSlots must be a JSON array or shorthand x:y;x:y list.";
+                    return false;
+                }
             }
         }
 
-        // Static perspective validation: both empty is allowed (SatisfiedByInputPorts).
-        var srcEmpty = string.IsNullOrWhiteSpace(srcPointsJson);
-        var dstEmpty = string.IsNullOrWhiteSpace(dstPointsJson);
-        if (srcEmpty ^ dstEmpty)
-        {
-            error = "Perspective source/destination points must be provided in pairs and contain 4 valid points.";
-            return false;
-        }
+        // Perspective fallback parameters carry SatisfiedByInputPorts = ["PerspectiveSrcPoints"] / ["PerspectiveDstPoints"].
+        // Static validation must NOT fail when only one JSON side is configured (the counterpart may be connected via input port).
+        var srcPointsJson = string.Empty;
+        var dstPointsJson = string.Empty;
+        List<DetectionSequenceJudgePoint2D>? staticSrcPoints = null;
+        List<DetectionSequenceJudgePoint2D>? staticDstPoints = null;
 
-        if (!srcEmpty && !dstEmpty)
+        if (!hasPerspectiveSrcPort)
         {
-            if (!TryParsePointString(srcPointsJson, out var srcPoints) ||
-                !TryParsePointString(dstPointsJson, out var dstPoints))
+            if (!TryReadStringParam(paramMap, "PerspectiveSrcPointsJson", string.Empty, out srcPointsJson, out error))
             {
-                error = "Perspective source/destination points must contain valid numeric x and y coordinates.";
                 return false;
             }
 
-            if (!TryComputeHomography(srcPoints, dstPoints, out _, out var homographyError))
+            if (!string.IsNullOrWhiteSpace(srcPointsJson))
+            {
+                if (!TryParsePointString(srcPointsJson, out staticSrcPoints))
+                {
+                    error = "PerspectiveSrcPointsJson contains invalid point data; each point must provide numeric x and y.";
+                    return false;
+                }
+
+                if (staticSrcPoints.Count != 4 || !ValidateConvexQuad(staticSrcPoints, "PerspectiveSrcPointsJson", out error))
+                {
+                    error ??= "PerspectiveSrcPointsJson must contain exactly 4 non-degenerate convex points.";
+                    return false;
+                }
+            }
+        }
+
+        if (!hasPerspectiveDstPort)
+        {
+            if (!TryReadStringParam(paramMap, "PerspectiveDstPointsJson", string.Empty, out dstPointsJson, out error))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(dstPointsJson))
+            {
+                if (!TryParsePointString(dstPointsJson, out staticDstPoints))
+                {
+                    error = "PerspectiveDstPointsJson contains invalid point data; each point must provide numeric x and y.";
+                    return false;
+                }
+
+                if (staticDstPoints.Count != 4 || !ValidateConvexQuad(staticDstPoints, "PerspectiveDstPointsJson", out error))
+                {
+                    error ??= "PerspectiveDstPointsJson must contain exactly 4 non-degenerate convex points.";
+                    return false;
+                }
+            }
+        }
+
+        if (staticSrcPoints is not null && staticDstPoints is not null)
+        {
+            if (!TryComputeHomography(staticSrcPoints, staticDstPoints, out _, out var homographyError))
             {
                 error = homographyError ?? "Perspective source/destination points must be provided in pairs and contain 4 non-degenerate convex points.";
                 return false;
@@ -238,7 +295,7 @@ public static class DetectionSequenceJudgeCore
 
         options = new DetectionSequenceJudgeOptions(
             ExpectedLabels: ParseLabels(rawExpectedLabels),
-            SortBy: NormalizeSortField(sortByTrimmed),
+            SortBy: normalizedSortBy,
             Direction: NormalizeDirection(directionTrimmed),
             GroupingMode: groupingMode,
             ExpectedCount: expectedCount,
@@ -247,9 +304,9 @@ public static class DetectionSequenceJudgeCore
             AllowDuplicate: allowDuplicate,
             RowTolerance: rowTolerance,
             SlotTolerance: slotTolerance,
-            ExpectedSlots: slotParamsActive ? expectedSlots : string.Empty,
-            PerspectiveSrcPointsJson: srcPointsJson,
-            PerspectiveDstPointsJson: dstPointsJson);
+            ExpectedSlots: slotParamsActive && !hasSlotPointsPort ? expectedSlots : string.Empty,
+            PerspectiveSrcPointsJson: hasPerspectiveSrcPort ? string.Empty : srcPointsJson,
+            PerspectiveDstPointsJson: hasPerspectiveDstPort ? string.Empty : dstPointsJson);
 
         return true;
     }

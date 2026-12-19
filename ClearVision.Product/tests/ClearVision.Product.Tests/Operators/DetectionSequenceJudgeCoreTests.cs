@@ -397,6 +397,67 @@ public class DetectionSequenceJudgeCoreTests
         slotRes.Diagnostics["GroupingModeResolved"].Should().Be("SlotAssignment");
     }
 
+    [Fact]
+    public async Task SlotAssignment_ShouldIsolateSortBy_And_MixedPortParameterPerspective_ShouldHonorSatisfiedByInputPorts()
+    {
+        var sut = new DetectionSequenceJudgeOperator(Microsoft.Extensions.Logging.Abstractions.NullLogger<DetectionSequenceJudgeOperator>.Instance);
+
+        // 1. SlotAssignment physically isolates dirty SortBy during both ValidateParameters and ExecuteAsync.
+        var slotOp = CreateOperator(groupingMode: "SlotAssignment", expectedSlots: "10:10;40:10");
+        SetOrReplaceParameter(slotOp, "SortBy", "INVALID_SORT_FIELD", "string");
+        SetOrReplaceParameter(slotOp, "ExpectedLabels", "A,B", "string");
+        sut.ValidateParameters(slotOp).IsValid.Should().BeTrue();
+
+        var slotExec = await sut.ExecuteAsync(slotOp, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(new[]
+            {
+                new DetectionResult("B", 0.9f, 36, 6, 8, 8),
+                new DetectionResult("A", 0.9f, 6, 6, 8, 8)
+            })
+        });
+        slotExec.IsSuccess.Should().BeTrue(slotExec.ErrorMessage);
+        slotExec.OutputData!["IsMatch"].Should().Be(true);
+
+        // 2. Single-side PerspectiveDstPointsJson passes static ValidateParameters (SatisfiedByInputPorts),
+        //    succeeds when PerspectiveSrcPoints port is connected, and fails closed at runtime if port is omitted.
+        var perspOp = CreateOperator(groupingMode: "SingleRow");
+        SetOrReplaceParameter(perspOp, "ExpectedLabels", "L,R", "string");
+        SetOrReplaceParameter(perspOp, "PerspectiveSrcPointsJson", "", "string");
+        SetOrReplaceParameter(perspOp, "PerspectiveDstPointsJson", "[[0,0],[100,0],[100,100],[0,100]]", "string");
+
+        sut.ValidateParameters(perspOp).IsValid.Should().BeTrue("PerspectiveSrcPointsJson can be satisfied by PerspectiveSrcPoints input port");
+
+        var missingPortExec = await sut.ExecuteAsync(perspOp, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(new[]
+            {
+                new DetectionResult("L", 0.95f, 10, 10, 10, 10),
+                new DetectionResult("R", 0.95f, 60, 10, 10, 10)
+            })
+        });
+        missingPortExec.IsSuccess.Should().BeFalse("unpaired perspective configuration without port must fail closed at runtime");
+
+        var mixedPortExec = await sut.ExecuteAsync(perspOp, new Dictionary<string, object>
+        {
+            ["Detections"] = new DetectionList(new[]
+            {
+                new DetectionResult("L", 0.95f, 10, 10, 10, 10),
+                new DetectionResult("R", 0.95f, 60, 10, 10, 10)
+            }),
+            ["PerspectiveSrcPoints"] = new List<Position>
+            {
+                new(0, 0),
+                new(100, 0),
+                new(100, 100),
+                new(0, 100)
+            }
+        });
+        mixedPortExec.IsSuccess.Should().BeTrue(mixedPortExec.ErrorMessage);
+        mixedPortExec.OutputData!["PerspectiveApplied"].Should().Be(true);
+        mixedPortExec.OutputData["IsMatch"].Should().Be(true);
+    }
+
     private static Operator CreateOperator(string groupingMode = "SingleRow", string expectedSlots = "")
     {
         var op = new Operator("judge", OperatorType.DetectionSequenceJudge, 0, 0);
