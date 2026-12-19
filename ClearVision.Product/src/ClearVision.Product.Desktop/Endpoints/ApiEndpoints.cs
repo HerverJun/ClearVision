@@ -889,7 +889,7 @@ public static class ApiEndpoints
             }
         });
 
-        // 【第二优先级】停止实时检测
+        // 【第二优先级】停止实时检测（产线操作员亦需可随时停止正在运行的连续检测）
         app.MapPost("/api/inspection/realtime/stop", async (
             StopRealtimeInspectionRequest request,
             Core.Services.IInspectionService service) =>
@@ -908,7 +908,7 @@ public static class ApiEndpoints
                 return Results.BadRequest(new { Error = ex.Message });
             }
         })
-        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireEngineerOrAdmin);
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAuthenticated);
     }
 
     private static object ToProjectVariableValueDtos(

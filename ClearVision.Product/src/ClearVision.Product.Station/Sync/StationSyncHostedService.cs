@@ -490,6 +490,7 @@ public sealed class StationSyncHostedService : BackgroundService
         _isRegistered = true;
         _registeredConnectionEpoch = _hubClient.ConnectionEpoch;
         ApplyAck(response);
+        _spoolStore.ReconcileServerCursor(response.AckedSequenceId);
         return true;
     }
 

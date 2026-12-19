@@ -188,6 +188,55 @@ public sealed class AuditRemediationRegressionTests
         }
     }
 
+    [Fact]
+    public async Task SpoolStore_WhenStudioDatabaseResetsBehindAckedPrefix_ShouldReconcileGapAndAdvanceNewResults()
+    {
+        var root = CreateTempDirectory("studio-reset-reconcile");
+        var dbRoot = CreateTempDirectory("studio-reset-db");
+        var provider = CreateSqliteProvider(dbRoot);
+        try
+        {
+            var spool = new StationSpoolStore(
+                Options.Create(new StationSyncOptions { SpoolDirectoryPath = root, MaxBufferedResults = 100 }),
+                NullLogger<StationSpoolStore>.Instance);
+
+            var first = spool.Enqueue(BuildResult("station-reset", 0));
+            var second = spool.Enqueue(BuildResult("station-reset", 0));
+            first.SequenceId.Should().Be(1);
+            second.SequenceId.Should().Be(2);
+            spool.Acknowledge(2);
+
+            var next = spool.Enqueue(BuildResult("station-reset", 0));
+            next.SequenceId.Should().Be(3);
+
+            // 模拟 Studio 更换新库后注册返回的游标为 0
+            spool.ReconcileServerCursor(0);
+            var gap = spool.GetPendingUnavailableRange();
+            gap.Should().Be((1L, 2L));
+
+            var store = CreateCentralStore(provider);
+            var gapAck = store.ReportResultGap(new StationResultGapDto
+            {
+                StationId = "station-reset",
+                DroppedFromSequenceId = gap.FromSequenceId,
+                DroppedThroughSequenceId = gap.ThroughSequenceId,
+                Reason = "station-spool-trim",
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            });
+            gapAck.LastPersistedSequenceId.Should().Be(2);
+            spool.AcknowledgeUnavailableThrough(gap.ThroughSequenceId);
+            spool.GetPendingUnavailableRange().Should().Be((0L, 0L));
+
+            var resultAck = store.UpsertResultSummary(next);
+            resultAck.LastPersistedSequenceId.Should().Be(3);
+        }
+        finally
+        {
+            await CleanupAsync(provider, dbRoot);
+            TryDeleteDirectory(root);
+        }
+    }
+
     private static StationRegistryService CreateRegistry(StationCentralStore? store = null) =>
         new(
             Options.Create(new StationIngressOptions { OfflineThresholdSeconds = 60 }),

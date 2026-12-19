@@ -251,6 +251,38 @@ public sealed class StationSpoolStore
         }
     }
 
+    public void ReconcileServerCursor(long serverAckedSequenceId)
+    {
+        lock (_syncRoot)
+        {
+            var normalizedServerAck = Math.Max(0, serverAckedSequenceId);
+            // 若 Studio 重建或更换数据库导致服务端游标回退到本机已确认清理的水位之前，
+            // 将本机已不可重放的历史前缀登记为待上报缺口，由 ReportResultGap 对账后再续传新结果。
+            if (_state.AckedSequenceId <= normalizedServerAck)
+            {
+                return;
+            }
+
+            var fromSequenceId = normalizedServerAck + 1;
+            var throughSequenceId = _state.AckedSequenceId;
+            if (_pendingResults.Any(result => result.SequenceId == fromSequenceId))
+            {
+                return;
+            }
+
+            _state.UnavailableFromSequenceId = _state.UnavailableFromSequenceId <= 0
+                ? fromSequenceId
+                : Math.Min(_state.UnavailableFromSequenceId, fromSequenceId);
+            _state.UnavailableThroughSequenceId = Math.Max(_state.UnavailableThroughSequenceId, throughSequenceId);
+            if (_state.ReportedUnavailableThroughSequenceId > normalizedServerAck)
+            {
+                _state.ReportedUnavailableThroughSequenceId = normalizedServerAck;
+            }
+
+            SaveStateLocked();
+        }
+    }
+
     private void Load()
     {
         lock (_syncRoot)
