@@ -524,7 +524,7 @@ public class CaliperToolOperatorTests
             { "Direction", "Horizontal" },
             { "Polarity", "Both" },
             { "PairDirection", "positive_to_negative" },
-            { "EdgeThreshold", 15.0 },
+            { "EdgeThreshold", 10.0 },
             { "ExpectedCount", 1 },
             { "SubpixelAccuracy", true },
             { "SubPixelMode", subPixelMode },

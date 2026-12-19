@@ -553,4 +553,77 @@ public class RoiManagerOperatorTests
             DisposeOutputImages(polyRes.OutputData);
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_PolygonMask_ManagedLargeCanvasFallback_ShouldMatchNativeFillPolyInclusively()
+    {
+        // 1. 跨路径像素级等价校验：正方形、45 度斜边三角形、菱形与凹 L 形多边形下纯托管光栅化须与 Cv2.FillPoly 完全一致
+        var testPolygons = new[]
+        {
+            new[] { new RoiManagerIntPoint(10, 10), new RoiManagerIntPoint(20, 10), new RoiManagerIntPoint(20, 20), new RoiManagerIntPoint(10, 20) },
+            new[] { new RoiManagerIntPoint(6, 6), new RoiManagerIntPoint(22, 6), new RoiManagerIntPoint(22, 22) },
+            new[] { new RoiManagerIntPoint(15, 5), new RoiManagerIntPoint(25, 15), new RoiManagerIntPoint(15, 25), new RoiManagerIntPoint(5, 15) },
+            new[] { new RoiManagerIntPoint(4, 4), new RoiManagerIntPoint(20, 4), new RoiManagerIntPoint(20, 11), new RoiManagerIntPoint(11, 11), new RoiManagerIntPoint(11, 20), new RoiManagerIntPoint(4, 20) }
+        };
+
+        foreach (var poly in testPolygons)
+        {
+            using var nativeMask = new OpenCvSharp.Mat(32, 32, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
+            var cvPts = poly.Select(p => new OpenCvSharp.Point(p.X, p.Y)).ToArray();
+            OpenCvSharp.Cv2.FillPoly(nativeMask, [cvPts], OpenCvSharp.Scalar.All(255));
+
+            var managedMask = new byte[32 * 32];
+            RoiManagerCore.RasterizePolygonMask(managedMask, 32, 32, 32, poly);
+
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    managedMask[(y * 32) + x].Should().Be(
+                        nativeMask.At<byte>(y, x),
+                        $"managed fallback pixel ({x},{y}) must match Cv2.FillPoly");
+                }
+            }
+        }
+
+        // 2. 端到端对比 64×32（走原生 Cv2.FillPoly）与 16400×32（走纯托管回退路径）下的 Polygon Mask 输出：第 20 行与第 20 列必须保留
+        const string squareJson = "[[10,10],[20,10],[20,20],[10,20]]";
+        var maskOp = CreateOperator("Polygon", "Mask");
+        AddParameter(maskOp, "PolygonPoints", squareJson, "string");
+
+        using var smallSrc = new ImageWrapper(
+            new OpenCvSharp.Mat(32, 64, OpenCvSharp.MatType.CV_8UC1, new OpenCvSharp.Scalar(180)));
+        using var largeSrc = new ImageWrapper(
+            new OpenCvSharp.Mat(32, 16400, OpenCvSharp.MatType.CV_8UC1, new OpenCvSharp.Scalar(180)));
+
+        var smallRes = await _operator.ExecuteAsync(maskOp, new Dictionary<string, object> { ["Image"] = smallSrc.AddRef() });
+        var largeRes = await _operator.ExecuteAsync(maskOp, new Dictionary<string, object> { ["Image"] = largeSrc.AddRef() });
+        try
+        {
+            smallRes.IsSuccess.Should().BeTrue(smallRes.ErrorMessage);
+            largeRes.IsSuccess.Should().BeTrue(largeRes.ErrorMessage);
+
+            var smallOutImg = Assert.IsType<ImageWrapper>(smallRes.OutputData!["Image"]).MatReadOnly;
+            var smallOutMask = Assert.IsType<ImageWrapper>(smallRes.OutputData["Mask"]).MatReadOnly;
+            var largeOutImg = Assert.IsType<ImageWrapper>(largeRes.OutputData!["Image"]).MatReadOnly;
+            var largeOutMask = Assert.IsType<ImageWrapper>(largeRes.OutputData["Mask"]).MatReadOnly;
+
+            largeOutMask.At<byte>(20, 20).Should().Be(255);
+            largeOutImg.At<byte>(20, 20).Should().Be(180);
+
+            for (var y = 0; y < 32; y++)
+            {
+                for (var x = 0; x < 32; x++)
+                {
+                    largeOutMask.At<byte>(y, x).Should().Be(smallOutMask.At<byte>(y, x));
+                    largeOutImg.At<byte>(y, x).Should().Be(smallOutImg.At<byte>(y, x));
+                }
+            }
+        }
+        finally
+        {
+            DisposeOutputImages(smallRes.OutputData);
+            DisposeOutputImages(largeRes.OutputData);
+        }
+    }
 }

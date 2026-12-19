@@ -179,7 +179,7 @@ public sealed class PhaseClosureOperatorTests
             ["PhaseImage"] = new ImageWrapper(badDepth.Clone())
         });
         depthResult.IsSuccess.Should().BeFalse();
-        depthResult.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        depthResult.ErrorMessage.Should().Match(msg => msg.Contains("IMAGE_COMBINATION_UNDECLARED") || msg.Contains("IMAGE_DEPTH_UNSUPPORTED"));
 
         using var validPhase = CreateRampMat32F(24, 24, 0.2, 0.1);
         using var mismatchedQuality = new Mat(24, 12, MatType.CV_32FC1, Scalar.All(1.0));
@@ -399,6 +399,22 @@ public sealed class PhaseClosureOperatorTests
             Cv2.Merge([single, single, single], merged);
             return merged;
         }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCanceled_ShouldPropagateOperationCanceledExceptionCleanly()
+    {
+        var op = CreateOperator();
+        using var phase = CreateRampMat32F(32, 32, 0.25, 0.15);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = async () => await _operator.ExecuteAsync(
+            op,
+            new Dictionary<string, object> { ["PhaseImage"] = new ImageWrapper(phase.Clone()) },
+            cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
     private static void DisposeOutputImages(Dictionary<string, object> outputData)

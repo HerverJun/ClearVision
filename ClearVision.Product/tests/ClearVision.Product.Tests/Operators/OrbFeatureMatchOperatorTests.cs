@@ -397,7 +397,11 @@ public sealed class OrbFeatureMatchOperatorTests
         double.IsFinite(matchPt.Y).Should().BeTrue();
 
         var corners = (IReadOnlyList<Position>)outputData["Corners"];
-        corners.Should().OnlyContain(c => double.IsFinite(c.X) && double.IsFinite(c.Y));
+        foreach (var corner in corners)
+        {
+            double.IsFinite(corner.X).Should().BeTrue();
+            double.IsFinite(corner.Y).Should().BeTrue();
+        }
     }
 
     private static SyntheticPair CreateSyntheticTranslatedPair(int offsetX, int offsetY)

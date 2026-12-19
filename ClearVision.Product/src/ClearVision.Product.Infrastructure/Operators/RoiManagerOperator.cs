@@ -307,7 +307,7 @@ public class RoiManagerOperator : OperatorBase
 
         if (RoiManagerCore.RequiresManagedPolygonRasterization(src.Width, src.Height))
         {
-            RasterizeManagedPolygonIntoMat(mask, plan.RegionBounds, plan.ClippedPolygon);
+            RasterizeManagedPolygonIntoMat(mask, plan.RasterPolygonPoints);
         }
         else
         {
@@ -352,16 +352,18 @@ public class RoiManagerOperator : OperatorBase
 
     private static unsafe void RasterizeManagedPolygonIntoMat(
         Mat mask,
-        RoiManagerRect regionBounds,
-        IReadOnlyList<RoiManagerPoint2D> clippedPolygon)
+        IReadOnlyList<RoiManagerIntPoint> rasterPolygonPoints)
     {
-        var width = mask.Cols;
-        var scratch = new double[clippedPolygon.Count + 2];
-        for (var y = regionBounds.Y; y < regionBounds.Bottom; y++)
-        {
-            var rowSpan = new Span<byte>((void*)mask.Ptr(y), width);
-            RoiManagerCore.RasterizePolygonRow(rowSpan, y, clippedPolygon, scratch);
-        }
+        RoiManagerCore.RasterizePolygonSpans(
+            mask.Cols,
+            mask.Rows,
+            rasterPolygonPoints,
+            mask,
+            static (targetMask, y, xLeft, xRight) =>
+            {
+                var rowSpan = new Span<byte>((void*)targetMask.Ptr(y), targetMask.Cols);
+                rowSpan.Slice(xLeft, xRight - xLeft + 1).Fill(255);
+            });
     }
 
     private static Rect ToCvRect(RoiManagerRect rect) =>

@@ -470,7 +470,7 @@ public class TranslationRotationCalibrationOperatorTests
             (60.0, 20.0, 0.0),
             (15.0, 55.0, 0.0),
             (60.0, 55.0, 0.0),
-            (1e9, -1e9, 0.0),
+            (1e9, -1e9, 500.0),
             (35.0, 35.0, 45.0)
         };
         var pointsJson = JsonSerializer.Serialize(rawPoints.Select(p => new

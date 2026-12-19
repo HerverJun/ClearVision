@@ -242,12 +242,6 @@ public class PhaseClosureOperator : OperatorBase
                     out var visError) ||
                 visualizationMat is null)
             {
-                unwrappedMat.Dispose();
-                unwrappedMat = null;
-                discontinuitiesMat.Dispose();
-                discontinuitiesMat = null;
-                visualizationMat?.Dispose();
-                visualizationMat = null;
                 return Task.FromResult(OperatorExecutionOutput.Failure(visError));
             }
 
@@ -277,13 +271,16 @@ public class PhaseClosureOperator : OperatorBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            Logger.LogWarning(ex, "[PhaseClosure] 执行异常");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"PhaseClosure execution failed: {ex.Message}"));
+        }
+        finally
+        {
             unwrappedOutputWrapper?.Dispose();
             discontinuitiesOutputWrapper?.Dispose();
             unwrappedMat?.Dispose();
             discontinuitiesMat?.Dispose();
             visualizationMat?.Dispose();
-            Logger.LogWarning(ex, "[PhaseClosure] 执行异常");
-            return Task.FromResult(OperatorExecutionOutput.Failure($"PhaseClosure execution failed: {ex.Message}"));
         }
     }
 

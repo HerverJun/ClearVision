@@ -599,80 +599,196 @@ internal static class RoiManagerCore
         }
     }
 
-    /// <summary>
-    /// 纯托管扫描线奇偶规则填充第 y 行多边形掩膜（半开扫描线 y + 0.5，天然规避水平边与整数顶点重复计数）。
-    /// </summary>
-    public static void RasterizePolygonRow(
-        Span<byte> maskRow,
-        int y,
-        IReadOnlyList<RoiManagerPoint2D> clippedPolygon,
-        Span<double> scratchIntersections)
+    private const int PolyFixedShift = 16;
+    private const long PolyFixedOne = 1L << PolyFixedShift;
+
+    private struct ManagedPolyEdge
     {
-        ArgumentNullException.ThrowIfNull(clippedPolygon);
-        var imageWidth = maskRow.Length;
-        var count = clippedPolygon.Count;
-        if (imageWidth <= 0 || count < 3)
+        public int Y0;
+        public int Y1;
+        public long XFixed;
+        public long DxFixed;
+    }
+
+    /// <summary>
+    /// 采用 64 位定点（XY_SHIFT=16 in Int64）复刻 OpenCV Cv2.FillPoly(LINE_8, shift=0) 的完整填充约定：
+    /// 同时包含 8 邻域 Bresenham 整数边界线与活动边表（AET）扫描线内部跨度，确保超 16384 像素大画布回退路径与原生 FillPoly 像素级一致。
+    /// </summary>
+    public static void RasterizePolygonSpans<TState>(
+        int imageWidth,
+        int imageHeight,
+        IReadOnlyList<RoiManagerIntPoint> rasterPolygonPoints,
+        TState state,
+        Action<TState, int, int, int> fillRowSpan)
+    {
+        ArgumentNullException.ThrowIfNull(rasterPolygonPoints);
+        ArgumentNullException.ThrowIfNull(fillRowSpan);
+
+        var count = rasterPolygonPoints.Count;
+        if (imageWidth <= 0 || imageHeight <= 0 || count < 3)
         {
             return;
         }
 
-        var scanY = y + 0.5;
-        var hitCount = 0;
+        var edges = new List<ManagedPolyEdge>(count);
+        var minY = int.MaxValue;
+        var maxY = int.MinValue;
 
-        var prev = clippedPolygon[count - 1];
+        var prev = rasterPolygonPoints[count - 1];
         for (var i = 0; i < count; i++)
         {
-            var curr = clippedPolygon[i];
-            if ((prev.Y <= scanY && curr.Y > scanY) || (curr.Y <= scanY && prev.Y > scanY))
+            var curr = rasterPolygonPoints[i];
+            RasterizeBoundaryLine8(prev.X, prev.Y, curr.X, curr.Y, imageWidth, imageHeight, state, fillRowSpan);
+
+            if (prev.Y != curr.Y)
             {
-                var yLow = prev.Y;
-                var xLow = prev.X;
-                var yHigh = curr.Y;
-                var xHigh = curr.X;
-                if (yLow > yHigh)
+                int yTop, yBot, xTop, xBot;
+                if (prev.Y < curr.Y)
                 {
-                    (yLow, yHigh) = (yHigh, yLow);
-                    (xLow, xHigh) = (xHigh, xLow);
+                    xTop = prev.X;
+                    yTop = prev.Y;
+                    xBot = curr.X;
+                    yBot = curr.Y;
+                }
+                else
+                {
+                    xTop = curr.X;
+                    yTop = curr.Y;
+                    xBot = prev.X;
+                    yBot = prev.Y;
                 }
 
-                var t = Math.Clamp((scanY - yLow) / (yHigh - yLow), 0.0, 1.0);
-                var hitX = ((1.0 - t) * xLow) + (t * xHigh);
-                if (hitCount < scratchIntersections.Length)
+                if (yBot > 0 && yTop < imageHeight)
                 {
-                    scratchIntersections[hitCount++] = hitX;
+                    var dy = (long)yBot - yTop;
+                    var dxFixed = (((long)xBot - xTop) << PolyFixedShift) / dy;
+                    var xFixed = (long)xTop << PolyFixedShift;
+                    if (yTop < 0)
+                    {
+                        xFixed += (-(long)yTop) * dxFixed;
+                        yTop = 0;
+                    }
+
+                    var clampedYBot = Math.Min(yBot, imageHeight);
+                    if (yTop < clampedYBot)
+                    {
+                        edges.Add(new ManagedPolyEdge
+                        {
+                            Y0 = yTop,
+                            Y1 = clampedYBot,
+                            XFixed = xFixed,
+                            DxFixed = dxFixed
+                        });
+                        if (yTop < minY) minY = yTop;
+                        if (clampedYBot > maxY) maxY = clampedYBot;
+                    }
                 }
             }
 
             prev = curr;
         }
 
-        if (hitCount < 2)
+        if (edges.Count < 2 || minY >= maxY)
         {
             return;
         }
 
-        var activeHits = scratchIntersections[..hitCount];
-        activeHits.Sort();
-
-        for (var pairIndex = 0; pairIndex + 1 < hitCount; pairIndex += 2)
+        edges.Sort(static (a, b) =>
         {
-            var xStart = SnapNearInteger(activeHits[pairIndex]);
-            var xEnd = SnapNearInteger(activeHits[pairIndex + 1]);
-            var left = (int)Math.Ceiling(xStart - 0.5);
-            var right = (int)Math.Ceiling(xEnd - 0.5) - 1;
+            var cmpY = a.Y0.CompareTo(b.Y0);
+            if (cmpY != 0) return cmpY;
+            var cmpX = a.XFixed.CompareTo(b.XFixed);
+            return cmpX != 0 ? cmpX : a.DxFixed.CompareTo(b.DxFixed);
+        });
 
-            if (right < 0 || left >= imageWidth)
+        var active = new List<ManagedPolyEdge>(edges.Count);
+        var nextEdgeIdx = 0;
+        var scanEndY = Math.Min(imageHeight, maxY);
+
+        for (var y = Math.Max(0, minY); y < scanEndY; y++)
+        {
+            for (var i = active.Count - 1; i >= 0; i--)
             {
-                continue;
+                if (active[i].Y1 <= y)
+                {
+                    active.RemoveAt(i);
+                }
             }
 
-            var clampedLeft = Math.Max(0, left);
-            var clampedRight = Math.Min(imageWidth - 1, right);
-            if (clampedLeft <= clampedRight)
+            while (nextEdgeIdx < edges.Count && edges[nextEdgeIdx].Y0 == y)
             {
-                maskRow.Slice(clampedLeft, clampedRight - clampedLeft + 1).Fill(255);
+                active.Add(edges[nextEdgeIdx++]);
+            }
+
+            if (active.Count >= 2)
+            {
+                active.Sort(static (a, b) =>
+                {
+                    var cmp = a.XFixed.CompareTo(b.XFixed);
+                    return cmp != 0 ? cmp : a.DxFixed.CompareTo(b.DxFixed);
+                });
+
+                for (var k = 0; k + 1 < active.Count; k += 2)
+                {
+                    var rawLeft = (active[k].XFixed + (PolyFixedOne - 1L)) >> PolyFixedShift;
+                    var rawRight = active[k + 1].XFixed >> PolyFixedShift;
+                    if (rawRight < 0L || rawLeft >= imageWidth)
+                    {
+                        continue;
+                    }
+
+                    var xLeft = (int)Math.Max(0L, rawLeft);
+                    var xRight = (int)Math.Min((long)imageWidth - 1L, rawRight);
+                    if (xLeft <= xRight)
+                    {
+                        fillRowSpan(state, y, xLeft, xRight);
+                    }
+                }
+            }
+
+            for (var i = 0; i < active.Count; i++)
+            {
+                var edge = active[i];
+                edge.XFixed += edge.DxFixed;
+                active[i] = edge;
             }
         }
+    }
+
+    public static void RasterizePolygonMask(
+        byte[] maskBuffer,
+        int imageWidth,
+        int imageHeight,
+        int stride,
+        IReadOnlyList<RoiManagerIntPoint> rasterPolygonPoints)
+    {
+        ArgumentNullException.ThrowIfNull(maskBuffer);
+        ArgumentNullException.ThrowIfNull(rasterPolygonPoints);
+
+        if (imageWidth <= 0 || imageHeight <= 0 || stride < imageWidth)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stride), "Invalid mask dimensions or stride.");
+        }
+
+        if (maskBuffer.Length < (long)(imageHeight - 1) * stride + imageWidth)
+        {
+            throw new ArgumentException("Mask buffer is smaller than required stride * height.", nameof(maskBuffer));
+        }
+
+        if (rasterPolygonPoints.Count < 3)
+        {
+            return;
+        }
+
+        RasterizePolygonSpans(
+            imageWidth,
+            imageHeight,
+            rasterPolygonPoints,
+            (maskBuffer, stride),
+            static (ctx, y, xLeft, xRight) =>
+            {
+                ctx.maskBuffer.AsSpan((y * ctx.stride) + xLeft, xRight - xLeft + 1).Fill(255);
+            });
     }
 
     public static void RasterizePolygonMask(
@@ -700,12 +816,200 @@ internal static class RoiManagerCore
             return;
         }
 
-        var scratch = new double[clippedPolygon.Count + 2];
-        for (var y = 0; y < imageHeight; y++)
+        var rasterPoints = new RoiManagerIntPoint[clippedPolygon.Count];
+        for (var i = 0; i < clippedPolygon.Count; i++)
         {
-            var rowSpan = maskBuffer.AsSpan(y * stride, imageWidth);
-            RasterizePolygonRow(rowSpan, y, clippedPolygon, scratch);
+            var rx = Math.Clamp((int)Math.Round(clippedPolygon[i].X, MidpointRounding.AwayFromZero), 0, imageWidth);
+            var ry = Math.Clamp((int)Math.Round(clippedPolygon[i].Y, MidpointRounding.AwayFromZero), 0, imageHeight);
+            rasterPoints[i] = new RoiManagerIntPoint(rx, ry);
         }
+
+        RasterizePolygonMask(maskBuffer, imageWidth, imageHeight, stride, rasterPoints);
+    }
+
+    private static void RasterizeBoundaryLine8<TState>(
+        int x0,
+        int y0,
+        int x1,
+        int y1,
+        int imageWidth,
+        int imageHeight,
+        TState state,
+        Action<TState, int, int, int> fillRowSpan)
+    {
+        if (y0 == y1)
+        {
+            if ((uint)y0 < (uint)imageHeight)
+            {
+                var xL = Math.Max(0, Math.Min(x0, x1));
+                var xR = Math.Min(imageWidth - 1, Math.Max(x0, x1));
+                if (xL <= xR)
+                {
+                    fillRowSpan(state, y0, xL, xR);
+                }
+            }
+
+            return;
+        }
+
+        if (x0 == x1)
+        {
+            if ((uint)x0 < (uint)imageWidth)
+            {
+                var yT = Math.Max(0, Math.Min(y0, y1));
+                var yB = Math.Min(imageHeight - 1, Math.Max(y0, y1));
+                for (var y = yT; y <= yB; y++)
+                {
+                    fillRowSpan(state, y, x0, x0);
+                }
+            }
+
+            return;
+        }
+
+        long cx0 = x0;
+        long cy0 = y0;
+        long cx1 = x1;
+        long cy1 = y1;
+        if (!TryClipLineToViewport(ref cx0, ref cy0, ref cx1, ref cy1, imageWidth - 1L, imageHeight - 1L))
+        {
+            return;
+        }
+
+        var dx = Math.Abs(cx1 - cx0);
+        var dy = Math.Abs(cy1 - cy0);
+        var sx = cx0 < cx1 ? 1L : -1L;
+        var sy = cy0 < cy1 ? 1L : -1L;
+
+        if (dx >= dy)
+        {
+            var err = dx - (2L * dy);
+            var plusDelta = 2L * dx;
+            var minusDelta = -2L * dy;
+            var x = cx0;
+            var y = cy0;
+            for (long step = 0; step <= dx; step++)
+            {
+                if ((ulong)x < (ulong)imageWidth && (ulong)y < (ulong)imageHeight)
+                {
+                    fillRowSpan(state, (int)y, (int)x, (int)x);
+                }
+
+                var takeMinor = err < 0;
+                err += minusDelta;
+                x += sx;
+                if (takeMinor)
+                {
+                    y += sy;
+                    err += plusDelta;
+                }
+            }
+        }
+        else
+        {
+            var err = dy - (2L * dx);
+            var plusDelta = 2L * dy;
+            var minusDelta = -2L * dx;
+            var x = cx0;
+            var y = cy0;
+            for (long step = 0; step <= dy; step++)
+            {
+                if ((ulong)x < (ulong)imageWidth && (ulong)y < (ulong)imageHeight)
+                {
+                    fillRowSpan(state, (int)y, (int)x, (int)x);
+                }
+
+                var takeMinor = err < 0;
+                err += minusDelta;
+                y += sy;
+                if (takeMinor)
+                {
+                    x += sx;
+                    err += plusDelta;
+                }
+            }
+        }
+    }
+
+    private static bool TryClipLineToViewport(
+        ref long x0,
+        ref long y0,
+        ref long x1,
+        ref long y1,
+        long maxX,
+        long maxY)
+    {
+        if (maxX < 0 || maxY < 0)
+        {
+            return false;
+        }
+
+        static int ComputeOutCode(long x, long y, long mx, long my)
+        {
+            var code = 0;
+            if (x < 0) code |= 1;
+            else if (x > mx) code |= 2;
+            if (y < 0) code |= 4;
+            else if (y > my) code |= 8;
+            return code;
+        }
+
+        var c0 = ComputeOutCode(x0, y0, maxX, maxY);
+        var c1 = ComputeOutCode(x1, y1, maxX, maxY);
+        if ((c0 | c1) == 0)
+        {
+            return true;
+        }
+
+        if ((c0 & c1) != 0)
+        {
+            return false;
+        }
+
+        double fx0 = x0, fy0 = y0, fx1 = x1, fy1 = y1;
+        double t0 = 0.0, t1 = 1.0;
+        var dx = fx1 - fx0;
+        var dy = fy1 - fy0;
+
+        static bool ClipTest(double p, double q, ref double u0, ref double u1)
+        {
+            if (p == 0.0)
+            {
+                return q >= 0.0;
+            }
+
+            var r = q / p;
+            if (p < 0.0)
+            {
+                if (r > u1) return false;
+                if (r > u0) u0 = r;
+            }
+            else
+            {
+                if (r < u0) return false;
+                if (r < u1) u1 = r;
+            }
+
+            return true;
+        }
+
+        if (!ClipTest(-dx, fx0, ref t0, ref t1) ||
+            !ClipTest(dx, maxX - fx0, ref t0, ref t1) ||
+            !ClipTest(-dy, fy0, ref t0, ref t1) ||
+            !ClipTest(dy, maxY - fy0, ref t0, ref t1))
+        {
+            return false;
+        }
+
+        var nx0 = (long)Math.Clamp(Math.Round(fx0 + (t0 * dx), MidpointRounding.AwayFromZero), 0.0, maxX);
+        var ny0 = (long)Math.Clamp(Math.Round(fy0 + (t0 * dy), MidpointRounding.AwayFromZero), 0.0, maxY);
+        var nx1 = (long)Math.Clamp(Math.Round(fx1 - ((1.0 - t1) * dx), MidpointRounding.AwayFromZero), 0.0, maxX);
+        var ny1 = (long)Math.Clamp(Math.Round(fy1 - ((1.0 - t1) * dy), MidpointRounding.AwayFromZero), 0.0, maxY);
+        x0 = nx0;
+        y0 = ny0;
+        x1 = nx1;
+        y1 = ny1;
+        return true;
     }
 
     /// <summary>

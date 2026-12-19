@@ -546,11 +546,44 @@ public sealed class RoiManagerCoreTests
         var mask = new byte[12 * 10];
         RoiManagerCore.RasterizePolygonMask(mask, 12, 10, 12, poly);
 
-        mask.Count(b => b == 255).Should().Be(25);
+        // 与 OpenCV Cv2.FillPoly(LINE_8, shift=0) 整数边界包含语义一致：[2..7] × [3..8] 共 6×6 = 36 像素
+        mask.Count(b => b == 255).Should().Be(36);
         mask[(3 * 12) + 2].Should().Be(255);
         mask[(7 * 12) + 6].Should().Be(255);
-        mask[(3 * 12) + 7].Should().Be(0);
-        mask[(8 * 12) + 2].Should().Be(0);
+        mask[(3 * 12) + 7].Should().Be(255);
+        mask[(8 * 12) + 7].Should().Be(255);
+        mask[(3 * 12) + 8].Should().Be(0);
+        mask[(9 * 12) + 2].Should().Be(0);
+
+        // Codex P2 #4986078648 回归：[[10,10],[20,10],[20,20],[10,20]] 在常规画布与超 16384 宽画布下均须包含第 20 行与第 20 列（11×11 = 121 像素）
+        var square10To20 = new[]
+        {
+            new RoiManagerIntPoint(10, 10),
+            new RoiManagerIntPoint(20, 10),
+            new RoiManagerIntPoint(20, 20),
+            new RoiManagerIntPoint(10, 20)
+        };
+        var smallMask = new byte[32 * 32];
+        RoiManagerCore.RasterizePolygonMask(smallMask, 32, 32, 32, square10To20);
+        smallMask.Count(b => b == 255).Should().Be(121);
+        smallMask[(20 * 32) + 20].Should().Be(255);
+        smallMask[(20 * 32) + 10].Should().Be(255);
+        smallMask[(10 * 32) + 20].Should().Be(255);
+        smallMask[(21 * 32) + 20].Should().Be(0);
+        smallMask[(20 * 32) + 21].Should().Be(0);
+
+        const int wideW = 16400;
+        const int wideH = 32;
+        var wideMask = new byte[wideW * wideH];
+        RoiManagerCore.RasterizePolygonMask(wideMask, wideW, wideH, wideW, square10To20);
+        wideMask.Count(b => b == 255).Should().Be(121);
+        for (var y = 0; y < wideH; y++)
+        {
+            for (var x = 0; x < 32; x++)
+            {
+                wideMask[(y * wideW) + x].Should().Be(smallMask[(y * 32) + x]);
+            }
+        }
     }
 
     [Fact]
