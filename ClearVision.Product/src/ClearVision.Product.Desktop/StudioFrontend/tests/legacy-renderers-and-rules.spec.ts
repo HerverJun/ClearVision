@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildResultCardsFromOutputData,
   inferPortDataType,
+  normalizeAnalysisCard,
   renderPortDataTypeValue,
-  renderResultCardHtml,
   summarizeResultField,
 } from '@/engine/features/results/portDataTypeRenderer.mjs';
 import {
@@ -83,15 +83,15 @@ describe('Shared @legacy底座: portDataTypeRenderer & parameterDependencyRules'
     expect(keys).not.toContain('outputImageBase64');
     expect(keys).not.toContain('PreviewImage');
 
-    const infoHtml = renderResultCardHtml({
+    const normalizedInfoCard = normalizeAnalysisCard({
       id: 'box-filter-card',
       category: 'detection',
       title: 'BoxFilter Candidates',
       status: 'Info',
       fields: [{ key: 'Detections', label: 'Candidates', value: [{ label: 'wire_black', confidence: 0.04 }], dataType: 'DetectionList' }],
     });
-    expect(infoHtml).toMatch(/>Info</);
-    expect(infoHtml).not.toMatch(/>OK</);
+    expect(normalizedInfoCard.status).toBe('Info');
+    expect(normalizedInfoCard.status).not.toBe('OK');
   });
 
   it('distinguishes <pending-...> sentinels from business values and prioritizes canonical parameters over aliases', () => {

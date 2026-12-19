@@ -123,7 +123,10 @@ public sealed class ImageWrapper : IDisposable
 
             var decoded = Cv2.ImDecode(_bytes, ImreadModes.Unchanged);
             if (decoded == null || decoded.Empty())
+            {
+                decoded?.Dispose();
                 throw new InvalidOperationException("Failed to decode image bytes.");
+            }
 
             _mat = decoded;
 

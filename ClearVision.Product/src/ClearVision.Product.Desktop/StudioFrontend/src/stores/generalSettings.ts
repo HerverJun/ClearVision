@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { apiClient, ApiError } from '@/lib/apiClient';
+import { apiClient, ApiError, isPersistenceConflictError } from '@/lib/apiClient';
 import { applyStudioTheme, type StudioTheme } from '@/lib/theme';
 import { useAuthStore } from '@/stores/auth';
 import {
@@ -19,14 +19,6 @@ import {
   type SaveGeneralSettingsResponse,
   type SaveGeneralSettingsResult,
 } from '@/types/generalSettings';
-
-export function isAppConfigRevisionConflictError(error: unknown): error is ApiError {
-  return (
-    error instanceof ApiError &&
-    error.status === 409 &&
-    error.code.trim().toUpperCase() === 'APP_CONFIG_REVISION_CONFLICT'
-  );
-}
 
 export function isCameraRuntimeConflictError(error: unknown): error is ApiError {
   return (
@@ -145,7 +137,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
         response?.message ?? (noOp ? '常规设置未发生变化。' : '常规设置已保存。');
       return { config: savedGeneral, revision: nextRevision, message, noOp };
     } catch (error) {
-      if (isAppConfigRevisionConflictError(error)) {
+      if (isPersistenceConflictError(error) && error instanceof ApiError) {
         conflictRevision.value = readSettingsRevision(error.payload) ?? revision.value;
       }
       throw error;
@@ -182,7 +174,7 @@ export const useGeneralSettingsStore = defineStore('generalSettings', () => {
       const resetScope = Array.isArray(response?.resetScope) ? response.resetScope : [];
       return { config: nextGeneral, revision: nextRevision, message, resetScope };
     } catch (error) {
-      if (isAppConfigRevisionConflictError(error)) {
+      if (isPersistenceConflictError(error) && error instanceof ApiError) {
         conflictRevision.value = readSettingsRevision(error.payload) ?? revision.value;
       }
       throw error;

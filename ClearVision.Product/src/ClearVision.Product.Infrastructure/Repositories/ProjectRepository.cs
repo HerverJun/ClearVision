@@ -114,7 +114,10 @@ public class ProjectRepository : RepositoryBase<Project>, IProjectRepository
 
     public async Task<Project?> GetWithFlowAsync(Guid id)
     {
-        ArgumentException.ThrowIfNullOrEmpty(nameof(id));
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException("Project id cannot be empty.", nameof(id));
+        }
 
         return await _dbSet
             .Include(p => p.Flow)

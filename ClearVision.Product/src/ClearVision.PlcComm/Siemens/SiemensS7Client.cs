@@ -66,7 +66,24 @@ public class SiemensS7Client : PlcBaseClient
         try
         {
             await plc.OpenAsync(ct);
-            _plc = plc;
+            if (IsDisposed)
+            {
+                try { plc.Close(); } catch { }
+                return false;
+            }
+
+            Volatile.Write(ref _plc, plc);
+            if (IsDisposed)
+            {
+                var racePlc = Interlocked.Exchange(ref _plc, null);
+                if (racePlc != null)
+                {
+                    try { racePlc.Close(); } catch { }
+                }
+
+                return false;
+            }
+
             return plc.IsConnected;
         }
         catch
@@ -181,14 +198,29 @@ public class SiemensS7Client : PlcBaseClient
                 return await WriteBoolProtocolAsync(address, value[0] != 0, ct);
             }
 
-            // 支持连续多位写入，不再静默丢弃后续位
+            // 先预校验所有目标位地址，防止中途越界造成部分写入脏状态
+            var targets = new string[value.Length];
             for (var i = 0; i < value.Length; i++)
             {
                 var bitIndex = plcAddress.BitOffset + i;
                 var byteAddress = plcAddress.StartAddress + (bitIndex / 8);
                 var bitOffset = bitIndex % 8;
                 var targetAddress = FormatBitAddress(plcAddress, byteAddress, bitOffset);
-                var bitResult = await WriteBoolProtocolAsync(targetAddress, value[i] != 0, ct);
+                var targetParsed = _addressParser.Parse(targetAddress);
+                if (!targetParsed.IsSuccess || targetParsed.Content == null)
+                {
+                    return OperateResult.Failure(
+                        targetParsed.ErrorCode,
+                        targetParsed.Message ?? $"Invalid target bit address: {targetAddress}");
+                }
+
+                targets[i] = targetAddress;
+            }
+
+            // 支持连续多位写入，不再静默丢弃后续位
+            for (var i = 0; i < value.Length; i++)
+            {
+                var bitResult = await WriteBoolProtocolAsync(targets[i], value[i] != 0, ct);
                 if (!bitResult.IsSuccess)
                 {
                     return bitResult;

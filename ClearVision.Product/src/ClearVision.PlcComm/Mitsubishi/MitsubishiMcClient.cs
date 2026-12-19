@@ -24,6 +24,9 @@ public class MitsubishiMcClient : PlcBaseClient
 
     public override int DefaultPort => 5002;
 
+    protected override bool RequiresWordAlignedStringWrite(string address) =>
+        _addressParser.Parse(address) is { IsSuccess: true, Content.DataType: not PlcDataType.Bit };
+
     protected override Task<bool> ConnectCoreAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

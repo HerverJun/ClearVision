@@ -308,8 +308,19 @@ public sealed class ExecutionAdmissionService : IExecutionAdmissionService
             return ExecutionAdmissionResult.Allow();
         }
 
-        var violations = flow!.Operators
-            .Where(op => op.IsEnabled)
+        IReadOnlyList<Operator> enabledOperators;
+        try
+        {
+            enabledOperators = NestedExecutionFlowCatalog.EnumerateEnabledOperators(flow!);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ExecutionAdmissionResult.Reject(
+                "ADMISSION_NESTED_FLOW_INVALID",
+                ex.Message);
+        }
+
+        var violations = enabledOperators
             .Select(op => TryCreateViolation(op, surface))
             .Where(violation => violation != null)
             .Cast<ExecutionAdmissionViolation>()

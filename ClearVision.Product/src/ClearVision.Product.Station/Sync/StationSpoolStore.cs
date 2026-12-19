@@ -34,6 +34,7 @@ public sealed class StationSpoolStore
 
     private readonly List<StationResultSummaryDto> _pendingResults = [];
     private StationSpoolState _state = new();
+    private bool _stateCorruptedOnLoad;
     private int _staleSpoolRecords;
     private long _cachedSpoolBytes = -1;
     private DateTime _lastSpoolBytesTime = DateTime.MinValue;
@@ -250,6 +251,38 @@ public sealed class StationSpoolStore
         }
     }
 
+    public void ReconcileServerCursor(long serverAckedSequenceId)
+    {
+        lock (_syncRoot)
+        {
+            var normalizedServerAck = Math.Max(0, serverAckedSequenceId);
+            // 若 Studio 重建或更换数据库导致服务端游标回退到本机已确认清理的水位之前，
+            // 将本机已不可重放的历史前缀登记为待上报缺口，由 ReportResultGap 对账后再续传新结果。
+            if (_state.AckedSequenceId <= normalizedServerAck)
+            {
+                return;
+            }
+
+            var fromSequenceId = normalizedServerAck + 1;
+            var throughSequenceId = _state.AckedSequenceId;
+            if (_pendingResults.Any(result => result.SequenceId == fromSequenceId))
+            {
+                return;
+            }
+
+            _state.UnavailableFromSequenceId = _state.UnavailableFromSequenceId <= 0
+                ? fromSequenceId
+                : Math.Min(_state.UnavailableFromSequenceId, fromSequenceId);
+            _state.UnavailableThroughSequenceId = Math.Max(_state.UnavailableThroughSequenceId, throughSequenceId);
+            if (_state.ReportedUnavailableThroughSequenceId > normalizedServerAck)
+            {
+                _state.ReportedUnavailableThroughSequenceId = normalizedServerAck;
+            }
+
+            SaveStateLocked();
+        }
+    }
+
     private void Load()
     {
         lock (_syncRoot)
@@ -299,6 +332,18 @@ public sealed class StationSpoolStore
                     _state.NextSequenceId,
                     _pendingResults[^1].SequenceId);
             }
+            else if (_stateCorruptedOnLoad)
+            {
+                // 状态文件损坏且无待重放条目时，使用毫秒时间戳高水位并记录不可用区间，防止序号回绕到 1 被 Studio 判重丢弃
+                var highWatermark = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                _state.NextSequenceId = Math.Max(_state.NextSequenceId, highWatermark);
+                _state.AckedSequenceId = Math.Max(_state.AckedSequenceId, highWatermark);
+                _state.UnavailableFromSequenceId = 1;
+                _state.UnavailableThroughSequenceId = Math.Max(_state.UnavailableThroughSequenceId, highWatermark);
+                _logger.LogError(
+                    "Recovered corrupted Station spool state using monotonic high-watermark {HighWatermark} to prevent sequence collision.",
+                    highWatermark);
+            }
 
             TrimOverflowLocked();
             RewriteSpoolLocked();
@@ -316,12 +361,33 @@ public sealed class StationSpoolStore
         try
         {
             var json = File.ReadAllText(_stateFilePath, Encoding.UTF8);
-            return JsonSerializer.Deserialize<StationSpoolState>(json, _jsonOptions) ?? new StationSpoolState();
+            var parsed = JsonSerializer.Deserialize<StationSpoolState>(json, _jsonOptions);
+            if (parsed == null)
+            {
+                throw new InvalidDataException("Station spool state JSON deserialized to null.");
+            }
+
+            return parsed;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to load Station spool state.");
+            _stateCorruptedOnLoad = true;
+            BackupCorruptStateFile();
+            _logger.LogError(ex, "Failed to load Station spool state; corrupt file backed up.");
             return new StationSpoolState();
+        }
+    }
+
+    private void BackupCorruptStateFile()
+    {
+        try
+        {
+            var backupPath = $"{_stateFilePath}.corrupt.{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}.{Guid.NewGuid():N}";
+            File.Copy(_stateFilePath, backupPath, overwrite: false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to back up corrupted Station spool state file.");
         }
     }
 

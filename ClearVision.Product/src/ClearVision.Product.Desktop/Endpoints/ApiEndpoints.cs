@@ -677,7 +677,8 @@ public static class ApiEndpoints
         {
             var results = await service.GetInspectionHistoryAsync(projectId, startTime, endTime, status, defectType, pageIndex, pageSize, flowVersionHash);
             return Results.Ok(ToInspectionHistoryListResponse(results));
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/inspection/history/{projectId:guid}/compare", async (
         Guid projectId,
@@ -694,7 +695,8 @@ public static class ApiEndpoints
             return comparison == null
                 ? Results.NotFound(new { Error = "Inspection history comparison result was not found." })
                 : Results.Ok(ToInspectionHistoryComparisonResponse(comparison));
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/inspection/history/{projectId:guid}/{resultId:guid}", async (
         Guid projectId,
@@ -710,7 +712,8 @@ public static class ApiEndpoints
 
             var evidenceSummary = await evidenceService.GetSummaryAsync(result);
             return Results.Ok(ToInspectionHistoryDetailResponse(result, evidenceSummary));
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/inspection/history/{projectId:guid}/{resultId:guid}/evidence/manifest", async (
         Guid projectId,
@@ -721,7 +724,8 @@ public static class ApiEndpoints
             return string.Equals(manifest.ErrorCode, "InspectionResultNotFound", StringComparison.Ordinal)
                 ? Results.NotFound(new { manifest.ErrorCode, manifest.Message })
                 : Results.Ok(ToInspectionEvidenceManifestResponse(manifest));
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/inspection/history/{projectId:guid}/{resultId:guid}/evidence/export", async (
         Guid projectId,
@@ -755,7 +759,8 @@ public static class ApiEndpoints
             }
 
             return Results.File(export.Content, export.ContentType, export.FileName);
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/inspection/history/{projectId:guid}/{resultId:guid}/previous-success", async (
         Guid projectId,
@@ -767,7 +772,8 @@ public static class ApiEndpoints
             return reference == null
                 ? Results.NotFound(new { Error = "Inspection history result was not found." })
                 : Results.Ok(ToInspectionPreviousSuccessResponse(reference));
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         // 获取统计信息
         app.MapGet("/api/inspection/statistics/{projectId:guid}", async (
@@ -780,7 +786,8 @@ public static class ApiEndpoints
         {
             var statistics = await service.GetStatisticsAsync(projectId, startTime, endTime, status, defectType);
             return Results.Ok(statistics);
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         // 【第二优先级】启动实时检测
         app.MapPost("/api/inspection/realtime/start", async (
@@ -882,7 +889,7 @@ public static class ApiEndpoints
             }
         });
 
-        // 【第二优先级】停止实时检测
+        // 【第二优先级】停止实时检测（产线操作员亦需可随时停止正在运行的连续检测）
         app.MapPost("/api/inspection/realtime/stop", async (
             StopRealtimeInspectionRequest request,
             Core.Services.IInspectionService service) =>
@@ -900,7 +907,8 @@ public static class ApiEndpoints
             {
                 return Results.BadRequest(new { Error = ex.Message });
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireAuthenticated);
     }
 
     private static object ToProjectVariableValueDtos(
@@ -1048,12 +1056,6 @@ public static class ApiEndpoints
             ? message[(separatorIndex + 1)..].TrimStart()
             : message;
         return true;
-    }
-
-    private static bool IsProjectRuntimeBusy(Guid projectId, IInspectionRuntimeCoordinator runtimeCoordinator)
-    {
-        var state = runtimeCoordinator.GetState(projectId);
-        return state?.Status is RuntimeStatus.Starting or RuntimeStatus.Running or RuntimeStatus.Stopping;
     }
 
     internal static IReadOnlyList<OperatorMetadata> GetOperatorEndpointMetadata(
@@ -1233,7 +1235,8 @@ public static class ApiEndpoints
                     Parameters = parameters
                 });
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.RequireEngineerOrAdmin);
 
         // 单算子调参预览
         app.MapPost("/api/operators/{type}/preview", async (
@@ -1788,7 +1791,8 @@ public static class ApiEndpoints
             {
                 return Results.BadRequest(new { Error = ex.Message });
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         app.MapGet("/api/projects/{projectId:guid}/inspection-results/{resultId:guid}/image", async (
             Guid projectId,
@@ -1833,23 +1837,6 @@ public static class ApiEndpoints
 
     private static string GetImageResponseContentType(byte[] imageData) =>
         InspectionImageFormatDetector.GuessContentType(imageData);
-
-    private static bool IsAdmin(HttpContext context)
-    {
-        if (!context.Items.TryGetValue("CurrentUser", out var userObj))
-        {
-            return false;
-        }
-
-        var role = userObj switch
-        {
-            ClearVision.Product.Application.Services.UserSession user => user.Role,
-            ClearVision.Product.Desktop.Middleware.UserSession user => user.Role,
-            _ => null
-        };
-
-        return string.Equals(role, UserRole.Admin.ToString(), StringComparison.Ordinal);
-    }
 
     private static bool TryDecodeImageUpload(
         string? dataBase64,

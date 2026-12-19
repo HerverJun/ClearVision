@@ -1398,7 +1398,7 @@ public class DeepLearningOperator : OperatorBase
                     return cachedLease;
                 }
 
-                var sessionOptions = new SessionOptions
+                using var sessionOptions = new SessionOptions
                 {
                     InterOpNumThreads = RuntimeOptions.InterOpThreads,
                     IntraOpNumThreads = RuntimeOptions.IntraOpThreads,

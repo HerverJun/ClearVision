@@ -55,6 +55,7 @@ const canRedo = ref(false);
 const clipboard = shallowRef<FlowClipboardPayload | null>(null);
 let dragStartSnapshot: FlowGraphSnapshot | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let pendingInitialFit = false;
 
 const nodeHelp = ref({ open: false, title: '', subtitle: '', content: '' });
 const contextMenu = ref<CanvasContextMenuState>({ open: false, kind: 'pane', x: 0, y: 0, nodeId: null });
@@ -127,13 +128,21 @@ function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
   }
   globalVarSchema.value = props.globalVariables ? clonePlain(props.globalVariables) : null;
   emitSelection(null);
+  pendingInitialFit = nodes.value.length > 0;
   void nextTick(() => {
     if (nodes.value.length > 0) fitToView();
     else {
+      pendingInitialFit = false;
       void vueFlow.setViewport({ x: 0, y: 0, zoom: 1 });
       syncZoomBadge();
     }
   });
+}
+
+function handleNodesInitialized(): void {
+  if (!pendingInitialFit || nodes.value.length === 0) return;
+  pendingInitialFit = false;
+  fitToView();
 }
 
 function selectEdge(edgeId: string): void {
@@ -488,6 +497,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  pendingInitialFit = false;
   window.removeEventListener('keydown', handleWindowKeyDown);
   document.removeEventListener('mousedown', handleDocumentMouseDown);
   resizeObserver?.disconnect();
@@ -537,6 +547,7 @@ defineExpose({
       @pane-context-menu="handlePaneContextMenu"
       @node-drag-start="() => { closeContextMenu(); if (!readOnly) dragStartSnapshot = captureSnapshot(); }"
       @node-drag-stop="handleNodeDragStop"
+      @nodes-initialized="handleNodesInitialized"
     >
       <template #node-operator="nodeProps">
         <OperatorFlowNode v-bind="nodeProps" />

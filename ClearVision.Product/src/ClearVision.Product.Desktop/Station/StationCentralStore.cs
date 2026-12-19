@@ -623,9 +623,16 @@ public sealed class StationCentralStore
 
     public StationCommandDto? ReportCommandResult(
         string authenticatedStationId,
-        StationCommandResultDto dto)
+        StationCommandResultDto dto) =>
+        ReportCommandResult(authenticatedStationId, dto, out _);
+
+    public StationCommandDto? ReportCommandResult(
+        string authenticatedStationId,
+        StationCommandResultDto dto,
+        out bool stateChanged)
     {
         ArgumentNullException.ThrowIfNull(dto);
+        stateChanged = false;
 
         var normalizedStationId = authenticatedStationId?.Trim();
         if (string.IsNullOrWhiteSpace(normalizedStationId) ||
@@ -637,14 +644,16 @@ public sealed class StationCentralStore
 
         lock (_commandResultSync)
         {
-            return ReportCommandResultLocked(normalizedStationId, dto);
+            return ReportCommandResultLocked(normalizedStationId, dto, out stateChanged);
         }
     }
 
     private StationCommandDto? ReportCommandResultLocked(
         string authenticatedStationId,
-        StationCommandResultDto dto)
+        StationCommandResultDto dto,
+        out bool stateChanged)
     {
+        stateChanged = false;
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<VisionDbContext>();
         var now = DateTimeOffset.UtcNow;
@@ -657,6 +666,14 @@ public sealed class StationCentralStore
         }
 
         var currentStatus = ParseCommandStatus(command.Status);
+        if (IsSupersededProgressReplay(currentStatus, dto.Status) ||
+            (IsTerminal(currentStatus) && currentStatus == dto.Status))
+        {
+            // 已被后续状态取代的过时进度重放（如 Accepted 晚于 Running/Succeeded）或终态同态幂等重放：
+            // 保留当前状态与终态字段不变，同时返回 ACK 防止 Station 命令结果队列队头阻塞。
+            return ToDto(command);
+        }
+
         if (!CanTransition(currentStatus, dto.Status))
         {
             AddAudit(db, new StationAuditDto
@@ -671,10 +688,9 @@ public sealed class StationCentralStore
                 CreatedAtUtc = now
             });
             db.SaveChanges();
-            return ToDto(command);
+            return null;
         }
 
-        var wasTerminal = IsTerminal(currentStatus);
         command.Status = dto.Status.ToString();
         command.ProgressPercent = dto.ProgressPercent;
         command.ResultMessage = dto.Message;
@@ -688,7 +704,7 @@ public sealed class StationCentralStore
             command.StartedAtUtc ??= now;
         }
 
-        if (IsTerminal(dto.Status) && !wasTerminal)
+        if (IsTerminal(dto.Status))
         {
             AddAudit(db, new StationAuditDto
             {
@@ -704,6 +720,7 @@ public sealed class StationCentralStore
         }
 
         db.SaveChanges();
+        stateChanged = true;
         return ToDto(command);
     }
 
@@ -809,12 +826,6 @@ public sealed class StationCentralStore
             .OrderBy(item => item.SequenceId)
             .Select(item => item.SequenceId)
             .ToList();
-
-        if (currentCursor == 0 && sequences.Count > 0)
-        {
-            currentCursor = sequences[0];
-            sequences.RemoveAt(0);
-        }
 
         foreach (var sequence in sequences)
         {
@@ -1152,6 +1163,12 @@ public sealed class StationCentralStore
         return Enum.TryParse<StationCommandStatus>(status, true, out var parsed)
             ? parsed
             : StationCommandStatus.Created;
+    }
+
+    private static bool IsSupersededProgressReplay(StationCommandStatus current, StationCommandStatus next)
+    {
+        return (current == StationCommandStatus.Running && next == StationCommandStatus.Accepted) ||
+               (IsTerminal(current) && next is StationCommandStatus.Accepted or StationCommandStatus.Running);
     }
 
     private static bool CanTransition(StationCommandStatus current, StationCommandStatus next)

@@ -118,11 +118,6 @@ public class McAddressParser : IAddressParser
         return Parse(address).IsSuccess;
     }
 
-    public static byte GetDeviceCode(string prefix)
-    {
-        return Devices.TryGetValue(prefix.ToUpperInvariant(), out var device) ? device.Code : (byte)0;
-    }
-
     private static bool TryMatchPrefix(string normalized, out string prefix, out string numberText)
     {
         foreach (var candidate in OrderedPrefixes)

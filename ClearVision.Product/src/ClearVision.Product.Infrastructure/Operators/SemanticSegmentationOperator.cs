@@ -460,7 +460,7 @@ public sealed class SemanticSegmentationOperator : OperatorBase
                 return lease;
             }
 
-            var options = new SessionOptions
+            using var options = new SessionOptions
             {
                 GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
             };

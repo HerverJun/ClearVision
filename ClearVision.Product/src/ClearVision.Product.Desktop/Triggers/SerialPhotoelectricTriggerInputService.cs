@@ -609,10 +609,32 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
                 while (_buffer.Count >= 2)
                 {
                     var first = _buffer[0];
+                    if (first != 0x01)
+                    {
+                        // 帧头重同步：遇到非 0x01 噪声字节仅丢弃 1 字节，避免后续合法帧永久错位
+                        _logger.LogDebug(
+                            "Serial photoelectric resync dropped byte. Port={Port}, Byte=0x{Byte:X2}",
+                            _options.PortName,
+                            first);
+                        _buffer.RemoveAt(0);
+                        continue;
+                    }
+
                     var second = _buffer[1];
+                    if (second != 0x11 && second != 0x22)
+                    {
+                        _logger.LogDebug(
+                            "Serial photoelectric unknown frame. Port={Port}, Frame={Frame}, Blocked={Blocked}",
+                            _options.PortName,
+                            FormatFrame(first, second),
+                            _isBlocked);
+                        _buffer.RemoveAt(0);
+                        continue;
+                    }
+
                     _buffer.RemoveRange(0, 2);
 
-                    if (first == 0x01 && second == 0x11)
+                    if (second == 0x11)
                     {
                         if (!_isBlocked)
                         {
@@ -631,21 +653,13 @@ public sealed class SerialPhotoelectricTriggerInputService : ISerialPhotoelectri
                                 FormatFrame(first, second));
                         }
                     }
-                    else if (first == 0x01 && second == 0x22)
+                    else
                     {
                         _isBlocked = false;
                         _logger.LogDebug(
                             "Serial photoelectric cleared. Port={Port}, Frame={Frame}",
                             _options.PortName,
                             FormatFrame(first, second));
-                    }
-                    else
-                    {
-                        _logger.LogDebug(
-                            "Serial photoelectric unknown frame. Port={Port}, Frame={Frame}, Blocked={Blocked}",
-                            _options.PortName,
-                            FormatFrame(first, second),
-                            _isBlocked);
                     }
                 }
             }

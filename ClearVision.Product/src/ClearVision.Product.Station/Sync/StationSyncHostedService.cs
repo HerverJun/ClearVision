@@ -490,6 +490,7 @@ public sealed class StationSyncHostedService : BackgroundService
         _isRegistered = true;
         _registeredConnectionEpoch = _hubClient.ConnectionEpoch;
         ApplyAck(response);
+        _spoolStore.ReconcileServerCursor(response.AckedSequenceId);
         return true;
     }
 
@@ -728,6 +729,11 @@ public sealed class StationSyncHostedService : BackgroundService
                     await ReportCommandAsync(command, StationCommandStatus.Failed, 100, $"当前 Station 版本不支持命令：{command.CommandType}。", stoppingToken, "NotSupported");
                     break;
             }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // 正常停机取消不将进行中命令误记为 Failed
+            throw;
         }
         catch (Exception ex)
         {
@@ -1156,7 +1162,7 @@ public sealed class StationSyncHostedService : BackgroundService
         RuntimeHostSnapshot snapshot,
         StationSpoolStore spoolStore)
     {
-        var process = Process.GetCurrentProcess();
+        using var process = Process.GetCurrentProcess();
         var now = DateTimeOffset.UtcNow;
         var dataDirectory = string.IsNullOrWhiteSpace(_options.ResolvedSpoolDirectory)
             ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)

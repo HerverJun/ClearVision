@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { apiClient, captureApiSessionSnapshot } from '@/lib/apiClient';
+import { apiClient, captureApiSessionSnapshot, type RequestOptions } from '@/lib/apiClient';
 import { FALLBACK_CUSTOM_PROTOCOLS } from '@/lib/aiSettingsModel';
 import type {
   AiBatchAddModelItem,
@@ -107,11 +107,11 @@ export const useAiModelsStore = defineStore('aiModels', () => {
     }
   }
 
-  async function refreshAdminState(preferredProviderId?: string | null): Promise<void> {
+  async function refreshAdminState(preferredProviderId?: string | null, requestOptions?: RequestOptions): Promise<void> {
     const [providerList, modelList, routingRes] = await Promise.all([
-      apiClient.get<AiProviderSummary[]>('/ai/providers'),
-      apiClient.get<AiModelItem[]>('/ai/models'),
-      apiClient.get<AiRoleRouting>('/ai/routing'),
+      apiClient.get<AiProviderSummary[]>('/ai/providers', requestOptions),
+      apiClient.get<AiModelItem[]>('/ai/models', requestOptions),
+      apiClient.get<AiRoleRouting>('/ai/routing', requestOptions),
     ]);
     providers.value = Array.isArray(providerList) ? providerList : [];
     models.value = Array.isArray(modelList) ? modelList : [];
@@ -136,8 +136,8 @@ export const useAiModelsStore = defineStore('aiModels', () => {
   ): Promise<AiProviderSummary> {
     mutating.value = true;
     let createdId: string | null = null;
+    const stepOpts = captureApiSessionSnapshot();
     try {
-      const stepOpts = captureApiSessionSnapshot();
       const created = await apiClient.post<AiProviderSummary>('/ai/providers', payload, stepOpts);
       createdId = created.id;
       if (initialModels.length > 0) {
@@ -147,12 +147,12 @@ export const useAiModelsStore = defineStore('aiModels', () => {
           stepOpts
         );
       }
-      await refreshAdminState(created.id);
+      await refreshAdminState(created.id, stepOpts);
       return created;
     } catch (err) {
       if (createdId) {
         try {
-          await refreshAdminState(createdId);
+          await refreshAdminState(createdId, stepOpts);
         } catch {
           // 忽略二次同步错误，保留原始业务失败原因
         }

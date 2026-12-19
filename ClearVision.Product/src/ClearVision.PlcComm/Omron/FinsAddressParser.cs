@@ -159,29 +159,6 @@ public class FinsAddressParser : IAddressParser
             : baseAddress;
     }
 
-    public static byte GetAreaCode(string prefix, bool isBitAccess, int bank = 0)
-    {
-        prefix = prefix.ToUpperInvariant();
-        if (prefix is "EM" or "E")
-        {
-            if (bank is < 0 or > 15)
-            {
-                throw new ArgumentOutOfRangeException(nameof(bank), bank, "EM bank must be between 0 and 15.");
-            }
-
-            return isBitAccess ? (byte)(EmBitBase + bank) : (byte)(EmWordBase + bank);
-        }
-
-        if (prefix == "D")
-        {
-            prefix = "DM";
-        }
-
-        return AreaCodes.TryGetValue(prefix, out var codes)
-            ? isBitAccess ? codes.bitCode : codes.wordCode
-            : (byte)0;
-    }
-
     private static bool TryParseEmBank(string bankText, out int bank)
     {
         bank = 0;

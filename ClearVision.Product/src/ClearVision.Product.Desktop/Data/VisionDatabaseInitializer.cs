@@ -165,33 +165,46 @@ internal static class VisionDatabaseInitializer
                     $"to adopt the EF migration baseline. Missing schema items: {preview}{suffix}.");
             }
 
-            await using var createHistoryCommand = (DbCommand)connection.CreateCommand();
-            createHistoryCommand.CommandText = $"""
-                CREATE TABLE "{MigrationsHistoryTable}" (
-                    "MigrationId" TEXT NOT NULL CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY,
-                    "ProductVersion" TEXT NOT NULL
-                );
-                """;
-            await createHistoryCommand.ExecuteNonQueryAsync(cancellationToken);
-
-            foreach (var migrationId in migrationIds)
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            try
             {
-                await using var insertHistoryCommand = (DbCommand)connection.CreateCommand();
-                insertHistoryCommand.CommandText = $"""
-                    INSERT INTO "{MigrationsHistoryTable}" ("MigrationId", "ProductVersion")
-                    VALUES ($migrationId, $productVersion);
+                await using var createHistoryCommand = (DbCommand)connection.CreateCommand();
+                createHistoryCommand.Transaction = transaction;
+                createHistoryCommand.CommandText = $"""
+                    CREATE TABLE "{MigrationsHistoryTable}" (
+                        "MigrationId" TEXT NOT NULL CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY,
+                        "ProductVersion" TEXT NOT NULL
+                    );
                     """;
-                var migrationIdParameter = insertHistoryCommand.CreateParameter();
-                migrationIdParameter.ParameterName = "$migrationId";
-                migrationIdParameter.Value = migrationId;
-                insertHistoryCommand.Parameters.Add(migrationIdParameter);
+                await createHistoryCommand.ExecuteNonQueryAsync(cancellationToken);
 
-                var productVersionParameter = insertHistoryCommand.CreateParameter();
-                productVersionParameter.ParameterName = "$productVersion";
-                productVersionParameter.Value = "8.0.0";
-                insertHistoryCommand.Parameters.Add(productVersionParameter);
+                foreach (var migrationId in migrationIds)
+                {
+                    await using var insertHistoryCommand = (DbCommand)connection.CreateCommand();
+                    insertHistoryCommand.Transaction = transaction;
+                    insertHistoryCommand.CommandText = $"""
+                        INSERT INTO "{MigrationsHistoryTable}" ("MigrationId", "ProductVersion")
+                        VALUES ($migrationId, $productVersion);
+                        """;
+                    var migrationIdParameter = insertHistoryCommand.CreateParameter();
+                    migrationIdParameter.ParameterName = "$migrationId";
+                    migrationIdParameter.Value = migrationId;
+                    insertHistoryCommand.Parameters.Add(migrationIdParameter);
 
-                await insertHistoryCommand.ExecuteNonQueryAsync(cancellationToken);
+                    var productVersionParameter = insertHistoryCommand.CreateParameter();
+                    productVersionParameter.ParameterName = "$productVersion";
+                    productVersionParameter.Value = "8.0.0";
+                    insertHistoryCommand.Parameters.Add(productVersionParameter);
+
+                    await insertHistoryCommand.ExecuteNonQueryAsync(cancellationToken);
+                }
+
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                throw;
             }
         }
         finally

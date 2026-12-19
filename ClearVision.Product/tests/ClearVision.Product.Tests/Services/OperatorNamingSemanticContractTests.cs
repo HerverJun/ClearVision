@@ -53,7 +53,7 @@ public sealed class OperatorNamingSemanticContractTests
         var tools = new AgentV2VisionTools(
             factory,
             new AgentV2FlowDraftBuilder(factory),
-            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionEngine>()),
+            new AgentV2SandboxRunner(Substitute.For<IFlowExecutionService>()),
             new AgentV2SessionState(Path.GetTempPath()));
 
         using var payload = JsonDocument.Parse(tools.SearchOperators(query: legacyAlias, limit: 40));

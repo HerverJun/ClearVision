@@ -228,14 +228,27 @@ internal static class OnnxPatchEmbeddingExtractor
                 return lease;
             }
 
-            var options = new SessionOptions
+            using var options = new SessionOptions
             {
                 GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
             };
 
             var session = new InferenceSession(resolvedModelPath, options);
             var cachedSession = new CachedSession(session, actualModelSha256);
-            SessionCache[resolvedModelPath] = cachedSession;
+            CachedSession? supersededSession = null;
+            SessionCache.AddOrUpdate(
+                resolvedModelPath,
+                cachedSession,
+                (_, existing) =>
+                {
+                    supersededSession = existing;
+                    return cachedSession;
+                });
+            if (supersededSession != null && !ReferenceEquals(supersededSession, cachedSession))
+            {
+                supersededSession.Retire();
+            }
+
             EnforceSessionCacheLimit(resolvedModelPath);
 
             if (cachedSession.TryAcquireLease(out lease))

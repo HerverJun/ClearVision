@@ -277,7 +277,7 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
             await using var provider = CreateCoreProvider();
             await using var scope = provider.CreateAsyncScope();
             var operatorFactory = scope.ServiceProvider.GetRequiredService<IOperatorFactory>();
-            var executionEngine = scope.ServiceProvider.GetRequiredService<IFlowExecutionEngine>();
+            var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
 
             var externalImagePath = CreateSyntheticPng(tempDir, "unregistered_disk_file.png");
             var sessionImagePath = CreateSyntheticPng(tempDir, "session_selected.png");
@@ -291,7 +291,7 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
             var tools = new AgentV2VisionTools(
                 operatorFactory,
                 new AgentV2FlowDraftBuilder(operatorFactory),
-                new AgentV2SandboxRunner(executionEngine),
+                new AgentV2SandboxRunner(executionService),
                 state);
 
             // 1. 传入真实存在但未在本会话注册的本地磁盘路径，必须被拒绝
@@ -630,11 +630,11 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
         await using (var scope = host.Services.CreateAsyncScope())
         {
             var operatorFactory = scope.ServiceProvider.GetRequiredService<IOperatorFactory>();
-            var executionEngine = scope.ServiceProvider.GetRequiredService<IFlowExecutionEngine>();
+            var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
             var tools = new AgentV2VisionTools(
                 operatorFactory,
                 new AgentV2FlowDraftBuilder(operatorFactory),
-                new AgentV2SandboxRunner(executionEngine),
+                new AgentV2SandboxRunner(executionService),
                 managed.State);
 
             var noSampleJson = await tools.RunFlowOnImage(sampleImageId: null);

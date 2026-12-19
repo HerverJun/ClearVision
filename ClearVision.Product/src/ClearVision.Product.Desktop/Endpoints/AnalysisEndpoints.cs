@@ -25,7 +25,8 @@ public static class AnalysisEndpoints
             {
                 return BudgetViolation(exception);
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/analysis/defect-distribution/{projectId}", async (
             Guid projectId,
@@ -43,7 +44,8 @@ public static class AnalysisEndpoints
             {
                 return BudgetViolation(exception);
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/analysis/trend/{projectId}", async (
             Guid projectId,
@@ -67,7 +69,8 @@ public static class AnalysisEndpoints
             {
                 return BudgetViolation(exception);
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         app.MapGet("/api/analysis/report/{projectId}", async (
             Guid projectId,
@@ -85,7 +88,8 @@ public static class AnalysisEndpoints
             {
                 return BudgetViolation(exception);
             }
-        });
+        })
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanReadInspectionResults);
 
         return app;
     }

@@ -265,7 +265,8 @@ public sealed class ProjectSaveCoordinator
             IReadOnlyList<string> saveDirectories;
             try
             {
-                saveDirectories = Directory.EnumerateDirectories(projectDirectory).ToList();
+                saveDirectories = OrderSaveDirectoriesForRecovery(
+                    Directory.EnumerateDirectories(projectDirectory).ToList());
             }
             catch (Exception ex)
             {
@@ -312,6 +313,67 @@ public sealed class ProjectSaveCoordinator
             failures,
             SystemFailure: null);
     }
+
+    private static IReadOnlyList<string> OrderSaveDirectoriesForRecovery(IReadOnlyList<string> saveDirectories)
+    {
+        if (saveDirectories.Count <= 1)
+        {
+            return saveDirectories;
+        }
+
+        var entries = new List<RecoveryDirectorySortEntry>(saveDirectories.Count);
+        foreach (var saveDirectory in saveDirectories)
+        {
+            var manifestPath = Path.Combine(saveDirectory, ManifestFileName);
+            if (!File.Exists(manifestPath))
+            {
+                entries.Add(new RecoveryDirectorySortEntry(
+                    saveDirectory,
+                    Kind: 0,
+                    FromRevision: long.MinValue,
+                    CreatedAtUtc: DateTimeOffset.MinValue,
+                    SaveId: Guid.Empty));
+                continue;
+            }
+
+            try
+            {
+                var manifest = DeserializeFile<ProjectSaveManifest>(manifestPath);
+                entries.Add(new RecoveryDirectorySortEntry(
+                    saveDirectory,
+                    Kind: 1,
+                    FromRevision: manifest.FromRevision,
+                    CreatedAtUtc: manifest.CreatedAtUtc,
+                    SaveId: manifest.SaveId));
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException or IOException)
+            {
+                // Corrupt manifests are still passed to RecoverDirectoryAsync so PSV016 fencing stays unchanged.
+                entries.Add(new RecoveryDirectorySortEntry(
+                    saveDirectory,
+                    Kind: 2,
+                    FromRevision: long.MaxValue,
+                    CreatedAtUtc: DateTimeOffset.MaxValue,
+                    SaveId: Guid.Empty));
+            }
+        }
+
+        return entries
+            .OrderBy(entry => entry.Kind)
+            .ThenBy(entry => entry.FromRevision)
+            .ThenBy(entry => entry.CreatedAtUtc)
+            .ThenBy(entry => entry.SaveId)
+            .ThenBy(entry => entry.SaveDirectory, StringComparer.Ordinal)
+            .Select(entry => entry.SaveDirectory)
+            .ToList();
+    }
+
+    private readonly record struct RecoveryDirectorySortEntry(
+        string SaveDirectory,
+        int Kind,
+        long FromRevision,
+        DateTimeOffset CreatedAtUtc,
+        Guid SaveId);
 
     private async Task<ProjectSaveResult> CreateProjectUnderGateAsync(ProjectCreateSaveRequest request)
     {
@@ -1670,7 +1732,7 @@ public sealed class ProjectAccessLease : IAsyncDisposable, IDisposable
 {
     private readonly Guid _projectId;
     private readonly Action _release;
-    private volatile bool _disposed;
+    private int _disposed;
 
     internal ProjectAccessLease(Guid projectId, Action release)
     {
@@ -1680,13 +1742,13 @@ public sealed class ProjectAccessLease : IAsyncDisposable, IDisposable
 
     internal Guid ProjectId => _projectId;
 
-    internal bool IsActiveFor(Guid projectId) => !_disposed && projectId == _projectId;
+    internal bool IsActiveFor(Guid projectId) => Volatile.Read(ref _disposed) == 0 && projectId == _projectId;
 
     public IDisposable EnterHeldScope() => ProjectSaveCoordinator.EnterHeldAccessScope(this);
 
     internal void EnsureActiveFor(Guid projectId)
     {
-        if (_disposed || projectId != _projectId)
+        if (Volatile.Read(ref _disposed) != 0 || projectId != _projectId)
         {
             throw new InvalidOperationException("PSV026: project access lease is missing, disposed, or belongs to another project.");
         }
@@ -1694,12 +1756,11 @@ public sealed class ProjectAccessLease : IAsyncDisposable, IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         _release();
     }
 

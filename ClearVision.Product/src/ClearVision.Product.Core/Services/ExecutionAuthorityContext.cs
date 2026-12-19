@@ -270,6 +270,7 @@ public static class ExecutionAuthorityMatrix
             ExecutionSnapshotSource.PersistedProject => ValidatePersistedProject(snapshot),
             ExecutionSnapshotSource.RuntimePackage => ValidateRuntimePackage(snapshot),
             ExecutionSnapshotSource.Draft => ValidateDraft(snapshot, flowCapabilities, requiredCapabilities),
+            ExecutionSnapshotSource.SandboxDraft => ValidateSandboxDraft(snapshot, requiredCapabilities),
             ExecutionSnapshotSource.ShadowBaseline =>
                 snapshot.RunMode == ExecutionRunMode.FormalPrimary
                     ? ExecutionAuthorityDecision.Allow()
@@ -399,6 +400,27 @@ public static class ExecutionAuthorityMatrix
             return ExecutionAuthorityDecision.Reject(
                 "ADMISSION_DRAFT_EXTERNAL_RESOURCE_FORBIDDEN",
                 "Draft flows cannot elevate client parameters into file, network, database, or device authority.");
+        }
+
+        return ExecutionAuthorityDecision.Allow();
+    }
+
+    private static ExecutionAuthorityDecision ValidateSandboxDraft(
+        ExecutionSnapshot snapshot,
+        ExecutionSideEffect requiredCapabilities)
+    {
+        if (snapshot.RunMode != ExecutionRunMode.Debug)
+        {
+            return ExecutionAuthorityDecision.Reject(
+                "ADMISSION_SOURCE_MODE_MISMATCH",
+                "A sandbox draft must execute in Debug mode.");
+        }
+
+        if ((requiredCapabilities & DraftExternalEffects) != ExecutionSideEffect.None)
+        {
+            return ExecutionAuthorityDecision.Reject(
+                "ADMISSION_SANDBOX_SIDE_EFFECT_BLOCKED",
+                "Sandbox drafts cannot perform file, network, database, or device side effects.");
         }
 
         return ExecutionAuthorityDecision.Allow();

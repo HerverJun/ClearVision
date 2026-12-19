@@ -47,9 +47,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     "BorderType",
     "Border Type",
     "enum",
-    Description = "非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值；当前内核校验仅允许 0/1/2/4，选择 3 会校验失败）。",
+    Description = "非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值，仅允许 0/1/2/4）。",
     DefaultValue = "4",
-    Options = new[] { "0|常量填充(Constant)", "1|边缘复制(Replicate)", "2|镜像反射(Reflect)", "3|周期环绕(Wrap)", "4|默认反射(Default)" }
+    Options = new[] { "0|常量填充(Constant)", "1|边缘复制(Replicate)", "2|镜像反射(Reflect)", "4|默认反射(Default)" }
 )]
 [OperatorParam("Diameter", "双边直径", "int", Description = "仅双边滤波生效的像素邻域直径（单位 px，范围 1~25）；执行时自动规范化为不小于 3 的奇数有效直径。", DefaultValue = 9, Min = 1, Max = 25)]
 [OperatorParam("SigmaColor", "双边色彩Sigma", "double", Description = "仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 1~255），值越大允许跨越大色差进行平滑混合。", DefaultValue = 75.0, Min = 1.0, Max = 255.0)]
@@ -63,7 +63,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(W×H×C)",
     SuitableUseCases = new[] { "边缘提取、二值化分割或特征匹配前的一站式空域随机噪声、椒盐噪声抑制或保边纹理平滑", "需要在同一流程节点按工况切换线性平滑与非线性保边滤波并采集实际生效核参数诊断的场景" },
     UnsuitableUseCases = new[] { "周期性条纹或摩尔纹干扰抑制（空域局部核难以滤除全局周期纹理，应使用频域滤波）", "极暗低信噪比静态场景的无损降噪（单帧空域平滑会损失高频细节，建议优先使用多帧时域平均）" },
-    KnownLimitations = new[] { "BorderType 虽在选项中列出 3（Wrap），但 SpatialFilterKernel.TryValidate 仅放行 0、1、2、4，配置为 3 时会被校验拒绝", "Median 模式下核尺寸 3/5 仅支持 8U/16U/32F、核尺寸 >=7 仅支持 8U；Bilateral 模式仅支持 8U/32F 的 1 或 3 通道图像" },
+    KnownLimitations = new[] { "BorderType 仅支持 OpenCV 边界模式 0（Constant）、1（Replicate）、2（Reflect）与 4（Default）", "Median 模式下核尺寸 3/5 仅支持 8U/16U/32F、核尺寸 >=7 仅支持 8U；Bilateral 模式仅支持 8U/32F 的 1 或 3 通道图像" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 public class GaussianBlurOperator : OperatorBase

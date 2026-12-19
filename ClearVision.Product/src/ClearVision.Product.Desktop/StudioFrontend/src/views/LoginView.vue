@@ -181,7 +181,7 @@ async function handleSetupSubmit(): Promise<void> {
 </script>
 
 <template>
-  <div class="relative flex min-h-full w-full items-center justify-center overflow-y-auto bg-bg p-6">
+  <div class="relative flex h-full w-full flex-col overflow-y-auto bg-bg px-6 py-4">
     <!-- Subtle top-right host utilities without breaking centered card symmetry -->
     <div class="fixed top-4 right-4 z-10 flex items-center gap-1.5">
       <button
@@ -196,14 +196,18 @@ async function handleSetupSubmit(): Promise<void> {
       </button>
     </div>
 
-    <div class="w-full max-w-[420px] rounded-[10px] border border-border bg-surface p-9 cv-shadow-float">
+    <div
+      class="mx-auto my-auto w-full max-w-[420px] shrink-0 rounded-[10px] border border-border bg-surface cv-shadow-float"
+      :class="isSetupMode ? 'p-6' : 'p-9'"
+    >
       <!-- Centered ClearVision Hexagonal Reticle Brand Header (Legacy Parity) -->
-      <div class="mb-7 flex flex-col items-center gap-1.5 text-center">
+      <div class="flex flex-col items-center gap-1 text-center" :class="isSetupMode ? 'mb-3.5' : 'mb-7 gap-1.5'">
         <div
-          class="mb-1.5 grid size-[52px] place-items-center rounded-[10px] border border-action/30 bg-action-soft text-action"
+          class="grid place-items-center rounded-[10px] border border-action/30 bg-action-soft text-action"
+          :class="isSetupMode ? 'mb-0.5 size-11' : 'mb-1.5 size-[52px]'"
           data-testid="login-brand-logo"
         >
-          <svg viewBox="0 0 64 64" class="size-[29px]" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <svg viewBox="0 0 64 64" :class="isSetupMode ? 'size-6' : 'size-[29px]'" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <path d="M32 4L58 19V45L32 60L6 45V19L32 4Z" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
             <circle cx="32" cy="32" r="16" stroke="currentColor" stroke-width="3" />
             <path d="M32 16V22" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -222,7 +226,7 @@ async function handleSetupSubmit(): Promise<void> {
       <!-- Setup Mode Pill Badge -->
       <div
         v-if="isSetupMode"
-        class="mx-auto -mt-2 mb-5 flex h-6 w-max items-center rounded-full border border-action/30 bg-action-soft px-2.5 text-xs font-semibold text-action"
+        class="mx-auto -mt-1 mb-3 flex h-6 w-max items-center rounded-full border border-action/30 bg-action-soft px-2.5 text-xs font-semibold text-action"
         data-testid="login-mode-badge"
       >
         首次初始化
@@ -311,14 +315,14 @@ async function handleSetupSubmit(): Promise<void> {
       <!-- First-Run Initial Admin Setup Form -->
       <form
         v-else
-        class="grid gap-4"
+        class="grid gap-3"
         novalidate
         data-testid="setup-form"
         @submit.prevent="handleSetupSubmit"
       >
-        <div class="rounded-md border border-border bg-toolbar p-3">
-          <h2 class="mb-1 text-[15px] font-semibold text-fg">创建系统管理员</h2>
-          <p class="text-[13px] leading-relaxed text-fg-muted">
+        <div class="rounded-md border border-border bg-toolbar px-3 py-2">
+          <h2 class="mb-0.5 text-[14px] font-semibold text-fg">创建系统管理员</h2>
+          <p class="text-[12px] leading-snug text-fg-muted">
             当前系统还没有任何账号。请先创建首个管理员后进入软件。
           </p>
         </div>
@@ -457,7 +461,7 @@ async function handleSetupSubmit(): Promise<void> {
       </div>
 
       <!-- Footer -->
-      <div class="mt-5 border-t border-border pt-4 text-center">
+      <div class="border-t border-border text-center" :class="isSetupMode ? 'mt-3.5 pt-3' : 'mt-5 pt-4'">
         <p class="text-xs text-fg-subtle" data-testid="login-footer-text">
           {{ isSetupMode ? '初始化完成后将自动登录并进入系统。' : '请输入现有账号登录系统。' }}
         </p>

@@ -173,7 +173,22 @@ public sealed class StationSyncSettingsStore
             Directory.CreateDirectory(directory);
         }
 
-        File.WriteAllText(SettingsPath, root.ToJsonString(JsonOptions), Encoding.UTF8);
+        var tempPath = $"{SettingsPath}.{Guid.NewGuid():N}.tmp";
+        var content = root.ToJsonString(JsonOptions);
+        try
+        {
+            File.WriteAllText(tempPath, content, new UTF8Encoding(false));
+            File.Move(tempPath, SettingsPath, overwrite: true);
+        }
+        catch
+        {
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+
+            throw;
+        }
     }
 
     private void MarkSettingsAppliedCore()
@@ -209,16 +224,26 @@ public sealed class StationSyncSettingsStore
 
     private static string ReadString(JsonObject source, string propertyName, string fallback)
     {
-        return source.TryGetPropertyValue(propertyName, out var node) && node != null
-            ? node.GetValue<string>() ?? string.Empty
-            : fallback;
+        if (source.TryGetPropertyValue(propertyName, out var node) &&
+            node is JsonValue value &&
+            value.TryGetValue<string>(out var stringValue))
+        {
+            return stringValue ?? string.Empty;
+        }
+
+        return fallback;
     }
 
     private static bool ReadBoolean(JsonObject source, string propertyName, bool fallback)
     {
-        return source.TryGetPropertyValue(propertyName, out var node) && node != null
-            ? node.GetValue<bool>()
-            : fallback;
+        if (source.TryGetPropertyValue(propertyName, out var node) &&
+            node is JsonValue value &&
+            value.TryGetValue<bool>(out var boolValue))
+        {
+            return boolValue;
+        }
+
+        return fallback;
     }
 
     private static string NormalizeUrl(string? value)

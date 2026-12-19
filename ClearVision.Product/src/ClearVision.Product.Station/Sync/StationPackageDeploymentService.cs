@@ -159,19 +159,31 @@ public sealed class StationPackageDeploymentService
 
     private Uri BuildDownloadUri(string downloadUrl)
     {
-        var hubUri = new Uri(_options.ResolvedStudioHubUrl, UriKind.Absolute);
-        var baseUri = new Uri($"{hubUri.Scheme}://{hubUri.Authority}");
-        if (Uri.TryCreate(downloadUrl, UriKind.Absolute, out var absolute))
+        if (string.IsNullOrWhiteSpace(downloadUrl))
         {
-            if (!IsSameOrigin(baseUri, absolute))
-            {
-                throw new InvalidOperationException("DeployPackage downloadUrl must point to the configured Studio origin.");
-            }
-
-            return absolute;
+            throw new InvalidOperationException("DeployPackage payload is missing downloadUrl.");
         }
 
-        return new Uri(baseUri, downloadUrl);
+        var trimmed = downloadUrl.Trim();
+        var hubUri = new Uri(_options.ResolvedStudioHubUrl, UriKind.Absolute);
+        var baseUri = new Uri($"{hubUri.Scheme}://{hubUri.Authority}");
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var resolved))
+        {
+            if (trimmed.StartsWith("//", StringComparison.Ordinal) ||
+                trimmed.StartsWith("\\\\", StringComparison.Ordinal) ||
+                !Uri.TryCreate(baseUri, trimmed, out resolved))
+            {
+                throw new InvalidOperationException("DeployPackage downloadUrl is invalid or escapes the configured Studio origin.");
+            }
+        }
+
+        if ((resolved.Scheme != Uri.UriSchemeHttp && resolved.Scheme != Uri.UriSchemeHttps) ||
+            !IsSameOrigin(baseUri, resolved))
+        {
+            throw new InvalidOperationException("DeployPackage downloadUrl must point to the configured Studio origin.");
+        }
+
+        return resolved;
     }
 
     private async Task LoadPackageWithLocalProfileAsync(string packageRoot, CancellationToken cancellationToken)
