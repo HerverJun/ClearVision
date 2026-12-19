@@ -89,7 +89,7 @@ function handleToggleTheme(): void {
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col bg-bg text-fg overflow-hidden">
+  <div class="flex h-full w-full flex-col bg-bg text-fg overflow-clip">
     <!-- Single 56px ClearVision Quiet Precision Top Bar -->
     <header
       class="flex h-14 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-surface px-4"

@@ -261,7 +261,7 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
       <Crosshair class="size-3.5" /><span>打开 N 点标定工作台</span>
     </UiButton>
 
-    <DialogRoot :open="modalOpen" @update:open="(v) => (modalOpen = v)">
+    <DialogRoot v-model:open="modalOpen" :unmount-on-hide="false">
       <DialogPortal>
         <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
         <DialogContent
@@ -292,7 +292,7 @@ onBeforeUnmount(() => { solveAbort?.abort(); solveAbort = null; });
             </div>
           </div>
 
-          <div class="grid flex-1 min-h-0 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <div v-if="modalOpen" class="grid flex-1 min-h-0 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             <div class="flex min-h-0 flex-col gap-2.5 overflow-hidden">
               <NPointCanvasStage
                 class="flex-1 min-h-0" :image-src="effectiveImageSrc" :samples="draft.samples" :selected-sample-id="draft.selectedSampleId"

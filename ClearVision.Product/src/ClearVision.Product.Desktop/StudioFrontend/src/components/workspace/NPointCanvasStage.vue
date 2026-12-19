@@ -5,7 +5,6 @@ import ImageCanvas, { type ImageCanvasOverlayItem, type RoiOverlayChangePhase } 
 import {
   hitTestPointSequencePoint, type PointSequencePoint, type RoiGeometry, type RoiImageBounds,
 } from '@/engine/features/flow-editor/roiGeometry.mjs';
-import UiButton from '@/components/ui/UiButton.vue';
 import {
   applyPointSequenceCommit, buildMappedPointSequence, clampImageCoordinate,
 } from '@/lib/npointCalibrationModel';
@@ -35,6 +34,7 @@ const canvasId = `npoint-stage-canvas-${Math.random().toString(36).slice(2, 10)}
 const loadingImage = ref(false);
 const imageError = ref('');
 const imageBounds = ref<RoiImageBounds | null>(null);
+const zoomPercent = ref(100);
 
 let imageCanvas: ImageCanvas | null = null;
 let mountRafId: number | null = null;
@@ -151,7 +151,15 @@ async function mountCanvasSession(): Promise<void> {
   });
   if (sessionGen !== canvasSessionGen || !props.active || !document.getElementById(canvasId)) return;
 
-  imageCanvas = new ImageCanvas(canvasId, { interactionMode: 'roi-rect', onOverlayChanged: handleOverlayChanged });
+  imageCanvas = new ImageCanvas(canvasId, {
+    interactionMode: 'roi-rect',
+    stageTone: 'darkroom',
+    showLegacyInfoOverlay: false,
+    onOverlayChanged: handleOverlayChanged,
+    onViewStateChange: (state) => {
+      zoomPercent.value = Math.max(1, Math.round((state.scale || 1) * 100));
+    },
+  });
   clickHandler = handleCanvasClick;
   imageCanvas.canvas?.addEventListener('click', clickHandler);
 
@@ -178,41 +186,64 @@ onBeforeUnmount(() => disposeCanvas());
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-surface">
-    <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-toolbar/70 px-3 py-1.5">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-[#0b0e14]">
+    <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#12161f] px-3 text-xs text-slate-200">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="text-xs font-semibold text-fg">标定图像画布</span>
-        <span v-if="imageBounds" class="rounded border border-border bg-surface px-1.5 py-0.25 font-mono text-xs tabular-nums text-fg-muted">
-          {{ imageBounds.width }}×{{ imageBounds.height }}
+        <span class="font-medium tracking-tight text-slate-100">标定图像画布</span>
+        <span v-if="imageBounds" class="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300">
+          {{ imageBounds.width }} × {{ imageBounds.height }}
         </span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
-        <UiButton variant="secondary" size="xs" :disabled="!imageSrc" data-testid="btn-npoint-fit" @click="imageCanvas?.fitToWindow()">
-          <Maximize2 class="size-3" /><span>适应窗口</span>
-        </UiButton>
-        <UiButton variant="secondary" size="xs" :disabled="!imageSrc" data-testid="btn-npoint-actual" @click="imageCanvas?.actualSize()">1:1</UiButton>
-        <UiButton variant="secondary" size="xs" :disabled="!imageSrc" data-testid="btn-npoint-reset-view" @click="imageCanvas?.resetView()">
-          <RotateCcw class="size-3" /><span>重置视图</span>
-        </UiButton>
+        <span v-if="imageBounds" class="mr-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-slate-300" data-testid="npoint-zoom-label">
+          {{ zoomPercent }}%
+        </span>
+        <button
+          type="button"
+          :disabled="!imageSrc"
+          data-testid="btn-npoint-fit"
+          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+          @click="imageCanvas?.fitToWindow()"
+        >
+          <Maximize2 class="size-3" /><span>适应</span>
+        </button>
+        <button
+          type="button"
+          :disabled="!imageSrc"
+          data-testid="btn-npoint-actual"
+          class="inline-flex h-6.5 items-center rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+          @click="imageCanvas?.actualSize()"
+        >
+          1:1
+        </button>
+        <button
+          type="button"
+          :disabled="!imageSrc"
+          data-testid="btn-npoint-reset-view"
+          class="inline-flex h-6.5 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-xs text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
+          @click="imageCanvas?.resetView()"
+        >
+          <RotateCcw class="size-3" /><span>重置</span>
+        </button>
       </div>
     </div>
 
-    <div class="relative flex-1 min-h-[260px] w-full overflow-hidden bg-[#101318]" data-testid="npoint-canvas-stage">
+    <div class="relative flex-1 min-h-[260px] w-full overflow-hidden bg-[#0b0e14]" data-testid="npoint-canvas-stage">
       <canvas v-if="imageSrc" :id="canvasId" class="block h-full w-full" data-testid="npoint-stage-canvas" />
       <div v-if="!imageSrc" class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-slate-300" data-testid="npoint-canvas-empty">
-        <ImageOff class="size-7 text-slate-400" />
+        <ImageOff class="size-7 text-slate-500" />
         <p class="text-xs font-medium">请先运行节点预览或导入测试图像作为标定底图</p>
       </div>
-      <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-[#101318]/80 text-xs text-slate-200">
+      <div v-else-if="loadingImage" class="absolute inset-0 flex items-center justify-center gap-2 bg-[#0b0e14]/80 text-xs text-slate-200">
         <Loader2 class="size-4 animate-spin text-action" /><span>正在加载底图...</span>
       </div>
-      <div v-else-if="imageError" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#101318]/90 px-6 text-center text-xs text-ng-soft-fg">
+      <div v-else-if="imageError" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b0e14]/90 px-6 text-center text-xs text-ng-soft-fg">
         <ImageOff class="size-6 text-ng" /><span>{{ imageError }}</span>
       </div>
     </div>
 
-    <div class="shrink-0 border-t border-border bg-toolbar/50 px-3 py-1.5 text-xs text-fg-subtle">
-      左键点击图像采集像素点 · 拖拽绿点微调坐标 · 蓝/红点与连线表示重投影误差向量 · 右键平移 · 滚轮缩放
+    <div class="shrink-0 border-t border-white/10 bg-[#12161f] px-3 py-1.5 text-[11px] text-slate-400">
+      左键采集像素点 · 拖拽绿点微调 · 蓝/红向量表示重投影误差 · 右键平移 · 滚轮缩放
     </div>
   </div>
 </template>

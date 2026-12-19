@@ -9,7 +9,9 @@ import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import { mergeFlowWithBaseMetadata, safePanelStorage } from '@/lib/utils';
+import { useWorkspacePanelFocus } from '@/lib/useWorkspacePanelFocus';
 import type { FlowTemplateDto } from '@/lib/templateFlowConverter';
+import { buildNodeRuntimeStatuses } from '@/lib/flowNodeVisuals';
 import UiButton from '@/components/ui/UiButton.vue';
 import WorkspaceTopbarActions from '@/components/workspace/WorkspaceTopbarActions.vue';
 import OperatorSidebar from '@/components/workspace/OperatorSidebar.vue';
@@ -38,8 +40,6 @@ const workspace = useWorkspaceStore();
 const canvasHostRef = ref<InstanceType<typeof FlowCanvasHost> | null>(null);
 const inspectorPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
 const previewPanelRef = ref<InstanceType<typeof SplitterPanel> | null>(null);
-const inspectorCollapsed = ref(false);
-const previewCollapsed = ref(false);
 const loadingProject = ref(false);
 const loadError = ref('');
 const canvasFlow = shallowRef<ProjectFlowData | null>(null);
@@ -63,6 +63,14 @@ const activeProjectId = computed(() => workspace.currentProject?.id ?? projectId
 const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
 const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft);
 const roiSourceImageBase64 = computed(() => workspace.previewResult?.inputImageBase64 || workspace.previewInputImageBase64 || null);
+const nodeRuntimeStatuses = computed(() =>
+  buildNodeRuntimeStatuses({
+    previewResult: workspace.previewResult,
+    previewLoading: workspace.previewLoading,
+    previewError: workspace.previewError,
+    selectedNodeId: workspace.selectedNode?.id ?? null,
+  })
+);
 const wireAssistFlow = computed<ProjectFlowData | null>(() => {
   if (workspace.selectedNode?.type !== 'DetectionSequenceJudge') return null;
   void workspace.flowRevision;
@@ -244,19 +252,25 @@ const handleOperatorDropped = (operator: OperatorMetadata): void => {
 };
 const handleSplitterLayout = (): void => { window.requestAnimationFrame(() => canvasHostRef.value?.resizeCanvas()); };
 
-function toggleInspectorPanel(): void {
-  const panel = inspectorPanelRef.value;
-  if (!panel) return;
-  if (inspectorCollapsed.value) panel.expand();
-  else panel.collapse();
-}
-
-function togglePreviewPanel(): void {
-  const panel = previewPanelRef.value;
-  if (!panel) return;
-  if (previewCollapsed.value) panel.expand();
-  else panel.collapse();
-}
+const {
+  inspectorCollapsed,
+  previewCollapsed,
+  isFocusMode,
+  canToggleFocusMode,
+  panelStorage: workspacePanelStorage,
+  handleInspectorCollapse,
+  handleInspectorExpand,
+  handlePreviewCollapse,
+  handlePreviewExpand,
+  toggleInspectorPanel,
+  togglePreviewPanel,
+  toggleFocusMode,
+} = useWorkspacePanelFocus({
+  inspectorPanelRef,
+  previewPanelRef,
+  baseStorage: safePanelStorage,
+  onLayoutChanged: handleSplitterLayout,
+});
 
 function handleAddOperator(operator: OperatorMetadata): void {
   if (isReadOnly.value) {
@@ -303,8 +317,7 @@ async function handlePreviewNode(nodeId?: string): Promise<void> {
     return;
   }
   const res = await workspace.previewNode(targetId);
-  if (res?.success) pushToast(`节点预览完成（${res.executionTimeMs ?? 0} ms）`, 'success', 2000);
-  else if (workspace.previewError) pushToast(workspace.previewError, 'error');
+  if (!res?.success && workspace.previewError) pushToast(workspace.previewError, 'error');
 }
 
 async function handleExportCurrent(): Promise<void> {
@@ -400,12 +413,14 @@ onUnmounted(() => {
       :exporting-draft="exportingDraft" :preview-loading="workspace.previewLoading"
       :can-preview="canPreview" :is-read-only="isReadOnly" :is-admin="auth.isAdmin"
       :inspector-collapsed="inspectorCollapsed" :preview-collapsed="previewCollapsed"
+      :focus-mode="isFocusMode" :can-toggle-focus-mode="canToggleFocusMode"
       @open-template-library="templateLibraryOpen = true"
       @open-global-variables="openSnapshotDialog('globalVariables')"
       @open-final-decision="openSnapshotDialog('finalDecision')"
       @fit-canvas="canvasHostRef?.fitToView()" @export-json="handleExportCurrent"
       @open-runtime-package-export="runtimePackageDialogOpen = true"
       @toggle-inspector="toggleInspectorPanel" @toggle-preview="togglePreviewPanel"
+      @toggle-focus-mode="toggleFocusMode"
       @reload="requestReloadProject" @preview="handlePreviewNode()" @save="handleSave"
     />
 
@@ -438,7 +453,7 @@ onUnmounted(() => {
       <div class="flex-1 min-w-0 h-full overflow-hidden">
         <SplitterGroup
           auto-save-id="cv-studio-workspace-v1"
-          :storage="safePanelStorage"
+          :storage="workspacePanelStorage"
           direction="horizontal"
           class="h-full w-full"
           @layout="handleSplitterLayout"
@@ -446,15 +461,15 @@ onUnmounted(() => {
           <!-- Island 2: Collapsible Full-Height Property Inspector -->
           <SplitterPanel
             ref="inspectorPanelRef"
-            :default-size="22"
+            :default-size="19"
             :min-size="16"
             :max-size="34"
             :collapsed-size="0"
             collapsible
             class="h-full"
-            :class="!inspectorCollapsed && 'min-w-[260px]'"
-            @collapse="inspectorCollapsed = true"
-            @expand="inspectorCollapsed = false"
+            :class="!inspectorCollapsed && 'min-w-[240px]'"
+            @collapse="handleInspectorCollapse"
+            @expand="handleInspectorExpand"
           >
             <ParameterPanel
               :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
@@ -489,10 +504,11 @@ onUnmounted(() => {
           </SplitterResizeHandle>
 
           <!-- Island 3: Dominant Cool-Gray Engineering Canvas (min 360px) -->
-          <SplitterPanel :default-size="50" :min-size="32" class="min-w-[360px] h-full">
+          <SplitterPanel :default-size="58" :min-size="32" class="min-w-[360px] h-full">
             <FlowCanvasHost
               ref="canvasHostRef" :flow="canvasFlow" :operator-map="workspace.operatorMap"
-              :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
+              :global-variables="workspace.currentProject?.globalVariables ?? null"
+              :node-runtime-statuses="nodeRuntimeStatuses" :read-only="isReadOnly"
               @selection-change="handleSelectionChange" @structure-change="handleStructureChange"
               @run-node="(id) => handlePreviewNode(id)" @operator-dropped="handleOperatorDropped"
             />
@@ -505,15 +521,15 @@ onUnmounted(() => {
           <!-- Island 4: Collapsible Full-Height Preview Workbench -->
           <SplitterPanel
             ref="previewPanelRef"
-            :default-size="28"
-            :min-size="20"
+            :default-size="23"
+            :min-size="18"
             :max-size="42"
             :collapsed-size="0"
             collapsible
             class="h-full"
             :class="!previewCollapsed && 'min-w-[280px]'"
-            @collapse="previewCollapsed = true"
-            @expand="previewCollapsed = false"
+            @collapse="handlePreviewCollapse"
+            @expand="handlePreviewExpand"
           >
             <NodePreviewPanel
               :node="workspace.selectedNode" :can-preview="canPreview" :loading="workspace.previewLoading"

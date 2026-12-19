@@ -135,7 +135,7 @@ export function getOperatorPreviewCostPolicy(
     return {
       level: 'high',
       autoPreviewAllowed: false,
-      reason: '相机采集会访问真实设备，自动预览已暂停；请使用手动预览或运行流程。',
+      reason: '相机采集已暂停自动预览，请手动预览。',
       timeoutMs: HIGH_COST_PREVIEW_TIMEOUT_MS,
     };
   }
@@ -159,7 +159,7 @@ export function getOperatorPreviewCostPolicy(
     return {
       level: 'high',
       autoPreviewAllowed: false,
-      reason: '该算子可能执行 AI、OCR、模板或特征匹配等高成本计算，请点击“手动预览”执行。',
+      reason: '高成本算子已暂停自动预览，请手动预览。',
       timeoutMs: HIGH_COST_PREVIEW_TIMEOUT_MS,
     };
   }

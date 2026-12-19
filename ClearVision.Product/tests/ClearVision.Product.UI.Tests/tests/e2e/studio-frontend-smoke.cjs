@@ -123,6 +123,11 @@ function buildExecutableSmokeFlow() {
       },
     },
     operators: [{
+      id: crypto.randomUUID(), name: '图像采集', type: 'ImageAcquisition', x: 0, y: 120, isEnabled: true,
+      inputPorts: [],
+      outputPorts: [{ id: crypto.randomUUID(), name: 'Image', direction: 'Output', dataType: 'Image', isRequired: false }],
+      parameters: [],
+    }, {
       id: opId, name: '结果判定', type: 'ResultJudgment', x: 160, y: 120, isEnabled: true,
       inputPorts: [],
       outputPorts: [{ id: outPortId, name: 'JudgmentResult', direction: 'Output', dataType: 'String', isRequired: false }],
@@ -194,7 +199,8 @@ async function main() {
       ...(browserChannel ? { channel: browserChannel } : {}),
       args: ['--disable-web-security', '--allow-insecure-localhost'],
     });
-    const context = await browser.newContext({ viewport: { width: 1536, height: 864 }, acceptDownloads: true });
+    const deviceScaleFactor = Number(process.env.CV_SMOKE_DPR || 1);
+    const context = await browser.newContext({ viewport: { width: 1536, height: 864 }, acceptDownloads: true, deviceScaleFactor });
     await context.addInitScript(startupInjection(apiBase));
 
     await context.route('https://app.local/**', async (route) => {
@@ -299,8 +305,12 @@ async function main() {
     const execResp = await execWait;
     const execText = await execResp.text();
     assert(execResp.status() === 200, `Inspection execute expected 200, got ${execResp.status()}: ${execText}`);
-    const resultId = String(JSON.parse(execText).id ?? JSON.parse(execText).resultId ?? '');
+    const execution = JSON.parse(execText);
+    const resultId = String(execution.id ?? execution.resultId ?? '');
     assert(resultId.length > 0, `Inspection result id missing: ${execText}`);
+    await page.getByTestId('btn-canvas-actual').click({ timeout: 5000 });
+    await page.getByTestId('btn-canvas-zoom-in').click();
+    await page.getByTestId('canvas-zoom-label').filter({ hasText: '125%' }).waitFor({ timeout: 5000 });
 
     await page.goto('https://app.local/app/index.html#/results', { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="results-view"]').waitFor({ state: 'visible', timeout: 15000 });
@@ -415,10 +425,12 @@ async function main() {
       const cleanRes = await api('DELETE', `/projects/${pid}`, adminToken);
       assert(cleanRes.status === 204, `Cleanup delete expected 204, got ${cleanRes.status}`);
     }
+    await require('./studio-canvas-checks.cjs')(page, api, adminToken, require(path.join(repoRoot, 'docs/operators/catalog.json')));
     assert(pageErrors.length === 0, `Unexpected page errors: ${pageErrors.join('; ')}`);
 
     const summary = {
       status: 'STUDIO_SMOKE_PASS',
+      deviceScaleFactor,
       desktopBinDir,
       browserChannel: browserChannel || 'playwright-chromium',
       importedFlowIdMatched: importedProj.flow.id === importedProj.id,

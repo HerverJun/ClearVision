@@ -188,27 +188,24 @@ watch(
     :data-effective-disabled="String(param.dependency.disabled)"
     :data-effective-required="String(param.dependency.required)"
   >
-    <div class="flex items-center justify-between gap-2 min-w-0">
-      <div class="flex items-center gap-1 min-w-0">
-        <label
-          class="min-w-0 truncate text-[13px] font-medium text-fg-muted"
-          :title="`${param.displayName} (${param.name})`"
+    <div class="flex items-center gap-1 min-w-0">
+      <label
+        class="min-w-0 truncate text-[13px] font-medium text-fg-muted"
+        :title="`${param.displayName} (${param.name})`"
+      >
+        <span>{{ param.displayName }}</span>
+        <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
+      </label>
+      <UiTooltip v-if="param.description" :content="param.description" side="top">
+        <button
+          type="button"
+          tabindex="-1"
+          :aria-label="`${param.displayName} 说明`"
+          class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-fg-subtle hover:text-action cursor-help"
         >
-          <span>{{ param.displayName }}</span>
-          <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
-        </label>
-        <UiTooltip v-if="param.description" :content="param.description" side="top">
-          <button
-            type="button"
-            tabindex="-1"
-            :aria-label="`${param.displayName} 说明`"
-            class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-fg-subtle hover:text-action cursor-help"
-          >
-            <HelpCircle class="size-3.5" />
-          </button>
-        </UiTooltip>
-      </div>
-      <span class="shrink-0 max-w-32 truncate font-mono text-xs text-fg-subtle" :title="param.name">{{ param.name }}</span>
+          <HelpCircle class="size-3.5" />
+        </button>
+      </UiTooltip>
     </div>
 
     <div

@@ -139,6 +139,14 @@ export function formatRoiSummary(geometry: RoiGeometry | null, config: OperatorR
   return formatRoiMetrics(geometry).map((item) => `${item.label}: ${item.value}`).join(' · ');
 }
 
+export function getRoiHeaderNote(shape: string): string {
+  if (shape === 'Circle') return '拖拽调整圆形区域，确认后写入参数';
+  if (shape === 'Polygon') return '拖拽编辑多边形顶点，确认后写入参数';
+  if (shape === 'Annulus' || shape === 'Arc') return '拖拽调整环形或弧形区域，确认后写入参数';
+  if (shape === 'CircleSearchV2') return '拖拽调整搜索圆环与半径，确认后写入参数';
+  return '框选或拖拽调整区域，确认后写入参数';
+}
+
 export function getRoiInteractionHint(shape: string): string {
   if (shape === 'Polygon') return '拖拽顶点 · 点击边线/Alt+点击插入顶点 · Delete 删除选中顶点 · 右键平移 · 滚轮缩放';
   if (shape === 'Annulus' || shape === 'Arc') return '拖拽圆心/内外半径/起止角度手柄 · 右键平移 · 滚轮缩放 · 双击适应窗口';
@@ -185,13 +193,18 @@ export function resolveNodeRoiState(
     ? geometryFromParams(values, rawConfig, options.bounds ?? null)
     : null;
 
+  const compactDescription =
+    String(node.type || '').trim() === 'TemplateMatching'
+      ? '使用搜索图坐标，不修改模板原点。'
+      : (rawConfig.description ?? null);
+
   return {
     supported: rawConfig.supported, editable: rawConfig.editable,
     canClear: Boolean(rawConfig.supported && rawConfig.editable && rawConfig.clearValues),
     isCaliperReadOnly: false, shape: rawConfig.shape, shapeLabel: formatShapeLabel(rawConfig.shape),
     config: rawConfig, values, geometry, summary: formatRoiSummary(geometry, rawConfig),
-    subtitle: rawConfig.subtitle, readonlyMessage: rawConfig.readonlyMessage,
-    description: rawConfig.description ?? null,
+    subtitle: getRoiHeaderNote(rawConfig.shape), readonlyMessage: rawConfig.readonlyMessage,
+    description: compactDescription,
   };
 }
 
