@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-19 01:00:09 +08:00`
+> 生成时间 / Generated At: `2026-12-19 15:36:16 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -48,7 +48,7 @@
 | `OperatorType.FrameAveraging` | 帧平均 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 2 | `1.0.1` | 多帧滑动窗口时域均值与中值融合 | [FrameAveraging](./operators/FrameAveraging.md) |
 | `OperatorType.FrequencyFilter` | 频域滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 3 | 4 | `1.1.0` | 巴特沃斯（Butterworth）一维与二维频域滤波 | [FrequencyFilter](./operators/FrequencyFilter.md) |
 | `OperatorType.HistogramEqualization` | 直方图均衡化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.1.0` | 全局直方图均衡化与自适应局部直方图均衡化 | [HistogramEqualization](./operators/HistogramEqualization.md) |
-| `OperatorType.ImageAdd` | 图像加法 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 6 | `1.0.0` | 双图像对齐与线性加权叠加 | [ImageAdd](./operators/ImageAdd.md) |
+| `OperatorType.ImageAdd` | 图像加法 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 6 | `1.1.0` | 双图像对齐与线性加权叠加 | [ImageAdd](./operators/ImageAdd.md) |
 | `OperatorType.ImageBlend` | 图像融合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 3 | `1.0.0` | 前景背景线性透明加权融合（Alpha Blending） | [ImageBlend](./operators/ImageBlend.md) |
 | `OperatorType.ImageCompose` | 图像组合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 1 | 3 | `1.0.0` | 多图画布排版拼接与多通道合并 | [ImageCompose](./operators/ImageCompose.md) |
 | `OperatorType.ImageCrop` | 图像裁剪 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.0.0` | 矩形感兴趣区域（ROI）边界钳位裁剪 | [ImageCrop](./operators/ImageCrop.md) |
@@ -64,7 +64,7 @@
 | `OperatorType.MedianBlur` | 中值滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 1 | `1.1.0` | 非线性顺序统计中值平滑滤波 | [MedianBlur](./operators/MedianBlur.md) |
 | `OperatorType.PerspectiveTransform` | 透视变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 2 | 20 | `1.1.0` | 四点单应性平面透视投影校正 | [PerspectiveTransform](./operators/PerspectiveTransform.md) |
 | `OperatorType.PolarUnwrap` | 极坐标展开 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 8 | `1.1.0` | 圆环区域线性极坐标矩形展开 | [PolarUnwrap](./operators/PolarUnwrap.md) |
-| `OperatorType.RoiManager` | ROI裁剪与掩膜 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `1.0.0` | 多形状感兴趣区域（ROI）裁剪、二值掩膜与空间坐标系传递 | [RoiManager](./operators/RoiManager.md) |
+| `OperatorType.RoiManager` | ROI裁剪与掩膜 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `1.1.0` | 多形状感兴趣区域（ROI）裁剪、二值掩膜与空间坐标系传递 | [RoiManager](./operators/RoiManager.md) |
 | `OperatorType.ShadingCorrection` | 光照校正 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 10 | `1.1.0` | 多模型平场照度补偿与阴影暗角校正 | [ShadingCorrection](./operators/ShadingCorrection.md) |
 
 ### 分割与区域 / `SegmentationAndRegion` (17)
@@ -168,7 +168,7 @@
 | `OperatorType.NPointCalibration` | N点标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 18 | 11 | `1.2.0` | 基于 RANSAC / 直接最小二乘与射影几何校验的二维 N 点仿射/透视标定 | [NPointCalibration](./operators/NPointCalibration.md) |
 | `OperatorType.PixelToWorldTransform` | 像素世界映射 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 3 | 11 | `1.0.1` | 多坐标系双向像素-世界映射（支持二维平面变换与三维相机射线-平面求交） | [PixelToWorldTransform](./operators/PixelToWorldTransform.md) |
 | `OperatorType.StereoCalibration` | 双目标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 11 | `1.1.0` | 双目立体相机内外参联合标定与 Bouguet 极线校正 | [StereoCalibration](./operators/StereoCalibration.md) |
-| `OperatorType.TranslationRotationCalibration` | 平移旋转标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 19 | 8 | `1.2.0` | 二维平移旋转刚体/相似变换稳健标定（SVD / 最小二乘 + RANSAC / Huber） | [TranslationRotationCalibration](./operators/TranslationRotationCalibration.md) |
+| `OperatorType.TranslationRotationCalibration` | 平移旋转标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 19 | 8 | `1.2.0` | 二维平移旋转刚体/相似变换稳健标定（SVD / 最小二乘 + RANSAC / Huber） | [TranslationRotationCalibration](./operators/TranslationRotationCalibration.md) |
 | `OperatorType.Undistort` | 畸变校正 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 3 | `1.1.0` | 针孔相机径向与切向畸变重映射校正 | [Undistort](./operators/Undistort.md) |
 
 ### AI推理 / `AiInference` (4)

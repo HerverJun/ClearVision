@@ -185,7 +185,7 @@
 | `Image` | ALL(OutputImagePolicy != None) | `SHARPNESS_IMAGE_POLICY` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3FD02BF4B3D82BE850F6D6B8576C18F7E8171533D51BDD88E1CA0B9039CE36A8`
+- 组合指纹 (Generation Fingerprint)：`24A776537015142521E2C0D1FF0F40D1E9E2BF0A7D486286D3E21A435C0EFB7B`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementRoiHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`

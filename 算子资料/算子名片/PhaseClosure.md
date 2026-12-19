@@ -29,28 +29,24 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将输入图像归一化并折叠至 (-π, π] 单精度包裹相位图，按配置执行 Itoh 先行后列一维包裹相位差分积分、基于 Sobel 梯度倒数（或外部质量图）的优先队列质量引导扩展、或四邻域广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场，并同步输出 2π 跳变不连续掩膜与三联伪彩可视化图像。
+- 核心实现策略：前置拦截浮点 NaN/±Infinity 并校验 PhaseImage 与可选 QualityMap 契约位深（8U/16U/32F/64F × C1/C3）及分辨率严格一致，将输入归一化并折叠至 (-π, π] 包裹相位图，按配置在纯托管双精度累积域执行 Itoh 先行后列一维包裹差分积分、基于确定性复合优先级破平局优先队列的质量引导扩展、或四邻域 FIFO 广度洪泛解缠（含未访问孤岛补填）；当给定波长大于 0 时换算为物理位移场并执行 CV_32F 后置有限值门禁，同步输出 0.9π 跳变不连续掩膜、零梯度安全的平滑质量评分与防次正规极差溢出的三联伪彩可视化图像。
 - 先校验必填输入：`PhaseImage`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Wavelength`、`UnwrapMethod`、`QualityMap`。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `PrepareWrappedPhaseInput(CV_32FC1 包裹相位归一化) -> ItohUnwrap / QualityGuidedUnwrap(PriorityQueue) / FloodFillUnwrap -> DetectDiscontinuities, Cv2.Sobel/ApplyColorMap`
-- `Cv2.Sobel`
-- `Cv2.MinMaxLoc`
-- `Cv2.Magnitude`
-- `Cv2.Add`
-- `Cv2.Divide`
-- `Cv2.MeanStdDev`
-- `Cv2.CvtColor`
-- `Cv2.AddWeighted`
-- `Cv2.PutText`
-- `Cv2.Normalize`
+- `PhaseClosureCore(TryPrepareWrappedPhaseFromGrayscaleDoubles / ItohUnwrapRadians / QualityGuidedUnwrapRadians / FloodFillUnwrapRadians / DetectDiscontinuities / TryQuantizeToDisplayBytes) + Cv2.CheckRange / Cv2.ApplyColorMap`
+- `Cv2.CheckRange`
 - `Cv2.ApplyColorMap`
+- `Cv2.CvtColor`
+- `Cv2.PutText`
+- `Cv2.AddWeighted`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
+- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -104,7 +100,10 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`69CED183FED3C3E5FA4228E4BE001838C0E995DF93AA313B571200EA34A3D29E`
+- 组合指纹 (Generation Fingerprint)：`946C1DC7E89E929C041BE999A2E607FCB2104BE4332D844E3B50967B675C94D5`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.PhaseClosureCore`
 - `type:ClearVision.Product.Infrastructure.Operators.PhaseClosureImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -120,13 +119,13 @@
 |------|------|
 | 时间复杂度 (Time Complexity) | 质量引导模式（quality）为 O(W*H log(W*H))；Itoh 与洪泛（floodfill）模式为 O(W*H) |
 | 典型耗时 (Typical Latency) | 22 个合成 Golden 基准用例实测平均 1.429 ms，最大 4.590 ms |
-| 内存特征 (Memory Profile) | O(W*H)（32 位浮点包裹/解缠相位矩阵、访问标记、优先队列与三联可视化缓冲） |
+| 内存特征 (Memory Profile) | O(W*H)（包裹/解缠相位缓冲、访问标记、确定性优先队列与三联可视化画布） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 19 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：相邻像素真实相位步长满足平滑采样条件（|Δφ| < π）的连续二维包裹相位图解缠绕。
@@ -143,4 +142,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

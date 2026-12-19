@@ -219,16 +219,14 @@ internal static class ImageInputRuntimeContractEvaluator
         out string mode,
         out string error)
     {
-        if (!TryGetInt(@operator, "Type", 0, out var typeValue) ||
-            !TryGetBool(@operator, "UseOtsu", false, out var useOtsu))
+        if (!ThresholdCore.TryResolveRuntimeContractMode(@operator, out var effectiveTypeCode, out mode, out error))
         {
             thresholdType = ThresholdTypes.Binary;
-            mode = string.Empty;
-            error = "Type or UseOtsu could not be parsed.";
             return false;
         }
 
-        return TryResolveThresholdType(typeValue, useOtsu, out thresholdType, out mode, out error);
+        thresholdType = (ThresholdTypes)effectiveTypeCode;
+        return true;
     }
 
     internal static bool TryResolveThresholdType(

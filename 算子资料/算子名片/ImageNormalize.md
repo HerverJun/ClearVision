@@ -120,7 +120,7 @@
 | `SigmaDegenerate` | - | `IMAGE_NORMALIZE_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E553E08B7637884BE04C089A6A849968AFCEA2E2A30BE03EBF73897866F00841`
+- 组合指纹 (Generation Fingerprint)：`4165C0DC860D58792458F2C085C6E97A3767E744CC9F76F83C0C99E21D2DD224`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageNormalizeImageContractProvider`
