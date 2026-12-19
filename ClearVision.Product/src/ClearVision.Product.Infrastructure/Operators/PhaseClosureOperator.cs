@@ -284,7 +284,8 @@ public class PhaseClosureOperator : OperatorBase
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        PhaseClosureCore.ValidateParameters(@operator);
 
     private static bool TryExtractFiniteGrayscaleDoubles(
         Mat source,
@@ -340,31 +341,39 @@ public class PhaseClosureOperator : OperatorBase
         var rows = source64Fc3.Rows;
         var cols = source64Fc3.Cols;
         var gray64 = new Mat(rows, cols, MatType.CV_64FC1);
-        var srcStep = (long)source64Fc3.Step();
-        var dstStep = (long)gray64.Step();
-        var srcBase = (byte*)source64Fc3.DataPointer;
-        var dstBase = (byte*)gray64.DataPointer;
-
-        for (var y = 0; y < rows; y++)
+        try
         {
-            if ((y & 63) == 0)
+            var srcStep = (long)source64Fc3.Step();
+            var dstStep = (long)gray64.Step();
+            var srcBase = (byte*)source64Fc3.DataPointer;
+            var dstBase = (byte*)gray64.DataPointer;
+
+            for (var y = 0; y < rows; y++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                if ((y & 63) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                var srcRow = (double*)(srcBase + (y * srcStep));
+                var dstRow = (double*)(dstBase + (y * dstStep));
+                for (var x = 0; x < cols; x++)
+                {
+                    var offset = x * 3;
+                    dstRow[x] = PhaseClosureCore.ComputeBt601Grayscale(
+                        srcRow[offset],
+                        srcRow[offset + 1],
+                        srcRow[offset + 2]);
+                }
             }
 
-            var srcRow = (double*)(srcBase + (y * srcStep));
-            var dstRow = (double*)(dstBase + (y * dstStep));
-            for (var x = 0; x < cols; x++)
-            {
-                var offset = x * 3;
-                dstRow[x] = PhaseClosureCore.ComputeBt601Grayscale(
-                    srcRow[offset],
-                    srcRow[offset + 1],
-                    srcRow[offset + 2]);
-            }
+            return gray64;
         }
-
-        return gray64;
+        catch
+        {
+            gray64.Dispose();
+            throw;
+        }
     }
 
     private static unsafe bool TryCopySingleChannelMatToDoubles(

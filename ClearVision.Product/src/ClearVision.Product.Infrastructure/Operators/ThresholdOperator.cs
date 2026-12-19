@@ -203,9 +203,9 @@ public class ThresholdOperator : OperatorBase, IOperatorExecutor
                 inputChannels,
                 settings.IsOtsu);
 
-            var outputMat = binary;
+            var imageOutput = CreateImageOutput(binary, additionalData);
             binary = null;
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(outputMat, additionalData)));
+            return Task.FromResult(OperatorExecutionOutput.Success(imageOutput));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

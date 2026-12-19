@@ -376,11 +376,28 @@ internal static class RoiManagerCore
 
                     clippedPolygon = clippedList.ToArray();
                     rasterPoints = new RoiManagerIntPoint[clippedPolygon.Length];
+                    var hasAnyInCanvasX = false;
+                    var hasAnyInCanvasY = false;
                     for (var i = 0; i < clippedPolygon.Length; i++)
                     {
                         var rx = Math.Clamp((int)Math.Round(clippedPolygon[i].X, MidpointRounding.AwayFromZero), 0, imageWidth);
                         var ry = Math.Clamp((int)Math.Round(clippedPolygon[i].Y, MidpointRounding.AwayFromZero), 0, imageHeight);
                         rasterPoints[i] = new RoiManagerIntPoint(rx, ry);
+                        if (rx < imageWidth)
+                        {
+                            hasAnyInCanvasX = true;
+                        }
+
+                        if (ry < imageHeight)
+                        {
+                            hasAnyInCanvasY = true;
+                        }
+                    }
+
+                    // 防止边缘 [W-0.5, W] / [H-0.5, H] 交集经四舍五入后所有顶点全部塌缩到画布有效索引 [0, W-1] × [0, H-1] 之外产出全零掩膜
+                    if (!hasAnyInCanvasX || !hasAnyInCanvasY)
+                    {
+                        return Fail(OutOfBoundsErrorMessage, out error);
                     }
                 }
 
@@ -465,11 +482,14 @@ internal static class RoiManagerCore
             return false;
         }
 
-        // 同时确认至少一个离散像素格点 [0, W-1] × [0, H-1] 落在实心圆内，避免角点外侧擦过产生全零掩膜
+        // 与光栅化 TryGetCircleRowSpan 同源使用 Int128 精确平方和，确认至少一个离散像素格点 [0, W-1] × [0, H-1] 落在实心圆内，
+        // 避免大半径（如 1e8）下双精度 SafeHypot 舍入假阳性导致越界圆放行产出全零掩膜
         var nearestPixelX = Math.Clamp(centerX, 0, imageWidth - 1);
         var nearestPixelY = Math.Clamp(centerY, 0, imageHeight - 1);
-        var distToNearestPixel = SafeHypot((double)nearestPixelX - centerX, (double)nearestPixelY - centerY);
-        if (distToNearestPixel > radius + NearIntegerSnapEpsilon)
+        var dxNearest = (Int128)nearestPixelX - centerX;
+        var dyNearest = (Int128)nearestPixelY - centerY;
+        var radius128 = (Int128)radius;
+        if ((dxNearest * dxNearest) + (dyNearest * dyNearest) > (radius128 * radius128))
         {
             return false;
         }

@@ -8,6 +8,7 @@
 using System.Globalization;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Operators;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
@@ -204,6 +205,14 @@ internal static class PhaseClosureCore
         settings = new PhaseClosureSettings(method, canonicalMethod, wavelength);
         error = string.Empty;
         return true;
+    }
+
+    public static ValidationResult ValidateParameters(Operator @operator)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        return TryResolveSettings(@operator, inputs: null, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 
     public static bool TryParseUnwrapMethod(

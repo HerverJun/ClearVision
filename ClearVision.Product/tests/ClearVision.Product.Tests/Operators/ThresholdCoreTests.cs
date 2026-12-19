@@ -588,6 +588,40 @@ public sealed class ThresholdCoreTests
         dupInputResult.ErrorMessage.Should().Contain("Ambiguous duplicate input image keys");
     }
 
+    [Fact]
+    public void RuntimeContractEvaluator_TryResolveThresholdType_ShouldMatchThresholdCoreForPipeLabelsAndWhitespaceNames()
+    {
+        var pipeOtsuOp = CreateOperator(("Type", "8|Otsu (大津最大类间方差)"));
+        ThresholdCore.ValidateParameters(pipeOtsuOp).IsValid.Should().BeTrue();
+        ImageInputRuntimeContractEvaluator.TryResolveThresholdType(
+                pipeOtsuOp,
+                out var pipeType,
+                out var pipeMode,
+                out var pipeErr)
+            .Should().BeTrue(pipeErr);
+        pipeMode.Should().Be("Otsu");
+        ((int)pipeType).Should().Be((int)OpenCvSharp.ThresholdTypes.Otsu);
+
+        var namedBinaryInvOp = CreateOperator(("Type", "BinaryInv"));
+        ImageInputRuntimeContractEvaluator.TryResolveThresholdType(
+                namedBinaryInvOp,
+                out var invType,
+                out var invMode,
+                out var invErr)
+            .Should().BeTrue(invErr);
+        invMode.Should().Be("Fixed");
+        ((int)invType).Should().Be((int)OpenCvSharp.ThresholdTypes.BinaryInv);
+
+        var trimmedNameOp = CreateOperator((" Type ", 8));
+        ImageInputRuntimeContractEvaluator.TryResolveThresholdType(
+                trimmedNameOp,
+                out _,
+                out var trimmedMode,
+                out var trimmedErr)
+            .Should().BeTrue(trimmedErr);
+        trimmedMode.Should().Be("Otsu");
+    }
+
     private static ThresholdSettings MakeFixedSettings(double threshold, double maxValue, ThresholdBaseKind baseKind) =>
         new(
             threshold,

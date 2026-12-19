@@ -402,6 +402,27 @@ public class ThresholdingOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_ViaOperatorBaseReference_WithPipeLabelAndNamedType_ShouldNotDivergeFromValidateParameters()
+    {
+        OperatorBase baseExecutor = _operator;
+        var pipeOtsuOp = CreateConfiguredOperator(("Type", "8|Otsu (大津最大类间方差)"), ("MaxValue", 255.0));
+        baseExecutor.ValidateParameters(pipeOtsuOp).IsValid.Should().BeTrue();
+
+        using var validImage = CreateTwoToneImage();
+        var okResult = await baseExecutor.ExecuteAsync(pipeOtsuOp, new Dictionary<string, object> { ["Image"] = validImage });
+        okResult.IsSuccess.Should().BeTrue(okResult.ErrorMessage);
+        using var outImg = okResult.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.MatReadOnly.Type().Should().Be(MatType.CV_8UC1);
+
+        var namedInvOp = CreateConfiguredOperator(("Type", "BinaryInv"), ("Threshold", 100.0), ("MaxValue", 255.0));
+        using var validImage2 = CreateTwoToneImage();
+        var invResult = await baseExecutor.ExecuteAsync(namedInvOp, new Dictionary<string, object> { ["Image"] = validImage2 });
+        invResult.IsSuccess.Should().BeTrue(invResult.ErrorMessage);
+        using var invOut = invResult.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        invOut.MatReadOnly.At<byte>(0, 0).Should().Be(255);
+    }
+
     private static double ReadPixelAsDouble(Mat mat, int row, int col)
     {
         var depth = mat.Depth();

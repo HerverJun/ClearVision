@@ -730,6 +730,29 @@ public sealed class TranslationRotationCalibrationCoreTests
         }
     }
 
+    [Fact]
+    public void TryResolveMethodAndRobustMode_WithPipeLabelOptions_ShouldNormalizeCorrectly()
+    {
+        TranslationRotationCalibrationCore.TryResolveMethod("LeastSquares|最小二乘相似变换", out var lsMethod)
+            .Should().BeTrue();
+        lsMethod.Should().Be(TranslationRotationCalibrationSolveMethod.SimilarityLeastSquares);
+
+        TranslationRotationCalibrationCore.TryResolveMethod("SVD|SVD刚性正交变换", out var svdMethod)
+            .Should().BeTrue();
+        svdMethod.Should().Be(TranslationRotationCalibrationSolveMethod.RigidSvd);
+
+        TranslationRotationCalibrationCore.TryResolveRobustMode("Ransac|RANSAC随机采样一致性", out var ransacMode)
+            .Should().BeTrue();
+        ransacMode.Should().Be(TranslationRotationCalibrationRobustMode.Ransac);
+
+        TranslationRotationCalibrationCore.TryResolveRobustMode("Huber|Huber迭代重加权", out var huberMode)
+            .Should().BeTrue();
+        huberMode.Should().Be(TranslationRotationCalibrationRobustMode.Huber);
+
+        TranslationRotationCalibrationCore.TryResolveMethod("SVD|", out _).Should().BeFalse();
+        TranslationRotationCalibrationCore.TryResolveRobustMode("|None", out _).Should().BeFalse();
+    }
+
     private static Operator CreateOperator(Dictionary<string, object> parameters)
     {
         var op = new Operator("TranslationRotationCalibration", OperatorType.TranslationRotationCalibration, 0, 0);

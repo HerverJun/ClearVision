@@ -186,6 +186,54 @@ internal static class ThresholdCore
         return true;
     }
 
+    public static bool TryResolveRuntimeContractMode(
+        Operator @operator,
+        out int effectiveTypeCode,
+        out string contractMode,
+        out string error)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        effectiveTypeCode = DefaultTypeCode;
+        contractMode = string.Empty;
+
+        if (!TryValidateNoDuplicateParameters(@operator, out error))
+        {
+            return false;
+        }
+
+        var rawType = FindRawParameterValue(@operator, "Type", out var hasType);
+        int explicitTypeCode;
+        if (!hasType)
+        {
+            explicitTypeCode = DefaultTypeCode;
+        }
+        else if (!TryParseRawTypeCode(rawType, out explicitTypeCode, out error))
+        {
+            return false;
+        }
+
+        var rawUseOtsu = FindRawParameterValue(@operator, "UseOtsu", out var hasUseOtsu);
+        bool useOtsu;
+        if (!hasUseOtsu)
+        {
+            useOtsu = DefaultUseOtsu;
+        }
+        else if (!TryParseStrictBool(rawUseOtsu, DefaultUseOtsu, out useOtsu))
+        {
+            error = "Parameter 'UseOtsu' must be a valid boolean ('true' or 'false').";
+            return false;
+        }
+
+        return TryResolveThresholdMode(
+            explicitTypeCode,
+            useOtsu,
+            out _,
+            out _,
+            out effectiveTypeCode,
+            out contractMode,
+            out error);
+    }
+
     /// <summary>
     /// 当算子中的 Type / UseOtsu 使用了可读枚举名（如 "BinaryInv"、"Otsu"、"0|Binary (...)"）或 JsonElement 等表示时，
     /// 在不修改调用方原始 Operator 实例的前提下构建与 ImageInputRuntimeContractEvaluator 兼容的只读代理实例，
@@ -202,12 +250,17 @@ internal static class ThresholdCore
 
         var rawType = FindRawParameterValue(@operator, "Type", out var hasType);
         var rawUseOtsu = FindRawParameterValue(@operator, "UseOtsu", out var hasUseOtsu);
+        var hasTrimmedTypeOrUseOtsuName = @operator.Parameters.Any(p =>
+            p is not null &&
+            (p.Name.Trim().Equals("Type", StringComparison.OrdinalIgnoreCase) ||
+             p.Name.Trim().Equals("UseOtsu", StringComparison.OrdinalIgnoreCase)) &&
+            p.Name.Length != p.Name.Trim().Length);
 
         var typeAlreadyEvaluatorNative =
             !hasType ||
             rawType is null or int or (long and >= int.MinValue and <= int.MaxValue);
         var useOtsuAlreadyEvaluatorNative = !hasUseOtsu || rawUseOtsu is null or bool;
-        if (typeAlreadyEvaluatorNative && useOtsuAlreadyEvaluatorNative)
+        if (!hasTrimmedTypeOrUseOtsuName && typeAlreadyEvaluatorNative && useOtsuAlreadyEvaluatorNative)
         {
             return @operator;
         }

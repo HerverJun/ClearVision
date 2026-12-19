@@ -551,6 +551,32 @@ public sealed class PhaseClosureCoreTests
         nonImage.ErrorMessage.Should().Contain("PhaseImage");
     }
 
+    [Fact]
+    public void ValidateParameters_ShouldMatchRuntimeFallbackValidationForInvalidOrDuplicateParams()
+    {
+        var sut = new PhaseClosureOperator(NullLogger<PhaseClosureOperator>.Instance);
+
+        var defaultOp = new Operator("PhaseClosure", OperatorType.PhaseClosure, 0, 0);
+        sut.ValidateParameters(defaultOp).IsValid.Should().BeTrue();
+
+        var invalidMethodOp = new Operator("PhaseClosure", OperatorType.PhaseClosure, 0, 0);
+        invalidMethodOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "UnwrapMethod", "UnwrapMethod", string.Empty, "string", "invalid-mode"));
+        sut.ValidateParameters(invalidMethodOp).IsValid.Should().BeFalse();
+
+        var invalidWavelengthOp = new Operator("PhaseClosure", OperatorType.PhaseClosure, 0, 0);
+        invalidWavelengthOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "Wavelength", "Wavelength", string.Empty, "string", "NaN"));
+        sut.ValidateParameters(invalidWavelengthOp).IsValid.Should().BeFalse();
+
+        var boolWavelengthOp = new Operator("PhaseClosure", OperatorType.PhaseClosure, 0, 0);
+        boolWavelengthOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "Wavelength", "Wavelength", string.Empty, "bool", true));
+        sut.ValidateParameters(boolWavelengthOp).IsValid.Should().BeFalse();
+
+        var duplicateOp = new Operator("PhaseClosure", OperatorType.PhaseClosure, 0, 0);
+        duplicateOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "Wavelength", "Wavelength", string.Empty, "double", 1.0));
+        duplicateOp.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "wavelength", "wavelength", string.Empty, "double", 2.0));
+        sut.ValidateParameters(duplicateOp).IsValid.Should().BeFalse();
+    }
+
     private static double ComputeMaeAllowingGlobalOffset(
         ReadOnlySpan<float> actual,
         ReadOnlySpan<double> expectedRadians,

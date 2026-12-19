@@ -694,6 +694,25 @@ public sealed class RoiManagerCoreTests
         validation.IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void TryBuildExecutionPlan_LargeRadiusCircleMissingNearestPixelAndRightEdgePolygon_ShouldRejectOutOfBounds()
+    {
+        // Large radius circle (R=1e8, center=(100000009, 10)) on 10x10 canvas:
+        // double SafeHypot(-1e8, -1) rounds to 1e8, while exact Int128 dx^2 + dy^2 = 1e16 + 1 > R^2 covers zero pixels
+        RoiManagerCore.TryCreateCircleBounds(10, 10, 100_000_009, 10, 100_000_000, out _)
+            .Should().BeFalse();
+
+        // Polygon intersecting only [99.6, 100] edge strip rounds all vertices to x == 100 (outside [0..99])
+        var edgeOp = CreateRawOperator(
+            ("Shape", "Polygon"),
+            ("Operation", "Mask"),
+            ("PolygonPoints", "[[99.6, 10], [105, 10], [105, 20], [99.6, 20]]"));
+        RoiManagerCore.TryResolveParameters(edgeOp, out var edgeParams, out var parseErr).Should().BeTrue(parseErr);
+        RoiManagerCore.TryBuildExecutionPlan(edgeParams, 100, 100, out _, out var planErr)
+            .Should().BeFalse();
+        planErr.Should().Contain("ROI区域超出图像边界");
+    }
+
     private static Dictionary<string, OperatorParameterConstraintState> EvaluateStates(
         OperatorMetadata metadata,
         string shape) =>

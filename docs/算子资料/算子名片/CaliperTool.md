@@ -131,7 +131,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E57669376D0F6B7E0387CBBB28E33BF55E5849A107AABAEEBF8C6E9A3EB696A9`
+- 组合指纹 (Generation Fingerprint)：`39E5EE0ADC3CDD6470EDF498E05A4A337C364DDCFF6B00026243DE77D3F75B33`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperToolCore`
 - `type:ClearVision.Product.Infrastructure.Operators.CaliperToolImageContractProvider`
@@ -144,17 +144,17 @@
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
 |------|------|------|
-| `AmbiguityCount` | `Integer` | 源码通过顶层输出字典索引赋值写入。 |
-| `AmbiguityRate` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
+| `AmbiguityCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
+| `AmbiguityRate` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Confidence` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `DetectedEdgeCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
-| `EdgeModel` | `String` | 源码通过顶层输出字典索引赋值写入。 |
-| `FitResidual` | `Float` | 源码通过顶层输出字典索引赋值写入。 |
+| `EdgeModel` | `String` | 源码顶层输出字典初始化中可见字段。 |
+| `FitResidual` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `Height` | `Integer` | 由图像输出封装自动附加，表示输出图像高度。 |
 | `PairScores` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `PairUncertainties` | `Any` | 源码顶层输出字典初始化中可见字段。 |
 | `ProfileSampleCount` | `Integer` | 源码顶层输出字典初始化中可见字段。 |
-| `RequestedSubPixelMode` | `String` | 源码通过顶层输出字典索引赋值写入。 |
+| `RequestedSubPixelMode` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `SamplePitchPx` | `Float` | 源码顶层输出字典初始化中可见字段。 |
 | `StatusCode` | `String` | 源码顶层输出字典初始化中可见字段。 |
 | `StatusMessage` | `String` | 源码顶层输出字典初始化中可见字段。 |

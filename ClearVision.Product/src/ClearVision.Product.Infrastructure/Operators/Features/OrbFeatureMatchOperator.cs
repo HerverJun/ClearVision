@@ -757,7 +757,7 @@ public class OrbFeatureMatchOperator : FeatureMatchOperatorBase
             var rawShort = new short[totalPixels];
             for (var r = 0; r < rows; r++)
             {
-                var rowPtr = IntPtr.Add(srcPtr, checked((int)(r * srcStep)));
+                var rowPtr = (nint)checked(srcPtr.ToInt64() + ((long)r * srcStep));
                 Marshal.Copy(rowPtr, rawShort, r * cols, cols);
             }
 
@@ -769,7 +769,7 @@ public class OrbFeatureMatchOperator : FeatureMatchOperatorBase
             var rawFloat = new float[totalPixels];
             for (var r = 0; r < rows; r++)
             {
-                var rowPtr = IntPtr.Add(srcPtr, checked((int)(r * srcStep)));
+                var rowPtr = (nint)checked(srcPtr.ToInt64() + ((long)r * srcStep));
                 Marshal.Copy(rowPtr, rawFloat, r * cols, cols);
             }
 
@@ -792,7 +792,7 @@ public class OrbFeatureMatchOperator : FeatureMatchOperatorBase
             var dstPtr = output.Data;
             for (var r = 0; r < rows; r++)
             {
-                var rowPtr = IntPtr.Add(dstPtr, checked((int)(r * dstStep)));
+                var rowPtr = (nint)checked(dstPtr.ToInt64() + ((long)r * dstStep));
                 Marshal.Copy(dstBytes, r * cols, rowPtr, cols);
             }
 

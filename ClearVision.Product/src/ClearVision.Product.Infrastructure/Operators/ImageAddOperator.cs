@@ -427,15 +427,23 @@ public class ImageAddOperator : OperatorBase
             if (sourceDepth == targetDepth)
             {
                 var channelOnly = new Mat();
-                if (!TryConvertChannelsInSameDepth(source, sourceDepth, channelOnly, targetChannels))
+                try
+                {
+                    if (!TryConvertChannelsInSameDepth(source, sourceDepth, channelOnly, targetChannels))
+                    {
+                        channelOnly.Dispose();
+                        error = $"Image channel mismatch is unsupported: Image1 channels={targetChannels}, Image2 channels={sourceChannels}.";
+                        return false;
+                    }
+
+                    converted = channelOnly;
+                    return true;
+                }
+                catch
                 {
                     channelOnly.Dispose();
-                    error = $"Image channel mismatch is unsupported: Image1 channels={targetChannels}, Image2 channels={sourceChannels}.";
-                    return false;
+                    throw;
                 }
-
-                converted = channelOnly;
-                return true;
             }
 
             if (ImageAddCore.ShouldConvertDepthBeforeChannels(sourceDepth, sourceChannels, targetDepth, targetChannels))
@@ -443,15 +451,23 @@ public class ImageAddOperator : OperatorBase
                 var intermediateType = MatType.MakeType(ToOpenCvDepth(targetDepth), sourceChannels);
                 using var depthAdjusted = ConvertDepthSafely(source, sourceDepth, targetDepth, intermediateType);
                 var finalMat = new Mat();
-                if (!TryConvertChannelsInSameDepth(depthAdjusted, targetDepth, finalMat, targetChannels))
+                try
+                {
+                    if (!TryConvertChannelsInSameDepth(depthAdjusted, targetDepth, finalMat, targetChannels))
+                    {
+                        finalMat.Dispose();
+                        error = $"Image channel mismatch is unsupported: Image1 channels={targetChannels}, Image2 channels={sourceChannels}.";
+                        return false;
+                    }
+
+                    converted = finalMat;
+                    return true;
+                }
+                catch
                 {
                     finalMat.Dispose();
-                    error = $"Image channel mismatch is unsupported: Image1 channels={targetChannels}, Image2 channels={sourceChannels}.";
-                    return false;
+                    throw;
                 }
-
-                converted = finalMat;
-                return true;
             }
             else
             {

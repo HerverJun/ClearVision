@@ -269,9 +269,16 @@ public class CaliperToolOperator : OperatorBase
                 ? outcome.PrimaryEdgePosition
                 : outcome.WidthValue;
 
-            var outputMat = resultImage;
-            resultImage = null;
-            var output = CreateImageOutput(outputMat, new Dictionary<string, object>
+            var measurementEvidence = BuildMeasurementEvidence(
+                @operator,
+                primaryEvidenceValue,
+                outcome.ReportedUncertaintyPx,
+                settings.IsGaussianDerivative,
+                outcome.EdgeModelName,
+                settings.EffectiveSubPixelMode,
+                outcome.AmbiguityCount);
+
+            var output = CreateImageOutput(resultImage, new Dictionary<string, object>
             {
                 { "Width", outcome.WidthValue },
                 { "EdgePosition", outcome.PrimaryEdgePosition },
@@ -288,24 +295,17 @@ public class CaliperToolOperator : OperatorBase
                 { "StatusCode", "OK" },
                 { "StatusMessage", "Success" },
                 { "Confidence", 1.0 },
-                { "UncertaintyPx", outcome.ReportedUncertaintyPx }
+                { "UncertaintyPx", outcome.ReportedUncertaintyPx },
+                { "RequestedSubPixelMode", settings.RequestedSubPixelMode },
+                { "SubPixelMode", settings.EffectiveSubPixelMode },
+                { "EdgeModel", outcome.EdgeModelName },
+                { "FitResidual", outcome.FitResidual },
+                { "AmbiguityCount", outcome.AmbiguityCount },
+                { "AmbiguityRate", outcome.AmbiguityRate },
+                { "EdgeDiagnostics", outcome.EdgeDiagnostics },
+                { "MeasurementEvidence", measurementEvidence }
             });
-
-            output["RequestedSubPixelMode"] = settings.RequestedSubPixelMode;
-            output["SubPixelMode"] = settings.EffectiveSubPixelMode;
-            output["EdgeModel"] = outcome.EdgeModelName;
-            output["FitResidual"] = outcome.FitResidual;
-            output["AmbiguityCount"] = outcome.AmbiguityCount;
-            output["AmbiguityRate"] = outcome.AmbiguityRate;
-            output["EdgeDiagnostics"] = outcome.EdgeDiagnostics;
-            output["MeasurementEvidence"] = BuildMeasurementEvidence(
-                @operator,
-                primaryEvidenceValue,
-                outcome.ReportedUncertaintyPx,
-                settings.IsGaussianDerivative,
-                outcome.EdgeModelName,
-                settings.EffectiveSubPixelMode,
-                outcome.AmbiguityCount);
+            resultImage = null;
             // Override image width key with measured width to match operator output contract.
             output["Width"] = outcome.WidthValue;
 

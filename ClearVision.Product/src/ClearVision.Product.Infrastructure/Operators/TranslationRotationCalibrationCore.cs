@@ -596,19 +596,18 @@ internal static class TranslationRotationCalibrationCore
         }
 
         var text = ExtractRawString(raw);
-        if (string.IsNullOrWhiteSpace(text))
+        if (!TryExtractEnumToken(text, out var token))
         {
             return false;
         }
 
-        var trimmed = text.Trim();
-        if (trimmed.Equals("LeastSquares", StringComparison.OrdinalIgnoreCase))
+        if (token.Equals("LeastSquares", StringComparison.OrdinalIgnoreCase))
         {
             solveMethod = TranslationRotationCalibrationSolveMethod.SimilarityLeastSquares;
             return true;
         }
 
-        if (trimmed.Equals("SVD", StringComparison.OrdinalIgnoreCase))
+        if (token.Equals("SVD", StringComparison.OrdinalIgnoreCase))
         {
             solveMethod = TranslationRotationCalibrationSolveMethod.RigidSvd;
             return true;
@@ -626,31 +625,62 @@ internal static class TranslationRotationCalibrationCore
         }
 
         var text = ExtractRawString(raw);
-        if (string.IsNullOrWhiteSpace(text))
+        if (!TryExtractEnumToken(text, out var token))
         {
             return false;
         }
 
-        var trimmed = text.Trim();
-        if (trimmed.Equals("None", StringComparison.OrdinalIgnoreCase))
+        if (token.Equals("None", StringComparison.OrdinalIgnoreCase))
         {
             robustMode = TranslationRotationCalibrationRobustMode.None;
             return true;
         }
 
-        if (trimmed.Equals("Ransac", StringComparison.OrdinalIgnoreCase))
+        if (token.Equals("Ransac", StringComparison.OrdinalIgnoreCase))
         {
             robustMode = TranslationRotationCalibrationRobustMode.Ransac;
             return true;
         }
 
-        if (trimmed.Equals("Huber", StringComparison.OrdinalIgnoreCase))
+        if (token.Equals("Huber", StringComparison.OrdinalIgnoreCase))
         {
             robustMode = TranslationRotationCalibrationRobustMode.Huber;
             return true;
         }
 
         return false;
+    }
+
+    private static bool TryExtractEnumToken(string? raw, out string token)
+    {
+        token = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var pipeIdx = trimmed.IndexOf('|');
+        if (pipeIdx < 0)
+        {
+            token = trimmed;
+            return true;
+        }
+
+        if (pipeIdx == 0 || trimmed.IndexOf('|', pipeIdx + 1) >= 0)
+        {
+            return false;
+        }
+
+        var label = trimmed[(pipeIdx + 1)..].Trim();
+        var candidate = trimmed[..pipeIdx].Trim();
+        if (string.IsNullOrEmpty(label) || string.IsNullOrEmpty(candidate))
+        {
+            return false;
+        }
+
+        token = candidate;
+        return true;
     }
 
     public static bool TryParseCalibrationPoints(
