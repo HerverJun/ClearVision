@@ -22,16 +22,21 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [AlgorithmInfo(
     Name = "二维图像任意角度旋转与外接画布自适应重采样",
-    CoreApi = "Cv2.GetRotationMatrix2D / Cv2.WarpAffine",
-    ImplementationStrategy = "解析旋转中心（负数时自动取图像几何中心）并调用 Cv2.GetRotationMatrix2D 生成 2×3 旋转缩放矩阵；若开启 AutoResize 则按旋转角余弦与正弦重算外接矩形宽高并补偿中心平移量，最后以双线性插值和全黑常量边界执行 Cv2.WarpAffine。",
+    CoreApi = "ImageRotateCore / Cv2.WarpAffine",
+    ImplementationStrategy = "由纯托管核心 ImageRotateCore 严格解析参数、归一化角度并对 90° 整数倍采用精确三角值消除 1px 浮点抖动，构建双精度 2×3 仿射矩阵；开启 AutoResize 时按缩放后四角外接包围盒重算安全画布并补偿平移量，经运行时契约与浮点有限值校验后执行 Cv2.WarpAffine。",
     TimeComplexity = "O(W_out×H_out×C)",
     TypicalLatency = "常规百万像素图像任意角度双线性旋转耗时约 1~4 毫秒（开启 AutoResize 后画布增大时耗时随输出面积略增）",
     SpaceComplexity = "O(W_out×H_out×C)",
     SuitableUseCases = new[] { "OCR 字符识别、条码读取或尺寸卡尺测量前根据定位角度将倾斜工件摆正至水平或垂直方向", "相机安装角度偏差的固定角度纠偏且需保留完整四角不裁切（开启 AutoResize）" },
     UnsuitableUseCases = new[] { "仅需 90°/180°/270° 无插值严格无损整像素翻转且不允许任何双线性插值平滑的精密位图处理", "三维空间俯仰或偏航倾斜引起的透视变形（平面旋转无法消除透视梯形畸变）" },
-    KnownLimitations = new[] { "AutoResize 外接画布尺寸按原图宽高与旋转角三角函数计算（未乘 Scale 因子且假设绕中心对称），当 Scale>1 或自定义偏心旋转中心时边缘仍可能被裁切", "固定采用双线性插值（InterpolationFlags.Linear）及纯黑（Scalar(0,0,0)）边界填充，四角新增三角形空白区域均为黑色" },
+    KnownLimitations = new[] { "固定采用双线性插值（InterpolationFlags.Linear）及纯黑（Scalar(0,0,0)）边界填充，四角新增三角形空白区域均为黑色", "输出画布受单边 32768px 与总像素 268435456 安全上限约束，防止极端缩放引发 OOM" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(ImageRotateImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageRotateCore))]
+[OperatorGenerationDependency(typeof(ImageRotateImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待执行平面角度旋转的源图像，支持单通道灰度或多通道彩色图像。")]
 [OutputPort("Image", "图像", PortDataType.Image, Description = "旋转重采样后的输出图像，保留输入通道数与位深，旋转露出的空白边角以黑色填充。")]
 [OperatorParam("Angle", "旋转角度", "double", Description = "绕旋转中心逆时针旋转的角度值（单位 °，范围 -360.0~360.0，负值表示顺时针旋转）。", DefaultValue = 0.0, Min = -360.0, Max = 360.0)]
@@ -52,16 +57,32 @@ public class ImageRotateOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TryNormalizeImageInputPortKey(inputs, ImageRotateCore.InputPortImage))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
 
-        var angle = GetDoubleParam(@operator, "Angle", 0.0, min: -360, max: 360);
-        var centerX = GetIntParam(@operator, "CenterX", -1);
-        var centerY = GetIntParam(@operator, "CenterY", -1);
-        var scale = GetDoubleParam(@operator, "Scale", 1.0, min: 0.1, max: 10.0);
-        var autoResize = GetBoolParam(@operator, "AutoResize", true);
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        if (!TryGetInputImage(inputs, ImageRotateCore.InputPortImage, out var imageWrapper) || imageWrapper is null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
+        }
+
+        if (!ImageRotateCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -69,52 +90,115 @@ public class ImageRotateOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
 
-        var center = new Point2f(
-            centerX < 0 ? src.Width / 2f : centerX,
-            centerY < 0 ? src.Height / 2f : centerY
-        );
-
-        using var rotationMatrix = Cv2.GetRotationMatrix2D(center, angle, scale);
-
-        Size dstSize;
-        if (autoResize)
+        if (!TryEnsureFiniteFloatingMat(src, "输入图像", out var inputFiniteError))
         {
-            double cos = Math.Abs(Math.Cos(angle * Math.PI / 180.0));
-            double sin = Math.Abs(Math.Sin(angle * Math.PI / 180.0));
-            int newWidth = (int)(src.Width * cos + src.Height * sin);
-            int newHeight = (int)(src.Width * sin + src.Height * cos);
-            dstSize = new Size(newWidth, newHeight);
-
-            rotationMatrix.At<double>(0, 2) += (dstSize.Width - src.Width) / 2.0;
-            rotationMatrix.At<double>(1, 2) += (dstSize.Height - src.Height) / 2.0;
-        }
-        else
-        {
-            dstSize = new Size(src.Width, src.Height);
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputFiniteError));
         }
 
-        var dst = new Mat();
-        Cv2.WarpAffine(src, dst, rotationMatrix, dstSize, InterpolationFlags.Linear, BorderTypes.Constant, new Scalar(0, 0, 0));
-
-        // P0: 使用ImageWrapper实现零拷贝输出
-        var additionalData = new Dictionary<string, object>
+        if (!ImageRotateCore.TryBuildPlan(src.Width, src.Height, parameters, out var plan, out var planError))
         {
-            { "Angle", angle },
-            { "Scale", scale }
-        };
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst, additionalData)));
+            return Task.FromResult(OperatorExecutionOutput.Failure(planError));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var rotationMatrix = new Mat(2, 3, MatType.CV_64FC1);
+        rotationMatrix.Set(0, 0, plan.Matrix[0, 0]);
+        rotationMatrix.Set(0, 1, plan.Matrix[0, 1]);
+        rotationMatrix.Set(0, 2, plan.Matrix[0, 2]);
+        rotationMatrix.Set(1, 0, plan.Matrix[1, 0]);
+        rotationMatrix.Set(1, 1, plan.Matrix[1, 1]);
+        rotationMatrix.Set(1, 2, plan.Matrix[1, 2]);
+
+        var dstSize = new Size(plan.TargetWidth, plan.TargetHeight);
+        Mat? dst = new Mat();
+        try
+        {
+            Cv2.WarpAffine(
+                src,
+                dst,
+                rotationMatrix,
+                dstSize,
+                InterpolationFlags.Linear,
+                BorderTypes.Constant,
+                new Scalar(0, 0, 0));
+
+            if (!TryEnsureFiniteFloatingMat(dst, "输出图像", out var outputFiniteError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(outputFiniteError));
+            }
+
+            // P0: 使用 ImageWrapper 实现零拷贝输出
+            var additionalData = new Dictionary<string, object>
+            {
+                { "Angle", parameters.AngleDegrees },
+                { "Scale", parameters.Scale }
+            };
+            var output = CreateImageOutput(dst, additionalData);
+            dst = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        finally
+        {
+            dst?.Dispose();
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var angle = GetDoubleParam(@operator, "Angle", 0.0);
-        var scale = GetDoubleParam(@operator, "Scale", 1.0);
+        return ImageRotateCore.ValidateParameters(@operator);
+    }
 
-        if (angle < -360 || angle > 360)
-            return ValidationResult.Invalid("旋转角度必须在 -360 到 360 之间");
-        if (scale < 0.1 || scale > 10.0)
-            return ValidationResult.Invalid("缩放比例必须在 0.1-10.0 之间");
+    private static bool TryNormalizeImageInputPortKey(Dictionary<string, object>? inputs, string canonicalKey)
+    {
+        if (inputs is null || inputs.Count == 0)
+        {
+            return false;
+        }
 
-        return ValidationResult.Valid();
+        if (inputs.ContainsKey(canonicalKey))
+        {
+            return true;
+        }
+
+        string? matchedKey = null;
+        foreach (var key in inputs.Keys)
+        {
+            if (string.Equals(key, canonicalKey, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedKey = key;
+                break;
+            }
+        }
+
+        if (matchedKey is null)
+        {
+            return false;
+        }
+
+        var value = inputs[matchedKey];
+        inputs.Remove(matchedKey);
+        inputs[canonicalKey] = value;
+        return true;
+    }
+
+    private static bool TryEnsureFiniteFloatingMat(Mat mat, string roleLabel, out string error)
+    {
+        error = string.Empty;
+        var depth = mat.Depth();
+        if (depth != MatType.CV_32F && depth != MatType.CV_64F)
+        {
+            return true;
+        }
+
+        var minVal = depth == MatType.CV_32F ? -float.MaxValue : -double.MaxValue;
+        var maxVal = depth == MatType.CV_32F ? float.MaxValue : double.MaxValue;
+        if (!Cv2.CheckRange(mat, quiet: true, out _, minVal, maxVal))
+        {
+            error = $"IMAGE_NONFINITE_INPUT: {roleLabel}包含 NaN 或 Infinity 非有限浮点像素值。";
+            return false;
+        }
+
+        return true;
     }
 }
