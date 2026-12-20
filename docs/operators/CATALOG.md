@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-19 10:54:56 +00:00`
+> 生成时间 / Generated At: `2026-12-20 06:28:08 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -71,7 +71,7 @@
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AdaptiveThreshold` | 自适应阈值 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.1.0` | 保精度局部邻域自适应阈值分割 | [AdaptiveThreshold](./AdaptiveThreshold.md) |
-| `OperatorType.BinaryImageToRegion` | 二值图转区域 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.1.0` | 二值掩膜转游程编码区域 | [BinaryImageToRegion](./BinaryImageToRegion.md) |
+| `OperatorType.BinaryImageToRegion` | 二值图转区域 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.2.0` | 二值掩膜转游程编码区域 | [BinaryImageToRegion](./BinaryImageToRegion.md) |
 | `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 26 | `1.3.0` | 多模式连通域特征分析与分水岭粘连拆分 | [BlobAnalysis](./BlobAnalysis.md) |
 | `OperatorType.DistanceTransform` | 距离变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 7 | `1.1.0` | 二值掩膜距离变换与有符号距离场 | [DistanceTransform](./DistanceTransform.md) |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 7 | `1.0.0` | 多模式灰阶与二值图像形态学变换 | [MorphologicalOperation](./MorphologicalOperation.md) |
@@ -80,11 +80,11 @@
 | `OperatorType.RegionClosing` | 区域闭运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.0.2` | 游程编码区域形态学闭运算 | [RegionClosing](./RegionClosing.md) |
 | `OperatorType.RegionComplement` | 区域补集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 0 | `1.0.2` | 有界游程编码区域补集计算 | [RegionComplement](./RegionComplement.md) |
 | `OperatorType.RegionDifference` | 区域差集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.0.2` | 游程编码区域同行区间差集 | [RegionDifference](./RegionDifference.md) |
-| `OperatorType.RegionDilation` | 区域膨胀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.0.2` | 游程编码区域形态学膨胀 | [RegionDilation](./RegionDilation.md) |
-| `OperatorType.RegionErosion` | 区域腐蚀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.0.2` | 游程编码区域形态学腐蚀 | [RegionErosion](./RegionErosion.md) |
+| `OperatorType.RegionDilation` | 区域膨胀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 游程编码行区间归并区域膨胀 | [RegionDilation](./RegionDilation.md) |
+| `OperatorType.RegionErosion` | 区域腐蚀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 纯托管游程编码行区间区域形态学腐蚀 | [RegionErosion](./RegionErosion.md) |
 | `OperatorType.RegionIntersection` | 区域交集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.0.2` | 游程编码区域同行区间交集 | [RegionIntersection](./RegionIntersection.md) |
-| `OperatorType.RegionOpening` | 区域开运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.0.2` | 游程编码区域形态学开运算 | [RegionOpening](./RegionOpening.md) |
-| `OperatorType.RegionSkeleton` | 区域骨架化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 2 | `1.0.2` | Zhang-Suen 双步并行区域骨架细化 | [RegionSkeleton](./RegionSkeleton.md) |
+| `OperatorType.RegionOpening` | 区域开运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.1.0` | 纯托管游程编码行区间区域形态学开运算 | [RegionOpening](./RegionOpening.md) |
+| `OperatorType.RegionSkeleton` | 区域骨架化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 2 | `1.1.0` | Zhang-Suen 双步并行区域骨架细化 | [RegionSkeleton](./RegionSkeleton.md) |
 | `OperatorType.RegionUnion` | 区域并集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.0.2` | 游程编码区域排序归并求并集 | [RegionUnion](./RegionUnion.md) |
 | `OperatorType.Thresholding` | 全局阈值处理 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.1.0` | 契约驱动多模式全局阈值分割 | [Thresholding](./Thresholding.md) |
 
@@ -99,7 +99,7 @@
 | `OperatorType.EdgeDetection` | 边缘检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 14 | `1.1.0` | 多引擎保精度梯度/过零点边缘与 ONNX 深度边缘检测 | [EdgeDetection](./EdgeDetection.md) |
 | `OperatorType.GlcmTexture` | GLCM纹理特征 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 9 | `1.1.0` | 量化灰度共生矩阵（GLCM）多方向纹理统计 | [GlcmTexture](./GlcmTexture.md) |
 | `OperatorType.HistogramAnalysis` | 直方图分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 18 | 6 | `1.2.0` | 8位固定值域通道直方图、两遍补偿统计、香农信息熵与双峰谷底分布分析 | [HistogramAnalysis](./HistogramAnalysis.md) |
-| `OperatorType.ImageDiff` | 图像差异率分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 0 | `1.0.1` | 逐像素绝对差分与非零差异像素率统计 | [ImageDiff](./ImageDiff.md) |
+| `OperatorType.ImageDiff` | 图像差异率分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 1 | `1.1.0` | 逐像素全通道绝对差分与最大通道差异像素率统计 | [ImageDiff](./ImageDiff.md) |
 | `OperatorType.LawsTextureFilter` | Laws纹理滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 5 | `1.1.0` | Laws 5x5 二维外积微纹理滤波与局部平方能量计算 | [LawsTextureFilter](./LawsTextureFilter.md) |
 | `OperatorType.PixelStatistics` | 像素统计 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 14 | 5 | `1.1.0` | 全位深数值稳定掩码像素统计与8位直方图/防退化三路快选稳健分位数计算 | [PixelStatistics](./PixelStatistics.md) |
 | `OperatorType.SharpnessEvaluation` | 清晰度评估 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 8 | `1.2.0` | 多算子双精度焦点清晰度评估与分块不确定度估计 | [SharpnessEvaluation](./SharpnessEvaluation.md) |

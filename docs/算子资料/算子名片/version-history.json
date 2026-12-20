@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T10:54:56.9851707\u002B00:00",
+  "generatedAt": "2026-12-20T06:28:08.9077146\u002B00:00",
   "operators": [
     {
       "id": "AdaptiveThreshold",
@@ -1018,6 +1018,12 @@
           "sourceHash": "DA9DB1E67AD871B90C0346BFC430EB452A7534B8B8A3024A063BA37DB1DF8FEC",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-13T23:24:13.0645499\u002B08:00"
+        },
+        {
+          "version": "1.2.0",
+          "sourceHash": "083658265B4B99CE6D2457D2E4571ADF56CE27D694243ABA32D4EADCD39CC19C",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -2284,6 +2290,12 @@
           "sourceHash": "25E132EE7A7A6F79EDC3547C7A74B7FC6AD5924A6FB9104BB59407F6F9762B46",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-16T07:50:08.3274492\u002B00:00"
+        },
+        {
+          "version": "1.0.0",
+          "sourceHash": "5A65F8C1DD942E9113F283AC025B3C6598D724C689D0B8452E291EE4548F19D3",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -7252,6 +7264,12 @@
           "sourceHash": "302DE1015E29DE1920FDDF747006B743600826AF1E99D35127D6CDBE233CCD6F",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-17T09:46:44.8634190\u002B08:00"
+        },
+        {
+          "version": "1.0.0",
+          "sourceHash": "65D84CA637026DCC3D0EFBD40318804E3CF2B25D0754998007E06612DA3D7F5D",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -7309,6 +7327,12 @@
           "sourceHash": "DF6A93C450279AFEAF25EFEF643517ECB99A3686AC675D566EB96515BF4A7D83",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-13T23:24:13.0645499\u002B08:00"
+        },
+        {
+          "version": "1.0.0",
+          "sourceHash": "A8D8055784936742677868B25A61B33E83F051D076AE8AC5E8F7EEF4015F9A31",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -7384,6 +7408,12 @@
           "sourceHash": "73E466964ACE197FBE87D761B55CF6D2D5FF38F7E5CE263A1160ED5CB65B5A91",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-17T09:34:44.5888926\u002B08:00"
+        },
+        {
+          "version": "1.1.0",
+          "sourceHash": "771EABE7514BF9B5848325E74F002B88D45B1A1BAB89304A6350F1FB11ACA6B6",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -8065,6 +8095,12 @@
           "sourceHash": "DDE751B2EA44F806E0F99FCBF5D6842642558E9D5E113AE5B671ADD8DF2408DC",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-13T23:24:13.0645499\u002B08:00"
+        },
+        {
+          "version": "1.0.0",
+          "sourceHash": "41BC0748D5AC6ECD50FEDC5B4CA29AA5BD4E2223046A2B36BBA1ADA266E4CA03",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -12727,6 +12763,12 @@
           "sourceHash": "6B7C5BE5BD324731EE09E73C1E1FB8FC779859E87D864763FB2D82B48812D8D9",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-16T07:50:08.3274492\u002B00:00"
+        },
+        {
+          "version": "1.1.0",
+          "sourceHash": "428CCC30741FA95D4811331E7CB9E22FA7916CCC872CDDFB25908D86EE570E7F",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -12838,6 +12880,12 @@
           "sourceHash": "9D68339581671EAA4C154EC1E3ED3C70383077AAA988E515C69EF88B093D84E5",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-16T07:50:08.3274492\u002B00:00"
+        },
+        {
+          "version": "1.1.0",
+          "sourceHash": "14CC9FC703B438F3ED1F46343DF975350499FD207F3FCDE589A184F4EFF030D4",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -13054,6 +13102,12 @@
           "sourceHash": "23E18385404B07728891F39A75A476760D6C83E416BA5B95A3405E1A82EA0A71",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-16T07:50:08.3274492\u002B00:00"
+        },
+        {
+          "version": "1.1.0",
+          "sourceHash": "A0A9E9E207C9945664AB8FD4CB7D72DC82499BF075FD74FD57457AB03438DA2B",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },
@@ -13177,6 +13231,12 @@
           "sourceHash": "5DE60F6817748793C4968801925F0208D1A10B2417CC5DE8419CBFB9E83264AC",
           "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
           "recordedAt": "2026-12-16T07:50:08.3274492\u002B00:00"
+        },
+        {
+          "version": "1.1.0",
+          "sourceHash": "38346A01C1FDDB5767FE64044793E97A26C3AFC6727406A523BCD02F90944D26",
+          "fingerprintVersion": "operator-runtime-metadata-v2:image-contract-v2.1",
+          "recordedAt": "2026-12-20T06:28:08.9077146\u002B00:00"
         }
       ]
     },

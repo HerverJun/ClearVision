@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `SegmentationAndRegion` |
 | 分类 (Category) | 分割与区域 |
 | 分类顺序 (CategoryOrder) | 3 |
-| 版本 (Version) | `1.0.2` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -29,20 +29,19 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将输入区域栅格化为带 1 像素零边框的局部二值矩阵，迭代执行 Zhang-Suen 双子步 8 邻域跃迁细化直至收敛或达到最大迭代次数，再平移回原坐标系生成单像素宽骨架 Region 并统计端点与分支点数量。
+- 核心实现策略：直接在纯托管一维平坦 byte[] 网格（带 1 像素零边框与 16384 单边 / 64M 像素预算门禁）上光栅化 Region.RunLengths，执行零迭代内堆分配的 Zhang-Suen 双子步 8 邻域跃迁细化直至收敛或达到最大迭代次数，直接提取原坐标系骨架 Region 与端点/分支点；可选 Image 经 28 变体契约准入与安全视口裁剪后叠加预览。
 - 先校验必填输入：`Region`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Image`。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Region.ToMat -> CreatePaddedBinary -> ZhangSuenThinning -> Region.FromMat -> AnalyzeSkeleton`
-- `OperatorBase.Get*Param(...)`
-- `Cv2.BitwiseAnd`
-- `Cv2.AddWeighted`
-- `Cv2.Circle`
+- `RegionSkeletonCore.TryComputeSkeleton（纯托管一维平坦数组 Zhang-Suen 细化）+ OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
+- `Cv2.CheckRange`
 - `Cv2.PutText`
+- `Cv2.Circle`
 - `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -58,7 +57,7 @@
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
 | `Region` | 输入区域 | `Region` | Yes | 待提取单像素骨架的源像素区域（RLE Region）。 |
-| `Image` | 参考图像（可选） | `Image` | No | 可选参考底图，仅用于叠加绘制黄色骨架线、红色端点与蓝色分支点预览，不参与骨架计算。 |
+| `Image` | 参考图像（可选） | `Image` | No | 可选参考底图（支持 CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 的 1/3/4 通道图像），仅用于叠加绘制黄色骨架线、红色端点与蓝色分支点预览，不参与骨架计算。 |
 
 ### 输出 / Outputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
@@ -78,13 +77,16 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U | 1, 3, 4 | Exact support for optional CV_8U/CV_16U/CV_16S/CV_32F/CV_64F grayscale (C1), BGR (C3), and BGRA (C4) preview background images (15 allowed, 13 rejected, 0 unknown). | CV_8UC3 clones directly; CV_8U C1/C4 convert via GRAY2BGR/BGRA2BGR; CV_16U/CV_16S/CV_32F/CV_64F convert via OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas. | Optional visualization Image output is always CV_8UC3; skeleton region extraction is pure managed and independent of background image depth. | Thinning runs in exact integer grid coordinates; floating-point 32F/64F reference images reject NaN and Infinity fail-closed. | RejectNonFiniteFor32FAnd64F | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | CV_8S and CV_32S depths are outside the verified RegionSkeleton preview canvas contract. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Two-channel image layout is unsupported; RegionSkeleton preview requires 1-channel grayscale, 3-channel BGR, or 4-channel BGRA. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC3 | Verified optional CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 1/3/4-channel reference image for RegionSkeleton preview overlay rendering. | `Allowed` | `VerifiedSupport` | CV_8UC3 clones directly; CV_8U C1/C4 convert via GRAY2BGR/BGRA2BGR; higher bit depths convert to single-channel grayscale and scale linearly across the frame intensity span to 8-bit BGR. | Optional visualization Image output is always CV_8UC3 with viewport-clipped skeleton runs, endpoints, and branch points. | Skeleton thinning runs purely on managed RLE coordinates independent of image depth; CV_32F/CV_64F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC1, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Verified optional CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 1/3/4-channel reference image for RegionSkeleton preview overlay rendering. | `Allowed` | `VerifiedConversion` | CV_8UC3 clones directly; CV_8U C1/C4 convert via GRAY2BGR/BGRA2BGR; higher bit depths convert to single-channel grayscale and scale linearly across the frame intensity span to 8-bit BGR. | Optional visualization Image output is always CV_8UC3 with viewport-clipped skeleton runs, endpoints, and branch points. | Skeleton thinning runs purely on managed RLE coordinates independent of image depth; CV_32F/CV_64F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Verified optional CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 1/3/4-channel reference image for RegionSkeleton preview overlay rendering. | `Allowed` | `VerifiedConversion` | CV_8UC3 clones directly; CV_8U C1/C4 convert via GRAY2BGR/BGRA2BGR; higher bit depths convert to single-channel grayscale and scale linearly across the frame intensity span to 8-bit BGR. | Optional visualization Image output is always CV_8UC3 with viewport-clipped skeleton runs, endpoints, and branch points. | Skeleton thinning runs purely on managed RLE coordinates independent of image depth; CV_32F/CV_64F inputs reject NaN and Infinity fail-closed. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -92,8 +94,13 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5DE60F6817748793C4968801925F0208D1A10B2417CC5DE8419CBFB9E83264AC`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`38346A01C1FDDB5767FE64044793E97A26C3AFC6727406A523BCD02F90944D26`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonCore`
+- `type:ClearVision.Product.Infrastructure.Operators.RegionSkeletonImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -111,18 +118,18 @@
 | 指标 (Metric) | 值 (Value) |
 |------|------|
 | 时间复杂度 (Time Complexity) | O(I*W_bbox*H_bbox)（I 为实际收敛迭代轮数，W_bbox、H_bbox 为区域外接框宽高） |
-| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 1.438 ms，最大 18.477 ms |
-| 内存特征 (Memory Profile) | O(W_bbox*H_bbox) |
+| 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 1.438 ms，最大 18.477 ms（纯托管重构消除迭代内 List<byte> 分配） |
+| 内存特征 (Memory Profile) | O(W_bbox*H_bbox)（受 16384×16384 / 64M 像素门禁保护） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：提取条状区域、字符笔画、焊缝或裂纹的像素级中心骨架，用于拓扑连通性检查及粗略端点/分叉点计数。
-- 不适合 (Not Suitable)：需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大实心块高频细化场景。
+- 不适合 (Not Suitable)：需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大跨度稀疏块直接细化场景。
 
 ## 已知限制 / Known Limitations
 1. 端点（8 邻域前景数=1）与分支点（8 邻域前景数>=3）基于离散栅格统计，在斜向交汇节点处可能出现单交叉口多分支点计数。
@@ -134,4 +141,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-20 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
