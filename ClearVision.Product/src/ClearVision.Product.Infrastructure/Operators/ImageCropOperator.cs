@@ -33,7 +33,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "当起始坐标超出源图宽高或矩形越界时不会报错，而是自动钳位至图像右下边缘（可能导致实际输出宽高小于配置的 Width/Height）", "仅支持轴对齐正矩形裁剪，不支持带角度的旋转矩形区域直接摆正截取" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待截取局部矩形区域的源图像，支持任意通道数与位深。")]
+[OperatorImageContractProvider(typeof(ImageCropImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageCropCore))]
+[OperatorGenerationDependency(typeof(ImageCropImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(MatPool))]
+[InputPort("Image", "图像", PortDataType.Image, IsRequired = true, Description = "待截取局部矩形区域的源图像，支持 CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 位深的单通道、三通道或四通道图像。")]
 [OutputPort("Image", "图像", PortDataType.Image, Description = "裁剪并钳位在源图有效范围内的矩形子图像，保持与输入图像一致的通道数与位深。")]
 [OperatorParam("X", "起始X", "int", Description = "裁剪矩形左上角在源图像中的水平起始列坐标（单位 px，从 0 开始，越界时钳位至 Width-1）。", DefaultValue = 0, Min = 0)]
 [OperatorParam("Y", "起始Y", "int", Description = "裁剪矩形左上角在源图像中的垂直起始行坐标（单位 px，从 0 开始，越界时钳位至 Height-1）。", DefaultValue = 0, Min = 0)]
@@ -52,15 +58,32 @@ public class ImageCropOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!ImageCropCore.TryNormalizeInputImagePort(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        if (!TryGetInputImage(inputs, ImageCropCore.ImageInputPort, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
 
-        var x = GetIntParam(@operator, "X", 0, min: 0);
-        var y = GetIntParam(@operator, "Y", 0, min: 0);
-        var width = GetIntParam(@operator, "Width", 100, min: 1);
-        var height = GetIntParam(@operator, "Height", 100, min: 1);
+        if (!ImageCropCore.TryResolveParameters(@operator, out var parameters, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -68,41 +91,44 @@ public class ImageCropOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
 
-        // 边界检查
-        if (x >= src.Width)
-            x = src.Width - 1;
-        if (y >= src.Height)
-            y = src.Height - 1;
-        if (x + width > src.Width)
-            width = src.Width - x;
-        if (y + height > src.Height)
-            height = src.Height - y;
+        var depth = src.Depth();
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(src, quiet: true))
+        {
+            var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(depth);
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_NONFINITE_INPUT: Input {depthName} image contains NaN or Infinity values."));
+        }
 
-        var roi = new Rect(x, y, width, height);
-        using var cropped = new Mat(src, roi);
-        var dst = MatPool.Shared.Rent(width, height, src.Type());
-        cropped.CopyTo(dst);
+        if (!ImageCropCore.TryBuildCropPlan(src.Cols, src.Rows, parameters, out var plan, out var planError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(planError));
+        }
 
-        // P0: 使用ImageWrapper实现零拷贝输出
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(dst)));
+        Mat? dst = MatPool.Shared.Rent(plan.ClampedWidth, plan.ClampedHeight, src.Type());
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var roi = new Rect(plan.ClampedX, plan.ClampedY, plan.ClampedWidth, plan.ClampedHeight);
+            using var cropped = new Mat(src, roi);
+            cropped.CopyTo(dst);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // P0: 使用ImageWrapper实现零拷贝输出
+            var output = CreateImageOutput(dst);
+            dst = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        finally
+        {
+            if (dst is not null)
+            {
+                MatPool.Shared.Return(dst);
+            }
+        }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var x = GetIntParam(@operator, "X", 0);
-        var y = GetIntParam(@operator, "Y", 0);
-        var width = GetIntParam(@operator, "Width", 100);
-        var height = GetIntParam(@operator, "Height", 100);
-
-        if (width < 1)
-            return ValidationResult.Invalid("裁剪宽度必须大于0");
-        if (height < 1)
-            return ValidationResult.Invalid("裁剪高度必须大于0");
-        if (x < 0)
-            return ValidationResult.Invalid("起始X不能为负数");
-        if (y < 0)
-            return ValidationResult.Invalid("起始Y不能为负数");
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ImageCropCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
 }
