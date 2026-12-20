@@ -115,10 +115,29 @@ public sealed class BinaryImageToRegionOperator : OperatorBase
         using var binary = new Mat();
         if (parameters.ForegroundMode == BinaryImageToRegionForegroundMode.Threshold)
         {
-            var nativeThreshold = parameters.Threshold == 0
-                ? 0.0
-                : OperatorImageDepthHelper.ResolveThresholdToNativeRange(gray, parameters.Threshold);
-            Cv2.Compare(gray, new Scalar(nativeThreshold), binary, CmpType.GE);
+            if (parameters.Threshold == 0)
+            {
+                binary.Create(gray.Rows, gray.Cols, MatType.CV_8UC1);
+                binary.SetTo(Scalar.All(255));
+            }
+            else
+            {
+                var grayDepth = gray.Depth();
+                var grayDepthName = ImageInputRuntimeContractEvaluator.ToDepthName(grayDepth);
+                double observedMin = 0.0;
+                double observedMax = 1.0;
+                if (grayDepth == MatType.CV_32F || grayDepth == MatType.CV_64F)
+                {
+                    Cv2.MinMaxLoc(gray, out observedMin, out observedMax);
+                }
+
+                var nativeThreshold = BinaryImageToRegionCore.ResolveNativeThreshold(
+                    grayDepthName,
+                    parameters.Threshold,
+                    observedMin,
+                    observedMax);
+                Cv2.Compare(gray, new Scalar(nativeThreshold), binary, CmpType.GE);
+            }
         }
         else
         {

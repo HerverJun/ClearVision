@@ -290,6 +290,59 @@ public static class BinaryImageToRegionCore
         return new Region(runs);
     }
 
+    public static double ResolveNativeThreshold(
+        string depthName,
+        int byteThreshold,
+        double observedMin = 0.0,
+        double observedMax = 1.0)
+    {
+        var clampedByte = Math.Clamp(byteThreshold, MinThreshold, MaxThreshold);
+        if (clampedByte == 0)
+        {
+            return double.NegativeInfinity;
+        }
+
+        var t = clampedByte / 255.0;
+        switch (depthName)
+        {
+            case DepthCv8U:
+                return clampedByte;
+            case DepthCv16U:
+                return t * ushort.MaxValue;
+            case DepthCv32F:
+            case DepthCv64F:
+                if (!double.IsFinite(observedMin) || !double.IsFinite(observedMax) || observedMax < observedMin)
+                {
+                    return t;
+                }
+
+                const double eps = 1e-6;
+                if (observedMin >= -eps && observedMax <= 1.0 + eps)
+                {
+                    return t;
+                }
+
+                if (observedMin >= -eps && observedMax <= 255.0 + eps)
+                {
+                    return clampedByte;
+                }
+
+                if (observedMin >= -eps)
+                {
+                    return t * observedMax;
+                }
+
+                if (observedMax <= observedMin)
+                {
+                    return observedMin;
+                }
+
+                return ((1.0 - t) * observedMin) + (t * observedMax);
+            default:
+                return clampedByte;
+        }
+    }
+
     private static bool IsForeground(double value, BinaryImageToRegionParameters parameters, double nativeThreshold)
     {
         var rawForeground = parameters.ForegroundMode == BinaryImageToRegionForegroundMode.Threshold

@@ -229,6 +229,30 @@ public class BinaryImageToRegionOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_UniformBlackCv16Uc1_WithPositiveThreshold_ShouldReturnEmptyRegion()
+    {
+        var sut = CreateSut();
+        using var black16 = new Mat(12, 12, MatType.CV_16UC1, Scalar.All(0));
+        using var input = new ImageWrapper(black16.Clone());
+
+        var result = await sut.ExecuteAsync(
+            CreateOperator(new Dictionary<string, object> { ["ForegroundMode"] = "Threshold", ["Threshold"] = 128 }),
+            new Dictionary<string, object> { ["Image"] = input });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        try
+        {
+            var region = Assert.IsType<Region>(result.OutputData!["Region"]);
+            Assert.True(region.IsEmpty);
+            Assert.Equal(0, region.Area);
+        }
+        finally
+        {
+            DisposeOutputImage(result.OutputData);
+        }
+    }
+
     private static Operator CreateOperator(Dictionary<string, object> values)
     {
         var op = new Operator("BinaryImageToRegion", OperatorType.BinaryImageToRegion, 0, 0);

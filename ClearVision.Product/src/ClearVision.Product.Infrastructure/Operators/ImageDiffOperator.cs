@@ -44,6 +44,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [InputPort("CompareImage", "对比图", PortDataType.Image, IsRequired = true, Description = "待与基准图逐像素做绝对差值比较的实测图像（宽高尺寸、通道数及位深须与基准图一致）。")]
 [OutputPort("DiffImage", "差异图", PortDataType.Image, Description = "逐像素、逐通道绝对差值结果图像（|BaseImage - CompareImage|，通道数与位深同输入图像）。")]
 [OutputPort("DiffRate", "差异率", PortDataType.Float, Description = "存在任意通道非零（或超过容差）绝对差异的像素数占图像总像素面积的比例（0~1，完全一致时为 0.0）。")]
+[OperatorParam("Tolerance", "噪声容差", "double", DefaultValue = 0.0, Min = 0.0, Description = "逐像素全通道最大绝对差的噪声死区阈值（>= 0.0，默认 0.0 表示任何非零差异均计入差异率；大于 0 时仅统计最大通道绝对差严格大于该阈值的像素）。")]
 public class ImageDiffOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageDiff;

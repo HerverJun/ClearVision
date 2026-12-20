@@ -195,6 +195,54 @@ public static class CodeRecognitionCore
         return true;
     }
 
+    public static void QuantizeFiniteValuesToGray8(
+        ReadOnlySpan<double> values,
+        Span<byte> destination,
+        double minValue,
+        double maxValue)
+    {
+        if (destination.Length < values.Length)
+        {
+            throw new ArgumentException("Destination span is smaller than source span.", nameof(destination));
+        }
+
+        if (!double.IsFinite(minValue) || !double.IsFinite(maxValue) || maxValue <= minValue)
+        {
+            destination.Slice(0, values.Length).Clear();
+            return;
+        }
+
+        var range = maxValue - minValue;
+        var scale = 255.0 / range;
+        var canUseAffine = double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minValue * scale);
+
+        for (var i = 0; i < values.Length; i++)
+        {
+            var x = values[i];
+            double t;
+            if (canUseAffine)
+            {
+                t = Math.Clamp((x - minValue) * scale, 0.0, 255.0);
+            }
+            else if (double.IsFinite(range) && range > 0.0)
+            {
+                t = Math.Clamp((x - minValue) / range, 0.0, 1.0) * 255.0;
+            }
+            else
+            {
+                // Huge symmetric finite range where maxValue - minValue overflows double.MaxValue
+                var halfMax = maxValue * 0.5;
+                var halfMin = minValue * 0.5;
+                var halfRange = halfMax - halfMin;
+                t = halfRange > 0.0
+                    ? Math.Clamp(((x * 0.5) - halfMin) / halfRange, 0.0, 1.0) * 255.0
+                    : 0.0;
+            }
+
+            destination[i] = (byte)Math.Clamp((int)Math.Round(t, MidpointRounding.AwayFromZero), 0, 255);
+        }
+    }
+
     public static List<BarcodeFormat> ResolveBarcodeFormats(CodeRecognitionTargetFormat codeType)
     {
         return codeType switch

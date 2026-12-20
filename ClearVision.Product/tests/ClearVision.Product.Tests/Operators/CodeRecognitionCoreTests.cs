@@ -333,6 +333,23 @@ public class CodeRecognitionCoreTests
         return BitMatrixToGray8(matrix, inverted);
     }
 
+    [Fact]
+    public void QuantizeFiniteValuesToGray8_WithSubnormalAndExtremeDoubleSpan_ShouldMapCleanlyWithoutNaN()
+    {
+        double[] subnormal = [0.0, 5e-321, 1e-320];
+        Span<byte> outSub = stackalloc byte[3];
+        CodeRecognitionCore.QuantizeFiniteValuesToGray8(subnormal, outSub, 0.0, 1e-320);
+        Assert.Equal((byte)0, outSub[0]);
+        Assert.Equal((byte)255, outSub[2]);
+
+        double[] extreme = [-1e308, 0.0, 1e308];
+        Span<byte> outExt = stackalloc byte[3];
+        CodeRecognitionCore.QuantizeFiniteValuesToGray8(extreme, outExt, -1e308, 1e308);
+        Assert.Equal((byte)0, outExt[0]);
+        Assert.InRange(outExt[1], (byte)127, (byte)128);
+        Assert.Equal((byte)255, outExt[2]);
+    }
+
     private static (byte[] Buffer, int Width, int Height) RenderCode128Gray8(string text, int width, int height)
     {
         var writer = new Code128Writer();

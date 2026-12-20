@@ -30,6 +30,9 @@ public class ImageDiffCoreTests
         deps.Should().Contain(typeof(ImageDiffImageContractProvider));
         deps.Should().Contain(typeof(ImageContractVariantFactory));
         deps.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
+
+        var paramAttrs = type.GetCustomAttributes<OperatorParamAttribute>().ToArray();
+        paramAttrs.Should().ContainSingle(p => p.Name == ImageDiffCore.ToleranceParamName && p.DataType == "double");
     }
 
     [Fact]

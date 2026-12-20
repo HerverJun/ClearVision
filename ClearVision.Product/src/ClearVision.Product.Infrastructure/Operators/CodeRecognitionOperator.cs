@@ -114,30 +114,84 @@ public class CodeRecognitionOperator : OperatorBase
             cancellationToken.ThrowIfCancellationRequested();
 
             using var singleGray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
-            Mat gray8;
-            if (singleGray.Depth() == MatType.CV_8U)
-            {
-                gray8 = singleGray;
-            }
-            else
-            {
-                convertedGray8 = OperatorImageDepthHelper.ConvertSingleChannelToByte(singleGray, out _, out _);
-                gray8 = convertedGray8;
-            }
-
-            var width = gray8.Cols;
-            var height = gray8.Rows;
-
+            var width = singleGray.Cols;
+            var height = singleGray.Rows;
             luminance = ArrayPool<byte>.Shared.Rent(pixelCount);
-            if (gray8.IsContinuous())
+
+            var singleDepth = singleGray.Depth();
+            var usedSafeFloatQuantizer = false;
+            if (singleDepth == MatType.CV_32F || singleDepth == MatType.CV_64F)
             {
-                Marshal.Copy(gray8.Data, luminance, 0, pixelCount);
-            }
-            else
-            {
-                for (var row = 0; row < height; row++)
+                Cv2.MinMaxLoc(singleGray, out double minVal, out double maxVal);
+                var range = maxVal - minVal;
+                var scale = range > 0.0 ? 255.0 / range : 0.0;
+                if (maxVal > minVal && (!double.IsFinite(range) || !double.IsNormal(scale) || !double.IsFinite(-minVal * scale)))
                 {
-                    Marshal.Copy(gray8.Ptr(row), luminance, row * width, width);
+                    var doubleBuf = ArrayPool<double>.Shared.Rent(pixelCount);
+                    try
+                    {
+                        if (singleDepth == MatType.CV_64F)
+                        {
+                            var idx64 = singleGray.GetGenericIndexer<double>();
+                            for (var r = 0; r < height; r++)
+                            {
+                                var rowOff = r * width;
+                                for (var c = 0; c < width; c++)
+                                {
+                                    doubleBuf[rowOff + c] = idx64[r, c];
+                                }
+                            }
+                        }
+                        else
+                        {
+                            var idx32 = singleGray.GetGenericIndexer<float>();
+                            for (var r = 0; r < height; r++)
+                            {
+                                var rowOff = r * width;
+                                for (var c = 0; c < width; c++)
+                                {
+                                    doubleBuf[rowOff + c] = idx32[r, c];
+                                }
+                            }
+                        }
+
+                        CodeRecognitionCore.QuantizeFiniteValuesToGray8(
+                            doubleBuf.AsSpan(0, pixelCount),
+                            luminance.AsSpan(0, pixelCount),
+                            minVal,
+                            maxVal);
+                        usedSafeFloatQuantizer = true;
+                    }
+                    finally
+                    {
+                        ArrayPool<double>.Shared.Return(doubleBuf);
+                    }
+                }
+            }
+
+            if (!usedSafeFloatQuantizer)
+            {
+                Mat gray8;
+                if (singleDepth == MatType.CV_8U)
+                {
+                    gray8 = singleGray;
+                }
+                else
+                {
+                    convertedGray8 = OperatorImageDepthHelper.ConvertSingleChannelToByte(singleGray, out _, out _);
+                    gray8 = convertedGray8;
+                }
+
+                if (gray8.IsContinuous())
+                {
+                    Marshal.Copy(gray8.Data, luminance, 0, pixelCount);
+                }
+                else
+                {
+                    for (var row = 0; row < height; row++)
+                    {
+                        Marshal.Copy(gray8.Ptr(row), luminance, row * width, width);
+                    }
                 }
             }
 

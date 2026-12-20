@@ -349,6 +349,22 @@ public class BinaryImageToRegionCoreTests
             invertedThreshold128.RunLengths);
     }
 
+    [Fact]
+    public void ResolveNativeThreshold_ShouldPreserveNominalDomainOnUniformDarkFramesAndAvoidOverflow()
+    {
+        // Uniform all-black 16U frame (0..0) with Threshold=128 must map to ~32896, NOT 0!
+        var t16 = BinaryImageToRegionCore.ResolveNativeThreshold("CV_16U", 128, observedMin: 0.0, observedMax: 0.0);
+        Assert.Equal((128.0 / 255.0) * ushort.MaxValue, t16, 6);
+
+        // Uniform all-zero 32F frame (0..0) with Threshold=128 must map to 128/255 in unit domain, NOT 0!
+        var t32 = BinaryImageToRegionCore.ResolveNativeThreshold("CV_32F", 128, observedMin: 0.0, observedMax: 0.0);
+        Assert.Equal(128.0 / 255.0, t32, 9);
+
+        // Extreme symmetric 64F range [-1e308, +1e308] must not overflow observedMax - observedMin to Infinity
+        var t64 = BinaryImageToRegionCore.ResolveNativeThreshold("CV_64F", 128, observedMin: -1e308, observedMax: 1e308);
+        Assert.True(double.IsFinite(t64));
+    }
+
     private static Operator CreateOperator(Dictionary<string, object> values)
     {
         var op = new Operator("BinaryImageToRegion", OperatorType.BinaryImageToRegion, 0, 0);
