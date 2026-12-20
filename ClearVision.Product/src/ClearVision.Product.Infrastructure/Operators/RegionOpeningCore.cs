@@ -32,8 +32,8 @@ public readonly record struct RegionOpeningRowSpan(int Dy, int DxMin, int DxMax)
 public readonly record struct RegionOpeningCanvasPlan(
     int Width,
     int Height,
-    int OffsetX,
-    int OffsetY,
+    long OffsetX,
+    long OffsetY,
     bool IsClipped);
 
 public static class RegionOpeningCore
@@ -321,16 +321,16 @@ public static class RegionOpeningCore
         int height = (int)Math.Min(desiredHeight, MaxPreviewCanvasHeight);
         bool isClipped = desiredWidth > MaxPreviewCanvasWidth || desiredHeight > MaxPreviewCanvasHeight;
 
-        int offsetX = PreviewPaddingPx - bbox.X;
-        int offsetY = PreviewPaddingPx - bbox.Y;
+        long offsetX = (long)PreviewPaddingPx - bbox.X;
+        long offsetY = (long)PreviewPaddingPx - bbox.Y;
 
         return new RegionOpeningCanvasPlan(width, height, offsetX, offsetY, isClipped);
     }
 
     public static bool TryClipRunToViewport(
         RunLength run,
-        int offsetX,
-        int offsetY,
+        long offsetX,
+        long offsetY,
         int viewportWidth,
         int viewportHeight,
         out int destY,

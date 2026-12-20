@@ -291,6 +291,24 @@ public class RegionOpeningCoreTests
         // Completely out of bounds run.
         var outside = new RunLength(10, 0, 5);
         RegionOpeningCore.TryClipRunToViewport(outside, 0, 0, 10, 10, out _, out _, out _).Should().BeFalse();
+
+        // Extreme negative coordinates near int.MinValue must not overflow OffsetX/OffsetY.
+        var extremeNegRun = new RunLength(-2_147_483_640, -2_147_483_640, -2_147_483_630);
+        var extremeNegRegion = new Region([extremeNegRun]);
+        var extremePlan = RegionOpeningCore.CreatePreviewCanvasPlan(extremeNegRegion);
+        extremePlan.OffsetX.Should().BeGreaterThan(int.MaxValue);
+        RegionOpeningCore.TryClipRunToViewport(
+            extremeNegRun,
+            extremePlan.OffsetX,
+            extremePlan.OffsetY,
+            extremePlan.Width,
+            extremePlan.Height,
+            out var negDestY,
+            out var negStartX,
+            out var negEndX).Should().BeTrue();
+        negDestY.Should().Be(RegionOpeningCore.PreviewPaddingPx);
+        negStartX.Should().Be(RegionOpeningCore.PreviewPaddingPx);
+        negEndX.Should().Be(RegionOpeningCore.PreviewPaddingPx + 10);
     }
 
     private static Region CreateRectangle(int x, int y, int width, int height)

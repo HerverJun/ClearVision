@@ -245,6 +245,40 @@ public class ImageTilingOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_With20000x100WideImage_ShouldDrawGridBordersBeyond16384UpToRightEdge()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Rows", 2 },
+            { "Cols", 2 },
+            { "Overlap", 0 }
+        });
+
+        using var wide = new ImageWrapper(new Mat(100, 20_000, MatType.CV_8UC3, Scalar.Black));
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(wide));
+        try
+        {
+            Assert.True(result.IsSuccess, result.ErrorMessage);
+            var annotated = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+            var mat = annotated.GetMat();
+            Assert.Equal(20_000, mat.Width);
+            Assert.Equal(100, mat.Height);
+
+            var yellow = new Vec3b(0, 255, 255);
+            Assert.Equal(yellow, mat.At<Vec3b>(25, 10_000));
+            Assert.Equal(yellow, mat.At<Vec3b>(0, 18_500));
+            Assert.Equal(yellow, mat.At<Vec3b>(99, 18_500));
+            Assert.Equal(yellow, mat.At<Vec3b>(75, 19_999));
+            Assert.Equal(new Vec3b(0, 0, 0), mat.At<Vec3b>(25, 18_500));
+        }
+        finally
+        {
+            DisposeOutputs(result);
+        }
+    }
+
     private static void DisposeOutputs(ClearVision.Product.Core.Operators.OperatorExecutionOutput result)
     {
         if (result.OutputData == null)

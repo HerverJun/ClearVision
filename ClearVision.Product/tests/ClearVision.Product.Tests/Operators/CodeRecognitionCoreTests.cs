@@ -213,7 +213,7 @@ public class CodeRecognitionCoreTests
     }
 
     [Fact]
-    public void TryClipPolygonSegments_ShouldClipToViewportAndClampToOpenCvSafeRange()
+    public void TryClipPolygonSegments_ShouldClipToFullViewportBeyond16384WithoutTruncatingValidRegion()
     {
         var points = new[]
         {
@@ -229,11 +229,23 @@ public class CodeRecognitionCoreTests
         Assert.NotEmpty(segments);
         Assert.All(segments, s =>
         {
-            Assert.InRange(s.X1, -CodeRecognitionCore.MaxOpenCvLineCoordinate, CodeRecognitionCore.MaxOpenCvLineCoordinate);
-            Assert.InRange(s.Y1, -CodeRecognitionCore.MaxOpenCvLineCoordinate, CodeRecognitionCore.MaxOpenCvLineCoordinate);
-            Assert.InRange(s.X2, -CodeRecognitionCore.MaxOpenCvLineCoordinate, CodeRecognitionCore.MaxOpenCvLineCoordinate);
-            Assert.InRange(s.Y2, -CodeRecognitionCore.MaxOpenCvLineCoordinate, CodeRecognitionCore.MaxOpenCvLineCoordinate);
+            Assert.InRange(s.X1, 0, 19_999);
+            Assert.InRange(s.Y1, 0, 19_999);
+            Assert.InRange(s.X2, 0, 19_999);
+            Assert.InRange(s.Y2, 0, 19_999);
         });
+        Assert.Contains(segments, s => s.X2 == 19_999 && s.Y1 == 10 && s.Y2 == 10);
+
+        var farRightPolygon = new[]
+        {
+            new CodeRecognitionPoint2D(18_500f, 20f),
+            new CodeRecognitionPoint2D(18_700f, 20f),
+            new CodeRecognitionPoint2D(18_700f, 180f),
+            new CodeRecognitionPoint2D(18_500f, 180f)
+        };
+        Assert.True(CodeRecognitionCore.TryClipPolygonSegments(farRightPolygon, 20_000, 240, out var farSegments));
+        Assert.Equal(4, farSegments.Count);
+        Assert.Contains(farSegments, s => s.X1 == 18_500 && s.X2 == 18_700 && s.Y1 == 20);
     }
 
     [Fact]

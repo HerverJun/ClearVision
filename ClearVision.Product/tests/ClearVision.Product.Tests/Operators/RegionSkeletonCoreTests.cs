@@ -302,6 +302,15 @@ public class RegionSkeletonCoreTests
         RegionSkeletonCore.TryClipPointToCanvas(50_000, 10, in overlayPlan, out _).Should().BeFalse();
         RegionSkeletonCore.TryClipPointToCanvas(25, 30, in overlayPlan, out var pt).Should().BeTrue();
         pt.Should().Be(new RegionSkeletonPoint(25, 30));
+
+        var wideOverlayPlan = RegionSkeletonCore.CreateOverlayCanvasPlan(20_000, 100);
+        RegionSkeletonCore.TryClipRunToCanvas(new RunLength(20, 18_500, 25_000), in wideOverlayPlan, out var farRun).Should().BeTrue();
+        farRun.Y.Should().Be(20);
+        farRun.StartX.Should().Be(18_500);
+        farRun.EndX.Should().Be(19_999);
+
+        RegionSkeletonCore.TryClipPointToCanvas(18_750, 40, in wideOverlayPlan, out var farPt).Should().BeTrue();
+        farPt.Should().Be(new RegionSkeletonPoint(18_750, 40));
     }
 
     private static Region BuildThickCross(

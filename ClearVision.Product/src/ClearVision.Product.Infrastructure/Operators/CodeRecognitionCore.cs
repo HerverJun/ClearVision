@@ -412,10 +412,10 @@ public static class CodeRecognitionCore
 
         var minX = 0.0;
         var minY = 0.0;
-        var maxX = Math.Min((double)(width - 1), MaxOpenCvLineCoordinate);
-        var maxY = Math.Min((double)(height - 1), MaxOpenCvLineCoordinate);
-        var intMaxX = (int)maxX;
-        var intMaxY = (int)maxY;
+        var maxX = (double)(width - 1);
+        var maxY = (double)(height - 1);
+        var intMaxX = width - 1;
+        var intMaxY = height - 1;
 
         var edgeCount = finitePoints.Count == 2 ? 1 : finitePoints.Count;
         var clipped = new List<CodeRecognitionClippedSegment>(edgeCount);
@@ -430,10 +430,10 @@ public static class CodeRecognitionCore
                     minX, minY, maxX, maxY,
                     out var cx1, out var cy1, out var cx2, out var cy2))
             {
-                var x1 = Math.Clamp((int)Math.Round(cx1, MidpointRounding.AwayFromZero), -MaxOpenCvLineCoordinate, intMaxX);
-                var y1 = Math.Clamp((int)Math.Round(cy1, MidpointRounding.AwayFromZero), -MaxOpenCvLineCoordinate, intMaxY);
-                var x2 = Math.Clamp((int)Math.Round(cx2, MidpointRounding.AwayFromZero), -MaxOpenCvLineCoordinate, intMaxX);
-                var y2 = Math.Clamp((int)Math.Round(cy2, MidpointRounding.AwayFromZero), -MaxOpenCvLineCoordinate, intMaxY);
+                var x1 = Math.Clamp((int)Math.Round(cx1, MidpointRounding.AwayFromZero), 0, intMaxX);
+                var y1 = Math.Clamp((int)Math.Round(cy1, MidpointRounding.AwayFromZero), 0, intMaxY);
+                var x2 = Math.Clamp((int)Math.Round(cx2, MidpointRounding.AwayFromZero), 0, intMaxX);
+                var y2 = Math.Clamp((int)Math.Round(cy2, MidpointRounding.AwayFromZero), 0, intMaxY);
                 clipped.Add(new CodeRecognitionClippedSegment(x1, y1, x2, y2));
             }
         }

@@ -252,6 +252,25 @@ public class ImageTilingCoreTests
         Assert.False(ImageTilingCore.TryClipSegmentLiangBarsky(double.NaN, 0, 10, 10, 0, 0, 100, 100, out _));
     }
 
+    [Fact]
+    public void TryBuildTilingPlan_WithCanvasWiderThan16384_ShouldPreserveFullWidthGridBorders()
+    {
+        var parameters = new ImageTilingParameters(Rows: 2, Cols: 2, Overlap: 0, OutputMode: ImageTilingOutputMode.Array);
+        Assert.True(ImageTilingCore.TryBuildTilingPlan(20_000, 100, parameters, out var plan, out var error), error);
+
+        Assert.Equal(4, plan.Cells.Count);
+        var topRight = plan.Cells[1];
+        Assert.Equal(new ImageTilingRect(10_000, 0, 10_000, 50), topRight.BaseRect);
+        Assert.Equal(4, topRight.GridSegments.Count);
+        Assert.Contains(topRight.GridSegments, s => s.X1 == 10_000 && s.Y1 == 0 && s.X2 == 19_999 && s.Y2 == 0);
+        Assert.Contains(topRight.GridSegments, s => s.X1 == 19_999 && s.Y1 == 0 && s.X2 == 19_999 && s.Y2 == 49);
+
+        var bottomRight = plan.Cells[3];
+        Assert.Equal(new ImageTilingRect(10_000, 50, 10_000, 50), bottomRight.BaseRect);
+        Assert.Contains(bottomRight.GridSegments, s => s.X1 == 19_999 && s.Y1 == 99 && s.X2 == 10_000 && s.Y2 == 99);
+        Assert.Contains(bottomRight.GridSegments, s => s.X1 == 19_999 && s.Y1 == 50 && s.X2 == 19_999 && s.Y2 == 99);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator("ImageTiling", OperatorType.ImageTiling, 0, 0);

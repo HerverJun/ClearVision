@@ -458,9 +458,9 @@ public static class RegionErosionCore
             return xStart <= xEnd;
         }
 
-        double mappedY1 = (run.Y - plan.OriginY) * plan.Scale + plan.PadY;
+        double mappedY1 = ((double)run.Y - plan.OriginY) * plan.Scale + plan.PadY;
         double mappedY2 = (run.Y + 1.0 - plan.OriginY) * plan.Scale + plan.PadY;
-        double mappedX1 = (run.StartX - plan.OriginX) * plan.Scale + plan.PadX;
+        double mappedX1 = ((double)run.StartX - plan.OriginX) * plan.Scale + plan.PadX;
         double mappedX2 = (run.EndX + 1.0 - plan.OriginX) * plan.Scale + plan.PadX;
 
         int iy1 = Math.Max(0, (int)Math.Floor(mappedY1));

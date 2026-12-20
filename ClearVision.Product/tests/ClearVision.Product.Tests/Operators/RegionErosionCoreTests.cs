@@ -373,4 +373,31 @@ public class RegionErosionCoreTests
 
         return current;
     }
+
+    [Fact]
+    public void TryMapRunToCanvas_WhenScaledAcrossOppositeIntExtremes_ShouldNotOverflow()
+    {
+        var plan = new RegionErosionCanvasPlan(
+            Width: 4096,
+            Height: 4096,
+            OriginX: -1_500_000_000,
+            OriginY: -1_500_000_000,
+            PadX: 20.0,
+            PadY: 20.0,
+            Scale: 4056.0 / 3_000_000_000.0,
+            IsScaled: true);
+
+        var farPositiveRun = new RunLength(1_400_000_000, 1_300_000_000, 1_450_000_000);
+        RegionErosionCore.TryMapRunToCanvas(
+            farPositiveRun,
+            plan,
+            out var yStart,
+            out var yEnd,
+            out var xStart,
+            out var xEnd).Should().BeTrue();
+        yStart.Should().BeGreaterThan(2000).And.BeLessThan(4096);
+        yEnd.Should().BeGreaterThanOrEqualTo(yStart).And.BeLessThan(4096);
+        xStart.Should().BeGreaterThan(2000).And.BeLessThan(4096);
+        xEnd.Should().BeGreaterThanOrEqualTo(xStart).And.BeLessThan(4096);
+    }
 }

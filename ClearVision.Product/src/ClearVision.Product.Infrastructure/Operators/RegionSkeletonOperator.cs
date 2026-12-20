@@ -295,7 +295,7 @@ public class RegionSkeletonOperator : OperatorBase
         {
             if (RegionSkeletonCore.TryClipPointToCanvas(endPoints[i].X, endPoints[i].Y, in plan, out var pt))
             {
-                Cv2.Circle(canvas, new Point(pt.X, pt.Y), 3, new Scalar(0, 0, 255), -1);
+                DrawFixedPointSafeFilledCircle(canvas, pt.X, pt.Y, 3, new Scalar(0, 0, 255));
             }
         }
 
@@ -304,9 +304,30 @@ public class RegionSkeletonOperator : OperatorBase
         {
             if (RegionSkeletonCore.TryClipPointToCanvas(branchPoints[i].X, branchPoints[i].Y, in plan, out var pt))
             {
-                Cv2.Circle(canvas, new Point(pt.X, pt.Y), 4, new Scalar(255, 0, 0), -1);
+                DrawFixedPointSafeFilledCircle(canvas, pt.X, pt.Y, 4, new Scalar(255, 0, 0));
             }
         }
+    }
+
+    private static void DrawFixedPointSafeFilledCircle(Mat canvas, int centerX, int centerY, int radius, Scalar color)
+    {
+        if (canvas.Empty() || radius < 0)
+        {
+            return;
+        }
+
+        var pad = radius + 2;
+        var roiX = Math.Max(0, centerX - pad);
+        var roiY = Math.Max(0, centerY - pad);
+        var roiRight = Math.Min(canvas.Cols, centerX + pad + 1);
+        var roiBottom = Math.Min(canvas.Rows, centerY + pad + 1);
+        if (roiRight <= roiX || roiBottom <= roiY)
+        {
+            return;
+        }
+
+        using var sub = canvas.SubMat(roiY, roiBottom, roiX, roiRight);
+        Cv2.Circle(sub, new Point(centerX - roiX, centerY - roiY), radius, color, -1);
     }
 
     private OperatorExecutionOutput CreateEmptyOutput(bool preserveTopology)

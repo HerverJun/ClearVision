@@ -125,12 +125,7 @@ public class ImageTilingOperator : OperatorBase
 
                 foreach (var seg in cell.GridSegments)
                 {
-                    Cv2.Line(
-                        annotated,
-                        new Point(seg.X1, seg.Y1),
-                        new Point(seg.X2, seg.Y2),
-                        gridColor,
-                        1);
+                    DrawFixedPointSafeGridSegment(annotated, seg, gridColor);
                 }
             }
 
@@ -163,6 +158,68 @@ public class ImageTilingOperator : OperatorBase
         ImageTilingCore.TryResolveParameters(@operator, out _, out var error)
             ? ValidationResult.Valid()
             : ValidationResult.Invalid(error);
+
+    private static void DrawFixedPointSafeGridSegment(Mat canvas, ImageTilingSegment seg, Scalar color)
+    {
+        if (canvas.Empty())
+        {
+            return;
+        }
+
+        var maxCol = canvas.Cols - 1;
+        var maxRow = canvas.Rows - 1;
+        var x1 = Math.Clamp(seg.X1, 0, maxCol);
+        var y1 = Math.Clamp(seg.Y1, 0, maxRow);
+        var x2 = Math.Clamp(seg.X2, 0, maxCol);
+        var y2 = Math.Clamp(seg.Y2, 0, maxRow);
+
+        if (x1 == x2 || y1 == y2)
+        {
+            var minX = Math.Min(x1, x2);
+            var maxX = Math.Max(x1, x2);
+            var minY = Math.Min(y1, y2);
+            var maxY = Math.Max(y1, y2);
+            using var slice = canvas.SubMat(minY, maxY + 1, minX, maxX + 1);
+            slice.SetTo(color);
+            return;
+        }
+
+        DrawSubdividedLocalRoiLine(canvas, x1, y1, x2, y2, color, thickness: 1, depth: 0);
+    }
+
+    private static void DrawSubdividedLocalRoiLine(
+        Mat canvas,
+        int x1,
+        int y1,
+        int x2,
+        int y2,
+        Scalar color,
+        int thickness,
+        int depth)
+    {
+        const int maxLocalSpan = 8_192;
+        if (depth < 8 && (Math.Abs(x2 - x1) > maxLocalSpan || Math.Abs(y2 - y1) > maxLocalSpan))
+        {
+            var midX = (x1 + x2) / 2;
+            var midY = (y1 + y2) / 2;
+            DrawSubdividedLocalRoiLine(canvas, x1, y1, midX, midY, color, thickness, depth + 1);
+            DrawSubdividedLocalRoiLine(canvas, midX, midY, x2, y2, color, thickness, depth + 1);
+            return;
+        }
+
+        var pad = Math.Max(2, thickness + 2);
+        var roiX = Math.Max(0, Math.Min(x1, x2) - pad);
+        var roiY = Math.Max(0, Math.Min(y1, y2) - pad);
+        var roiRight = Math.Min(canvas.Cols, Math.Max(x1, x2) + pad + 1);
+        var roiBottom = Math.Min(canvas.Rows, Math.Max(y1, y2) + pad + 1);
+        if (roiRight <= roiX || roiBottom <= roiY)
+        {
+            return;
+        }
+
+        using var sub = canvas.SubMat(roiY, roiBottom, roiX, roiRight);
+        Cv2.Line(sub, new Point(x1 - roiX, y1 - roiY), new Point(x2 - roiX, y2 - roiY), color, thickness);
+    }
 
     private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {

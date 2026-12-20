@@ -261,10 +261,10 @@ public static class ImageTilingCore
 
         var tileW = srcWidth / parameters.Cols;
         var tileH = srcHeight / parameters.Rows;
-        var clipMinX = Math.Max(0, -MaxDrawingCoord);
-        var clipMinY = Math.Max(0, -MaxDrawingCoord);
-        var clipMaxX = Math.Min(srcWidth - 1, MaxDrawingCoord);
-        var clipMaxY = Math.Min(srcHeight - 1, MaxDrawingCoord);
+        const int clipMinX = 0;
+        const int clipMinY = 0;
+        var clipMaxX = srcWidth - 1;
+        var clipMaxY = srcHeight - 1;
 
         var cellCount = checked(parameters.Rows * parameters.Cols);
         var cells = new List<ImageTilingCellPlan>(cellCount);

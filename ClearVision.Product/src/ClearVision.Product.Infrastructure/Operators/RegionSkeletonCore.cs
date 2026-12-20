@@ -511,10 +511,10 @@ public static class RegionSkeletonCore
         var mappedX = MapCoordinate(worldX, plan.OriginX, plan.Padding, plan.Scale);
         var mappedY = MapCoordinate(worldY, plan.OriginY, plan.Padding, plan.Scale);
 
-        var maxX = Math.Min(plan.CanvasWidth - 1, SafeFixedPointDrawLimit);
-        var maxY = Math.Min(plan.CanvasHeight - 1, SafeFixedPointDrawLimit);
-        var minX = Math.Max(0, -SafeFixedPointDrawLimit);
-        var minY = Math.Max(0, -SafeFixedPointDrawLimit);
+        const long minX = 0L;
+        const long minY = 0L;
+        var maxX = (long)plan.CanvasWidth - 1L;
+        var maxY = (long)plan.CanvasHeight - 1L;
 
         if (mappedX < minX || mappedX > maxX || mappedY < minY || mappedY > maxY)
         {
@@ -537,8 +537,8 @@ public static class RegionSkeletonCore
         }
 
         var mappedY = MapCoordinate(run.Y, plan.OriginY, plan.Padding, plan.Scale);
-        var minY = Math.Max(0, -SafeFixedPointDrawLimit);
-        var maxY = Math.Min(plan.CanvasHeight - 1, SafeFixedPointDrawLimit);
+        const long minY = 0L;
+        var maxY = (long)plan.CanvasHeight - 1L;
         if (mappedY < minY || mappedY > maxY)
         {
             return false;
@@ -551,8 +551,8 @@ public static class RegionSkeletonCore
             (mappedStart, mappedEnd) = (mappedEnd, mappedStart);
         }
 
-        var minX = Math.Max(0, -SafeFixedPointDrawLimit);
-        var maxX = Math.Min(plan.CanvasWidth - 1, SafeFixedPointDrawLimit);
+        const long minX = 0L;
+        var maxX = (long)plan.CanvasWidth - 1L;
         if (mappedEnd < minX || mappedStart > maxX)
         {
             return false;

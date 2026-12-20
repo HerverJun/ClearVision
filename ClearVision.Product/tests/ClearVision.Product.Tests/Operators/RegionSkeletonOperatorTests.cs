@@ -294,4 +294,53 @@ public class RegionSkeletonOperatorTests
             }
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithRegionBeyond16384OnWideReferenceImage_ShouldRenderOverlayInFarRightRegion()
+    {
+        var sut = CreateSut();
+        var op = new Operator("RegionSkeleton", OperatorType.RegionSkeleton, 0, 0);
+        var farRegion = new Region(
+        [
+            new RunLength(20, 18_500, 18_520),
+            new RunLength(21, 18_500, 18_520),
+            new RunLength(22, 18_500, 18_520)
+        ]);
+
+        using var wideBg = new Mat(60, 20_000, MatType.CV_8UC3, Scalar.Black);
+        var result = await sut.ExecuteAsync(
+            op,
+            new Dictionary<string, object>
+            {
+                ["Region"] = farRegion,
+                ["Image"] = new ImageWrapper(wideBg.Clone())
+            });
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var vis = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            var mat = vis.GetMat();
+            mat.Cols.Should().Be(20_000);
+
+            var hasFarRightOverlay = false;
+            for (var y = 18; y <= 24 && !hasFarRightOverlay; y++)
+            {
+                for (var x = 18_498; x <= 18_522; x++)
+                {
+                    var px = mat.At<Vec3b>(y, x);
+                    if (px.Item1 > 0 || px.Item2 > 0)
+                    {
+                        hasFarRightOverlay = true;
+                        break;
+                    }
+                }
+            }
+
+            hasFarRightOverlay.Should().BeTrue();
+        }
+        finally
+        {
+            DisposeOutputImage(result.OutputData);
+        }
+    }
 }

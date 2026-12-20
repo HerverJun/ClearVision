@@ -225,6 +225,47 @@ public class CodeRecognitionOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithQrLocatedBeyond16384OnWideImage_ShouldDecodeAndAnnotateInFarRightRegion()
+    {
+        const string payload = "WIDE-FAR-RIGHT-QR";
+        var op = new Operator("测试", OperatorType.CodeRecognition, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "CodeType", "CodeType", string.Empty, "enum", "QR"));
+
+        using var wide = new Mat(260, 19_000, MatType.CV_8UC1, Scalar.All(255));
+        var qrRect = new Rect(18_600, 20, 220, 220);
+        using (var qrRoi = new Mat(wide, qrRect))
+        {
+            DrawQrIntoMat8U(qrRoi, payload);
+        }
+
+        using var wrapper = new ImageWrapper(wide.Clone());
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Text"].Should().Be(payload);
+        using var outImg = result.OutputData["Image"] as ImageWrapper;
+        outImg.Should().NotBeNull();
+        var annotated = outImg!.GetMat();
+        annotated.Cols.Should().Be(19_000);
+
+        var hasGreenOverlayInFarRight = false;
+        for (var y = qrRect.Top; y < qrRect.Bottom && !hasGreenOverlayInFarRight; y++)
+        {
+            for (var x = qrRect.Left; x < qrRect.Right; x++)
+            {
+                var px = annotated.At<Vec3b>(y, x);
+                if (px.Item0 == 0 && px.Item1 == 255 && px.Item2 == 0)
+                {
+                    hasGreenOverlayInFarRight = true;
+                    break;
+                }
+            }
+        }
+
+        hasGreenOverlayInFarRight.Should().BeTrue();
+    }
+
     private static void DrawQrIntoMat8U(Mat dst, string payload)
     {
         var writer = new QRCodeWriter();
