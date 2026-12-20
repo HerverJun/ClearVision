@@ -1,5 +1,5 @@
 // RegionSkeletonOperator.cs
-// 区域骨架化算子 - 使用 Zhang-Suen 并行细化算法
+// 区域骨架化算子 - 使用纯托管 Zhang-Suen 并行细化引擎（RegionSkeletonCore）
 // 对标 Halcon: skeleton
 
 using ClearVision.Product.Core.Attributes;
@@ -18,22 +18,29 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "region-skeleton",
     Keywords = new[] { "Region", "Skeleton", "Thinning", "ZhangSuen", "Topology" },
-    Version = "1.0.2"
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(RegionSkeletonImageContractProvider))]
+[OperatorGenerationDependency(typeof(RegionSkeletonCore))]
+[OperatorGenerationDependency(typeof(RegionSkeletonImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs")]
 [AlgorithmInfo(
     Name = "Zhang-Suen 双步并行区域骨架细化",
-    CoreApi = "Region.ToMat -> CreatePaddedBinary -> ZhangSuenThinning -> Region.FromMat -> AnalyzeSkeleton",
-    ImplementationStrategy = "将输入区域栅格化为带 1 像素零边框的局部二值矩阵，迭代执行 Zhang-Suen 双子步 8 邻域跃迁细化直至收敛或达到最大迭代次数，再平移回原坐标系生成单像素宽骨架 Region 并统计端点与分支点数量。",
+    CoreApi = "RegionSkeletonCore.TryComputeSkeleton（纯托管一维平坦数组 Zhang-Suen 细化）+ OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas",
+    ImplementationStrategy = "直接在纯托管一维平坦 byte[] 网格（带 1 像素零边框与 16384 单边 / 64M 像素预算门禁）上光栅化 Region.RunLengths，执行零迭代内堆分配的 Zhang-Suen 双子步 8 邻域跃迁细化直至收敛或达到最大迭代次数，直接提取原坐标系骨架 Region 与端点/分支点；可选 Image 经 28 变体契约准入与安全视口裁剪后叠加预览。",
     TimeComplexity = "O(I*W_bbox*H_bbox)（I 为实际收敛迭代轮数，W_bbox、H_bbox 为区域外接框宽高）",
-    TypicalLatency = "100 组合成黄金基准样本实测平均 1.438 ms，最大 18.477 ms",
-    SpaceComplexity = "O(W_bbox*H_bbox)",
+    TypicalLatency = "100 组合成黄金基准样本实测平均 1.438 ms，最大 18.477 ms（纯托管重构消除迭代内 List<byte> 分配）",
+    SpaceComplexity = "O(W_bbox*H_bbox)（受 16384×16384 / 64M 像素门禁保护）",
     SuitableUseCases = new[] { "提取条状区域、字符笔画、焊缝或裂纹的像素级中心骨架，用于拓扑连通性检查及粗略端点/分叉点计数。" },
-    UnsuitableUseCases = new[] { "需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大实心块高频细化场景。" },
+    UnsuitableUseCases = new[] { "需要亚像素级中心线提取、计量级中轴拟合（可改用 Steger 条纹线条提取）或超大跨度稀疏块直接细化场景。" },
     KnownLimitations = new[] { "端点（8 邻域前景数=1）与分支点（8 邻域前景数>=3）基于离散栅格统计，在斜向交汇节点处可能出现单交叉口多分支点计数。", "PreserveTopology 参数虽写入输出元数据，但当前执行路径始终采用固定的 Zhang-Suen 拓扑保持细化规则。" },
-    Dependencies = new[] { "OpenCvSharp" }
+    Dependencies = new[] { "OpenCvSharp4" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "待提取单像素骨架的源像素区域（RLE Region）。")]
-[InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "可选参考底图，仅用于叠加绘制黄色骨架线、红色端点与蓝色分支点预览，不参与骨架计算。")]
+[InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "可选参考底图（支持 CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 的 1/3/4 通道图像），仅用于叠加绘制黄色骨架线、红色端点与蓝色分支点预览，不参与骨架计算。")]
 [OutputPort("Region", "骨架区域", PortDataType.Region, Description = "细化收敛后与原区域同坐标系的单像素级骨架 RLE Region。")]
 [OutputPort("Image", "可视化图像", PortDataType.Image, Description = "骨架拓扑诊断预览图（黄色为骨架像素，红点为端点，蓝点为分支点）。")]
 [OutputPort("SkeletonLength", "骨架长度", PortDataType.Integer, Description = "骨架 Region 包含的像素总个数（px，作为离散骨架像素长度估计）。")]
@@ -43,272 +50,296 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("PreserveTopology", "Preserve Topology", "bool", DefaultValue = true, Description = "拓扑保持标记（当前固定采用 Zhang-Suen 8 邻域跃迁规则保持区域连通性，该布尔值同步记录于输出元数据）。")]
 public class RegionSkeletonOperator : OperatorBase
 {
-    private const string SkeletonAlgorithm = "Zhang-Suen";
-    private const int SkeletonConnectivity = (int)ConnectivityType.EightConnected;
-
     public override OperatorType OperatorType => OperatorType.RegionSkeleton;
 
     public RegionSkeletonOperator(ILogger<RegionSkeletonOperator> logger) : base(logger) { }
 
-    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
+    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        CancellationToken cancellationToken)
     {
-        var maxIterations = GetIntParam(@operator, "MaxIterations", 100, 1, 1000);
-        var preserveTopology = GetBoolParam(@operator, "PreserveTopology", true);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryGetInputRegion(inputs, "Region", out var region) || region == null)
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input region required."));
+        if (!RegionSkeletonCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!RegionSkeletonCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!TryValidateAndResolveOptionalImage(@operator, inputs, out var backgroundMat, out var imageError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(imageError));
+        }
+
+        if (!TryGetRequiredRegion(inputs, out var region, out var regionError) || region is null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(regionError));
+        }
 
         if (region.IsEmpty)
-            return Task.FromResult(CreateEmptyOutput());
+        {
+            return Task.FromResult(CreateEmptyOutput(parameters.PreserveTopology));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-
-        // 转换为二值图像进行骨架化
-        var originalBounds = region.BoundingBox;
-        using var binaryMat = region.ToMat();
-        using var paddedBinaryMat = CreatePaddedBinary(binaryMat);
-        using var skeletonMat = ZhangSuenThinning(paddedBinaryMat, maxIterations);
-        var skeletonRegion = Region.FromMat(skeletonMat).Translate(originalBounds.X - 1, originalBounds.Y - 1);
-
-        // 分析骨架特征
-        var (localEndPoints, localBranchPoints) = AnalyzeSkeleton(skeletonMat);
-        var endPoints = TranslatePoints(localEndPoints, originalBounds.X - 1, originalBounds.Y - 1);
-        var branchPoints = TranslatePoints(localBranchPoints, originalBounds.X - 1, originalBounds.Y - 1);
+        if (!RegionSkeletonCore.TryComputeSkeleton(region, parameters, out var skeletonResult, out var skeletonError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(skeletonError));
+        }
 
         stopwatch.Stop();
 
-        Mat visualization = TryGetInputImage(inputs, "Image", out var img) && img != null
-            ? CreateVisualization(img.GetMat(), region, skeletonRegion, endPoints, branchPoints)
-            : CreateRegionVisualization(region, skeletonRegion, endPoints, branchPoints);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(visualization, new Dictionary<string, object>
+        Mat? visualization = null;
+        try
         {
-            { "Region", skeletonRegion },
-            { "SkeletonLength", skeletonRegion.Area },
-            { "EndPoints", endPoints.Count },
-            { "BranchPoints", branchPoints.Count },
-            { "OriginalArea", region.Area },
-            { "ReductionRatio", region.Area > 0 ? 1.0 - (double)skeletonRegion.Area / region.Area : 0 },
-            { "Algorithm", SkeletonAlgorithm },
-            { "Connectivity", SkeletonConnectivity },
-            { "PreserveTopology", preserveTopology },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        })));
+            visualization = backgroundMat is not null && !backgroundMat.Empty()
+                ? CreateOverlayVisualization(backgroundMat, skeletonResult)
+                : CreateStandaloneVisualization(region, skeletonResult);
+
+            var output = CreateImageOutput(visualization, new Dictionary<string, object>
+            {
+                { "Region", skeletonResult.SkeletonRegion },
+                { "SkeletonLength", skeletonResult.SkeletonLength },
+                { "EndPoints", skeletonResult.EndPoints.Count },
+                { "BranchPoints", skeletonResult.BranchPoints.Count },
+                { "OriginalArea", skeletonResult.OriginalArea },
+                { "ReductionRatio", skeletonResult.ReductionRatio },
+                { "Algorithm", RegionSkeletonCore.AlgorithmName },
+                { "Connectivity", RegionSkeletonCore.Connectivity },
+                { "PreserveTopology", parameters.PreserveTopology },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            });
+            visualization = null;
+
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "RegionSkeleton visualization rendering failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"RegionSkeleton visualization rendering failed: {ex.Message}"));
+        }
+        finally
+        {
+            visualization?.Dispose();
+        }
     }
 
-    private static Mat CreatePaddedBinary(Mat binaryMat)
+    private bool TryValidateAndResolveOptionalImage(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        out Mat? backgroundMat,
+        out string error)
     {
-        var padded = new Mat(binaryMat.Rows + 2, binaryMat.Cols + 2, MatType.CV_8UC1, Scalar.All(0));
-        binaryMat.CopyTo(padded[new Rect(1, 1, binaryMat.Cols, binaryMat.Rows)]);
-        return padded;
-    }
-
-    private Mat ZhangSuenThinning(Mat binaryInput, int maxIter)
-    {
-        var src = binaryInput.Clone();
-        var dst = new Mat(src.Size(), MatType.CV_8UC1, Scalar.All(0));
-        bool changed = true;
-        int iter = 0;
-
-        while (changed && iter < maxIter)
+        backgroundMat = null;
+        error = string.Empty;
+        if (inputs is null ||
+            !inputs.TryGetValue(RegionSkeletonCore.ImageInputPort, out var rawImage) ||
+            rawImage is null)
         {
-            changed = false;
-            iter++;
-
-            // Step 1: 标记要删除的点
-            var markers = new bool[src.Rows, src.Cols];
-
-            for (int y = 1; y < src.Rows - 1; y++)
-            {
-                for (int x = 1; x < src.Cols - 1; x++)
-                {
-                    if (src.At<byte>(y, x) == 0)
-                        continue;
-
-                    var p = GetNeighbors(src, x, y);
-                    int A = CountTransitions(p);
-                    int B = p.Count(v => v == 255);
-
-                    // Zhang-Suen Step 1 conditions
-                    if (B >= 2 && B <= 6 && A == 1 && p[0] * p[2] * p[4] == 0 && p[2] * p[4] * p[6] == 0)
-                    {
-                        markers[y, x] = true;
-                        changed = true;
-                    }
-                }
-            }
-
-            // Delete marked points
-            for (int y = 0; y < src.Rows; y++)
-                for (int x = 0; x < src.Cols; x++)
-                    if (markers[y, x])
-                        src.Set(y, x, (byte)0);
-
-            if (!changed)
-                break;
-
-            // Step 2
-            markers = new bool[src.Rows, src.Cols];
-            for (int y = 1; y < src.Rows - 1; y++)
-            {
-                for (int x = 1; x < src.Cols - 1; x++)
-                {
-                    if (src.At<byte>(y, x) == 0)
-                        continue;
-
-                    var p = GetNeighbors(src, x, y);
-                    int A = CountTransitions(p);
-                    int B = p.Count(v => v == 255);
-
-                    // Zhang-Suen Step 2 conditions
-                    if (B >= 2 && B <= 6 && A == 1 && p[0] * p[2] * p[6] == 0 && p[0] * p[4] * p[6] == 0)
-                    {
-                        markers[y, x] = true;
-                        changed = true;
-                    }
-                }
-            }
-
-            for (int y = 0; y < src.Rows; y++)
-                for (int x = 0; x < src.Cols; x++)
-                    if (markers[y, x])
-                        src.Set(y, x, (byte)0);
+            return true;
         }
 
-        src.CopyTo(dst);
-        src.Dispose();
-        return dst;
-    }
-
-    private List<byte> GetNeighbors(Mat img, int x, int y)
-    {
-        // P8 P1 P2
-        // P7 P0 P3
-        // P6 P5 P4
-        return new List<byte>
+        if (!TryGetInputImage(inputs, RegionSkeletonCore.ImageInputPort, out var imageWrapper) || imageWrapper is null)
         {
-            img.At<byte>(y - 1, x),     // P1
-            img.At<byte>(y - 1, x + 1), // P2
-            img.At<byte>(y, x + 1),     // P3
-            img.At<byte>(y + 1, x + 1), // P4
-            img.At<byte>(y + 1, x),     // P5
-            img.At<byte>(y + 1, x - 1), // P6
-            img.At<byte>(y, x - 1),     // P7
-            img.At<byte>(y - 1, x - 1)  // P8
-        };
-    }
-
-    private int CountTransitions(List<byte> p)
-    {
-        int count = 0;
-        for (int i = 0; i < 8; i++)
-            if (p[i] == 0 && p[(i + 1) % 8] == 255)
-                count++;
-        return count;
-    }
-
-    private (List<Point> endPoints, List<Point> branchPoints) AnalyzeSkeleton(Mat skeleton)
-    {
-        var endPoints = new List<Point>();
-        var branchPoints = new List<Point>();
-
-        for (int y = 1; y < skeleton.Rows - 1; y++)
-        {
-            for (int x = 1; x < skeleton.Cols - 1; x++)
-            {
-                if (skeleton.At<byte>(y, x) == 0)
-                    continue;
-
-                var neighbors = GetNeighbors(skeleton, x, y);
-                int count = neighbors.Count(v => v == 255);
-
-                if (count == 1)
-                    endPoints.Add(new Point(x, y));
-                else if (count >= 3)
-                    branchPoints.Add(new Point(x, y));
-            }
+            error = "Input 'Image' is not a valid image.";
+            return false;
         }
 
-        return (endPoints, branchPoints);
+        var candidateMat = imageWrapper.GetMat();
+        if (candidateMat.Empty() || candidateMat.Rows <= 0 || candidateMat.Cols <= 0)
+        {
+            return true;
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            error = contractError;
+            return false;
+        }
+
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(candidateMat.Depth());
+        if (!RegionSkeletonCore.IsSupportedImageLayout(depthName, candidateMat.Channels(), out _, out error))
+        {
+            return false;
+        }
+
+        if (depthName is RegionSkeletonCore.DepthCv32F or RegionSkeletonCore.DepthCv64F &&
+            !Cv2.CheckRange(candidateMat, quiet: true))
+        {
+            error = $"{RegionSkeletonCore.FailureCodeNonFiniteInput}: Input 'Image' {depthName} image contains NaN or Infinity values.";
+            return false;
+        }
+
+        backgroundMat = candidateMat;
+        return true;
     }
 
-    private static List<Point> TranslatePoints(IEnumerable<Point> points, int dx, int dy)
-    {
-        return points.Select(point => new Point(point.X + dx, point.Y + dy)).ToList();
-    }
-
-    private bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
+    private static bool TryGetRequiredRegion(
+        Dictionary<string, object>? inputs,
+        out Region? region,
+        out string error)
     {
         region = null;
-        if (inputs?.TryGetValue(key, out var val) == true && val is Region r)
-        { region = r; return true; }
+        if (inputs is not null &&
+            inputs.TryGetValue(RegionSkeletonCore.RegionInputPort, out var rawRegion) &&
+            rawRegion is Region typedRegion)
+        {
+            region = typedRegion;
+            error = string.Empty;
+            return true;
+        }
+
+        error = "Input region required.";
         return false;
     }
 
-    private Mat CreateVisualization(Mat bg, Region orig, Region skel, List<Point> ends, List<Point> branches)
+    private static Mat CreateOverlayVisualization(Mat background, RegionSkeletonResult result)
     {
-        var res = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(bg);
-        using var skelMat = skel.ToMat();
-        var bbox = skel.BoundingBox;
-        var roi = new Rect(bbox.X, bbox.Y, skelMat.Width, skelMat.Height);
-        if (roi.X >= 0 && roi.Y >= 0 && roi.Right <= res.Width && roi.Bottom <= res.Height)
+        var canvas = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(background);
+        try
         {
-            using var c = new Mat(skelMat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 255));
-            Cv2.BitwiseAnd(c, c, c, skelMat);
-            Cv2.AddWeighted(res[roi], 0.8, c, 0.8, 0, res[roi]);
+            var plan = RegionSkeletonCore.CreateOverlayCanvasPlan(canvas.Width, canvas.Height);
+            DrawClippedSkeleton(canvas, result, in plan, blendWithBackground: true);
+            Cv2.PutText(
+                canvas,
+                $"Skeleton: {result.SkeletonLength}px E:{result.EndPoints.Count} B:{result.BranchPoints.Count}",
+                new Point(10, 30),
+                HersheyFonts.HersheySimplex,
+                0.5,
+                new Scalar(0, 255, 255),
+                2);
+            return canvas;
         }
-        foreach (var p in ends)
-            Cv2.Circle(res, p, 3, new Scalar(0, 0, 255), -1);
-        foreach (var p in branches)
-            Cv2.Circle(res, p, 4, new Scalar(255, 0, 0), -1);
-        Cv2.PutText(res, $"Skeleton: {skel.Area}px E:{ends.Count} B:{branches.Count}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 255), 2);
-        return res;
-    }
-
-    private Mat CreateRegionVisualization(Region orig, Region skel, List<Point> ends, List<Point> branches)
-    {
-        var bbox = orig.BoundingBox;
-        int pad = 20, w = Math.Max(400, bbox.Width + pad * 2), h = Math.Max(300, bbox.Height + pad * 2);
-        var mat = new Mat(h, w, MatType.CV_8UC3, Scalar.Black);
-        using var skelMat = skel.ToMat();
-        var sbbox = skel.BoundingBox;
-        var sroi = new Rect(sbbox.X - bbox.X + pad, sbbox.Y - bbox.Y + pad, skelMat.Width, skelMat.Height);
-        if (sroi.X >= 0 && sroi.Y >= 0 && sroi.Right <= w && sroi.Bottom <= h)
+        catch
         {
-            using var c = new Mat(skelMat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 255));
-            Cv2.BitwiseAnd(c, c, c, skelMat);
-            c.CopyTo(mat[sroi], skelMat);
+            canvas.Dispose();
+            throw;
         }
-        foreach (var p in ends)
-            Cv2.Circle(mat, new Point(p.X - bbox.X + pad, p.Y - bbox.Y + pad), 3, new Scalar(0, 0, 255), -1);
-        foreach (var p in branches)
-            Cv2.Circle(mat, new Point(p.X - bbox.X + pad, p.Y - bbox.Y + pad), 4, new Scalar(255, 0, 0), -1);
-        Cv2.PutText(mat, $"Len:{skel.Area} E:{ends.Count} B:{branches.Count}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 255), 2);
-        return mat;
     }
 
-    private OperatorExecutionOutput CreateEmptyOutput()
+    private static Mat CreateStandaloneVisualization(Region originalRegion, RegionSkeletonResult result)
     {
-        var m = new Mat(300, 400, MatType.CV_8UC3, Scalar.Black);
-        Cv2.PutText(m, "Empty Region", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
-        return OperatorExecutionOutput.Success(CreateImageOutput(m, new Dictionary<string, object>
+        var plan = RegionSkeletonCore.CreateStandaloneCanvasPlan(originalRegion);
+        var canvas = new Mat(plan.CanvasHeight, plan.CanvasWidth, MatType.CV_8UC3, Scalar.Black);
+        try
         {
-            { "Region", new Region() },
-            { "SkeletonLength", 0 },
-            { "EndPoints", 0 },
-            { "BranchPoints", 0 },
-            { "Algorithm", SkeletonAlgorithm },
-            { "Connectivity", SkeletonConnectivity },
-            { "PreserveTopology", true },
-            { "Message", "Input region is empty" }
-        }));
+            DrawClippedSkeleton(canvas, result, in plan, blendWithBackground: false);
+            Cv2.PutText(
+                canvas,
+                $"Len:{result.SkeletonLength} E:{result.EndPoints.Count} B:{result.BranchPoints.Count}",
+                new Point(10, 30),
+                HersheyFonts.HersheySimplex,
+                0.5,
+                new Scalar(0, 255, 255),
+                2);
+            return canvas;
+        }
+        catch
+        {
+            canvas.Dispose();
+            throw;
+        }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    private static void DrawClippedSkeleton(
+        Mat canvas,
+        RegionSkeletonResult result,
+        in RegionSkeletonCanvasPlan plan,
+        bool blendWithBackground)
     {
-        var maxIter = GetIntParam(@operator, "MaxIterations", 100);
-        if (maxIter < 1 || maxIter > 1000)
-            return ValidationResult.Invalid("MaxIterations 1-1000.");
-        return ValidationResult.Valid();
+        var runs = result.SkeletonRegion.RunLengths;
+        for (var i = 0; i < runs.Count; i++)
+        {
+            if (!RegionSkeletonCore.TryClipRunToCanvas(runs[i], in plan, out var clipped))
+            {
+                continue;
+            }
+
+            if (blendWithBackground)
+            {
+                for (var x = clipped.StartX; x <= clipped.EndX; x++)
+                {
+                    var pixel = canvas.At<Vec3b>(clipped.Y, x);
+                    pixel.Item0 = (byte)Math.Min(255, (int)Math.Round(pixel.Item0 * 0.8));
+                    pixel.Item1 = (byte)Math.Min(255, (int)Math.Round(pixel.Item1 * 0.8 + 255.0 * 0.8));
+                    pixel.Item2 = (byte)Math.Min(255, (int)Math.Round(pixel.Item2 * 0.8 + 255.0 * 0.8));
+                    canvas.Set(clipped.Y, x, pixel);
+                }
+            }
+            else
+            {
+                var yellow = new Vec3b(0, 255, 255);
+                for (var x = clipped.StartX; x <= clipped.EndX; x++)
+                {
+                    canvas.Set(clipped.Y, x, yellow);
+                }
+            }
+        }
+
+        var endPoints = result.EndPoints;
+        for (var i = 0; i < endPoints.Count; i++)
+        {
+            if (RegionSkeletonCore.TryClipPointToCanvas(endPoints[i].X, endPoints[i].Y, in plan, out var pt))
+            {
+                Cv2.Circle(canvas, new Point(pt.X, pt.Y), 3, new Scalar(0, 0, 255), -1);
+            }
+        }
+
+        var branchPoints = result.BranchPoints;
+        for (var i = 0; i < branchPoints.Count; i++)
+        {
+            if (RegionSkeletonCore.TryClipPointToCanvas(branchPoints[i].X, branchPoints[i].Y, in plan, out var pt))
+            {
+                Cv2.Circle(canvas, new Point(pt.X, pt.Y), 4, new Scalar(255, 0, 0), -1);
+            }
+        }
     }
+
+    private OperatorExecutionOutput CreateEmptyOutput(bool preserveTopology)
+    {
+        var m = new Mat(
+            RegionSkeletonCore.MinStandaloneCanvasHeight,
+            RegionSkeletonCore.MinStandaloneCanvasWidth,
+            MatType.CV_8UC3,
+            Scalar.Black);
+        try
+        {
+            Cv2.PutText(m, "Empty Region", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
+            return OperatorExecutionOutput.Success(CreateImageOutput(m, new Dictionary<string, object>
+            {
+                { "Region", new Region() },
+                { "SkeletonLength", 0 },
+                { "EndPoints", 0 },
+                { "BranchPoints", 0 },
+                { "Algorithm", RegionSkeletonCore.AlgorithmName },
+                { "Connectivity", RegionSkeletonCore.Connectivity },
+                { "PreserveTopology", preserveTopology },
+                { "Message", "Input region is empty" }
+            }));
+        }
+        catch
+        {
+            m.Dispose();
+            throw;
+        }
+    }
+
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        RegionSkeletonCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
 }
