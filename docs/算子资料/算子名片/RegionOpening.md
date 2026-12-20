@@ -41,7 +41,13 @@
 - `RegionOpeningCore（TryResolveParameters / TryNormalizeInputPorts / BuildKernelRowSpans / TryOpenRegion / CreatePreviewCanvasPlan / TryClipRunToViewport）+ OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
 - `Cv2.CheckRange`
 - `Cv2.PutText`
+- `Cv2.Split`
+- `Cv2.Add`
+- `Cv2.MinMaxLoc`
+- `Cv2.Compare`
 - `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
+- `OperatorImageDepthHelper.EnsureBgrColor`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -91,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A0A9E9E207C9945664AB8FD4CB7D72DC82499BF075FD74FD57457AB03438DA2B`
+- 组合指纹 (Generation Fingerprint)：`23567BE8680C80F167FC46E69A69637C794F36F703B9A77128A106F58E84244D`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

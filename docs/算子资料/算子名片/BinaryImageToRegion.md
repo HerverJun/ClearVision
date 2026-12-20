@@ -43,8 +43,11 @@
 - `Cv2.MinMaxLoc`
 - `Cv2.AddWeighted`
 - `Cv2.PutText`
+- `Cv2.Split`
+- `Cv2.Add`
 - `OperatorImageDepthHelper.EnsureSingleChannelGray`
 - `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
+- `OperatorImageDepthHelper.EnsureBgrColor`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -93,7 +96,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`083658265B4B99CE6D2457D2E4571ADF56CE27D694243ABA32D4EADCD39CC19C`
+- 组合指纹 (Generation Fingerprint)：`50901A73F437197BFB649D724D685652F313E0A868974D44E18170540FD70778`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.BinaryImageToRegionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BinaryImageToRegionImageContractProvider`

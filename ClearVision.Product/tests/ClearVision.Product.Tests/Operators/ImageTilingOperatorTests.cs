@@ -208,6 +208,43 @@ public class ImageTilingOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_With16SC3_16SC4_64FC3_64FC4_ShouldPreserveTileTypesAndRenderBgr8Preview()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Rows", 2 }, { "Cols", 2 } });
+
+        var cases = new (MatType Type, Scalar Value)[]
+        {
+            (MatType.CV_16SC3, new Scalar(-1200, 0, 15000)),
+            (MatType.CV_16SC4, new Scalar(-5000, 2000, 12000, 32767)),
+            (MatType.CV_64FC3, new Scalar(-0.25, 0.5, 1.75)),
+            (MatType.CV_64FC4, new Scalar(0.1, 0.4, 0.8, 1.0))
+        };
+
+        foreach (var (matType, value) in cases)
+        {
+            var mat = new Mat(24, 24, matType, value);
+            using var input = new ImageWrapper(mat);
+            var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(input));
+            try
+            {
+                Assert.True(result.IsSuccess, $"{matType}: {result.ErrorMessage}");
+                var tiles = Assert.IsType<List<ImageWrapper>>(result.OutputData!["Tiles"]);
+                Assert.Equal(4, tiles.Count);
+                Assert.All(tiles, t => Assert.Equal(matType, t.GetMat().Type()));
+
+                var annotated = Assert.IsType<ImageWrapper>(result.OutputData["Image"]);
+                Assert.Equal(MatType.CV_8UC3, annotated.GetMat().Type());
+                Assert.Equal(new Vec3b(0, 255, 255), annotated.GetMat().At<Vec3b>(0, 0));
+            }
+            finally
+            {
+                DisposeOutputs(result);
+            }
+        }
+    }
+
     private static void DisposeOutputs(ClearVision.Product.Core.Operators.OperatorExecutionOutput result)
     {
         if (result.OutputData == null)

@@ -40,7 +40,13 @@
 - `new Mat(Mat, Rect) / Mat.Clone / Cv2.Line / Cv2.CheckRange`
 - `Cv2.Line`
 - `Cv2.CheckRange`
+- `Cv2.Split`
+- `Cv2.Add`
+- `Cv2.MinMaxLoc`
+- `Cv2.Compare`
 - `OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas`
+- `OperatorImageDepthHelper.EnsureSingleChannelGray`
+- `OperatorImageDepthHelper.EnsureBgrColor`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -91,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`41BC0748D5AC6ECD50FEDC5B4CA29AA5BD4E2223046A2B36BBA1ADA266E4CA03`
+- 组合指纹 (Generation Fingerprint)：`80449C0B87B37FB546B1DC44FF6A43AEB0CC3511E92CC20409E7FE31B20F435D`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageTilingCore`

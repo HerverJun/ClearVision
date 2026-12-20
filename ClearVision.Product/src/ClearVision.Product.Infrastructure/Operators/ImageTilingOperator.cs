@@ -107,7 +107,7 @@ public class ImageTilingOperator : OperatorBase
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            annotated = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+            annotated = EnsureDepthSafeBgr8Canvas(src);
             var gridColor = new Scalar(0, 255, 255);
 
             foreach (var cell in plan.Cells)
@@ -163,4 +163,84 @@ public class ImageTilingOperator : OperatorBase
         ImageTilingCore.TryResolveParameters(@operator, out _, out var error)
             ? ValidationResult.Valid()
             : ValidationResult.Invalid(error);
+
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
+
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        using var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+        }
+        else
+        {
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+            }
+            else
+            {
+                using var half = new Mat();
+                luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+                var halfMin = minVal * 0.5;
+                var halfRange = (maxVal * 0.5) - halfMin;
+                var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+                if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+                {
+                    half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                }
+                else
+                {
+                    Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+                }
+            }
+        }
+
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
+    }
 }

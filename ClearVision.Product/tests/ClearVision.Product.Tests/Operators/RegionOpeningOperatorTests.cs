@@ -214,4 +214,42 @@ public class RegionOpeningOperatorTests
             wrapper.Dispose();
         }
     }
+
+    [Fact]
+    public async Task ExecuteAsync_With16SC3And64FC4ReferenceImages_ShouldRenderBgr8CanvasWithoutCvtColorFailure()
+    {
+        var sut = new RegionOpeningOperator(Substitute.For<ILogger<RegionOpeningOperator>>());
+        var op = new Operator("RegionOpeningOperator", OperatorType.RegionOpening, 0, 0);
+        var region = new Region(new[]
+        {
+            new RunLength(6, 6, 14),
+            new RunLength(7, 6, 14),
+            new RunLength(8, 6, 14),
+            new RunLength(9, 6, 14),
+            new RunLength(10, 6, 14)
+        });
+
+        foreach (var matType in new[] { MatType.CV_16SC3, MatType.CV_64FC4 })
+        {
+            using var bg = new Mat(24, 24, matType, new Scalar(100, 200, 300, 1));
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Region"] = region,
+                ["Image"] = new ImageWrapper(bg.Clone())
+            });
+            try
+            {
+                result.IsSuccess.Should().BeTrue($"{matType}: {result.ErrorMessage}");
+                var vis = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+                vis.GetMat().Type().Should().Be(MatType.CV_8UC3);
+            }
+            finally
+            {
+                if (result.OutputData?.TryGetValue("Image", out var img) == true && img is ImageWrapper w)
+                {
+                    w.Dispose();
+                }
+            }
+        }
+    }
 }

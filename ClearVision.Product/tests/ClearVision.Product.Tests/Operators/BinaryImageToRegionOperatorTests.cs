@@ -253,6 +253,36 @@ public class BinaryImageToRegionOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_Cv64Fc3AndCv64Fc4_ShouldProduceRegionAndBgr8Canvas()
+    {
+        var sut = CreateSut();
+
+        foreach (var matType in new[] { MatType.CV_64FC3, MatType.CV_64FC4 })
+        {
+            using var mat = new Mat(16, 16, matType, Scalar.All(0.0));
+            Cv2.Rectangle(mat, new Rect(3, 4, 5, 6), new Scalar(1.0, 1.0, 1.0, 1.0), -1);
+            using var input = new ImageWrapper(mat.Clone());
+
+            var result = await sut.ExecuteAsync(
+                CreateOperator(new Dictionary<string, object> { ["ForegroundMode"] = "Threshold", ["Threshold"] = 128 }),
+                new Dictionary<string, object> { ["Image"] = input });
+
+            Assert.True(result.IsSuccess, $"{matType}: {result.ErrorMessage}");
+            try
+            {
+                var region = Assert.IsType<Region>(result.OutputData!["Region"]);
+                Assert.Equal(30, region.Area);
+                var preview = Assert.IsType<ImageWrapper>(result.OutputData["Image"]);
+                Assert.Equal(MatType.CV_8UC3, preview.GetMat().Type());
+            }
+            finally
+            {
+                DisposeOutputImage(result.OutputData);
+            }
+        }
+    }
+
     private static Operator CreateOperator(Dictionary<string, object> values)
     {
         var op = new Operator("BinaryImageToRegion", OperatorType.BinaryImageToRegion, 0, 0);

@@ -186,6 +186,45 @@ public class CodeRecognitionOperatorTests
         outputImage.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_With64FC3And64FC4QrImages_ShouldDecodeAndReturnBgr8Canvas()
+    {
+        const string payload = "CV64F-COLOR-QR";
+        var op = new Operator("测试", OperatorType.CodeRecognition, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "CodeType", "CodeType", string.Empty, "enum", "QR"));
+
+        using var qr8 = new Mat(220, 220, MatType.CV_8UC1, Scalar.All(255));
+        DrawQrIntoMat8U(qr8, payload);
+
+        using var bgr8 = new Mat();
+        Cv2.CvtColor(qr8, bgr8, ColorConversionCodes.GRAY2BGR);
+        using var bgr64 = new Mat();
+        bgr8.ConvertTo(bgr64, MatType.CV_64FC3, 1.0 / 255.0);
+        using (var wrapper64c3 = new ImageWrapper(bgr64.Clone()))
+        {
+            var res64c3 = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper64c3));
+            res64c3.IsSuccess.Should().BeTrue(res64c3.ErrorMessage);
+            res64c3.OutputData!["Text"].Should().Be(payload);
+            using var outImg = res64c3.OutputData["Image"] as ImageWrapper;
+            outImg.Should().NotBeNull();
+            outImg!.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+
+        using var bgra8 = new Mat();
+        Cv2.CvtColor(qr8, bgra8, ColorConversionCodes.GRAY2BGRA);
+        using var bgra64 = new Mat();
+        bgra8.ConvertTo(bgra64, MatType.CV_64FC4, 1.0 / 255.0);
+        using (var wrapper64c4 = new ImageWrapper(bgra64.Clone()))
+        {
+            var res64c4 = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper64c4));
+            res64c4.IsSuccess.Should().BeTrue(res64c4.ErrorMessage);
+            res64c4.OutputData!["Text"].Should().Be(payload);
+            using var outImg = res64c4.OutputData["Image"] as ImageWrapper;
+            outImg.Should().NotBeNull();
+            outImg!.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+    }
+
     private static void DrawQrIntoMat8U(Mat dst, string payload)
     {
         var writer = new QRCodeWriter();
