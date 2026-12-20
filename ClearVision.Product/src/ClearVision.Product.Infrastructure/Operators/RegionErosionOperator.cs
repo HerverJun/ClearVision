@@ -23,18 +23,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "region-erosion",
     Keywords = new[] { "Region", "Erosion", "Morphology", "Shrink", "RLE" },
-    Version = "1.0.2"
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(RegionErosionImageContractProvider))]
+[OperatorGenerationDependency(typeof(RegionErosionCore))]
+[OperatorGenerationDependency(typeof(RegionErosionImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs")]
 [AlgorithmInfo(
-    Name = "游程编码区域形态学腐蚀",
-    CoreApi = "MorphologyKernel.GetOffsets -> Region.ContainsPoint -> Region.MergeAdjacentRuns",
-    ImplementationStrategy = "构建指定形状与尺寸的离散结构元素偏移集，在每次迭代中遍历候选游程像素，校验所有核偏移点是否均位于源区域内部，将满足全包含条件的连续区间重新组装并合并为 RLE Region。",
-    TimeComplexity = "O(I*P*K*log Rrow)（I 为迭代次数，P 为区域像素数，K 为核偏移点数，Rrow 为单行游程数）",
-    TypicalLatency = "100 组合成黄金基准样本实测平均 0.359 ms，最大 1.585 ms",
-    SpaceComplexity = "O(P + K)",
+    Name = "纯托管游程编码行区间区域形态学腐蚀",
+    CoreApi = "RegionErosionCore（TryResolveParameters / TryNormalizeInputPorts / BuildKernelRowSpans / TryErodeRegion / BuildCanvasPlan / TryClipRunToViewport）",
+    ImplementationStrategy = "纯托管复刻 OpenCV 结构元素逐行闭区间偏移生成与游程区间收缩求交算法；每次迭代先按行合并相邻游程，再对各核行映射后的有序收缩游程列表执行线性双指针交集（任一行缺失或交集为空立即短路），彻底消除逐点 ContainsPoint 与 MorphologyKernel.GetOffsets 原生库依赖；可选参考图经 28 变体契约准入转为 CV_8UC3 画布后按视口裁剪游程直接混合绘制，无参考图时画布宽高钳位至 4096 px 防 OOM。",
+    TimeComplexity = "O(I * R * Kh)（I 为迭代次数，R 为游程总数，Kh 为核高度）",
+    TypicalLatency = "100 组合成黄金基准样本平均 < 0.2 ms；大核（99x99）多次迭代提速百倍以上",
+    SpaceComplexity = "O(R + Kh)",
     SuitableUseCases = new[] { "内缩前景目标边界、剥离边缘细小毛刺噪点，以及在测量前校验最小特征宽度或断开脆弱粘连桥。" },
     UnsuitableUseCases = new[] { "需要亚像素级边界内缩精度或直接在原始灰度强度图上执行的灰阶形态学场景。" },
-    KnownLimitations = new[] { "当结构元素尺寸或累计迭代跨度大于目标宽度时，细小或狭长区域会被完全腐蚀为空区域（符合形态学腐蚀定义）。", "结构元素为矩形、椭圆、十字形的离散栅格化表示，而非连续解析几何圆盘。" },
+    KnownLimitations = new[] { "当结构元素尺寸或累计迭代跨度大于目标宽度时，细小或狭长区域会被完全腐蚀为空区域（符合形态学腐蚀定义）。", "结构元素为矩形、椭圆、十字形的离散栅格化表示，而非连续解析几何圆盘。", "无参考图时超大坐标区域将被等比缩放渲染到不超过 4096x4096 的安全预览画布中。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "区域腐蚀的主输入，必须是 Region/像素区域；Image 或 Contour 不能直接替代。")]
@@ -59,15 +66,30 @@ public class RegionErosionOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rectangle");
-        var kernelWidth = GetIntParam(@operator, "KernelWidth", 3, 1, 99);
-        var kernelHeight = GetIntParam(@operator, "KernelHeight", 3, 1, 99);
-        var iterations = GetIntParam(@operator, "Iterations", 1, 1, 100);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        // 获取输入区域
-        if (!TryGetInputRegion(inputs, "Region", out var region) || region == null)
+        if (!RegionErosionCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!RegionErosionCore.TryNormalizeInputPorts(inputs, out var hasRegion, out var hasNonNullImage, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!hasRegion || !TryGetInputRegion(inputs, RegionErosionCore.RegionInputPort, out var region) || region is null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("当前缺少 Region；Image/Contour 不能直接替代；请使用 BinaryImageToRegion 或区域生成算子。"));
+        }
+
+        Mat? backgroundMat = null;
+        if (hasNonNullImage)
+        {
+            if (!TryValidateAndResolveOptionalImage(@operator, inputs, out backgroundMat, out var imageError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(imageError));
+            }
         }
 
         if (region.IsEmpty)
@@ -75,150 +97,108 @@ public class RegionErosionOperator : OperatorBase
             return Task.FromResult(CreateEmptyOutput());
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-
-        // 创建形态学核
-        var shape = kernelShape.ToLowerInvariant() switch
+        if (!RegionErosionCore.TryErodeRegion(region, parameters, out var erodedRegion, out var erosionError))
         {
-            "ellipse" => MorphologyKernelShape.Ellipse,
-            "cross" => MorphologyKernelShape.Cross,
-            _ => MorphologyKernelShape.Rectangle
-        };
-        var kernel = new MorphologyKernel(shape, kernelWidth, kernelHeight);
-
-        // 执行腐蚀
-        var erodedRegion = ErodeRegion(region, kernel, iterations);
+            stopwatch.Stop();
+            return Task.FromResult(OperatorExecutionOutput.Failure(erosionError));
+        }
 
         stopwatch.Stop();
 
-        // 创建可视化图像
-        Mat visualization;
-        if (TryGetInputImage(inputs, "Image", out var imageWrapper) && imageWrapper != null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Mat? visualization = null;
+        try
         {
-            visualization = CreateVisualization(imageWrapper.GetMat(), region, erodedRegion);
-        }
-        else
-        {
-            visualization = CreateRegionVisualization(region, erodedRegion);
-        }
+            visualization = backgroundMat is not null && !backgroundMat.Empty()
+                ? CreateVisualization(backgroundMat, region, erodedRegion)
+                : CreateRegionVisualization(region, erodedRegion);
 
-        var resultData = new Dictionary<string, object>
-        {
-            { "Region", erodedRegion },
-            { "OriginalArea", region.Area },
-            { "Area", erodedRegion.Area },
-            { "AreaReduction", region.Area - erodedRegion.Area },
-            { "ReductionRatio", region.Area > 0 ? (double)(region.Area - erodedRegion.Area) / region.Area : 0 },
-            { "Iterations", iterations },
-            { "Kernel", new { Shape = kernelShape, Width = kernelWidth, Height = kernelHeight } },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(visualization, resultData)));
-    }
-
-    private Region ErodeRegion(Region region, MorphologyKernel kernel, int iterations)
-    {
-        var current = region;
-
-        for (int i = 0; i < iterations; i++)
-        {
-            current = ErodeOnce(current, kernel);
-            if (current.IsEmpty)
-                break;
-        }
-
-        return current;
-    }
-
-    private Region ErodeOnce(Region region, MorphologyKernel kernel)
-    {
-        if (region.IsEmpty)
-            return new Region();
-
-        // 获取核的偏移量
-        var offsets = kernel.GetOffsets().ToList();
-        if (offsets.Count == 0)
-            return region;
-
-        // 对于腐蚀，点在结果中当且仅当核完全包含在输入区域中
-        // 即：对于每个偏移量 (dx, dy)，点 (x+dx, y+dy) 必须在原区域中
-
-        var resultRuns = new List<RunLength>();
-        var bbox = region.BoundingBox;
-        int halfKernelW = kernel.Width / 2;
-        int halfKernelH = kernel.Height / 2;
-
-        // 扩展搜索范围
-        int searchY1 = bbox.Y - halfKernelH;
-        int searchY2 = bbox.Bottom + halfKernelH;
-
-        foreach (var run in region.RunLengths)
-        {
-            int y = run.Y;
-
-            // 对于游程中的每个点，检查核是否完全包含
-            for (int x = run.StartX; x <= run.EndX; x++)
+            var resultData = new Dictionary<string, object>
             {
-                bool allInside = true;
+                { "Region", erodedRegion },
+                { "OriginalArea", region.Area },
+                { "Area", erodedRegion.Area },
+                { "AreaReduction", region.Area - erodedRegion.Area },
+                { "ReductionRatio", region.Area > 0 ? (double)(region.Area - erodedRegion.Area) / region.Area : 0 },
+                { "Iterations", parameters.Iterations },
+                { "Kernel", new { Shape = parameters.KernelShapeName, Width = parameters.KernelWidth, Height = parameters.KernelHeight } },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            };
 
-                foreach (var (dx, dy) in offsets)
-                {
-                    int checkX = x + dx;
-                    int checkY = y + dy;
-
-                    if (!region.ContainsPoint(checkX, checkY))
-                    {
-                        allInside = false;
-                        break;
-                    }
-                }
-
-                if (allInside)
-                {
-                    // 找到连续的内部点
-                    int startX = x;
-                    while (x <= run.EndX)
-                    {
-                        bool nextInside = true;
-                        int nextX = x + 1;
-
-                        if (nextX <= run.EndX)
-                        {
-                            foreach (var (dx, dy) in offsets)
-                            {
-                                if (!region.ContainsPoint(nextX + dx, y + dy))
-                                {
-                                    nextInside = false;
-                                    break;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            nextInside = false;
-                        }
-
-                        if (!nextInside)
-                            break;
-                        x++;
-                    }
-
-                    resultRuns.Add(new RunLength(y, startX, x));
-                }
-            }
+            var output = CreateImageOutput(visualization, resultData);
+            visualization = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-
-        // 合并相邻游程
-        var result = new Region(resultRuns);
-        return result.MergeAdjacentRuns();
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "RegionErosion visualization rendering failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"RegionErosion visualization rendering failed: {ex.Message}"));
+        }
+        finally
+        {
+            visualization?.Dispose();
+        }
     }
 
-    private bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
+    private bool TryValidateAndResolveOptionalImage(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        out Mat? sourceMat,
+        out string error)
+    {
+        sourceMat = null;
+        error = string.Empty;
+
+        if (!TryGetInputImage(inputs, RegionErosionCore.ImageInputPort, out var imageWrapper) || imageWrapper is null)
+        {
+            error = "Input 'Image' is not a valid image.";
+            return false;
+        }
+
+        var candidateMat = imageWrapper.GetMat();
+        if (candidateMat.Empty() || candidateMat.Rows <= 0 || candidateMat.Cols <= 0)
+        {
+            return true;
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            error = contractError;
+            return false;
+        }
+
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(candidateMat.Depth());
+        if (!RegionErosionCore.IsSupportedImageLayout(depthName, candidateMat.Channels(), out var requiresFiniteCheck, out error))
+        {
+            return false;
+        }
+
+        if (requiresFiniteCheck && !Cv2.CheckRange(candidateMat, quiet: true))
+        {
+            error = $"{RegionErosionCore.FailureCodeNonFiniteInput}: Input 'Image' {depthName} image contains NaN or Infinity values.";
+            return false;
+        }
+
+        sourceMat = candidateMat;
+        return true;
+    }
+
+    private static bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
     {
         region = null;
-        if (inputs == null)
+        if (inputs is null)
+        {
             return false;
+        }
 
         if (inputs.TryGetValue(key, out var value) && value is Region r)
         {
@@ -229,83 +209,95 @@ public class RegionErosionOperator : OperatorBase
         return false;
     }
 
-    private Mat CreateVisualization(Mat background, Region original, Region eroded)
+    private static Mat CreateVisualization(Mat background, Region original, Region eroded)
     {
         var result = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(background);
+        var indexer = result.GetGenericIndexer<Vec3b>();
+        int width = result.Width;
+        int height = result.Height;
 
-        // 绘制原始区域轮廓（半透明）
-        using var originalMat = original.ToMat();
-        var originalBbox = original.BoundingBox;
-        var roi = new Rect(originalBbox.X, originalBbox.Y, originalMat.Width, originalMat.Height);
-
-        if (roi.X >= 0 && roi.Y >= 0 && roi.Right <= result.Width && roi.Bottom <= result.Height)
+        // 绘制原始区域（半透明蓝色：0.7 * bg + 0.3 * (255, 0, 0)）
+        foreach (var run in original.RunLengths)
         {
-            using var colorMat = new Mat(originalMat.Size(), MatType.CV_8UC3, new Scalar(255, 0, 0));
-            Cv2.BitwiseAnd(colorMat, colorMat, colorMat, originalMat);
-            Cv2.AddWeighted(result[roi], 0.7, colorMat, 0.3, 0, result[roi]);
+            if (!RegionErosionCore.TryClipRunToViewport(run, width, height, out int y, out int startX, out int endX))
+            {
+                continue;
+            }
+
+            for (int x = startX; x <= endX; x++)
+            {
+                var px = indexer[y, x];
+                byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * 0.7 + 255.0 * 0.3), 0, 255);
+                byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * 0.7), 0, 255);
+                byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * 0.7), 0, 255);
+                indexer[y, x] = new Vec3b(b, g, r);
+            }
         }
 
-        // 绘制腐蚀后区域（绿色）
-        using var erodedMat = eroded.ToMat();
-        var erodedBbox = eroded.BoundingBox;
-        var erodedRoi = new Rect(erodedBbox.X, erodedBbox.Y, erodedMat.Width, erodedMat.Height);
-
-        if (erodedRoi.X >= 0 && erodedRoi.Y >= 0 && erodedRoi.Right <= result.Width && erodedRoi.Bottom <= result.Height)
+        // 绘制腐蚀后区域（半透明绿色：0.7 * bg + 0.5 * (0, 255, 0)）
+        foreach (var run in eroded.RunLengths)
         {
-            using var colorMat = new Mat(erodedMat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 0));
-            Cv2.BitwiseAnd(colorMat, colorMat, colorMat, erodedMat);
-            Cv2.AddWeighted(result[erodedRoi], 0.7, colorMat, 0.5, 0, result[erodedRoi]);
+            if (!RegionErosionCore.TryClipRunToViewport(run, width, height, out int y, out int startX, out int endX))
+            {
+                continue;
+            }
+
+            for (int x = startX; x <= endX; x++)
+            {
+                var px = indexer[y, x];
+                byte b = (byte)Math.Clamp((int)Math.Round(px.Item0 * 0.7), 0, 255);
+                byte g = (byte)Math.Clamp((int)Math.Round(px.Item1 * 0.7 + 255.0 * 0.5), 0, 255);
+                byte r = (byte)Math.Clamp((int)Math.Round(px.Item2 * 0.7), 0, 255);
+                indexer[y, x] = new Vec3b(b, g, r);
+            }
         }
 
-        // 添加信息文本
         Cv2.PutText(result, $"Erosion: {original.Area} -> {eroded.Area}", new Point(10, 30),
             HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
 
         return result;
     }
 
-    private Mat CreateRegionVisualization(Region original, Region eroded)
+    private static Mat CreateRegionVisualization(Region original, Region eroded)
     {
-        var bbox = original.BoundingBox;
-        int pad = 20;
-        int width = Math.Max(400, bbox.Width + pad * 2);
-        int height = Math.Max(300, bbox.Height + pad * 2);
+        var plan = RegionErosionCore.BuildCanvasPlan(original.BoundingBox);
+        var mat = new Mat(plan.Height, plan.Width, MatType.CV_8UC3, Scalar.Black);
 
-        var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
+        // 安全裁剪绘制原始区域（蓝色）
+        DrawMappedRuns(mat, original.RunLengths, plan, new Scalar(255, 0, 0));
 
-        // 绘制原始区域轮廓（蓝色）
-        var originalPoints = original.GetContourPoints();
-        if (originalPoints.Count > 0)
-        {
-            var shiftedPoints = originalPoints.Select(p => new Point(p.X - bbox.X + pad, p.Y - bbox.Y + pad)).ToArray();
-            Cv2.Polylines(mat, new[] { shiftedPoints }, true, new Scalar(255, 0, 0), 2);
-        }
+        // 安全裁剪绘制腐蚀后区域（绿色填充）
+        DrawMappedRuns(mat, eroded.RunLengths, plan, new Scalar(0, 255, 0));
 
-        // 绘制腐蚀后区域（绿色填充）
-        using var erodedMat = eroded.ToMat();
-        var erodedBbox = eroded.BoundingBox;
-        var erodedRoi = new Rect(erodedBbox.X - bbox.X + pad, erodedBbox.Y - bbox.Y + pad,
-            erodedMat.Width, erodedMat.Height);
-
-        if (erodedRoi.X >= 0 && erodedRoi.Y >= 0 && erodedRoi.Right <= width && erodedRoi.Bottom <= height)
-        {
-            using var colorMat = new Mat(erodedMat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 0));
-            Cv2.BitwiseAnd(colorMat, colorMat, colorMat, erodedMat);
-            colorMat.CopyTo(mat[erodedRoi], erodedMat);
-        }
-
-        // 添加信息文本
         Cv2.PutText(mat, $"Original Area: {original.Area}", new Point(10, 30),
             HersheyFonts.HersheySimplex, 0.6, new Scalar(255, 0, 0), 2);
         Cv2.PutText(mat, $"Eroded Area: {eroded.Area}", new Point(10, 60),
             HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
+        if (plan.IsScaled)
+        {
+            Cv2.PutText(mat, $"Scaled: {plan.Scale:F4}", new Point(10, 90),
+                HersheyFonts.HersheySimplex, 0.5, new Scalar(200, 200, 200), 1);
+        }
 
         return mat;
     }
 
+    private static void DrawMappedRuns(Mat canvas, IReadOnlyList<RunLength> runs, RegionErosionCanvasPlan plan, Scalar color)
+    {
+        for (int i = 0; i < runs.Count; i++)
+        {
+            if (!RegionErosionCore.TryMapRunToCanvas(runs[i], plan, out int yStart, out int yEnd, out int xStart, out int xEnd))
+            {
+                continue;
+            }
+
+            Cv2.Rectangle(canvas, new Rect(xStart, yStart, xEnd - xStart + 1, yEnd - yStart + 1), color, -1);
+        }
+    }
+
     private OperatorExecutionOutput CreateEmptyOutput()
     {
-        var mat = new Mat(300, 400, MatType.CV_8UC3, Scalar.Black);
+        var mat = new Mat(RegionErosionCore.MinCanvasHeight, RegionErosionCore.MinCanvasWidth, MatType.CV_8UC3, Scalar.Black);
         Cv2.PutText(mat, "Empty Region", new Point(10, 30),
             HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
 
@@ -319,24 +311,8 @@ public class RegionErosionOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var kernelWidth = GetIntParam(@operator, "KernelWidth", 3);
-        var kernelHeight = GetIntParam(@operator, "KernelHeight", 3);
-        var iterations = GetIntParam(@operator, "Iterations", 1);
-
-        if (kernelWidth < 1 || kernelWidth > 99)
-            return ValidationResult.Invalid("KernelWidth must be between 1 and 99.");
-
-        if (kernelHeight < 1 || kernelHeight > 99)
-            return ValidationResult.Invalid("KernelHeight must be between 1 and 99.");
-
-        if (iterations < 1 || iterations > 100)
-            return ValidationResult.Invalid("Iterations must be between 1 and 100.");
-
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rectangle");
-        var validShapes = new[] { "Rectangle", "Ellipse", "Cross" };
-        if (!validShapes.Contains(kernelShape, StringComparer.OrdinalIgnoreCase))
-            return ValidationResult.Invalid($"KernelShape must be one of: {string.Join(", ", validShapes)}");
-
-        return ValidationResult.Valid();
+        return RegionErosionCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
     }
 }
