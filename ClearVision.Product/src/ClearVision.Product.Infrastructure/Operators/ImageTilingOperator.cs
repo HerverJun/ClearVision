@@ -19,24 +19,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [AlgorithmInfo(
     Name = "图像规则网格分块与重叠扩展切分",
-    CoreApi = "new Mat(Mat, Rect) / Mat.Clone / Cv2.Rectangle",
-    ImplementationStrategy = "按 Rows×Cols 计算基准网格步长（末行与末列吸收整除余数以完整覆盖全图），将每个子块四周向外扩展 Overlap 像素并钳位在原图边界内克隆为独立 ImageWrapper 列表，同时在原图副本上绘制黄色基准分块框线。",
+    CoreApi = "new Mat(Mat, Rect) / Mat.Clone / Cv2.Line / Cv2.CheckRange",
+    ImplementationStrategy = "通过纯托管 ImageTilingCore 严格解析 Rows/Cols/Overlap/OutputMode 并执行尺寸覆盖与 200M 聚合像素 OOM 门禁；运行时经 ImageInputRuntimeContractEvaluator 校验 28 变体精确契约，对 CV_32F/CV_64F 输入执行 Cv2.CheckRange 拦截非有限值；每个子块按重叠钳位区域从原图无损克隆并保留原生位深与通道数，预览图统一经 OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas 转为 8 位 BGR 画布后绘制 Liang-Barsky 裁剪的黄色基准网格线段。",
     TimeComplexity = "O(W×H×C + Rows×Cols×Overlap)",
-    TypicalLatency = "仅含子区域内存克隆与矩形框绘制，常规百万像素切分耗时约 1~5 毫秒（随切片总数与重叠面积线性增长）",
-    SpaceComplexity = "O(W×H×C)（含大重叠率时随各子块总像素量增加）",
+    TypicalLatency = "仅含子区域内存克隆与裁剪线段绘制，常规百万像素切分耗时约 1~5 毫秒（随切片总数与重叠面积线性增长）",
+    SpaceComplexity = "O(W×H×C)（含大重叠率时随各子块总像素量增加，受 200000000 总像素预算门禁约束）",
     SuitableUseCases = new[] { "超高分辨率线阵或大靶面面阵图像切分为带重叠边界的子图块（Patch），供固定输入尺寸的深度学习小目标缺陷检测推理", "多区域并行统计或分区独立阈值分析前的规则网格拆解与可视化核对" },
     UnsuitableUseCases = new[] { "需要按指定固定像素宽高滑窗步进切分而非按行列数等分图像的滑窗采样场景", "下游算子仅接收单张 Image 端口而无法遍历 List<ImageWrapper> 集合的直连单图节点（Image 端口输出的是带黄框的整幅标注图）" },
-    KnownLimitations = new[] { "当图像宽高不能被 Cols/Rows 整除时，最后一列与最后一行的基准宽高会包含余数像素；且边缘子块因边界钳位其实际重叠扩边尺寸会小于内部子块", "OutputMode 参数当前为兼容预留项，运行时无论选择 Array 或 Sequential 均一次性将全部切片封装为 List<ImageWrapper> 输出至 Tiles 端口" },
+    KnownLimitations = new[] { "图像宽度必须 >= Cols 且高度必须 >= Rows（且单边 <= 32768），聚合切片总像素受 200000000 上限门禁保护", "当图像宽高不能被 Cols/Rows 整除时，最后一列与最后一行的基准宽高会包含余数像素；且边缘子块因边界钳位其实际重叠扩边尺寸会小于内部子块", "OutputMode 参数仅接受 Array 或 Sequential（兼容预留项），运行时统一将全部切片封装为 List<ImageWrapper> 输出至 Tiles 端口" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待按行列网格切分的源图像，支持单通道灰度或多通道彩色图像。")]
-[OutputPort("Tiles", "切片列表", PortDataType.Any, Description = "按先行后列（行优先）顺序切分出的独立子图像集合，运行时类型为 List<ImageWrapper>。")]
+[OperatorImageContractProvider(typeof(ImageTilingImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageTilingCore))]
+[OperatorGenerationDependency(typeof(ImageTilingImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待按行列网格切分的源图像，支持 CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 位深的单通道、三通道 BGR 或四通道 BGRA 图像。")]
+[OutputPort("Tiles", "切片列表", PortDataType.Any, Description = "按先行后列（行优先）顺序切分出的独立子图像集合，运行时类型为 List<ImageWrapper>，无损保留输入位深与通道数。")]
 [OutputPort("Count", "切片数量", PortDataType.Integer, Description = "本次切分实际生成的子图像总块数（等于 Rows × Cols）。")]
-[OutputPort("Image", "网格标注图像", PortDataType.Image, Description = "在输入图像克隆副本上绘制了无重叠基准网格线框（BGR 黄色 1px）的可视化预览图像。")]
+[OutputPort("Image", "网格标注图像", PortDataType.Image, Description = "在 8 位 BGR 可视化画布上绘制了经视口裁剪的无重叠基准网格线框（BGR 黄色 1px）的预览图像。")]
 [OperatorParam("Rows", "Rows", "int", Description = "垂直方向均匀切分的网格行数（范围 1~100），末行自动吸收高度整除余数。", DefaultValue = 2, Min = 1, Max = 100)]
 [OperatorParam("Cols", "Cols", "int", Description = "水平方向均匀切分的网格列数（范围 1~100），末列自动吸收宽度整除余数。", DefaultValue = 2, Min = 1, Max = 100)]
 [OperatorParam("Overlap", "Overlap", "int", Description = "每个基准网格子块向四周（上下左右）额外外扩的重叠像素宽度（单位 px，范围 0~10000，自动钳位至图像边界）。", DefaultValue = 0, Min = 0, Max = 10000)]
-[OperatorParam("OutputMode", "Output Mode", "enum", Description = "切片输出模式配置（兼容保留参数）：当前运行时统一将全部子图块以 List<ImageWrapper> 列表输出到 Tiles 端口。", DefaultValue = "Array", Options = new[] { "Array|列表数组输出", "Sequential|顺序输出(兼容保留)" })]
+[OperatorParam("OutputMode", "Output Mode", "enum", Description = "切片输出模式配置（兼容保留参数）：仅接受 Array 或 Sequential，当前运行时统一将全部子图块以 List<ImageWrapper> 列表输出到 Tiles 端口。", DefaultValue = "Array", Options = new[] { "Array|列表数组输出", "Sequential|顺序输出(兼容保留)" })]
 public class ImageTilingOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageTiling;
@@ -50,9 +56,31 @@ public class ImageTilingOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!ImageTilingCore.TryNormalizeInputImagePort(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        if (!TryGetInputImage(inputs, ImageTilingCore.ImageInputPort, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
+        }
+
+        if (!ImageTilingCore.TryResolveParameters(@operator, out var parameters, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
         }
 
         var src = imageWrapper.GetMat();
@@ -61,61 +89,78 @@ public class ImageTilingOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
-        var rows = GetIntParam(@operator, "Rows", 2, 1, 100);
-        var cols = GetIntParam(@operator, "Cols", 2, 1, 100);
-        var overlap = GetIntParam(@operator, "Overlap", 0, 0, 10000);
-
-        var tileW = Math.Max(1, src.Width / cols);
-        var tileH = Math.Max(1, src.Height / rows);
-        var tiles = new List<ImageWrapper>();
-
-        var annotated = src.Clone();
-        for (var r = 0; r < rows; r++)
+        var depth = src.Depth();
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(depth);
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(src, quiet: true))
         {
-            for (var c = 0; c < cols; c++)
-            {
-                var x = c * tileW;
-                var y = r * tileH;
-                var w = c == cols - 1 ? src.Width - x : tileW;
-                var h = r == rows - 1 ? src.Height - y : tileH;
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"IMAGE_NONFINITE_INPUT: Input {depthName} image contains NaN or Infinity values."));
+        }
 
-                var roiX = Math.Max(0, x - overlap);
-                var roiY = Math.Max(0, y - overlap);
-                var roiW = Math.Min(src.Width - roiX, w + overlap * 2);
-                var roiH = Math.Min(src.Height - roiY, h + overlap * 2);
-                var roi = new Rect(roiX, roiY, roiW, roiH);
+        if (!ImageTilingCore.TryBuildTilingPlan(src.Width, src.Height, parameters, out var plan, out var planError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(planError));
+        }
+
+        var tiles = new List<ImageWrapper>(plan.Cells.Count);
+        Mat? annotated = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            annotated = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+            var gridColor = new Scalar(0, 255, 255);
+
+            foreach (var cell in plan.Cells)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var roi = new Rect(
+                    cell.ExpandedRect.X,
+                    cell.ExpandedRect.Y,
+                    cell.ExpandedRect.Width,
+                    cell.ExpandedRect.Height);
 
                 using var tileMat = new Mat(src, roi);
                 tiles.Add(new ImageWrapper(tileMat.Clone()));
 
-                Cv2.Rectangle(annotated, new Rect(x, y, w, h), new Scalar(0, 255, 255), 1);
+                foreach (var seg in cell.GridSegments)
+                {
+                    Cv2.Line(
+                        annotated,
+                        new Point(seg.X1, seg.Y1),
+                        new Point(seg.X2, seg.Y2),
+                        gridColor,
+                        1);
+                }
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var output = new Dictionary<string, object>
+            {
+                { "Tiles", tiles },
+                { "Count", tiles.Count }
+            };
+
+            var annotatedForOutput = annotated;
+            annotated = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(annotatedForOutput, output)));
         }
-
-        var output = new Dictionary<string, object>
+        catch
         {
-            { "Tiles", tiles },
-            { "Count", tiles.Count }
-        };
+            foreach (var tile in tiles)
+            {
+                tile.Dispose();
+            }
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(annotated, output)));
+            tiles.Clear();
+            annotated?.Dispose();
+            throw;
+        }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var rows = GetIntParam(@operator, "Rows", 2);
-        var cols = GetIntParam(@operator, "Cols", 2);
-        if (rows <= 0 || cols <= 0)
-        {
-            return ValidationResult.Invalid("Rows and Cols must be greater than 0");
-        }
-
-        var overlap = GetIntParam(@operator, "Overlap", 0);
-        if (overlap < 0)
-        {
-            return ValidationResult.Invalid("Overlap must be >= 0");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ImageTilingCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
 }
