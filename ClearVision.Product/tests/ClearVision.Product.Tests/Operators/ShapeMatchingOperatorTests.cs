@@ -761,4 +761,235 @@ public class ShapeMatchingOperatorTests
         using var roi = new Mat(scene, new Rect(x, y, template.Width, template.Height));
         template.CopyTo(roi, mask);
     }
+
+    [Fact]
+    public void ValidateParameters_WithEmptyTemplatePathAndDefaults_ShouldBeValid()
+    {
+        var op = new Operator("ShapeValidateDefault", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("TemplatePath", "", "file"));
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ValidateParameters_GrayTemplate_WithDirtySparseGradientParams_ShouldBeValid()
+    {
+        var op = new Operator("ShapeValidateGrayIsolation", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", "GrayTemplate", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("IgnorePolarity", "not-bool", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxModelPoints", 9999, "int"));
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ValidateParameters_SparseGradient_WithInvalidMaxModelPoints_ShouldBeInvalid()
+    {
+        var op = new Operator("ShapeValidateSparseInvalid", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", "SparseGradient", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxModelPoints", 5, "int"));
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ValidateParameters_NonCustomOrigin_WithDirtyOriginXY_ShouldBeValid()
+    {
+        var op = new Operator("ShapeValidateOriginIsolation", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("OriginMode", "TopLeft", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("OriginX", "NaN", "double"));
+        op.AddParameter(TestHelpers.CreateParameter("OriginY", "Infinity", "double"));
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ValidateParameters_CustomOrigin_WithNonFiniteOriginX_ShouldBeInvalid()
+    {
+        var op = new Operator("ShapeValidateOriginInvalid", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("OriginMode", "Custom", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("OriginX", "NaN", "double"));
+        op.AddParameter(TestHelpers.CreateParameter("OriginY", 10.0, "double"));
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [WindowsOnlyTheory]
+    [InlineData("GrayTemplate")]
+    [InlineData("SparseGradient")]
+    public async Task ExecuteAsync_WithCaseInsensitivePorts_ShouldSucceed(string matchMode)
+    {
+        var op = new Operator("ShapePorts", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", matchMode, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 0.55, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("NumLevels", 2, "int"));
+
+        using var template = CreateTemplateImage();
+        using var scene = CreateSceneImage(template.MatReadOnly);
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["image"] = scene.AddRef(),
+            ["template"] = template.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+    }
+
+    [WindowsOnlyTheory]
+    [InlineData("CV_8UC1")]
+    [InlineData("CV_8UC3")]
+    [InlineData("CV_8UC4")]
+    [InlineData("CV_16UC1")]
+    [InlineData("CV_16UC3")]
+    [InlineData("CV_16UC4")]
+    [InlineData("CV_32FC1")]
+    [InlineData("CV_32FC3")]
+    [InlineData("CV_32FC4")]
+    public async Task ExecuteAsync_SupportedDepthChannelMatrix_ShouldSucceedAndOutputBgr8(string matTypeName)
+    {
+        var matType = ParseMatType(matTypeName);
+        var op = new Operator("ShapeMatrix", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MatchMode", "GrayTemplate", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 0.5, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStart", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleExtent", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("NumLevels", 2, "int"));
+
+        using var baseTmpl = CreateTemplateImage();
+        using var baseScene = CreateSceneImage(baseTmpl.MatReadOnly);
+        using var tmplMat = ConvertToMatType(baseTmpl.MatReadOnly, matType);
+        using var sceneMat = ConvertToMatType(baseScene.MatReadOnly, matType);
+        using var tmpl = new ImageWrapper(tmplMat.Clone());
+        using var scene = new ImageWrapper(sceneMat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = scene.AddRef(),
+            ["Template"] = tmpl.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImg = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        result.OutputData["IsMatch"].Should().Be(true);
+    }
+
+    [WindowsOnlyTheory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public async Task ExecuteAsync_Float32WithNonFiniteImage_ShouldFailClosed(float badValue)
+    {
+        var op = new Operator("ShapeNonFinite", OperatorType.ShapeMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 0.5, "double"));
+
+        using var tmplMat = new Mat(40, 40, MatType.CV_32FC1, Scalar.All(0.2f));
+        Cv2.Rectangle(tmplMat, new Rect(8, 8, 24, 24), Scalar.All(0.8f), -1);
+        using var sceneMat = new Mat(120, 120, MatType.CV_32FC1, Scalar.All(0.2f));
+        sceneMat.Set(10, 10, badValue);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(sceneMat.Clone()),
+            ["Template"] = new ImageWrapper(tmplMat.Clone())
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_RepeatedCallsWithAddRef_ShouldReuseWrapperSafely()
+    {
+        var op = CreateSparseGradientOperator(0.55, -15.0, 30.0, 2.0, 1.0, 1.0, 0.1, 2, false);
+        using var template = CreateSmallAsymmetricTemplate();
+        using var sceneMat = new Mat(180, 180, MatType.CV_8UC3, Scalar.Black);
+        CopyTemplate(sceneMat, template.MatReadOnly, 60, 60);
+        using var scene = new ImageWrapper(sceneMat.Clone());
+
+        var r1 = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = scene.AddRef(),
+            ["Template"] = template.AddRef()
+        });
+        var r2 = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = scene.AddRef(),
+            ["Template"] = template.AddRef()
+        });
+
+        r1.IsSuccess.Should().BeTrue(r1.ErrorMessage);
+        r2.IsSuccess.Should().BeTrue(r2.ErrorMessage);
+    }
+
+    private static MatType ParseMatType(string name) => name switch
+    {
+        "CV_8UC1" => MatType.CV_8UC1,
+        "CV_8UC3" => MatType.CV_8UC3,
+        "CV_8UC4" => MatType.CV_8UC4,
+        "CV_16UC1" => MatType.CV_16UC1,
+        "CV_16UC3" => MatType.CV_16UC3,
+        "CV_16UC4" => MatType.CV_16UC4,
+        "CV_32FC1" => MatType.CV_32FC1,
+        "CV_32FC3" => MatType.CV_32FC3,
+        "CV_32FC4" => MatType.CV_32FC4,
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unsupported MatType")
+    };
+
+    private static Mat ConvertToMatType(Mat bgr8, MatType targetType)
+    {
+        using var gray8 = new Mat();
+        Cv2.CvtColor(bgr8, gray8, ColorConversionCodes.BGR2GRAY);
+        using var convertedChannel = new Mat();
+        if (targetType.Depth == MatType.CV_16U)
+        {
+            gray8.ConvertTo(convertedChannel, MatType.CV_16UC1, 257.0);
+        }
+        else if (targetType.Depth == MatType.CV_32F)
+        {
+            gray8.ConvertTo(convertedChannel, MatType.CV_32FC1, 1.0 / 255.0);
+        }
+        else
+        {
+            gray8.CopyTo(convertedChannel);
+        }
+
+        if (targetType.Channels == 1)
+        {
+            return convertedChannel.Clone();
+        }
+
+        var merged = new Mat();
+        if (targetType.Channels == 3)
+        {
+            Cv2.Merge([convertedChannel, convertedChannel, convertedChannel], merged);
+        }
+        else
+        {
+            using var alpha = new Mat(convertedChannel.Size(), convertedChannel.Type(),
+                targetType.Depth == MatType.CV_16U ? Scalar.All(65535) : targetType.Depth == MatType.CV_32F ? Scalar.All(1.0) : Scalar.All(255));
+            Cv2.Merge([convertedChannel, convertedChannel, convertedChannel, alpha], merged);
+        }
+
+        return merged;
+    }
+
+    private sealed class WindowsOnlyFactAttribute : FactAttribute
+    {
+        public WindowsOnlyFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Skip = "Requires Windows OpenCvSharpExtern native runtime.";
+            }
+        }
+    }
+
+    private sealed class WindowsOnlyTheoryAttribute : TheoryAttribute
+    {
+        public WindowsOnlyTheoryAttribute()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Skip = "Requires Windows OpenCvSharpExtern native runtime.";
+            }
+        }
+    }
 }

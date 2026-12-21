@@ -18,18 +18,25 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "region-closing",
     Keywords = new[] { "Region", "Closing", "Morphology", "HoleFilling", "Connect" },
-    Version = "1.0.2"
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(RegionClosingImageContractProvider))]
+[OperatorGenerationDependency(typeof(RegionClosingCore))]
+[OperatorGenerationDependency(typeof(RegionClosingImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs")]
 [AlgorithmInfo(
-    Name = "游程编码区域形态学闭运算",
-    CoreApi = "MorphologyKernel.GetOffsets -> Dilate -> Erode -> Region.MergeAdjacentRuns",
-    ImplementationStrategy = "基于同一离散结构元素（矩形、椭圆或十字形）对输入 RLE 区域先执行一次点集偏移膨胀，再对膨胀结果执行一次全邻域包含性腐蚀并合并相邻游程，从而填补细小孔洞并桥接邻近断裂区域。",
-    TimeComplexity = "O(P*K + P'*K*log Rrow)（P、P' 为膨胀前后像素数，K 为核点数，Rrow 为单行游程数）",
-    TypicalLatency = "100 组合成黄金基准样本实测平均 0.963 ms，最大 32.974 ms",
-    SpaceComplexity = "O(P + P' + K)",
+    Name = "纯托管游程编码行区间区域形态学闭运算",
+    CoreApi = "RegionClosingCore（TryResolveParameters / TryNormalizeInputPorts / BuildKernelRowSpans / TryCloseRegion / CreatePreviewCanvasPlan / TryClipRunToViewport）+ OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas",
+    ImplementationStrategy = "使用纯托管离散结构元素行区间生成器精确复刻 OpenCV getStructuringElement 偏移（含偶数核尺寸锚点），在 RLE 行区间上先执行区间映射排序归并膨胀（long 算术防溢出），再对膨胀结果执行有序区间收缩与跨行求交腐蚀，严格满足扩展性、单调性与幂等性；可选参考图经 28 变体契约准入转为 CV_8UC3 画布并直接按裁剪后的 RLE 游程叠加渲染，避免大跨度区域 ToMat OOM。",
+    TimeComplexity = "O(R*S*log(R*S) + R'*S*log Rrow)（R、R' 为膨胀前后游程数，S 为核行数，无逐像素 HashSet 展开）",
+    TypicalLatency = "常规工业区域 < 1 ms",
+    SpaceComplexity = "O(R + R' + S)",
     SuitableUseCases = new[] { "填补前景区域内部的细小孔洞、弥合狭窄断裂缝隙，在几何测量前稳定破碎的前景目标区域。" },
     UnsuitableUseCases = new[] { "间距小于结构元素尺寸但必须严格保持独立分离的相邻多个目标区域。" },
-    KnownLimitations = new[] { "当相邻连通分量之间的间隙小于结构元素跨度时，闭运算会将其桥接合并为同一区域。", "单次调用仅执行一轮先膨胀后腐蚀；若需多轮重复闭运算需在流程中串联或增大核尺寸。" },
+    KnownLimitations = new[] { "当相邻连通分量之间的间隙小于结构元素跨度时，闭运算会将其桥接合并为同一区域。", "单次调用仅执行一轮先膨胀后腐蚀；若需多轮重复闭运算需在流程中串联或增大核尺寸。", "无参考图预览画布最大尺寸钳位为 4096×4096 px，超出部分仅裁剪预览显示，不影响输出 Region 坐标与面积。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "区域闭运算的主输入，必须是 Region/像素区域；Image 或 Contour 不能直接替代。")]
@@ -44,154 +51,255 @@ public class RegionClosingOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.RegionClosing;
 
-    public RegionClosingOperator(ILogger<RegionClosingOperator> logger) : base(logger) { }
-
-    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
+    public RegionClosingOperator(ILogger<RegionClosingOperator> logger) : base(logger)
     {
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rectangle");
-        var kernelWidth = GetIntParam(@operator, "KernelWidth", 3, 1, 99);
-        var kernelHeight = GetIntParam(@operator, "KernelHeight", 3, 1, 99);
+    }
 
-        if (!TryGetInputRegion(inputs, "Region", out var region) || region == null)
+    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!RegionClosingCore.TryNormalizeInputPorts(inputs, out var hasImage, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!RegionClosingCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!TryGetInputRegion(inputs, RegionClosingCore.RegionInputPort, out var region) || region is null)
+        {
             return Task.FromResult(OperatorExecutionOutput.Failure("当前缺少 Region；Image/Contour 不能直接替代；请使用 BinaryImageToRegion 或区域生成算子。"));
+        }
+
+        Mat? backgroundMat = null;
+        if (hasImage && !TryValidateAndResolveOptionalImage(@operator, inputs, out backgroundMat, out var imageError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(imageError));
+        }
 
         if (region.IsEmpty)
+        {
             return Task.FromResult(CreateEmptyOutput());
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-
-        var shape = kernelShape.ToLowerInvariant() switch { "ellipse" => MorphologyKernelShape.Ellipse, "cross" => MorphologyKernelShape.Cross, _ => MorphologyKernelShape.Rectangle };
-        var kernel = new MorphologyKernel(shape, kernelWidth, kernelHeight);
-
-        // 闭运算 = 先膨胀后腐蚀
-        var dilated = Dilate(region, kernel);
-        var closed = Erode(dilated, kernel);
-
+        if (!RegionClosingCore.TryCloseRegion(region, parameters, out var closed, out var closeError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(closeError));
+        }
         stopwatch.Stop();
 
-        Mat visualization = TryGetInputImage(inputs, "Image", out var img) && img != null
-            ? CreateVisualization(img.GetMat(), region, closed)
-            : CreateRegionVisualization(region, closed);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(visualization, new Dictionary<string, object>
+        Mat? visualization = null;
+        try
         {
-            { "Region", closed },
-            { "OriginalArea", region.Area },
-            { "Area", closed.Area },
-            { "AreaChange", closed.Area - region.Area },
-            { "Kernel", new { Shape = kernelShape, Width = kernelWidth, Height = kernelHeight } },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        })));
-    }
+            visualization = backgroundMat is not null && !backgroundMat.Empty()
+                ? CreateVisualization(backgroundMat, region, closed)
+                : CreateRegionVisualization(region, closed);
 
-    private Region Dilate(Region region, MorphologyKernel kernel)
-    {
-        var offsets = kernel.GetOffsets().ToList();
-        if (offsets.Count == 0)
-            return region;
-
-        var expanded = new HashSet<(int x, int y)>();
-        foreach (var run in region.RunLengths)
-            for (int x = run.StartX; x <= run.EndX; x++)
-                foreach (var (dx, dy) in offsets)
-                    expanded.Add((x + dx, run.Y + dy));
-
-        return PointsToRuns(expanded);
-    }
-
-    private Region Erode(Region region, MorphologyKernel kernel)
-    {
-        var offsets = kernel.GetOffsets().ToList();
-        if (offsets.Count == 0)
-            return region;
-
-        var resultRuns = new List<RunLength>();
-        foreach (var run in region.RunLengths)
-        {
-            int y = run.Y;
-            for (int x = run.StartX; x <= run.EndX; x++)
+            var resultData = new Dictionary<string, object>
             {
-                bool allInside = offsets.All(off => region.ContainsPoint(x + off.dx, y + off.dy));
-                if (allInside)
-                {
-                    int startX = x;
-                    while (x <= run.EndX && offsets.All(off => region.ContainsPoint(x + 1 + off.dx, y + off.dy)))
-                        x++;
-                    resultRuns.Add(new RunLength(y, startX, x));
-                }
-            }
-        }
-        return new Region(resultRuns).MergeAdjacentRuns();
-    }
+                { "Region", closed },
+                { "OriginalArea", region.Area },
+                { "Area", closed.Area },
+                { "AreaChange", closed.Area - region.Area },
+                { "Kernel", new { Shape = parameters.KernelShapeName, Width = parameters.KernelWidth, Height = parameters.KernelHeight } },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            };
 
-    private Region PointsToRuns(HashSet<(int x, int y)> points)
-    {
-        if (points.Count == 0)
-            return new Region();
-        var runs = new List<RunLength>();
-        foreach (var group in points.GroupBy(p => p.Item2).OrderBy(g => g.Key))
+            var output = CreateImageOutput(visualization, resultData);
+            visualization = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var xs = group.Select(p => p.Item1).OrderBy(x => x).ToList();
-            int start = xs[0], prev = start;
-            for (int i = 1; i < xs.Count; i++)
-            {
-                if (xs[i] > prev + 1)
-                { runs.Add(new RunLength(group.Key, start, prev)); start = xs[i]; }
-                prev = xs[i];
-            }
-            runs.Add(new RunLength(group.Key, start, prev));
+            Logger.LogWarning(ex, "RegionClosing visualization rendering failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"RegionClosing visualization rendering failed: {ex.Message}"));
         }
-        return new Region(runs);
+        finally
+        {
+            visualization?.Dispose();
+        }
     }
 
-    private bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
+    private bool TryValidateAndResolveOptionalImage(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        out Mat? sourceMat,
+        out string error)
+    {
+        sourceMat = null;
+        error = string.Empty;
+        if (inputs is null)
+        {
+            return true;
+        }
+
+        if (!TryGetInputImage(inputs, RegionClosingCore.ImageInputPort, out var imageWrapper) || imageWrapper is null)
+        {
+            error = $"Input '{RegionClosingCore.ImageInputPort}' is not a valid image.";
+            return false;
+        }
+
+        var candidateMat = imageWrapper.GetMat();
+        if (candidateMat.Empty() || candidateMat.Rows <= 0 || candidateMat.Cols <= 0)
+        {
+            return true;
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            error = contractError;
+            return false;
+        }
+
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(candidateMat.Depth());
+        if (!RegionClosingCore.IsSupportedImageLayout(depthName, candidateMat.Channels(), out error))
+        {
+            return false;
+        }
+
+        if (depthName is RegionClosingCore.DepthCv32F or RegionClosingCore.DepthCv64F &&
+            !Cv2.CheckRange(candidateMat, quiet: true))
+        {
+            error = $"{RegionClosingCore.FailureCodeNonFiniteInput}: Input '{RegionClosingCore.ImageInputPort}' {depthName} image contains NaN or Infinity values.";
+            return false;
+        }
+
+        sourceMat = candidateMat;
+        return true;
+    }
+
+    private static bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
     {
         region = null;
-        if (inputs?.TryGetValue(key, out var val) == true && val is Region r)
-        { region = r; return true; }
+        if (inputs is null)
+        {
+            return false;
+        }
+
+        if (inputs.TryGetValue(key, out var value) && value is Region r)
+        {
+            region = r;
+            return true;
+        }
+
         return false;
     }
 
-    private Mat CreateVisualization(Mat bg, Region orig, Region closed)
+    private static Mat CreateVisualization(Mat background, Region original, Region closed)
     {
-        var res = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(bg);
-        using var mat = closed.ToMat();
-        var bbox = closed.BoundingBox;
-        var roi = new Rect(bbox.X, bbox.Y, mat.Width, mat.Height);
-        if (roi.X >= 0 && roi.Y >= 0 && roi.Right <= res.Width && roi.Bottom <= res.Height)
+        var result = EnsureDepthSafeBgr8Canvas(background);
+        try
         {
-            using var c = new Mat(mat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 0));
-            Cv2.BitwiseAnd(c, c, c, mat);
-            Cv2.AddWeighted(res[roi], 0.7, c, 0.5, 0, res[roi]);
+            if (!closed.IsEmpty && result.Width > 0 && result.Height > 0)
+            {
+                var indexer = result.GetGenericIndexer<Vec3b>();
+                foreach (var run in closed.RunLengths)
+                {
+                    if (!RegionClosingCore.TryClipRunToViewport(
+                            run,
+                            offsetX: 0,
+                            offsetY: 0,
+                            result.Width,
+                            result.Height,
+                            out var destY,
+                            out var destStartX,
+                            out var destEndX))
+                    {
+                        continue;
+                    }
+
+                    for (int x = destStartX; x <= destEndX; x++)
+                    {
+                        var pixel = indexer[destY, x];
+                        byte b = ClampToByte(pixel.Item0 * 0.7);
+                        byte g = ClampToByte(pixel.Item1 * 0.7 + 127.5);
+                        byte r = ClampToByte(pixel.Item2 * 0.7);
+                        indexer[destY, x] = new Vec3b(b, g, r);
+                    }
+                }
+            }
+
+            Cv2.PutText(result, $"Closing: {original.Area} -> {closed.Area}", new Point(10, 30),
+                HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
+            return result;
         }
-        Cv2.PutText(res, $"Closing: {orig.Area} -> {closed.Area}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-        return res;
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
-    private Mat CreateRegionVisualization(Region orig, Region closed)
+    private static Mat CreateRegionVisualization(Region original, Region closed)
     {
-        var bbox = orig.BoundingBox;
-        int pad = 20, w = Math.Max(400, bbox.Width + pad * 2), h = Math.Max(300, bbox.Height + pad * 2);
-        var mat = new Mat(h, w, MatType.CV_8UC3, Scalar.Black);
-        using var cmat = closed.ToMat();
-        var cbbox = closed.BoundingBox;
-        var croi = new Rect(cbbox.X - bbox.X + pad, cbbox.Y - bbox.Y + pad, cmat.Width, cmat.Height);
-        if (croi.X >= 0 && croi.Y >= 0 && croi.Right <= w && croi.Bottom <= h)
+        var plan = RegionClosingCore.CreatePreviewCanvasPlan(original, closed);
+        var mat = new Mat(plan.Height, plan.Width, MatType.CV_8UC3, Scalar.Black);
+        try
         {
-            using var c = new Mat(cmat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 0));
-            Cv2.BitwiseAnd(c, c, c, cmat);
-            c.CopyTo(mat[croi], cmat);
+            if (!closed.IsEmpty)
+            {
+                var green = new Vec3b(0, 255, 0);
+                var indexer = mat.GetGenericIndexer<Vec3b>();
+                foreach (var run in closed.RunLengths)
+                {
+                    if (!RegionClosingCore.TryClipRunToViewport(
+                            run,
+                            plan.OffsetX,
+                            plan.OffsetY,
+                            plan.Width,
+                            plan.Height,
+                            out var destY,
+                            out var destStartX,
+                            out var destEndX))
+                    {
+                        continue;
+                    }
+
+                    for (int x = destStartX; x <= destEndX; x++)
+                    {
+                        indexer[destY, x] = green;
+                    }
+                }
+            }
+
+            Cv2.PutText(mat, $"Original: {original.Area}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(255, 255, 255), 2);
+            Cv2.PutText(mat, $"Closed: {closed.Area}", new Point(10, 60), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
+            return mat;
         }
-        Cv2.PutText(mat, $"Original: {orig.Area}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(255, 255, 255), 2);
-        Cv2.PutText(mat, $"Closed: {closed.Area}", new Point(10, 60), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-        return mat;
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
+    }
+
+    private static byte ClampToByte(double value)
+    {
+        int rounded = (int)Math.Round(value, MidpointRounding.ToEven);
+        return (byte)Math.Clamp(rounded, 0, 255);
     }
 
     private OperatorExecutionOutput CreateEmptyOutput()
     {
-        var m = new Mat(300, 400, MatType.CV_8UC3, Scalar.Black);
-        Cv2.PutText(m, "Empty Region", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
-        return OperatorExecutionOutput.Success(CreateImageOutput(m, new Dictionary<string, object>
+        var mat = new Mat(RegionClosingCore.MinPreviewCanvasHeight, RegionClosingCore.MinPreviewCanvasWidth, MatType.CV_8UC3, Scalar.Black);
+        Cv2.PutText(mat, "Empty Region", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
+        return OperatorExecutionOutput.Success(CreateImageOutput(mat, new Dictionary<string, object>
         {
             { "Region", new Region() },
             { "Area", 0 },
@@ -199,18 +307,88 @@ public class RegionClosingOperator : OperatorBase
         }));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        RegionClosingCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
+
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {
-        var kw = GetIntParam(@operator, "KernelWidth", 3);
-        var kh = GetIntParam(@operator, "KernelHeight", 3);
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rectangle");
-        if (kw < 1 || kw > 99)
-            return ValidationResult.Invalid("KernelWidth 1-99.");
-        if (kh < 1 || kh > 99)
-            return ValidationResult.Invalid("KernelHeight 1-99.");
-        var validShapes = new[] { "Rectangle", "Ellipse", "Cross" };
-        if (!validShapes.Contains(kernelShape, StringComparer.OrdinalIgnoreCase))
-            return ValidationResult.Invalid($"KernelShape must be one of: {string.Join(", ", validShapes)}");
-        return ValidationResult.Valid();
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
+
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        using var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+        }
+        else
+        {
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+            }
+            else
+            {
+                using var half = new Mat();
+                luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+                var halfMin = minVal * 0.5;
+                var halfRange = (maxVal * 0.5) - halfMin;
+                var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+                if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+                {
+                    half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                }
+                else
+                {
+                    Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+                }
+            }
+        }
+
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
     }
 }

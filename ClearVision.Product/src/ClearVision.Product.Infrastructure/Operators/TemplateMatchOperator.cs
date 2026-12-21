@@ -23,10 +23,16 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Keywords = new[] { "模板匹配", "定位", "找图", "Template", "Match", "Locate", "NGVC", "GradientVector" },
     Version = "1.3.0"
 )]
+[OperatorImageContractProvider(typeof(TemplateMatchImageContractProvider))]
+[OperatorGenerationDependency(typeof(TemplateMatchCore))]
+[OperatorGenerationDependency(typeof(TemplateMatchImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [AlgorithmInfo(
     Name = "多域模板匹配与归一化梯度向量匹配（NGVC）",
-    CoreApi = "OpenCvSharp.Cv2.MatchTemplate (Gray/Edge/Gradient) + 逐像素单位梯度向量互相关 (NGVC) + 二次曲面亚像素插值 + IoU NMS",
-    ImplementationStrategy = "将源图像与模板转换至指定匹配域（原始灰度、Otsu 自适应 Canny 边缘、Sobel 归一化梯度幅值或逐像素单位归一化梯度向量场 NGVC），支持固定位姿滑动相关或启用 EnablePoseSearch 执行空间-姿态金字塔旋转尺度粗精搜索；对响应峰进行局部二次插值提取亚像素偏移与峰曲率，并以 IoU 非极大值抑制输出最多 MaxMatches 个目标。",
+    CoreApi = "OpenCvSharp.Cv2.MatchTemplate (Gray/Edge/Gradient) + 逐像素单位梯度向量互相关 (NGVC) + 3x3 二次曲面亚像素插值 + 确定性 IoU NMS",
+    ImplementationStrategy = "将源图像与模板转换至指定匹配域（原始灰度、Otsu 自适应 Canny 边缘、Sobel 归一化梯度幅值或逐像素单位归一化梯度向量场 NGVC），支持固定位姿滑动相关或启用 EnablePoseSearch 执行空间-姿态金字塔旋转尺度粗精搜索；对响应峰进行 3x3 局部二次曲面插值（含 Hessian 退化保护）提取亚像素偏移与峰曲率，并以确定性 IoU 非极大值抑制输出最多 MaxMatches 个目标。",
     TimeComplexity = "固定位姿约为 O(W*H log(W*H))（OpenCV 频域/滑动卷积）；启用姿态搜索约为 O(sum_l(A_l * S_l * P_l))",
     TypicalLatency = "固定位姿通常 1~10 ms；启用旋转尺度姿态金字塔搜索视姿态网格大小约 10~80 ms",
     SpaceComplexity = "O(W*H + W_t*H_t)，用于特征域特征图、双通道梯度向量场与响应矩阵",
@@ -45,24 +51,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     {
         "模板图像宽高不得超过源图像或有效搜索 ROI 尺寸，否则直接返回执行失败。",
         "当 Domain 选为 GradientVector 时，底层固定采用归一化梯度向量点积相关，Method 参数不参与计算。",
-        "SqDiff 与 SqDiffNormed 原始响应越小越优，算子已将其统一映射为越大越优的 NormalizedScore（0~1）与 Threshold 比较。"
+        "SqDiff 与 SqDiffNormed 原始响应越小越优，算子已将其统一映射为越大越优的 NormalizedScore（0~1）与 Threshold 比较。",
+        "OpenCV 原生带模板掩膜的 MatchTemplate 仅支持 SqDiff 与 CCorrNormed；其余方法在姿态搜索时回退为分数图掩膜过滤。",
+        "输入图像、模板与可选搜索掩膜均要求 CV_8U/CV_16U/CV_32F 且通道数为 1/3/4；CV_32F 输入若含 NaN/Infinity 将直接 Fail-Closed 拦截。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorParameterRule("Method", DisabledWhenAll = new[] { "Domain==GradientVector" }, HiddenWhenAll = new[] { "Domain==GradientVector" }, IgnoredWhenAll = new[] { "Domain==GradientVector" }, ReasonCode = "TEMPLATE_MATCHING_METHOD_FIXED_FOR_GRADIENT_VECTOR")]
-[OperatorParameterRule("RoiX", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
-[OperatorParameterRule("RoiY", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
-[OperatorParameterRule("RoiWidth", RequiredWhenAll = new[] { "UseRoi==true" }, DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
-[OperatorParameterRule("RoiHeight", RequiredWhenAll = new[] { "UseRoi==true" }, DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
-[OperatorParameterRule("OriginX", RequiredWhenAll = new[] { "OriginMode==Custom" }, DisabledWhenAll = new[] { "OriginMode!=Custom" }, HiddenWhenAll = new[] { "OriginMode!=Custom" }, IgnoredWhenAll = new[] { "OriginMode!=Custom" }, ReasonCode = "TEMPLATE_MATCHING_CUSTOM_ORIGIN")]
-[OperatorParameterRule("OriginY", RequiredWhenAll = new[] { "OriginMode==Custom" }, DisabledWhenAll = new[] { "OriginMode!=Custom" }, HiddenWhenAll = new[] { "OriginMode!=Custom" }, IgnoredWhenAll = new[] { "OriginMode!=Custom" }, ReasonCode = "TEMPLATE_MATCHING_CUSTOM_ORIGIN")]
-[OperatorParameterRule("AngleStart", DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[OperatorParameterRule("AngleExtent", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[OperatorParameterRule("AngleStep", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[OperatorParameterRule("ScaleMin", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[OperatorParameterRule("ScaleMax", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[OperatorParameterRule("ScaleStep", RequiredWhenAll = new[] { "EnablePoseSearch==true" }, DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
-[OperatorParameterRule("PyramidLevels", DisabledWhenAll = new[] { "EnablePoseSearch==false" }, HiddenWhenAll = new[] { "EnablePoseSearch==false" }, IgnoredWhenAll = new[] { "EnablePoseSearch==false" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("RoiX", DisabledWhenAll = new[] { "UseRoi!=true" }, HiddenWhenAll = new[] { "UseRoi!=true" }, IgnoredWhenAll = new[] { "UseRoi!=true" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
+[OperatorParameterRule("RoiY", DisabledWhenAll = new[] { "UseRoi!=true" }, HiddenWhenAll = new[] { "UseRoi!=true" }, IgnoredWhenAll = new[] { "UseRoi!=true" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
+[OperatorParameterRule("RoiWidth", DisabledWhenAll = new[] { "UseRoi!=true" }, HiddenWhenAll = new[] { "UseRoi!=true" }, IgnoredWhenAll = new[] { "UseRoi!=true" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
+[OperatorParameterRule("RoiHeight", DisabledWhenAll = new[] { "UseRoi!=true" }, HiddenWhenAll = new[] { "UseRoi!=true" }, IgnoredWhenAll = new[] { "UseRoi!=true" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
+[OperatorParameterRule("OriginX", DisabledWhenAll = new[] { "OriginMode!=Custom" }, HiddenWhenAll = new[] { "OriginMode!=Custom" }, IgnoredWhenAll = new[] { "OriginMode!=Custom" }, ReasonCode = "TEMPLATE_MATCHING_CUSTOM_ORIGIN")]
+[OperatorParameterRule("OriginY", DisabledWhenAll = new[] { "OriginMode!=Custom" }, HiddenWhenAll = new[] { "OriginMode!=Custom" }, IgnoredWhenAll = new[] { "OriginMode!=Custom" }, ReasonCode = "TEMPLATE_MATCHING_CUSTOM_ORIGIN")]
+[OperatorParameterRule("AngleStart", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("AngleExtent", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("AngleStep", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("ScaleMin", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("ScaleMax", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("ScaleStep", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
+[OperatorParameterRule("PyramidLevels", DisabledWhenAll = new[] { "EnablePoseSearch!=true" }, HiddenWhenAll = new[] { "EnablePoseSearch!=true" }, IgnoredWhenAll = new[] { "EnablePoseSearch!=true" }, ReasonCode = "TEMPLATE_MATCHING_POSE_SEARCH")]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待检索的源图像，尺寸必须不小于模板图像，支持灰度图或彩色图。")]
 [InputPort("Template", "模板图像", PortDataType.Image, IsRequired = true, Description = "用于滑动比对的目标模板图像，宽高不得大于源图像或有效搜索 ROI。")]
 [InputPort("Mask", "搜索掩膜", PortDataType.Image, IsRequired = false, Description = "可选搜索区域或模板有效像素掩膜图像（非零区域参与匹配或允许峰值落点）。")]
@@ -126,34 +134,66 @@ public class TemplateMatchOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TemplateMatchCore.TryNormalizeInputPorts(inputs, out var hasMask, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!TemplateMatchCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!TryGetInputImage(inputs, TemplateMatchCore.ImageInputPort, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像。"));
         }
 
-        if (!TryGetInputImage(inputs, "Template", out var templateWrapper) || templateWrapper == null)
+        if (!TryGetInputImage(inputs, TemplateMatchCore.TemplateInputPort, out var templateWrapper) || templateWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供模板图像。"));
         }
 
-        var threshold = GetDoubleParam(@operator, "Threshold", 0.8, min: 0, max: 1);
-        var method = GetStringParam(@operator, "Method", "CCoeffNormed");
-        var rawDomain = GetStringParam(@operator, "Domain", "Gray");
-        var normalizedDomain = NormalizeDomain(rawDomain);
-        var maxMatches = GetIntParam(@operator, "MaxMatches", 1, min: 1, max: 100);
-        var useRoi = GetBoolParam(@operator, "UseRoi", false);
-        var roiX = GetIntParam(@operator, "RoiX", 0);
-        var roiY = GetIntParam(@operator, "RoiY", 0);
-        var roiWidth = GetIntParam(@operator, "RoiWidth", 0);
-        var roiHeight = GetIntParam(@operator, "RoiHeight", 0);
-        var poseSearch = ReadPoseSearchOptions(@operator);
+        ImageWrapper? maskWrapper = null;
+        if (hasMask && (!TryGetInputImage(inputs, TemplateMatchCore.MaskInputPort, out maskWrapper) || maskWrapper == null))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'Mask' is not a valid image."));
+        }
 
         var src = imageWrapper.GetMat();
         var template = templateWrapper.GetMat();
-
         if (src.Empty() || template.Empty())
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码图像。"));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        if (!TryValidateMatLayoutAndFiniteness(src, TemplateMatchCore.ImageInputPort, out var srcError) ||
+            !TryValidateMatLayoutAndFiniteness(template, TemplateMatchCore.TemplateInputPort, out srcError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(srcError));
+        }
+
+        Mat? rawMask = null;
+        if (maskWrapper != null)
+        {
+            rawMask = maskWrapper.GetMat();
+            if (!rawMask.Empty() &&
+                !TryValidateMatLayoutAndFiniteness(rawMask, TemplateMatchCore.MaskInputPort, out var maskError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(maskError));
+            }
         }
 
         if (template.Width > src.Width || template.Height > src.Height)
@@ -161,30 +201,52 @@ public class TemplateMatchOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("模板尺寸不能大于源图像。"));
         }
 
-        Mat searchRegion = src;
-        Rect roi = new Rect(0, 0, src.Width, src.Height);
-        var disposeSearchRegion = false;
-        if (useRoi && roiWidth > 0 && roiHeight > 0)
+        if (!TemplateMatchCore.TryResolveSearchRoi(
+                parameters.UseRoi,
+                parameters.RoiX,
+                parameters.RoiY,
+                parameters.RoiWidth,
+                parameters.RoiHeight,
+                src.Width,
+                src.Height,
+                out var resolvedRoi,
+                out var roiError))
         {
-            roi = new Rect(roiX, roiY, roiWidth, roiHeight);
-            roi = roi.Intersect(new Rect(0, 0, src.Width, src.Height));
-            if (roi.Width > 0 && roi.Height > 0)
-            {
-                searchRegion = new Mat(src, roi);
-                disposeSearchRegion = true;
-            }
+            return Task.FromResult(OperatorExecutionOutput.Failure(roiError));
+        }
+
+        var roi = new Rect(resolvedRoi.X, resolvedRoi.Y, resolvedRoi.Width, resolvedRoi.Height);
+        Mat searchRegion = src;
+        var disposeSearchRegion = false;
+        if (parameters.UseRoi && (roi.X != 0 || roi.Y != 0 || roi.Width != src.Width || roi.Height != src.Height))
+        {
+            searchRegion = new Mat(src, roi);
+            disposeSearchRegion = true;
         }
 
         try
         {
-            var isGradientVector = normalizedDomain == "GradientVector";
-            using var preparedSearch = PrepareMatchImage(searchRegion, normalizedDomain);
-            using var preparedTemplate = PrepareMatchImage(template, normalizedDomain);
-            using var searchMask = PrepareSearchMask(inputs, roi, preparedSearch.Size());
+            var normalizedDomain = parameters.CanonicalDomainName;
+            var isGradientVector = parameters.Domain == TemplateMatchDomainKind.GradientVector;
+            var matchMethod = ToOpenCvMatchMethod(parameters.Method);
+            var poseSearch = new PoseSearchOptions(
+                parameters.PoseSearch.Enabled,
+                parameters.PoseSearch.AngleStart,
+                parameters.PoseSearch.AngleExtent,
+                parameters.PoseSearch.AngleStep,
+                parameters.PoseSearch.ScaleMin,
+                parameters.PoseSearch.ScaleMax,
+                parameters.PoseSearch.ScaleStep,
+                parameters.PoseSearch.PyramidLevels);
+
+            var (preparedSearch, preparedTemplate) = PrepareMatchImagePair(searchRegion, template, normalizedDomain);
+            using var _disposePreparedSearch = preparedSearch;
+            using var _disposePreparedTemplate = preparedTemplate;
+            using var searchMask = PrepareSearchMask(rawMask, roi, preparedSearch.Size());
 
             if (!HasSufficientSignal(preparedTemplate))
             {
-                return Task.FromResult(CreateNoMatchOutput(src, GetMethodDescriptor(ResolveMatchMethod(method), normalizedDomain), preparedTemplate.Size(), "Template contains insufficient texture for stable matching.", poseSearch));
+                return Task.FromResult(CreateNoMatchOutput(src, GetMethodDescriptor(matchMethod, normalizedDomain), preparedTemplate.Size(), "Template contains insufficient texture for stable matching.", poseSearch));
             }
 
             if (preparedTemplate.Width > preparedSearch.Width || preparedTemplate.Height > preparedSearch.Height)
@@ -192,21 +254,20 @@ public class TemplateMatchOperator : OperatorBase
                 return Task.FromResult(OperatorExecutionOutput.Failure("模板尺寸不能大于搜索区域。"));
             }
 
-            var origin = ResolveReferenceOrigin(@operator, preparedTemplate.Size());
-            var matchMethod = ResolveMatchMethod(method);
+            var origin = ResolveReferenceOrigin(parameters, preparedTemplate.Size());
 
             List<TemplateMatchCandidate> matches;
             if (isGradientVector)
             {
                 matches = poseSearch.Enabled
-                    ? FindPoseMatchesGradientVector(preparedSearch, preparedTemplate, maxMatches, threshold, searchMask, origin, poseSearch)
-                    : FindFixedPoseMatchesGradientVector(preparedSearch, preparedTemplate, maxMatches, threshold, searchMask, origin);
+                    ? FindPoseMatchesGradientVector(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, searchMask, origin, poseSearch)
+                    : FindFixedPoseMatchesGradientVector(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, searchMask, origin);
             }
             else
             {
                 matches = poseSearch.Enabled
-                    ? FindPoseMatches(preparedSearch, preparedTemplate, maxMatches, threshold, matchMethod, searchMask, origin, poseSearch)
-                    : FindFixedPoseMatches(preparedSearch, preparedTemplate, maxMatches, threshold, matchMethod, searchMask, origin);
+                    ? FindPoseMatches(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, matchMethod, parameters.Method, searchMask, origin, poseSearch)
+                    : FindFixedPoseMatches(preparedSearch, preparedTemplate, parameters.MaxMatches, parameters.Threshold, matchMethod, searchMask, origin);
             }
 
             if (roi.X != 0 || roi.Y != 0)
@@ -224,19 +285,30 @@ public class TemplateMatchOperator : OperatorBase
             }
 
             var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+            var isLargeCanvas = resultImage.Width > TemplateMatchCore.LargeCanvasDrawThreshold ||
+                                resultImage.Height > TemplateMatchCore.LargeCanvasDrawThreshold;
             foreach (var match in matches)
             {
-                Cv2.Rectangle(resultImage, match.TopLeft, match.BottomRight, new Scalar(0, 255, 0), 2);
                 var reference = match.GetReferencePosition();
-                Cv2.DrawMarker(resultImage, new Point((int)Math.Round(reference.X), (int)Math.Round(reference.Y)), new Scalar(0, 0, 255), MarkerTypes.Cross, 20, 2);
-                Cv2.PutText(
-                    resultImage,
-                    $"{match.NormalizedScore:F3}",
-                    new Point(match.TopLeft.X, Math.Max(16, match.TopLeft.Y - 8)),
-                    HersheyFonts.HersheySimplex,
-                    0.5,
-                    new Scalar(0, 255, 0),
-                    1);
+                var refPt = new Point((int)Math.Round(reference.X), (int)Math.Round(reference.Y));
+                if (isLargeCanvas)
+                {
+                    DrawSafeRectangle(resultImage, match.TopLeft, match.BottomRight, new Scalar(0, 255, 0), 2);
+                    DrawSafeCross(resultImage, refPt, 10, new Scalar(0, 0, 255), 2);
+                }
+                else
+                {
+                    Cv2.Rectangle(resultImage, match.TopLeft, match.BottomRight, new Scalar(0, 255, 0), 2);
+                    Cv2.DrawMarker(resultImage, refPt, new Scalar(0, 0, 255), MarkerTypes.Cross, 20, 2);
+                    Cv2.PutText(
+                        resultImage,
+                        $"{match.NormalizedScore:F3}",
+                        new Point(match.TopLeft.X, Math.Max(16, match.TopLeft.Y - 8)),
+                        HersheyFonts.HersheySimplex,
+                        0.5,
+                        new Scalar(0, 255, 0),
+                        1);
+                }
             }
 
             var additionalData = new Dictionary<string, object>
@@ -281,7 +353,7 @@ public class TemplateMatchOperator : OperatorBase
                 ["MatchedTemplateWidth"] = bestMatch.TemplateWidth,
                 ["MatchedTemplateHeight"] = bestMatch.TemplateHeight,
                 ["Domain"] = normalizedDomain,
-                ["OriginMode"] = GetStringParam(@operator, "OriginMode", "Center")
+                ["OriginMode"] = parameters.CanonicalOriginModeName
             };
 
             return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData)));
@@ -295,82 +367,161 @@ public class TemplateMatchOperator : OperatorBase
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        TemplateMatchCore.ValidateParameters(@operator);
+
+    private static bool TryValidateMatLayoutAndFiniteness(Mat mat, string portName, out string error)
     {
-        var threshold = GetDoubleParam(@operator, "Threshold", 0.8);
-        if (threshold < 0 || threshold > 1)
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(mat.Depth());
+        if (!TemplateMatchCore.IsSupportedImageLayout(portName, depthName, mat.Channels(), out error))
         {
-            return ValidationResult.Invalid("阈值必须在 0-1 之间。");
+            return false;
         }
 
-        var method = GetStringParam(@operator, "Method", "CCoeffNormed");
-        var validMethods = new[] { "NCC", "SqDiff", "SqDiffNormed", "CCorr", "CCorrNormed", "CCoeff", "CCoeffNormed" };
-        if (!validMethods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        if (depthName == TemplateMatchCore.DepthCv32F && !Cv2.CheckRange(mat, quiet: true))
         {
-            return ValidationResult.Invalid($"不支持的匹配方法: {method}");
+            error = $"{TemplateMatchCore.FailureCodeNonFiniteInput}: Input '{portName}' CV_32F image contains NaN or Infinity values.";
+            return false;
         }
 
-        var maxMatches = GetIntParam(@operator, "MaxMatches", 1);
-        if (maxMatches < 1 || maxMatches > 100)
+        error = string.Empty;
+        return true;
+    }
+
+    private static void DrawSafeRectangle(Mat canvas, Point topLeft, Point bottomRight, Scalar color, int thickness)
+    {
+        var x1 = Math.Clamp(topLeft.X, 0, canvas.Width - 1);
+        var y1 = Math.Clamp(topLeft.Y, 0, canvas.Height - 1);
+        var x2 = Math.Clamp(bottomRight.X, 0, canvas.Width - 1);
+        var y2 = Math.Clamp(bottomRight.Y, 0, canvas.Height - 1);
+        if (x2 < x1 || y2 < y1)
         {
-            return ValidationResult.Invalid("MaxMatches must be between 1 and 100.");
+            return;
         }
 
-        var domain = NormalizeDomain(GetStringParam(@operator, "Domain", "Gray"));
-        if (domain is not ("Gray" or "Edge" or "Gradient" or "GradientVector"))
+        var t = Math.Max(1, thickness);
+        DrawAxisAlignedBand(canvas, x1, y1, x2 - x1 + 1, t, color);
+        DrawAxisAlignedBand(canvas, x1, Math.Max(0, y2 - t + 1), x2 - x1 + 1, t, color);
+        DrawAxisAlignedBand(canvas, x1, y1, t, y2 - y1 + 1, color);
+        DrawAxisAlignedBand(canvas, Math.Max(0, x2 - t + 1), y1, t, y2 - y1 + 1, color);
+    }
+
+    private static void DrawAxisAlignedBand(Mat canvas, int x, int y, int width, int height, Scalar color)
+    {
+        var rect = new Rect(x, y, width, height).Intersect(new Rect(0, 0, canvas.Width, canvas.Height));
+        if (rect.Width <= 0 || rect.Height <= 0)
         {
-            return ValidationResult.Invalid("Domain must be Gray, Edge, Gradient, or GradientVector.");
+            return;
         }
 
-        var roiWidth = GetIntParam(@operator, "RoiWidth", 0);
-        var roiHeight = GetIntParam(@operator, "RoiHeight", 0);
-        if (roiWidth < 0 || roiHeight < 0)
-        {
-            return ValidationResult.Invalid("ROI dimensions must be non-negative.");
-        }
+        using var band = canvas.SubMat(rect);
+        band.SetTo(color);
+    }
 
-        if (GetBoolParam(@operator, "EnablePoseSearch", false))
+    private static void DrawSafeCross(Mat canvas, Point center, int halfSize, Scalar color, int thickness)
+    {
+        DrawSafeLineSegment(canvas, center.X - halfSize, center.Y, center.X + halfSize, center.Y, color, thickness);
+        DrawSafeLineSegment(canvas, center.X, center.Y - halfSize, center.X, center.Y + halfSize, color, thickness);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        foreach (var seg in TemplateMatchCore.BisectLineSegment(x1, y1, x2, y2))
         {
-            var angleExtent = GetDoubleParam(@operator, "AngleExtent", 0.0);
-            var angleStep = GetDoubleParam(@operator, "AngleStep", 1.0);
-            var scaleMin = GetDoubleParam(@operator, "ScaleMin", 1.0);
-            var scaleMax = GetDoubleParam(@operator, "ScaleMax", 1.0);
-            var scaleStep = GetDoubleParam(@operator, "ScaleStep", 0.05);
-            var pyramidLevels = GetIntParam(@operator, "PyramidLevels", 1);
-            if (angleExtent < 0 || angleExtent > 360 || angleStep < 0.1 || angleStep > 45)
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
             {
-                return ValidationResult.Invalid("AngleExtent must be 0..360 and AngleStep must be 0.1..45.");
+                continue;
             }
 
-            if (scaleMin < 0.2 || scaleMax > 3.0 || scaleMin > scaleMax || scaleStep < 0.01 || scaleStep > 1.0)
-            {
-                return ValidationResult.Invalid("ScaleMin/ScaleMax must be within [0.2, 3.0], ScaleMin <= ScaleMax, and ScaleStep must be 0.01..1.0.");
-            }
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
 
-            if (pyramidLevels < 1 || pyramidLevels > 4)
-            {
-                return ValidationResult.Invalid("PyramidLevels must be between 1 and 4.");
-            }
+    private static (Mat Search, Mat Template) PrepareMatchImagePair(Mat searchSrc, Mat templateSrc, string domain)
+    {
+        using var searchSingle = OperatorImageDepthHelper.EnsureSingleChannelGray(searchSrc);
+        using var templateSingle = OperatorImageDepthHelper.EnsureSingleChannelGray(templateSrc);
+
+        if (searchSingle.Depth() != MatType.CV_8U &&
+            searchSingle.Depth() == templateSingle.Depth())
+        {
+            Cv2.MinMaxLoc(searchSingle, out double minS, out double maxS);
+            Cv2.MinMaxLoc(templateSingle, out double minT, out double maxT);
+            var jointMin = Math.Min(minS, minT);
+            var jointMax = Math.Max(maxS, maxT);
+
+            using var search8 = ScaleSingleChannelToByte(searchSingle, jointMin, jointMax);
+            using var template8 = ScaleSingleChannelToByte(templateSingle, jointMin, jointMax);
+            return (BuildDomainImage(search8, domain), BuildDomainImage(template8, domain));
         }
 
-        return ValidationResult.Valid();
+        using var s8 = EnsureByteSingleChannel(searchSingle);
+        using var t8 = EnsureByteSingleChannel(templateSingle);
+        return (BuildDomainImage(s8, domain), BuildDomainImage(t8, domain));
     }
 
     private static Mat PrepareMatchImage(Mat src, string domain)
     {
         using var gray = ToGray(src);
+        return BuildDomainImage(gray, domain);
+    }
+
+    private static Mat BuildDomainImage(Mat gray8u, string domain)
+    {
         return NormalizeDomain(domain) switch
         {
-            "Edge" => BuildEdgeMap(gray),
-            "Gradient" => BuildGradientMap(gray),
-            "GradientVector" => gray.Clone(),
-            _ => gray.Clone()
+            "Edge" => BuildEdgeMap(gray8u),
+            "Gradient" => BuildGradientMap(gray8u),
+            "GradientVector" => gray8u.Clone(),
+            _ => gray8u.Clone()
         };
     }
 
     private static Mat ToGray(Mat src)
     {
-        return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        using var single = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        return EnsureByteSingleChannel(single);
+    }
+
+    private static Mat EnsureByteSingleChannel(Mat singleChannel)
+    {
+        if (singleChannel.Depth() == MatType.CV_8U)
+        {
+            return singleChannel.Clone();
+        }
+
+        return OperatorImageDepthHelper.ConvertSingleChannelToByte(singleChannel, out _, out _);
+    }
+
+    private static Mat ScaleSingleChannelToByte(Mat singleChannel, double minVal, double maxVal)
+    {
+        var dst = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            singleChannel.ConvertTo(dst, MatType.CV_8UC1, 0.0, 0.0);
+            return dst;
+        }
+
+        var range = maxVal - minVal;
+        var scale = 255.0 / range;
+        if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+        {
+            singleChannel.ConvertTo(dst, MatType.CV_8UC1, scale, -minVal * scale);
+            return dst;
+        }
+
+        return OperatorImageDepthHelper.ConvertSingleChannelToByte(singleChannel, out _, out _);
     }
 
     private static Mat BuildEdgeMap(Mat gray)
@@ -703,14 +854,7 @@ public class TemplateMatchOperator : OperatorBase
             }
         }
 
-        return ApplyNms(fineCandidates
-                .OrderByDescending(c => c.Score)
-                .ThenByDescending(c => c.NormalizedScore)
-                .ThenBy(c => Math.Abs(c.AngleDeg))
-                .ThenBy(c => Math.Abs(c.Scale - 1.0)),
-                0.35)
-            .Take(maxMatches)
-            .ToList();
+        return ApplyNms(fineCandidates, 0.35, maxMatches);
     }
 
     private static List<TemplateMatchCandidate> EvaluatePoseCandidatesGradientVectorFullSearch(
@@ -755,14 +899,7 @@ public class TemplateMatchOperator : OperatorBase
                 pyramidLevels));
         }
 
-        return ApplyNms(directCandidates
-                .OrderByDescending(c => c.Score)
-                .ThenByDescending(c => c.NormalizedScore)
-                .ThenBy(c => Math.Abs(c.AngleDeg))
-                .ThenBy(c => Math.Abs(c.Scale - 1.0)),
-                0.35)
-            .Take(maxMatches)
-            .ToList();
+        return ApplyNms(directCandidates, 0.35, maxMatches);
     }
 
     private static List<CoarseSpatialSeed> SelectCoarseSpatialSeedsGradientVector(
@@ -885,20 +1022,12 @@ public class TemplateMatchOperator : OperatorBase
             SuppressCandidateRegion(working, maxLoc, maxVal, threshold, templateSize);
         }
 
-        return ApplyNms(candidates, 0.35)
-            .Take(maxMatches)
-            .ToList();
+        return ApplyNms(candidates, 0.35, maxMatches);
     }
 
-    private Mat? PrepareSearchMask(Dictionary<string, object>? inputs, Rect roi, Size searchSize)
+    private static Mat? PrepareSearchMask(Mat? sourceMask, Rect roi, Size searchSize)
     {
-        if (!TryGetInputImage(inputs, "Mask", out var maskWrapper) || maskWrapper == null)
-        {
-            return null;
-        }
-
-        var sourceMask = maskWrapper.GetMat();
-        if (sourceMask.Empty())
+        if (sourceMask == null || sourceMask.Empty())
         {
             return null;
         }
@@ -919,18 +1048,25 @@ public class TemplateMatchOperator : OperatorBase
 
         try
         {
-            using var grayMask = ToGray(maskRegion);
-            var resized = new Mat();
-            if (grayMask.Size() != searchSize)
+            using var rawGrayMask = OperatorImageDepthHelper.EnsureSingleChannelGray(maskRegion);
+            using var binaryMask = new Mat();
+            if (rawGrayMask.Depth() == MatType.CV_8U)
             {
-                Cv2.Resize(grayMask, resized, searchSize, 0, 0, InterpolationFlags.Nearest);
+                Cv2.Threshold(rawGrayMask, binaryMask, 1, 255, ThresholdTypes.Binary);
             }
             else
             {
-                grayMask.CopyTo(resized);
+                Cv2.Compare(rawGrayMask, Scalar.All(0.0), binaryMask, CmpType.NE);
             }
 
-            Cv2.Threshold(resized, resized, 1, 255, ThresholdTypes.Binary);
+            if (binaryMask.Size() == searchSize)
+            {
+                return binaryMask.Clone();
+            }
+
+            var resized = new Mat();
+            Cv2.Resize(binaryMask, resized, searchSize, 0, 0, InterpolationFlags.Nearest);
+            Cv2.Threshold(resized, resized, 0, 255, ThresholdTypes.Binary);
             return resized;
         }
         finally
@@ -942,32 +1078,15 @@ public class TemplateMatchOperator : OperatorBase
         }
     }
 
-    private static TemplateMatchModes ResolveMatchMethod(string method)
+    private static TemplateMatchModes ToOpenCvMatchMethod(TemplateMatchMethodKind kind) => kind switch
     {
-        return method.Trim().ToLowerInvariant() switch
-        {
-            "ncc" => TemplateMatchModes.CCoeffNormed,
-            "sqdiff" => TemplateMatchModes.SqDiff,
-            "sqdiffnormed" => TemplateMatchModes.SqDiffNormed,
-            "ccorr" => TemplateMatchModes.CCorr,
-            "ccorrnormed" => TemplateMatchModes.CCorrNormed,
-            "ccoeff" => TemplateMatchModes.CCoeff,
-            _ => TemplateMatchModes.CCoeffNormed
-        };
-    }
-
-    private PoseSearchOptions ReadPoseSearchOptions(Operator @operator)
-    {
-        var enabled = GetBoolParam(@operator, "EnablePoseSearch", false);
-        var angleStart = GetDoubleParam(@operator, "AngleStart", 0.0, min: -180.0, max: 180.0);
-        var angleExtent = GetDoubleParam(@operator, "AngleExtent", 0.0, min: 0.0, max: 360.0);
-        var angleStep = GetDoubleParam(@operator, "AngleStep", 1.0, min: 0.1, max: 45.0);
-        var scaleMin = GetDoubleParam(@operator, "ScaleMin", 1.0, min: 0.2, max: 3.0);
-        var scaleMax = GetDoubleParam(@operator, "ScaleMax", 1.0, min: 0.2, max: 3.0);
-        var scaleStep = GetDoubleParam(@operator, "ScaleStep", 0.05, min: 0.01, max: 1.0);
-        var pyramidLevels = GetIntParam(@operator, "PyramidLevels", 1, min: 1, max: 4);
-        return new PoseSearchOptions(enabled, angleStart, angleExtent, angleStep, scaleMin, scaleMax, scaleStep, pyramidLevels);
-    }
+        TemplateMatchMethodKind.SqDiff => TemplateMatchModes.SqDiff,
+        TemplateMatchMethodKind.SqDiffNormed => TemplateMatchModes.SqDiffNormed,
+        TemplateMatchMethodKind.CCorr => TemplateMatchModes.CCorr,
+        TemplateMatchMethodKind.CCorrNormed => TemplateMatchModes.CCorrNormed,
+        TemplateMatchMethodKind.CCoeff => TemplateMatchModes.CCoeff,
+        _ => TemplateMatchModes.CCoeffNormed
+    };
 
     private static List<TemplateMatchCandidate> FindFixedPoseMatches(
         Mat preparedSearch,
@@ -989,6 +1108,7 @@ public class TemplateMatchOperator : OperatorBase
         int maxMatches,
         double threshold,
         TemplateMatchModes matchMethod,
+        TemplateMatchMethodKind methodKind,
         Mat? searchMask,
         Position origin,
         PoseSearchOptions options)
@@ -1005,6 +1125,7 @@ public class TemplateMatchOperator : OperatorBase
                 maxMatches,
                 threshold,
                 matchMethod,
+                methodKind,
                 searchMask,
                 origin,
                 options.PyramidLevels);
@@ -1022,6 +1143,7 @@ public class TemplateMatchOperator : OperatorBase
             maxMatches,
             threshold,
             matchMethod,
+            methodKind,
             searchMask,
             origin,
             options,
@@ -1038,6 +1160,7 @@ public class TemplateMatchOperator : OperatorBase
                 maxMatches,
                 threshold,
                 matchMethod,
+                methodKind,
                 searchMask,
                 origin,
                 options.PyramidLevels);
@@ -1084,7 +1207,7 @@ public class TemplateMatchOperator : OperatorBase
                     : null;
 
                 using var result = new Mat();
-                MatchTemplate(localSearch, transformedTemplate.Image, result, matchMethod, transformedTemplate.Mask);
+                MatchTemplate(localSearch, transformedTemplate.Image, result, matchMethod, methodKind, transformedTemplate.Mask);
                 var localMatches = FindMatches(
                     result,
                     transformedTemplate.Image.Size(),
@@ -1105,14 +1228,7 @@ public class TemplateMatchOperator : OperatorBase
             }
         }
 
-        return ApplyNms(candidates
-                .OrderByDescending(candidate => candidate.Score)
-                .ThenByDescending(candidate => candidate.NormalizedScore)
-                .ThenBy(candidate => Math.Abs(candidate.AngleDeg))
-                .ThenBy(candidate => Math.Abs(candidate.Scale - 1.0)),
-                0.35)
-            .Take(maxMatches)
-            .ToList();
+        return ApplyNms(candidates, 0.35, maxMatches);
     }
 
     private static List<TemplateMatchCandidate> EvaluatePoseCandidatesFullSearch(
@@ -1122,6 +1238,7 @@ public class TemplateMatchOperator : OperatorBase
         int maxMatches,
         double threshold,
         TemplateMatchModes matchMethod,
+        TemplateMatchMethodKind methodKind,
         Mat? searchMask,
         Position origin,
         int pyramidLevels)
@@ -1139,7 +1256,7 @@ public class TemplateMatchOperator : OperatorBase
             }
 
             using var result = new Mat();
-            MatchTemplate(preparedSearch, transformedTemplate.Image, result, matchMethod, transformedTemplate.Mask);
+            MatchTemplate(preparedSearch, transformedTemplate.Image, result, matchMethod, methodKind, transformedTemplate.Mask);
             directCandidates.AddRange(FindMatches(
                 result,
                 transformedTemplate.Image.Size(),
@@ -1154,14 +1271,7 @@ public class TemplateMatchOperator : OperatorBase
                 pyramidLevels));
         }
 
-        return ApplyNms(directCandidates
-                .OrderByDescending(candidate => candidate.Score)
-                .ThenByDescending(candidate => candidate.NormalizedScore)
-                .ThenBy(candidate => Math.Abs(candidate.AngleDeg))
-                .ThenBy(candidate => Math.Abs(candidate.Scale - 1.0)),
-                0.35)
-            .Take(maxMatches)
-            .ToList();
+        return ApplyNms(directCandidates, 0.35, maxMatches);
     }
 
     private static List<CoarseSpatialSeed> SelectCoarseSpatialSeeds(
@@ -1170,6 +1280,7 @@ public class TemplateMatchOperator : OperatorBase
         int maxMatches,
         double threshold,
         TemplateMatchModes matchMethod,
+        TemplateMatchMethodKind methodKind,
         Mat? searchMask,
         Position origin,
         PoseSearchOptions options,
@@ -1203,7 +1314,7 @@ public class TemplateMatchOperator : OperatorBase
             }
 
             using var result = new Mat();
-            MatchTemplate(coarseSearch, transformedTemplate.Image, result, matchMethod, transformedTemplate.Mask);
+            MatchTemplate(coarseSearch, transformedTemplate.Image, result, matchMethod, methodKind, transformedTemplate.Mask);
             var matches = FindMatches(
                 result,
                 transformedTemplate.Image.Size(),
@@ -1399,9 +1510,7 @@ public class TemplateMatchOperator : OperatorBase
             SuppressCandidateRegion(working, maxLoc, maxVal, threshold, templateSize);
         }
 
-        return ApplyNms(candidates, 0.35)
-            .Take(maxMatches)
-            .ToList();
+        return ApplyNms(candidates, 0.35, maxMatches);
     }
 
     private static Mat BuildThresholdScoreMap(Mat result, TemplateMatchModes matchMethod, Size templateSize)
@@ -1628,9 +1737,17 @@ public class TemplateMatchOperator : OperatorBase
         return new TransformedTemplate(transformed, validMask);
     }
 
-    private static void MatchTemplate(Mat image, Mat template, Mat result, TemplateMatchModes matchMethod, Mat? templateMask)
+    private static void MatchTemplate(
+        Mat image,
+        Mat template,
+        Mat result,
+        TemplateMatchModes matchMethod,
+        TemplateMatchMethodKind methodKind,
+        Mat? templateMask)
     {
-        if (templateMask != null && !templateMask.Empty())
+        if (templateMask != null &&
+            !templateMask.Empty() &&
+            TemplateMatchCore.IsOpenCvMaskedTemplateMethodSupported(methodKind, out _))
         {
             Cv2.MatchTemplate(image, template, result, matchMethod, templateMask);
             return;
@@ -1713,28 +1830,18 @@ public class TemplateMatchOperator : OperatorBase
             return new SubpixelPeak(0, 0, 0);
         }
 
-        var center = scoreMap.At<float>(peak.Y, peak.X);
-        var left = scoreMap.At<float>(peak.Y, peak.X - 1);
-        var right = scoreMap.At<float>(peak.Y, peak.X + 1);
-        var top = scoreMap.At<float>(peak.Y - 1, peak.X);
-        var bottom = scoreMap.At<float>(peak.Y + 1, peak.X);
+        var fitted = TemplateMatchCore.EstimateSubpixelPeak3x3(
+            scoreMap.At<float>(peak.Y - 1, peak.X - 1),
+            scoreMap.At<float>(peak.Y - 1, peak.X),
+            scoreMap.At<float>(peak.Y - 1, peak.X + 1),
+            scoreMap.At<float>(peak.Y, peak.X - 1),
+            scoreMap.At<float>(peak.Y, peak.X),
+            scoreMap.At<float>(peak.Y, peak.X + 1),
+            scoreMap.At<float>(peak.Y + 1, peak.X - 1),
+            scoreMap.At<float>(peak.Y + 1, peak.X),
+            scoreMap.At<float>(peak.Y + 1, peak.X + 1));
 
-        var offsetX = FitParabolicOffset(left, center, right);
-        var offsetY = FitParabolicOffset(top, center, bottom);
-        var curvatureX = Math.Max(0, (2 * center) - left - right);
-        var curvatureY = Math.Max(0, (2 * center) - top - bottom);
-        return new SubpixelPeak(offsetX, offsetY, (curvatureX + curvatureY) / 2.0);
-    }
-
-    private static double FitParabolicOffset(double before, double center, double after)
-    {
-        var denominator = before - (2 * center) + after;
-        if (Math.Abs(denominator) < 1e-9)
-        {
-            return 0;
-        }
-
-        return Math.Clamp(0.5 * (before - after) / denominator, -0.5, 0.5);
+        return new SubpixelPeak(fitted.OffsetX, fitted.OffsetY, fitted.Curvature);
     }
 
     private static void SuppressCandidateRegion(Mat working, Point peakLocation, double peakScore, double threshold, Size templateSize)
@@ -1776,33 +1883,24 @@ public class TemplateMatchOperator : OperatorBase
         return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
 
-    private static IEnumerable<TemplateMatchCandidate> ApplyNms(
+    private static List<TemplateMatchCandidate> ApplyNms(
         IEnumerable<TemplateMatchCandidate> candidates,
-        double iouThreshold)
+        double iouThreshold,
+        int maxMatches)
     {
-        var selected = new List<TemplateMatchCandidate>();
-        foreach (var candidate in candidates)
-        {
-            if (selected.All(existing => CalculateIoU(existing.Bounds, candidate.Bounds) < iouThreshold))
-            {
-                selected.Add(candidate);
-            }
-        }
-
-        return selected;
-    }
-
-    private static double CalculateIoU(Rect a, Rect b)
-    {
-        var intersection = a & b;
-        if (intersection.Width <= 0 || intersection.Height <= 0)
-        {
-            return 0;
-        }
-
-        var intersectionArea = intersection.Width * intersection.Height;
-        var unionArea = (a.Width * a.Height) + (b.Width * b.Height) - intersectionArea;
-        return unionArea <= 0 ? 0 : (double)intersectionArea / unionArea;
+        return TemplateMatchCore.SelectDeterministicNms(
+            candidates,
+            static c => new TemplateMatchNmsBox(
+                c.Bounds.X,
+                c.Bounds.Y,
+                c.Bounds.Width,
+                c.Bounds.Height,
+                c.Score,
+                c.NormalizedScore,
+                c.AngleDeg,
+                c.Scale),
+            iouThreshold,
+            maxMatches);
     }
 
     private static string GetCanonicalMethodName(TemplateMatchModes method)
@@ -1901,15 +1999,12 @@ public class TemplateMatchOperator : OperatorBase
         return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, output));
     }
 
-    private Position ResolveReferenceOrigin(Operator @operator, Size templateSize)
+    private static Position ResolveReferenceOrigin(TemplateMatchParameters parameters, Size templateSize)
     {
-        var originMode = GetStringParam(@operator, "OriginMode", "Center");
-        return originMode.Trim().ToLowerInvariant() switch
+        return parameters.OriginMode switch
         {
-            "topleft" => new Position(0, 0),
-            "custom" => new Position(
-                GetDoubleParam(@operator, "OriginX", 0.0),
-                GetDoubleParam(@operator, "OriginY", 0.0)),
+            TemplateMatchOriginModeKind.TopLeft => new Position(0, 0),
+            TemplateMatchOriginModeKind.Custom => new Position(parameters.OriginX, parameters.OriginY),
             _ => new Position(templateSize.Width / 2.0, templateSize.Height / 2.0)
         };
     }

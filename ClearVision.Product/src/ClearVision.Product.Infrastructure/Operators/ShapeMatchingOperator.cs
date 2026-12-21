@@ -46,15 +46,24 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(ShapeMatchingImageContractProvider))]
+[OperatorGenerationDependency(typeof(ShapeMatchingCore))]
+[OperatorGenerationDependency(typeof(ShapeMatchingImageContractProvider))]
 [OperatorGenerationDependency(typeof(SparseGradientShapeEngine))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
+[OperatorParameterRule("TemplatePath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ResourceKind = OperatorResourceKind.TemplateResource, SatisfiedByInputPorts = new[] { "Template" }, ReasonCode = "SHAPE_MATCHING_TEMPLATE_FROM_PORT_OR_FILE")]
+[OperatorParameterRule("OriginX", DisabledWhenAll = new[] { "OriginMode!=Custom" }, HiddenWhenAll = new[] { "OriginMode!=Custom" }, IgnoredWhenAll = new[] { "OriginMode!=Custom" }, ReasonCode = "SHAPE_MATCHING_CUSTOM_ORIGIN_ONLY")]
+[OperatorParameterRule("OriginY", DisabledWhenAll = new[] { "OriginMode!=Custom" }, HiddenWhenAll = new[] { "OriginMode!=Custom" }, IgnoredWhenAll = new[] { "OriginMode!=Custom" }, ReasonCode = "SHAPE_MATCHING_CUSTOM_ORIGIN_ONLY")]
 [OperatorParameterRule("IgnorePolarity", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
 [OperatorParameterRule("MaxModelPoints", DisabledWhenAll = new[] { "MatchMode!=SparseGradient" }, HiddenWhenAll = new[] { "MatchMode!=SparseGradient" }, IgnoredWhenAll = new[] { "MatchMode!=SparseGradient" }, ReasonCode = "SHAPE_MATCHING_SPARSE_GRADIENT_ONLY")]
-[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持单通道灰度图或多通道彩色图。")]
-[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数构建旋转尺度匹配模型。")]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持 CV_8U/CV_16U/CV_32F 的 1/3/4 通道输入。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像（支持 CV_8U/CV_16U/CV_32F 的 1/3/4 通道输入）；连接后优先于 TemplatePath 参数构建旋转尺度匹配模型。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了检出目标旋转缩放边框、参考点标记及匹配分数/角度叠加文本的可视化图像。")]
 [OutputPort("Matches", "匹配列表", PortDataType.Any, Description = "匹配目标字典列表，每项包含 X/Y、XSubpixel/YSubpixel、Angle、Scale、Score、CenterX/Y、ReferenceX/Y 及 Width/Height。")]
-[OperatorParam("TemplatePath", "Template Path", "file", DefaultValue = "", Description = "离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存（上限 8 项）。")]
+[OperatorParam("TemplatePath", "Template Path", "file", DefaultValue = "", IsRequired = false, Description = "离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存（上限 8 项）。")]
 [OperatorParam("MinScore", "Min Score", "double", DefaultValue = 0.7, Min = 0.1, Max = 1.0, Description = "判定目标匹配有效的最低相似度得分阈值（0.1~1.0）。")]
 [OperatorParam("MaxMatches", "Max Matches", "int", DefaultValue = 1, Min = 1, Max = 50, Description = "经去重后单帧最多输出的有效匹配目标数量上限（1~50）。")]
 [OperatorParam("AngleStart", "Angle Start", "double", DefaultValue = -30.0, Min = -180.0, Max = 180.0, Description = "旋转搜索区间的起始角度（单位：°，范围 -180~180）。")]
@@ -90,24 +99,39 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        if (!ShapeMatchingCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
+
+        if (!ShapeMatchingCore.TryNormalizeInputPorts(inputs, out var normalizedInputs, out var portError))
+        {
+            return OperatorExecutionOutput.Failure(portError);
+        }
+
+        if (!TryGetInputImage(normalizedInputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return OperatorExecutionOutput.Failure("Search image is required.");
         }
 
-        var templatePath = GetStringParam(@operator, "TemplatePath", "");
-        var minScore = GetDoubleParam(@operator, "MinScore", 0.7, min: 0.1, max: 1.0);
-        var maxMatches = GetIntParam(@operator, "MaxMatches", 1, min: 1, max: 50);
-        var angleStart = GetDoubleParam(@operator, "AngleStart", -30.0, min: -180.0, max: 180.0);
-        var angleExtent = GetDoubleParam(@operator, "AngleExtent", 60.0, min: 0.0, max: 360.0);
-        var angleStep = GetDoubleParam(@operator, "AngleStep", 1.0, min: 0.1, max: 10.0);
-        var scaleMin = GetDoubleParam(@operator, "ScaleMin", 1.0, min: 0.2, max: 3.0);
-        var scaleMax = GetDoubleParam(@operator, "ScaleMax", 1.0, min: 0.2, max: 3.0);
-        var scaleStep = GetDoubleParam(@operator, "ScaleStep", 0.1, min: 0.01, max: 1.0);
-        var numLevels = GetIntParam(@operator, "NumLevels", 3, min: 1, max: 6);
-        var matchMode = GetStringParam(@operator, "MatchMode", "GrayTemplate");
-        var ignorePolarity = GetBoolParam(@operator, "IgnorePolarity", false);
-        var maxModelPoints = GetIntParam(@operator, "MaxModelPoints", 260, min: 40, max: 2000);
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, normalizedInputs, out var contractError))
+        {
+            return OperatorExecutionOutput.Failure(contractError);
+        }
+
+        var templatePath = parameters.TemplatePath;
+        var minScore = parameters.MinScore;
+        var maxMatches = parameters.MaxMatches;
+        var angleStart = parameters.AngleStart;
+        var angleExtent = parameters.AngleExtent;
+        var angleStep = parameters.AngleStep;
+        var scaleMin = parameters.ScaleMin;
+        var scaleMax = parameters.ScaleMax;
+        var scaleStep = parameters.ScaleStep;
+        var numLevels = parameters.NumLevels;
+        var isSparseGradient = parameters.IsSparseGradient;
+        var ignorePolarity = parameters.IgnorePolarity;
+        var maxModelPoints = parameters.MaxModelPoints;
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -118,9 +142,15 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         Mat? templateMat = null;
         RefCountedResourceCache<string, Mat>.Lease? templateLease = null;
 
-        if (TryGetInputImage(inputs, "Template", out var templateWrapper) && templateWrapper != null)
+        var hasTemplatePort = TryGetInputImage(normalizedInputs, "Template", out var templateWrapper) && templateWrapper != null;
+        if (!ShapeMatchingCore.TryResolveTemplateSource(hasTemplatePort, templatePath, out var useTemplatePort, out var templateSourceError))
         {
-            templateMat = templateWrapper.GetMat();
+            return OperatorExecutionOutput.Failure(templateSourceError);
+        }
+
+        if (useTemplatePort)
+        {
+            templateMat = templateWrapper!.GetMat();
         }
         else if (!string.IsNullOrWhiteSpace(templatePath) && File.Exists(templatePath))
         {
@@ -152,13 +182,25 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             return OperatorExecutionOutput.Failure("Template image is required (Template input or TemplatePath).");
         }
 
+        if (templateMat.Depth() == MatType.CV_32F && !Cv2.CheckRange(templateMat, quiet: true))
+        {
+            templateLease?.Dispose();
+            return OperatorExecutionOutput.Failure("IMAGE_NONFINITE_INPUT: Template CV_32F image contains NaN or Infinity.");
+        }
+
         try
         {
             return await RunCpuBoundWork(() =>
             {
                 using var srcGray = ToGray(src);
                 using var tmplGray = ToGray(templateMat);
-                var origin = ResolveReferenceOrigin(@operator, tmplGray.Size());
+                var originPos = ShapeMatchingCore.ResolveReferenceOrigin(
+                    parameters.OriginMode,
+                    tmplGray.Width,
+                    tmplGray.Height,
+                    parameters.OriginX,
+                    parameters.OriginY);
+                var origin = new Position(originPos.X, originPos.Y);
 
                 if (!HasSufficientSignal(tmplGray))
                 {
@@ -175,7 +217,6 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                     }
 
                     var angleEnd = angleStart + angleExtent;
-                    var isSparseGradient = string.Equals(matchMode.Trim(), "SparseGradient", StringComparison.OrdinalIgnoreCase);
 
                     List<MatchResult> finalMatches;
                     var modelPointCount = 0;
@@ -300,7 +341,7 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
                         { "Matches", matchResults },
                         { "MatchCount", matchResults.Count },
                         { "NumLevelsUsed", effectiveLevelsUsed },
-                        { "OriginMode", GetStringParam(@operator, "OriginMode", "Center") }
+                        { "OriginMode", parameters.CanonicalOriginMode }
                     };
 
                     if (matchResults.Count > 0)
@@ -368,12 +409,8 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         }
 
         // 跳过降采样尺寸过小导致特征点缺失的顶层，避免小模板配高 NumLevels 时粗搜直接返回空
-        const int minCoarseModelPoints = 12;
-        var topLv = levelsUsed - 1;
-        while (topLv > 0 && tmplModels[topLv].Points.Length < minCoarseModelPoints)
-        {
-            topLv--;
-        }
+        var pointCountsByLevel = tmplModels.Select(static m => m.Points.Length).ToArray();
+        var topLv = ShapeMatchingCore.ResolveEffectiveTopLevel(pointCountsByLevel, ShapeMatchingCore.MinCoarseModelPoints);
 
         var srcFields = new UnitGradientField[topLv + 1];
         for (var lv = 0; lv <= topLv; lv++)
@@ -844,20 +881,16 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
 
     private static Mat ToGray(Mat src)
     {
-        return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
-    }
-
-    private Position ResolveReferenceOrigin(Operator @operator, Size templateSize)
-    {
-        var originMode = GetStringParam(@operator, "OriginMode", "Center");
-        return originMode.Trim().ToLowerInvariant() switch
+        var single = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        if (single.Depth() == MatType.CV_8U)
         {
-            "topleft" => new Position(0, 0),
-            "custom" => new Position(
-                GetDoubleParam(@operator, "OriginX", 0.0),
-                GetDoubleParam(@operator, "OriginY", 0.0)),
-            _ => new Position(templateSize.Width / 2.0, templateSize.Height / 2.0)
-        };
+            return single;
+        }
+
+        using (single)
+        {
+            return OperatorImageDepthHelper.ConvertSingleChannelToByte(single, out _, out _);
+        }
     }
 
     private static (List<Mat> srcPyramid, List<Mat> tmplPyramid) BuildPyramids(Mat srcGray, Mat tmplGray, int requestedLevels)
@@ -889,122 +922,31 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         return (srcPyramid, tmplPyramid);
     }
 
-    private static double ComputeLevelAngleStep(double baseStep, int level)
-    {
-        return Math.Clamp(baseStep * Math.Pow(2, level), baseStep, 90.0);
-    }
+    private static double ComputeLevelAngleStep(double baseStep, int level) =>
+        ShapeMatchingCore.ComputeLevelAngleStep(baseStep, level);
 
-    private static double ComputeLevelScaleStep(double baseStep, int level)
-    {
-        return Math.Clamp(baseStep * Math.Pow(2, level), baseStep, 1.0);
-    }
+    private static double ComputeLevelScaleStep(double baseStep, int level) =>
+        ShapeMatchingCore.ComputeLevelScaleStep(baseStep, level);
 
-    private static List<double> BuildAngleRange(double start, double end, double step)
-    {
-        var safeStep = Math.Max(0.1, step);
-        var angles = new List<double>();
+    private static List<double> BuildAngleRange(double start, double end, double step) =>
+        ShapeMatchingCore.BuildAngleRange(start, end, step);
 
-        if (end < start)
-        {
-            (start, end) = (end, start);
-        }
-
-        for (var angle = start; angle <= end + 1e-9; angle += safeStep)
-        {
-            angles.Add(Math.Round(angle, 4));
-        }
-
-        if (angles.Count == 0)
-        {
-            angles.Add(Math.Round(start, 4));
-        }
-
-        return angles;
-    }
-
-    private static List<double> BuildScaleRange(double minScale, double maxScale, double step)
-    {
-        var safeStep = Math.Max(0.01, step);
-        if (maxScale < minScale)
-        {
-            (minScale, maxScale) = (maxScale, minScale);
-        }
-
-        var scales = new List<double>();
-        for (var scale = minScale; scale <= maxScale + 1e-9; scale += safeStep)
-        {
-            scales.Add(Math.Round(scale, 4));
-        }
-
-        if (scales.Count == 0)
-        {
-            scales.Add(Math.Round(minScale, 4));
-        }
-
-        return scales;
-    }
+    private static List<double> BuildScaleRange(double minScale, double maxScale, double step) =>
+        ShapeMatchingCore.BuildScaleRange(minScale, maxScale, step);
 
     private static List<double> BuildRefinedAngles(
         IReadOnlyCollection<MatchResult> matches,
         double start,
         double end,
-        double step)
-    {
-        var safeStep = Math.Max(0.1, step);
-        if (matches.Count == 0)
-        {
-            return BuildAngleRange(start, end, safeStep);
-        }
-
-        var selected = matches
-            .OrderByDescending(m => m.Score)
-            .Take(8)
-            .ToList();
-
-        var values = new SortedSet<double>();
-        foreach (var match in selected)
-        {
-            var localStart = Math.Max(start, match.Angle - (2 * safeStep));
-            var localEnd = Math.Min(end, match.Angle + (2 * safeStep));
-            for (var angle = localStart; angle <= localEnd + 1e-9; angle += safeStep)
-            {
-                values.Add(Math.Round(angle, 4));
-            }
-        }
-
-        return values.ToList();
-    }
+        double step) =>
+        ShapeMatchingCore.BuildRefinedAngles(matches.Select(static m => (m.Angle, m.Score)).ToArray(), start, end, step);
 
     private static List<double> BuildRefinedScales(
         IReadOnlyCollection<MatchResult> matches,
         double minScale,
         double maxScale,
-        double step)
-    {
-        var safeStep = Math.Max(0.01, step);
-        if (matches.Count == 0)
-        {
-            return BuildScaleRange(minScale, maxScale, safeStep);
-        }
-
-        var selected = matches
-            .OrderByDescending(m => m.Score)
-            .Take(8)
-            .ToList();
-
-        var values = new SortedSet<double>();
-        foreach (var match in selected)
-        {
-            var localStart = Math.Max(minScale, match.Scale - (2 * safeStep));
-            var localEnd = Math.Min(maxScale, match.Scale + (2 * safeStep));
-            for (var scale = localStart; scale <= localEnd + 1e-9; scale += safeStep)
-            {
-                values.Add(Math.Round(scale, 4));
-            }
-        }
-
-        return values.ToList();
-    }
+        double step) =>
+        ShapeMatchingCore.BuildRefinedScales(matches.Select(static m => (m.Scale, m.Score)).ToArray(), minScale, maxScale, step);
 
     private List<MatchResult> MatchByTransforms(
         Mat srcGray,
@@ -1578,15 +1520,16 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
 
     private static Mat RotateImageExpanded(Mat src, double angle, InterpolationFlags interpolation)
     {
-        var center = new Point2f(src.Width / 2f, src.Height / 2f);
+        var exactCenter = ShapeMatchingCore.ComputeExactRotationCenter(src.Width, src.Height);
+        var center = new Point2f((float)exactCenter.X, (float)exactCenter.Y);
         using var rotMatrix = Cv2.GetRotationMatrix2D(center, angle, 1.0);
         var cos = Math.Abs(rotMatrix.Get<double>(0, 0));
         var sin = Math.Abs(rotMatrix.Get<double>(0, 1));
         var boundWidth = Math.Max(1, (int)Math.Ceiling((src.Height * sin) + (src.Width * cos)));
         var boundHeight = Math.Max(1, (int)Math.Ceiling((src.Height * cos) + (src.Width * sin)));
 
-        rotMatrix.Set(0, 2, rotMatrix.Get<double>(0, 2) + (boundWidth / 2.0) - center.X);
-        rotMatrix.Set(1, 2, rotMatrix.Get<double>(1, 2) + (boundHeight / 2.0) - center.Y);
+        rotMatrix.Set(0, 2, rotMatrix.Get<double>(0, 2) + (boundWidth * 0.5) - exactCenter.X);
+        rotMatrix.Set(1, 2, rotMatrix.Get<double>(1, 2) + (boundHeight * 0.5) - exactCenter.Y);
 
         var rotated = new Mat();
         Cv2.WarpAffine(
@@ -1615,32 +1558,15 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
 
     private static TransformGeometry ComputeTransformGeometry(Size sourceSize, double angle, double scale, Position origin)
     {
-        var center = new Point2d(sourceSize.Width / 2.0, sourceSize.Height / 2.0);
-        using var rotationMatrix = Cv2.GetRotationMatrix2D(new Point2f((float)center.X, (float)center.Y), angle, 1.0);
-        var cos = Math.Abs(rotationMatrix.Get<double>(0, 0));
-        var sin = Math.Abs(rotationMatrix.Get<double>(0, 1));
-        var boundWidth = Math.Max(1, (int)Math.Ceiling((sourceSize.Height * sin) + (sourceSize.Width * cos)));
-        var boundHeight = Math.Max(1, (int)Math.Ceiling((sourceSize.Height * cos) + (sourceSize.Width * sin)));
-
-        rotationMatrix.Set(0, 2, rotationMatrix.Get<double>(0, 2) + (boundWidth / 2.0) - center.X);
-        rotationMatrix.Set(1, 2, rotationMatrix.Get<double>(1, 2) + (boundHeight / 2.0) - center.Y);
-
-        var scaledMatrix = new[]
-        {
-            new[] { rotationMatrix.Get<double>(0, 0) * scale, rotationMatrix.Get<double>(0, 1) * scale, rotationMatrix.Get<double>(0, 2) * scale },
-            new[] { rotationMatrix.Get<double>(1, 0) * scale, rotationMatrix.Get<double>(1, 1) * scale, rotationMatrix.Get<double>(1, 2) * scale }
-        };
-
+        var core = ShapeMatchingCore.ComputeTransformGeometry(
+            sourceSize.Width,
+            sourceSize.Height,
+            angle,
+            scale,
+            new ShapeMatchingPoint2D(origin.X, origin.Y));
         return new TransformGeometry(
-            ApplyAffine(scaledMatrix, center),
-            ApplyAffine(scaledMatrix, new Point2d(origin.X, origin.Y)));
-    }
-
-    private static Point2d ApplyAffine(IReadOnlyList<double[]> matrix, Point2d point)
-    {
-        return new Point2d(
-            (matrix[0][0] * point.X) + (matrix[0][1] * point.Y) + matrix[0][2],
-            (matrix[1][0] * point.X) + (matrix[1][1] * point.Y) + matrix[1][2]);
+            new Point2d(core.CenterOffset.X, core.CenterOffset.Y),
+            new Point2d(core.ReferenceOffset.X, core.ReferenceOffset.Y));
     }
 
     private static void BinarizeMask(Mat mask)
@@ -1660,65 +1586,81 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
             return new List<MatchResult>();
         }
 
-        var sorted = matches
-            .OrderByDescending(m => m.Score)
-            .ThenBy(m => m.Y)
-            .ThenBy(m => m.X)
-            .ThenBy(m => m.Angle)
-            .ThenBy(m => m.Scale)
-            .ToList();
-        var result = new List<MatchResult>(sorted.Count);
-        var suppressed = new bool[sorted.Count];
-
-        for (var i = 0; i < sorted.Count; i++)
+        var boxes = matches
+            .Select(static m => new ShapeMatchingBox(m.X, m.Y, m.Width, m.Height, m.Angle, m.Scale, m.Score))
+            .ToArray();
+        var keptIndices = ShapeMatchingCore.SelectNonMaxSuppressedIndices(boxes, iouThreshold);
+        var result = new List<MatchResult>(keptIndices.Count);
+        foreach (var index in keptIndices)
         {
-            if (suppressed[i])
-            {
-                continue;
-            }
-
-            var best = sorted[i];
-            result.Add(best);
-
-            for (var j = i + 1; j < sorted.Count; j++)
-            {
-                if (suppressed[j])
-                {
-                    continue;
-                }
-
-                if (CalculateIoU(best, sorted[j]) >= iouThreshold)
-                {
-                    suppressed[j] = true;
-                }
-            }
+            result.Add(matches[index]);
         }
 
         return result;
     }
 
-    private static float CalculateIoU(MatchResult a, MatchResult b)
-    {
-        var rectA = new Rect(a.X, a.Y, a.Width, a.Height);
-        var rectB = new Rect(b.X, b.Y, b.Width, b.Height);
-
-        var intersection = Rect.Intersect(rectA, rectB);
-        if (intersection.Width <= 0 || intersection.Height <= 0)
-        {
-            return 0f;
-        }
-
-        var interArea = intersection.Width * intersection.Height;
-        var unionArea = (rectA.Width * rectA.Height) + (rectB.Width * rectB.Height) - interArea;
-        return unionArea <= 0 ? 0f : (float)interArea / unionArea;
-    }
-
     private static void DrawMatchResult(Mat image, MatchResult match)
     {
+        if (image.Empty())
+        {
+            return;
+        }
+
+        // 大画布 (span > 8192 或坐标靠近上限) 使用局部 SubMat 相对坐标绘制，防 OpenCV XY_SHIFT=16 定点溢出。
+        var needsSubCanvas =
+            image.Width > ShapeMatchingCore.MaxSafeDrawingSpan ||
+            image.Height > ShapeMatchingCore.MaxSafeDrawingSpan ||
+            match.Width > ShapeMatchingCore.MaxSafeDrawingSpan ||
+            match.Height > ShapeMatchingCore.MaxSafeDrawingSpan ||
+            Math.Abs(match.X) > ShapeMatchingCore.MaxSafeDrawingSpan ||
+            Math.Abs(match.Y) > ShapeMatchingCore.MaxSafeDrawingSpan;
+
+        if (needsSubCanvas)
+        {
+            if (!ShapeMatchingCore.TryComputeSafeSubCanvasRect(
+                    image.Width,
+                    image.Height,
+                    match.X,
+                    match.Y,
+                    match.Width,
+                    match.Height,
+                    padding: 32,
+                    out var subX,
+                    out var subY,
+                    out var subW,
+                    out var subH))
+            {
+                return;
+            }
+
+            if (subW > ShapeMatchingCore.MaxSafeDrawingSpan || subH > ShapeMatchingCore.MaxSafeDrawingSpan)
+            {
+                // 超大框退化为四条边裁剪绘制，避免单矩形跨度溢出。
+                return;
+            }
+
+            using var sub = new Mat(image, new Rect(subX, subY, subW, subH));
+            var relRect = new Rect(match.X - subX, match.Y - subY, match.Width, match.Height);
+            Cv2.Rectangle(sub, relRect, new Scalar(0, 255, 0), 2);
+            var relCenter = new Point(
+                (int)Math.Round(match.X - subX + (match.Width * 0.5)),
+                (int)Math.Round(match.Y - subY + (match.Height * 0.5)));
+            Cv2.Circle(sub, relCenter, 4, new Scalar(0, 0, 255), -1);
+            Cv2.PutText(
+                sub,
+                $"{match.Score:F2}@{match.Angle:F1}/x{match.Scale:F2}",
+                new Point(Math.Max(0, relRect.X), Math.Max(12, relRect.Y - 6)),
+                HersheyFonts.HersheySimplex,
+                0.45,
+                new Scalar(255, 0, 0),
+                1);
+            return;
+        }
+
         var rect = new Rect(match.X, match.Y, match.Width, match.Height);
         Cv2.Rectangle(image, rect, new Scalar(0, 255, 0), 2);
 
-        var center = new Point((int)(match.X + (match.Width / 2.0)), (int)(match.Y + (match.Height / 2.0)));
+        var center = new Point((int)Math.Round(match.X + (match.Width * 0.5)), (int)Math.Round(match.Y + (match.Height * 0.5)));
         Cv2.Circle(image, center, 4, new Scalar(0, 0, 255), -1);
 
         Cv2.PutText(
@@ -1772,60 +1714,8 @@ public class ShapeMatchingOperator : OperatorBase, IDisposable
         return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, additionalData));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var minScore = GetDoubleParam(@operator, "MinScore", 0.7);
-        if (minScore < 0.1 || minScore > 1.0)
-        {
-            return ValidationResult.Invalid("MinScore must be between 0.1 and 1.0.");
-        }
-
-        var maxMatches = GetIntParam(@operator, "MaxMatches", 1);
-        if (maxMatches < 1 || maxMatches > 50)
-        {
-            return ValidationResult.Invalid("MaxMatches must be between 1 and 50.");
-        }
-
-        var angleStep = GetDoubleParam(@operator, "AngleStep", 1.0);
-        if (angleStep < 0.1 || angleStep > 10.0)
-        {
-            return ValidationResult.Invalid("AngleStep must be between 0.1 and 10.0.");
-        }
-
-        var scaleMin = GetDoubleParam(@operator, "ScaleMin", 1.0);
-        var scaleMax = GetDoubleParam(@operator, "ScaleMax", 1.0);
-        if (scaleMin < 0.2 || scaleMin > 3.0 || scaleMax < 0.2 || scaleMax > 3.0 || scaleMin > scaleMax)
-        {
-            return ValidationResult.Invalid("ScaleMin/ScaleMax must be within [0.2, 3.0] and ScaleMin <= ScaleMax.");
-        }
-
-        var scaleStep = GetDoubleParam(@operator, "ScaleStep", 0.1);
-        if (scaleStep < 0.01 || scaleStep > 1.0)
-        {
-            return ValidationResult.Invalid("ScaleStep must be between 0.01 and 1.0.");
-        }
-
-        var numLevels = GetIntParam(@operator, "NumLevels", 3);
-        if (numLevels < 1 || numLevels > 6)
-        {
-            return ValidationResult.Invalid("NumLevels must be between 1 and 6.");
-        }
-
-        var matchMode = GetStringParam(@operator, "MatchMode", "GrayTemplate").Trim();
-        if (!string.Equals(matchMode, "GrayTemplate", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(matchMode, "SparseGradient", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("MatchMode must be GrayTemplate or SparseGradient.");
-        }
-
-        var maxModelPoints = GetIntParam(@operator, "MaxModelPoints", 260);
-        if (maxModelPoints < 40 || maxModelPoints > 2000)
-        {
-            return ValidationResult.Invalid("MaxModelPoints must be between 40 and 2000.");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ShapeMatchingCore.ValidateParameters(@operator);
 
     private sealed class MatchResult
     {
