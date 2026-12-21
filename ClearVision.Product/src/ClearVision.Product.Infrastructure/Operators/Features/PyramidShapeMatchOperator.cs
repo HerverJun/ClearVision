@@ -74,8 +74,13 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
     private const int MaxMatcherCacheEntries = 8;
     private readonly RefCountedResourceCache<string, IShapeMatcher> _matcherCache = new(
         defaultCapacity: MaxMatcherCacheEntries, disposeResource: static matcher => matcher.Dispose(), comparer: StringComparer.Ordinal);
+    private readonly RefCountedResourceCache<string, CachedPyramidOfflineTemplate> _offlineTemplateCache = new(
+        defaultCapacity: MaxMatcherCacheEntries, disposeResource: static entry => entry.Dispose(), comparer: StringComparer.Ordinal);
+    private int _offlineTemplateDecodeCount;
 
     internal int CachedMatcherCount => _matcherCache.Count;
+    internal int CachedOfflineTemplateCount => _offlineTemplateCache.Count;
+    internal int OfflineTemplateDecodeCount => Volatile.Read(ref _offlineTemplateDecodeCount);
     public override OperatorType OperatorType => OperatorType.PyramidShapeMatch;
 
     public PyramidShapeMatchOperator(ILogger<PyramidShapeMatchOperator> logger) : base(logger) { }
@@ -115,27 +120,30 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
             return await RunCpuBoundWork(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Mat? loadedFromFile = null;
+                RefCountedResourceCache<string, CachedPyramidOfflineTemplate>.Lease? offlineLease = null;
                 string? offlineFileKey = null;
+                Mat? searchWorking = null;
+                Mat? ownedTemplateWorking = null;
                 try
                 {
-                    var rawTemplate = templateFromInput;
-                    if (rawTemplate == null)
+                    Mat templateWorking;
+                    string workingTemplateHash;
+                    if (templateFromInput == null)
                     {
-                        loadedFromFile = ReadTemplateImage(p.TemplatePath);
-                        if (loadedFromFile == null || loadedFromFile.Empty())
-                            return OperatorExecutionOutput.Failure($"无法加载模板图像: {p.TemplatePath}");
-                        if (!TryValidateOfflineTemplateMat(loadedFromFile, out var templateError))
-                            return OperatorExecutionOutput.Failure(templateError);
                         offlineFileKey = BuildTemplateFileKey(p.TemplatePath);
-                        rawTemplate = loadedFromFile;
+                        if (!TryAcquireOfflineTemplate(p.TemplatePath, offlineFileKey, out offlineLease, out var templateError))
+                            return OperatorExecutionOutput.Failure(templateError);
+                        (searchWorking, templateWorking, ownedTemplateWorking, workingTemplateHash) =
+                            PrepareWorkingImagePairWithCachedOffline(srcImage, offlineLease!.Resource);
+                    }
+                    else
+                    {
+                        (searchWorking, ownedTemplateWorking) = PrepareWorkingImagePair(srcImage, templateFromInput);
+                        templateWorking = ownedTemplateWorking;
+                        workingTemplateHash = ResourceFingerprint.ComputeMatPixelHash(templateWorking);
                     }
 
-                    var (searchWorking, templateWorking) = PrepareWorkingImagePair(srcImage, rawTemplate);
-                    using (searchWorking)
-                    using (templateWorking)
                     {
-                        var workingTemplateHash = ResourceFingerprint.ComputeMatPixelHash(templateWorking);
                         var templateKey = offlineFileKey != null
                             ? $"{offlineFileKey}|work8u:{workingTemplateHash}"
                             : $"input:{workingTemplateHash}";
@@ -219,7 +227,7 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
                         }
                     }
                 }
-                finally { loadedFromFile?.Dispose(); }
+                finally { ownedTemplateWorking?.Dispose(); searchWorking?.Dispose(); offlineLease?.Dispose(); }
             }, cancellationToken);
         }
         catch (OperationCanceledException) { throw; }
@@ -518,7 +526,143 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
     }
 
     public override ValidationResult ValidateParameters(Operator @operator) => PyramidShapeMatchCore.ValidateParameters(@operator);
-    public void Dispose() { _matcherCache.Dispose(); GC.SuppressFinalize(this); }
+    private bool TryAcquireOfflineTemplate(
+        string templatePath,
+        string offlineFileKey,
+        out RefCountedResourceCache<string, CachedPyramidOfflineTemplate>.Lease? lease,
+        out string error)
+    {
+        lease = null;
+        error = string.Empty;
+        if (_offlineTemplateCache.TryAcquire(offlineFileKey, out var hitLease))
+        {
+            lease = hitLease;
+            return true;
+        }
+
+        string? failure = null;
+        try
+        {
+            lease = _offlineTemplateCache.GetOrAdd(offlineFileKey, _ =>
+            {
+                Interlocked.Increment(ref _offlineTemplateDecodeCount);
+                var loaded = ReadTemplateImage(templatePath);
+                if (loaded == null || loaded.Empty())
+                {
+                    loaded?.Dispose();
+                    failure = $"无法加载模板图像: {templatePath}";
+                    throw new InvalidOperationException("__PYR_OFFLINE_FAIL__");
+                }
+
+                if (!TryValidateOfflineTemplateMat(loaded, out var validationErr))
+                {
+                    loaded.Dispose();
+                    failure = validationErr;
+                    throw new InvalidOperationException("__PYR_OFFLINE_FAIL__");
+                }
+
+                return BuildCachedOfflineTemplate(loaded);
+            });
+            return true;
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "__PYR_OFFLINE_FAIL__" && failure != null)
+        {
+            error = failure;
+            return false;
+        }
+    }
+
+    private static CachedPyramidOfflineTemplate BuildCachedOfflineTemplate(Mat rawOwned)
+    {
+        Mat? working8U = null;
+        Mat? luma = null;
+        try
+        {
+            var depth = rawOwned.Depth();
+            if (depth == MatType.CV_8U)
+            {
+                working8U = EnsureWorking8U(rawOwned);
+                rawOwned.Dispose();
+                var hash = ResourceFingerprint.ComputeMatPixelHash(working8U);
+                var res = new CachedPyramidOfflineTemplate(depth, null, 0.0, 255.0, working8U, hash);
+                working8U = null;
+                return res;
+            }
+
+            luma = EnsureDepthSafeSingleChannelGray(rawOwned);
+            rawOwned.Dispose();
+            Cv2.MinMaxLoc(luma, out double minT, out double maxT);
+            working8U = ScaleSingleChannelToByte(luma, minT, maxT);
+            var indepHash = ResourceFingerprint.ComputeMatPixelHash(working8U);
+            var entry = new CachedPyramidOfflineTemplate(depth, luma, minT, maxT, working8U, indepHash);
+            luma = null;
+            working8U = null;
+            return entry;
+        }
+        catch
+        {
+            working8U?.Dispose();
+            luma?.Dispose();
+            rawOwned.Dispose();
+            throw;
+        }
+    }
+
+    private static (Mat SearchWorking, Mat TemplateWorking, Mat? OwnedTemplateWorking, string WorkingTemplateHash)
+        PrepareWorkingImagePairWithCachedOffline(Mat searchSrc, CachedPyramidOfflineTemplate cached)
+    {
+        var searchDepth = searchSrc.Depth();
+        if (searchDepth != MatType.CV_8U && searchDepth == cached.OriginalDepth && cached.SingleChannelLuma != null)
+        {
+            using var searchSingle = EnsureDepthSafeSingleChannelGray(searchSrc);
+            Cv2.MinMaxLoc(searchSingle, out double minS, out double maxS);
+            var jointMin = Math.Min(minS, cached.LumaMin);
+            var jointMax = Math.Max(maxS, cached.LumaMax);
+            var search8 = ScaleSingleChannelToByte(searchSingle, jointMin, jointMax);
+            Mat? jointTemplate8 = null;
+            try
+            {
+                jointTemplate8 = ScaleSingleChannelToByte(cached.SingleChannelLuma, jointMin, jointMax);
+                var hash = ResourceFingerprint.ComputeMatPixelHash(jointTemplate8);
+                return (search8, jointTemplate8, jointTemplate8, hash);
+            }
+            catch
+            {
+                search8.Dispose();
+                jointTemplate8?.Dispose();
+                throw;
+            }
+        }
+
+        var searchNorm = searchDepth == MatType.CV_8U
+            ? EnsureWorking8U(searchSrc)
+            : ConvertNon8UToByteSingleChannel(searchSrc);
+        return (searchNorm, cached.IndependentWorking8U, null, cached.IndependentWorking8UHash);
+    }
+
+    private sealed class CachedPyramidOfflineTemplate(
+        MatType originalDepth,
+        Mat? singleChannelLuma,
+        double lumaMin,
+        double lumaMax,
+        Mat independentWorking8U,
+        string independentWorking8UHash) : IDisposable
+    {
+        public MatType OriginalDepth { get; } = originalDepth;
+        public Mat? SingleChannelLuma { get; } = singleChannelLuma;
+        public double LumaMin { get; } = lumaMin;
+        public double LumaMax { get; } = lumaMax;
+        public Mat IndependentWorking8U { get; } = independentWorking8U;
+        public string IndependentWorking8UHash { get; } = independentWorking8UHash;
+
+        public void Dispose()
+        {
+            IndependentWorking8U.Dispose();
+            SingleChannelLuma?.Dispose();
+        }
+    }
+
+    public void Dispose() { _matcherCache.Dispose(); _offlineTemplateCache.Dispose(); GC.SuppressFinalize(this); }
 
     private sealed class PyramidShapeDescriptorAdapter : IShapeMatcher
     {

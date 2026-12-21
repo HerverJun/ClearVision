@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T10:05:56.1564048+00:00",
-  "generationFingerprint": "38FDC0889059D77F1BF4340DB03A8FCF1B76E0F2A99A50180D787B344D4EEE1A",
+  "generatedAt": "2026-12-21T13:33:33.6947635+00:00",
+  "generationFingerprint": "041CEF933F6A31C38E13DB5730D495421238BCB7BAB711619F9669D3B562D92E",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -31513,7 +31513,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "AF6DC6B1A7A10114C92EDE01431E2FDD58A9D69E6B157A4746F5B4FD6A62E5C5",
+      "generationFingerprint": "B7195DCA8C200402605AA817FC13C62325BAD7150BCAEE2BD8ED8845DF2A8339",
       "docPath": "算子资料/算子名片/GradientShapeMatch.md"
     },
     {
@@ -36602,7 +36602,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchImageContractProvider"
       ],
-      "generationFingerprint": "17CB0F7AC77E1B9A328A4E633B520E16B684656E45762C3DC371D297A5304DE3",
+      "generationFingerprint": "9F69601E38DD0F6B548FDE6713B7E47BAF2DA2655E27597C0AEE73BDF37FB05F",
       "docPath": "算子资料/算子名片/PyramidShapeMatch.md"
     },
     {

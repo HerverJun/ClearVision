@@ -513,4 +513,52 @@ public sealed class GradientShapeMatchOperatorTests
         Cv2.CvtColor(bgr, dst, channels == 1 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGR2BGRA);
         return dst;
     }
+
+    [Fact]
+    public async Task ExecuteAsync_RepeatedOfflineTemplateExecutions_ShouldDecodeTemplateOnlyOnceWhenCacheEnabled()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"grad_offline_cache_{Guid.NewGuid():N}.png");
+        try
+        {
+            using var templateMat = CreateAsymmetricLTemplate(48, 48);
+            Cv2.ImWrite(tempPath, templateMat);
+
+            using var sceneMat = new Mat(140, 160, MatType.CV_8UC3, Scalar.Black);
+            using (var roi = new Mat(sceneMat, new Rect(50, 40, 48, 48)))
+            {
+                templateMat.CopyTo(roi);
+            }
+
+            using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+            var op = new Operator("grad_offline_cached", OperatorType.GradientShapeMatch, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("TemplatePath", tempPath, "file"));
+            op.AddParameter(TestHelpers.CreateParameter("EnableCache", true, "bool"));
+            op.AddParameter(TestHelpers.CreateParameter("AngleRange", 10, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("MinScore", 75.0, "double"));
+
+            for (var i = 0; i < 3; i++)
+            {
+                using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+                var res = await sut.ExecuteAsync(op, new Dictionary<string, object>
+                {
+                    ["Image"] = sceneWrapper.AddRef()
+                });
+                res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+                Convert.ToBoolean(res.OutputData!["IsMatch"]).Should().BeTrue();
+                (res.OutputData["Image"] as ImageWrapper)?.Dispose();
+            }
+
+            sut.OfflineTemplateDecodeCount.Should().Be(1);
+            sut.CachedOfflineTemplateCount.Should().Be(1);
+            sut.CachedMatcherCount.Should().Be(1);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
 }

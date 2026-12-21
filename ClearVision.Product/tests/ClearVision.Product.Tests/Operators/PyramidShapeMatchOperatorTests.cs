@@ -547,6 +547,22 @@ public sealed class PyramidShapeMatchOperatorTests
             {
                 ReleaseOutputImages(result.OutputData);
             }
+
+            var secondResult = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = new ImageWrapper(scene16.Clone())
+            });
+            try
+            {
+                Assert.True(secondResult.IsSuccess, secondResult.ErrorMessage);
+                Assert.True((bool)secondResult.OutputData!["IsMatch"]);
+                Assert.Equal(1, sut.OfflineTemplateDecodeCount);
+                Assert.Equal(1, sut.CachedOfflineTemplateCount);
+            }
+            finally
+            {
+                ReleaseOutputImages(secondResult.OutputData);
+            }
         }
         finally
         {

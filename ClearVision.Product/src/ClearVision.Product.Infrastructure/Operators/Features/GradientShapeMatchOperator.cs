@@ -85,8 +85,15 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         defaultCapacity: MaxMatcherCacheEntries,
         disposeResource: static entry => entry.Dispose(),
         comparer: StringComparer.Ordinal);
+    private readonly RefCountedResourceCache<string, CachedOfflineTemplate> _offlineTemplateCache = new(
+        defaultCapacity: MaxMatcherCacheEntries,
+        disposeResource: static entry => entry.Dispose(),
+        comparer: StringComparer.Ordinal);
+    private int _offlineTemplateDecodeCount;
 
     internal int CachedMatcherCount => _matcherCache.Count;
+    internal int CachedOfflineTemplateCount => _offlineTemplateCache.Count;
+    internal int OfflineTemplateDecodeCount => Volatile.Read(ref _offlineTemplateDecodeCount);
     internal int RetiredCacheEntryCount => _matcherCache.RetiredCount;
 
     public override OperatorType OperatorType => OperatorType.GradientShapeMatch;
@@ -120,26 +127,23 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
                 return Task.FromResult(OperatorExecutionOutput.Failure("输入模板图像为空"));
         }
 
-        Mat? decodedOfflineTemplate = null;
+        OfflineTemplateLease? offlineTemplateLease = null;
         try
         {
-            var templateSource = templateFromInput;
-            if (templateSource == null)
+            if (templateFromInput == null)
             {
                 if (string.IsNullOrWhiteSpace(p.TemplatePath) || !File.Exists(p.TemplatePath))
                     return Task.FromResult(OperatorExecutionOutput.Failure("未提供模板图像或路径"));
-                decodedOfflineTemplate = Cv2.ImDecode(File.ReadAllBytes(p.TemplatePath), ImreadModes.Unchanged);
-                if (decodedOfflineTemplate.Empty())
-                    return Task.FromResult(OperatorExecutionOutput.Failure("离线模板图像解码失败或为空"));
-                if (!TryValidateOfflineTemplateMat(decodedOfflineTemplate, out var offlineError))
+                if (!TryAcquireOfflineTemplate(p.TemplatePath, p.EnableCache, out offlineTemplateLease, out var offlineError))
                     return Task.FromResult(OperatorExecutionOutput.Failure(offlineError));
-                templateSource = decodedOfflineTemplate;
             }
 
-            var (searchGray8, templateGray8) = PrepareMatchImagePair(srcImage, templateSource);
+            var (searchGray8, templateGray8, ownedTemplateGray8, precomputedTemplateHash) = offlineTemplateLease != null
+                ? PrepareMatchImagePairWithCachedOffline(srcImage, offlineTemplateLease.Entry)
+                : PrepareMatchImagePairWithInput(srcImage, templateFromInput!);
             try
             {
-                using var lease = GetOrCreateModel(p, templateGray8, cancellationToken);
+                using var lease = GetOrCreateModel(p, templateGray8, precomputedTemplateHash, cancellationToken);
                 if (!GradientShapeMatchCore.TryValidateSearchRegionForModel(searchRoi, lease.Entry.Model, out var fitError))
                     return Task.FromResult(OperatorExecutionOutput.Failure(fitError));
 
@@ -182,7 +186,7 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
             finally
             {
                 searchGray8.Dispose();
-                templateGray8.Dispose();
+                ownedTemplateGray8?.Dispose();
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -196,13 +200,17 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         }
         finally
         {
-            decodedOfflineTemplate?.Dispose();
+            offlineTemplateLease?.Dispose();
         }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator) => GradientShapeMatchCore.ValidateParameters(@operator);
 
-    private MatcherLease GetOrCreateModel(GradientParsedParameters p, Mat templateGray8, CancellationToken cancellationToken)
+    private MatcherLease GetOrCreateModel(
+        GradientParsedParameters p,
+        Mat templateGray8,
+        string? precomputedTemplateHash,
+        CancellationToken cancellationToken)
     {
         if (!p.EnableCache)
         {
@@ -210,13 +218,175 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
             return new MatcherLease(null, uncached);
         }
 
-        var cacheKey = BuildCacheKey(p, templateGray8);
+        var cacheKey = BuildCacheKey(p, templateGray8, precomputedTemplateHash);
         if (_matcherCache.TryAcquire(cacheKey, out var cachedLease))
             return new MatcherLease(cachedLease, null);
 
         var lease = _matcherCache.GetOrAdd(cacheKey, _ =>
             CreateTrainedModelEntry(p, templateGray8, cancellationToken));
         return new MatcherLease(lease, null);
+    }
+
+    private bool TryAcquireOfflineTemplate(
+        string templatePath,
+        bool enableCache,
+        out OfflineTemplateLease? lease,
+        out string error)
+    {
+        lease = null;
+        error = string.Empty;
+
+        if (!enableCache)
+        {
+            if (!TryDecodeOfflineTemplateEntry(templatePath, out var standalone, out error))
+                return false;
+            lease = new OfflineTemplateLease(null, standalone);
+            return true;
+        }
+
+        string fileKey;
+        try
+        {
+            fileKey = BuildOfflineTemplateFileKey(templatePath);
+        }
+        catch (Exception ex)
+        {
+            error = $"离线模板读取失败: {ex.Message}";
+            return false;
+        }
+
+        if (_offlineTemplateCache.TryAcquire(fileKey, out var hitLease))
+        {
+            lease = new OfflineTemplateLease(hitLease, null);
+            return true;
+        }
+
+        string? decodeFailure = null;
+        try
+        {
+            var cacheLease = _offlineTemplateCache.GetOrAdd(fileKey, _ =>
+            {
+                if (!TryDecodeOfflineTemplateEntry(templatePath, out var entry, out var err))
+                {
+                    decodeFailure = err;
+                    throw new InvalidOperationException("__GRAD_OFFLINE_DECODE_FAIL__");
+                }
+
+                return entry!;
+            });
+            lease = new OfflineTemplateLease(cacheLease, null);
+            return true;
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "__GRAD_OFFLINE_DECODE_FAIL__" && decodeFailure != null)
+        {
+            error = decodeFailure;
+            return false;
+        }
+    }
+
+    private bool TryDecodeOfflineTemplateEntry(
+        string templatePath,
+        out CachedOfflineTemplate? entry,
+        out string error)
+    {
+        entry = null;
+        Mat? decoded = null;
+        Mat? luma = null;
+        Mat? independentGray8 = null;
+        try
+        {
+            var bytes = File.ReadAllBytes(templatePath);
+            if (bytes.Length == 0)
+            {
+                error = "离线模板图像解码失败或为空";
+                return false;
+            }
+
+            Interlocked.Increment(ref _offlineTemplateDecodeCount);
+            decoded = Cv2.ImDecode(bytes, ImreadModes.Unchanged);
+            if (decoded.Empty())
+            {
+                error = "离线模板图像解码失败或为空";
+                return false;
+            }
+
+            if (!TryValidateOfflineTemplateMat(decoded, out error))
+                return false;
+
+            var originalDepth = decoded.Depth();
+            luma = EnsureDepthSafeSingleChannelGray(decoded);
+            decoded.Dispose();
+            decoded = null;
+
+            if (originalDepth == MatType.CV_8U)
+            {
+                var hash = ResourceFingerprint.ComputeMatPixelHash(luma);
+                entry = new CachedOfflineTemplate(originalDepth, luma, 0.0, 255.0, luma, hash, ownsIndependentGray8: false);
+                luma = null;
+                return true;
+            }
+
+            Cv2.MinMaxLoc(luma, out double minT, out double maxT);
+            independentGray8 = QuantizeLumaTo8U(luma, minT, maxT);
+            var independentHash = ResourceFingerprint.ComputeMatPixelHash(independentGray8);
+            entry = new CachedOfflineTemplate(originalDepth, luma, minT, maxT, independentGray8, independentHash, ownsIndependentGray8: true);
+            luma = null;
+            independentGray8 = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"离线模板图像解码失败: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            independentGray8?.Dispose();
+            luma?.Dispose();
+            decoded?.Dispose();
+        }
+    }
+
+    private static string BuildOfflineTemplateFileKey(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var sha = Convert.ToHexString(SHA256.HashData(stream));
+        return $"{ResourceFingerprint.BuildFileMetadataKey(path)}|{sha}";
+    }
+
+    private static (Mat SearchGray8, Mat TemplateGray8, Mat? OwnedTemplateGray8, string? PrecomputedTemplateHash)
+        PrepareMatchImagePairWithInput(Mat searchSrc, Mat templateSrc)
+    {
+        var (search8, template8) = PrepareMatchImagePair(searchSrc, templateSrc);
+        return (search8, template8, template8, null);
+    }
+
+    private static (Mat SearchGray8, Mat TemplateGray8, Mat? OwnedTemplateGray8, string? PrecomputedTemplateHash)
+        PrepareMatchImagePairWithCachedOffline(Mat searchSrc, CachedOfflineTemplate cachedTemplate)
+    {
+        var searchDepth = searchSrc.Depth();
+        using var searchLuma = EnsureDepthSafeSingleChannelGray(searchSrc);
+
+        if (searchDepth != MatType.CV_8U && searchDepth == cachedTemplate.OriginalDepth)
+        {
+            Cv2.MinMaxLoc(searchLuma, out double minS, out double maxS);
+            var jointMin = Math.Min(minS, cachedTemplate.LumaMin);
+            var jointMax = Math.Max(maxS, cachedTemplate.LumaMax);
+            var search8 = QuantizeLumaTo8U(searchLuma, jointMin, jointMax);
+            try
+            {
+                var jointTemplate8 = QuantizeLumaTo8U(cachedTemplate.SingleChannelLuma, jointMin, jointMax);
+                return (search8, jointTemplate8, jointTemplate8, null);
+            }
+            catch
+            {
+                search8.Dispose();
+                throw;
+            }
+        }
+
+        var independentSearch8 = ConvertLumaTo8U(searchLuma);
+        return (independentSearch8, cachedTemplate.IndependentGray8, null, cachedTemplate.IndependentGray8Hash);
     }
 
     private static CachedMatcherEntry CreateTrainedModelEntry(GradientParsedParameters p, Mat templateGray8, CancellationToken cancellationToken)
@@ -569,16 +739,59 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         return output;
     }
 
-    private static string BuildCacheKey(GradientParsedParameters p, Mat templateGray8)
+    private static string BuildCacheKey(GradientParsedParameters p, Mat templateGray8, string? precomputedHash)
     {
-        var hash = ResourceFingerprint.ComputeMatPixelHash(templateGray8);
+        var hash = precomputedHash ?? ResourceFingerprint.ComputeMatPixelHash(templateGray8);
         return $"gray8:{templateGray8.Width}x{templateGray8.Height}x{(int)templateGray8.Type()}:{hash}:{p.AngleRange}:{p.AngleStep}:{p.MagnitudeThreshold}";
     }
 
     public void Dispose()
     {
         _matcherCache.Dispose();
+        _offlineTemplateCache.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    private sealed class CachedOfflineTemplate(
+        MatType originalDepth,
+        Mat singleChannelLuma,
+        double lumaMin,
+        double lumaMax,
+        Mat independentGray8,
+        string independentGray8Hash,
+        bool ownsIndependentGray8) : IDisposable
+    {
+        public MatType OriginalDepth { get; } = originalDepth;
+        public Mat SingleChannelLuma { get; } = singleChannelLuma;
+        public double LumaMin { get; } = lumaMin;
+        public double LumaMax { get; } = lumaMax;
+        public Mat IndependentGray8 { get; } = independentGray8;
+        public string IndependentGray8Hash { get; } = independentGray8Hash;
+
+        public void Dispose()
+        {
+            if (ownsIndependentGray8)
+            {
+                IndependentGray8.Dispose();
+            }
+
+            SingleChannelLuma.Dispose();
+        }
+    }
+
+    private sealed class OfflineTemplateLease(
+        RefCountedResourceCache<string, CachedOfflineTemplate>.Lease? cacheLease,
+        CachedOfflineTemplate? standaloneEntry) : IDisposable
+    {
+        private RefCountedResourceCache<string, CachedOfflineTemplate>.Lease? _cacheLease = cacheLease;
+        private CachedOfflineTemplate? _standaloneEntry = standaloneEntry;
+        public CachedOfflineTemplate Entry { get; } = cacheLease != null ? cacheLease.Resource : standaloneEntry!;
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _cacheLease, null)?.Dispose();
+            Interlocked.Exchange(ref _standaloneEntry, null)?.Dispose();
+        }
     }
 
     private sealed class CachedMatcherEntry(GradientTrainedModel model) : IDisposable

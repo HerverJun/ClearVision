@@ -41,8 +41,8 @@
 - `GradientShapeMatchCore + OpenCvSharp.Cv2.Sobel（8 方向区间量化、零点锚定旋转模板库、由粗到精峰值搜索与方向椭圆 NMS）`
 - `Cv2.Sobel`
 - `Cv2.ImDecode`
-- `Cv2.CheckRange`
 - `Cv2.MinMaxLoc`
+- `Cv2.CheckRange`
 - `Cv2.Split`
 - `Cv2.Add`
 - `Cv2.Compare`
@@ -51,7 +51,7 @@
 - `Cv2.PutText`
 - `File.Exists`
 - `File.ReadAllBytes`
-- `OperatorImageDepthHelper.EnsureSingleChannelGray`
+- `File.OpenRead`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -146,7 +146,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AF6DC6B1A7A10114C92EDE01431E2FDD58A9D69E6B157A4746F5B4FD6A62E5C5`
+- 组合指纹 (Generation Fingerprint)：`B7195DCA8C200402605AA817FC13C62325BAD7150BCAEE2BD8ED8845DF2A8339`
 - `type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint`
 - `type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchImageContractProvider`
@@ -183,7 +183,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 13 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 12 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：中等光照变化下轮廓边缘清晰的刚性零件或标识定位。
