@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.3.0` |
+| 版本 (Version) | `1.4.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将源图像与模板转换至指定匹配域（原始灰度、Otsu 自适应 Canny 边缘、Sobel 归一化梯度幅值或逐像素单位归一化梯度向量场 NGVC），支持固定位姿滑动相关或启用 EnablePoseSearch 执行空间-姿态金字塔旋转尺度粗精搜索；对响应峰进行局部二次插值提取亚像素偏移与峰曲率，并以 IoU 非极大值抑制输出最多 MaxMatches 个目标。
+- 核心实现策略：将源图像与模板转换至指定匹配域（原始灰度、Otsu 自适应 Canny 边缘、Sobel 归一化梯度幅值或逐像素单位归一化梯度向量场 NGVC），支持固定位姿滑动相关或启用 EnablePoseSearch 执行空间-姿态金字塔旋转尺度粗精搜索；对响应峰进行 3x3 局部二次曲面插值（含 Hessian 退化保护）提取亚像素偏移与峰曲率，并以确定性 IoU 非极大值抑制输出最多 MaxMatches 个目标。
 - 先校验必填输入：`Image`、`Template`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`Mask`。
 - 参数解析覆盖 20 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,20 +37,20 @@
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `OpenCvSharp.Cv2.MatchTemplate (Gray/Edge/Gradient) + 逐像素单位梯度向量互相关 (NGVC) + 二次曲面亚像素插值 + IoU NMS`
-- `OperatorBase.Get*Param(...)`
+- `OpenCvSharp.Cv2.MatchTemplate (Gray/Edge/Gradient) + 逐像素单位梯度向量互相关 (NGVC) + 3x3 二次曲面亚像素插值 + 确定性 IoU NMS`
 - `Cv2.MatchTemplate`
 - `Cv2.Rectangle`
 - `Cv2.DrawMarker`
 - `Cv2.PutText`
+- `Cv2.CheckRange`
+- `Cv2.Line`
+- `Cv2.MinMaxLoc`
 - `Cv2.GaussianBlur`
 - `Cv2.Threshold`
 - `Cv2.Canny`
 - `Cv2.Sobel`
 - `Cv2.Magnitude`
 - `Cv2.Normalize`
-- `Cv2.GetStructuringElement`
-- `Cv2.Erode`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -105,37 +105,46 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| `AngleExtent` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
-| `AngleStart` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
-| `AngleStep` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `AngleExtent` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `AngleStart` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `AngleStep` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
 | `Method` | metadata; - | visible: -; hidden: ALL(Domain == GradientVector) | enabled: -; disabled: ALL(Domain == GradientVector) | ALL(Domain == GradientVector) | - | - | `TEMPLATE_MATCHING_METHOD_FIXED_FOR_GRADIENT_VECTOR` |
-| `OriginX` | metadata; ALL(OriginMode == Custom) | visible: -; hidden: ALL(OriginMode != Custom) | enabled: -; disabled: ALL(OriginMode != Custom) | ALL(OriginMode != Custom) | - | - | `TEMPLATE_MATCHING_CUSTOM_ORIGIN` |
-| `OriginY` | metadata; ALL(OriginMode == Custom) | visible: -; hidden: ALL(OriginMode != Custom) | enabled: -; disabled: ALL(OriginMode != Custom) | ALL(OriginMode != Custom) | - | - | `TEMPLATE_MATCHING_CUSTOM_ORIGIN` |
-| `PyramidLevels` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
-| `RoiHeight` | metadata; ALL(UseRoi == true) | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
-| `RoiWidth` | metadata; ALL(UseRoi == true) | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
-| `RoiX` | metadata; - | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
-| `RoiY` | metadata; - | visible: -; hidden: ALL(UseRoi == false) | enabled: -; disabled: ALL(UseRoi == false) | ALL(UseRoi == false) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
-| `ScaleMax` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
-| `ScaleMin` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
-| `ScaleStep` | metadata; ALL(EnablePoseSearch == true) | visible: -; hidden: ALL(EnablePoseSearch == false) | enabled: -; disabled: ALL(EnablePoseSearch == false) | ALL(EnablePoseSearch == false) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `OriginX` | metadata; - | visible: -; hidden: ALL(OriginMode != Custom) | enabled: -; disabled: ALL(OriginMode != Custom) | ALL(OriginMode != Custom) | - | - | `TEMPLATE_MATCHING_CUSTOM_ORIGIN` |
+| `OriginY` | metadata; - | visible: -; hidden: ALL(OriginMode != Custom) | enabled: -; disabled: ALL(OriginMode != Custom) | ALL(OriginMode != Custom) | - | - | `TEMPLATE_MATCHING_CUSTOM_ORIGIN` |
+| `PyramidLevels` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `RoiHeight` | metadata; - | visible: -; hidden: ALL(UseRoi != true) | enabled: -; disabled: ALL(UseRoi != true) | ALL(UseRoi != true) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiWidth` | metadata; - | visible: -; hidden: ALL(UseRoi != true) | enabled: -; disabled: ALL(UseRoi != true) | ALL(UseRoi != true) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiX` | metadata; - | visible: -; hidden: ALL(UseRoi != true) | enabled: -; disabled: ALL(UseRoi != true) | ALL(UseRoi != true) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `RoiY` | metadata; - | visible: -; hidden: ALL(UseRoi != true) | enabled: -; disabled: ALL(UseRoi != true) | ALL(UseRoi != true) | - | - | `TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED` |
+| `ScaleMax` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `ScaleMin` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
+| `ScaleStep` | metadata; - | visible: -; hidden: ALL(EnablePoseSearch != true) | enabled: -; disabled: ALL(EnablePoseSearch != true) | ALL(EnablePoseSearch != true) | - | - | `TEMPLATE_MATCHING_POSE_SEARCH` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Mask` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Template` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Exact support for CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels (9 allowed, 19 rejected, 0 unknown). | Color and high-depth inputs are normalized to single-channel CV_8UC1 before matching; CV_32F rejects NaN and Infinity. | Output Image is CV_8UC3 visualization canvas; geometric outputs are pixel-space coordinates. | CV_32F inputs reject non-finite values fail-closed via CheckRange. | RejectNonFiniteFor32F | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Mask` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Exact support for CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels (9 allowed, 19 rejected, 0 unknown). | Color and high-depth inputs are normalized to single-channel CV_8UC1 before matching; CV_32F rejects NaN and Infinity. | Output Image is CV_8UC3 visualization canvas; geometric outputs are pixel-space coordinates. | CV_32F inputs reject non-finite values fail-closed via CheckRange. | RejectNonFiniteFor32F | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Template` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Exact support for CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels (9 allowed, 19 rejected, 0 unknown). | Color and high-depth inputs are normalized to single-channel CV_8UC1 before matching; CV_32F rejects NaN and Infinity. | Output Image is CV_8UC3 visualization canvas; geometric outputs are pixel-space coordinates. | CV_32F inputs reject non-finite values fail-closed via CheckRange. | RejectNonFiniteFor32F | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
-| `Mask` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Mask` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
-| `Template` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Template` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8SC1, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC3, CV_64FC4 | Bit depths CV_8S, CV_16S, CV_32S, and CV_64F are not supported by TemplateMatchOperator (supported: CV_8U, CV_16U, CV_32F). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC1 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedSupport` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedConversion` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedConversion` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC2, CV_8SC2, CV_16UC2, CV_16SC2, CV_32SC2, CV_32FC2, CV_64FC2 | Two-channel images are not supported by TemplateMatchOperator (supported channels: 1, 3, 4). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Mask` | Default | CV_8SC1, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC3, CV_64FC4 | Bit depths CV_8S, CV_16S, CV_32S, and CV_64F are not supported by TemplateMatchOperator (supported: CV_8U, CV_16U, CV_32F). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Mask` | Default | CV_8UC1 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedSupport` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Mask` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedConversion` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Mask` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedConversion` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Mask` | Default | CV_8UC2, CV_8SC2, CV_16UC2, CV_16SC2, CV_32SC2, CV_32FC2, CV_64FC2 | Two-channel images are not supported by TemplateMatchOperator (supported channels: 1, 3, 4). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8SC1, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC3, CV_64FC4 | Bit depths CV_8S, CV_16S, CV_32S, and CV_64F are not supported by TemplateMatchOperator (supported: CV_8U, CV_16U, CV_32F). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8UC1 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedSupport` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedConversion` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | CV_8U, CV_16U, and CV_32F with 1, 3, or 4 channels are accepted and converted to single-channel grayscale prior to matching. | `Allowed` | `VerifiedConversion` | C3/C4 inputs are converted to grayscale; CV_16U and CV_32F inputs are scaled to CV_8UC1 via OperatorImageDepthHelper.EnsureSingleChannelGray. | Visualization Output Image is always CV_8UC3; coordinates and scores are floating-point scalars. | 8-bit 0..255 working domain; CV_32F inputs reject NaN and Infinity fail-closed. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Template` | Default | CV_8UC2, CV_8SC2, CV_16UC2, CV_16SC2, CV_32SC2, CV_32FC2, CV_64FC2 | Two-channel images are not supported by TemplateMatchOperator (supported channels: 1, 3, 4). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -143,8 +152,12 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F402DCAC5167C02BC73D632B1C09984876735EF9EC94B96E286439309E8DD02C`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`DD499B7D35C534160BD2DE44FB847F2032BFC3E083229B0FB76B8A5FC4446593`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.TemplateMatchCore`
+- `type:ClearVision.Product.Infrastructure.Operators.TemplateMatchImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -169,7 +182,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 12 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：位移为主或小范围旋转缩放下的印刷标识、丝印图案、电子元器件与基准 Mark 点高精度定位。
@@ -182,11 +195,13 @@
 1. 模板图像宽高不得超过源图像或有效搜索 ROI 尺寸，否则直接返回执行失败。
 2. 当 Domain 选为 GradientVector 时，底层固定采用归一化梯度向量点积相关，Method 参数不参与计算。
 3. SqDiff 与 SqDiffNormed 原始响应越小越优，算子已将其统一映射为越大越优的 NormalizedScore（0~1）与 Threshold 比较。
-4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+4. OpenCV 原生带模板掩膜的 MatchTemplate 仅支持 SqDiff 与 CCorrNormed；其余方法在姿态搜索时回退为分数图掩膜过滤。
+5. 输入图像、模板与可选搜索掩膜均要求 CV_8U/CV_16U/CV_32F 且通道数为 1/3/4；CV_32F 输入若含 NaN/Infinity 将直接 Fail-Closed 拦截。
+6. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+7. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+8. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.3.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.4.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -2,7 +2,6 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
-using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.Logging;
 
 namespace ClearVision.Product.Infrastructure.Operators;
@@ -12,8 +11,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "融合深度学习与传统视觉检测结果，输出最终判定。",
     CategoryId = OperatorCategoryId.DefectDetection,
     IconName = "voting",
-    Version = "1.0.1"
+    Version = "1.1.0"
 )]
+[OperatorGenerationDependency(typeof(DualModalVotingCore))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/DetectionResultAdapter.cs")]
 [AlgorithmInfo(
     Name = "深度学习与传统视觉双模态决策融合",
     CoreApi = "DetectionResultAdapter 决策归一化 -> OK 后验概率映射 -> 多策略加权/一致性/置信度择优融合",
@@ -34,7 +35,8 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[]
     {
         "当两路输入同时缺失或均无法被 DetectionResultAdapter 解析时，算子直接返回执行失败；仅单路缺失时缺失路按失败（OK 概率 0.5、标签置信度 0）参与计算。",
-        "在 WeightedAverage 策略下，参数校验要求 DLWeight + TraditionalWeight 之和与 1.0 的偏差不超过 0.01。"
+        "在 WeightedAverage 策略下，参数校验与执行期均要求 DLWeight + TraditionalWeight 之和与 1.0 的偏差不超过 0.01。",
+        "若任一已解析分支的置信度为非有限值（NaN 或 ±Infinity），算子立即失败并返回错误诊断。"
     }
 )]
 [InputPort("DLResult", "深度学习结果", PortDataType.Any, IsRequired = true, Description = "深度学习分支的判定结果（支持布尔值、DetectionResult、检测列表或含 IsOk/Confidence 的结果字典）。")]
@@ -48,6 +50,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("ConfidenceThreshold", "Confidence threshold", "double", DefaultValue = 0.5, Min = 0.0, Max = 1.0, Description = "WeightedAverage 模式下加权 OK 概率判定为良品（IsOk=true）所需的最低阈值（0.0~1.0）。")]
 [OperatorParam("OkOutputValue", "OK output value", "string", DefaultValue = "1", Description = "当最终融合判定 IsOk 为 true 时写入 JudgmentValue 输出端口的字符串值（默认 1）。")]
 [OperatorParam("NgOutputValue", "NG output value", "string", DefaultValue = "0", Description = "当最终融合判定 IsOk 为 false 时写入 JudgmentValue 输出端口的字符串值（默认 0）。")]
+[OperatorParameterRule("DLWeight", DisabledWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, HiddenWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, IgnoredWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, ReasonCode = "DUAL_MODAL_WEIGHT_ONLY_IN_WEIGHTED_AVERAGE")]
+[OperatorParameterRule("TraditionalWeight", DisabledWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, HiddenWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, IgnoredWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, ReasonCode = "DUAL_MODAL_WEIGHT_ONLY_IN_WEIGHTED_AVERAGE")]
+[OperatorParameterRule("ConfidenceThreshold", DisabledWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, HiddenWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, IgnoredWhenAll = new[] { "VotingStrategy!=WeightedAverage" }, ReasonCode = "DUAL_MODAL_THRESHOLD_ONLY_IN_WEIGHTED_AVERAGE")]
 public class DualModalVotingOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.DualModalVoting;
@@ -62,193 +67,42 @@ public class DualModalVotingOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var strategy = GetStringParam(@operator, "VotingStrategy", "WeightedAverage");
-        var normalizedStrategy = NormalizeStrategy(strategy);
-        var dlWeight = GetDoubleParam(@operator, "DLWeight", 0.6);
-        var traditionalWeight = GetDoubleParam(@operator, "TraditionalWeight", 0.4);
-        var confidenceThreshold = GetDoubleParam(@operator, "ConfidenceThreshold", 0.5);
-        var okValue = GetStringParam(@operator, "OkOutputValue", "1");
-        var ngValue = GetStringParam(@operator, "NgOutputValue", "0");
-
-        var dlResult = ExtractDetectionResult(inputs, "DLResult");
-        var traditionalResult = ExtractDetectionResult(inputs, "TraditionalResult");
-
-        if (dlResult == null && traditionalResult == null)
+        if (!DualModalVotingCore.TryResolveParameters(@operator, out var parameters, out var parameterError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("No valid detection result input was received."));
+            return Task.FromResult(OperatorExecutionOutput.Failure(parameterError));
         }
 
-        dlResult ??= DetectionResult.Failed("Deep learning result was not received.");
-        traditionalResult ??= DetectionResult.Failed("Traditional result was not received.");
-
-        var dlOkProbability = ToOkProbability(dlResult);
-        var traditionalOkProbability = ToOkProbability(traditionalResult);
-
-        bool isOk;
-        double confidence;
-        string details;
-
-        switch (normalizedStrategy)
+        if (!DualModalVotingCore.TryNormalizeInputs(inputs, out var normalizedInputs, out var inputError))
         {
-            case "WeightedAverage":
-            {
-                var totalWeight = dlWeight + traditionalWeight;
-                if (totalWeight <= 1e-12)
-                {
-                    return Task.FromResult(OperatorExecutionOutput.Failure("WeightedAverage requires DLWeight + TraditionalWeight > 0."));
-                }
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputError));
+        }
 
-                var weightedOkProbability =
-                    (dlOkProbability * dlWeight + traditionalOkProbability * traditionalWeight) / totalWeight;
-                isOk = weightedOkProbability >= confidenceThreshold;
-                confidence = ToOutputConfidence(isOk, weightedOkProbability);
-                details =
-                    $"WeightedAverage: DLOkProb={dlOkProbability:F2}*{dlWeight} + TraditionalOkProb={traditionalOkProbability:F2}*{traditionalWeight} -> OkProb={weightedOkProbability:F2}, DecisionConf={confidence:F2}";
-                break;
-            }
-
-            case "Unanimous":
-            {
-                isOk = dlResult.IsOk && traditionalResult.IsOk;
-                var unanimousOkProbability = Math.Min(dlOkProbability, traditionalOkProbability);
-                confidence = ToOutputConfidence(isOk, unanimousOkProbability);
-                details =
-                    $"Unanimous: DL={dlResult.IsOk}/{GetLabelConfidence(dlResult):F2}, Traditional={traditionalResult.IsOk}/{GetLabelConfidence(traditionalResult):F2}, DecisionConf={confidence:F2}";
-                break;
-            }
-
-            case "Majority":
-            {
-                if (dlResult.IsOk == traditionalResult.IsOk)
-                {
-                    isOk = dlResult.IsOk;
-                    var majorityOkProbability = (dlOkProbability + traditionalOkProbability) / 2.0;
-                    confidence = ToOutputConfidence(isOk, majorityOkProbability);
-                }
-                else if (GetLabelConfidence(dlResult) >= GetLabelConfidence(traditionalResult))
-                {
-                    isOk = dlResult.IsOk;
-                    confidence = GetLabelConfidence(dlResult);
-                }
-                else
-                {
-                    isOk = traditionalResult.IsOk;
-                    confidence = GetLabelConfidence(traditionalResult);
-                }
-
-                details = $"Majority: IsOk={isOk}, DecisionConf={confidence:F2}";
-                break;
-            }
-
-            case "PrioritizeDeepLearning":
-                isOk = dlResult.IsOk;
-                confidence = GetLabelConfidence(dlResult);
-                details = $"PrioritizeDeepLearning: IsOk={isOk}, DecisionConf={confidence:F2}";
-                break;
-
-            case "PrioritizeTraditional":
-                isOk = traditionalResult.IsOk;
-                confidence = GetLabelConfidence(traditionalResult);
-                details = $"PrioritizeTraditional: IsOk={isOk}, DecisionConf={confidence:F2}";
-                break;
-
-            default:
-                return Task.FromResult(OperatorExecutionOutput.Failure($"Unsupported voting strategy: {strategy}"));
+        if (!DualModalVotingCore.TryExecute(parameters, normalizedInputs, out var decision, out var executionError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(executionError));
         }
 
         var outputData = new Dictionary<string, object>
         {
-            { "IsOk", isOk },
-            { "Confidence", confidence },
-            { "JudgmentValue", isOk ? okValue : ngValue }
+            { "IsOk", decision.IsOk },
+            { "Confidence", decision.Confidence },
+            { "JudgmentValue", decision.JudgmentValue }
         };
 
         Logger.LogInformation(
             "[DualModalVoting] Voting completed. Strategy: {Strategy}, IsOk: {IsOk}, Confidence: {Confidence:F2}, Details: {Details}",
-            normalizedStrategy,
-            isOk,
-            confidence,
-            details);
+            decision.Strategy,
+            decision.IsOk,
+            decision.Confidence,
+            decision.Details);
 
         return Task.FromResult(OperatorExecutionOutput.Success(outputData));
     }
 
-    private static DetectionResult? ExtractDetectionResult(Dictionary<string, object>? inputs, string key)
-    {
-        if (inputs == null || !inputs.TryGetValue(key, out var value) || value == null)
-        {
-            return null;
-        }
-
-        return DetectionResultAdapter.TryCreateDecision(value, out var decision)
-            ? DetectionResult.Success(decision.IsOk, decision.Confidence)
-            : null;
-    }
-
-    private static double ToOkProbability(DetectionResult result)
-    {
-        if (!result.IsSuccess)
-        {
-            return 0.5;
-        }
-
-        var labelConfidence = GetLabelConfidence(result);
-        return result.IsOk ? labelConfidence : 1.0 - labelConfidence;
-    }
-
-    private static double GetLabelConfidence(DetectionResult result)
-    {
-        return result.IsSuccess
-            ? Math.Clamp(result.Confidence, 0.0, 1.0)
-            : 0.0;
-    }
-
-    private static double ToOutputConfidence(bool isOk, double okProbability)
-    {
-        var normalizedOkProbability = Math.Clamp(okProbability, 0.0, 1.0);
-        return isOk ? normalizedOkProbability : 1.0 - normalizedOkProbability;
-    }
-
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var strategy = GetStringParam(@operator, "VotingStrategy", "WeightedAverage");
-        var normalizedStrategy = NormalizeStrategy(strategy);
-
-        if (normalizedStrategy == null)
-        {
-            return ValidationResult.Invalid($"VotingStrategy must be one of: {string.Join(", ", ValidStrategies)}");
-        }
-
-        var dlWeight = GetDoubleParam(@operator, "DLWeight", 0.6, 0.0, 1.0);
-        var traditionalWeight = GetDoubleParam(@operator, "TraditionalWeight", 0.4, 0.0, 1.0);
-        var weightSum = dlWeight + traditionalWeight;
-
-        if (normalizedStrategy == "WeightedAverage" && weightSum <= 1e-12)
-        {
-            return ValidationResult.Invalid("WeightedAverage requires DLWeight + TraditionalWeight > 0.");
-        }
-
-        if (normalizedStrategy == "WeightedAverage" && Math.Abs(weightSum - 1.0) > 0.01)
-        {
-            return ValidationResult.Invalid(
-                $"In WeightedAverage mode, DLWeight ({dlWeight}) + TraditionalWeight ({traditionalWeight}) must be approximately 1.0 (current={weightSum:F2}).");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static readonly string[] ValidStrategies =
-    [
-        "Unanimous",
-        "Majority",
-        "WeightedAverage",
-        "PrioritizeDeepLearning",
-        "PrioritizeTraditional"
-    ];
-
-    private static string? NormalizeStrategy(string? strategy)
-    {
-        return ValidStrategies.FirstOrDefault(
-            valid => valid.Equals(strategy?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return DualModalVotingCore.TryResolveParameters(@operator, out _, out var errorMessage)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(errorMessage);
     }
 }

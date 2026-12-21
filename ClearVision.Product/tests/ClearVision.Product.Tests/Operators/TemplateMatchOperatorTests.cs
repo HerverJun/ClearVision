@@ -897,4 +897,225 @@ public class TemplateMatchOperatorTests
         Cv2.WarpAffine(sourceMask, transformed, matrix, new Size(boundWidth, boundHeight), InterpolationFlags.Nearest, BorderTypes.Constant, Scalar.Black);
         return transformed;
     }
+
+    // ---- Added B9 depth-audit tests (all existing tests above preserved verbatim) ----
+
+    private sealed class WindowsOnlyFactAttribute : FactAttribute
+    {
+        public WindowsOnlyFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Skip = "Requires Windows OpenCvSharp native runtime.";
+            }
+        }
+    }
+
+    [Fact]
+    public void ValidateParameters_WithUnknownMethodOrDomain_ShouldReturnInvalid()
+    {
+        var badMethodOp = new Operator("tm_bad_method", OperatorType.TemplateMatching, 0, 0);
+        badMethodOp.AddParameter(TestHelpers.CreateParameter("Method", "InvalidMethod", "string"));
+        _operator.ValidateParameters(badMethodOp).IsValid.Should().BeFalse();
+
+        var badDomainOp = new Operator("tm_bad_domain", OperatorType.TemplateMatching, 0, 0);
+        badDomainOp.AddParameter(TestHelpers.CreateParameter("Domain", "InvalidDomain", "string"));
+        _operator.ValidateParameters(badDomainOp).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ValidateParameters_WithDirtyInactiveConditionalParams_ShouldRemainValid()
+    {
+        var op = new Operator("tm_dirty_inactive", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("UseRoi", false, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiX", -99, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiWidth", -10, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("OriginMode", "Center", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("OriginX", "NaN", "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EnablePoseSearch", false, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 0.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMin", 3.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("ScaleMax", 0.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("PyramidLevels", 99, "int"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithFrameworkInjectedParametersButMissingRequiredPorts_ShouldFailOnMissingImageNotInjectedParams()
+    {
+        var op = new Operator("tm_flow_injected", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeffNormed", "enum"));
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Threshold"] = 0.8,
+            ["Method"] = "CCoeffNormed",
+            ["__spatial_context"] = "ctx"
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("未提供输入图像");
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithFlowExecutorInjectedParametersInInputs_ShouldMatchSuccessfully()
+    {
+        using var tpl = CreatePatternTemplate();
+        using var src = new Mat(140, 140, MatType.CV_8UC3, Scalar.Black);
+        CopyTemplate(src, tpl, 48, 52);
+
+        var op = new Operator("tm_flow_e2e", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.75, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeffNormed", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Gray", "enum"));
+
+        var flowInputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Threshold"] = 0.75,
+            ["Method"] = "CCoeffNormed",
+            ["Domain"] = "Gray",
+            ["__spatial_context"] = "propagated-ctx",
+            ["Image"] = new ImageWrapper(src.Clone()),
+            ["Template"] = new ImageWrapper(tpl.Clone())
+        };
+
+        var result = await _operator.ExecuteAsync(op, flowInputs);
+        using var outImg = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithSupportedDepthAndChannelMatrix_ShouldSucceed()
+    {
+        var layouts = new[]
+        {
+            MatType.CV_8UC1, MatType.CV_8UC3, MatType.CV_8UC4,
+            MatType.CV_16UC1, MatType.CV_16UC3, MatType.CV_16UC4,
+            MatType.CV_32FC1, MatType.CV_32FC3, MatType.CV_32FC4
+        };
+
+        using var baseTpl = CreatePatternTemplate();
+        using var baseSrc = new Mat(140, 140, MatType.CV_8UC3, Scalar.Black);
+        CopyTemplate(baseSrc, baseTpl, 52, 46);
+
+        foreach (var matType in layouts)
+        {
+            var depth = matType.Depth;
+            var channels = matType.Channels;
+            using var src = ConvertLayout(baseSrc, depth, channels);
+            using var tpl = ConvertLayout(baseTpl, depth, channels);
+            using var srcWrap = new ImageWrapper(src.Clone());
+            using var tplWrap = new ImageWrapper(tpl.Clone());
+
+            var op = new Operator($"tm_layout_{depth}_{channels}", OperatorType.TemplateMatching, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.7, "double"));
+
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = srcWrap,
+                ["Template"] = tplWrap
+            });
+            using var outImg = result.OutputData?["Image"] as IDisposable;
+
+            result.IsSuccess.Should().BeTrue($"layout {matType} failed: {result.ErrorMessage}");
+            result.OutputData!["IsMatch"].Should().Be(true);
+            (result.OutputData["Image"] as ImageWrapper)!.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithNonFiniteFloatInputs_ShouldFailClosed()
+    {
+        using var baseTpl = CreatePatternTemplate();
+        using var baseSrc = new Mat(120, 120, MatType.CV_8UC1, Scalar.Black);
+        using var tplGray = new Mat();
+        Cv2.CvtColor(baseTpl, tplGray, ColorConversionCodes.BGR2GRAY);
+        CopyTemplate(baseSrc, tplGray, 40, 40);
+
+        using var srcF = new Mat();
+        using var tplF = new Mat();
+        baseSrc.ConvertTo(srcF, MatType.CV_32FC1, 1.0 / 255.0);
+        tplGray.ConvertTo(tplF, MatType.CV_32FC1, 1.0 / 255.0);
+
+        // NaN in Image
+        using (var badSrc = srcF.Clone())
+        {
+            badSrc.Set(5, 5, float.NaN);
+            using var srcWrap = new ImageWrapper(badSrc.Clone());
+            using var tplWrap = new ImageWrapper(tplF.Clone());
+            var res = await _operator.ExecuteAsync(new Operator("tm_nan_img", OperatorType.TemplateMatching, 0, 0), new Dictionary<string, object>
+            {
+                ["Image"] = srcWrap,
+                ["Template"] = tplWrap
+            });
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain(TemplateMatchCore.FailureCodeNonFiniteInput);
+        }
+
+        // Infinity in Template
+        using (var badTpl = tplF.Clone())
+        {
+            badTpl.Set(2, 2, float.PositiveInfinity);
+            using var srcWrap = new ImageWrapper(srcF.Clone());
+            using var tplWrap = new ImageWrapper(badTpl.Clone());
+            var res = await _operator.ExecuteAsync(new Operator("tm_inf_tpl", OperatorType.TemplateMatching, 0, 0), new Dictionary<string, object>
+            {
+                ["Image"] = srcWrap,
+                ["Template"] = tplWrap
+            });
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain(TemplateMatchCore.FailureCodeNonFiniteInput);
+        }
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithUnsupportedDepthOrChannels_ShouldFailClosed()
+    {
+        using var tpl = new Mat(24, 24, MatType.CV_64FC1, Scalar.All(0.5));
+        using var src = new Mat(80, 80, MatType.CV_64FC1, Scalar.All(0.1));
+        using var srcWrap = new ImageWrapper(src.Clone());
+        using var tplWrap = new ImageWrapper(tpl.Clone());
+
+        var res = await _operator.ExecuteAsync(new Operator("tm_64f", OperatorType.TemplateMatching, 0, 0), new Dictionary<string, object>
+        {
+            ["Image"] = srcWrap,
+            ["Template"] = tplWrap
+        });
+        res.IsSuccess.Should().BeFalse();
+
+        using var tplC2 = new Mat(24, 24, MatType.CV_8UC2, Scalar.All(100));
+        using var srcC2 = new Mat(80, 80, MatType.CV_8UC2, Scalar.All(50));
+        using var srcC2Wrap = new ImageWrapper(srcC2.Clone());
+        using var tplC2Wrap = new ImageWrapper(tplC2.Clone());
+
+        var resC2 = await _operator.ExecuteAsync(new Operator("tm_c2", OperatorType.TemplateMatching, 0, 0), new Dictionary<string, object>
+        {
+            ["Image"] = srcC2Wrap,
+            ["Template"] = tplC2Wrap
+        });
+        resC2.IsSuccess.Should().BeFalse();
+    }
+
+    private static Mat ConvertLayout(Mat bgr8, int depth, int channels)
+    {
+        using var channelConverted = channels switch
+        {
+            1 => bgr8.CvtColor(ColorConversionCodes.BGR2GRAY),
+            4 => bgr8.CvtColor(ColorConversionCodes.BGR2BGRA),
+            _ => bgr8.Clone()
+        };
+
+        var result = new Mat();
+        var scale = depth switch
+        {
+            MatType.CV_16U => 257.0,
+            MatType.CV_32F => 1.0 / 255.0,
+            _ => 1.0
+        };
+        channelConverted.ConvertTo(result, MatType.MakeType(depth, channels), scale);
+        return result;
+    }
 }

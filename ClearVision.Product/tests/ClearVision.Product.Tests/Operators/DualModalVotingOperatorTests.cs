@@ -352,6 +352,220 @@ public class DualModalVotingOperatorTests
         result.ErrorMessage.Should().Contain("DLWeight + TraditionalWeight > 0");
     }
 
+    [Fact]
+    public async Task Execute_WithWeightedAverageAndUnbalancedWeightSum_ShouldFail()
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", "WeightedAverage", "string"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("DLWeight", 0.7, "double"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("TraditionalWeight", 0.5, "double"));
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, 0.9) },
+            { "TraditionalResult", DetectionResult.Success(false, 0.1) }
+        };
+
+        var validation = _operator.ValidateParameters(_operatorEntity);
+        validation.IsValid.Should().BeFalse();
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("approximately 1.0");
+    }
+
+    [Fact]
+    public async Task Execute_WithWeightedAverageAndInvalidThreshold_ShouldFail()
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", "WeightedAverage", "string"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("ConfidenceThreshold", 1.5, "double"));
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, 0.9) },
+            { "TraditionalResult", DetectionResult.Success(true, 0.8) }
+        };
+
+        _operator.ValidateParameters(_operatorEntity).IsValid.Should().BeFalse();
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("ConfidenceThreshold");
+    }
+
+    [Theory]
+    [InlineData("Unanimous")]
+    [InlineData("Majority")]
+    [InlineData("PrioritizeDeepLearning")]
+    [InlineData("PrioritizeTraditional")]
+    public async Task Execute_WithNonWeightedStrategyAndUnbalancedDirtyWeights_ShouldSucceed(string strategy)
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", strategy, "string"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("DLWeight", 0.9, "double"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("TraditionalWeight", 0.9, "double"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("ConfidenceThreshold", 2.0, "double"));
+
+        var validation = _operator.ValidateParameters(_operatorEntity);
+        validation.IsValid.Should().BeTrue();
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, 0.85) },
+            { "TraditionalResult", DetectionResult.Success(true, 0.75) }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(true);
+    }
+
+    [Theory]
+    [InlineData("InvalidStrategy")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Execute_WithInvalidOrBlankStrategy_ShouldFailClosed(string badStrategy)
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", badStrategy, "string"));
+
+        var validation = _operator.ValidateParameters(_operatorEntity);
+        validation.IsValid.Should().BeFalse();
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, 0.9) },
+            { "TraditionalResult", DetectionResult.Success(true, 0.8) }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("VotingStrategy must be one of:");
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public async Task Execute_WithNonFiniteConfidenceInput_ShouldFailClosed(double badConfidence)
+    {
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, badConfidence) },
+            { "TraditionalResult", DetectionResult.Success(true, 0.8) }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("non-finite confidence");
+    }
+
+    [Fact]
+    public async Task Execute_WithNonFiniteConfidenceInDictionary_ShouldFailClosed()
+    {
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, 0.8) },
+            { "TraditionalResult", new Dictionary<string, object> { ["IsOk"] = true, ["Confidence"] = "NaN" } }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("non-finite confidence");
+    }
+
+    [Fact]
+    public async Task Execute_WithMajorityDisagreement_ShouldPickHigherConfidenceBranch()
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", "Majority", "string"));
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(true, 0.55) },
+            { "TraditionalResult", DetectionResult.Success(false, 0.91) }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(false);
+        ((double)result.OutputData["Confidence"]).Should().BeApproximately(0.91, 0.001);
+        result.OutputData["JudgmentValue"].Should().Be("0");
+    }
+
+    [Fact]
+    public async Task Execute_WithPrioritizeTraditional_ShouldFollowTraditionalResult()
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", "PrioritizeTraditional", "string"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("OkOutputValue", "PASS", "string"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("NgOutputValue", "FAIL", "string"));
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "DLResult", DetectionResult.Success(false, 0.99) },
+            { "TraditionalResult", DetectionResult.Success(true, 0.72) }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(true);
+        ((double)result.OutputData["Confidence"]).Should().BeApproximately(0.72, 0.001);
+        result.OutputData["JudgmentValue"].Should().Be("PASS");
+    }
+
+    [Fact]
+    public async Task Execute_WithFlowExecutorInjectedParametersAndContext_ShouldSucceed()
+    {
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", "WeightedAverage", "enum"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("DLWeight", 0.7, "double"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("TraditionalWeight", 0.3, "double"));
+
+        var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["VotingStrategy"] = "WeightedAverage",
+            ["DLWeight"] = 0.7,
+            ["TraditionalWeight"] = 0.3,
+            ["__spatial_context"] = "ctx",
+            ["DLResult"] = DetectionResult.Success(true, 0.9),
+            ["TraditionalResult"] = DetectionResult.Success(true, 0.8)
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(true);
+        ((double)result.OutputData["Confidence"]).Should().BeApproximately(0.87, 0.001);
+    }
+
+    [Fact]
+    public async Task Execute_WithCaseInsensitiveInputPorts_ShouldSucceed()
+    {
+        var inputs = new Dictionary<string, object>
+        {
+            { "dlresult", DetectionResult.Success(true, 0.9) },
+            { "traditionalresult", DetectionResult.Success(false, 0.4) }
+        };
+
+        var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(true);
+        ((double)result.OutputData["Confidence"]).Should().BeApproximately(0.78, 0.001);
+    }
+
+    [Fact]
+    public async Task Execute_WithBothInputsNullOrMissing_ShouldFail()
+    {
+        var result = await _operator.ExecuteAsync(_operatorEntity, new Dictionary<string, object>(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Be("No valid detection result input was received.");
+    }
+
     // ONNX IR v7 / opset 11: one constant end-to-end NMS row [x1,y1,x2,y2,score,class]
     // plus empty rows. The model metadata supplies the canonical wire-swap label.
     private const string ConstantDetectionModelBase64 =

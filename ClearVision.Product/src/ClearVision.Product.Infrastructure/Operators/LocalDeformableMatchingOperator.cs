@@ -27,9 +27,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
     LifecycleNote = "TPS 局部形变与多候选搜索为实验能力，尚需目标域数据验证鲁棒性和性能。",
     IconName = "deformable-match",
     Keywords = new[] { "Deformable", "Local", "Matching", "MLS", "Occlusion", "MultiTarget", "NMS" },
-    Version = "1.1.1"
+    Version = "1.2.0"
 )]
-[OperatorImageContractProvider(typeof(LocalDeformableMatchingImageContractProvider))]
+[OperatorImageContractProvider(typeof(LocalDeformableMatchingExactImageContractProvider))]
+[OperatorGenerationDependency(typeof(LocalDeformableMatchingCore))]
+[OperatorGenerationDependency(typeof(LocalDeformableMatchingExactImageContractProvider))]
+[OperatorGenerationDependency(typeof(LocalDeformableMovingLeastSquaresHelper))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(HomographyVerificationHelper))]
+[OperatorParameterRule("TemplatePath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ResourceKind = OperatorResourceKind.TemplateResource, SatisfiedByInputPorts = new[] { "Template" }, ReasonCode = "LOCAL_DEFORMABLE_TEMPLATE_FROM_PORT_OR_FILE")]
+[OperatorParameterRule("NmsThreshold", DisabledWhenAll = new[] { "EnableNms!=true" }, HiddenWhenAll = new[] { "EnableNms!=true" }, IgnoredWhenAll = new[] { "EnableNms!=true" }, ReasonCode = "LOCAL_DEFORMABLE_NMS_ONLY_WHEN_ENABLED")]
 [AlgorithmInfo(
     Name = "由粗到精局部可变形匹配",
     CoreApi = "归一化模板候选窗口 -> ORB 金字塔特征配准 -> 单应性种子估计 -> MLS 控制网格局部形变 -> 遮挡与形变量校验 -> NMS (OpenCvSharp)",
@@ -99,21 +108,20 @@ public class LocalDeformableMatchingOperator : OperatorBase
     {
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-        // Parameters.
-        var pyramidLevels = GetIntParam(@operator, "PyramidLevels", 3, 1, 6);
-        var tpsGridSize = GetIntParam(@operator, "TPSGridSize", 4, 2, 8);
-        var tpsLambda = GetDoubleParam(@operator, "TPSLambda", 0.01, 0.001, 1.0);
-        var maxDeformation = GetDoubleParam(@operator, "MaxDeformation", 20.0, 5.0, 100.0);
-        var occlusionThreshold = GetDoubleParam(@operator, "OcclusionThreshold", 0.3, 0.1, 0.9);
-        var minMatchScore = GetDoubleParam(@operator, "MinMatchScore", 0.6, 0.0, 1.0);
-        var enableFallback = GetBoolParam(@operator, "EnableFallback", false);
-        var maxIterations = GetIntParam(@operator, "MaxIterations", 5, 1, 20);
-        var convergenceThreshold = GetDoubleParam(@operator, "ConvergenceThreshold", 0.5, 0.1, 5.0);
-        var maxMatches = GetIntParam(@operator, "MaxMatches", 5, 1, 20);
-        var candidateThreshold = GetDoubleParam(@operator, "CandidateThreshold", 0.65, 0.1, 1.0);
-        var enableNms = GetBoolParam(@operator, "EnableNms", true);
-        var nmsThreshold = GetDoubleParam(@operator, "NmsThreshold", 0.35, 0.0, 1.0);
-        var parallelCandidates = GetBoolParam(@operator, "ParallelCandidates", true);
+        if (!LocalDeformableMatchingCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!LocalDeformableMatchingCore.TryNormalizeInputPorts(inputs, out _, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
 
         // 获取图像
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
@@ -121,29 +129,60 @@ public class LocalDeformableMatchingOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
         }
 
-        var searchImage = imageWrapper.GetMat();
-        if (searchImage.Empty())
+        var rawSearchImage = imageWrapper.GetMat();
+        if (rawSearchImage.Empty())
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
+
+        if (rawSearchImage.Width > LocalDeformableMatchingCore.MaxCanvasDimension ||
+            rawSearchImage.Height > LocalDeformableMatchingCore.MaxCanvasDimension)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"Input image dimensions ({rawSearchImage.Width}x{rawSearchImage.Height}) exceed maximum supported size ({LocalDeformableMatchingCore.MaxCanvasDimension})."));
+        }
+
+        if (!CheckFloatingFinite(rawSearchImage, "Image", out var floatError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(floatError));
+        }
+
+        var pyramidLevels = parameters.PyramidLevels;
+        var tpsGridSize = parameters.TpsGridSize;
+        var tpsLambda = parameters.TpsLambda;
+        var maxDeformation = parameters.MaxDeformation;
+        var occlusionThreshold = parameters.OcclusionThreshold;
+        var minMatchScore = parameters.MinMatchScore;
+        var enableFallback = parameters.EnableFallback;
+        var maxIterations = parameters.MaxIterations;
+        var convergenceThreshold = parameters.ConvergenceThreshold;
+        var maxMatches = parameters.MaxMatches;
+        var candidateThreshold = parameters.CandidateThreshold;
+        var enableNms = parameters.EnableNms;
+        var nmsThreshold = parameters.NmsThreshold;
+        var parallelCandidates = parameters.ParallelCandidates;
+
+        using var searchImage = EnsureWorking8U(rawSearchImage);
 
         // Load template.
         TemplateData? template = null;
         if (TryGetInputImage(inputs, "Template", out var templateWrapper) && templateWrapper != null)
         {
-            var templateMat = templateWrapper.GetMat();
-            if (!templateMat.Empty())
+            var rawTemplateMat = templateWrapper.GetMat();
+            if (!rawTemplateMat.Empty())
             {
-                template = BuildTemplatePyramid(templateMat, pyramidLevels);
+                if (!CheckFloatingFinite(rawTemplateMat, "Template", out var templateFloatError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(templateFloatError));
+                }
+
+                using var workingTemplate = EnsureWorking8U(rawTemplateMat);
+                template = BuildTemplatePyramid(workingTemplate, pyramidLevels);
             }
         }
-        else
+        else if (!string.IsNullOrEmpty(parameters.TemplatePath))
         {
-            var templatePath = GetStringParam(@operator, "TemplatePath", "");
-            if (!string.IsNullOrEmpty(templatePath))
-            {
-                template = GetOrLoadTemplate(templatePath, pyramidLevels);
-            }
+            template = GetOrLoadTemplate(parameters.TemplatePath, pyramidLevels);
         }
 
         if (template == null)
@@ -162,19 +201,14 @@ public class LocalDeformableMatchingOperator : OperatorBase
                 occlusionThreshold, minMatchScore, enableFallback,
                 maxIterations, convergenceThreshold, cancellationToken);
 
-            var acceptedMatches = candidateResults
-                .Where(result => result.IsSuccess && result.VerificationPassed && result.Score >= minMatchScore)
-                .OrderByDescending(result => result.Score)
-                .ToList();
-
-            if (enableNms)
-            {
-                acceptedMatches = ApplyNms(acceptedMatches, nmsThreshold, maxMatches);
-            }
-            else
-            {
-                acceptedMatches = acceptedMatches.Take(maxMatches).ToList();
-            }
+            var acceptedMatches = LocalDeformableMatchingCore.SelectAcceptedCandidatesDeterministic(
+                candidateResults,
+                ToRankingKey,
+                ToCoreRect,
+                minMatchScore,
+                enableNms,
+                nmsThreshold,
+                maxMatches);
 
             stopwatch.Stop();
 
@@ -183,19 +217,18 @@ public class LocalDeformableMatchingOperator : OperatorBase
                 return Task.FromResult(CreateSuccessOutput(searchImage, acceptedMatches, template, stopwatch.ElapsedMilliseconds));
             }
 
-            var bestFallback = candidateResults
-                .Where(result => result.IsFallback)
-                .OrderByDescending(result => result.Score)
-                .FirstOrDefault();
+            var bestFallback = LocalDeformableMatchingCore.SelectBestCandidateDeterministic(
+                candidateResults.Where(result => result.IsFallback),
+                ToRankingKey);
 
             if (enableFallback && bestFallback != null)
             {
                 return Task.FromResult(CreateFallbackOutput(searchImage, bestFallback, template, stopwatch.ElapsedMilliseconds));
             }
 
-            var failureResult = candidateResults
-                .OrderByDescending(result => result.Score)
-                .FirstOrDefault() ?? new DeformableMatchResult { FailureReason = "No valid candidate match found" };
+            var failureResult = LocalDeformableMatchingCore.SelectBestCandidateDeterministic(
+                candidateResults,
+                ToRankingKey) ?? new DeformableMatchResult { FailureReason = "No valid candidate match found" };
 
             return Task.FromResult(CreateDetailedFailureOutput(searchImage, failureResult, stopwatch.ElapsedMilliseconds));
         }
@@ -484,7 +517,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
         var results = new List<DeformableMatchResult>();
         var sync = new object();
 
-        void Evaluate(CandidateWindow candidate)
+        void Evaluate(CandidateWindow candidate, int candidateIndex)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var localSearch = new Mat(searchImage, candidate.Roi);
@@ -492,6 +525,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
                 localSearch, template, pyramidLevels, tpsGridSize, tpsLambda, maxDeformation,
                 occlusionThreshold, minMatchScore, maxIterations, convergenceThreshold, cancellationToken);
 
+            localResult.CandidateIndex = candidateIndex;
             localResult.CandidateScore = candidate.Score;
             OffsetResultToGlobal(localResult, template, candidate.Roi);
 
@@ -508,20 +542,21 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
         if (parallelCandidates && candidates.Count > 1)
         {
-            Parallel.ForEach(candidates, new ParallelOptions
+            Parallel.For(0, candidates.Count, new ParallelOptions
             {
                 CancellationToken = cancellationToken,
                 MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, candidates.Count)
-            }, Evaluate);
+            }, index => Evaluate(candidates[index], index));
         }
         else
         {
-            foreach (var candidate in candidates)
+            for (var index = 0; index < candidates.Count; index++)
             {
-                Evaluate(candidate);
+                Evaluate(candidates[index], index);
             }
         }
 
+        results.Sort(static (left, right) => left.CandidateIndex.CompareTo(right.CandidateIndex));
         return results;
     }
 
@@ -1173,9 +1208,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
             var color = index == 0 ? new Scalar(0, 255, 0) : new Scalar(0, 165, 255);
             for (int i = 0; i < 4; i++)
             {
-                var pt1 = new Point((int)corners[i].X, (int)corners[i].Y);
-                var pt2 = new Point((int)corners[(i + 1) % 4].X, (int)corners[(i + 1) % 4].Y);
-                Cv2.Line(resultImage, pt1, pt2, color, index == 0 ? 2 : 1);
+                DrawLineSafe(resultImage, corners[i], corners[(i + 1) % 4], color, index == 0 ? 2 : 1);
             }
         }
 
@@ -1229,14 +1262,12 @@ public class LocalDeformableMatchingOperator : OperatorBase
         var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(image);
         var fallback = result.RigidFallbackResult;
 
-        if (fallback != null)
+        if (fallback != null && fallback.Corners.Length == 4)
         {
             // Draw rigid transform fallback result.
             for (int i = 0; i < 4; i++)
             {
-                var pt1 = new Point((int)fallback.Corners[i].X, (int)fallback.Corners[i].Y);
-                var pt2 = new Point((int)fallback.Corners[(i + 1) % 4].X, (int)fallback.Corners[(i + 1) % 4].Y);
-                Cv2.Line(resultImage, pt1, pt2, new Scalar(0, 165, 255), 2);
+                DrawLineSafe(resultImage, fallback.Corners[i], fallback.Corners[(i + 1) % 4], new Scalar(0, 165, 255), 2);
             }
         }
 
@@ -1365,19 +1396,102 @@ public class LocalDeformableMatchingOperator : OperatorBase
                 var idx = y * gridSize + x;
                 if (x < gridSize - 1)
                 {
-                    var pt1 = new Point((int)deformedPoints[idx].X, (int)deformedPoints[idx].Y);
-                    var pt2 = new Point((int)deformedPoints[idx + 1].X, (int)deformedPoints[idx + 1].Y);
-                    Cv2.Line(image, pt1, pt2, color, 1);
+                    DrawLineSafe(image, deformedPoints[idx], deformedPoints[idx + 1], color, 1);
                 }
                 if (y < gridSize - 1)
                 {
-                    var pt1 = new Point((int)deformedPoints[idx].X, (int)deformedPoints[idx].Y);
-                    var pt2 = new Point((int)deformedPoints[idx + gridSize].X, (int)deformedPoints[idx + gridSize].Y);
-                    Cv2.Line(image, pt1, pt2, color, 1);
+                    DrawLineSafe(image, deformedPoints[idx], deformedPoints[idx + gridSize], color, 1);
                 }
             }
         }
     }
+
+    private static void DrawLineSafe(Mat canvas, Point2f p1, Point2f p2, Scalar color, int thickness)
+    {
+        if (canvas.Empty() || !float.IsFinite(p1.X) || !float.IsFinite(p1.Y) || !float.IsFinite(p2.X) || !float.IsFinite(p2.Y))
+        {
+            return;
+        }
+
+        var segments = LocalDeformableMatchingCore.SubdivideLineSegment(
+            new LocalDeformableMatchingPoint2D(p1.X, p1.Y),
+            new LocalDeformableMatchingPoint2D(p2.X, p2.Y),
+            LocalDeformableMatchingCore.LargeCanvasSpanThreshold);
+
+        foreach (var (start, end) in segments)
+        {
+            var pad = Math.Max(2, thickness + 1);
+            var minX = Math.Max(0, (int)Math.Floor(Math.Min(start.X, end.X)) - pad);
+            var minY = Math.Max(0, (int)Math.Floor(Math.Min(start.Y, end.Y)) - pad);
+            var maxX = Math.Min(canvas.Width - 1, (int)Math.Ceiling(Math.Max(start.X, end.X)) + pad);
+            var maxY = Math.Min(canvas.Height - 1, (int)Math.Ceiling(Math.Max(start.Y, end.Y)) + pad);
+            if (maxX < minX || maxY < minY)
+            {
+                continue;
+            }
+
+            var spanX = Math.Max(Math.Abs(end.X - start.X), Math.Abs(end.Y - start.Y));
+            if (spanX > 4096.0 || Math.Abs(start.X) > 16384.0 || Math.Abs(start.Y) > 16384.0 ||
+                Math.Abs(end.X) > 16384.0 || Math.Abs(end.Y) > 16384.0)
+            {
+                var roi = new Rect(minX, minY, maxX - minX + 1, maxY - minY + 1);
+                using var sub = canvas.SubMat(roi);
+                var localStart = new Point((int)Math.Round(start.X - minX), (int)Math.Round(start.Y - minY));
+                var localEnd = new Point((int)Math.Round(end.X - minX), (int)Math.Round(end.Y - minY));
+                Cv2.Line(sub, localStart, localEnd, color, thickness);
+            }
+            else
+            {
+                Cv2.Line(
+                    canvas,
+                    new Point((int)Math.Round(start.X), (int)Math.Round(start.Y)),
+                    new Point((int)Math.Round(end.X), (int)Math.Round(end.Y)),
+                    color,
+                    thickness);
+            }
+        }
+    }
+
+    private static bool CheckFloatingFinite(Mat mat, string portName, out string error)
+    {
+        error = string.Empty;
+        if (mat.Depth() != MatType.CV_32F && mat.Depth() != MatType.CV_64F)
+        {
+            return true;
+        }
+
+        if (!Cv2.CheckRange(mat, quiet: true))
+        {
+            error = $"Input port '{portName}' contains non-finite (NaN or Infinity) floating-point values.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static Mat EnsureWorking8U(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return src.Clone();
+        }
+
+        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        return OperatorImageDepthHelper.ConvertSingleChannelToByte(gray, out _, out _);
+    }
+
+    private static LocalDeformableMatchingCandidateRankingKey ToRankingKey(DeformableMatchResult result) =>
+        new(
+            result.IsSuccess,
+            result.VerificationPassed,
+            result.Score,
+            result.CandidateScore,
+            result.BoundingBox.X,
+            result.BoundingBox.Y,
+            result.CandidateIndex);
+
+    private static LocalDeformableMatchingRect ToCoreRect(DeformableMatchResult result) =>
+        new(result.BoundingBox.X, result.BoundingBox.Y, result.BoundingBox.Width, result.BoundingBox.Height);
 
     private static string BuildTemplateCacheKey(string path, int pyramidLevels)
     {
@@ -1402,40 +1516,8 @@ public class LocalDeformableMatchingOperator : OperatorBase
         entry.OrderNode = TemplateCacheOrder.AddLast(cacheKey);
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var minScore = GetDoubleParam(@operator, "MinMatchScore", 0.6);
-        if (minScore < 0 || minScore > 1)
-        {
-            return ValidationResult.Invalid("MinMatchScore must be between 0 and 1.");
-        }
-
-        var pyramidLevels = GetIntParam(@operator, "PyramidLevels", 3);
-        if (pyramidLevels < 1 || pyramidLevels > 6)
-        {
-            return ValidationResult.Invalid("PyramidLevels must be between 1 and 6.");
-        }
-
-        var maxMatches = GetIntParam(@operator, "MaxMatches", 5);
-        if (maxMatches < 1 || maxMatches > 20)
-        {
-            return ValidationResult.Invalid("MaxMatches must be between 1 and 20.");
-        }
-
-        var candidateThreshold = GetDoubleParam(@operator, "CandidateThreshold", 0.65);
-        if (candidateThreshold <= 0 || candidateThreshold > 1)
-        {
-            return ValidationResult.Invalid("CandidateThreshold must be between 0 and 1.");
-        }
-
-        var nmsThreshold = GetDoubleParam(@operator, "NmsThreshold", 0.35);
-        if (nmsThreshold < 0 || nmsThreshold > 1)
-        {
-            return ValidationResult.Invalid("NmsThreshold must be between 0 and 1.");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        LocalDeformableMatchingCore.ValidateParameters(@operator);
 
     private sealed class TemplateData : IDisposable
     {
@@ -1497,6 +1579,7 @@ public class LocalDeformableMatchingOperator : OperatorBase
 
     private sealed class DeformableMatchResult : IDisposable
     {
+        public int CandidateIndex { get; set; }
         public bool IsSuccess { get; set; }
         public bool IsFallback { get; set; }
         public bool VerificationPassed { get; set; }

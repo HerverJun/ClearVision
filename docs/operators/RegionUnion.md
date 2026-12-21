@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `SegmentationAndRegion` |
 | 分类 (Category) | 分割与区域 |
 | 分类顺序 (CategoryOrder) | 3 |
-| 版本 (Version) | `1.0.2` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -25,22 +25,20 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于计算两个区域的并集（A ∪ B）。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `游程编码区域排序归并求并集` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `游程编码区域规范化双指针归并求并集` 为主；元数据未声明更多细分时，以当前源码实现为准。
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：拼接两个输入区域的全部水平游程，按行号 Y 与起始列 StartX 升序排列后线性扫描一遍，将同一行内重叠或首尾相邻（StartX <= EndX + 1）的游程合并为单一连续区间，构造并集 Region。
+- 核心实现策略：先分别对 Region1 与 Region2 规范化有效游程（忽略退化游程、按 (Y, StartX) 排序并使用 long 算术归并重叠/相邻游程防止 EndX == int.MaxValue 溢出），再对两路有序游程执行双指针线性归并求并集；可视化采用有界 4096×4096 黑底画布与 RLE 游程直接着色预览，彻底避免相距极远区域 ToMat() / GetContourPoints() 导致的 OOM。
 - 先校验必填输入：`Region1`、`Region2`；缺失时通常返回失败结果。
 - 当前元数据未声明参数，执行逻辑主要由输入数据和源码默认策略决定。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `Region.RunLengths -> OrderBy(Y, StartX) -> MergeOverlappingRuns -> Region`
+- `RegionUnionCore（TryValidateParameters / TryResolveInputs / TryNormalizeRuns / TryComputeUnion / CreatePreviewCanvasPlan / TryClipRunToViewport）`
 - `Cv2.PutText`
-- `Cv2.BitwiseAnd`
-- `Cv2.AddWeighted`
-- `Cv2.Polylines`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -60,7 +58,7 @@
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
 | `Region` | 并集区域 | `Region` | 由属于 Region1 或属于 Region2 的全部前景像素合并构成的 RLE Region。 |
-| `Image` | 可视化图像 | `Image` | 并集对比预览图（半透明蓝为 Region1，半透明红为 Region2，绿色闭合轮廓为合并后的并集边界）。 |
+| `Image` | 可视化图像 | `Image` | 并集对比预览图（半透明蓝为 Region1，半透明红为 Region2，绿色高亮为并集边界）。 |
 | `Area` | 并集面积 | `Integer` | 并集 Region 包含的去重后前景像素总面积（像素²）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
@@ -75,8 +73,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`5A3CD59A9ACD239FB00713F9E7ECDB076338CD97C4665A38CDD0590C0063C704`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`E0AD38465C80364A129BD5E4B2A079CEF783C8A3DEC8686D783D07D832945C71`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.RegionUnionCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -90,15 +89,15 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O((R1 + R2) log(R1 + R2))（R1、R2 分别为两区域游程数量） |
+| 时间复杂度 (Time Complexity) | O(R1 log R1 + R2 log R2)（R1、R2 分别为两区域游程数量；规范化后合并为线性 O(R1 + R2)） |
 | 典型耗时 (Typical Latency) | 100 组合成黄金基准样本实测平均 0.312 ms，最大 1.415 ms |
 | 内存特征 (Memory Profile) | O(R1 + R2) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：合并多路阈值或不同特征通道检出的前景缺陷区域，或在几何测量前将拆分处理的子区域重新组合。
@@ -106,11 +105,12 @@
 
 ## 已知限制 / Known Limitations
 1. 两个输入端口均要求已转换为 Region 对象，合并后展平为单一二值区域集合。
-2. 可视化输出采用相对于并集外接框加边距的局部画布绘制，仅作区域诊断预览而非全图坐标对齐底图。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+2. 可视化预览画布最大尺寸钳位为 4096×4096 px，超出部分仅裁剪预览显示，不影响输出 Region 坐标与面积。
+3. 去重后区域面积上限为 Int32.MaxValue，超出时将 Fail-Closed 返回溢出诊断错误。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

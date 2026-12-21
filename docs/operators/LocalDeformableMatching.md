@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.1.1` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 实验 `Experimental` |
 | 生命周期说明 (Lifecycle Note) | TPS 局部形变与多候选搜索为实验能力，尚需目标域数据验证鲁棒性和性能。 |
 | 默认隐藏 (Default Hidden) | No |
@@ -39,7 +39,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `归一化模板候选窗口 -> ORB 金字塔特征配准 -> 单应性种子估计 -> MLS 控制网格局部形变 -> 遮挡与形变量校验 -> NMS (OpenCvSharp)`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.PerspectiveTransform`
 - `Cv2.MatchTemplate`
 - `Cv2.MinMaxLoc`
@@ -50,8 +49,9 @@
 - `Cv2.BitwiseNot`
 - `Cv2.CountNonZero`
 - `Cv2.ImRead`
-- `Cv2.Line`
 - `Cv2.PutText`
+- `Cv2.Line`
+- `Cv2.CheckRange`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -93,23 +93,28 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `NmsThreshold` | metadata; - | visible: -; hidden: ALL(EnableNms != true) | enabled: -; disabled: ALL(EnableNms != true) | ALL(EnableNms != true) | - | - | `LOCAL_DEFORMABLE_NMS_ONLY_WHEN_ENABLED` |
+| `TemplatePath` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | template_resource | Template | `LOCAL_DEFORMABLE_TEMPLATE_FROM_PORT_OR_FILE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:1, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3, 4 | Verified local deformable matching input domain. | BGR inputs are converted to grayscale for ORB and template scoring. | 8-bit visualization, deformation, and occlusion evidence. | Legacy 0..255 intensity domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Template` | Allowed:3, Rejected:1, Unknown:0 | Verified production support is present. | CV_8U | CV_8U | 1, 3, 4 | Verified local deformable matching input domain. | BGR inputs are converted to grayscale for ORB and template scoring. | 8-bit visualization, deformation, and occlusion evidence. | Legacy 0..255 intensity domain. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Verified support for 8U, 16U, and finite 32F grayscale, BGR, and BGRA inputs. | Explicit color-to-gray conversion and per-image affine range scaling to CV_8UC1 prior to feature extraction and template matching. | Visualization Image output is CV_8UC3; OcclusionMask output is CV_8UC1. | 8-bit 0..255 working intensity domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Template` | Allowed:9, Rejected:19, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_32F | CV_8U | 1, 3, 4 | Verified support for 8U, 16U, and finite 32F grayscale, BGR, and BGRA inputs. | Explicit color-to-gray conversion and per-image affine range scaling to CV_8UC1 prior to feature extraction and template matching. | Visualization Image output is CV_8UC3; OcclusionMask output is CV_8UC1. | 8-bit 0..255 working intensity domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Image` | Default | CV_8UC3, CV_8UC4 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Image` | Default | CV_8UC2 | Unsupported image channel count for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
-| `Template` | Default | CV_8UC1 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Template` | Default | CV_8UC3, CV_8UC4 | ORB/template/warp paths are verified for 8-bit grayscale, BGR, and BGRA inputs. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray for feature and score computation; visualization normalized to CV_8UC3. | Visualization output is CV_8UC3; occlusion output remains CV_8UC1. | Legacy 0..255 matching intensity domain. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
-| `Template` | Default | CV_8UC2 | Unsupported image channel count for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | Finite 32-bit floating-point grayscale, BGR, or BGRA input is converted to 8-bit working grayscale before ORB/MLS matching. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> explicit affine range quantization to CV_8UC1 prior to ORB/template/MLS matching. | Visualization output Image is CV_8UC3; OcclusionMask output remains CV_8UC1. | 8-bit 0..255 working intensity domain for feature extraction and occlusion scoring. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8UC1 | ORB/template/MLS paths support 8U/16U grayscale, BGR, and BGRA inputs via explicit conversion to CV_8UC1. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray; non-8U gray -> explicit affine range quantization to CV_8UC1 prior to ORB/template/MLS matching. | Visualization output Image is CV_8UC3; OcclusionMask output remains CV_8UC1. | 8-bit 0..255 working intensity domain for feature extraction and occlusion scoring. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | ORB/template/MLS paths support 8U/16U grayscale, BGR, and BGRA inputs via explicit conversion to CV_8UC1. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> explicit affine range quantization to CV_8UC1 prior to ORB/template/MLS matching. | Visualization output Image is CV_8UC3; OcclusionMask output remains CV_8UC1. | 8-bit 0..255 working intensity domain for feature extraction and occlusion scoring. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_32FC2 | Unsupported 2-channel image layout for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected prior to native image processing. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | Unsupported bit depth for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected prior to native image processing. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_32FC1, CV_32FC3, CV_32FC4 | Finite 32-bit floating-point grayscale, BGR, or BGRA input is converted to 8-bit working grayscale before ORB/MLS matching. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> explicit affine range quantization to CV_8UC1 prior to ORB/template/MLS matching. | Visualization output Image is CV_8UC3; OcclusionMask output remains CV_8UC1. | 8-bit 0..255 working intensity domain for feature extraction and occlusion scoring. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8UC1 | ORB/template/MLS paths support 8U/16U grayscale, BGR, and BGRA inputs via explicit conversion to CV_8UC1. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray; non-8U gray -> explicit affine range quantization to CV_8UC1 prior to ORB/template/MLS matching. | Visualization output Image is CV_8UC3; OcclusionMask output remains CV_8UC1. | 8-bit 0..255 working intensity domain for feature extraction and occlusion scoring. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4 | ORB/template/MLS paths support 8U/16U grayscale, BGR, and BGRA inputs via explicit conversion to CV_8UC1. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray; non-8U gray -> explicit affine range quantization to CV_8UC1 prior to ORB/template/MLS matching. | Visualization output Image is CV_8UC3; OcclusionMask output remains CV_8UC1. | 8-bit 0..255 working intensity domain for feature extraction and occlusion scoring. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8UC2, CV_16UC2, CV_32FC2 | Unsupported 2-channel image layout for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected prior to native image processing. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
+| `Template` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | Unsupported bit depth for local deformable matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected prior to native image processing. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_STAGE12_REGRESSION` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -117,8 +122,14 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`ADB0B75D42CF7A2785D9639595CD6B87E7287B1F44CDDEA37288233CEC9D7550`
-- `type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMatchingImageContractProvider`
+- 组合指纹 (Generation Fingerprint)：`F50C5730DE0EC628B49F51896CA8F59544C47BB16B4C7C30B019E37F58022FEB`
+- `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMatchingCore`
+- `type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMatchingExactImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMovingLeastSquaresHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -152,7 +163,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：可能发生局部非刚性形变、轻微局部遮挡或多实例共存的富纹理柔性目标（如软包标签、织物、印刷品）。
@@ -171,4 +182,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

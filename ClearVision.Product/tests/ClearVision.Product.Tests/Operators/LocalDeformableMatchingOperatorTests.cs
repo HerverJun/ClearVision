@@ -13,6 +13,17 @@ namespace ClearVision.Product.Tests.Operators;
 [TestClassification(TestDomain.Matching, TestPurpose.Regression, TestLane.Pr, TestEvidenceType.Contract, TestOracleType.Contract, TestResourceRequirement.None, TestExpectedDuration.Fast, TestFlakyPolicy.Blocking, "operator-quality")]
 public class LocalDeformableMatchingOperatorTests
 {
+    private sealed class WindowsOnlyFactAttribute : FactAttribute
+    {
+        public WindowsOnlyFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Skip = "Requires Windows OpenCvSharp native runtime.";
+            }
+        }
+    }
+
     private readonly LocalDeformableMatchingOperator _operator;
 
     public LocalDeformableMatchingOperatorTests()
@@ -268,6 +279,152 @@ public class LocalDeformableMatchingOperatorTests
             .Single(attribute => attribute.Name == "EnableFallback");
 
         fallbackParam.DefaultValue.Should().Be(false);
+    }
+
+    [Fact]
+    public void ValidateParameters_WhenEnableNmsIsFalse_ShouldIgnoreDirtyNmsThreshold()
+    {
+        var op = new Operator("LocalDeformableMatching_NmsOff", OperatorType.LocalDeformableMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("EnableNms", false, "bool"));
+        op.Parameters.Add(TestHelpers.CreateParameter("NmsThreshold", 9.99, "double"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ValidateParameters_WhenEnableNmsIsTrue_ShouldRejectInvalidNmsThreshold()
+    {
+        var op = new Operator("LocalDeformableMatching_NmsOn", OperatorType.LocalDeformableMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("EnableNms", true, "bool"));
+        op.Parameters.Add(TestHelpers.CreateParameter("NmsThreshold", 1.5, "double"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("TPSGridSize", 1)]
+    [InlineData("TPSGridSize", 9)]
+    [InlineData("MaxIterations", 0)]
+    [InlineData("MaxIterations", 25)]
+    [InlineData("MaxMatches", 0)]
+    [InlineData("MaxMatches", 25)]
+    public void ValidateParameters_WithInvalidIntBounds_ShouldBeInvalid(string paramName, int value)
+    {
+        var op = new Operator("LocalDeformableMatching_IntInvalid", OperatorType.LocalDeformableMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter(paramName, value, "int"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithFloat32NaNInput_ShouldFailClosed()
+    {
+        var op = new Operator("LocalDeformableMatching_NaN", OperatorType.LocalDeformableMatching, 0, 0);
+        using var scene = new Mat(64, 64, MatType.CV_32FC1, Scalar.All(0.5));
+        scene.Set(10, 10, float.NaN);
+        using var template = new Mat(32, 32, MatType.CV_32FC1, Scalar.All(0.5));
+        using var sceneWrap = new ImageWrapper(scene.Clone());
+        using var templateWrap = new ImageWrapper(template.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrap,
+            ["Template"] = templateWrap
+        });
+
+        result.IsSuccess.Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithFloat32InfInput_ShouldFailClosed()
+    {
+        var op = new Operator("LocalDeformableMatching_Inf", OperatorType.LocalDeformableMatching, 0, 0);
+        using var scene = new Mat(64, 64, MatType.CV_32FC1, Scalar.All(0.5));
+        scene.Set(5, 5, float.PositiveInfinity);
+        using var template = new Mat(32, 32, MatType.CV_32FC1, Scalar.All(0.5));
+        using var sceneWrap = new ImageWrapper(scene.Clone());
+        using var templateWrap = new ImageWrapper(template.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrap,
+            ["Template"] = templateWrap
+        });
+
+        result.IsSuccess.Should().BeFalse();
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_With16UAnd32FC3Inputs_ShouldProduceBgr8Visualization()
+    {
+        var op = new Operator("LocalDeformableMatching_MultiDepth", OperatorType.LocalDeformableMatching, 0, 0);
+        op.Parameters.Add(TestHelpers.CreateParameter("PyramidLevels", 2, "int"));
+        op.Parameters.Add(TestHelpers.CreateParameter("MinMatchScore", 0.3, "double"));
+
+        using var baseTemplate = CreatePatternTemplate();
+        using var baseScene = CreateLocallyWarpedScene(baseTemplate);
+
+        using var tmpl16 = new Mat();
+        using var scene16 = new Mat();
+        baseTemplate.ConvertTo(tmpl16, MatType.CV_16UC3, 257.0);
+        baseScene.ConvertTo(scene16, MatType.CV_16UC3, 257.0);
+        using (var sw = new ImageWrapper(scene16.Clone()))
+        using (var tw = new ImageWrapper(tmpl16.Clone()))
+        {
+            var res16 = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = sw, ["Template"] = tw });
+            res16.IsSuccess.Should().BeTrue(res16.ErrorMessage);
+            using var out16 = res16.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            out16.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+
+        using var tmpl32 = new Mat();
+        using var scene32 = new Mat();
+        baseTemplate.ConvertTo(tmpl32, MatType.CV_32FC3, 1.0 / 255.0);
+        baseScene.ConvertTo(scene32, MatType.CV_32FC3, 1.0 / 255.0);
+        using (var sw = new ImageWrapper(scene32.Clone()))
+        using (var tw = new ImageWrapper(tmpl32.Clone()))
+        {
+            var res32 = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = sw, ["Template"] = tw });
+            res32.IsSuccess.Should().BeTrue(res32.ErrorMessage);
+            using var out32 = res32.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            out32.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithParallelCandidatesAndNmsDisabled_ShouldMatchSerialDeterministically()
+    {
+        using var template = CreatePatternTemplate();
+        using var scene = CreateLocallyWarpedScene(template);
+
+        var opSerial = new Operator("LocalDeformableMatching_Serial", OperatorType.LocalDeformableMatching, 0, 0);
+        opSerial.Parameters.Add(TestHelpers.CreateParameter("PyramidLevels", 2, "int"));
+        opSerial.Parameters.Add(TestHelpers.CreateParameter("MinMatchScore", 0.05, "double"));
+        opSerial.Parameters.Add(TestHelpers.CreateParameter("CandidateThreshold", 0.1, "double"));
+        opSerial.Parameters.Add(TestHelpers.CreateParameter("EnableNms", false, "bool"));
+        opSerial.Parameters.Add(TestHelpers.CreateParameter("NmsThreshold", 99.0, "double"));
+        opSerial.Parameters.Add(TestHelpers.CreateParameter("ParallelCandidates", false, "bool"));
+
+        var opParallel = new Operator("LocalDeformableMatching_Parallel", OperatorType.LocalDeformableMatching, 0, 0);
+        opParallel.Parameters.Add(TestHelpers.CreateParameter("PyramidLevels", 2, "int"));
+        opParallel.Parameters.Add(TestHelpers.CreateParameter("MinMatchScore", 0.05, "double"));
+        opParallel.Parameters.Add(TestHelpers.CreateParameter("CandidateThreshold", 0.1, "double"));
+        opParallel.Parameters.Add(TestHelpers.CreateParameter("EnableNms", false, "bool"));
+        opParallel.Parameters.Add(TestHelpers.CreateParameter("NmsThreshold", 99.0, "double"));
+        opParallel.Parameters.Add(TestHelpers.CreateParameter("ParallelCandidates", true, "bool"));
+
+        using var s1 = new ImageWrapper(scene.Clone());
+        using var t1 = new ImageWrapper(template.Clone());
+        var resSerial = await _operator.ExecuteAsync(opSerial, new Dictionary<string, object> { ["Image"] = s1, ["Template"] = t1 });
+
+        using var s2 = new ImageWrapper(scene.Clone());
+        using var t2 = new ImageWrapper(template.Clone());
+        var resParallel = await _operator.ExecuteAsync(opParallel, new Dictionary<string, object> { ["Image"] = s2, ["Template"] = t2 });
+
+        resSerial.IsSuccess.Should().BeTrue(resSerial.ErrorMessage);
+        resParallel.IsSuccess.Should().BeTrue(resParallel.ErrorMessage);
+        Convert.ToInt32(resParallel.OutputData!["MatchCount"]).Should().Be(Convert.ToInt32(resSerial.OutputData!["MatchCount"]));
+        Convert.ToDouble(resParallel.OutputData["Score"]).Should().BeApproximately(Convert.ToDouble(resSerial.OutputData["Score"]), 1e-6);
     }
 
     private static Mat CreatePatternTemplate()
