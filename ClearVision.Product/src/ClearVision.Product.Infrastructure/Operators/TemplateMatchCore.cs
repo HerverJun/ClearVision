@@ -174,18 +174,7 @@ public static class TemplateMatchCore
             return false;
         }
 
-        // Validate no unknown ports are supplied.
-        foreach (var key in inputs.Keys)
-        {
-            if (!key.Equals(ImageInputPort, StringComparison.OrdinalIgnoreCase) &&
-                !key.Equals(TemplateInputPort, StringComparison.OrdinalIgnoreCase) &&
-                !key.Equals(MaskInputPort, StringComparison.OrdinalIgnoreCase))
-            {
-                error = $"Unknown input port '{key}'. Allowed ports are: {ImageInputPort}, {TemplateInputPort}, {MaskInputPort}.";
-                return false;
-            }
-        }
-
+        // Normalize declared ports in-place without rejecting FlowExecutionService-injected parameter/context entries.
         if (!TryNormalizeSingleInputPort(inputs, ImageInputPort, out _, out error) ||
             !TryNormalizeSingleInputPort(inputs, TemplateInputPort, out _, out error) ||
             !TryNormalizeSingleInputPort(inputs, MaskInputPort, out hasMask, out error))

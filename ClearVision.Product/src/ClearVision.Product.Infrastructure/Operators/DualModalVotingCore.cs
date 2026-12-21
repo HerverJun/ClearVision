@@ -209,8 +209,7 @@ public static class DualModalVotingCore
         {
             if (string.IsNullOrWhiteSpace(pair.Key))
             {
-                errorMessage = $"Unknown input port '{pair.Key}'. Expected one of: {string.Join(", ", KnownInputPorts)}.";
-                return false;
+                continue;
             }
 
             if (pair.Key.Equals(DlResultPortName, StringComparison.OrdinalIgnoreCase))
@@ -237,8 +236,7 @@ public static class DualModalVotingCore
                 continue;
             }
 
-            errorMessage = $"Unknown input port '{pair.Key}'. Expected one of: {string.Join(", ", KnownInputPorts)}.";
-            return false;
+            // Preserve FlowExecutionService-injected parameter and runtime context entries.
         }
 
         normalizedInputs = new DualModalVotingNormalizedInputs(dlResult, traditionalResult);

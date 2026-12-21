@@ -252,17 +252,24 @@ public class DualModalVotingCoreTests
     }
 
     [Fact]
-    public void TryNormalizeInputs_WithUnknownOrDuplicatePort_ShouldFail()
+    public void TryNormalizeInputs_ShouldAllowFrameworkInjectedEntriesAndRejectDuplicatePorts()
     {
-        var unknownInputs = new Dictionary<string, object>
+        var dl = DetectionResult.Success(true, 0.9);
+        var trad = DetectionResult.Success(true, 0.8);
+        var flowInjectedInputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
-            ["DLResult"] = DetectionResult.Success(true, 0.9),
-            ["OtherPort"] = DetectionResult.Success(true, 0.8)
+            ["DLResult"] = dl,
+            ["TraditionalResult"] = trad,
+            ["VotingStrategy"] = "WeightedAverage",
+            ["DLWeight"] = 0.6,
+            ["TraditionalWeight"] = 0.4,
+            ["__spatial_context"] = "ctx"
         };
-        DualModalVotingCore.TryNormalizeInputs(unknownInputs, out _, out var unknownError).Should().BeFalse();
-        unknownError.Should().Contain("Unknown input port");
+        DualModalVotingCore.TryNormalizeInputs(flowInjectedInputs, out var normalized, out var err).Should().BeTrue(err);
+        normalized.DlResult.Should().BeSameAs(dl);
+        normalized.TraditionalResult.Should().BeSameAs(trad);
 
-        var duplicateInputs = new Dictionary<string, object>
+        var duplicateInputs = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["DLResult"] = DetectionResult.Success(true, 0.9),
             ["dlresult"] = DetectionResult.Success(false, 0.8)

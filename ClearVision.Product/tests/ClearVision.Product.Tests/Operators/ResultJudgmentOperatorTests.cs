@@ -392,6 +392,28 @@ public class ResultJudgmentOperatorTests
         _operator.ValidateParameters(relOp).IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithFlowExecutorInjectedParametersAndContext_ShouldSucceed()
+    {
+        var op = CreateJudgment("Range", string.Empty);
+        op.AddParameter(TestHelpers.CreateParameter("ExpectValueMin", "9.5", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("ExpectValueMax", "10.5", "string"));
+
+        var flowInputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["FieldName"] = "Value",
+            ["Condition"] = "Range",
+            ["ExpectValueMin"] = "9.5",
+            ["ExpectValueMax"] = "10.5",
+            ["__spatial_context"] = "ctx",
+            ["Value"] = 10.0
+        };
+
+        var result = await _operator.ExecuteAsync(op, flowInputs);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(true);
+    }
+
     private static Operator CreateJudgment(string condition, string expected)
     {
         var op = new Operator("test", OperatorType.ResultJudgment, 0, 0);

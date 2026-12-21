@@ -183,6 +183,17 @@ public class RegionClosingCoreTests
         inputs.Should().NotContainKey("region");
         inputs.Should().NotContainKey("image");
 
+        var flowInjected = new Dictionary<string, object>
+        {
+            ["region"] = region,
+            ["KernelShape"] = "Ellipse",
+            ["KernelWidth"] = 5,
+            ["__spatial_context"] = "ctx"
+        };
+        RegionClosingCore.TryNormalizeInputPorts(flowInjected, out var flowHasImg, out var flowErr).Should().BeTrue(flowErr);
+        flowHasImg.Should().BeFalse();
+        flowInjected.Should().ContainKeys("Region", "KernelShape", "KernelWidth", "__spatial_context");
+
         var conflict = new Dictionary<string, object>
         {
             ["Region"] = region,

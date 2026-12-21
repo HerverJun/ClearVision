@@ -105,11 +105,6 @@ public static class RegionDifferenceCore
 
                 region2Key = key;
             }
-            else
-            {
-                error = $"Unknown input port '{key}'. Supported ports: {Region1InputPort}, {Region2InputPort}.";
-                return false;
-            }
         }
 
         if (region1Key is null)

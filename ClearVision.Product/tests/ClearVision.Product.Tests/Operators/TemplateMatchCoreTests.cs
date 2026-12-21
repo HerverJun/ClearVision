@@ -287,9 +287,17 @@ public sealed class TemplateMatchCoreTests
         hasMask.Should().BeTrue();
         inputs.Keys.Should().BeEquivalentTo(["Image", "Template", "Mask"]);
 
-        var unknown = new Dictionary<string, object> { ["Image"] = new object(), ["Bogus"] = new object() };
-        TemplateMatchCore.TryNormalizeInputPorts(unknown, out _, out err).Should().BeFalse();
-        err.Should().Contain("Bogus");
+        var flowInjected = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["image"] = new object(),
+            ["template"] = new object(),
+            ["Threshold"] = 0.85,
+            ["Method"] = "CCoeffNormed",
+            ["__spatial_context"] = "ctx"
+        };
+        TemplateMatchCore.TryNormalizeInputPorts(flowInjected, out var flowHasMask, out err).Should().BeTrue(err);
+        flowHasMask.Should().BeFalse();
+        flowInjected.Should().ContainKeys("Image", "Template", "Threshold", "Method", "__spatial_context");
 
         var dup = new Dictionary<string, object> { ["Image"] = new object(), ["image"] = new object() };
         TemplateMatchCore.TryNormalizeInputPorts(dup, out _, out err).Should().BeFalse();

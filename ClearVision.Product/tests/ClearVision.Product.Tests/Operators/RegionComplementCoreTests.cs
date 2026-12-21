@@ -31,19 +31,20 @@ public class RegionComplementCoreTests
     }
 
     [Fact]
-    public void TryNormalizeInputPorts_WithUnknownPort_ShouldFailClosed()
+    public void TryNormalizeInputPorts_WithFrameworkInjectedEntries_ShouldPreserveEntriesAndNormalizePorts()
     {
         var inputs = new Dictionary<string, object>
         {
-            ["Region"] = new Region(),
-            ["UnknownPort"] = 123
+            ["region"] = new Region(),
+            ["__spatial_context"] = "ctx",
+            ["PropagatedAsset"] = 123
         };
 
-        var ok = RegionComplementCore.TryNormalizeInputPorts(inputs, out _, out var error);
+        var ok = RegionComplementCore.TryNormalizeInputPorts(inputs, out var hasImg, out var error);
 
-        ok.Should().BeFalse();
-        error.Should().Contain("Unknown input port");
-        error.Should().Contain("UnknownPort");
+        ok.Should().BeTrue(error);
+        hasImg.Should().BeFalse();
+        inputs.Should().ContainKeys("Region", "__spatial_context", "PropagatedAsset");
     }
 
     [Fact]

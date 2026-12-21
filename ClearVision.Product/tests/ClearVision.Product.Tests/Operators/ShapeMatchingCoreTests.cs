@@ -238,9 +238,16 @@ public sealed class ShapeMatchingCoreTests
         ShapeMatchingCore.TryNormalizeInputPorts(dup, out _, out error).Should().BeFalse();
         error.Should().Contain("Duplicate");
 
-        var unknown = new Dictionary<string, object> { ["Image"] = "a", ["Mask"] = "m" };
-        ShapeMatchingCore.TryNormalizeInputPorts(unknown, out _, out error).Should().BeFalse();
-        error.Should().Contain("Unsupported");
+        var flowInjected = new Dictionary<string, object>
+        {
+            ["image"] = "a",
+            ["MinScore"] = 0.75,
+            ["MatchMode"] = "SparseGradient",
+            ["__spatial_context"] = "ctx"
+        };
+        ShapeMatchingCore.TryNormalizeInputPorts(flowInjected, out var normFlow, out error).Should().BeTrue(error);
+        normFlow.Should().ContainKeys("Image", "MinScore", "MatchMode", "__spatial_context");
+        normFlow.Should().NotContainKey("image");
 
         ShapeMatchingCore.TryNormalizeInputPorts(null, out var nullNorm, out _).Should().BeTrue();
         nullNorm.Should().BeNull();

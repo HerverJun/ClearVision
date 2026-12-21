@@ -79,18 +79,21 @@ public class RegionIntersectionCoreTests
     }
 
     [Fact]
-    public void TryResolveInputs_WithUnknownPort_ShouldFailClosed()
+    public void TryResolveInputs_WithFrameworkInjectedContextEntries_ShouldSucceed()
     {
+        var r1 = new Region([new RunLength(2, 2, 5)]);
+        var r2 = new Region([new RunLength(2, 3, 6)]);
         var inputs = new Dictionary<string, object>
         {
-            ["Region1"] = new Region(),
-            ["Region2"] = new Region(),
-            ["Image"] = "unexpected"
+            ["region1"] = r1,
+            ["REGION2"] = r2,
+            ["__spatial_context"] = "ctx"
         };
 
-        RegionIntersectionCore.TryResolveInputs(inputs, out _, out _, out var error).Should().BeFalse();
-        error.Should().Contain("Unknown input port");
-        error.Should().Contain("Image");
+        RegionIntersectionCore.TryResolveInputs(inputs, out var out1, out var out2, out var error).Should().BeTrue(error);
+        out1.Should().BeSameAs(r1);
+        out2.Should().BeSameAs(r2);
+        inputs.Should().ContainKeys("Region1", "Region2", "__spatial_context");
     }
 
     [Fact]

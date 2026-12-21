@@ -70,20 +70,21 @@ public class RegionDifferenceOperatorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithUnknownPort_ShouldFailClosed()
+    public async Task ExecuteAsync_WithDuplicateCaseConflictingPorts_ShouldFailClosed()
     {
         var op = new Operator("RegionDifference", OperatorType.RegionDifference, 0, 0);
-        var inputs = new Dictionary<string, object>
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["Region1"] = new Region(),
+            ["region1"] = new Region(),
             ["Region2"] = new Region(),
-            ["Image"] = "unexpected"
+            ["__spatial_context"] = "ctx"
         };
 
         var result = await _sut.ExecuteAsync(op, inputs);
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("Unknown input port");
+        result.ErrorMessage.Should().Contain("Ambiguous");
     }
 
     [Fact]

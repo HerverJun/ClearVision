@@ -85,20 +85,22 @@ public class RegionUnionCoreTests
     }
 
     [Fact]
-    public void TryResolveInputs_WithUnknownPort_ShouldFailClosed()
+    public void TryResolveInputs_WithFrameworkInjectedContextEntries_ShouldSucceed()
     {
+        var r1 = new Region([new RunLength(1, 1, 3)]);
+        var r2 = new Region([new RunLength(1, 4, 6)]);
         var inputs = new Dictionary<string, object>
         {
-            ["Region1"] = new Region(),
-            ["Region2"] = new Region(),
-            ["Mask"] = new Region()
+            ["Region1"] = r1,
+            ["Region2"] = r2,
+            ["__spatial_context"] = "ctx"
         };
 
-        var ok = RegionUnionCore.TryResolveInputs(inputs, out _, out _, out var error);
+        var ok = RegionUnionCore.TryResolveInputs(inputs, out var out1, out var out2, out var error);
 
-        ok.Should().BeFalse();
-        error.Should().Contain("Unknown input port");
-        error.Should().Contain("Mask");
+        ok.Should().BeTrue(error);
+        out1.Should().BeSameAs(r1);
+        out2.Should().BeSameAs(r2);
     }
 
     [Fact]

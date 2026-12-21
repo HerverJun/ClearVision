@@ -69,18 +69,19 @@ public class RegionIntersectionOperatorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithUnknownPort_ShouldFailClosed()
+    public async Task ExecuteAsync_WithDuplicateCaseConflictingPorts_ShouldFailClosed()
     {
         var op = new Operator("RegionIntersection", OperatorType.RegionIntersection, 0, 0);
-        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["Region1"] = new Region(),
+            ["region1"] = new Region(),
             ["Region2"] = new Region(),
-            ["Image"] = "unsupported"
+            ["__spatial_context"] = "ctx"
         });
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("Unknown input port");
+        result.ErrorMessage.Should().Contain("Ambiguous");
     }
 
     [Fact]

@@ -942,16 +942,49 @@ public class TemplateMatchOperatorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithUnknownInputPort_ShouldFailClosed()
+    public async Task ExecuteAsync_WithFrameworkInjectedParametersButMissingRequiredPorts_ShouldFailOnMissingImageNotInjectedParams()
     {
-        var op = new Operator("tm_unknown_port", OperatorType.TemplateMatching, 0, 0);
-        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        var op = new Operator("tm_flow_injected", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.8, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeffNormed", "enum"));
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
-            ["UnknownPort"] = "unexpected"
+            ["Threshold"] = 0.8,
+            ["Method"] = "CCoeffNormed",
+            ["__spatial_context"] = "ctx"
         });
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("UnknownPort");
+        result.ErrorMessage.Should().Contain("未提供输入图像");
+    }
+
+    [WindowsOnlyFact]
+    public async Task ExecuteAsync_WithFlowExecutorInjectedParametersInInputs_ShouldMatchSuccessfully()
+    {
+        using var tpl = CreatePatternTemplate();
+        using var src = new Mat(140, 140, MatType.CV_8UC3, Scalar.Black);
+        CopyTemplate(src, tpl, 48, 52);
+
+        var op = new Operator("tm_flow_e2e", OperatorType.TemplateMatching, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 0.75, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Method", "CCoeffNormed", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("Domain", "Gray", "enum"));
+
+        var flowInputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Threshold"] = 0.75,
+            ["Method"] = "CCoeffNormed",
+            ["Domain"] = "Gray",
+            ["__spatial_context"] = "propagated-ctx",
+            ["Image"] = new ImageWrapper(src.Clone()),
+            ["Template"] = new ImageWrapper(tpl.Clone())
+        };
+
+        var result = await _operator.ExecuteAsync(op, flowInputs);
+        using var outImg = result.OutputData?["Image"] as IDisposable;
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsMatch"].Should().Be(true);
     }
 
     [WindowsOnlyFact]

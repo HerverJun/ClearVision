@@ -128,25 +128,6 @@ public static class RegionComplementCore
             return true;
         }
 
-        foreach (var key in inputs.Keys)
-        {
-            bool isKnown = false;
-            for (int i = 0; i < AllowedInputPorts.Length; i++)
-            {
-                if (key.Equals(AllowedInputPorts[i], StringComparison.OrdinalIgnoreCase))
-                {
-                    isKnown = true;
-                    break;
-                }
-            }
-
-            if (!isKnown)
-            {
-                error = $"Unknown input port '{key}'. Allowed ports: {string.Join(", ", AllowedInputPorts)}.";
-                return false;
-            }
-        }
-
         if (!TryNormalizeSingleInputPort(inputs, RegionInputPort, out _, out _, out error) ||
             !TryNormalizeSingleInputPort(inputs, ImageWidthInputPort, out _, out _, out error) ||
             !TryNormalizeSingleInputPort(inputs, ImageHeightInputPort, out _, out _, out error) ||

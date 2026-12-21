@@ -107,9 +107,6 @@ public static class RegionUnionCore
                 region2Key = key;
                 continue;
             }
-
-            error = $"Unknown input port '{key}' is not supported by RegionUnion.";
-            return false;
         }
 
         if (region1Key is null)

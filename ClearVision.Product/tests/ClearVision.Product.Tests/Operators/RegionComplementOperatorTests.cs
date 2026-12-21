@@ -57,18 +57,19 @@ public class RegionComplementOperatorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithUnknownInputPort_ShouldFailClosed()
+    public async Task ExecuteAsync_WithDuplicateCaseConflictingPortKeys_ShouldFailClosed()
     {
         var op = new Operator("RegionComplement", OperatorType.RegionComplement, 0, 0);
 
-        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["Region"] = new Region(),
-            ["ExtraWidth"] = 100
+            ["region"] = new Region(),
+            ["__spatial_context"] = "ctx"
         });
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("Unknown input port");
+        result.ErrorMessage.Should().Contain("Ambiguous");
     }
 
     [Theory]

@@ -78,7 +78,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`764C3FC75608D4123B734ECD47E0141A130482FAC74589694EBC329980DF301B`
+- 组合指纹 (Generation Fingerprint)：`D573873AD41CD4224C2AC3E8ADD6286DC40A39C6F76112D4849EDCECE404B64A`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Services/DetectionResultAdapter.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.DualModalVotingCore`
 

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T03:22:27.1497301+00:00",
-  "generationFingerprint": "3446FAF193652D27BAE80F6BCFAEC7F4645B147037FDC03B4901890BCAE4E4D6",
+  "generatedAt": "2026-12-21T03:50:43.8946699+00:00",
+  "generationFingerprint": "DD917B1958F77696A33DE681CDAEBF0B8DEB15F45D57DF5BB213979DB675732E",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -19114,7 +19114,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementCore",
         "type:ClearVision.Product.Infrastructure.Operators.RegionComplementImageContractProvider"
       ],
-      "generationFingerprint": "4E9BCA6743C44B40F0384BE44C42D23F86DF1D6DB10109DFCE222FD50A2FBB7C",
+      "generationFingerprint": "EBE0CC1C4D9B804A19793D12895E3F664F74C2A337AEF73B060AFADC56201EC4",
       "docPath": "算子资料/算子名片/RegionComplement.md"
     },
     {
@@ -19208,7 +19208,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs",
         "type:ClearVision.Product.Infrastructure.Operators.RegionDifferenceCore"
       ],
-      "generationFingerprint": "BCF1ACD54115C9E1509E1B8C81EE178EEE7589EC81AB04F96FA2C7FC4C24B51C",
+      "generationFingerprint": "56F6F9C56C9E55A69108A9E2D18F9E90D6C692BBC95AEA9BB71D4CB2147806F1",
       "docPath": "算子资料/算子名片/RegionDifference.md"
     },
     {
@@ -19817,7 +19817,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs",
         "type:ClearVision.Product.Infrastructure.Operators.RegionIntersectionCore"
       ],
-      "generationFingerprint": "1A8C517732787C3BF0448F5F1C502964963E09E8F4CEE36C2D543EEE73DB880B",
+      "generationFingerprint": "6F456F0808839786113DF2439BA0604EE7AA6DB7C39B2A0CBC1B764CF2C1A864",
       "docPath": "算子资料/算子名片/RegionIntersection.md"
     },
     {
@@ -20408,7 +20408,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs",
         "type:ClearVision.Product.Infrastructure.Operators.RegionUnionCore"
       ],
-      "generationFingerprint": "C76D1D8B2F6FA8E5613904859CA7C34F1E284671F742EB2FA8965009BB69C905",
+      "generationFingerprint": "E0AD38465C80364A129BD5E4B2A079CEF783C8A3DEC8686D783D07D832945C71",
       "docPath": "算子资料/算子名片/RegionUnion.md"
     },
     {
@@ -31255,7 +31255,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.LocalDeformableMovingLeastSquaresHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "4A52BC8E2820E52B1246B1DFFF0A828B51998A3C82A4975138929D8CB9C7BC89",
+      "generationFingerprint": "F50C5730DE0EC628B49F51896CA8F59544C47BB16B4C7C30B019E37F58022FEB",
       "docPath": "算子资料/算子名片/LocalDeformableMatching.md"
     },
     {
@@ -37044,7 +37044,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ShapeMatchingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SparseGradientShapeEngine"
       ],
-      "generationFingerprint": "909DB8FEF8F0926AE72A53A66F7F0FC3E15C7A4D47E2949D4364862218E6AD35",
+      "generationFingerprint": "41ED1C19E302DDDBBCCFBB116C712558D0BF85DB225BB9AE71C0DA06BC4580D2",
       "docPath": "算子资料/算子名片/ShapeMatching.md"
     },
     {
@@ -38456,7 +38456,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchCore",
         "type:ClearVision.Product.Infrastructure.Operators.TemplateMatchImageContractProvider"
       ],
-      "generationFingerprint": "702D1620314BB08ACEA7DD6A4418E54EE65D471E0347C0CC98FA6A97F6BCC26F",
+      "generationFingerprint": "DD499B7D35C534160BD2DE44FB847F2032BFC3E083229B0FB76B8A5FC4446593",
       "docPath": "算子资料/算子名片/TemplateMatching.md"
     },
     {
@@ -39412,7 +39412,7 @@
         "source:ClearVision.Product/src/ClearVision.Product.Core/Services/DetectionResultAdapter.cs",
         "type:ClearVision.Product.Infrastructure.Operators.DualModalVotingCore"
       ],
-      "generationFingerprint": "764C3FC75608D4123B734ECD47E0141A130482FAC74589694EBC329980DF301B",
+      "generationFingerprint": "D573873AD41CD4224C2AC3E8ADD6286DC40A39C6F76112D4849EDCECE404B64A",
       "docPath": "算子资料/算子名片/DualModalVoting.md"
     },
     {

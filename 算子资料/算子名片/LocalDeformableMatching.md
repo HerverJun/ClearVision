@@ -122,7 +122,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`4A52BC8E2820E52B1246B1DFFF0A828B51998A3C82A4975138929D8CB9C7BC89`
+- 组合指纹 (Generation Fingerprint)：`F50C5730DE0EC628B49F51896CA8F59544C47BB16B4C7C30B019E37F58022FEB`
 - `type:ClearVision.Product.Infrastructure.Operators.HomographyVerificationHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`

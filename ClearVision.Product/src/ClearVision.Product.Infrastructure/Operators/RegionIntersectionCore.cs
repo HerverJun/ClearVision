@@ -106,11 +106,6 @@ public static class RegionIntersectionCore
 
                 matchedKey2 = key;
             }
-            else
-            {
-                error = $"Unknown input port '{key}'. Supported input ports: '{Region1InputPort}', '{Region2InputPort}'.";
-                return false;
-            }
         }
 
         if (matchedKey1 is null)

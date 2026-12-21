@@ -518,18 +518,27 @@ public class DualModalVotingOperatorTests
     }
 
     [Fact]
-    public async Task Execute_WithUnknownInputPort_ShouldFail()
+    public async Task Execute_WithFlowExecutorInjectedParametersAndContext_ShouldSucceed()
     {
-        var inputs = new Dictionary<string, object>
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("VotingStrategy", "WeightedAverage", "enum"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("DLWeight", 0.7, "double"));
+        _operatorEntity.AddParameter(TestHelpers.CreateParameter("TraditionalWeight", 0.3, "double"));
+
+        var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
-            { "DLResult", DetectionResult.Success(true, 0.9) },
-            { "UnexpectedPort", DetectionResult.Success(true, 0.8) }
+            ["VotingStrategy"] = "WeightedAverage",
+            ["DLWeight"] = 0.7,
+            ["TraditionalWeight"] = 0.3,
+            ["__spatial_context"] = "ctx",
+            ["DLResult"] = DetectionResult.Success(true, 0.9),
+            ["TraditionalResult"] = DetectionResult.Success(true, 0.8)
         };
 
         var result = await _operator.ExecuteAsync(_operatorEntity, inputs, CancellationToken.None);
 
-        result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Contain("Unknown input port");
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["IsOk"].Should().Be(true);
+        ((double)result.OutputData["Confidence"]).Should().BeApproximately(0.87, 0.001);
     }
 
     [Fact]

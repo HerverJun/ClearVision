@@ -267,9 +267,16 @@ public class LocalDeformableMatchingCoreTests
         normalized!.Keys.Should().BeEquivalentTo(["Image", "Template"]);
         inputs.Keys.Should().BeEquivalentTo(["Image", "Template"]);
 
-        var unknown = new Dictionary<string, object> { ["Image"] = "img", ["Mask"] = "m" };
-        LocalDeformableMatchingCore.TryNormalizeInputPorts(unknown, out _, out error).Should().BeFalse();
-        error.Should().Contain("Mask");
+        var flowInjected = new Dictionary<string, object>
+        {
+            ["image"] = "img",
+            ["MinMatchScore"] = 0.65,
+            ["TPSGridSize"] = 4,
+            ["__spatial_context"] = "ctx"
+        };
+        LocalDeformableMatchingCore.TryNormalizeInputPorts(flowInjected, out _, out error).Should().BeTrue(error);
+        flowInjected.Should().ContainKeys("Image", "MinMatchScore", "TPSGridSize", "__spatial_context");
+        flowInjected.Should().NotContainKey("image");
 
         var dup = new Dictionary<string, object> { ["Image"] = "a", ["image"] = "b" };
         LocalDeformableMatchingCore.TryNormalizeInputPorts(dup, out _, out error).Should().BeFalse();

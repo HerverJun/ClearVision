@@ -229,34 +229,36 @@ internal static class ShapeMatchingCore
             return true;
         }
 
-        var remapped = new Dictionary<string, object>(inputs.Count, StringComparer.Ordinal);
-        foreach (var (key, value) in inputs)
+        string? imageKey = null;
+        string? templateKey = null;
+        foreach (var key in inputs.Keys)
         {
             if (string.Equals(key, "Image", StringComparison.OrdinalIgnoreCase))
             {
-                if (remapped.ContainsKey("Image"))
+                if (imageKey is not null)
                     return Fail("Duplicate input port 'Image' (case-insensitive conflict).", out error, out normalized);
-                remapped["Image"] = value;
+                imageKey = key;
             }
             else if (string.Equals(key, "Template", StringComparison.OrdinalIgnoreCase))
             {
-                if (remapped.ContainsKey("Template"))
+                if (templateKey is not null)
                     return Fail("Duplicate input port 'Template' (case-insensitive conflict).", out error, out normalized);
-                remapped["Template"] = value;
-            }
-            else
-            {
-                return Fail($"Unsupported input port '{key}'. Allowed input ports: Image, Template.", out error, out normalized);
+                templateKey = key;
             }
         }
 
-        if (inputs.Count != remapped.Count || !inputs.Keys.All(static k => k is "Image" or "Template"))
+        if (imageKey is not null && !string.Equals(imageKey, "Image", StringComparison.Ordinal))
         {
-            inputs.Clear();
-            foreach (var (k, v) in remapped)
-            {
-                inputs[k] = v;
-            }
+            var val = inputs[imageKey];
+            inputs.Remove(imageKey);
+            inputs["Image"] = val;
+        }
+
+        if (templateKey is not null && !string.Equals(templateKey, "Template", StringComparison.Ordinal))
+        {
+            var val = inputs[templateKey];
+            inputs.Remove(templateKey);
+            inputs["Template"] = val;
         }
 
         normalized = inputs;

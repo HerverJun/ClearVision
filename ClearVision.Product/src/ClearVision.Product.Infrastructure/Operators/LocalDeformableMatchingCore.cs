@@ -227,7 +227,8 @@ internal static class LocalDeformableMatchingCore
                 port => string.Equals(port, kvp.Key, StringComparison.OrdinalIgnoreCase));
             if (canonical is null)
             {
-                return Fail($"Unknown input port '{kvp.Key}'. Supported ports are: Image, Template.", out error);
+                // Preserve FlowExecutionService-injected parameter and runtime context entries.
+                continue;
             }
 
             if (normalizedInputs.ContainsKey(canonical))
