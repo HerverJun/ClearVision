@@ -3,10 +3,14 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 
 namespace ClearVision.Product.Infrastructure.Operators;
+
+internal readonly record struct GradientLineSegment(int X1, int Y1, int X2, int Y2);
 
 internal readonly record struct GradientSearchRoi(int X, int Y, int Width, int Height);
 internal readonly record struct GradientPoint2D(double X, double Y);
@@ -39,7 +43,85 @@ internal static class GradientShapeMatchCore
 {
     internal const int NumDirections = 8;
     internal const int MinTemplateFeatureCount = 10;
+    public const int MaxCanvasDimension = 32768;
+    public const int LargeCanvasBisectSpan = 8192;
     private const double DirectionStep = Math.PI / 4.0;
+    private static readonly string[] CanonicalInputPorts = ["Image", "Template"];
+
+    public static bool TryNormalizeInputPorts(
+        Dictionary<string, object>? inputs,
+        out string error)
+    {
+        error = string.Empty;
+        if (inputs is null)
+        {
+            return true;
+        }
+
+        var canonicalOwner = new Dictionary<string, string>(StringComparer.Ordinal);
+        var replacements = new List<(string OriginalKey, string CanonicalKey, object Value)>();
+
+        foreach (var key in inputs.Keys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                return Fail("输入端口名不能为空", out error);
+            }
+
+            var canonical = CanonicalInputPorts.FirstOrDefault(
+                port => string.Equals(port, key, StringComparison.OrdinalIgnoreCase));
+            if (canonical is null)
+            {
+                // Preserve FlowExecutionService-injected parameter keys and sidecar context keys.
+                continue;
+            }
+
+            if (canonicalOwner.TryGetValue(canonical, out var existingKey))
+            {
+                return Fail($"输入端口 '{key}' 与 '{existingKey}' 存在大小写冲突（规范端口 '{canonical}'）", out error);
+            }
+
+            canonicalOwner[canonical] = key;
+            if (!string.Equals(key, canonical, StringComparison.Ordinal))
+            {
+                replacements.Add((key, canonical, inputs[key]));
+            }
+        }
+
+        foreach (var (originalKey, canonicalKey, value) in replacements)
+        {
+            inputs.Remove(originalKey);
+            inputs[canonicalKey] = value;
+        }
+
+        return true;
+    }
+
+    public static IReadOnlyList<GradientLineSegment> BisectLineSegment(
+        int x1, int y1, int x2, int y2, int maxSpan = LargeCanvasBisectSpan)
+    {
+        var safeSpan = Math.Max(1, maxSpan);
+        var result = new List<GradientLineSegment>();
+        BisectRecursive(x1, y1, x2, y2, safeSpan, result);
+        return result;
+    }
+
+    private static void BisectRecursive(
+        int x1, int y1, int x2, int y2, int maxSpan, List<GradientLineSegment> output)
+    {
+        var dx = Math.Abs((long)x2 - x1);
+        var dy = Math.Abs((long)y2 - y1);
+        if (dx <= maxSpan && dy <= maxSpan)
+        {
+            output.Add(new GradientLineSegment(x1, y1, x2, y2));
+            return;
+        }
+
+        var mx = (int)(((long)x1 + x2) / 2);
+        var my = (int)(((long)y1 + y2) / 2);
+        BisectRecursive(x1, y1, mx, my, maxSpan, output);
+        BisectRecursive(mx, my, x2, y2, maxSpan, output);
+    }
 
     public static ValidationResult ValidateParameters(Operator @operator) =>
         TryParseParameters(@operator, out _, out var error) ? ValidationResult.Valid() : ValidationResult.Invalid(error);
@@ -88,6 +170,8 @@ internal static class GradientShapeMatchCore
         error = string.Empty;
         if (imageWidth <= 0 || imageHeight <= 0)
             return Fail("输入场景图像尺寸无效", out error);
+        if (imageWidth > MaxCanvasDimension || imageHeight > MaxCanvasDimension)
+            return Fail($"输入场景图像尺寸 ({imageWidth}x{imageHeight}) 超过最大支持上限 {MaxCanvasDimension}", out error);
         if (!useRoi)
         {
             effectiveRoi = new GradientSearchRoi(0, 0, imageWidth, imageHeight);
@@ -311,18 +395,24 @@ internal static class GradientShapeMatchCore
     public static bool TryParseStrictDouble(object? raw, out double value)
     {
         value = double.NaN;
-        if (raw is null) return false;
+        if (raw is null or bool) return false;
         var ok = raw switch
         {
             double d => Assign(d, out value),
             float f => Assign(f, out value),
             int i => Assign(i, out value),
             long l => Assign(l, out value),
+            short s => Assign(s, out value),
+            byte b => Assign(b, out value),
+            sbyte sb => Assign(sb, out value),
+            ushort us => Assign(us, out value),
+            uint ui => Assign(ui, out value),
+            ulong ul => Assign(ul, out value),
             decimal m => Assign((double)m, out value),
             JsonElement { ValueKind: JsonValueKind.Number } je => je.TryGetDouble(out value),
-            JsonElement { ValueKind: JsonValueKind.String } je => double.TryParse(je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value),
+            JsonElement { ValueKind: JsonValueKind.String } je => double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value),
             string s => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value),
-            _ => double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            _ => false
         };
         return ok && double.IsFinite(value);
     }
@@ -487,4 +577,100 @@ internal static class GradientShapeMatchCore
             _ => false
         };
     }
+}
+
+public sealed class GradientShapeMatchImageContractProvider : IOperatorImageContractProvider
+{
+    private static readonly string[] AllowedDepths = ["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"];
+    private static readonly string[] RejectedDepths = ["CV_8S", "CV_32S"];
+    private static readonly string[] DefaultPorts = ["Image", "Template"];
+
+    public IReadOnlyList<ImageInputContract> GetContracts(
+        OperatorType operatorType,
+        IReadOnlyList<string> imageInputPorts,
+        OperatorLifecycle lifecycle)
+    {
+        var ports = imageInputPorts is { Count: > 0 } ? imageInputPorts : DefaultPorts;
+        var variants = new List<ImageContractVariant>(28);
+
+        foreach (var depth in AllowedDepths)
+        {
+            foreach (var channels in new[] { 1, 3, 4 })
+            {
+                var isFloat = string.Equals(depth, "CV_32F", StringComparison.Ordinal) ||
+                              string.Equals(depth, "CV_64F", StringComparison.Ordinal);
+                var verification = depth == "CV_8U" && channels == 1
+                    ? ImageContractVerification.VerifiedSupport
+                    : ImageContractVerification.VerifiedConversion;
+                var conversionPolicy = depth == "CV_8U" && channels == 1
+                    ? "Direct CV_8UC1 Sobel gradient extraction without depth conversion."
+                    : depth == "CV_8U"
+                        ? "BGR/BGRA converted to CV_8UC1 grayscale via explicit color conversion before Sobel gradient extraction."
+                        : "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.";
+
+                variants.Add(new ImageContractVariant(
+                    "Default",
+                    depth,
+                    channels,
+                    isFloat
+                        ? $"Finite {depth} {channels}-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching."
+                        : $"{depth} {channels}-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+                    ImageContractAdmission.Allowed,
+                    verification,
+                    conversionPolicy,
+                    "Visualization output Image is CV_8UC3.",
+                    "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+                    isFloat ? ImageContractInputValuePolicy.RejectNonFinite : ImageContractInputValuePolicy.Any,
+                    isFloat ? "IMAGE_NONFINITE_INPUT" : "IMAGE_DEPTH_UNSUPPORTED",
+                    "E2_STAGE12_REGRESSION"));
+            }
+
+            variants.Add(CreateRejected(
+                depth,
+                2,
+                "Unsupported 2-channel image layout for gradient shape matching.",
+                "IMAGE_CHANNELS_UNSUPPORTED"));
+        }
+
+        foreach (var depth in RejectedDepths)
+        {
+            foreach (var channels in new[] { 1, 2, 3, 4 })
+            {
+                variants.Add(CreateRejected(
+                    depth,
+                    channels,
+                    "Unsupported bit depth for gradient shape matching.",
+                    "IMAGE_DEPTH_UNSUPPORTED"));
+            }
+        }
+
+        return ports.Select(port => new ImageInputContract(
+            port,
+            AllowedDepths,
+            [1, 3, 4],
+            ["CV_8U"],
+            "Verified support for CV_8U, CV_16U, CV_16S, and finite CV_32F/CV_64F grayscale, BGR, and BGRA inputs.",
+            "Explicit color-to-gray conversion (BT.601 weighted Split+Add for CV_16S/CV_64F) and joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 prior to Sobel gradient extraction.",
+            "Visualization Image output is CV_8UC3.",
+            "8-bit 0..255 working intensity domain.",
+            variants,
+            "RejectNaNAndInfinityForFloatingVariants",
+            "IMAGE_DEPTH_UNSUPPORTED",
+            OperatorImageContractResolver.ContractVersion)).ToArray();
+    }
+
+    private static ImageContractVariant CreateRejected(string depth, int channels, string condition, string code) =>
+        new(
+            "Default",
+            depth,
+            channels,
+            condition,
+            ImageContractAdmission.Rejected,
+            ImageContractVerification.VerifiedRejection,
+            "None",
+            "No output; rejected prior to native image processing.",
+            "Not applicable.",
+            ImageContractInputValuePolicy.Any,
+            code,
+            "E2_STAGE12_REGRESSION");
 }

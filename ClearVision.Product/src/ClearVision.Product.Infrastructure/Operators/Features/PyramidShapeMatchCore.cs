@@ -2,15 +2,21 @@ using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.Services;
 
 namespace ClearVision.Product.Infrastructure.Operators;
+
+internal readonly record struct PyramidShapeMatchLineSegment(int X1, int Y1, int X2, int Y2);
 
 internal static class PyramidShapeMatchCore
 {
     public const int MinTopLevelSide = 8;
     public const int MinTopLevelFeatures = 4;
     public const int DefaultFourierDescriptorCount = 10;
+    public const int MaxCanvasDimension = 32768;
+    public const int LineBisectSpan = 8192;
 
     internal readonly record struct PyramidShapeMatchParameters(
         string TemplatePath, double MinScore, string MatchMode,
@@ -19,6 +25,87 @@ internal static class PyramidShapeMatchCore
         string DescriptorTypes, bool UseHuMoments, bool UseFourierDescriptors, bool PreFilterArea, double AreaTolerance)
     {
         public bool IsShapeDescriptorMode => MatchMode.Equals("ShapeDescriptor", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string errorMessage)
+    {
+        errorMessage = string.Empty;
+        if (inputs is null)
+        {
+            return true;
+        }
+
+        return TryNormalizeSingleInputPort(inputs, "Image", out errorMessage) &&
+               TryNormalizeSingleInputPort(inputs, "Template", out errorMessage);
+    }
+
+    private static bool TryNormalizeSingleInputPort(
+        Dictionary<string, object> inputs,
+        string canonicalName,
+        out string errorMessage)
+    {
+        errorMessage = string.Empty;
+        string? matchedKey = null;
+        foreach (var key in inputs.Keys)
+        {
+            if (!key.Equals(canonicalName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey is not null)
+            {
+                errorMessage = $"检测到重复或大小写冲突的输入端口键: '{matchedKey}' 与 '{key}'，请仅提供一个 '{canonicalName}' 键。";
+                return false;
+            }
+
+            matchedKey = key;
+        }
+
+        if (matchedKey is null || matchedKey.Equals(canonicalName, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var value = inputs[matchedKey];
+        inputs.Remove(matchedKey);
+        inputs[canonicalName] = value;
+        return true;
+    }
+
+    public static IReadOnlyList<PyramidShapeMatchLineSegment> BisectLineSegment(
+        int x1,
+        int y1,
+        int x2,
+        int y2,
+        int maxSpan = LineBisectSpan)
+    {
+        var safeSpan = Math.Max(1, maxSpan);
+        var result = new List<PyramidShapeMatchLineSegment>();
+        BisectRecursive(x1, y1, x2, y2, safeSpan, result);
+        return result;
+    }
+
+    private static void BisectRecursive(
+        int x1,
+        int y1,
+        int x2,
+        int y2,
+        int maxSpan,
+        List<PyramidShapeMatchLineSegment> output)
+    {
+        var dx = Math.Abs((long)x2 - x1);
+        var dy = Math.Abs((long)y2 - y1);
+        if (dx <= maxSpan && dy <= maxSpan)
+        {
+            output.Add(new PyramidShapeMatchLineSegment(x1, y1, x2, y2));
+            return;
+        }
+
+        var mx = (int)(((long)x1 + x2) / 2);
+        var my = (int)(((long)y1 + y2) / 2);
+        BisectRecursive(x1, y1, mx, my, maxSpan, output);
+        BisectRecursive(mx, my, x2, y2, maxSpan, output);
     }
 
     public static ValidationResult ValidateParameters(Operator @operator) =>
@@ -235,9 +322,9 @@ internal static class PyramidShapeMatchCore
             case int i: value = i; return true;
             case long l: value = l; return true;
             case decimal dec: value = (double)dec; return double.IsFinite(value);
-            case string s when double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed): value = parsed; return double.IsFinite(parsed);
+            case string s when double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed): value = parsed; return double.IsFinite(parsed);
             case JsonElement { ValueKind: JsonValueKind.Number } je when je.TryGetDouble(out var jd): value = jd; return double.IsFinite(jd);
-            case JsonElement { ValueKind: JsonValueKind.String } je when double.TryParse(je.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd): value = jsd; return double.IsFinite(jsd);
+            case JsonElement { ValueKind: JsonValueKind.String } je when double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var jsd): value = jsd; return double.IsFinite(jsd);
             default: value = double.NaN; return false;
         }
     }
@@ -291,5 +378,67 @@ internal static class PyramidShapeMatchCore
             sum += diff * diff;
         }
         return Math.Sqrt(normalizeByCount ? sum / n : sum);
+    }
+}
+
+public sealed class PyramidShapeMatchImageContractProvider : IOperatorImageContractProvider
+{
+    private static readonly string[] AllowedDepths = ["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"];
+    private static readonly string[] RejectedDepths = ["CV_8S", "CV_32S"];
+    private static readonly string[] DefaultPorts = ["Image", "Template"];
+
+    public IReadOnlyList<ImageInputContract> GetContracts(
+        OperatorType operatorType,
+        IReadOnlyList<string> imageInputPorts,
+        OperatorLifecycle lifecycle)
+    {
+        var ports = imageInputPorts is { Count: > 0 } ? imageInputPorts : DefaultPorts;
+        var variants = new List<ImageContractVariant>(28);
+
+        variants.AddRange(ImageContractVariantFactory.Allowed(
+            "Default",
+            AllowedDepths,
+            [1, 3, 4],
+            "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
+            static (depth, channels) =>
+                depth == "CV_8U" && channels is 1 or 3
+                    ? ImageContractVerification.VerifiedSupport
+                    : ImageContractVerification.VerifiedConversion,
+            "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+            "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+            "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
+            "E2_BATCH10_CONTRACT",
+            "IMAGE_NONFINITE_INPUT",
+            ImageContractVariantFactory.DefaultValuePolicy));
+
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            AllowedDepths,
+            [2],
+            "Unsupported 2-channel image layout for pyramid shape matching.",
+            "IMAGE_CHANNELS_UNSUPPORTED",
+            "E2_BATCH10_CONTRACT"));
+
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            RejectedDepths,
+            [1, 2, 3, 4],
+            "Unsupported bit depth for pyramid shape matching.",
+            "IMAGE_DEPTH_UNSUPPORTED",
+            "E2_BATCH10_CONTRACT"));
+
+        return ports.Select(port => new ImageInputContract(
+            port,
+            AllowedDepths,
+            [1, 3, 4],
+            ["CV_8U"],
+            "Verified support for 8U, 16U, 16S, finite 32F, and finite 64F grayscale, BGR, and BGRA inputs.",
+            "Explicit BT.601 color-to-luma conversion for multi-channel 16S/64F and joint affine range scaling to CV_8UC1 for matching non-8U depths prior to LINEMOD or ShapeDescriptor matching.",
+            "Visualization Image output is CV_8UC3 for non-8U inputs and CV_8U matching input layout for 8U inputs.",
+            "8-bit 0..255 working intensity domain.",
+            variants,
+            "RejectNaNAndInfinityForFloatingVariants",
+            "IMAGE_DEPTH_UNSUPPORTED",
+            OperatorImageContractResolver.ContractVersion)).ToArray();
     }
 }

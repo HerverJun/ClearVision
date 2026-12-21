@@ -16,10 +16,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "基于梯度方向特征的形状匹配，支持可选 ROI 搜索。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "shape-match",
-    Version = "1.2.0"
+    Version = "1.3.0"
 )]
+[OperatorImageContractProvider(typeof(GradientShapeMatchImageContractProvider))]
 [OperatorGenerationDependency(typeof(GradientShapeMatchCore))]
 [OperatorGenerationDependency(typeof(GradientShapeMatcher))]
+[OperatorGenerationDependency(typeof(GradientShapeMatchImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(ResourceFingerprint))]
 [OperatorParameterRule("TemplatePath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ResourceKind = OperatorResourceKind.TemplateResource, SatisfiedByInputPorts = new[] { "Template" }, ReasonCode = "GRADIENT_SHAPE_MATCH_TEMPLATE_FROM_PORT_OR_FILE")]
 [OperatorParameterRule("RoiX", DisabledWhenAll = new[] { "UseRoi==false" }, HiddenWhenAll = new[] { "UseRoi==false" }, IgnoredWhenAll = new[] { "UseRoi==false" }, ReasonCode = "TEMPLATE_MATCHING_ROI_ONLY_WHEN_ENABLED")]
@@ -34,7 +39,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "场景中是否至少检出 1 个达到 MinScore 分数阈值的有效目标。")]
 [OutputPort("Score", "匹配分数", PortDataType.Float, Description = "最优匹配目标的梯度方向一致率得分（单位：%，范围 0~100）。")]
 [OutputPort("Matches", "匹配列表", PortDataType.Any, Description = "按分数排序的有效匹配字典列表，每项包含 Position、X、Y、Angle、Score、BoundingBox 与 Corners 字段。")]
-[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", Description = "离线模板图像文件路径；仅在未连接 Template 输入端口时加载，支持文件指纹缓存刷新。")]
+[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", IsRequired = false, Description = "离线模板图像文件路径；仅在未连接 Template 输入端口时加载，支持文件指纹缓存刷新。")]
 [OperatorParam("MinScore", "最小分数(%)", "double", DefaultValue = 80.0, Min = 0.0, Max = 100.0, Description = "判定有效匹配的最低梯度方向一致率百分比阈值（0~100%）。")]
 [OperatorParam("TopK", "返回候选数", "int", DefaultValue = 1, Min = 1, Max = 10, Description = "经过方向椭圆非极大值抑制（NMS）后最多返回的高分匹配目标数量（1~10）。")]
 [OperatorParam("AngleRange", "角度范围(度)", "int", DefaultValue = 180, Min = 0, Max = 180, Description = "对称旋转搜索半范围（单位：°，0~180），实际训练与搜索区间为 [-AngleRange, +AngleRange]。")]
@@ -92,10 +97,14 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!GradientShapeMatchCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(normalizeError));
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
             return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         if (!GradientShapeMatchCore.TryParseParameters(@operator, out var p, out var paramError))
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
 
         var srcImage = imageWrapper.GetMat();
         if (srcImage.Empty())
@@ -110,51 +119,70 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
             if (templateFromInput.Empty())
                 return Task.FromResult(OperatorExecutionOutput.Failure("输入模板图像为空"));
         }
-        if (templateFromInput == null && (string.IsNullOrWhiteSpace(p.TemplatePath) || !File.Exists(p.TemplatePath)))
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供模板图像或路径"));
 
+        Mat? decodedOfflineTemplate = null;
         try
         {
-            using var lease = GetOrCreateModel(p, templateFromInput, cancellationToken);
-            if (lease == null)
-                return Task.FromResult(OperatorExecutionOutput.Failure("未提供模板图像或路径"));
-            if (!GradientShapeMatchCore.TryValidateSearchRegionForModel(searchRoi, lease.Entry.Model, out var fitError))
-                return Task.FromResult(OperatorExecutionOutput.Failure(fitError));
+            var templateSource = templateFromInput;
+            if (templateSource == null)
+            {
+                if (string.IsNullOrWhiteSpace(p.TemplatePath) || !File.Exists(p.TemplatePath))
+                    return Task.FromResult(OperatorExecutionOutput.Failure("未提供模板图像或路径"));
+                decodedOfflineTemplate = Cv2.ImDecode(File.ReadAllBytes(p.TemplatePath), ImreadModes.Unchanged);
+                if (decodedOfflineTemplate.Empty())
+                    return Task.FromResult(OperatorExecutionOutput.Failure("离线模板图像解码失败或为空"));
+                if (!TryValidateOfflineTemplateMat(decodedOfflineTemplate, out var offlineError))
+                    return Task.FromResult(OperatorExecutionOutput.Failure(offlineError));
+                templateSource = decodedOfflineTemplate;
+            }
 
-            short[] sceneGx, sceneGy;
-            Mat? roiSubMat = null;
+            var (searchGray8, templateGray8) = PrepareMatchImagePair(srcImage, templateSource);
             try
             {
-                var searchMat = p.UseRoi
-                    ? (roiSubMat = new Mat(srcImage, new Rect(searchRoi.X, searchRoi.Y, searchRoi.Width, searchRoi.Height)))
-                    : srcImage;
-                ExtractSobelGradients(searchMat, out sceneGx, out sceneGy);
+                using var lease = GetOrCreateModel(p, templateGray8, cancellationToken);
+                if (!GradientShapeMatchCore.TryValidateSearchRegionForModel(searchRoi, lease.Entry.Model, out var fitError))
+                    return Task.FromResult(OperatorExecutionOutput.Failure(fitError));
+
+                short[] sceneGx, sceneGy;
+                Mat? roiSubMat = null;
+                try
+                {
+                    var searchMat = p.UseRoi
+                        ? (roiSubMat = new Mat(searchGray8, new Rect(searchRoi.X, searchRoi.Y, searchRoi.Width, searchRoi.Height)))
+                        : searchGray8;
+                    ExtractSobelGradientsFromGray8(searchMat, out sceneGx, out sceneGy);
+                }
+                finally
+                {
+                    roiSubMat?.Dispose();
+                }
+
+                var restored = GradientShapeMatchCore.SearchScene(
+                        sceneGx, sceneGy, searchRoi.Width, searchRoi.Height,
+                        lease.Entry.Model, p.MagnitudeThreshold, p.MinScore, p.TopK, cancellationToken)
+                    .Select(c => GradientShapeMatchCore.RestoreSceneMatch(c, searchRoi, lease.Entry.TemplateWidth, lease.Entry.TemplateHeight))
+                    .ToList();
+
+                var isMatch = restored.Count > 0;
+                var best = isMatch ? restored[0] : default;
+                var resultImage = EnsureDepthSafeBgr8Canvas(srcImage, searchGray8);
+                try
+                {
+                    DrawVisualization(resultImage, restored, isMatch, p.UseRoi, searchRoi);
+                    var position = isMatch ? new Position(best.SceneX, best.SceneY) : new Position(0, 0);
+                    return Task.FromResult(OperatorExecutionOutput.Success(
+                        CreateImageOutput(resultImage, BuildOutputDictionary(p, lease.Entry, searchRoi, restored, isMatch, best, position))));
+                }
+                catch
+                {
+                    resultImage.Dispose();
+                    throw;
+                }
             }
             finally
             {
-                roiSubMat?.Dispose();
-            }
-
-            var restored = GradientShapeMatchCore.SearchScene(
-                    sceneGx, sceneGy, searchRoi.Width, searchRoi.Height,
-                    lease.Entry.Model, p.MagnitudeThreshold, p.MinScore, p.TopK, cancellationToken)
-                .Select(c => GradientShapeMatchCore.RestoreSceneMatch(c, searchRoi, lease.Entry.TemplateWidth, lease.Entry.TemplateHeight))
-                .ToList();
-
-            var isMatch = restored.Count > 0;
-            var best = isMatch ? restored[0] : default;
-            var resultImage = ConvertToVisualizationBgr(srcImage);
-            try
-            {
-                DrawVisualization(resultImage, restored, isMatch, p.UseRoi, searchRoi);
-                var position = isMatch ? new Position(best.SceneX, best.SceneY) : new Position(0, 0);
-                return Task.FromResult(OperatorExecutionOutput.Success(
-                    CreateImageOutput(resultImage, BuildOutputDictionary(p, lease.Entry, searchRoi, restored, isMatch, best, position))));
-            }
-            catch
-            {
-                resultImage.Dispose();
-                throw;
+                searchGray8.Dispose();
+                templateGray8.Dispose();
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -166,76 +194,217 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         {
             return Task.FromResult(OperatorExecutionOutput.Failure($"梯度形状匹配失败: {ex.Message}"));
         }
+        finally
+        {
+            decodedOfflineTemplate?.Dispose();
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator) => GradientShapeMatchCore.ValidateParameters(@operator);
 
-    private MatcherLease? GetOrCreateModel(GradientParsedParameters p, Mat? templateFromInput, CancellationToken cancellationToken)
+    private MatcherLease GetOrCreateModel(GradientParsedParameters p, Mat templateGray8, CancellationToken cancellationToken)
     {
         if (!p.EnableCache)
         {
-            var uncached = CreateTrainedModelEntry(p, templateFromInput, cancellationToken);
-            return uncached == null ? null : new MatcherLease(null, uncached);
+            var uncached = CreateTrainedModelEntry(p, templateGray8, cancellationToken);
+            return new MatcherLease(null, uncached);
         }
 
-        var cacheKey = BuildCacheKey(p, templateFromInput);
+        var cacheKey = BuildCacheKey(p, templateGray8);
         if (_matcherCache.TryAcquire(cacheKey, out var cachedLease))
             return new MatcherLease(cachedLease, null);
 
         var lease = _matcherCache.GetOrAdd(cacheKey, _ =>
-            CreateTrainedModelEntry(p, templateFromInput, cancellationToken) ?? throw new InvalidOperationException("__MISSING_TEMPLATE__"));
+            CreateTrainedModelEntry(p, templateGray8, cancellationToken));
         return new MatcherLease(lease, null);
     }
 
-    private static CachedMatcherEntry? CreateTrainedModelEntry(GradientParsedParameters p, Mat? templateFromInput, CancellationToken cancellationToken)
+    private static CachedMatcherEntry CreateTrainedModelEntry(GradientParsedParameters p, Mat templateGray8, CancellationToken cancellationToken)
     {
-        Mat? decodedTemplate = null;
+        ExtractSobelGradientsFromGray8(templateGray8, out var gx, out var gy);
+        return new CachedMatcherEntry(GradientShapeMatchCore.TrainModel(
+            gx, gy, templateGray8.Width, templateGray8.Height, p.MagnitudeThreshold, p.AngleRange, p.AngleStep, cancellationToken));
+    }
+
+    private static bool TryValidateOfflineTemplateMat(Mat mat, out string error)
+    {
+        var channels = mat.Channels();
+        if (channels != 1 && channels != 3 && channels != 4)
+        {
+            error = $"[IMAGE_CHANNELS_UNSUPPORTED] 离线模板图像不支持 {channels} 通道（仅支持 1/3/4 通道）";
+            return false;
+        }
+
+        var depth = mat.Depth();
+        var supportedDepth = depth == MatType.CV_8U ||
+                             depth == MatType.CV_16U ||
+                             depth == MatType.CV_16S ||
+                             depth == MatType.CV_32F ||
+                             depth == MatType.CV_64F;
+        if (!supportedDepth)
+        {
+            error = $"[IMAGE_DEPTH_UNSUPPORTED] 离线模板图像不支持位深 {depth}";
+            return false;
+        }
+
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(mat, quiet: true))
+        {
+            error = "[IMAGE_NONFINITE_INPUT] 离线模板浮点图像包含 NaN 或 Infinity";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static (Mat SearchGray8, Mat TemplateGray8) PrepareMatchImagePair(Mat searchSrc, Mat templateSrc)
+    {
+        var searchDepth = searchSrc.Depth();
+        var templateDepth = templateSrc.Depth();
+
+        Mat? searchLuma = null;
+        Mat? templateLuma = null;
         try
         {
-            var templateImage = templateFromInput;
-            if (templateImage == null)
-            {
-                if (string.IsNullOrWhiteSpace(p.TemplatePath) || !File.Exists(p.TemplatePath))
-                    return null;
-                decodedTemplate = Cv2.ImDecode(File.ReadAllBytes(p.TemplatePath), ImreadModes.Unchanged);
-                templateImage = decodedTemplate;
-            }
-            if (templateImage == null || templateImage.Empty())
-                return null;
+            searchLuma = EnsureDepthSafeSingleChannelGray(searchSrc);
+            templateLuma = EnsureDepthSafeSingleChannelGray(templateSrc);
 
-            ExtractSobelGradients(templateImage, out var gx, out var gy);
-            return new CachedMatcherEntry(GradientShapeMatchCore.TrainModel(
-                gx, gy, templateImage.Width, templateImage.Height, p.MagnitudeThreshold, p.AngleRange, p.AngleStep, cancellationToken));
+            if (searchDepth != MatType.CV_8U && searchDepth == templateDepth)
+            {
+                Cv2.MinMaxLoc(searchLuma, out double minS, out double maxS);
+                Cv2.MinMaxLoc(templateLuma, out double minT, out double maxT);
+                var jointMin = Math.Min(minS, minT);
+                var jointMax = Math.Max(maxS, maxT);
+
+                var search8 = QuantizeLumaTo8U(searchLuma, jointMin, jointMax);
+                try
+                {
+                    var template8 = QuantizeLumaTo8U(templateLuma, jointMin, jointMax);
+                    return (search8, template8);
+                }
+                catch
+                {
+                    search8.Dispose();
+                    throw;
+                }
+            }
+
+            var independentSearch8 = ConvertLumaTo8U(searchLuma);
+            try
+            {
+                var independentTemplate8 = ConvertLumaTo8U(templateLuma);
+                return (independentSearch8, independentTemplate8);
+            }
+            catch
+            {
+                independentSearch8.Dispose();
+                throw;
+            }
         }
         finally
         {
-            decodedTemplate?.Dispose();
+            searchLuma?.Dispose();
+            templateLuma?.Dispose();
         }
     }
 
-    private static void ExtractSobelGradients(Mat source, out short[] gx, out short[] gy)
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {
-        Mat? convertedGray = null;
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
         try
         {
-            var gray = source.Channels() switch
-            {
-                1 => source,
-                3 => convertedGray = ConvertColor(source, ColorConversionCodes.BGR2GRAY),
-                4 => convertedGray = ConvertColor(source, ColorConversionCodes.BGRA2GRAY),
-                _ => throw new NotSupportedException($"不支持的图像通道数: {source.Channels()}")
-            };
-            using var gradX = new Mat();
-            using var gradY = new Mat();
-            Cv2.Sobel(gray, gradX, MatType.CV_16S, 1, 0, 3);
-            Cv2.Sobel(gray, gradY, MatType.CV_16S, 0, 1, 3);
-            gx = CopyShortMat(gradX, gray.Width, gray.Height);
-            gy = CopyShortMat(gradY, gray.Width, gray.Height);
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
         }
         finally
         {
-            convertedGray?.Dispose();
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
         }
+    }
+
+    private static Mat ConvertLumaTo8U(Mat luma)
+    {
+        if (luma.Type() == MatType.CV_8UC1)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        return QuantizeLumaTo8U(luma, minVal, maxVal);
+    }
+
+    private static Mat QuantizeLumaTo8U(Mat luma, double minVal, double maxVal)
+    {
+        var gray8 = new Mat();
+        try
+        {
+            if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+                return gray8;
+            }
+
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+                return gray8;
+            }
+
+            // Overflow-safe half-scaling for extreme CV_64F dynamic ranges (e.g. ±1e308).
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsFinite(halfRange) && double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                return gray8;
+            }
+
+            Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            return gray8;
+        }
+        catch
+        {
+            gray8.Dispose();
+            throw;
+        }
+    }
+
+    private static void ExtractSobelGradientsFromGray8(Mat gray8, out short[] gx, out short[] gy)
+    {
+        using var gradX = new Mat();
+        using var gradY = new Mat();
+        Cv2.Sobel(gray8, gradX, MatType.CV_16S, 1, 0, 3);
+        Cv2.Sobel(gray8, gradY, MatType.CV_16S, 0, 1, 3);
+        gx = CopyShortMat(gradX, gray8.Width, gray8.Height);
+        gy = CopyShortMat(gradY, gray8.Width, gray8.Height);
     }
 
     private static short[] CopyShortMat(Mat mat, int width, int height)
@@ -253,34 +422,99 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         return buffer;
     }
 
-    private static Mat ConvertToVisualizationBgr(Mat src) => src.Channels() switch
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src, Mat searchGray8)
     {
-        1 => ConvertColor(src, ColorConversionCodes.GRAY2BGR),
-        4 => ConvertColor(src, ColorConversionCodes.BGRA2BGR),
-        _ => src.Clone()
-    };
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
 
-    private static Mat ConvertColor(Mat src, ColorConversionCodes code)
-    {
-        var dst = new Mat();
-        Cv2.CvtColor(src, dst, code);
-        return dst;
+        return OperatorImageDepthHelper.EnsureBgrColor(searchGray8);
     }
 
     private static void DrawVisualization(Mat resultImage, IReadOnlyList<GradientRestoredMatch> matches, bool isMatch, bool useRoi, GradientSearchRoi roi)
     {
         if (useRoi)
-            Cv2.Rectangle(resultImage, new Rect(roi.X, roi.Y, roi.Width, roi.Height), new Scalar(255, 200, 0), 1);
+            DrawSafeRectangle(resultImage, new Rect(roi.X, roi.Y, roi.Width, roi.Height), new Scalar(255, 200, 0), 1);
 
         var boxColor = isMatch ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
         foreach (var m in matches)
         {
             var poly = m.Corners.Select(static c => new Point((int)Math.Floor(c.X + 0.5), (int)Math.Floor(c.Y + 0.5))).ToArray();
-            Cv2.Polylines(resultImage, new[] { poly }, isClosed: true, boxColor, 2);
-            Cv2.DrawMarker(resultImage, new Point(m.SceneX, m.SceneY), boxColor, MarkerTypes.Cross, 20, 2);
-            Cv2.PutText(resultImage, $"{m.Score:F1}% A={m.Angle:F0}", new Point(Math.Max(2, m.BoundingX), Math.Max(16, m.BoundingY - 5)), HersheyFonts.HersheySimplex, 0.5, boxColor, 1);
+            for (var i = 0; i < poly.Length; i++)
+            {
+                var p1 = poly[i];
+                var p2 = poly[(i + 1) % poly.Length];
+                DrawSafeLineSegment(resultImage, p1.X, p1.Y, p2.X, p2.Y, boxColor, 2);
+            }
+
+            DrawSafeCross(resultImage, new Point(m.SceneX, m.SceneY), 10, boxColor, 2);
+            DrawSafeText(
+                resultImage,
+                $"{m.Score:F1}% A={m.Angle:F0}",
+                new Point(Math.Max(2, m.BoundingX), Math.Max(16, m.BoundingY - 5)),
+                HersheyFonts.HersheySimplex,
+                0.5,
+                boxColor,
+                1);
         }
-        Cv2.PutText(resultImage, $"{(isMatch ? "OK" : "NG")}: Count={matches.Count}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, boxColor, 2);
+
+        DrawSafeText(resultImage, $"{(isMatch ? "OK" : "NG")}: Count={matches.Count}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, boxColor, 2);
+    }
+
+    private static void DrawSafeRectangle(Mat canvas, Rect rect, Scalar color, int thickness)
+    {
+        var x1 = rect.X;
+        var y1 = rect.Y;
+        var x2 = rect.X + Math.Max(0, rect.Width - 1);
+        var y2 = rect.Y + Math.Max(0, rect.Height - 1);
+        DrawSafeLineSegment(canvas, x1, y1, x2, y1, color, thickness);
+        DrawSafeLineSegment(canvas, x2, y1, x2, y2, color, thickness);
+        DrawSafeLineSegment(canvas, x2, y2, x1, y2, color, thickness);
+        DrawSafeLineSegment(canvas, x1, y2, x1, y1, color, thickness);
+    }
+
+    private static void DrawSafeCross(Mat canvas, Point center, int halfSize, Scalar color, int thickness)
+    {
+        DrawSafeLineSegment(canvas, center.X - halfSize, center.Y, center.X + halfSize, center.Y, color, thickness);
+        DrawSafeLineSegment(canvas, center.X, center.Y - halfSize, center.X, center.Y + halfSize, color, thickness);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        foreach (var seg in GradientShapeMatchCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+                continue;
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeText(Mat canvas, string text, Point org, HersheyFonts fontFace, double fontScale, Scalar color, int thickness)
+    {
+        var size = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, org.X - pad);
+        var minY = Math.Max(0, org.Y - size.Height - pad);
+        var maxX = Math.Min(canvas.Width, org.X + size.Width + pad);
+        var maxY = Math.Min(canvas.Height, org.Y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+            return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(org.X - minX, org.Y - minY), fontFace, fontScale, color, thickness);
     }
 
     private static Dictionary<string, object> BuildOutputDictionary(
@@ -335,16 +569,10 @@ public class GradientShapeMatchOperator : OperatorBase, IDisposable
         return output;
     }
 
-    private static string BuildCacheKey(GradientParsedParameters p, Mat? templateFromInput)
+    private static string BuildCacheKey(GradientParsedParameters p, Mat templateGray8)
     {
-        if (templateFromInput != null && !templateFromInput.Empty())
-        {
-            var hash = ResourceFingerprint.ComputeMatPixelHash(templateFromInput);
-            return $"input:{templateFromInput.Width}x{templateFromInput.Height}x{(int)templateFromInput.Type()}:{hash}:{p.AngleRange}:{p.AngleStep}:{p.MagnitudeThreshold}";
-        }
-        using var stream = File.OpenRead(p.TemplatePath);
-        var sha = Convert.ToHexString(SHA256.HashData(stream));
-        return $"{ResourceFingerprint.BuildFileMetadataKey(p.TemplatePath)}|{sha}:{p.AngleRange}:{p.AngleStep}:{p.MagnitudeThreshold}";
+        var hash = ResourceFingerprint.ComputeMatPixelHash(templateGray8);
+        return $"gray8:{templateGray8.Width}x{templateGray8.Height}x{(int)templateGray8.Type()}:{hash}:{p.AngleRange}:{p.AngleStep}:{p.MagnitudeThreshold}";
     }
 
     public void Dispose()

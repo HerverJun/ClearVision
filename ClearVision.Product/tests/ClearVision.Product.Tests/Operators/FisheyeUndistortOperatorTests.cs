@@ -322,6 +322,164 @@ public class FisheyeUndistortOperatorTests : IDisposable
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("CV_16UC3", 160, 120)]
+    [InlineData("CV_16SC3", 160, 120)]
+    [InlineData("CV_32FC3", 160, 120)]
+    [InlineData("CV_64FC3", 160, 120)]
+    [InlineData("CV_64FC4", 160, 120)]
+    public async Task ExecuteAsync_WithAdmittedHighDepthImages_ShouldPreserveDepthAndChannels(string matTypeName, int width, int height)
+    {
+        var matType = ResolveMatType(matTypeName);
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: width, height: height);
+        var op = CreateConfiguredOperator(useLut: true, lutCacheSize: 4, balance: 0.2, sizeFactor: 1.0);
+        using var mat = new Mat(height, width, matType, Scalar.All(42));
+        using var src = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.AddRef(),
+            ["CalibrationData"] = calibJson
+        });
+
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+            outImage.MatReadOnly.Depth().Should().Be(matType.Depth);
+            outImage.MatReadOnly.Channels().Should().Be(matType.Channels);
+            outImage.MatReadOnly.Size().Should().Be(new Size(width, height));
+        }
+        finally
+        {
+            DisposeImageOutputs(result);
+        }
+    }
+
+    [Theory]
+    [InlineData("CV_32FC3", double.NaN)]
+    [InlineData("CV_32FC1", double.PositiveInfinity)]
+    [InlineData("CV_64FC3", double.NaN)]
+    [InlineData("CV_64FC1", double.NegativeInfinity)]
+    public async Task ExecuteAsync_WithNonFiniteFloatingPointImage_ShouldRejectWithImageNonFiniteInput(string matTypeName, double badValue)
+    {
+        var matType = ResolveMatType(matTypeName);
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 32, height: 24);
+        var op = new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0);
+        using var mat = new Mat(24, 32, matType, Scalar.All(1.0));
+        if (matType.Depth == MatType.CV_32F)
+            mat.Set(0, 0, (float)badValue);
+        else
+            mat.Set(0, 0, badValue);
+        using var src = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.AddRef(),
+            ["CalibrationData"] = calibJson
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Theory]
+    [InlineData("CV_8SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_32SC3", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_8UC2", "IMAGE_CHANNELS_UNSUPPORTED")]
+    public async Task ExecuteAsync_WithRejectedContractDepthOrChannels_ShouldFailWithContractCode(string matTypeName, string expectedCode)
+    {
+        var matType = ResolveMatType(matTypeName);
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 32, height: 24);
+        var op = new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0);
+        using var mat = new Mat(24, 32, matType, Scalar.All(5));
+        using var src = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.AddRef(),
+            ["CalibrationData"] = calibJson
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(expectedCode);
+    }
+
+    private static MatType ResolveMatType(string name) => name switch
+    {
+        "CV_16UC3" => MatType.CV_16UC3,
+        "CV_16SC3" => MatType.CV_16SC3,
+        "CV_32FC1" => MatType.CV_32FC1,
+        "CV_32FC3" => MatType.CV_32FC3,
+        "CV_64FC1" => MatType.CV_64FC1,
+        "CV_64FC3" => MatType.CV_64FC3,
+        "CV_64FC4" => MatType.CV_64FC4,
+        "CV_8SC1" => MatType.CV_8SC1,
+        "CV_32SC3" => MatType.CV_32SC3,
+        "CV_8UC2" => MatType.CV_8UC2,
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unsupported test MatType")
+    };
+
+    [Fact]
+    public async Task ExecuteAsync_WithMixedCasePortsParameterKeysAndSpatialContext_ShouldSucceed()
+    {
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 64, height: 48);
+        var op = CreateConfiguredOperator(useLut: true, lutCacheSize: 2, balance: 0.1, sizeFactor: 1.0);
+        using var src = CreateCheckerPatternImage(64, 48, MatType.CV_8UC3);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["image"] = src.AddRef(),
+            ["calibrationdata"] = calibJson,
+            ["Balance"] = 0.1,
+            ["UseLut"] = true,
+            ["__spatial_context__"] = new object()
+        });
+
+        try
+        {
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            result.OutputData.Should().ContainKey("Image");
+            result.OutputData.Should().ContainKey("UndistortedImage");
+        }
+        finally
+        {
+            DisposeImageOutputs(result);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DualOutputPorts_ShouldSupportIndependentDisposeInEitherOrder()
+    {
+        var calibJson = CalibrationBundleV2TestData.CreateAcceptedCameraBundleJson(fisheye: true, width: 64, height: 48);
+        var op = CreateConfiguredOperator(useLut: true, lutCacheSize: 2, balance: 0.0, sizeFactor: 1.0);
+        using var src = CreateCheckerPatternImage(64, 48, MatType.CV_8UC3);
+
+        var result1 = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.AddRef(),
+            ["CalibrationData"] = calibJson
+        });
+        result1.IsSuccess.Should().BeTrue(result1.ErrorMessage);
+        var primary1 = result1.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        var shared1 = result1.OutputData["UndistortedImage"].Should().BeOfType<ImageWrapper>().Subject;
+        primary1.Dispose();
+        shared1.MatReadOnly.Size().Should().Be(new Size(64, 48));
+        shared1.Dispose();
+
+        var result2 = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = src.AddRef(),
+            ["CalibrationData"] = calibJson
+        });
+        result2.IsSuccess.Should().BeTrue(result2.ErrorMessage);
+        var primary2 = result2.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        var shared2 = result2.OutputData["UndistortedImage"].Should().BeOfType<ImageWrapper>().Subject;
+        shared2.Dispose();
+        primary2.MatReadOnly.Size().Should().Be(new Size(64, 48));
+        primary2.Dispose();
+    }
+
     private static Operator CreateConfiguredOperator(bool useLut, int lutCacheSize, double balance, double sizeFactor)
     {
         var op = new Operator("FisheyeUndistort", OperatorType.FisheyeUndistort, 0, 0);

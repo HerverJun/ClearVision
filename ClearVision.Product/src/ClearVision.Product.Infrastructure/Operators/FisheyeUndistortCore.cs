@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Calibration;
 
@@ -20,11 +22,58 @@ internal static class FisheyeUndistortCore
     internal const double DefaultBalance = 0.0, MinBalance = 0.0, MaxBalance = 1.0;
     internal const double DefaultNewImageSizeFactor = 1.0, MinNewImageSizeFactor = 0.1, MaxNewImageSizeFactor = 2.0;
     internal const int KannalaBrandtCoefficientCount = 4;
+    internal const int MaxOutputDimension = 32767;
+    internal const long MaxOutputPixels = 256L * 1024L * 1024L;
+    internal const string ImagePortName = "Image";
+    internal const string CalibrationDataPortName = "CalibrationData";
 
     private static readonly DistortionModelV2[] AllowedDistortionModels = [DistortionModelV2.KannalaBrandt];
 
     internal static ValidationResult ValidateParameters(Operator @operator) =>
         TryParseParameters(@operator, out _, out var error) ? ValidationResult.Valid() : ValidationResult.Invalid(error);
+
+    public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
+    {
+        error = string.Empty;
+        if (inputs is null)
+            return true;
+
+        return TryNormalizeSingleDeclaredPort(inputs, ImagePortName, out error)
+            && TryNormalizeSingleDeclaredPort(inputs, CalibrationDataPortName, out error);
+    }
+
+    private static bool TryNormalizeSingleDeclaredPort(
+        Dictionary<string, object> inputs,
+        string canonicalPortName,
+        out string error)
+    {
+        error = string.Empty;
+        string? matchedKey = null;
+        object? matchedValue = null;
+
+        foreach (var kvp in inputs)
+        {
+            if (!string.Equals(kvp.Key, canonicalPortName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (matchedKey is not null)
+            {
+                error = $"输入字典中存在大小写重复冲突的端口键 '{canonicalPortName}'（'{matchedKey}' 与 '{kvp.Key}'）。";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            matchedValue = kvp.Value;
+        }
+
+        if (matchedKey is not null && !string.Equals(matchedKey, canonicalPortName, StringComparison.Ordinal))
+        {
+            inputs.Remove(matchedKey);
+            inputs[canonicalPortName] = matchedValue!;
+        }
+
+        return true;
+    }
 
     internal static bool TryParseParameters(Operator @operator, out FisheyeUndistortParameters parameters, out string error)
     {
@@ -49,20 +98,39 @@ internal static class FisheyeUndistortCore
 
     internal static bool TryResolveCalibrationData(Operator @operator, Dictionary<string, object>? inputs, out string? calibrationData, out string error)
     {
-        if (inputs != null && inputs.TryGetValue("CalibrationData", out var obj) && obj is string inputText && !string.IsNullOrWhiteSpace(inputText))
+        if (inputs != null && inputs.TryGetValue(CalibrationDataPortName, out var portObj) && portObj != null)
         {
-            calibrationData = inputText;
-            error = string.Empty;
-            return true;
+            if (portObj is not string portText)
+            {
+                calibrationData = null;
+                return Fail("CalibrationData input port must be a JSON string.", out error);
+            }
+
+            if (!string.IsNullOrWhiteSpace(portText))
+            {
+                calibrationData = portText;
+                error = string.Empty;
+                return true;
+            }
         }
 
-        var inlineText = FindParameter(@operator, "CalibrationData")?.Value switch
+        var rawInline = FindParameter(@operator, CalibrationDataPortName)?.Value;
+        string? inlineText;
+        switch (rawInline)
         {
-            string s => s,
-            JsonElement { ValueKind: JsonValueKind.String } je => je.GetString(),
-            null or JsonElement { ValueKind: JsonValueKind.Null } => null,
-            var other => Convert.ToString(other, CultureInfo.InvariantCulture)
-        };
+            case null or JsonElement { ValueKind: JsonValueKind.Null }:
+                inlineText = null;
+                break;
+            case string s:
+                inlineText = s;
+                break;
+            case JsonElement { ValueKind: JsonValueKind.String } je:
+                inlineText = je.GetString();
+                break;
+            default:
+                calibrationData = null;
+                return Fail("CalibrationData must be a JSON string.", out error);
+        }
 
         if (!string.IsNullOrWhiteSpace(inlineText))
         {
@@ -162,6 +230,9 @@ internal static class FisheyeUndistortCore
             roundedW < 1.0 || roundedH < 1.0 || roundedW > int.MaxValue || roundedH > int.MaxValue)
             return Fail($"Computed output image size ({roundedW}x{roundedH}) must be positive.", out error);
 
+        if (roundedW > MaxOutputDimension || roundedH > MaxOutputDimension || (roundedW * roundedH) > MaxOutputPixels)
+            return Fail($"Computed output image size ({roundedW}x{roundedH}) exceeds maximum supported dimensions ({MaxOutputDimension}) or pixel count ({MaxOutputPixels}).", out error);
+
         (outputWidth, outputHeight, error) = ((int)roundedW, (int)roundedH, string.Empty);
         return true;
     }
@@ -235,4 +306,62 @@ internal static class FisheyeUndistortCore
     private static bool Fail(string message, out string error) { error = message; return false; }
     private static double NormalizeZero(double value) => value == 0.0 ? 0.0 : value;
     private static string FormatExact(double value) => NormalizeZero(value).ToString("G17", CultureInfo.InvariantCulture);
+}
+
+public sealed class FisheyeUndistortImageContractProvider : IOperatorImageContractProvider
+{
+    private static readonly string[] AdmittedDepths = ["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"];
+    private static readonly string[] RejectedDepths = ["CV_8S", "CV_32S"];
+    private static readonly int[] AdmittedChannels = [1, 3, 4];
+
+    public IReadOnlyList<ImageInputContract> GetContracts(
+        OperatorType operatorType,
+        IReadOnlyList<string> imageInputPorts,
+        OperatorLifecycle lifecycle)
+    {
+        var ports = imageInputPorts is { Count: > 0 } ? imageInputPorts : [FisheyeUndistortCore.ImagePortName];
+        var variants = new List<ImageContractVariant>(28);
+        variants.AddRange(ImageContractVariantFactory.Allowed(
+            "Default",
+            AdmittedDepths,
+            AdmittedChannels,
+            "Cv2.Remap linear interpolation resamples 1/3/4-channel fisheye images natively while preserving depth and channel count.",
+            static (_, _) => ImageContractVerification.VerifiedSupport,
+            "None",
+            "Preserve admitted input depth and channel count.",
+            "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
+            "E2_EXECUTABLE_PROBE",
+            failureCode: "IMAGE_NONFINITE_INPUT",
+            inputValuePolicy: static depth => depth is "CV_32F" or "CV_64F"
+                ? ImageContractInputValuePolicy.RejectNonFinite
+                : ImageContractInputValuePolicy.Any));
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            AdmittedDepths,
+            [2],
+            "Unsupported 2-channel image layout for fisheye undistort remap.",
+            "IMAGE_CHANNELS_UNSUPPORTED",
+            "E2_EXECUTABLE_PROBE"));
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            RejectedDepths,
+            [1, 2, 3, 4],
+            "Cv2.Remap linear interpolation does not admit CV_8S or CV_32S depths.",
+            "IMAGE_DEPTH_UNSUPPORTED",
+            "E2_EXECUTABLE_PROBE"));
+
+        return ports.Select(port => new ImageInputContract(
+            port,
+            AdmittedDepths,
+            AdmittedChannels,
+            AdmittedDepths,
+            "Admits native OpenCvSharp Remap depths (CV_8U, CV_16U, CV_16S, CV_32F, CV_64F) for 1, 3 and 4 channels.",
+            "None",
+            "Preserve admitted input depth and channel count.",
+            "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
+            variants,
+            "RejectNaNAndInfinityForFloatingVariants",
+            "IMAGE_DEPTH_UNSUPPORTED",
+            OperatorImageContractResolver.ContractVersion)).ToArray();
+    }
 }

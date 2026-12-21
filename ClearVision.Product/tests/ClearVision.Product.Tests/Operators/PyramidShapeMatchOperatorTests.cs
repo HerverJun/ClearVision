@@ -298,6 +298,181 @@ public sealed class PyramidShapeMatchOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_16SC3And64FC3JointQuantization_ShouldMatchInTemplateAndShapeDescriptorModes()
+    {
+        using var template8 = CreateLShapeTemplate(80, 80);
+        using var scene8 = new Mat(220, 260, MatType.CV_8UC3, Scalar.Black);
+        using (var roi = new Mat(scene8, new Rect(90, 70, template8.Width, template8.Height)))
+            template8.CopyTo(roi);
+
+        using var template16S = new Mat();
+        using var scene16S = new Mat();
+        template8.ConvertTo(template16S, MatType.CV_16SC3, 10.0, -500.0);
+        scene8.ConvertTo(scene16S, MatType.CV_16SC3, 10.0, -500.0);
+
+        using var template64F = new Mat();
+        using var scene64F = new Mat();
+        template8.ConvertTo(template64F, MatType.CV_64FC3, 1.0 / 255.0, 0.0);
+        scene8.ConvertTo(scene64F, MatType.CV_64FC3, 1.0 / 255.0, 0.0);
+
+        using var sut = new PyramidShapeMatchOperator(NullLogger<PyramidShapeMatchOperator>.Instance);
+
+        var tmplOp = CreateOperator(
+            ("MatchMode", "Template", "enum"),
+            ("AngleRange", 0, "int"),
+            ("PyramidLevels", 2, "int"),
+            ("WeakThreshold", 20.0, "double"),
+            ("StrongThreshold", 40.0, "double"),
+            ("MinScore", 70.0, "double"));
+
+        var res16S = await sut.ExecuteAsync(tmplOp, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(scene16S.Clone()),
+            ["Template"] = new ImageWrapper(template16S.Clone())
+        });
+        try
+        {
+            Assert.True(res16S.IsSuccess, res16S.ErrorMessage);
+            Assert.True((bool)res16S.OutputData!["IsMatch"]);
+        }
+        finally
+        {
+            ReleaseOutputImages(res16S.OutputData);
+        }
+
+        var descOp = CreateOperator(
+            ("MatchMode", "ShapeDescriptor", "enum"),
+            ("DescriptorTypes", "Hu+Fourier", "enum"),
+            ("MinScore", 70.0, "double"));
+
+        var res64F = await sut.ExecuteAsync(descOp, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(scene64F.Clone()),
+            ["Template"] = new ImageWrapper(template64F.Clone())
+        });
+        try
+        {
+            Assert.True(res64F.IsSuccess, res64F.ErrorMessage);
+            Assert.True((bool)res64F.OutputData!["IsMatch"]);
+        }
+        finally
+        {
+            ReleaseOutputImages(res64F.OutputData);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldRejectNonFiniteFloatAndUnsupportedDepthOrChannels()
+    {
+        using var validTmpl = CreateLShapeTemplate(64, 64);
+        using var nanScene = new Mat(64, 64, MatType.CV_32FC1, Scalar.All(0));
+        nanScene.Set(10, 10, float.NaN);
+
+        using var infScene64 = new Mat(64, 64, MatType.CV_64FC1, Scalar.All(0));
+        infScene64.Set(10, 10, double.PositiveInfinity);
+
+        using var ch2Scene = new Mat(64, 64, MatType.CV_8UC2, Scalar.All(0));
+        using var s8Scene = new Mat(64, 64, MatType.CV_8SC1, Scalar.All(0));
+        using var s32Scene = new Mat(64, 64, MatType.CV_32SC1, Scalar.All(0));
+
+        using var sut = new PyramidShapeMatchOperator(NullLogger<PyramidShapeMatchOperator>.Instance);
+        var op = CreateOperator(("MatchMode", "Template", "enum"));
+
+        var cases = new (Mat Scene, string ExpectedCode)[]
+        {
+            (nanScene, "IMAGE_NONFINITE_INPUT"),
+            (infScene64, "IMAGE_NONFINITE_INPUT"),
+            (ch2Scene, "IMAGE_CHANNELS_UNSUPPORTED"),
+            (s8Scene, "IMAGE_DEPTH_UNSUPPORTED"),
+            (s32Scene, "IMAGE_DEPTH_UNSUPPORTED")
+        };
+
+        foreach (var (scene, expectedCode) in cases)
+        {
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = new ImageWrapper(scene.Clone()),
+                ["Template"] = new ImageWrapper(validTmpl.Clone())
+            });
+            try
+            {
+                Assert.False(result.IsSuccess);
+                Assert.Contains(expectedCode, result.ErrorMessage ?? string.Empty, StringComparison.Ordinal);
+            }
+            finally
+            {
+                ReleaseOutputImages(result.OutputData);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInjectedParameterKeysAndSpatialContext_ShouldSucceed()
+    {
+        using var template = CreateLShapeTemplate(80, 80);
+        using var scene = new Mat(200, 220, MatType.CV_8UC3, Scalar.Black);
+        using (var roi = new Mat(scene, new Rect(60, 50, template.Width, template.Height)))
+            template.CopyTo(roi);
+
+        using var sut = new PyramidShapeMatchOperator(NullLogger<PyramidShapeMatchOperator>.Instance);
+        var op = CreateOperator(
+            ("MatchMode", "Template", "enum"),
+            ("AngleRange", 0, "int"),
+            ("PyramidLevels", 2, "int"),
+            ("MinScore", 70.0, "double"));
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["image"] = new ImageWrapper(scene.Clone()),
+            ["template"] = new ImageWrapper(template.Clone()),
+            ["MinScore"] = 70.0,
+            ["MatchMode"] = "Template",
+            ["__spatial_context__"] = new Dictionary<string, object> { ["Origin"] = "FlowExecutionService" }
+        });
+        try
+        {
+            Assert.True(result.IsSuccess, result.ErrorMessage);
+            Assert.True((bool)result.OutputData!["IsMatch"]);
+        }
+        finally
+        {
+            ReleaseOutputImages(result.OutputData);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WideCanvasOver18000Px_ShouldDrawSafelyWithoutOverflow()
+    {
+        using var template = CreateLShapeTemplate(80, 80);
+        using var wideScene = new Mat(200, 18500, MatType.CV_8UC1, Scalar.Black);
+        using var templateGray = new Mat();
+        Cv2.CvtColor(template, templateGray, ColorConversionCodes.BGR2GRAY);
+        using (var roi = new Mat(wideScene, new Rect(18200, 60, templateGray.Width, templateGray.Height)))
+            templateGray.CopyTo(roi);
+
+        using var sut = new PyramidShapeMatchOperator(NullLogger<PyramidShapeMatchOperator>.Instance);
+        var op = CreateOperator(
+            ("MatchMode", "ShapeDescriptor", "enum"),
+            ("MinScore", 70.0, "double"));
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(wideScene.Clone()),
+            ["Template"] = new ImageWrapper(templateGray.Clone())
+        });
+        try
+        {
+            Assert.True(result.IsSuccess, result.ErrorMessage);
+            Assert.True((bool)result.OutputData!["IsMatch"]);
+            Assert.True(Convert.ToInt32(result.OutputData["X"]) > 18000);
+        }
+        finally
+        {
+            ReleaseOutputImages(result.OutputData);
+        }
+    }
+
     private static Mat CreateLShapeTemplate(int width, int height)
     {
         var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);

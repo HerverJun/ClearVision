@@ -19,7 +19,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "gap",
     Keywords = new[] { "gap", "spacing", "pitch", "distance" },
-    Version = "1.1.0"
+    Version = "1.2.0"
 )]
 [AlgorithmInfo(
     Name = "点集主轴差分与多子带聚合投影卡尺间隙统计",
@@ -45,7 +45,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(GapMeasurementImageContractProvider))]
 [OperatorGenerationDependency(typeof(GapMeasurementCore))]
+[OperatorGenerationDependency(typeof(GapMeasurementImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
@@ -84,11 +88,17 @@ public class GapMeasurementOperator : OperatorBase
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (!GapMeasurementCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(normalizeError));
+
         if (!TryResolveParameters(@operator, out var config, out var validation))
         {
             var message = validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid gap measurement parameters";
             return Task.FromResult(OperatorExecutionOutput.Failure(message));
         }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
 
         if (!TryExtractPointList(inputs, out var points, out var pointError))
             return Task.FromResult(OperatorExecutionOutput.Failure(pointError!));
@@ -173,8 +183,8 @@ public class GapMeasurementOperator : OperatorBase
                 if (usedPointMode) DrawPointGaps(imageToDraw, points, useHorizontal);
                 else DrawProjectionFeatures(imageToDraw, featurePositions, useHorizontal);
 
-                Cv2.PutText(imageToDraw, $"Gap Count:{summary.Count} Mean:{summary.MeanGap:F2}px",
-                    new Point(8, 24), HersheyFonts.HersheySimplex, 0.6, new Scalar(255, 255, 255), 2);
+                DrawSafePutText(imageToDraw, $"Gap Count:{summary.Count} Mean:{summary.MeanGap:F2}px",
+                    8, 24, 0.6, new Scalar(255, 255, 255), 2);
 
                 var output = CreateImageOutput(imageToDraw, outputData);
                 imageToDraw = null;
@@ -284,11 +294,90 @@ public class GapMeasurementOperator : OperatorBase
         return analysis.Gaps;
     }
 
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Mat ConvertDepthSafeLumaToGray8U(Mat luma)
+    {
+        if (luma.Depth() == MatType.CV_8U)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+        }
+        else
+        {
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+            }
+            else
+            {
+                using var half = new Mat();
+                luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+                var halfMin = minVal * 0.5;
+                var halfRange = (maxVal * 0.5) - halfMin;
+                var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+                if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+                {
+                    half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                }
+                else
+                {
+                    Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+                }
+            }
+        }
+
+        return gray8;
+    }
+
     private static Mat CreateNormalizedGray8U(Mat src)
     {
-        var singleChannel = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        var singleChannel = EnsureDepthSafeSingleChannelGray(src);
         if (singleChannel.Depth() == MatType.CV_8U) return singleChannel;
-        try { return OperatorImageDepthHelper.ConvertSingleChannelToByte(singleChannel, out _, out _); }
+        try { return ConvertDepthSafeLumaToGray8U(singleChannel); }
         finally { singleChannel.Dispose(); }
     }
 
@@ -357,24 +446,80 @@ public class GapMeasurementOperator : OperatorBase
             if (!double.IsFinite(pos)) continue;
             var rounded = (int)Math.Round(pos);
             if (horizontal)
-                Cv2.Line(image, new Point(rounded, 0), new Point(rounded, image.Rows - 1), new Scalar(0, 255, 255), 1);
+                DrawSafeLine(image, rounded, 0, rounded, image.Rows - 1, new Scalar(0, 255, 255), 1);
             else
-                Cv2.Line(image, new Point(0, rounded), new Point(image.Cols - 1, rounded), new Scalar(0, 255, 255), 1);
+                DrawSafeLine(image, 0, rounded, image.Cols - 1, rounded, new Scalar(0, 255, 255), 1);
         }
     }
 
     private static void DrawPointGaps(Mat image, IReadOnlyList<Position> points, bool horizontal)
     {
         foreach (var point in points)
-            Cv2.Circle(image, new Point((int)Math.Round(point.X), (int)Math.Round(point.Y)), 3, new Scalar(0, 255, 0), -1);
+            DrawSafeCircle(image, (int)Math.Round(point.X), (int)Math.Round(point.Y), 3, new Scalar(0, 255, 0), -1);
 
         var sorted = horizontal ? points.OrderBy(static p => p.X).ToList() : points.OrderBy(static p => p.Y).ToList();
         for (var i = 1; i < sorted.Count; i++)
         {
-            var p1 = new Point((int)Math.Round(sorted[i - 1].X), (int)Math.Round(sorted[i - 1].Y));
-            var p2 = new Point((int)Math.Round(sorted[i].X), (int)Math.Round(sorted[i].Y));
-            Cv2.Line(image, p1, p2, new Scalar(255, 0, 0), 1);
+            var x1 = (int)Math.Round(sorted[i - 1].X);
+            var y1 = (int)Math.Round(sorted[i - 1].Y);
+            var x2 = (int)Math.Round(sorted[i].X);
+            var y2 = (int)Math.Round(sorted[i].Y);
+            DrawSafeLine(image, x1, y1, x2, y2, new Scalar(255, 0, 0), 1);
         }
+    }
+
+    private static void DrawSafeLine(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        if (canvas.Empty()) return;
+
+        foreach (var seg in GapMeasurementCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Cols, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Rows, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY) continue;
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeCircle(Mat canvas, int x, int y, int radius, Scalar color, int thickness)
+    {
+        if (canvas.Empty()) return;
+
+        var pad = Math.Max(2, radius + Math.Max(1, Math.Abs(thickness)));
+        var minX = Math.Max(0, x - pad);
+        var minY = Math.Max(0, y - pad);
+        var maxX = Math.Min(canvas.Cols, x + pad + 1);
+        var maxY = Math.Min(canvas.Rows, y + pad + 1);
+        if (maxX <= minX || maxY <= minY) return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.Circle(local, new Point(x - minX, y - minY), radius, color, thickness);
+    }
+
+    private static void DrawSafePutText(Mat canvas, string text, int x, int y, double fontScale, Scalar color, int thickness)
+    {
+        if (canvas.Empty() || string.IsNullOrEmpty(text)) return;
+
+        var padX = Math.Max(512, text.Length * 24);
+        var padY = 64;
+        var minX = Math.Max(0, x - 4);
+        var minY = Math.Max(0, y - padY);
+        var maxX = Math.Min(canvas.Cols, x + padX);
+        var maxY = Math.Min(canvas.Rows, y + Math.Max(16, thickness + 8));
+        if (maxX <= minX || maxY <= minY) return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(x - minX, y - minY), HersheyFonts.HersheySimplex, fontScale, color, thickness);
     }
 
     private static bool TryExtractPointList(Dictionary<string, object>? inputs, out List<Position> points, out string? errorMessage)

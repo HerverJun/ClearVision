@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 
 namespace ClearVision.Product.Infrastructure.Operators;
@@ -13,6 +15,7 @@ internal readonly record struct GapDiagnostics(bool LowContrast, bool OverExpose
 
 internal readonly record struct ProjectionBandRange(int Start, int Length);
 internal readonly record struct ProjectionGapAnalysis(List<double> FeaturePositions, List<double> Gaps);
+internal readonly record struct GapLineSegment(int X1, int Y1, int X2, int Y2);
 
 internal readonly record struct ResolvedGapParameters(
     string Direction, double MinGap, double MaxGap, int ExpectedCount,
@@ -25,6 +28,28 @@ internal readonly record struct GapFilterSummary(
 
 internal static class GapMeasurementCore
 {
+    public const string ImageInputPort = "Image";
+    public const string PointsInputPort = "Points";
+
+    public const string DepthCv8U = "CV_8U";
+    public const string DepthCv8S = "CV_8S";
+    public const string DepthCv16U = "CV_16U";
+    public const string DepthCv16S = "CV_16S";
+    public const string DepthCv32S = "CV_32S";
+    public const string DepthCv32F = "CV_32F";
+    public const string DepthCv64F = "CV_64F";
+
+    public const string FailureCodeNonFiniteInput = "IMAGE_NONFINITE_INPUT";
+    public const string FailureCodeChannelsUnsupported = "IMAGE_CHANNELS_UNSUPPORTED";
+    public const string FailureCodeDepthUnsupported = "IMAGE_DEPTH_UNSUPPORTED";
+
+    public static readonly string[] AdmittedDepths = [DepthCv8U, DepthCv16U, DepthCv16S, DepthCv32F, DepthCv64F];
+    public static readonly string[] RejectedDepths = [DepthCv8S, DepthCv32S];
+    public static readonly int[] AdmittedChannels = [1, 3, 4];
+    public static readonly int[] RejectedChannels = [2];
+
+    public const int MaxCanvasDimension = 32_768;
+    public const int MaxDirectLineSpan = 8_192;
     internal const string DefaultDirection = "Auto";
     internal const double DefaultMinGap = 0.0;
     internal const double DefaultMaxGap = 0.0;
@@ -315,27 +340,108 @@ internal static class GapMeasurementCore
         return new GapDiagnostics(lowContrast, overExposed, wideBrightStripe);
     }
 
+    public static bool TryNormalizeInputPorts(
+        Dictionary<string, object>? inputs,
+        out string error)
+    {
+        error = string.Empty;
+        if (inputs is null || inputs.Count == 0)
+        {
+            return true;
+        }
+
+        return TryNormalizeSingleInputPort(inputs, ImageInputPort, out error) &&
+               TryNormalizeSingleInputPort(inputs, PointsInputPort, out error);
+    }
+
+    public static IReadOnlyList<GapLineSegment> BisectLineSegment(
+        int x1, int y1, int x2, int y2, int maxSpan = MaxDirectLineSpan)
+    {
+        var safeSpan = Math.Max(1, maxSpan);
+        var result = new List<GapLineSegment>();
+        BisectRecursive(x1, y1, x2, y2, safeSpan, result);
+        return result;
+    }
+
+    private static void BisectRecursive(
+        int x1, int y1, int x2, int y2, int maxSpan, List<GapLineSegment> output)
+    {
+        var dx = Math.Abs((long)x2 - x1);
+        var dy = Math.Abs((long)y2 - y1);
+        if (dx <= maxSpan && dy <= maxSpan)
+        {
+            output.Add(new GapLineSegment(x1, y1, x2, y2));
+            return;
+        }
+
+        var mx = (int)(((long)x1 + x2) / 2);
+        var my = (int)(((long)y1 + y2) / 2);
+        BisectRecursive(x1, y1, mx, my, maxSpan, output);
+        BisectRecursive(mx, my, x2, y2, maxSpan, output);
+    }
+
+    private static bool TryNormalizeSingleInputPort(
+        Dictionary<string, object> inputs,
+        string canonicalName,
+        out string error)
+    {
+        error = string.Empty;
+        string? matchedKey = null;
+        foreach (var key in inputs.Keys)
+        {
+            if (!string.Equals(key, canonicalName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey is not null)
+            {
+                error = $"Ambiguous input port '{canonicalName}': multiple case-variant keys '{matchedKey}' and '{key}' were provided.";
+                return false;
+            }
+
+            matchedKey = key;
+        }
+
+        if (matchedKey is not null && !string.Equals(matchedKey, canonicalName, StringComparison.Ordinal))
+        {
+            var value = inputs[matchedKey];
+            inputs.Remove(matchedKey);
+            inputs[canonicalName] = value;
+        }
+
+        return true;
+    }
+
     public static bool TryParseFiniteDouble(object? raw, out double value)
     {
         value = double.NaN;
         if (raw is null) return false;
         switch (raw)
         {
+            case bool:
+                return false;
             case double d: value = d; return double.IsFinite(d);
             case float f: value = f; return double.IsFinite(value);
             case int i: value = i; return true;
             case long l: value = l; return true;
+            case short s: value = s; return true;
+            case ushort us: value = us; return true;
+            case byte b: value = b; return true;
+            case sbyte sb: value = sb; return true;
+            case uint ui: value = ui; return true;
+            case ulong ul: value = ul; return true;
             case decimal dec: value = (double)dec; return double.IsFinite(value);
-            case string s:
-                return double.TryParse(s.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+            case string str:
+                return double.TryParse(str.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
             case JsonElement { ValueKind: JsonValueKind.Number } je when je.TryGetDouble(out var jd):
                 value = jd; return double.IsFinite(jd);
             case JsonElement { ValueKind: JsonValueKind.String } je:
-                return double.TryParse(je.GetString()?.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+                return double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
             case JsonElement:
                 return false;
             default:
-                return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+                return false;
         }
     }
 
@@ -428,15 +534,83 @@ internal static class GapMeasurementCore
         value = 0;
         return raw switch
         {
+            bool => false,
             int i => (value = i) == i,
             long l when l is >= int.MinValue and <= int.MaxValue => (value = (int)l) == (int)l,
+            short s => (value = s) == s,
+            ushort us => (value = us) == us,
+            byte b => (value = b) == b,
+            sbyte sb => (value = sb) == sb,
+            uint ui when ui <= int.MaxValue => (value = (int)ui) == (int)ui,
+            ulong ul when ul <= int.MaxValue => (value = (int)ul) == (int)ul,
             double d when double.IsFinite(d) && Math.Abs(d - Math.Round(d)) < 1e-9 && d is >= int.MinValue and <= int.MaxValue => (value = (int)Math.Round(d)) == (int)Math.Round(d),
             float f when float.IsFinite(f) && Math.Abs(f - Math.Round(f)) < 1e-6 && f is >= int.MinValue and <= int.MaxValue => (value = (int)Math.Round(f)) == (int)Math.Round(f),
             string s => int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value),
             JsonElement { ValueKind: JsonValueKind.Number } je => je.TryGetInt32(out value),
             JsonElement { ValueKind: JsonValueKind.String } je => int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value),
-            JsonElement => false,
-            _ => int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+            _ => false
         };
+    }
+}
+
+public sealed class GapMeasurementImageContractProvider : IOperatorImageContractProvider
+{
+    public IReadOnlyList<ImageInputContract> GetContracts(
+        OperatorType operatorType,
+        IReadOnlyList<string> imageInputPorts,
+        OperatorLifecycle lifecycle)
+    {
+        const string evidence = "E2_OPERATOR_AND_PACKAGE_TESTS";
+        var ports = imageInputPorts is { Count: > 0 } ? imageInputPorts : [GapMeasurementCore.ImageInputPort];
+        var variants = new List<ImageContractVariant>(28);
+
+        variants.AddRange(ImageContractVariantFactory.Allowed(
+            "Default",
+            GapMeasurementCore.AdmittedDepths,
+            GapMeasurementCore.AdmittedChannels,
+            "CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3.",
+            static (depth, channels) =>
+                depth == GapMeasurementCore.DepthCv8U && channels == 1
+                    ? ImageContractVerification.VerifiedSupport
+                    : ImageContractVerification.VerifiedConversion,
+            "Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection.",
+            "Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments.",
+            "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed.",
+            evidence,
+            failureCode: GapMeasurementCore.FailureCodeNonFiniteInput,
+            inputValuePolicy: static depth =>
+                depth is GapMeasurementCore.DepthCv32F or GapMeasurementCore.DepthCv64F
+                    ? ImageContractInputValuePolicy.RejectNonFinite
+                    : ImageContractInputValuePolicy.Any));
+
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            [.. GapMeasurementCore.AdmittedDepths, .. GapMeasurementCore.RejectedDepths],
+            GapMeasurementCore.RejectedChannels,
+            "Two-channel images are outside the supported GapMeasurement image contract (supported channels: 1, 3, 4).",
+            GapMeasurementCore.FailureCodeChannelsUnsupported,
+            evidence));
+
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            GapMeasurementCore.RejectedDepths,
+            GapMeasurementCore.AdmittedChannels,
+            "CV_8S and CV_32S depths are not supported for GapMeasurement image input.",
+            GapMeasurementCore.FailureCodeDepthUnsupported,
+            evidence));
+
+        return ports.Select(port => new ImageInputContract(
+            port,
+            GapMeasurementCore.AdmittedDepths,
+            GapMeasurementCore.AdmittedChannels,
+            [GapMeasurementCore.DepthCv8U],
+            "Exact support for CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels (15 allowed, 13 rejected, 0 unknown).",
+            "Depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1 for projection and CV_8UC3 for visualization.",
+            "Output Image is CV_8UC3; numerical gap outputs are computed in double precision from the aggregated 1D projection profile.",
+            "Non-finite values in CV_32F/CV_64F inputs are rejected fail-closed.",
+            variants,
+            "RejectNonFiniteFor32FAnd64F",
+            GapMeasurementCore.FailureCodeDepthUnsupported,
+            OperatorImageContractResolver.ContractVersion)).ToArray();
     }
 }
