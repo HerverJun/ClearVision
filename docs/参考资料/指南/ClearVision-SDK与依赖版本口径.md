@@ -3,7 +3,7 @@ title: "ClearVision SDK 与依赖版本口径"
 doc_type: "guide"
 status: "active"
 created: "2026-04-29"
-updated: "2026-08-28"
+updated: "2026-12-21"
 ---
 
 # ClearVision SDK 与依赖版本口径
@@ -35,7 +35,8 @@ updated: "2026-08-28"
 - 主应用和算子库仍以 `net8.0` / `net8.0-windows` 为目标框架。
 - SDK 版本不等于目标框架版本；升级 SDK 前必须单独验证 restore、build、test、pack 和发布。
 - 只允许 `9.0.3xx` feature band 内的 `latestPatch`；`9.0.4xx`、SDK 10 或任何预览 SDK 都不满足当前策略。历史 SDK 10 `csc` workaround 已删除。
-- 每个 GitHub Actions `setup-dotnet` 步骤后必须立即运行 SDK policy validator，输出 resolved SDK 并在越界时失败。
+- GitHub Actions（`.github/workflows/ci.yml` 与 `codeql.yml`）当前通过 `actions/setup-dotnet@v4` 的 `global-json-file: global.json` 固定 SDK 基线；注意当前工作流文件尚未显式调用 `scripts/validate-dotnet-sdk-policy.ps1`，本地排查多 SDK 环境时仍应运行该脚本确认 resolved SDK。
+- `ClearVision.Product.Desktop.csproj` 当前固定 `<RuntimeFrameworkVersion>8.0.26</RuntimeFrameworkVersion>`；`ClearVision.OperatorLibrary` 当前包版本基线为 **`1.0.3`**。
 - 若未来切换到 .NET SDK 10.x，应同步更新 `global.json`、README、CI 和依赖治理文档，并跑完整质量门。
 
 ## 依赖口径

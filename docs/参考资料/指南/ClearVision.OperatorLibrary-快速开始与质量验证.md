@@ -24,7 +24,7 @@
 默认输出：
 
 ```text
-ClearVision.OperatorLibrary/nupkg/ClearVision.OperatorLibrary.1.0.2.nupkg
+ClearVision.OperatorLibrary/nupkg/ClearVision.OperatorLibrary.1.0.3.nupkg
 ```
 
 消费项目可添加本地包源并引用当前版本：
@@ -36,7 +36,7 @@ ClearVision.OperatorLibrary/nupkg/ClearVision.OperatorLibrary.1.0.2.nupkg
 ```
 
 ```xml
-<PackageReference Include="ClearVision.OperatorLibrary" Version="1.0.2" />
+<PackageReference Include="ClearVision.OperatorLibrary" Version="1.0.3" />
 ```
 
 如需验证包可安装、可 restore、且代表性算子可执行，使用：
@@ -49,7 +49,7 @@ CI 或发布流水线需要注入版本和源码追踪信息时，可使用：
 
 ```powershell
 ./pack.ps1 `
-  -PackageVersion "1.0.2-ci.20260429.1" `
+  -PackageVersion "1.0.3-ci.20261221.1" `
   -SourceRevisionId "a1b2c3d4" `
   -RepositoryBranch "main" `
   -RepositoryCommit "a1b2c3d4" `
