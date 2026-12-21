@@ -23,19 +23,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "region-dilation",
     Keywords = new[] { "Region", "Dilation", "Morphology", "Expand", "Grow", "RLE" },
-    Version = "1.0.2"
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(RegionDilationImageContractProvider))]
+[OperatorGenerationDependency(typeof(RegionDilationCore))]
+[OperatorGenerationDependency(typeof(RegionDilationImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs")]
 [AlgorithmInfo(
-    Name = "游程编码区域形态学膨胀",
-    CoreApi = "MorphologyKernel.GetOffsets -> HashSet 扩展点集去重 -> PointsToRuns",
-    ImplementationStrategy = "在每次迭代中将离散结构元素的所有偏移量叠加到当前区域的每个像素坐标上，利用哈希集合去重后按行排序合并连续水平坐标，重新编码为 RLE Region。",
-    TimeComplexity = "O(I*P*K + P' log P')（I 为迭代次数，P、P' 为膨胀前后像素数，K 为核偏移点数）",
-    TypicalLatency = "100 组合成黄金基准样本实测平均 0.536 ms，最大 6.379 ms",
-    SpaceComplexity = "O(P' + K)",
+    Name = "游程编码行区间归并区域膨胀",
+    CoreApi = "RegionDilationCore.BuildKernelRowSpans -> long 区间映射与线性归并 -> 安全视口裁剪 RLE 叠加渲染",
+    ImplementationStrategy = "在每次迭代中以纯托管方式将源区域每条游程直接与结构元素行区间做 long 算术映射并按行线性归并重叠/相邻区间，彻底消除 HashSet 点集展开 OOM；内置坐标界限、候选区间预算与输出总面积溢出门禁；可视化直接按裁剪后 RLE 游程在安全画布上叠加渲染。",
+    TimeComplexity = "O(I * R * Kh * log(R * Kh))（I 为迭代次数，R 为游程数，Kh 为核高度）",
+    TypicalLatency = "纯托管游程区间归并较逐像素 HashSet 展开显著提速",
+    SpaceComplexity = "O(R * Kh)",
     SuitableUseCases = new[] { "外扩前景缺陷或屏蔽掩膜边界、在布尔运算前弥合细微间隙，以及为检测 ROI 增加像素级安全容差边距。" },
-    UnsuitableUseCases = new[] { "要求膨胀结果自动裁剪在原图像边界内且下游无显式边界交集裁剪的流程。", "大面积实心区域配合超大核与高迭代次数的重负载场景（点集哈希展开开销高于全图矩阵膨胀）。" },
+    UnsuitableUseCases = new[] { "要求膨胀结果自动裁剪在原图像边界内且下游无显式边界交集裁剪的流程。", "总像素面积超过安全上限（200,000,000 像素）的超大规模膨胀场景。" },
     KnownLimitations = new[] { "基于无界坐标集合设计，靠近图像边缘的区域膨胀后可能产生负坐标或超出原图宽高的游程。", "结构元素为矩形、椭圆、十字形的离散栅格化近似，多次迭代椭圆核会产生多边形化效应。" },
-    Dependencies = new[] { "OpenCvSharp" }
+    Dependencies = new[] { "OpenCvSharp4" }
 )]
 [InputPort("Region", "输入区域", PortDataType.Region, IsRequired = true, Description = "区域膨胀的主输入，必须是 Region/像素区域；Image 或 Contour 不能直接替代。")]
 [InputPort("Image", "参考图像（可选）", PortDataType.Image, IsRequired = false, Description = "仅用于参考图和结果可视化，不参与区域膨胀计算，也不是主输入。")]
@@ -59,15 +66,27 @@ public class RegionDilationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rectangle");
-        var kernelWidth = GetIntParam(@operator, "KernelWidth", 3, 1, 99);
-        var kernelHeight = GetIntParam(@operator, "KernelHeight", 3, 1, 99);
-        var iterations = GetIntParam(@operator, "Iterations", 1, 1, 100);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!RegionDilationCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!RegionDilationCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
 
         // 获取输入区域
-        if (!TryGetInputRegion(inputs, "Region", out var region) || region == null)
+        if (!TryGetInputRegion(inputs, RegionDilationCore.RegionInputPort, out var region) || region == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("当前缺少 Region；Image/Contour 不能直接替代；请使用 BinaryImageToRegion 或区域生成算子。"));
+        }
+
+        if (!TryValidateAndResolveOptionalImage(@operator, inputs, out var backgroundMat, out var imageError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(imageError));
         }
 
         if (region.IsEmpty)
@@ -75,134 +94,116 @@ public class RegionDilationOperator : OperatorBase
             return Task.FromResult(CreateEmptyOutput());
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-        // 创建形态学核
-        var shape = kernelShape.ToLowerInvariant() switch
+        // 执行纯托管 RLE 行区间归并膨胀
+        if (!RegionDilationCore.TryDilateRegion(region, parameters, out var dilatedRegion, out var dilationError))
         {
-            "ellipse" => MorphologyKernelShape.Ellipse,
-            "cross" => MorphologyKernelShape.Cross,
-            _ => MorphologyKernelShape.Rectangle
-        };
-        var kernel = new MorphologyKernel(shape, kernelWidth, kernelHeight);
-
-        // 执行膨胀
-        var dilatedRegion = DilateRegion(region, kernel, iterations);
+            return Task.FromResult(OperatorExecutionOutput.Failure(dilationError));
+        }
 
         stopwatch.Stop();
 
-        // 创建可视化图像
-        Mat visualization;
-        if (TryGetInputImage(inputs, "Image", out var imageWrapper) && imageWrapper != null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // 安全创建可视化图像（按裁剪后 RLE 游程直接渲染，避免 ToMat / GetContourPoints OOM 与溢出）
+        Mat? visualization = null;
+        try
         {
-            visualization = CreateVisualization(imageWrapper.GetMat(), region, dilatedRegion);
-        }
-        else
-        {
-            visualization = CreateRegionVisualization(region, dilatedRegion);
-        }
+            visualization = backgroundMat is not null && !backgroundMat.Empty()
+                ? CreateVisualization(backgroundMat, region, dilatedRegion)
+                : CreateRegionVisualization(region, dilatedRegion);
 
-        var resultData = new Dictionary<string, object>
-        {
-            { "Region", dilatedRegion },
-            { "OriginalArea", region.Area },
-            { "Area", dilatedRegion.Area },
-            { "AreaIncrease", dilatedRegion.Area - region.Area },
-            { "IncreaseRatio", region.Area > 0 ? (double)(dilatedRegion.Area - region.Area) / region.Area : 0 },
-            { "Iterations", iterations },
-            { "Kernel", new { Shape = kernelShape, Width = kernelWidth, Height = kernelHeight } },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(visualization, resultData)));
-    }
-
-    private Region DilateRegion(Region region, MorphologyKernel kernel, int iterations)
-    {
-        var current = region;
-
-        for (int i = 0; i < iterations; i++)
-        {
-            current = DilateOnce(current, kernel);
-        }
-
-        return current;
-    }
-
-    private Region DilateOnce(Region region, MorphologyKernel kernel)
-    {
-        if (region.IsEmpty)
-            return new Region();
-
-        // 获取核的偏移量
-        var offsets = kernel.GetOffsets().ToList();
-        if (offsets.Count == 0)
-            return region;
-
-        // 对于膨胀，点在结果中当且仅当核与原区域有交集
-        // 即：存在某个偏移量 (dx, dy)，使得点 (x+dx, y+dy) 在原区域中
-
-        var expandedRuns = new HashSet<(int x, int y)>();
-
-        foreach (var run in region.RunLengths)
-        {
-            int y = run.Y;
-
-            for (int x = run.StartX; x <= run.EndX; x++)
+            var resultData = new Dictionary<string, object>
             {
-                // 对于区域内的每个点，将其邻域（由核定义）加入结果
-                foreach (var (dx, dy) in offsets)
-                {
-                    expandedRuns.Add((x + dx, y + dy));
-                }
-            }
+                { "Region", dilatedRegion },
+                { "OriginalArea", region.Area },
+                { "Area", dilatedRegion.Area },
+                { "AreaIncrease", dilatedRegion.Area - region.Area },
+                { "IncreaseRatio", region.Area > 0 ? (double)(dilatedRegion.Area - region.Area) / region.Area : 0 },
+                { "Iterations", parameters.Iterations },
+                { "Kernel", new { Shape = parameters.KernelShapeName, Width = parameters.KernelWidth, Height = parameters.KernelHeight } },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            };
+
+            var output = CreateImageOutput(visualization, resultData);
+            visualization = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
         }
-
-        // 将点集转换为游程编码
-        return PointsToRuns(expandedRuns);
-    }
-
-    private Region PointsToRuns(HashSet<(int x, int y)> points)
-    {
-        if (points.Count == 0)
-            return new Region();
-
-        // 按Y坐标分组
-        var byY = points.GroupBy(p => p.y).OrderBy(g => g.Key);
-        var runs = new List<RunLength>();
-
-        foreach (var group in byY)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            int y = group.Key;
-            var xCoords = group.Select(p => p.x).OrderBy(x => x).ToList();
-
-            // 合并连续的X坐标
-            int startX = xCoords[0];
-            int prevX = startX;
-
-            for (int i = 1; i < xCoords.Count; i++)
-            {
-                if (xCoords[i] > prevX + 1)
-                {
-                    // 不连续，结束当前游程
-                    runs.Add(new RunLength(y, startX, prevX));
-                    startX = xCoords[i];
-                }
-                prevX = xCoords[i];
-            }
-
-            // 添加最后一个游程
-            runs.Add(new RunLength(y, startX, prevX));
+            Logger.LogWarning(ex, "RegionDilation visualization rendering failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"RegionDilation visualization rendering failed: {ex.Message}"));
         }
-
-        return new Region(runs);
+        finally
+        {
+            visualization?.Dispose();
+        }
     }
 
-    private bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
+    private bool TryValidateAndResolveOptionalImage(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        out Mat? backgroundMat,
+        out string error)
+    {
+        backgroundMat = null;
+        error = string.Empty;
+
+        if (inputs is null || !inputs.TryGetValue(RegionDilationCore.ImageInputPort, out var rawImage) || rawImage is null)
+        {
+            return true;
+        }
+
+        if (!TryGetInputImage(inputs, RegionDilationCore.ImageInputPort, out var imageWrapper) || imageWrapper is null)
+        {
+            error = "Input 'Image' is not a valid image.";
+            return false;
+        }
+
+        var candidateMat = imageWrapper.GetMat();
+        if (candidateMat.Empty() || candidateMat.Rows <= 0 || candidateMat.Cols <= 0)
+        {
+            return true;
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            error = contractError;
+            return false;
+        }
+
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(candidateMat.Depth());
+        if (!RegionDilationCore.IsSupportedImageLayout(depthName, candidateMat.Channels(), out error))
+        {
+            return false;
+        }
+
+        if (depthName is RegionDilationCore.DepthCv32F or RegionDilationCore.DepthCv64F &&
+            !Cv2.CheckRange(candidateMat, quiet: true))
+        {
+            error = $"{RegionDilationCore.FailureCodeNonFiniteInput}: Input 'Image' {depthName} image contains NaN or Infinity values.";
+            return false;
+        }
+
+        backgroundMat = candidateMat;
+        return true;
+    }
+
+    private static bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
     {
         region = null;
         if (inputs == null)
+        {
             return false;
+        }
 
         if (inputs.TryGetValue(key, out var value) && value is Region r)
         {
@@ -213,78 +214,113 @@ public class RegionDilationOperator : OperatorBase
         return false;
     }
 
-    private Mat CreateVisualization(Mat background, Region original, Region dilated)
+    private static Mat CreateVisualization(Mat background, Region original, Region dilated)
     {
-        var result = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(background);
-
-        // 绘制膨胀后区域轮廓（半透明红色）
-        using var dilatedMat = dilated.ToMat();
-        var dilatedBbox = dilated.BoundingBox;
-        var dilatedRoi = new Rect(dilatedBbox.X, dilatedBbox.Y, dilatedMat.Width, dilatedMat.Height);
-
-        if (dilatedRoi.X >= 0 && dilatedRoi.Y >= 0 && dilatedRoi.Right <= result.Width && dilatedRoi.Bottom <= result.Height)
+        var result = EnsureDepthSafeBgr8Canvas(background);
+        try
         {
-            using var colorMat = new Mat(dilatedMat.Size(), MatType.CV_8UC3, new Scalar(0, 0, 255));
-            Cv2.BitwiseAnd(colorMat, colorMat, colorMat, dilatedMat);
-            Cv2.AddWeighted(result[dilatedRoi], 0.7, colorMat, 0.3, 0, result[dilatedRoi]);
+            // 绘制膨胀后区域（半透明红色），按视口裁剪游程直接混合
+            BlendRuns(result, dilated, 0, 0, new Scalar(0, 0, 255), 0.7, 0.3);
+
+            // 绘制原始区域（半透明绿色），按视口裁剪游程直接混合
+            BlendRuns(result, original, 0, 0, new Scalar(0, 255, 0), 0.7, 0.5);
+
+            Cv2.PutText(
+                result,
+                $"Dilation: {original.Area} -> {dilated.Area}",
+                new Point(10, 30),
+                HersheyFonts.HersheySimplex,
+                0.6,
+                new Scalar(0, 255, 0),
+                2);
+
+            return result;
         }
-
-        // 绘制原始区域（绿色）
-        using var originalMat = original.ToMat();
-        var originalBbox = original.BoundingBox;
-        var originalRoi = new Rect(originalBbox.X, originalBbox.Y, originalMat.Width, originalMat.Height);
-
-        if (originalRoi.X >= 0 && originalRoi.Y >= 0 && originalRoi.Right <= result.Width && originalRoi.Bottom <= result.Height)
+        catch
         {
-            using var colorMat = new Mat(originalMat.Size(), MatType.CV_8UC3, new Scalar(0, 255, 0));
-            Cv2.BitwiseAnd(colorMat, colorMat, colorMat, originalMat);
-            Cv2.AddWeighted(result[originalRoi], 0.7, colorMat, 0.5, 0, result[originalRoi]);
+            result.Dispose();
+            throw;
         }
-
-        // 添加信息文本
-        Cv2.PutText(result, $"Dilation: {original.Area} -> {dilated.Area}", new Point(10, 30),
-            HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-
-        return result;
     }
 
-    private Mat CreateRegionVisualization(Region original, Region dilated)
+    private static Mat CreateRegionVisualization(Region original, Region dilated)
     {
-        var bbox = dilated.BoundingBox;
-        int pad = 20;
-        int width = Math.Max(400, bbox.Width + pad * 2);
-        int height = Math.Max(300, bbox.Height + pad * 2);
-
-        var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
-
-        // 绘制膨胀后区域轮廓（红色填充）
-        using var dilatedMat = dilated.ToMat();
-        var dilatedBbox = dilated.BoundingBox;
-        var dilatedRoi = new Rect(dilatedBbox.X - bbox.X + pad, dilatedBbox.Y - bbox.Y + pad,
-            dilatedMat.Width, dilatedMat.Height);
-
-        if (dilatedRoi.X >= 0 && dilatedRoi.Y >= 0 && dilatedRoi.Right <= width && dilatedRoi.Bottom <= height)
+        var plan = RegionDilationCore.BuildPreviewCanvasPlan(dilated.BoundingBox);
+        var mat = new Mat(plan.Height, plan.Width, MatType.CV_8UC3, Scalar.Black);
+        try
         {
-            using var colorMat = new Mat(dilatedMat.Size(), MatType.CV_8UC3, new Scalar(0, 0, 255));
-            Cv2.BitwiseAnd(colorMat, colorMat, colorMat, dilatedMat);
-            colorMat.CopyTo(mat[dilatedRoi], dilatedMat);
-        }
+            // 填充膨胀后区域（红色），直接裁剪至安全预览画布
+            FillRuns(mat, dilated, plan.OffsetX, plan.OffsetY, new Scalar(0, 0, 255));
 
-        // 绘制原始区域轮廓（绿色边框）
-        var originalPoints = original.GetContourPoints();
-        if (originalPoints.Count > 0)
+            // 叠加原始区域（绿色半透明）
+            BlendRuns(mat, original, plan.OffsetX, plan.OffsetY, new Scalar(0, 255, 0), 0.4, 0.6);
+
+            Cv2.PutText(
+                mat,
+                $"Original Area: {original.Area}",
+                new Point(10, 30),
+                HersheyFonts.HersheySimplex,
+                0.6,
+                new Scalar(0, 255, 0),
+                2);
+            Cv2.PutText(
+                mat,
+                $"Dilated Area: {dilated.Area}",
+                new Point(10, 60),
+                HersheyFonts.HersheySimplex,
+                0.6,
+                new Scalar(0, 0, 255),
+                2);
+
+            return mat;
+        }
+        catch
         {
-            var shiftedPoints = originalPoints.Select(p => new Point(p.X - bbox.X + pad, p.Y - bbox.Y + pad)).ToArray();
-            Cv2.Polylines(mat, new[] { shiftedPoints }, true, new Scalar(0, 255, 0), 2);
+            mat.Dispose();
+            throw;
         }
+    }
 
-        // 添加信息文本
-        Cv2.PutText(mat, $"Original Area: {original.Area}", new Point(10, 30),
-            HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-        Cv2.PutText(mat, $"Dilated Area: {dilated.Area}", new Point(10, 60),
-            HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
+    private static void FillRuns(Mat canvas, Region region, long offsetX, long offsetY, Scalar color)
+    {
+        int width = canvas.Width;
+        int height = canvas.Height;
 
-        return mat;
+        foreach (var run in region.RunLengths)
+        {
+            if (!RegionDilationCore.TryClipRunToViewport(run, offsetX, offsetY, width, height, out int y, out int startX, out int endX))
+            {
+                continue;
+            }
+
+            using var rowSlice = canvas.Row(y).ColRange(startX, endX + 1);
+            rowSlice.SetTo(color);
+        }
+    }
+
+    private static void BlendRuns(
+        Mat canvas,
+        Region region,
+        long offsetX,
+        long offsetY,
+        Scalar color,
+        double canvasWeight,
+        double overlayWeight)
+    {
+        int width = canvas.Width;
+        int height = canvas.Height;
+
+        foreach (var run in region.RunLengths)
+        {
+            if (!RegionDilationCore.TryClipRunToViewport(run, offsetX, offsetY, width, height, out int y, out int startX, out int endX))
+            {
+                continue;
+            }
+
+            using var rowSlice = canvas.Row(y).ColRange(startX, endX + 1);
+            using var colorSlice = new Mat(1, endX - startX + 1, MatType.CV_8UC3, color);
+            Cv2.AddWeighted(rowSlice, canvasWeight, colorSlice, overlayWeight, 0, rowSlice);
+        }
     }
 
     private OperatorExecutionOutput CreateEmptyOutput()
@@ -303,24 +339,88 @@ public class RegionDilationOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var kernelWidth = GetIntParam(@operator, "KernelWidth", 3);
-        var kernelHeight = GetIntParam(@operator, "KernelHeight", 3);
-        var iterations = GetIntParam(@operator, "Iterations", 1);
+        return RegionDilationCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
+    }
 
-        if (kernelWidth < 1 || kernelWidth > 99)
-            return ValidationResult.Invalid("KernelWidth must be between 1 and 99.");
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
 
-        if (kernelHeight < 1 || kernelHeight > 99)
-            return ValidationResult.Invalid("KernelHeight must be between 1 and 99.");
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
 
-        if (iterations < 1 || iterations > 100)
-            return ValidationResult.Invalid("Iterations must be between 1 and 100.");
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
 
-        var kernelShape = GetStringParam(@operator, "KernelShape", "Rectangle");
-        var validShapes = new[] { "Rectangle", "Ellipse", "Cross" };
-        if (!validShapes.Contains(kernelShape, StringComparer.OrdinalIgnoreCase))
-            return ValidationResult.Invalid($"KernelShape must be one of: {string.Join(", ", validShapes)}");
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        using var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+        }
+        else
+        {
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+            }
+            else
+            {
+                using var half = new Mat();
+                luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+                var halfMin = minVal * 0.5;
+                var halfRange = (maxVal * 0.5) - halfMin;
+                var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+                if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+                {
+                    half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                }
+                else
+                {
+                    Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+                }
+            }
+        }
 
-        return ValidationResult.Valid();
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
     }
 }
