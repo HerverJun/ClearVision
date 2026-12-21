@@ -330,11 +330,18 @@ public class FisheyeUndistortCoreTests
 
         var meta = operatorType.GetCustomAttribute<OperatorMetaAttribute>(inherit: false);
         meta.Should().NotBeNull();
-        meta!.Version.Should().Be("1.1.0");
+        meta!.Version.Should().Be("1.2.0");
+
+        var contractAttr = operatorType.GetCustomAttribute<OperatorImageContractProviderAttribute>(inherit: false);
+        contractAttr.Should().NotBeNull();
+        contractAttr!.ProviderType.Should().Be(typeof(FisheyeUndistortImageContractProvider));
 
         var depAttrs = operatorType.GetCustomAttributes<OperatorGenerationDependencyAttribute>(inherit: false).ToArray();
         var depTypes = depAttrs.Where(a => a.DependencyType != null).Select(a => a.DependencyType!).ToArray();
         depTypes.Should().Contain(typeof(FisheyeUndistortCore));
+        depTypes.Should().Contain(typeof(FisheyeUndistortImageContractProvider));
+        depTypes.Should().Contain(typeof(ImageContractVariantFactory));
+        depTypes.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
         depTypes.Should().Contain(typeof(IntrinsicsCalibrationRuntimeFactory));
         depTypes.Should().Contain(typeof(CalibrationBundleV2Json));
         depTypes.Should().Contain(typeof(CalibrationBundleV2Helpers));
@@ -369,6 +376,111 @@ public class FisheyeUndistortCoreTests
         enabledStates["LutCacheSize"].EffectiveDisabled.Should().BeFalse();
         enabledStates["LutCacheSize"].EffectiveVisible.Should().BeTrue();
         enabledStates["LutCacheSize"].EffectiveIgnored.Should().BeFalse();
+    }
+
+    [Fact]
+    public void FisheyeUndistortImageContractProvider_ShouldDeclare28ExactVariantsWithZeroUnknownAndNoMinMax()
+    {
+        var provider = new FisheyeUndistortImageContractProvider();
+        var contracts = provider.GetContracts(
+            OperatorType.FisheyeUndistort,
+            Array.Empty<string>(),
+            OperatorLifecycle.Stable);
+
+        contracts.Should().HaveCount(1);
+        var contract = contracts[0];
+        contract.InputPort.Should().Be("Image");
+        contract.ImplicitConversionPolicy.Should().Be("None").And.NotContain("MinMax");
+        contract.Variants.Should().HaveCount(28);
+        contract.Variants.Should().OnlyContain(v => v.Mode == "Default");
+        contract.Variants.Should().OnlyContain(v => v.Verification != ImageContractVerification.Unknown);
+        contract.Variants.Should().OnlyContain(v => !v.ConversionPolicy.Contains("MinMax", StringComparison.OrdinalIgnoreCase));
+
+        var allowed = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Allowed).ToArray();
+        allowed.Should().HaveCount(15);
+        allowed.Should().OnlyContain(v => v.Verification == ImageContractVerification.VerifiedSupport);
+        allowed.Select(v => v.Depth).Distinct().Should().BeEquivalentTo(["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"]);
+        allowed.Select(v => v.Channels).Distinct().Should().BeEquivalentTo([1, 3, 4]);
+
+        foreach (var fp in allowed.Where(v => v.Depth is "CV_32F" or "CV_64F"))
+        {
+            fp.InputValuePolicy.Should().Be(ImageContractInputValuePolicy.RejectNonFinite);
+            fp.FailureCode.Should().Be("IMAGE_NONFINITE_INPUT");
+        }
+
+        var rejected2Ch = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Rejected && v.Channels == 2 && v.Depth is not ("CV_8S" or "CV_32S")).ToArray();
+        rejected2Ch.Should().HaveCount(5);
+        rejected2Ch.Should().OnlyContain(v => v.FailureCode == "IMAGE_CHANNELS_UNSUPPORTED");
+
+        var rejectedDepth = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Rejected && v.Depth is "CV_8S" or "CV_32S").ToArray();
+        rejectedDepth.Should().HaveCount(8);
+        rejectedDepth.Should().OnlyContain(v => v.FailureCode == "IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Theory]
+    [InlineData("Balance", true)]
+    [InlineData("Balance", false)]
+    [InlineData("Balance", "1,000")]
+    [InlineData("NewImageSizeFactor", true)]
+    [InlineData("NewImageSizeFactor", false)]
+    [InlineData("NewImageSizeFactor", "1,000")]
+    [InlineData("LutCacheSize", true)]
+    [InlineData("LutCacheSize", false)]
+    [InlineData("LutCacheSize", "1,000")]
+    public void ValidateParameters_WithBoolOrThousandsCommaStrings_ShouldReject(string paramName, object rawValue)
+    {
+        var op = CreateOperator((paramName, rawValue));
+        FisheyeUndistortCore.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryComputeOutputSize_WhenExceedingMaximumDimensionOrPixelBudget_ShouldReject()
+    {
+        FisheyeUndistortCore.TryComputeOutputSize(20000, 1000, 2.0, out _, out _, out var dimError).Should().BeFalse();
+        dimError.Should().Contain("exceeds maximum");
+
+        FisheyeUndistortCore.TryComputeOutputSize(20000, 20000, 1.0, out _, out _, out var pixelError).Should().BeFalse();
+        pixelError.Should().Contain("exceeds maximum");
+    }
+
+    [Fact]
+    public void TryNormalizeInputPorts_ShouldNormalizeInPlace_AllowExtensionKeys_AndRejectCaseConflicts()
+    {
+        var imageSentinel = new object();
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["image"] = imageSentinel,
+            ["calibrationdata"] = "{\"ok\":true}",
+            ["Balance"] = 0.25,
+            ["UseLut"] = true,
+            ["__spatial_context__"] = new object()
+        };
+
+        FisheyeUndistortCore.TryNormalizeInputPorts(inputs, out var error).Should().BeTrue(error);
+        inputs.Should().ContainKey("Image").And.NotContainKey("image");
+        inputs["Image"].Should().BeSameAs(imageSentinel);
+        inputs.Should().ContainKey("CalibrationData").And.NotContainKey("calibrationdata");
+        inputs["CalibrationData"].Should().Be("{\"ok\":true}");
+        inputs.Should().ContainKey("Balance");
+        inputs.Should().ContainKey("UseLut");
+        inputs.Should().ContainKey("__spatial_context__");
+
+        var imageConflict = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Image"] = imageSentinel,
+            ["image"] = imageSentinel
+        };
+        FisheyeUndistortCore.TryNormalizeInputPorts(imageConflict, out var imgConflictError).Should().BeFalse();
+        imgConflictError.Should().Contain("Image");
+
+        var calConflict = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Image"] = imageSentinel,
+            ["CalibrationData"] = "{}",
+            ["calibrationdata"] = "{}"
+        };
+        FisheyeUndistortCore.TryNormalizeInputPorts(calConflict, out var calConflictError).Should().BeFalse();
+        calConflictError.Should().Contain("CalibrationData");
     }
 
     private static Operator CreateOperator(params (string Name, object Value)[] parameters)

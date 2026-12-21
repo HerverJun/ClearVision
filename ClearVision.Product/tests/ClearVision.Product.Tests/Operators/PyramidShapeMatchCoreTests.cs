@@ -222,6 +222,10 @@ public sealed class PyramidShapeMatchCoreTests
             .ToArray();
 
         Assert.Contains(typeof(PyramidShapeMatchCore), deps);
+        Assert.Contains(typeof(PyramidShapeMatchImageContractProvider), deps);
+        Assert.Contains(typeof(ImageContractVariantFactory), deps);
+        Assert.Contains(typeof(ImageInputRuntimeContractEvaluator), deps);
+        Assert.Contains(typeof(OperatorImageDepthHelper), deps);
         Assert.Contains(typeof(TemplateMatcher), deps);
         Assert.Contains(typeof(LineModShapeMatcher), deps);
         Assert.Contains(typeof(ShapeDescriptorMatcher), deps);
@@ -229,7 +233,10 @@ public sealed class PyramidShapeMatchCoreTests
         Assert.Contains(typeof(ResourceFingerprint), deps);
 
         var metadata = new OperatorMetadataScanner().Scan().Single(item => item.Type == OperatorType.PyramidShapeMatch);
-        Assert.Equal("1.1.0", metadata.Version);
+        Assert.Equal("1.2.0", metadata.Version);
+
+        var templatePathParam = metadata.Parameters.Single(p => p.Name == "TemplatePath");
+        Assert.False(templatePathParam.IsRequired);
 
         var templatePathRule = metadata.ParameterConstraints.Single(c => c.Parameter == "TemplatePath");
         Assert.Equal(OperatorParameterRequiredPolicies.Optional, templatePathRule.RequiredPolicy);
@@ -268,6 +275,111 @@ public sealed class PyramidShapeMatchCoreTests
         AssertActive(descPreFilterOff["DescriptorTypes"]);
         AssertActive(descPreFilterOff["PreFilterArea"]);
         AssertInactive(descPreFilterOff["AreaTolerance"]);
+    }
+
+    [Fact]
+    public void ImageContractProvider_ShouldDeclare56ExactVariantsWithZeroUnknownAndNoMinMax()
+    {
+        var provider = new PyramidShapeMatchImageContractProvider();
+        var contracts = provider.GetContracts(OperatorType.PyramidShapeMatch, ["Image", "Template"], OperatorLifecycle.Stable);
+
+        Assert.Equal(2, contracts.Count);
+        var allVariants = contracts.SelectMany(c => c.Variants).ToArray();
+        Assert.Equal(56, allVariants.Length);
+
+        foreach (var contract in contracts)
+        {
+            Assert.Equal(28, contract.Variants.Count);
+            Assert.DoesNotContain("MinMax", contract.ImplicitConversionPolicy, StringComparison.OrdinalIgnoreCase);
+
+            foreach (var v in contract.Variants)
+            {
+                Assert.NotEqual(ImageContractVerification.Unknown, v.Verification);
+                Assert.DoesNotContain("MinMax", v.ConversionPolicy, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("MinMax", v.OutputDepthPolicy, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("MinMax", v.DynamicRangePolicy, StringComparison.OrdinalIgnoreCase);
+
+                if (v.Channels == 2 && v.Depth is "CV_8U" or "CV_16U" or "CV_16S" or "CV_32F" or "CV_64F")
+                {
+                    Assert.Equal(ImageContractAdmission.Rejected, v.Admission);
+                    Assert.Equal("IMAGE_CHANNELS_UNSUPPORTED", v.FailureCode);
+                }
+                else if (v.Depth is "CV_8S" or "CV_32S")
+                {
+                    Assert.Equal(ImageContractAdmission.Rejected, v.Admission);
+                    Assert.Equal("IMAGE_DEPTH_UNSUPPORTED", v.FailureCode);
+                }
+                else
+                {
+                    Assert.Equal(ImageContractAdmission.Allowed, v.Admission);
+                    if (v.Depth is "CV_32F" or "CV_64F")
+                    {
+                        Assert.Equal(ImageContractInputValuePolicy.RejectNonFinite, v.InputValuePolicy);
+                        Assert.Equal("IMAGE_NONFINITE_INPUT", v.FailureCode);
+                    }
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("MinScore", "1,000", "double")]
+    [InlineData("WeakThreshold", "1,00.5", "double")]
+    [InlineData("StrongThreshold", true, "double")]
+    [InlineData("MinScore", false, "double")]
+    [InlineData("MaxMatches", true, "int")]
+    public void TryParseAndValidateParameters_ShouldRejectThousandsSeparatorsAndBooleans(
+        string paramName,
+        object invalidValue,
+        string dataType)
+    {
+        var op = CreateOperator(("MatchMode", "Template", "enum"), (paramName, invalidValue, dataType));
+        Assert.False(PyramidShapeMatchCore.TryParseAndValidateParameters(op, out _, out _));
+    }
+
+    [Fact]
+    public void TryNormalizeInputPorts_ShouldNormalizeInPlaceRejectConflictsAndPreserveExtensionKeys()
+    {
+        var dummyImg = new object();
+        var dummyTmpl = new object();
+        var inputs = new Dictionary<string, object>
+        {
+            ["image"] = dummyImg,
+            ["TEMPLATE"] = dummyTmpl,
+            ["MinScore"] = 75.0,
+            ["MatchMode"] = "Template",
+            ["__spatial_context__"] = "ctx"
+        };
+
+        var ok = PyramidShapeMatchCore.TryNormalizeInputPorts(inputs, out var err);
+        Assert.True(ok, err);
+        Assert.Same(dummyImg, inputs["Image"]);
+        Assert.Same(dummyTmpl, inputs["Template"]);
+        Assert.Equal(75.0, inputs["MinScore"]);
+        Assert.Equal("Template", inputs["MatchMode"]);
+        Assert.Equal("ctx", inputs["__spatial_context__"]);
+
+        var conflict = new Dictionary<string, object>
+        {
+            ["Image"] = dummyImg,
+            ["image"] = dummyTmpl
+        };
+        Assert.False(PyramidShapeMatchCore.TryNormalizeInputPorts(conflict, out var conflictErr));
+        Assert.NotEmpty(conflictErr);
+    }
+
+    [Fact]
+    public void BisectLineSegment_ShouldSplitLongSpansBelowThreshold()
+    {
+        var segs = PyramidShapeMatchCore.BisectLineSegment(0, 0, 20000, 1000, maxSpan: 8192);
+        Assert.True(segs.Count >= 4);
+        Assert.Equal(0, segs[0].X1);
+        Assert.Equal(20000, segs[^1].X2);
+        foreach (var seg in segs)
+        {
+            Assert.True(Math.Abs((long)seg.X2 - seg.X1) <= 8192);
+            Assert.True(Math.Abs((long)seg.Y2 - seg.Y1) <= 8192);
+        }
     }
 
     private static Dictionary<string, OperatorParameterConstraintState> ResolveStates(

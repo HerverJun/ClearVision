@@ -16,7 +16,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "fisheye-undistort",
     Keywords = new[] { "Fisheye", "Undistort", "Distortion", "LUT", "Kannala-Brandt" },
-    Version = "1.1.0"
+    Version = "1.2.0"
 )]
 [AlgorithmInfo(
     Name = "Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射",
@@ -30,7 +30,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "严格要求输入图像分辨率与标定包 ImageSize 一致。", "当视场角接近或超过 180° 且 Balance 较大时，透视投影边缘会出现剧烈拉伸伪影与黑边区域。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(FisheyeUndistortImageContractProvider))]
 [OperatorGenerationDependency(typeof(FisheyeUndistortCore))]
+[OperatorGenerationDependency(typeof(FisheyeUndistortImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(IntrinsicsCalibrationRuntimeFactory))]
 [OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
 [OperatorGenerationDependency(typeof(CalibrationBundleV2Helpers))]
@@ -87,8 +91,14 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
         if (!FisheyeUndistortCore.TryParseParameters(@operator, out var parameters, out var paramError))
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
 
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        if (!FisheyeUndistortCore.TryNormalizeInputPorts(inputs, out var portError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+
+        if (!TryGetInputImage(inputs, FisheyeUndistortCore.ImagePortName, out var imageWrapper) || imageWrapper == null)
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
 
         if (!FisheyeUndistortCore.TryResolveCalibrationData(@operator, inputs, out var calibrationData, out var resolveError))
             return Task.FromResult(OperatorExecutionOutput.Failure(resolveError));
@@ -191,8 +201,27 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
             output["Message"] = "Fisheye undistortion applied using CalibrationBundleV2.";
 
             var resultData = CreateImageOutput(dst, output);
-            if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper primaryWrapper)
-                resultData["UndistortedImage"] = primaryWrapper.CreateSharedView();
+            if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper rootOwner)
+            {
+                var primaryView = rootOwner.CreateSharedView();
+                ImageWrapper? secondaryView = null;
+                try
+                {
+                    secondaryView = rootOwner.CreateSharedView();
+                    resultData["Image"] = primaryView;
+                    resultData["UndistortedImage"] = secondaryView;
+                }
+                catch
+                {
+                    secondaryView?.Dispose();
+                    primaryView.Dispose();
+                    throw;
+                }
+                finally
+                {
+                    rootOwner.Release();
+                }
+            }
 
             return Task.FromResult(OperatorExecutionOutput.Success(resultData));
         }

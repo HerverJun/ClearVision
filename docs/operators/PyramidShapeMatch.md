@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `MatchingAndLocalization` |
 | 分类 (Category) | 匹配与定位 |
 | 分类顺序 (CategoryOrder) | 5 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -39,24 +39,24 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `基于 OpenCvSharp.Mat 的 TemplateMatcher (LINEMOD) 或 ShapeDescriptorMatcher (Hu矩/傅里叶描述符)`
+- `Cv2.CheckRange`
+- `Cv2.MinMaxLoc`
+- `Cv2.CvtColor`
+- `Cv2.Split`
+- `Cv2.Add`
+- `Cv2.Compare`
 - `Cv2.ImDecode`
-- `Cv2.Rectangle`
-- `Cv2.DrawMarker`
+- `Cv2.Line`
+- `Cv2.GetTextSize`
 - `Cv2.PutText`
 - `Cv2.Canny`
 - `Cv2.FindContours`
 - `Cv2.ContourArea`
-- `Cv2.ArcLength`
-- `Cv2.BoundingRect`
-- `Cv2.Moments`
-- `File.Exists`
-- `File.OpenRead`
-- `File.ReadAllBytes`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `TemplatePath` | 模板路径 | `file` | "" | - | Yes | 离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存匹配器（上限 8 项）。 |
+| `TemplatePath` | 模板路径 | `file` | "" | - | No | 离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存匹配器（上限 8 项）。 |
 | `MinScore` | 最小分数(%) | `double` | 80 | [0, 100] | Yes | 判定目标匹配有效的最低百分比得分阈值（0.0~100.0%）。 |
 | `AngleRange` | 角度范围(度) | `int` | 180 | [0, 180] | Yes | Template 模式下旋转模板训练的对称角度半范围（单位：°，0~180）。 |
 | `AngleStep` | 角度步长 | `int` | 5 | [1, 45] | Yes | Template 模式下构建旋转模板库的角度采样间隔（单位：°，1~45）。 |
@@ -108,16 +108,22 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `Template` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U | 1, 3, 4 | Verified support for 8U, 16U, 16S, finite 32F, and finite 64F grayscale, BGR, and BGRA inputs. | Explicit BT.601 color-to-luma conversion for multi-channel 16S/64F and joint affine range scaling to CV_8UC1 for matching non-8U depths prior to LINEMOD or ShapeDescriptor matching. | Visualization Image output is CV_8UC3 for non-8U inputs and CV_8U matching input layout for 8U inputs. | 8-bit 0..255 working intensity domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Template` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U | 1, 3, 4 | Verified support for 8U, 16U, 16S, finite 32F, and finite 64F grayscale, BGR, and BGRA inputs. | Explicit BT.601 color-to-luma conversion for multi-channel 16S/64F and joint affine range scaling to CV_8UC1 for matching non-8U depths prior to LINEMOD or ShapeDescriptor matching. | Visualization Image output is CV_8UC3 for non-8U inputs and CV_8U matching input layout for 8U inputs. | 8-bit 0..255 working intensity domain. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
-| `Template` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Template` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1, CV_8UC3 | 8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match. | `Allowed` | `VerifiedSupport` | CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1. | Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs. | 8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_BATCH10_CONTRACT` |
+| `Image` | Default | CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | 8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match. | `Allowed` | `VerifiedConversion` | CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1. | Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs. | 8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_BATCH10_CONTRACT` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | 8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match. | `Allowed` | `VerifiedConversion` | CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1. | Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs. | 8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_BATCH10_CONTRACT` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for pyramid shape matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_BATCH10_CONTRACT` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Unsupported bit depth for pyramid shape matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_BATCH10_CONTRACT` |
+| `Template` | Default | CV_8UC1, CV_8UC3 | 8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match. | `Allowed` | `VerifiedSupport` | CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1. | Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs. | 8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_BATCH10_CONTRACT` |
+| `Template` | Default | CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | 8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match. | `Allowed` | `VerifiedConversion` | CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1. | Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs. | 8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_BATCH10_CONTRACT` |
+| `Template` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | 8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match. | `Allowed` | `VerifiedConversion` | CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1. | Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs. | 8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_BATCH10_CONTRACT` |
+| `Template` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for pyramid shape matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_BATCH10_CONTRACT` |
+| `Template` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Unsupported bit depth for pyramid shape matching. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_BATCH10_CONTRACT` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -125,13 +131,17 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`85E2189BA0EEE20527C1576CAE78CE4C32F5B23002324A6EFCE99BB415DAAB09`
+- 组合指纹 (Generation Fingerprint)：`9F69601E38DD0F6B548FDE6713B7E47BAF2DA2655E27597C0AEE73BDF37FB05F`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.LineModShapeMatcher`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeDescriptorMatcher`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeMatchResult`
 - `type:ClearVision.Product.Infrastructure.ImageProcessing.TemplateMatcher`
 - `type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore`
+- `type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -155,7 +165,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 12 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：边缘梯度方向比原始灰度亮度更稳定的刚性轮廓零件快速粗定位。
@@ -178,4 +188,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-15 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

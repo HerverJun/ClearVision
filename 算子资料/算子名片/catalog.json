@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T03:50:43.8946699+00:00",
-  "generationFingerprint": "DD917B1958F77696A33DE681CDAEBF0B8DEB15F45D57DF5BB213979DB675732E",
+  "generatedAt": "2026-12-21T13:33:33.6947635+00:00",
+  "generationFingerprint": "041CEF933F6A31C38E13DB5730D495421238BCB7BAB711619F9669D3B562D92E",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -16609,8 +16609,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -16621,7 +16621,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.3.0",
+      "version": "1.4.0",
       "keywords": [
         "Blob",
         "Blob Analysis",
@@ -17464,142 +17464,562 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "CV_16S 1-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_16SC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_16S 3-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16S 4-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 1-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 3-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 4-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 1-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Direct CV_8UC1 segmentation input; visualization canvas promoted to CV_8UC3.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 3-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale for Otsu/DynamicLocal/DirectBinary segmentation; EnableColorFilter requires 8-bit 3/4-channel color image.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 4-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale for Otsu/DynamicLocal/DirectBinary segmentation; EnableColorFilter requires 8-bit 3/4-channel color image.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 1-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 3-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 4-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 1-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 3-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 4-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for blob analysis and BGR visualization.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for blob analysis and BGR visualization.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             }
           ]
         },
         {
           "inputPort": "SourceImage",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "CV_16S 1-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_16SC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_16S 3-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16S 4-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 1-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 3-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 4-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 1-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Direct CV_8UC1 segmentation input; visualization canvas promoted to CV_8UC3.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 3-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale for Otsu/DynamicLocal/DirectBinary segmentation; EnableColorFilter requires 8-bit 3/4-channel color image.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 4-channel input is converted to single-channel luma (BT.601 for CV_16S C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale for Otsu/DynamicLocal/DirectBinary segmentation; EnableColorFilter requires 8-bit 3/4-channel color image.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 1-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 3-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 4-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 1-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 3-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 4-channel input is converted to single-channel luma (BT.601 for CV_64F C3/C4) and explicitly affine-scaled to CV_8UC1 for segmentation; EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F); non-8U grayscale is quantized via explicit affine interval scaling to CV_8UC1 for Otsu, DynamicLocal, DirectBinary, and watershed segmentation. EnableColorFilter requires 8-bit 3/4-channel color input.",
+              "outputDepthPolicy": "Visualization output Image is always CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for segmentation, watershed splitting, and visualization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for blob analysis and BGR visualization.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for blob analysis and BGR visualization.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             }
           ]
         }
@@ -17607,9 +18027,14 @@
       "resourceRequirements": [],
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.BlobAnalysisEngine",
-        "type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation"
+        "type:ClearVision.Product.Infrastructure.Operators.BlobDetectionCore",
+        "type:ClearVision.Product.Infrastructure.Operators.BlobDetectionImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.BlobSegmentation",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "930CA1D49B1B452A9BF8AED88CB9C09AC2569112E8D83B4255FBBE56F7A37D43",
+      "generationFingerprint": "499A96AAE0EAAC34032D1EA56DF60EDCD22DA3F5A9B4AE3BBE02ECD9606B4D56",
       "docPath": "算子资料/算子名片/BlobAnalysis.md"
     },
     {
@@ -30068,8 +30493,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -30080,7 +30505,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.2.0",
+      "version": "1.3.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -30162,7 +30587,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -30507,142 +30932,562 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "CV_16S 1-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_16SC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_16S 3-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16S 4-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 1-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 3-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 4-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 1-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Direct CV_8UC1 Sobel gradient extraction without depth conversion.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 3-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale via explicit color conversion before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 4-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale via explicit color conversion before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 1-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 3-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 4-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 1-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 3-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 4-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for gradient shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for gradient shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             }
           ]
         },
         {
           "inputPort": "Template",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "CV_16S 1-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedConversion",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_16SC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_16S 3-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16S 4-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 1-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 3-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_16U 4-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_16UC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 1-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Direct CV_8UC1 Sobel gradient extraction without depth conversion.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 3-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale via explicit color conversion before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U 4-channel input is supported via explicit grayscale conversion and affine range quantization to CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC4"
+              ],
+              "conversionPolicy": "BGR/BGRA converted to CV_8UC1 grayscale via explicit color conversion before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 1-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 3-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_32F 4-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 1-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC1"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 3-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC3"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Finite CV_64F 4-channel input is converted to CV_8UC1 working grayscale before Sobel gradient shape matching.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "C3/C4 converted to single-channel luma (BT.601 weighted Split+Add for CV_16S/CV_64F), then joint [min, max] linear quantization (or per-image affine range quantization when depths differ) to CV_8UC1 before Sobel gradient extraction.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for Sobel gradient extraction and direction quantization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for gradient shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for gradient shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected prior to native image processing.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_STAGE12_REGRESSION"
             }
           ]
         }
@@ -30662,9 +31507,13 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint",
         "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchCore",
-        "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatcher"
+        "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatchImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.GradientShapeMatcher",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "81B775E63E8096CA0E7A2116D79B4CE14B21ECF09D36627627699286A13A7A00",
+      "generationFingerprint": "B7195DCA8C200402605AA817FC13C62325BAD7150BCAEE2BD8ED8845DF2A8339",
       "docPath": "算子资料/算子名片/GradientShapeMatch.md"
     },
     {
@@ -34713,8 +35562,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -34725,7 +35574,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -34800,7 +35649,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -35505,142 +36354,226 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 13,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC3"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
+            },
+            {
+              "mode": "Default",
+              "condition": "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for pyramid shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for pyramid shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
             }
           ]
         },
         {
           "inputPort": "Template",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 2,
+          "verifiedConversionVariantCount": 13,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC3"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
+            },
+            {
+              "mode": "Default",
+              "condition": "8U grayscale/BGR/BGRA inputs run natively (BGRA normalized to BGR); 16U/16S/32F/64F inputs are converted to 8-bit working domain with BT.601 multi-channel weighting and joint affine range scaling when raw depths match.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "CV_8UC4 -> CV_8UC3; multi-channel CV_16S/CV_64F -> BT.601 split luma (CV_32FC1/CV_64FC1); non-8U matching depths -> joint affine range scaling to CV_8UC1.",
+              "outputDepthPolicy": "Visualization output Image is CV_8UC3 for non-8U inputs and matches input CV_8U layout for 8U inputs.",
+              "dynamicRangePolicy": "8-bit 0..255 working intensity domain for LINEMOD gradient quantization and contour descriptor extraction.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for pyramid shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for pyramid shape matching.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_BATCH10_CONTRACT"
             }
           ]
         }
@@ -35663,9 +36596,13 @@
         "type:ClearVision.Product.Infrastructure.ImageProcessing.ShapeMatchResult",
         "type:ClearVision.Product.Infrastructure.ImageProcessing.TemplateMatcher",
         "type:ClearVision.Product.Infrastructure.Memory.ResourceFingerprint",
-        "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore"
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchCore",
+        "type:ClearVision.Product.Infrastructure.Operators.PyramidShapeMatchImageContractProvider"
       ],
-      "generationFingerprint": "85E2189BA0EEE20527C1576CAE78CE4C32F5B23002324A6EFCE99BB415DAAB09",
+      "generationFingerprint": "9F69601E38DD0F6B548FDE6713B7E47BAF2DA2655E27597C0AEE73BDF37FB05F",
       "docPath": "算子资料/算子名片/PyramidShapeMatch.md"
     },
     {
@@ -43137,8 +44074,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "SyntheticBenchmarkEvidence",
@@ -43178,7 +44115,7 @@
           }
         ]
       },
-      "version": "1.2.0",
+      "version": "1.3.0",
       "keywords": [
         "CaliperFitV2",
         "Circle",
@@ -44747,71 +45684,113 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not supported for CircleMeasurement input images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for HoughCircle, FitEllipse, and CaliperFitV2 circle measurement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with fitted circles, centers, and V2 caliper diagnostics overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for HoughCircle, FitEllipse, and CaliperFitV2 circle measurement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with fitted circles, centers, and V2 caliper diagnostics overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for HoughCircle, FitEllipse, and CaliperFitV2 circle measurement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with fitted circles, centers, and V2 caliper diagnostics overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Two-channel images are outside the supported CircleMeasurement input contract (supported channels: 1, 3, 4).",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
@@ -44819,13 +45798,17 @@
       "resourceRequirements": [],
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.CircleCaliperFitV2Kernel",
+        "type:ClearVision.Product.Infrastructure.Operators.CircleMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.CircleMeasurementImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "E2973EEECAE670562DEFA4022736E56E9A09DEF7D09546F79AFE1CF762C10398",
+      "generationFingerprint": "18DF6F0B99F27C9AA28950B6D36DAD42B0B11CFCC9525BBFC3379C5BEC2634B3",
       "docPath": "算子资料/算子名片/CircleMeasurement.md"
     },
     {
@@ -45666,8 +46649,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -45678,7 +46661,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "distance",
         "gap",
@@ -45931,71 +46914,113 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not supported for GapMeasurement image input.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8SC1",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_32SC1",
+                "CV_32SC3",
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
-                "CV_16SC2",
                 "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
+              "conversionPolicy": "Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Two-channel images are outside the supported GapMeasurement image contract (supported channels: 1, 3, 4).",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_8SC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
@@ -46003,11 +47028,14 @@
       "resourceRequirements": [],
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.GapMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.GapMeasurementImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "3D7E61290DBE6C31C3F005D596B677C6E220D4940E0A9FBB66EC085D507EE62F",
+      "generationFingerprint": "B678F1B650078F8381D7D7C827CFFA0651303B138C4EF7A2E48FB831CEDA04DC",
       "docPath": "算子资料/算子名片/GapMeasurement.md"
     },
     {
@@ -46262,8 +47290,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -46274,7 +47302,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.2.0",
+      "version": "1.3.0",
       "keywords": [
         "circle fit",
         "ellipse fit",
@@ -46793,71 +47821,113 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "CV_8U C1 processes directly; C3/C4 convert via explicit grayscale luminance (BT.601 for CV_16S/CV_64F); higher depths scale linearly with overflow protection to [0, 255] CV_8UC1.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC1"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "C3/C4 -> Gray (BT.601 for CV_16S/CV_64F); CV_16U/CV_16S/CV_32F/CV_64F -> overflow-safe affine range scaling to [0, 255] CV_8UC1 (constant image maps to 0).",
+              "outputDepthPolicy": "Visualization Image output is always CV_8UC3; fitted geometry and residual statistics are double-precision values.",
+              "dynamicRangePolicy": "Consistent [0, 255] working luminance domain across ThresholdContour and Devernay SubpixelEdges paths.",
               "inputValuePolicy": "Any",
               "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_8U C1 processes directly; C3/C4 convert via explicit grayscale luminance (BT.601 for CV_16S/CV_64F); higher depths scale linearly with overflow protection to [0, 255] CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "C3/C4 -> Gray (BT.601 for CV_16S/CV_64F); CV_16U/CV_16S/CV_32F/CV_64F -> overflow-safe affine range scaling to [0, 255] CV_8UC1 (constant image maps to 0).",
+              "outputDepthPolicy": "Visualization Image output is always CV_8UC3; fitted geometry and residual statistics are double-precision values.",
+              "dynamicRangePolicy": "Consistent [0, 255] working luminance domain across ThresholdContour and Devernay SubpixelEdges paths.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U C1 processes directly; C3/C4 convert via explicit grayscale luminance (BT.601 for CV_16S/CV_64F); higher depths scale linearly with overflow protection to [0, 255] CV_8UC1.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "C3/C4 -> Gray (BT.601 for CV_16S/CV_64F); CV_16U/CV_16S/CV_32F/CV_64F -> overflow-safe affine range scaling to [0, 255] CV_8UC1 (constant image maps to 0).",
+              "outputDepthPolicy": "Visualization Image output is always CV_8UC3; fitted geometry and residual statistics are double-precision values.",
+              "dynamicRangePolicy": "Consistent [0, 255] working luminance domain across ThresholdContour and Devernay SubpixelEdges paths.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout; expected 1, 3, or 4 channels.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
                 "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before native execution.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported bit depth for geometric fitting image input.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before native execution.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
@@ -46866,12 +47936,17 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine",
         "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCircleSolver",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCore",
         "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEllipseSolver",
         "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingLineSolver",
-        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingMath"
+        "type:ClearVision.Product.Infrastructure.Operators.GeometricFittingMath",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "09245FE5DAF57D7EAA95CBAF1E6962445A70C8D8B6E079A9621006840B2338DE",
+      "generationFingerprint": "C6F818444FB0D19B7989992398949CBE6042781F114504CD8ED83FE171B6FA8D",
       "docPath": "算子资料/算子名片/GeometricFitting.md"
     },
     {
@@ -47612,8 +48687,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "SyntheticBenchmarkEvidence",
@@ -47653,7 +48728,7 @@
           }
         ]
       },
-      "version": "1.3.0",
+      "version": "1.4.0",
       "keywords": [
         "FitLine",
         "GaussianDerivative",
@@ -48037,71 +49112,113 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not supported for LineMeasurement input images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for line detection and subpixel Steger Gaussian-derivative caliper refinement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with detected and refined green line segments overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for line detection and subpixel Steger Gaussian-derivative caliper refinement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with detected and refined green line segments overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for line detection and subpixel Steger Gaussian-derivative caliper refinement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with detected and refined green line segments overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Two-channel images are outside the supported LineMeasurement input contract (supported channels: 1, 3, 4).",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
@@ -48110,13 +49227,16 @@
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
         "type:ClearVision.Product.Infrastructure.Operators.GeometryRefinementKernel",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.LineMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.LineMeasurementImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementEvidenceFactory",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementGeometryHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "BE9DE05C55A4D39203A350ADFDA9A8B08AF45009E7617E58CBC2B44B93117B1C",
+      "generationFingerprint": "A9A220CCBBA5163272A3F8313E2F5CDF0A240A9E99DCD48A00480FE765D19F6B",
       "docPath": "算子资料/算子名片/LineMeasurement.md"
     },
     {
@@ -49331,8 +50451,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -49343,7 +50463,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "ArcFit",
         "Geometry",
@@ -49814,81 +50934,126 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not supported for MinEnclosingGeometry input images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for minimum enclosing geometry and robust arc/circle/ellipse fitting; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling before binary thresholding and contour extraction.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with contours, enclosing geometry/fitted curves, and measurement labels overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for minimum enclosing geometry and robust arc/circle/ellipse fitting; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling before binary thresholding and contour extraction.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with contours, enclosing geometry/fitted curves, and measurement labels overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for minimum enclosing geometry and robust arc/circle/ellipse fitting; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling before binary thresholding and contour extraction.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with contours, enclosing geometry/fitted curves, and measurement labels overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Two-channel images are outside the supported MinEnclosingGeometry input contract (supported channels: 1, 3, 4).",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
       ],
       "resourceRequirements": [],
       "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryCore",
+        "type:ClearVision.Product.Infrastructure.Operators.MinEnclosingGeometryImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "CE777D31FE1A0179DD7C1978FD25CE91FDA623A0FBF2E7D516D0B5BF164D676B",
+      "generationFingerprint": "99328B575093FFB4564B45544E4F32DD0388A0CB4676D0EFA3075031978077D0",
       "docPath": "算子资料/算子名片/MinEnclosingGeometry.md"
     },
     {
@@ -50359,8 +51524,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -50371,7 +51536,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "distance",
         "gap",
@@ -50673,71 +51838,113 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
-          "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 1,
+          "verifiedConversionVariantCount": 14,
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not supported for WidthMeasurement input images.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for multi-scan subpixel caliper width measurement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with reference lines, sampled subpixel caliper lines, endpoint markers, and width statistics overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for multi-scan subpixel caliper width measurement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with reference lines, sampled subpixel caliper lines, endpoint markers, and width statistics overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for multi-scan subpixel caliper width measurement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+              "admission": "Allowed",
+              "verification": "VerifiedConversion",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
+              "conversionPolicy": "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+              "outputDepthPolicy": "Output Image is a CV_8UC3 visualization canvas with reference lines, sampled subpixel caliper lines, endpoint markers, and width statistics overlaid using safe local SubMat drawing.",
+              "dynamicRangePolicy": "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
+            },
+            {
+              "mode": "Default",
+              "condition": "Two-channel images are outside the supported WidthMeasurement input contract (supported channels: 1, 3, 4).",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_OPERATOR_AND_PACKAGE_TESTS"
             }
           ]
         }
@@ -50745,12 +51952,15 @@
       "resourceRequirements": [],
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Operators.CaliperMeasurementEngine",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel",
         "type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper",
-        "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore"
+        "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementCore",
+        "type:ClearVision.Product.Infrastructure.Operators.WidthMeasurementImageContractProvider"
       ],
-      "generationFingerprint": "8347B6CC563E079915AEF6151DFA9679DD9D5DA22E81ADDB8896B15089F49D10",
+      "generationFingerprint": "CE014D643DDC76882F695F2D2E8873F40320673BA46620EF3C008A9EB53D0A48",
       "docPath": "算子资料/算子名片/WidthMeasurement.md"
     },
     {
@@ -52344,8 +53554,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -52356,7 +53566,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "Distortion",
         "Fisheye",
@@ -52504,71 +53714,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "Cv2.Remap linear interpolation does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Cv2.Remap linear interpolation resamples 1/3/4-channel fisheye images natively while preserving depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Cv2.Remap linear interpolation resamples 1/3/4-channel fisheye images natively while preserving depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Preserve the admitted source numeric domain without implicit depth scaling; out-of-bounds pixels fill with constant zero.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for fisheye undistort remap.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -52579,9 +53817,12 @@
         "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers",
         "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json",
         "type:ClearVision.Product.Infrastructure.Calibration.IntrinsicsCalibrationRuntimeFactory",
-        "type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortCore"
+        "type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortCore",
+        "type:ClearVision.Product.Infrastructure.Operators.FisheyeUndistortImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "B39626F344AE8C0D360F3BAD9C3C53BAB855B1F4465AEFDE9B3CDFD8EAD99594",
+      "generationFingerprint": "FB2B9AA44C9B99242819E0096426831098F767ACAEDEB18FF2371DED7C3801C3",
       "docPath": "算子资料/算子名片/FisheyeUndistort.md"
     },
     {

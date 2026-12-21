@@ -299,13 +299,21 @@ public sealed class GradientShapeMatchCoreTests
         var type = typeof(GradientShapeMatchOperator);
         var meta = type.GetCustomAttribute<OperatorMetaAttribute>(inherit: false);
         meta.Should().NotBeNull();
-        meta!.Version.Should().Be("1.2.0");
+        meta!.Version.Should().Be("1.3.0");
+
+        var contractProviderAttr = type.GetCustomAttribute<OperatorImageContractProviderAttribute>(inherit: false);
+        contractProviderAttr.Should().NotBeNull();
+        contractProviderAttr!.ProviderType.Should().Be(typeof(GradientShapeMatchImageContractProvider));
 
         var deps = type.GetCustomAttributes<OperatorGenerationDependencyAttribute>(inherit: false)
             .Select(static a => a.DependencyType)
             .ToArray();
         deps.Should().Contain(typeof(GradientShapeMatchCore));
         deps.Should().Contain(typeof(GradientShapeMatcher));
+        deps.Should().Contain(typeof(GradientShapeMatchImageContractProvider));
+        deps.Should().Contain(typeof(ImageContractVariantFactory));
+        deps.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
+        deps.Should().Contain(typeof(OperatorImageDepthHelper));
         deps.Should().Contain(typeof(ResourceFingerprint));
 
         var rules = type.GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false)
@@ -327,6 +335,9 @@ public sealed class GradientShapeMatchCoreTests
         }
 
         var scanned = new OperatorMetadataScanner().Scan().Single(m => m.Type == OperatorType.GradientShapeMatch);
+        var templateParam = scanned.Parameters.Single(p => p.Name == "TemplatePath");
+        templateParam.IsRequired.Should().BeFalse();
+
         var disabledStates = OperatorParameterConstraintEvaluator.ResolveStates(
                 scanned,
                 new Dictionary<string, object?> { ["UseRoi"] = false })
@@ -334,6 +345,128 @@ public sealed class GradientShapeMatchCoreTests
         disabledStates["RoiWidth"].EffectiveDisabled.Should().BeTrue();
         disabledStates["RoiWidth"].EffectiveVisible.Should().BeFalse();
         disabledStates["RoiWidth"].EffectiveIgnored.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ImageContractProvider_ShouldDeclare56ExactVariantsWithZeroUnknownAndNoMinMaxPolicy()
+    {
+        var provider = new GradientShapeMatchImageContractProvider();
+        var contracts = provider.GetContracts(OperatorType.GradientShapeMatch, ["Image", "Template"], OperatorLifecycle.Stable);
+
+        contracts.Should().HaveCount(2);
+        contracts.Select(c => c.InputPort).Should().BeEquivalentTo(["Image", "Template"]);
+
+        var allVariants = contracts.SelectMany(c => c.Variants).ToList();
+        allVariants.Should().HaveCount(56);
+        allVariants.Should().NotContain(v => v.Admission == ImageContractAdmission.Unknown);
+
+        foreach (var contract in contracts)
+        {
+            contract.Variants.Should().HaveCount(28);
+            contract.ImplicitConversionPolicy.Should().NotContain("MinMax", "must describe affine range / linear quantization without MinMax substring");
+            contract.SupportedDepths.Should().BeEquivalentTo(["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"]);
+            contract.SupportedChannels.Should().BeEquivalentTo([1, 3, 4]);
+
+            var cv8uC1 = contract.Variants.Single(v => v.Depth == "CV_8U" && v.Channels == 1);
+            cv8uC1.Admission.Should().Be(ImageContractAdmission.Allowed);
+            cv8uC1.Verification.Should().Be(ImageContractVerification.VerifiedSupport);
+
+            foreach (var floatDepth in new[] { "CV_32F", "CV_64F" })
+            {
+                foreach (var ch in new[] { 1, 3, 4 })
+                {
+                    var v = contract.Variants.Single(x => x.Depth == floatDepth && x.Channels == ch);
+                    v.Admission.Should().Be(ImageContractAdmission.Allowed);
+                    v.Verification.Should().Be(ImageContractVerification.VerifiedConversion);
+                    v.InputValuePolicy.Should().Be(ImageContractInputValuePolicy.RejectNonFinite);
+                    v.FailureCode.Should().Be("IMAGE_NONFINITE_INPUT");
+                }
+            }
+
+            foreach (var v in contract.Variants.Where(x => x.Channels == 2 && x.Depth is "CV_8U" or "CV_16U" or "CV_16S" or "CV_32F" or "CV_64F"))
+            {
+                v.Admission.Should().Be(ImageContractAdmission.Rejected);
+                v.FailureCode.Should().Be("IMAGE_CHANNELS_UNSUPPORTED");
+            }
+
+            foreach (var v in contract.Variants.Where(x => x.Depth is "CV_8S" or "CV_32S"))
+            {
+                v.Admission.Should().Be(ImageContractAdmission.Rejected);
+                v.FailureCode.Should().Be("IMAGE_DEPTH_UNSUPPORTED");
+            }
+
+            foreach (var v in contract.Variants)
+            {
+                v.ConversionPolicy.Should().NotContain("MinMax");
+            }
+        }
+    }
+
+    [Fact]
+    public void TryNormalizeInputPorts_ShouldNormalizeInPlacePreserveExtensionKeysAndRejectCollisions()
+    {
+        var imageSentinel = new object();
+        var templateSentinel = new object();
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["image"] = imageSentinel,
+            ["TEMPLATE"] = templateSentinel,
+            ["MinScore"] = 72.5,
+            ["AngleStep"] = 3,
+            ["__spatial_context__"] = "sidecar"
+        };
+
+        GradientShapeMatchCore.TryNormalizeInputPorts(inputs, out var error).Should().BeTrue(error);
+        inputs.Should().ContainKey("Image").WhoseValue.Should().BeSameAs(imageSentinel);
+        inputs.Should().ContainKey("Template").WhoseValue.Should().BeSameAs(templateSentinel);
+        inputs.Should().NotContainKey("image");
+        inputs.Should().NotContainKey("TEMPLATE");
+        inputs["MinScore"].Should().Be(72.5);
+        inputs["AngleStep"].Should().Be(3);
+        inputs["__spatial_context__"].Should().Be("sidecar");
+
+        var collision = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Image"] = imageSentinel,
+            ["image"] = templateSentinel
+        };
+        GradientShapeMatchCore.TryNormalizeInputPorts(collision, out var collisionErr).Should().BeFalse();
+        collisionErr.Should().Contain("冲突");
+    }
+
+    [Fact]
+    public void StrictParsingAndWideCanvasHelpers_ShouldRejectBoolThousandsAndSupport32768Canvas()
+    {
+        GradientShapeMatchCore.TryParseStrictDouble(true, out _).Should().BeFalse();
+        GradientShapeMatchCore.TryParseStrictDouble(false, out _).Should().BeFalse();
+        GradientShapeMatchCore.TryParseStrictDouble("1,000", out _).Should().BeFalse();
+        GradientShapeMatchCore.TryParseStrictDouble("NaN", out _).Should().BeFalse();
+        GradientShapeMatchCore.TryParseStrictDouble("Infinity", out _).Should().BeFalse();
+
+        GradientShapeMatchCore.TryParseStrictInt(true, out _).Should().BeFalse();
+        GradientShapeMatchCore.TryParseStrictInt("1,000", out _).Should().BeFalse();
+        GradientShapeMatchCore.TryParseStrictInt("12.5", out _).Should().BeFalse();
+
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        var emptyTemplateOp = new Operator("grad_empty_tpl", OperatorType.GradientShapeMatch, 0, 0);
+        emptyTemplateOp.AddParameter(CreateParam("TemplatePath", "", "file"));
+        sut.ValidateParameters(emptyTemplateOp).IsValid.Should().BeTrue();
+
+        GradientShapeMatchCore.TryResolveSearchRoi(true, 19000, 8, 200, 48, 20000, 64, out var wideRoi, out var wideErr)
+            .Should().BeTrue(wideErr);
+        wideRoi.Should().Be(new GradientSearchRoi(19000, 8, 200, 48));
+
+        GradientShapeMatchCore.TryResolveSearchRoi(false, 0, 0, 0, 0, 32768, 64, out var maxRoi, out var maxErr)
+            .Should().BeTrue(maxErr);
+        maxRoi.Width.Should().Be(32768);
+
+        GradientShapeMatchCore.TryResolveSearchRoi(false, 0, 0, 0, 0, 32769, 64, out _, out var overErr)
+            .Should().BeFalse();
+        overErr.Should().Contain("32768");
+
+        var segments = GradientShapeMatchCore.BisectLineSegment(0, 10, 20000, 10);
+        segments.Count.Should().BeGreaterThan(2);
+        segments.All(s => Math.Abs((long)s.X2 - s.X1) <= GradientShapeMatchCore.LargeCanvasBisectSpan).Should().BeTrue();
     }
 
     private static Parameter CreateParam(string name, object value, string dataType) =>

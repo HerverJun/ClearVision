@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-21 03:50:43 +00:00`
+> 生成时间 / Generated At: `2026-12-21 13:33:33 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -72,7 +72,7 @@
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AdaptiveThreshold` | 自适应阈值 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.1.0` | 保精度局部邻域自适应阈值分割 | [AdaptiveThreshold](./operators/AdaptiveThreshold.md) |
 | `OperatorType.BinaryImageToRegion` | 二值图转区域 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.2.0` | 二值掩膜转游程编码区域 | [BinaryImageToRegion](./operators/BinaryImageToRegion.md) |
-| `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 26 | `1.3.0` | 多模式连通域特征分析与分水岭粘连拆分 | [BlobAnalysis](./operators/BlobAnalysis.md) |
+| `OperatorType.BlobAnalysis` | Blob分析 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 26 | `1.4.0` | 多模式连通域特征分析与分水岭粘连拆分 | [BlobAnalysis](./operators/BlobAnalysis.md) |
 | `OperatorType.DistanceTransform` | 距离变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 7 | `1.1.0` | 二值掩膜距离变换与有符号距离场 | [DistanceTransform](./operators/DistanceTransform.md) |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 7 | `1.0.0` | 多模式灰阶与二值图像形态学变换 | [MorphologicalOperation](./operators/MorphologicalOperation.md) |
 | `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.0` | 方形核图像形态学变换（旧版兼容） | [Morphology](./operators/Morphology.md) |
@@ -111,7 +111,7 @@
 | `OperatorType.AkazeFeatureMatch` | AKAZE特征匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 13 | 14 | `1.0.0` | AKAZE 单应性局部特征匹配 | [AkazeFeatureMatch](./operators/AkazeFeatureMatch.md) |
 | `OperatorType.ContourExtrema` | 轮廓极值 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 6 | 4 | `1.1.0` | 双精度定向轮廓极值线性扫描与自适应安全视口可视化 | [ContourExtrema](./operators/ContourExtrema.md) |
 | `OperatorType.EdgeIntersection` | 边线交点 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 1 | `1.1.0` | 中心化双精度二维直线/线段解析求交与尺度不变平行门禁 | [EdgeIntersection](./operators/EdgeIntersection.md) |
-| `OperatorType.GradientShapeMatch` | 梯度形状匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 6 | 12 | `1.2.0` | 梯度方向量化形状匹配 | [GradientShapeMatch](./operators/GradientShapeMatch.md) |
+| `OperatorType.GradientShapeMatch` | 梯度形状匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 6 | 12 | `1.3.0` | 梯度方向量化形状匹配 | [GradientShapeMatch](./operators/GradientShapeMatch.md) |
 | `OperatorType.LocalDeformableMatching` | 局部可变形匹配 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 6 | 15 | `1.2.0` | 由粗到精局部可变形匹配 | [LocalDeformableMatching](./operators/LocalDeformableMatching.md) |
 | `OperatorType.OrbFeatureMatch` | ORB特征匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 13 | 17 | `1.0.0` | ORB 单应性局部特征匹配 | [OrbFeatureMatch](./operators/OrbFeatureMatch.md) |
 | `OperatorType.ParallelLineFind` | 平行线查找 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 8 | 10 | `1.1.0` | 同向共享基准系法向垂距与纵向重叠平行线对优选 | [ParallelLineFind](./operators/ParallelLineFind.md) |
@@ -119,7 +119,7 @@
 | `OperatorType.PointAlignment` | 点位偏差计算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 14 | 4 | `1.1.0` | 二维单点有向差值与 Kabsch-Umeyama SO(2) 多点集刚性/相似配准 | [PointAlignment](./operators/PointAlignment.md) |
 | `OperatorType.PointCorrection` | 点位刚性补偿 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 6 | 7 | `1.1.0` | 二维平面刚性位姿纠偏与旋转中心运动学补偿 | [PointCorrection](./operators/PointCorrection.md) |
 | `OperatorType.PositionCorrection` | ROI位姿补偿（像素） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 10 | 3 | `1.1.0` | 像素空间 ROI 跟随位姿补偿 | [PositionCorrection](./operators/PositionCorrection.md) |
-| `OperatorType.PyramidShapeMatch` | 金字塔形状匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 15 | `1.1.0` | LINEMOD 金字塔与形状描述符匹配 | [PyramidShapeMatch](./operators/PyramidShapeMatch.md) |
+| `OperatorType.PyramidShapeMatch` | 金字塔形状匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 15 | `1.2.0` | LINEMOD 金字塔与形状描述符匹配 | [PyramidShapeMatch](./operators/PyramidShapeMatch.md) |
 | `OperatorType.QuadrilateralFind` | 四边形查找 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 4 | `1.1.0` | 多边形逼近与亚像素角点四边形检测 | [QuadrilateralFind](./operators/QuadrilateralFind.md) |
 | `OperatorType.RectangleDetection` | 矩形检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 4 | `1.1.0` | 直角约束轮廓矩形检测 | [RectangleDetection](./operators/RectangleDetection.md) |
 | `OperatorType.RoiTransform` | ROI位姿变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.1.0` | 位姿驱动 ROI 矩形变换 | [RoiTransform](./operators/RoiTransform.md) |
@@ -140,20 +140,20 @@
 | `OperatorType.AngleMeasurement` | 角度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 6 | 7 | `1.1.0` | 二维三点/双线矢量夹角测量、不确定度传播与安全视口裁剪叠加 | [AngleMeasurement](./operators/AngleMeasurement.md) |
 | `OperatorType.ArcCaliper` | 圆弧卡尺 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 7 | 2 | 5 | `1.1.0` | 径向条带剖面圆弧边缘亚像素扫描 | [ArcCaliper](./operators/ArcCaliper.md) |
 | `OperatorType.CaliperTool` | 卡尺工具 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 2 | 10 | 17 | `1.3.0` | 一维条带鲁棒投影与物理空间 Steger 高斯导数卡尺测量 | [CaliperTool](./operators/CaliperTool.md) |
-| `OperatorType.CircleMeasurement` | 圆测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 14 | 26 | `1.2.0` | 多模式圆形检测与径向卡尺鲁棒几何圆计量 | [CircleMeasurement](./operators/CircleMeasurement.md) |
+| `OperatorType.CircleMeasurement` | 圆测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 14 | 26 | `1.3.0` | 多模式圆形检测与径向卡尺鲁棒几何圆计量 | [CircleMeasurement](./operators/CircleMeasurement.md) |
 | `OperatorType.ColorMeasurement` | 颜色测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 8 | 9 | `2.1.0` | ROI 感知均匀 CIE Lab 色差计量与 HSV 圆周方向统计 | [ColorMeasurement](./operators/ColorMeasurement.md) |
 | `OperatorType.ContourMeasurement` | 轮廓测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 4 | `1.1.0` | 局部包围盒 P95 稳健灰度归一化亚像素轮廓几何计量 | [ContourMeasurement](./operators/ContourMeasurement.md) |
-| `OperatorType.GapMeasurement` | 间隙测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 8 | `1.1.0` | 点集主轴差分与多子带聚合投影卡尺间隙统计 | [GapMeasurement](./operators/GapMeasurement.md) |
+| `OperatorType.GapMeasurement` | 间隙测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 8 | `1.2.0` | 点集主轴差分与多子带聚合投影卡尺间隙统计 | [GapMeasurement](./operators/GapMeasurement.md) |
 | `OperatorType.GeoMeasurement` | 几何测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.1.0` | 二维多态几何图元双精度局部锚点解析、距离交点求解与一阶不确定度传播 | [GeoMeasurement](./operators/GeoMeasurement.md) |
-| `OperatorType.GeometricFitting` | 几何拟合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 12 | `1.2.0` | 多源亚像素点云与正交几何距离 IRLS 鲁棒图元拟合 | [GeometricFitting](./operators/GeometricFitting.md) |
+| `OperatorType.GeometricFitting` | 几何拟合 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 12 | `1.3.0` | 多源亚像素点云与正交几何距离 IRLS 鲁棒图元拟合 | [GeometricFitting](./operators/GeometricFitting.md) |
 | `OperatorType.GeometricTolerance` | 二维几何公差判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 7 | 5 | `1.1.0` | 局部锚点双精度二维基准系构建与受限 GD&T 几何公差带数值评定 | [GeometricTolerance](./operators/GeometricTolerance.md) |
 | `OperatorType.LineLineDistance` | 线线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 3 | `1.1.0` | 二维双线对称解析距离、无向方向夹角、最近点对/交点求解与双精度一阶不确定度传播 | [LineLineDistance](./operators/LineLineDistance.md) |
-| `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 8 | `1.3.0` | 霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量 | [LineMeasurement](./operators/LineMeasurement.md) |
+| `OperatorType.LineMeasurement` | 直线测量 | `Implemented` | `SyntheticBenchmarkEvidence` | `Unknown` | `NotValidated` | 1 | 6 | 8 | `1.4.0` | 霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量 | [LineMeasurement](./operators/LineMeasurement.md) |
 | `OperatorType.Measurement` | 测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 6 | 17 | 8 | `1.1.0` | 统一二维基础几何距离与角度测量门面算子 | [Measurement](./operators/Measurement.md) |
-| `OperatorType.MinEnclosingGeometry` | 最小外接几何体 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.1.0` | 轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合 | [MinEnclosingGeometry](./operators/MinEnclosingGeometry.md) |
+| `OperatorType.MinEnclosingGeometry` | 最小外接几何体 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 10 | `1.2.0` | 轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合 | [MinEnclosingGeometry](./operators/MinEnclosingGeometry.md) |
 | `OperatorType.PhaseClosure` | 相位解缠绕 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 4 | 0 | `1.0.1` | Itoh 行列积分与质量图优先引导二维相位解缠绕 | [PhaseClosure](./operators/PhaseClosure.md) |
 | `OperatorType.PointLineDistance` | 点线距离 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 2 | `1.1.0` | 二维点到线段/无限直线局部中心化双精度正交投影与解析不确定度传播 | [PointLineDistance](./operators/PointLineDistance.md) |
-| `OperatorType.WidthMeasurement` | 宽度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 8 | `1.0.0` | 双参考线引导的多截面物理空间高斯导数卡尺测宽与跨扫描一致性配对 | [WidthMeasurement](./operators/WidthMeasurement.md) |
+| `OperatorType.WidthMeasurement` | 宽度测量 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 8 | `1.1.0` | 双参考线引导的多截面物理空间高斯导数卡尺测宽与跨扫描一致性配对 | [WidthMeasurement](./operators/WidthMeasurement.md) |
 
 ### 标定与坐标 / `CalibrationAndCoordinates` (12)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
@@ -162,7 +162,7 @@
 | `OperatorType.CameraCalibration` | 相机标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 11 | `1.2.0` | 张正友平面标定法（融合 SB 扇区检测、自适应畸变阶数与迭代 MAD 离群剔除） | [CameraCalibration](./operators/CameraCalibration.md) |
 | `OperatorType.CoordinateTransform` | 像素到物理坐标（单点） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 2 | `1.1.0` | 二维平面单点像素到物理坐标双精度变换与安全视口叠加 | [CoordinateTransform](./operators/CoordinateTransform.md) |
 | `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.2.0` | Kannala-Brandt 鱼眼相机标定（融合 SB 检测、病态视图剥离与迭代 MAD 剔除） | [FisheyeCalibration](./operators/FisheyeCalibration.md) |
-| `OperatorType.FisheyeUndistort` | 鱼眼去畸变 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.1.0` | Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射 | [FisheyeUndistort](./operators/FisheyeUndistort.md) |
+| `OperatorType.FisheyeUndistort` | 鱼眼去畸变 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.2.0` | Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射 | [FisheyeUndistort](./operators/FisheyeUndistort.md) |
 | `OperatorType.HandEyeCalibration` | 手眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 10 | 5 | `1.2.0` | 机器人手眼标定（AX=XB 三维刚体变换求解） | [HandEyeCalibration](./operators/HandEyeCalibration.md) |
 | `OperatorType.HandEyeCalibrationValidator` | 手眼标定验证 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 1 | `1.0.1` | 手眼标定三维位姿一致性验证 | [HandEyeCalibrationValidator](./operators/HandEyeCalibrationValidator.md) |
 | `OperatorType.NPointCalibration` | N点标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 18 | 11 | `1.2.0` | 基于 RANSAC / 直接最小二乘与射影几何校验的二维 N 点仿射/透视标定 | [NPointCalibration](./operators/NPointCalibration.md) |

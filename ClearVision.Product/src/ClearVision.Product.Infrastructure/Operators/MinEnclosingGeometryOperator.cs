@@ -22,8 +22,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "enclosing-geometry",
     Keywords = new[] { "MinEnclosing", "SmallestCircle", "MinAreaRect", "ArcFit", "RANSAC", "Geometry" },
-    Version = "1.1.0"
+    Version = "1.2.0"
 )]
+[OperatorImageContractProvider(typeof(MinEnclosingGeometryImageContractProvider))]
 [AlgorithmInfo(
     Name = "轮廓驱动的最小外接几何体求解与 RANSAC/MSAC 鲁棒圆弧拟合",
     CoreApi = "MinEnclosingGeometryCore, Cv2.Threshold -> Cv2.FindContours(External) -> Cv2.MinEnclosingCircle / MinAreaRect / MinEnclosingTriangle / ConvexHull / FitEllipse",
@@ -49,6 +50,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorGenerationDependency(typeof(MinEnclosingGeometryCore))]
+[OperatorGenerationDependency(typeof(MinEnclosingGeometryImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待执行阈值外轮廓提取与最小包围几何体计算或鲁棒圆弧拟合的输入图像。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "叠加绘制了候选外轮廓、最小包围几何图元（或拟合圆弧/圆/椭圆）及尺寸读数的可视化图像。")]
@@ -91,22 +95,36 @@ public class MinEnclosingGeometryOperator : OperatorBase
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
-
         if (!MinEnclosingGeometryCore.TryResolveAndValidateParameters(@operator, out var config, out var validation))
         {
             var errorMessage = validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid MinEnclosingGeometry parameters.";
             return Task.FromResult(OperatorExecutionOutput.Failure(errorMessage));
         }
 
+        if (!MinEnclosingGeometryCore.TryNormalizeInputPorts(inputs, out var portError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+
+        if (!TryGetInputImage(inputs, MinEnclosingGeometryCore.ImageInputPort, out var imageWrapper) || imageWrapper == null)
+            return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
+
         var src = imageWrapper.GetMat();
         if (src.Empty())
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
 
-        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        if (src.Width > MinEnclosingGeometryCore.MaxSupportedCanvasDimension ||
+            src.Height > MinEnclosingGeometryCore.MaxSupportedCanvasDimension)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"Input image dimensions ({src.Width}x{src.Height}) exceed maximum supported size ({MinEnclosingGeometryCore.MaxSupportedCanvasDimension}px)."));
+        }
+
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        using var gray8 = EnsureWorkingGray8(luma);
         using var binary = new Mat();
-        Cv2.Threshold(gray, binary, config.Threshold, 255, ThresholdTypes.Binary);
+        Cv2.Threshold(gray8, binary, config.Threshold, 255, ThresholdTypes.Binary);
 
         var approxMode = config.Operation is "FitArc" or "FitCircleRobust" or "FitEllipseDirect"
             ? ContourApproximationModes.ApproxNone
@@ -114,19 +132,19 @@ public class MinEnclosingGeometryOperator : OperatorBase
         Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, approxMode);
         var validContours = contours.Where(c => Cv2.ContourArea(c) >= config.MinArea).ToList();
         if (validContours.Count == 0)
-            return Task.FromResult(CreateFailureOutput(src, "No valid contour found.", config.Operation));
+            return Task.FromResult(CreateFailureOutput(src, gray8, "No valid contour found.", config.Operation));
 
         var selectedContours = SelectContours(validContours, config.ContourSelection);
         var allPoints = selectedContours.SelectMany(c => c).Select(p => new Point2f(p.X, p.Y)).ToArray();
         if (allPoints.Length < 3)
-            return Task.FromResult(CreateFailureOutput(src, "Insufficient points (need at least 3).", config.Operation));
+            return Task.FromResult(CreateFailureOutput(src, gray8, "Insufficient points (need at least 3).", config.Operation));
 
         cancellationToken.ThrowIfCancellationRequested();
 
         Mat? resultImage = null;
         try
         {
-            resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
+            resultImage = EnsureDepthSafeBgr8Canvas(src, gray8);
             var result = config.Operation switch
             {
                 "SmallestCircle" => ComputeSmallestCircle(allPoints, resultImage, config.CheckConditionNumber),
@@ -139,13 +157,12 @@ public class MinEnclosingGeometryOperator : OperatorBase
                 _ => ComputeSmallestCircle(allPoints, resultImage, config.CheckConditionNumber)
             };
 
-            for (var i = 0; i < selectedContours.Count; i++)
-                Cv2.DrawContours(resultImage, selectedContours, i, new Scalar(255, 0, 0), 1);
+            DrawSafeContours(resultImage, selectedContours, new Scalar(255, 0, 0), 1);
 
             if (result.TryGetValue("Success", out var okObj) && okObj is false &&
                 result.TryGetValue("Error", out var errObj) && errObj is string errText)
             {
-                Cv2.PutText(resultImage, $"NG: {errText}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
+                DrawSafeText(resultImage, $"NG: {errText}", 10, 30, HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
             }
 
             var outputData = new Dictionary<string, object>
@@ -181,11 +198,12 @@ public class MinEnclosingGeometryOperator : OperatorBase
                 result["Quality"] = FormatConditionQuality(cond);
             }
 
-            var centerPoint = ToPoint(center.X, center.Y);
-            Cv2.Circle(resultImage, centerPoint, (int)Math.Round(radius), new Scalar(0, 255, 0), 2);
-            Cv2.Circle(resultImage, centerPoint, 4, new Scalar(0, 0, 255), -1);
-            Cv2.PutText(resultImage, $"C:({center.X:F1},{center.Y:F1}) R:{radius:F1}",
-                new Point(centerPoint.X + 10, centerPoint.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            var cx = RoundCoordClamped(center.X, resultImage.Width);
+            var cy = RoundCoordClamped(center.Y, resultImage.Height);
+            DrawSafeCircle(resultImage, center.X, center.Y, radius, new Scalar(0, 255, 0), 2);
+            DrawSafeCircle(resultImage, cx, cy, 4, new Scalar(0, 0, 255), -1);
+            DrawSafeText(resultImage, $"C:({center.X:F1},{center.Y:F1}) R:{radius:F1}",
+                cx + 10, cy - 10, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             var enclosedCount = points.Count(p =>
                 Math.Sqrt(((p.X - center.X) * (p.X - center.X)) + ((p.Y - center.Y) * (p.Y - center.Y))) <= radius + 1);
@@ -204,16 +222,26 @@ public class MinEnclosingGeometryOperator : OperatorBase
             var rotatedRect = Cv2.MinAreaRect(points);
             var vertices = rotatedRect.Points();
             for (var i = 0; i < 4; i++)
-                Cv2.Line(resultImage, ToPoint(vertices[i].X, vertices[i].Y), ToPoint(vertices[(i + 1) % 4].X, vertices[(i + 1) % 4].Y), new Scalar(0, 255, 0), 2);
+            {
+                DrawSafeLineSegment(
+                    resultImage,
+                    RoundCoord(vertices[i].X),
+                    RoundCoord(vertices[i].Y),
+                    RoundCoord(vertices[(i + 1) % 4].X),
+                    RoundCoord(vertices[(i + 1) % 4].Y),
+                    new Scalar(0, 255, 0),
+                    2);
+            }
 
             var center = rotatedRect.Center;
-            var centerPt = ToPoint(center.X, center.Y);
-            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
+            var cx = RoundCoordClamped(center.X, resultImage.Width);
+            var cy = RoundCoordClamped(center.Y, resultImage.Height);
+            DrawSafeCircle(resultImage, cx, cy, 4, new Scalar(0, 0, 255), -1);
 
             float width = rotatedRect.Size.Width, height = rotatedRect.Size.Height;
             var aspectRatio = Math.Max(width, height) / Math.Max(Math.Min(width, height), 1e-6);
-            Cv2.PutText(resultImage, $"W:{width:F1} H:{height:F1} A:{rotatedRect.Angle:F1}deg",
-                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            DrawSafeText(resultImage, $"W:{width:F1} H:{height:F1} A:{rotatedRect.Angle:F1}deg",
+                cx + 10, cy - 10, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             result["Center"] = new Position(center.X, center.Y);
             result["Size"] = new { Width = width, Height = height };
@@ -242,13 +270,18 @@ public class MinEnclosingGeometryOperator : OperatorBase
 
             for (var i = 0; i < 3; i++)
             {
-                var pt1 = ToPoint(triangle[i].X, triangle[i].Y);
-                Cv2.Line(resultImage, pt1, ToPoint(triangle[(i + 1) % 3].X, triangle[(i + 1) % 3].Y), new Scalar(255, 0, 255), 2);
-                Cv2.Circle(resultImage, pt1, 4, new Scalar(255, 255, 0), -1);
+                var x1 = RoundCoord(triangle[i].X);
+                var y1 = RoundCoord(triangle[i].Y);
+                var x2 = RoundCoord(triangle[(i + 1) % 3].X);
+                var y2 = RoundCoord(triangle[(i + 1) % 3].Y);
+                DrawSafeLineSegment(resultImage, x1, y1, x2, y2, new Scalar(255, 0, 255), 2);
+                DrawSafeCircle(resultImage, x1, y1, 4, new Scalar(255, 255, 0), -1);
             }
 
-            Cv2.PutText(resultImage, $"Area:{area:F1}",
-                new Point((int)Math.Round(triangle[0].X), (int)Math.Round(triangle[0].Y) - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 0, 255), 1);
+            DrawSafeText(resultImage, $"Area:{area:F1}",
+                RoundCoordClamped(triangle[0].X, resultImage.Width),
+                RoundCoordClamped(triangle[0].Y - 10.0, resultImage.Height),
+                HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 0, 255), 1);
 
             result["Vertices"] = triangle.Select(p => new Position(p.X, p.Y)).ToList();
             result["Area"] = area;
@@ -259,15 +292,24 @@ public class MinEnclosingGeometryOperator : OperatorBase
         {
             var hull = Cv2.ConvexHull(points);
             for (var i = 0; i < hull.Length; i++)
-                Cv2.Line(resultImage, ToPoint(hull[i].X, hull[i].Y), ToPoint(hull[(i + 1) % hull.Length].X, hull[(i + 1) % hull.Length].Y), new Scalar(255, 255, 0), 2);
+            {
+                DrawSafeLineSegment(
+                    resultImage,
+                    RoundCoord(hull[i].X),
+                    RoundCoord(hull[i].Y),
+                    RoundCoord(hull[(i + 1) % hull.Length].X),
+                    RoundCoord(hull[(i + 1) % hull.Length].Y),
+                    new Scalar(255, 255, 0),
+                    2);
+            }
 
             var hullArea = Cv2.ContourArea(hull);
             var hullPerimeter = Cv2.ArcLength(hull, true);
             var originalArea = selectedContours.Sum(c => Cv2.ContourArea(c));
             var convexity = hullArea <= 1e-6 ? 0.0 : Math.Clamp(originalArea / hullArea, 0.0, 1.0);
 
-            Cv2.PutText(resultImage, $"Hull Area:{hullArea:F1} Peri:{hullPerimeter:F1}",
-                new Point(10, resultImage.Height - 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 0), 1);
+            DrawSafeText(resultImage, $"Hull Area:{hullArea:F1} Peri:{hullPerimeter:F1}",
+                10, Math.Max(20, resultImage.Height - 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(255, 255, 0), 1);
 
             result["HullVertices"] = hull.Select(p => new Position(p.X, p.Y)).ToList();
             result["HullArea"] = hullArea;
@@ -291,23 +333,24 @@ public class MinEnclosingGeometryOperator : OperatorBase
             double cx = fit.Circle.CenterX, cy = fit.Circle.CenterY;
             var radius = (float)fit.Circle.Radius;
             var inlierRatio = (double)fit.Inliers.Length / points.Length;
-            var centerPt = ToPoint(cx, cy);
+            var centerX = RoundCoordClamped(cx, resultImage.Width);
+            var centerY = RoundCoordClamped(cy, resultImage.Height);
 
-            Cv2.Circle(resultImage, centerPt, (int)Math.Round(radius), new Scalar(100, 100, 100), 1, LineTypes.Link8);
-            DrawArc(resultImage, cx, cy, radius, fit.StartAngle, fit.ArcAngle, new Scalar(0, 255, 0), 2);
-            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
+            DrawSafeCircle(resultImage, cx, cy, radius, new Scalar(100, 100, 100), 1);
+            DrawSafeArc(resultImage, cx, cy, radius, fit.StartAngle, fit.ArcAngle, new Scalar(0, 255, 0), 2);
+            DrawSafeCircle(resultImage, centerX, centerY, 4, new Scalar(0, 0, 255), -1);
 
             double startX = cx + (radius * Math.Cos(fit.StartAngle * Math.PI / 180.0));
             double startY = cy + (radius * Math.Sin(fit.StartAngle * Math.PI / 180.0));
             double endX = cx + (radius * Math.Cos(fit.EndAngle * Math.PI / 180.0));
             double endY = cy + (radius * Math.Sin(fit.EndAngle * Math.PI / 180.0));
-            Cv2.Circle(resultImage, ToPoint(startX, startY), 4, new Scalar(255, 0, 0), -1);
-            Cv2.Circle(resultImage, ToPoint(endX, endY), 4, new Scalar(255, 0, 0), -1);
+            DrawSafeCircle(resultImage, RoundCoord(startX), RoundCoord(startY), 4, new Scalar(255, 0, 0), -1);
+            DrawSafeCircle(resultImage, RoundCoord(endX), RoundCoord(endY), 4, new Scalar(255, 0, 0), -1);
 
-            Cv2.PutText(resultImage, $"Arc: R={radius:F1} Span={fit.ArcAngle:F1}deg",
-                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-            Cv2.PutText(resultImage, $"Inliers: {fit.Inliers.Length}/{points.Length} ({inlierRatio:P0})",
-                new Point(centerPt.X + 10, centerPt.Y + 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            DrawSafeText(resultImage, $"Arc: R={radius:F1} Span={fit.ArcAngle:F1}deg",
+                centerX + 10, centerY - 10, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            DrawSafeText(resultImage, $"Inliers: {fit.Inliers.Length}/{points.Length} ({inlierRatio:P0})",
+                centerX + 10, centerY + 20, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             result["Center"] = new Position(cx, cy);
             result["Radius"] = radius;
@@ -342,20 +385,21 @@ public class MinEnclosingGeometryOperator : OperatorBase
             double cx = fit.Circle.CenterX, cy = fit.Circle.CenterY;
             var radius = (float)fit.Circle.Radius;
             var inlierRatio = (double)fit.Inliers.Length / points.Length;
-            var centerPt = ToPoint(cx, cy);
+            var centerX = RoundCoordClamped(cx, resultImage.Width);
+            var centerY = RoundCoordClamped(cy, resultImage.Height);
 
-            Cv2.Circle(resultImage, centerPt, (int)Math.Round(radius), new Scalar(0, 255, 0), 2);
-            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
+            DrawSafeCircle(resultImage, cx, cy, radius, new Scalar(0, 255, 0), 2);
+            DrawSafeCircle(resultImage, centerX, centerY, 4, new Scalar(0, 0, 255), -1);
             for (var i = 0; i < points.Length; i++)
             {
                 var color = i < fit.InlierMask.Length && fit.InlierMask[i] ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
-                Cv2.Circle(resultImage, ToPoint(points[i].X, points[i].Y), 2, color, -1);
+                DrawSafeCircle(resultImage, RoundCoord(points[i].X), RoundCoord(points[i].Y), 2, color, -1);
             }
 
-            Cv2.PutText(resultImage, $"R={radius:F2}",
-                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
-            Cv2.PutText(resultImage, $"Inliers:{fit.Inliers.Length}/{points.Length}",
-                new Point(centerPt.X + 10, centerPt.Y + 20), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            DrawSafeText(resultImage, $"R={radius:F2}",
+                centerX + 10, centerY - 10, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            DrawSafeText(resultImage, $"Inliers:{fit.Inliers.Length}/{points.Length}",
+                centerX + 10, centerY + 20, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             result["Center"] = new Position(cx, cy);
             result["Radius"] = radius;
@@ -394,14 +438,15 @@ public class MinEnclosingGeometryOperator : OperatorBase
                 result["FitQuality"] = FormatConditionQuality(cond);
             }
 
-            Cv2.Ellipse(resultImage, rotatedRect, new Scalar(0, 255, 0), 2);
-            var centerPt = ToPoint(rotatedRect.Center.X, rotatedRect.Center.Y);
-            Cv2.Circle(resultImage, centerPt, 4, new Scalar(0, 0, 255), -1);
+            DrawSafeEllipse(resultImage, rotatedRect, new Scalar(0, 255, 0), 2);
+            var centerX = RoundCoordClamped(rotatedRect.Center.X, resultImage.Width);
+            var centerY = RoundCoordClamped(rotatedRect.Center.Y, resultImage.Height);
+            DrawSafeCircle(resultImage, centerX, centerY, 4, new Scalar(0, 0, 255), -1);
 
             double a = majorAxis / 2.0, b = minorAxis / 2.0;
             var eccentricity = Math.Sqrt(Math.Max(0.0, 1.0 - ((b * b) / (a * a))));
-            Cv2.PutText(resultImage, $"A:{majorAxis:F1} B:{minorAxis:F1}",
-                new Point(centerPt.X + 10, centerPt.Y - 10), HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
+            DrawSafeText(resultImage, $"A:{majorAxis:F1} B:{minorAxis:F1}",
+                centerX + 10, centerY - 10, HersheyFonts.HersheySimplex, 0.5, new Scalar(0, 255, 0), 1);
 
             result["Center"] = new Position(rotatedRect.Center.X, rotatedRect.Center.Y);
             result["MajorAxis"] = majorAxis;
@@ -451,18 +496,254 @@ public class MinEnclosingGeometryOperator : OperatorBase
         return ([triangleMat.At<Point2f>(0), triangleMat.At<Point2f>(1), triangleMat.At<Point2f>(2)], area);
     }
 
-    private static void DrawArc(Mat image, double cx, double cy, double radius, double startAngleDeg, double arcAngleDeg, Scalar color, int thickness)
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {
-        var steps = Math.Clamp((int)Math.Ceiling(Math.Max(arcAngleDeg, 1.0) / 5.0), 1, 72);
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Mat EnsureWorkingGray8(Mat luma)
+    {
+        if (luma.Depth() == MatType.CV_8U && luma.Channels() == 1)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+            return gray8;
+        }
+
+        var range = maxVal - minVal;
+        var scale = 255.0 / range;
+        if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+        }
+        else
+        {
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+            }
+            else
+            {
+                Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            }
+        }
+
+        return gray8;
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src, Mat gray8)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
+
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
+    }
+
+    private static void DrawSafeContours(Mat canvas, IReadOnlyList<Point[]> contours, Scalar color, int thickness)
+    {
+        for (var c = 0; c < contours.Count; c++)
+        {
+            var contour = contours[c];
+            if (contour.Length < 2)
+                continue;
+
+            for (var i = 0; i < contour.Length; i++)
+            {
+                var p1 = contour[i];
+                var p2 = contour[(i + 1) % contour.Length];
+                DrawSafeLineSegment(canvas, p1.X, p1.Y, p2.X, p2.Y, color, thickness);
+            }
+        }
+    }
+
+    private static void DrawSafeArc(Mat canvas, double cx, double cy, double radius, double startAngleDeg, double arcAngleDeg, Scalar color, int thickness)
+    {
+        if (!double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(radius) || radius <= 0.0)
+            return;
+
+        var maxSteps = radius > 2000.0 ? 360 : 72;
+        var steps = Math.Clamp((int)Math.Ceiling(Math.Max(arcAngleDeg, 1.0) / (radius > 2000.0 ? 1.0 : 5.0)), 1, maxSteps);
         var prevRad = startAngleDeg * Math.PI / 180.0;
-        var prevPt = ToPoint(cx + (radius * Math.Cos(prevRad)), cy + (radius * Math.Sin(prevRad)));
+        var prevX = RoundCoord(cx + (radius * Math.Cos(prevRad)));
+        var prevY = RoundCoord(cy + (radius * Math.Sin(prevRad)));
         for (var s = 1; s <= steps; s++)
         {
             var rad = (startAngleDeg + (arcAngleDeg * s / steps)) * Math.PI / 180.0;
-            var pt = ToPoint(cx + (radius * Math.Cos(rad)), cy + (radius * Math.Sin(rad)));
-            Cv2.Line(image, prevPt, pt, color, thickness);
-            prevPt = pt;
+            var curX = RoundCoord(cx + (radius * Math.Cos(rad)));
+            var curY = RoundCoord(cy + (radius * Math.Sin(rad)));
+            DrawSafeLineSegment(canvas, prevX, prevY, curX, curY, color, thickness);
+            prevX = curX;
+            prevY = curY;
         }
+    }
+
+    private static void DrawSafeEllipse(Mat canvas, RotatedRect rect, Scalar color, int thickness)
+    {
+        double cx = rect.Center.X, cy = rect.Center.Y;
+        double a = rect.Size.Width * 0.5, b = rect.Size.Height * 0.5;
+        if (!double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(a) || !double.IsFinite(b) || a <= 0.0 || b <= 0.0)
+            return;
+
+        var angleRad = rect.Angle * Math.PI / 180.0;
+        var cosA = Math.Cos(angleRad);
+        var sinA = Math.Sin(angleRad);
+        var maxAxis = Math.Max(a, b);
+        var steps = maxAxis > 2000.0 ? 360 : 72;
+
+        double px0 = a, py0 = 0.0;
+        var prevX = RoundCoord(cx + (px0 * cosA) - (py0 * sinA));
+        var prevY = RoundCoord(cy + (px0 * sinA) + (py0 * cosA));
+        for (var s = 1; s <= steps; s++)
+        {
+            var t = 2.0 * Math.PI * s / steps;
+            var lx = a * Math.Cos(t);
+            var ly = b * Math.Sin(t);
+            var curX = RoundCoord(cx + (lx * cosA) - (ly * sinA));
+            var curY = RoundCoord(cy + (lx * sinA) + (ly * cosA));
+            DrawSafeLineSegment(canvas, prevX, prevY, curX, curY, color, thickness);
+            prevX = curX;
+            prevY = curY;
+        }
+    }
+
+    private static void DrawSafeCircle(Mat canvas, double cx, double cy, double radius, Scalar color, int thickness)
+    {
+        if (!double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(radius) || radius < 0.0)
+            return;
+
+        var r = (int)Math.Round(radius);
+        var pad = Math.Max(2, Math.Max(1, thickness));
+        if (r > MinEnclosingGeometryCore.LineBisectMaxSpan / 2)
+        {
+            DrawSafeArc(canvas, cx, cy, radius, 0.0, 360.0, color, thickness > 0 ? thickness : 1);
+            return;
+        }
+
+        var icx = RoundCoord(cx);
+        var icy = RoundCoord(cy);
+        var span = r + pad;
+        var minX = Math.Max(0, icx - span);
+        var minY = Math.Max(0, icy - span);
+        var maxX = Math.Min(canvas.Width, icx + span + 1);
+        var maxY = Math.Min(canvas.Height, icy + span + 1);
+        if (maxX <= minX || maxY <= minY)
+            return;
+
+        if ((maxX - minX) > MinEnclosingGeometryCore.LineBisectMaxSpan || (maxY - minY) > MinEnclosingGeometryCore.LineBisectMaxSpan)
+        {
+            DrawSafeArc(canvas, cx, cy, radius, 0.0, 360.0, color, thickness > 0 ? thickness : 1);
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.Circle(local, new Point(icx - minX, icy - minY), r, color, thickness);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        var pad = Math.Max(2, thickness);
+        foreach (var seg in MinEnclosingGeometryCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+                continue;
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeText(
+        Mat canvas,
+        string text,
+        int x,
+        int y,
+        HersheyFonts fontFace,
+        double fontScale,
+        Scalar color,
+        int thickness)
+    {
+        var textSize = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, x - pad);
+        var minY = Math.Max(0, y - textSize.Height - pad);
+        var maxX = Math.Min(canvas.Width, x + textSize.Width + pad);
+        var maxY = Math.Min(canvas.Height, y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+            return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(x - minX, y - minY), fontFace, fontScale, color, thickness);
+    }
+
+    private static int RoundCoord(double value)
+    {
+        if (!double.IsFinite(value))
+            return 0;
+
+        return (int)Math.Clamp(Math.Round(value), -1_000_000.0, 1_000_000.0);
+    }
+
+    private static int RoundCoordClamped(double value, int maxExtent)
+    {
+        if (!double.IsFinite(value))
+            return 0;
+
+        var upper = Math.Max(0, maxExtent - 1);
+        return (int)Math.Clamp(Math.Round(value), 0.0, upper);
     }
 
     private static List<Point[]> SelectContours(List<Point[]> validContours, string contourSelection) => contourSelection switch
@@ -480,16 +761,15 @@ public class MinEnclosingGeometryOperator : OperatorBase
         return converted;
     }
 
-    private static Point ToPoint(double x, double y) => new((int)Math.Round(x), (int)Math.Round(y));
     private static string FormatConditionQuality(double cond) => cond > 1e6 ? "Poor" : cond > 1e4 ? "Fair" : "Good";
 
-    private OperatorExecutionOutput CreateFailureOutput(Mat src, string message, string operation)
+    private OperatorExecutionOutput CreateFailureOutput(Mat src, Mat gray8, string message, string operation)
     {
         Mat? output = null;
         try
         {
-            output = OperatorImageDepthHelper.EnsureBgrColor(src);
-            Cv2.PutText(output, $"NG: {message}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
+            output = EnsureDepthSafeBgr8Canvas(src, gray8);
+            DrawSafeText(output, $"NG: {message}", 10, 30, HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
             var data = CreateImageOutput(output, new Dictionary<string, object> { ["Success"] = false, ["Operation"] = operation, ["Error"] = message });
             output = null;
             return OperatorExecutionOutput.Success(data);

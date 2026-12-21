@@ -285,6 +285,207 @@ public sealed class GradientShapeMatchOperatorTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Theory]
+    [InlineData("CV_16SC3")]
+    [InlineData("CV_64FC3")]
+    [InlineData("CV_64FC4")]
+    public async Task ExecuteAsync_MultiChannel16SAnd64F_ShouldMatchUsingDepthSafeBt601AndJointQuantization(string matTypeName)
+    {
+        var matType = matTypeName switch
+        {
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName))
+        };
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var baseTemplate = CreateAsymmetricLTemplate(49, 49);
+        using var baseScene = new Mat(160, 180, MatType.CV_8UC3, Scalar.Black);
+        using (var target = new Mat(baseScene, new Rect(80, 60, baseTemplate.Width, baseTemplate.Height)))
+        {
+            baseTemplate.CopyTo(target);
+        }
+
+        using var templateBgrOrBgra = ConvertChannels(baseTemplate, matType.Channels);
+        using var sceneBgrOrBgra = ConvertChannels(baseScene, matType.Channels);
+        using var templateMat = new Mat();
+        using var sceneMat = new Mat();
+        templateBgrOrBgra.ConvertTo(templateMat, matType);
+        sceneBgrOrBgra.ConvertTo(sceneMat, matType);
+
+        var op = new Operator("grad_depth_match", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("AngleRange", 10, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 70.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            Convert.ToBoolean(result.OutputData["IsMatch"]).Should().BeTrue();
+            outImage.GetMat().Type().Should().Be(MatType.CV_8UC3);
+            var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            pos.X.Should().BeApproximately(80 + (baseTemplate.Width / 2), 3.0);
+            pos.Y.Should().BeApproximately(60 + (baseTemplate.Height / 2), 3.0);
+        }
+        finally
+        {
+            outImage.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData("CV_32FC1", double.NaN)]
+    [InlineData("CV_64FC1", double.PositiveInfinity)]
+    public async Task ExecuteAsync_WithNonFiniteFloatInput_ShouldRejectWithNonFiniteCode(string matTypeName, double badValue)
+    {
+        var matType = matTypeName == "CV_32FC1" ? MatType.CV_32FC1 : MatType.CV_64FC1;
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(48, 48);
+        using var sceneMat = new Mat(120, 120, matType, Scalar.All(0));
+        if (matType.Depth == MatType.CV_32F)
+            sceneMat.Set(10, 10, (float)badValue);
+        else
+            sceneMat.Set(10, 10, badValue);
+
+        var op = new Operator("grad_nonfinite", OperatorType.GradientShapeMatch, 0, 0);
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Theory]
+    [InlineData("CV_8UC2", "IMAGE_CHANNELS_UNSUPPORTED")]
+    [InlineData("CV_8SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_32SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    public async Task ExecuteAsync_WithUnsupportedChannelsOrDepth_ShouldRejectByContract(string matTypeName, string expectedCode)
+    {
+        var matType = matTypeName switch
+        {
+            "CV_8UC2" => MatType.CV_8UC2,
+            "CV_8SC1" => MatType.CV_8SC1,
+            "CV_32SC1" => MatType.CV_32SC1,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName))
+        };
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(48, 48);
+        using var sceneMat = new Mat(120, 120, matType, Scalar.All(0));
+
+        var op = new Operator("grad_unsupported_contract", OperatorType.GradientShapeMatch, 0, 0);
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(expectedCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInjectedParameterAndSidecarKeys_ShouldSucceed()
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(49, 49);
+        using var sceneMat = new Mat(140, 160, MatType.CV_8UC3, Scalar.Black);
+        using (var target = new Mat(sceneMat, new Rect(50, 40, templateMat.Width, templateMat.Height)))
+        {
+            templateMat.CopyTo(target);
+        }
+
+        var op = new Operator("grad_sidecar", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("AngleRange", 5, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 70.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["image"] = sceneWrapper.AddRef(),
+            ["template"] = templateWrapper.AddRef(),
+            ["MinScore"] = 70.0,
+            ["AngleStep"] = 5,
+            ["__spatial_context__"] = new Dictionary<string, object> { ["FrameId"] = 42 }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        try
+        {
+            Convert.ToBoolean(result.OutputData!["IsMatch"]).Should().BeTrue();
+        }
+        finally
+        {
+            (result.OutputData?["Image"] as ImageWrapper)?.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_Wide20000x64CanvasWithHighXRoi_ShouldMatchAndDrawWithoutOverflow()
+    {
+        using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+        using var templateMat = CreateAsymmetricLTemplate(40, 40);
+        using var sceneMat = new Mat(64, 20000, MatType.CV_8UC3, Scalar.Black);
+
+        const int targetX = 18500;
+        const int targetY = 12;
+        using (var target = new Mat(sceneMat, new Rect(targetX, targetY, templateMat.Width, templateMat.Height)))
+        {
+            templateMat.CopyTo(target);
+        }
+
+        var op = new Operator("grad_wide", OperatorType.GradientShapeMatch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("UseRoi", true, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiX", 18400, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiY", 0, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiWidth", 400, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("RoiHeight", 64, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleRange", 0, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("AngleStep", 1, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MinScore", 70.0, "double"));
+
+        using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+        using var templateWrapper = new ImageWrapper(templateMat.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = sceneWrapper.AddRef(),
+            ["Template"] = templateWrapper.AddRef()
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outImage = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        try
+        {
+            outImage.Width.Should().Be(20000);
+            outImage.Height.Should().Be(64);
+            Convert.ToBoolean(result.OutputData["IsMatch"]).Should().BeTrue();
+            var pos = result.OutputData["Position"].Should().BeOfType<Position>().Subject;
+            pos.X.Should().BeApproximately(targetX + (templateMat.Width / 2), 2.0);
+            pos.Y.Should().BeApproximately(targetY + (templateMat.Height / 2), 2.0);
+        }
+        finally
+        {
+            outImage.Dispose();
+        }
+    }
+
     private static Mat CreateAsymmetricLTemplate(int width, int height)
     {
         var mat = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
@@ -311,5 +512,53 @@ public sealed class GradientShapeMatchOperatorTests
         var dst = new Mat();
         Cv2.CvtColor(bgr, dst, channels == 1 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGR2BGRA);
         return dst;
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RepeatedOfflineTemplateExecutions_ShouldDecodeTemplateOnlyOnceWhenCacheEnabled()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"grad_offline_cache_{Guid.NewGuid():N}.png");
+        try
+        {
+            using var templateMat = CreateAsymmetricLTemplate(48, 48);
+            Cv2.ImWrite(tempPath, templateMat);
+
+            using var sceneMat = new Mat(140, 160, MatType.CV_8UC3, Scalar.Black);
+            using (var roi = new Mat(sceneMat, new Rect(50, 40, 48, 48)))
+            {
+                templateMat.CopyTo(roi);
+            }
+
+            using var sut = new GradientShapeMatchOperator(NullLogger<GradientShapeMatchOperator>.Instance);
+            var op = new Operator("grad_offline_cached", OperatorType.GradientShapeMatch, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("TemplatePath", tempPath, "file"));
+            op.AddParameter(TestHelpers.CreateParameter("EnableCache", true, "bool"));
+            op.AddParameter(TestHelpers.CreateParameter("AngleRange", 10, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("AngleStep", 5, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("MinScore", 75.0, "double"));
+
+            for (var i = 0; i < 3; i++)
+            {
+                using var sceneWrapper = new ImageWrapper(sceneMat.Clone());
+                var res = await sut.ExecuteAsync(op, new Dictionary<string, object>
+                {
+                    ["Image"] = sceneWrapper.AddRef()
+                });
+                res.IsSuccess.Should().BeTrue(res.ErrorMessage);
+                Convert.ToBoolean(res.OutputData!["IsMatch"]).Should().BeTrue();
+                (res.OutputData["Image"] as ImageWrapper)?.Dispose();
+            }
+
+            sut.OfflineTemplateDecodeCount.Should().Be(1);
+            sut.CachedOfflineTemplateCount.Should().Be(1);
+            sut.CachedMatcherCount.Should().Be(1);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
     }
 }

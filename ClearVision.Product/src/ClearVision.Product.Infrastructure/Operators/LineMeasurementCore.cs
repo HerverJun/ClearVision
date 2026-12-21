@@ -6,6 +6,10 @@
 
 using System.Globalization;
 using System.Text.Json;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.Services;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
@@ -21,6 +25,8 @@ public readonly record struct LineSpan2D(double StartX, double StartY, double En
 {
     public double Length => Math.Sqrt(((EndX - StartX) * (EndX - StartX)) + ((EndY - StartY) * (EndY - StartY)));
 }
+
+public readonly record struct LineDrawSegment(int X1, int Y1, int X2, int Y2);
 
 public readonly record struct LineCaliperSampleResult(
     bool Success,
@@ -39,8 +45,31 @@ public readonly record struct LineCaliperSampleResult(
 
 public static class LineMeasurementCore
 {
+    public const string ImageInputPort = "Image";
+
+    public const string DepthCv8U = "CV_8U";
+    public const string DepthCv8S = "CV_8S";
+    public const string DepthCv16U = "CV_16U";
+    public const string DepthCv16S = "CV_16S";
+    public const string DepthCv32S = "CV_32S";
+    public const string DepthCv32F = "CV_32F";
+    public const string DepthCv64F = "CV_64F";
+
+    public const string FailureCodeNonFiniteInput = "IMAGE_NONFINITE_INPUT";
+    public const string FailureCodeChannelsUnsupported = "IMAGE_CHANNELS_UNSUPPORTED";
+    public const string FailureCodeDepthUnsupported = "IMAGE_DEPTH_UNSUPPORTED";
+
+    public static readonly string[] AdmittedDepths = [DepthCv8U, DepthCv16U, DepthCv16S, DepthCv32F, DepthCv64F];
+    public static readonly string[] RejectedDepths = [DepthCv8S, DepthCv32S];
+    public static readonly int[] AdmittedChannels = [1, 3, 4];
+    public static readonly int[] RejectedChannels = [2];
+
+    public const int MaxSupportedCanvasDimension = 32768;
+    public const int LineBisectMaxSpan = 8192;
+
     private const double IntersectionEps = 1e-9;
     private const double MinSpanLengthSq = 1e-6;
+    private static readonly string[] DeclaredInputPorts = [ImageInputPort];
 
     public static string? ResolveMethod(string? raw)
     {
@@ -69,6 +98,149 @@ public static class LineMeasurementCore
         };
     }
 
+    internal static GeometryRefinementLoss? ResolveFitLoss(string? raw)
+    {
+        return raw?.Trim().ToLowerInvariant() switch
+        {
+            "l2" => GeometryRefinementLoss.L2,
+            "huber" => GeometryRefinementLoss.Huber,
+            "welsch" => GeometryRefinementLoss.Welsch,
+            _ => null
+        };
+    }
+
+    public static bool TryReadStrictStringParam(Operator @operator, string name, string defaultValue, out string value)
+    {
+        if (!HasExplicitParameterValue(@operator, name, out var raw))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        switch (raw)
+        {
+            case string s:
+                value = s;
+                return true;
+            case JsonElement je when je.ValueKind == JsonValueKind.String:
+                value = je.GetString() ?? defaultValue;
+                return true;
+            default:
+                value = defaultValue;
+                return false;
+        }
+    }
+
+    public static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
+    {
+        if (!HasExplicitParameterValue(@operator, name, out var raw))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return TryParseStrictDouble(raw, out value);
+    }
+
+    public static bool TryReadStrictIntParam(Operator @operator, string name, int defaultValue, out int value)
+    {
+        if (!HasExplicitParameterValue(@operator, name, out var raw))
+        {
+            value = defaultValue;
+            return true;
+        }
+
+        return TryParseStrictInt(raw, out value);
+    }
+
+    public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
+    {
+        error = string.Empty;
+        if (inputs is null || inputs.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var canonicalPort in DeclaredInputPorts)
+        {
+            List<string>? matches = null;
+            foreach (var key in inputs.Keys)
+            {
+                if (string.Equals(key, canonicalPort, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches ??= new List<string>(2);
+                    matches.Add(key);
+                }
+            }
+
+            if (matches is null || matches.Count == 0)
+            {
+                continue;
+            }
+
+            if (matches.Count > 1)
+            {
+                error = $"Conflicting case-insensitive keys for input port '{canonicalPort}': {string.Join(", ", matches)}.";
+                return false;
+            }
+
+            var existingKey = matches[0];
+            if (!string.Equals(existingKey, canonicalPort, StringComparison.Ordinal))
+            {
+                var value = inputs[existingKey];
+                inputs.Remove(existingKey);
+                inputs[canonicalPort] = value;
+            }
+        }
+
+        return true;
+    }
+
+    public static IReadOnlyList<LineDrawSegment> BisectLineSegment(
+        int x1, int y1, int x2, int y2, int maxSpan = LineBisectMaxSpan)
+    {
+        var safeSpan = Math.Max(1, maxSpan);
+        var result = new List<LineDrawSegment>();
+        BisectLineSegmentRecursive(x1, y1, x2, y2, safeSpan, result);
+        return result;
+    }
+
+    private static void BisectLineSegmentRecursive(
+        int x1, int y1, int x2, int y2, int maxSpan, List<LineDrawSegment> output)
+    {
+        var dx = Math.Abs((long)x2 - x1);
+        var dy = Math.Abs((long)y2 - y1);
+        if (dx <= maxSpan && dy <= maxSpan)
+        {
+            output.Add(new LineDrawSegment(x1, y1, x2, y2));
+            return;
+        }
+
+        var mx = (int)(((long)x1 + x2) / 2);
+        var my = (int)(((long)y1 + y2) / 2);
+        BisectLineSegmentRecursive(x1, y1, mx, my, maxSpan, output);
+        BisectLineSegmentRecursive(mx, my, x2, y2, maxSpan, output);
+    }
+
+    private static bool HasExplicitParameterValue(Operator @operator, string name, out object raw)
+    {
+        var parameter = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (parameter?.Value == null)
+        {
+            raw = null!;
+            return false;
+        }
+
+        if (parameter.Value is JsonElement je && je.ValueKind == JsonValueKind.Null)
+        {
+            raw = null!;
+            return false;
+        }
+
+        raw = parameter.Value;
+        return true;
+    }
+
     public static bool TryParseStrictDouble(object? raw, out double value)
     {
         value = double.NaN;
@@ -79,6 +251,8 @@ public static class LineMeasurementCore
 
         switch (raw)
         {
+            case bool:
+                return false;
             case double d:
                 value = d;
                 return double.IsFinite(d);
@@ -90,6 +264,12 @@ public static class LineMeasurementCore
                 return true;
             case long l:
                 value = l;
+                return true;
+            case short s:
+                value = s;
+                return true;
+            case byte b:
+                value = b;
                 return true;
             case decimal m:
                 value = (double)m;
@@ -103,17 +283,16 @@ public static class LineMeasurementCore
 
                 if (je.ValueKind == JsonValueKind.String)
                 {
-                    return double.TryParse(je.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                    return double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
                         && double.IsFinite(value);
                 }
 
                 return false;
             case string str:
-                return double.TryParse(str.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+                return double.TryParse(str.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
                     && double.IsFinite(value);
             default:
-                return double.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
-                    && double.IsFinite(value);
+                return false;
         }
     }
 
@@ -127,11 +306,25 @@ public static class LineMeasurementCore
 
         switch (raw)
         {
+            case bool:
+                return false;
             case int i:
                 value = i;
                 return true;
             case long l when l >= int.MinValue && l <= int.MaxValue:
                 value = (int)l;
+                return true;
+            case short s:
+                value = s;
+                return true;
+            case byte b:
+                value = b;
+                return true;
+            case double d when double.IsFinite(d) && Math.Abs(d - Math.Round(d)) < 1e-9 && d is >= int.MinValue and <= int.MaxValue:
+                value = (int)Math.Round(d);
+                return true;
+            case float f when float.IsFinite(f) && Math.Abs(f - Math.Round(f)) < 1e-6 && f is >= int.MinValue and <= int.MaxValue:
+                value = (int)Math.Round(f);
                 return true;
             case JsonElement je:
                 if (je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out value))
@@ -141,14 +334,14 @@ public static class LineMeasurementCore
 
                 if (je.ValueKind == JsonValueKind.String)
                 {
-                    return int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                    return int.TryParse(je.GetString()?.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
                 }
 
                 return false;
             case string str:
-                return int.TryParse(str.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                return int.TryParse(str.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
             default:
-                return int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+                return false;
         }
     }
 
@@ -613,5 +806,67 @@ public static class LineMeasurementCore
             IsStripeCenter: false,
             SingleEdgePolarity: nearestAnyEdge.Polarity,
             EdgeStrength: nearestAnyEdge.Strength);
+    }
+}
+
+public sealed class LineMeasurementImageContractProvider : IOperatorImageContractProvider
+{
+    public IReadOnlyList<ImageInputContract> GetContracts(
+        OperatorType operatorType,
+        IReadOnlyList<string> imageInputPorts,
+        OperatorLifecycle lifecycle)
+    {
+        const string evidence = "E2_OPERATOR_AND_PACKAGE_TESTS";
+        var targetPorts = imageInputPorts is { Count: > 0 } ? imageInputPorts : [LineMeasurementCore.ImageInputPort];
+        var variants = new List<ImageContractVariant>(28);
+
+        variants.AddRange(ImageContractVariantFactory.Allowed(
+            "Default",
+            LineMeasurementCore.AdmittedDepths,
+            LineMeasurementCore.AdmittedChannels,
+            "CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels are supported for line detection and subpixel Steger Gaussian-derivative caliper refinement; multi-channel CV_16S/CV_64F use BT.601 channel split conversion and non-8U inputs are linearly scaled to CV_8UC1 working luminance without overflow.",
+            static (depth, channels) =>
+                depth == LineMeasurementCore.DepthCv8U && channels == 1
+                    ? ImageContractVerification.VerifiedSupport
+                    : ImageContractVerification.VerifiedConversion,
+            "Non-CV_8UC1 inputs are converted to single-channel CV_8UC1 working luminance via BT.601 channel weighting and overflow-safe linear range scaling.",
+            "Output Image is a CV_8UC3 visualization canvas with detected and refined green line segments overlaid using safe local SubMat drawing.",
+            "Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed with IMAGE_NONFINITE_INPUT.",
+            evidence,
+            failureCode: LineMeasurementCore.FailureCodeNonFiniteInput,
+            inputValuePolicy: static depth =>
+                depth is LineMeasurementCore.DepthCv32F or LineMeasurementCore.DepthCv64F
+                    ? ImageContractInputValuePolicy.RejectNonFinite
+                    : ImageContractInputValuePolicy.Any));
+
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            LineMeasurementCore.AdmittedDepths,
+            LineMeasurementCore.RejectedChannels,
+            "Two-channel images are outside the supported LineMeasurement input contract (supported channels: 1, 3, 4).",
+            LineMeasurementCore.FailureCodeChannelsUnsupported,
+            evidence));
+
+        variants.AddRange(ImageContractVariantFactory.Rejected(
+            "Default",
+            LineMeasurementCore.RejectedDepths,
+            [1, 2, 3, 4],
+            "CV_8S and CV_32S depths are not supported for LineMeasurement input images.",
+            LineMeasurementCore.FailureCodeDepthUnsupported,
+            evidence));
+
+        return targetPorts.Select(port => new ImageInputContract(
+            port,
+            LineMeasurementCore.AdmittedDepths,
+            LineMeasurementCore.AdmittedChannels,
+            [LineMeasurementCore.DepthCv8U],
+            "Exact support for CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels (15 allowed, 13 rejected, 0 unknown).",
+            "CV_8UC1 used directly; 3/4-channel inputs converted via BT.601 luminance weighting (channel split for CV_16S/CV_64F) and non-8U inputs scaled via overflow-safe linear range scaling.",
+            "Output Image is CV_8UC3 with safe local SubMat overlay supporting wide canvases up to 32768 px.",
+            "Non-finite values in CV_32F/CV_64F inputs are rejected fail-closed.",
+            variants,
+            "OverflowSafeLinearRangeScaling_RejectNonFiniteFor32FAnd64F",
+            LineMeasurementCore.FailureCodeDepthUnsupported,
+            OperatorImageContractResolver.ContractVersion)).ToArray();
     }
 }

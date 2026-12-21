@@ -754,11 +754,198 @@ public class BlobDetectionOperatorTests
         Convert.ToDouble(blob["MeanGray"]).Should().BeApproximately(184.0, 1e-6);
     }
 
+    [Theory]
+    [InlineData("CV_16SC3", "Otsu", false)]
+    [InlineData("CV_16SC4", "DynamicLocal", false)]
+    [InlineData("CV_64FC3", "Otsu", true)]
+    [InlineData("CV_64FC4", "DirectBinary", false)]
+    public async Task ExecuteAsync_WithHighDepthMultiChannelImages_OnBothPorts_ShouldSucceed(
+        string typeName,
+        string mode,
+        bool enableWatershed)
+    {
+        var matType = typeName switch
+        {
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_16SC4" => MatType.CV_16SC4,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(typeName))
+        };
+
+        var op = new Operator($"hd-{typeName}-{mode}", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", mode, "string"));
+        op.AddParameter(TestHelpers.CreateParameter("EnableWatershedSplit", enableWatershed, "bool"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 50, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 10000, "int"));
+        if (mode == "DynamicLocal")
+        {
+            op.AddParameter(TestHelpers.CreateParameter("BgKernelSize", 31, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("DynamicOffset", 20.0, "double"));
+        }
+
+        using var img = new Mat(100, 120, matType, Scalar.All(0));
+        using var src = new Mat(100, 120, matType, Scalar.All(10));
+        var fgValue = matType.Depth == MatType.CV_64F ? new Scalar(240, 240, 240, 255) : new Scalar(2000, 2000, 2000, 255);
+        Cv2.Rectangle(img, new Rect(30, 30, 20, 20), fgValue, -1);
+        Cv2.Rectangle(src, new Rect(30, 30, 20, 20), fgValue, -1);
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Image"] = new ImageWrapper(img.Clone()),
+            ["SourceImage"] = new ImageWrapper(src.Clone())
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(1);
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.Channels.Should().Be(3);
+        outImg.GetMat().Depth().Should().Be(MatType.CV_8U);
+    }
+
+    [Theory]
+    [InlineData("Image", "CV_32FC1", float.NaN)]
+    [InlineData("Image", "CV_64FC1", double.PositiveInfinity)]
+    [InlineData("SourceImage", "CV_32FC3", float.PositiveInfinity)]
+    [InlineData("SourceImage", "CV_64FC3", double.NaN)]
+    public async Task ExecuteAsync_WithNonFiniteFloatOrDoubleInput_ShouldRejectWithImageNonFiniteInput(
+        string targetPort,
+        string typeName,
+        double badValue)
+    {
+        var op = new Operator("nonfinite", OperatorType.BlobAnalysis, 0, 0);
+        using var valid = new Mat(64, 64, MatType.CV_8UC1, Scalar.Black);
+        var badType = typeName switch
+        {
+            "CV_32FC1" => MatType.CV_32FC1,
+            "CV_64FC1" => MatType.CV_64FC1,
+            "CV_32FC3" => MatType.CV_32FC3,
+            "CV_64FC3" => MatType.CV_64FC3,
+            _ => throw new ArgumentOutOfRangeException(nameof(typeName))
+        };
+
+        using var bad = new Mat(64, 64, badType, Scalar.All(0));
+        if (badType == MatType.CV_32FC1) bad.Set(10, 10, (float)badValue);
+        else if (badType == MatType.CV_64FC1) bad.Set(10, 10, badValue);
+        else if (badType == MatType.CV_32FC3) bad.Set(10, 10, new Vec3f((float)badValue, 0f, 0f));
+        else if (badType == MatType.CV_64FC3) bad.Set(10, 10, new Vec3d(badValue, 0.0, 0.0));
+
+        var inputs = new Dictionary<string, object>();
+        if (targetPort == "Image")
+        {
+            inputs["Image"] = new ImageWrapper(bad.Clone());
+        }
+        else
+        {
+            inputs["Image"] = new ImageWrapper(valid.Clone());
+            inputs["SourceImage"] = new ImageWrapper(bad.Clone());
+        }
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Theory]
+    [InlineData("CV_8UC2", "IMAGE_CHANNELS_UNSUPPORTED")]
+    [InlineData("CV_8SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_32SC3", "IMAGE_DEPTH_UNSUPPORTED")]
+    public async Task ExecuteAsync_WithUnsupportedDepthOrChannels_ShouldReject(string typeName, string expectedCode)
+    {
+        var matType = typeName switch
+        {
+            "CV_8UC2" => MatType.CV_8UC2,
+            "CV_8SC1" => MatType.CV_8SC1,
+            "CV_32SC3" => MatType.CV_32SC3,
+            _ => throw new ArgumentOutOfRangeException(nameof(typeName))
+        };
+
+        var op = new Operator("unsupported-layout", OperatorType.BlobAnalysis, 0, 0);
+        using var mat = new Mat(32, 32, matType, Scalar.All(0));
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(mat.Clone())));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(expectedCode);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInjectedParameterAndSidecarContextKeys_ShouldSucceed()
+    {
+        var op = new Operator("sidecar-keys", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 20, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 5000, "int"));
+
+        using var image = CreateTwoAreaBlobImage();
+        var inputs = new Dictionary<string, object>
+        {
+            ["image"] = image,
+            ["MinArea"] = 20,
+            ["SegmentationMode"] = "Otsu",
+            ["__spatial_context__"] = new Dictionary<string, object> { ["FrameId"] = 7 }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithWideCanvasBlobBeyond18500_ShouldDetectAndDrawWithoutOverflow()
+    {
+        var op = new Operator("wide-canvas", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 5000, "int"));
+
+        using var mat = new Mat(120, 20000, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(mat, new Rect(18600, 40, 30, 30), Scalar.White, -1);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(mat.Clone())));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToInt32(result.OutputData!["BlobCount"]).Should().Be(1);
+        var blob = ((List<Dictionary<string, object>>)result.OutputData["Blobs"]).Single();
+        Convert.ToDouble(blob["CenterX"]).Should().BeGreaterThan(18600.0);
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.Width.Should().Be(20000);
+        outImg.Height.Should().Be(120);
+    }
+
     private static ImageWrapper CreateTwoAreaBlobImage()
     {
         var image = new Mat(100, 120, MatType.CV_8UC1, Scalar.Black);
         Cv2.Rectangle(image, new Rect(10, 10, 10, 10), Scalar.White, -1);
         Cv2.Rectangle(image, new Rect(60, 10, 30, 20), Scalar.White, -1);
         return new ImageWrapper(image);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DirectBinary_WithConstantNon8BitForegroundAndBackgroundMasks_ShouldPreserveBinaryPolarity()
+    {
+        var op = new Operator("direct-const-16u", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Color", "White", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 10000, "int"));
+
+        using var white16U = new Mat(64, 64, MatType.CV_16UC1, new Scalar(65535));
+        var white16Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(white16U.Clone())));
+        white16Res.IsSuccess.Should().BeTrue(white16Res.ErrorMessage);
+        Convert.ToInt32(white16Res.OutputData!["BlobCount"]).Should().Be(1);
+        (white16Res.OutputData["Image"] as ImageWrapper)?.Dispose();
+
+        using var white32F = new Mat(64, 64, MatType.CV_32FC1, new Scalar(1.0));
+        var white32Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(white32F.Clone())));
+        white32Res.IsSuccess.Should().BeTrue(white32Res.ErrorMessage);
+        Convert.ToInt32(white32Res.OutputData!["BlobCount"]).Should().Be(1);
+        (white32Res.OutputData["Image"] as ImageWrapper)?.Dispose();
+
+        using var black16U = new Mat(64, 64, MatType.CV_16UC1, new Scalar(0));
+        var black16Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(black16U.Clone())));
+        black16Res.IsSuccess.Should().BeTrue(black16Res.ErrorMessage);
+        Convert.ToInt32(black16Res.OutputData!["BlobCount"]).Should().Be(0);
+        (black16Res.OutputData["Image"] as ImageWrapper)?.Dispose();
     }
 }

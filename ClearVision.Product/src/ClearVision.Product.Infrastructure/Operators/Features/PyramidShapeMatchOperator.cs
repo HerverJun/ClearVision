@@ -11,8 +11,13 @@ using MatcherResult = ClearVision.Product.Infrastructure.ImageProcessing.ShapeMa
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
-[OperatorMeta(DisplayName = "金字塔形状匹配", Description = "基于 LINEMOD 的金字塔模板匹配。", CategoryId = OperatorCategoryId.MatchingAndLocalization, IconName = "pyramid-match", Version = "1.1.0")]
+[OperatorMeta(DisplayName = "金字塔形状匹配", Description = "基于 LINEMOD 的金字塔模板匹配。", CategoryId = OperatorCategoryId.MatchingAndLocalization, IconName = "pyramid-match", Version = "1.2.0")]
+[OperatorImageContractProvider(typeof(PyramidShapeMatchImageContractProvider))]
 [OperatorGenerationDependency(typeof(PyramidShapeMatchCore))]
+[OperatorGenerationDependency(typeof(PyramidShapeMatchImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(TemplateMatcher))]
 [OperatorGenerationDependency(typeof(LineModShapeMatcher))]
 [OperatorGenerationDependency(typeof(ShapeDescriptorMatcher))]
@@ -37,7 +42,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Angle", "旋转角度", PortDataType.Float, Description = "主匹配目标相对于模板的估计旋转角度（单位：°）。")]
 [OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "是否至少检出 1 个得分不低于 MinScore 百分比阈值的有效匹配目标。")]
 [OutputPort("Score", "匹配分数", PortDataType.Float, Description = "主匹配目标的形状相似度百分比得分（单位：%，范围 0~100）。")]
-[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", Description = "离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存匹配器（上限 8 项）。")]
+[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", IsRequired = false, Description = "离线模板图像文件路径；未连接 Template 端口时按文件元数据指纹加载并缓存匹配器（上限 8 项）。")]
 [OperatorParam("MinScore", "最小分数(%)", "double", DefaultValue = 80.0, Min = 0.0, Max = 100.0, Description = "判定目标匹配有效的最低百分比得分阈值（0.0~100.0%）。")]
 [OperatorParam("AngleRange", "角度范围(度)", "int", DefaultValue = 180, Min = 0, Max = 180, Description = "Template 模式下旋转模板训练的对称角度半范围（单位：°，0~180）。")]
 [OperatorParam("AngleStep", "角度步长", "int", DefaultValue = 5, Min = 1, Max = 45, Description = "Template 模式下构建旋转模板库的角度采样间隔（单位：°，1~45）。")]
@@ -69,8 +74,13 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
     private const int MaxMatcherCacheEntries = 8;
     private readonly RefCountedResourceCache<string, IShapeMatcher> _matcherCache = new(
         defaultCapacity: MaxMatcherCacheEntries, disposeResource: static matcher => matcher.Dispose(), comparer: StringComparer.Ordinal);
+    private readonly RefCountedResourceCache<string, CachedPyramidOfflineTemplate> _offlineTemplateCache = new(
+        defaultCapacity: MaxMatcherCacheEntries, disposeResource: static entry => entry.Dispose(), comparer: StringComparer.Ordinal);
+    private int _offlineTemplateDecodeCount;
 
     internal int CachedMatcherCount => _matcherCache.Count;
+    internal int CachedOfflineTemplateCount => _offlineTemplateCache.Count;
+    internal int OfflineTemplateDecodeCount => Volatile.Read(ref _offlineTemplateDecodeCount);
     public override OperatorType OperatorType => OperatorType.PyramidShapeMatch;
 
     public PyramidShapeMatchOperator(ILogger<PyramidShapeMatchOperator> logger) : base(logger) { }
@@ -79,15 +89,29 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
         Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null) return OperatorExecutionOutput.Failure("未提供输入图像");
-        if (!PyramidShapeMatchCore.TryParseAndValidateParameters(@operator, out var p, out var validationError)) return OperatorExecutionOutput.Failure(validationError);
+        if (!PyramidShapeMatchCore.TryNormalizeInputPorts(inputs, out var portError))
+            return OperatorExecutionOutput.Failure(portError);
+        if (!PyramidShapeMatchCore.TryParseAndValidateParameters(@operator, out var p, out var validationError))
+            return OperatorExecutionOutput.Failure(validationError);
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+            return OperatorExecutionOutput.Failure(contractError);
+
+        if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
+            return OperatorExecutionOutput.Failure("未提供输入图像");
 
         var srcImage = imageWrapper.GetMat();
-        if (srcImage.Empty()) return OperatorExecutionOutput.Failure("未提供有效输入图像");
+        if (srcImage.Empty())
+            return OperatorExecutionOutput.Failure("未提供有效输入图像");
+        if (srcImage.Width > PyramidShapeMatchCore.MaxCanvasDimension || srcImage.Height > PyramidShapeMatchCore.MaxCanvasDimension)
+            return OperatorExecutionOutput.Failure($"搜索图像尺寸超出上限 {PyramidShapeMatchCore.MaxCanvasDimension}px: {srcImage.Width}x{srcImage.Height}");
 
         using var templateFromInput = TryGetInputImage(inputs, "Template", out var templateWrapper) && templateWrapper != null
             ? templateWrapper.GetMat().Clone() : null;
-        if (templateFromInput != null && templateFromInput.Empty()) return OperatorExecutionOutput.Failure("输入模板图像为空");
+        if (templateFromInput != null && templateFromInput.Empty())
+            return OperatorExecutionOutput.Failure("输入模板图像为空");
+        if (templateFromInput != null &&
+            (templateFromInput.Width > PyramidShapeMatchCore.MaxCanvasDimension || templateFromInput.Height > PyramidShapeMatchCore.MaxCanvasDimension))
+            return OperatorExecutionOutput.Failure($"模板图像尺寸超出上限 {PyramidShapeMatchCore.MaxCanvasDimension}px: {templateFromInput.Width}x{templateFromInput.Height}");
         if (templateFromInput == null && (string.IsNullOrWhiteSpace(p.TemplatePath) || !File.Exists(p.TemplatePath)))
             return OperatorExecutionOutput.Failure("未提供模板图像或路径");
 
@@ -96,97 +120,292 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
             return await RunCpuBoundWork(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var templateKey = templateFromInput != null
-                    ? $"input:{ResourceFingerprint.ComputeMatPixelHash(templateFromInput)}"
-                    : BuildTemplateFileKey(p.TemplatePath);
-                var cacheKey = PyramidShapeMatchCore.BuildCacheKey(p, templateKey);
-
-                string? failureMessage = null;
-                RefCountedResourceCache<string, IShapeMatcher>.Lease? matcherLease = null;
+                RefCountedResourceCache<string, CachedPyramidOfflineTemplate>.Lease? offlineLease = null;
+                string? offlineFileKey = null;
+                Mat? searchWorking = null;
+                Mat? ownedTemplateWorking = null;
                 try
                 {
-                    matcherLease = _matcherCache.GetOrAdd(cacheKey, _ =>
+                    Mat templateWorking;
+                    string workingTemplateHash;
+                    if (templateFromInput == null)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        Mat? loadedFromFile = null;
-                        IShapeMatcher? created = null;
+                        offlineFileKey = BuildTemplateFileKey(p.TemplatePath);
+                        if (!TryAcquireOfflineTemplate(p.TemplatePath, offlineFileKey, out offlineLease, out var templateError))
+                            return OperatorExecutionOutput.Failure(templateError);
+                        (searchWorking, templateWorking, ownedTemplateWorking, workingTemplateHash) =
+                            PrepareWorkingImagePairWithCachedOffline(srcImage, offlineLease!.Resource);
+                    }
+                    else
+                    {
+                        (searchWorking, ownedTemplateWorking) = PrepareWorkingImagePair(srcImage, templateFromInput);
+                        templateWorking = ownedTemplateWorking;
+                        workingTemplateHash = ResourceFingerprint.ComputeMatPixelHash(templateWorking);
+                    }
+
+                    {
+                        var templateKey = offlineFileKey != null
+                            ? $"{offlineFileKey}|work8u:{workingTemplateHash}"
+                            : $"input:{workingTemplateHash}";
+                        var cacheKey = PyramidShapeMatchCore.BuildCacheKey(p, templateKey);
+
+                        string? failureMessage = null;
+                        RefCountedResourceCache<string, IShapeMatcher>.Lease? matcherLease = null;
                         try
                         {
-                            var templateMat = templateFromInput ?? (loadedFromFile = ReadTemplateImage(p.TemplatePath));
-                            if (templateMat == null || templateMat.Empty())
+                            matcherLease = _matcherCache.GetOrAdd(cacheKey, _ =>
                             {
-                                failureMessage = $"无法加载模板图像: {p.TemplatePath}";
-                                throw new InvalidOperationException("__PYR_FAIL__");
-                            }
-                            created = p.IsShapeDescriptorMode
-                                ? new PyramidShapeDescriptorAdapter(p.UseHuMoments, p.UseFourierDescriptors, p.PreFilterArea, p.AreaTolerance)
-                                : CreateAdaptiveTemplateMatcher(templateMat, p, cancellationToken);
-                            if (!created.Train(templateMat))
-                            {
-                                failureMessage = "模板训练失败";
-                                throw new InvalidOperationException("__PYR_FAIL__");
-                            }
-                            return created;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                IShapeMatcher? created = null;
+                                try
+                                {
+                                    created = p.IsShapeDescriptorMode
+                                        ? new PyramidShapeDescriptorAdapter(p.UseHuMoments, p.UseFourierDescriptors, p.PreFilterArea, p.AreaTolerance)
+                                        : CreateAdaptiveTemplateMatcher(templateWorking, p, cancellationToken);
+                                    if (!created.Train(templateWorking))
+                                    {
+                                        failureMessage = "模板训练失败";
+                                        throw new InvalidOperationException("__PYR_FAIL__");
+                                    }
+                                    return created;
+                                }
+                                catch { created?.Dispose(); throw; }
+                            });
                         }
-                        catch { created?.Dispose(); throw; }
-                        finally { loadedFromFile?.Dispose(); }
-                    });
-                }
-                catch (InvalidOperationException ex) when (ex.Message == "__PYR_FAIL__" && failureMessage != null)
-                {
-                    matcherLease?.Dispose();
-                    return OperatorExecutionOutput.Failure(failureMessage);
-                }
-
-                using (matcherLease)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var matcher = matcherLease.Resource;
-                    var matches = matcher is PyramidShapeDescriptorAdapter descAdapter
-                        ? descAdapter.Match(srcImage, (float)p.MinScore, p.MaxMatches, cancellationToken)
-                        : matcher.Match(srcImage, (float)p.MinScore, p.MaxMatches);
-
-                    cancellationToken.ThrowIfCancellationRequested();
-                    Mat? resultImage = null;
-                    try
-                    {
-                        resultImage = srcImage.Clone();
-                        var (primaryMatch, allMatches) = DrawShapeMatchResults(resultImage, matches, (float)p.MinScore);
-                        var matcherConfig = matcher.GetConfig();
-                        var effectiveLevels = matcherConfig.TryGetValue("PyramidLevels", out var lvlObj) && lvlObj is int lvl ? lvl : p.PyramidLevels;
-
-                        var outputData = new Dictionary<string, object>
+                        catch (InvalidOperationException ex) when (ex.Message == "__PYR_FAIL__" && failureMessage != null)
                         {
-                            ["IsMatch"] = primaryMatch.IsValid, ["Score"] = primaryMatch.Score,
-                            ["Position"] = primaryMatch.Position, ["X"] = primaryMatch.Position.X, ["Y"] = primaryMatch.Position.Y,
-                            ["Angle"] = primaryMatch.Angle, ["MatchCount"] = allMatches.Count, ["MatchMode"] = p.MatchMode,
-                            ["ScoreScale"] = "Percent", ["MatcherConfig"] = matcherConfig,
-                            ["MatcherDiagnostics"] = PyramidShapeMatchCore.BuildMatcherDiagnostics(p, effectiveLevels)
-                        };
+                            matcherLease?.Dispose();
+                            return OperatorExecutionOutput.Failure(failureMessage);
+                        }
 
-                        var matchList = new List<Dictionary<string, object>>();
-                        for (var i = 0; i < allMatches.Count && i < p.MaxMatches; i++)
+                        using (matcherLease)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            var match = allMatches[i];
-                            matchList.Add(new Dictionary<string, object>
+                            var matcher = matcherLease.Resource;
+                            var matches = matcher is PyramidShapeDescriptorAdapter descAdapter
+                                ? descAdapter.Match(searchWorking, (float)p.MinScore, p.MaxMatches, cancellationToken)
+                                : matcher.Match(searchWorking, (float)p.MinScore, p.MaxMatches);
+
+                            cancellationToken.ThrowIfCancellationRequested();
+                            Mat? resultImage = null;
+                            try
                             {
-                                ["Position"] = match.Position, ["X"] = match.Position.X, ["Y"] = match.Position.Y,
-                                ["Score"] = match.Score, ["Angle"] = match.Angle, ["Scale"] = match.Scale,
-                                ["Metadata"] = new Dictionary<string, object>(match.Metadata) { ["ScoreScale"] = "Percent" }
-                            });
-                            (outputData[$"Match{i}_X"], outputData[$"Match{i}_Y"], outputData[$"Match{i}_Score"], outputData[$"Match{i}_Angle"]) =
-                                (match.Position.X, match.Position.Y, match.Score, match.Angle);
+                                resultImage = srcImage.Depth() == MatType.CV_8U
+                                    ? srcImage.Clone()
+                                    : OperatorImageDepthHelper.EnsureBgrColor(searchWorking);
+                                var (primaryMatch, allMatches) = DrawShapeMatchResults(resultImage, matches, (float)p.MinScore);
+                                var matcherConfig = matcher.GetConfig();
+                                var effectiveLevels = matcherConfig.TryGetValue("PyramidLevels", out var lvlObj) && lvlObj is int lvl ? lvl : p.PyramidLevels;
+
+                                var outputData = new Dictionary<string, object>
+                                {
+                                    ["IsMatch"] = primaryMatch.IsValid, ["Score"] = primaryMatch.Score,
+                                    ["Position"] = primaryMatch.Position, ["X"] = primaryMatch.Position.X, ["Y"] = primaryMatch.Position.Y,
+                                    ["Angle"] = primaryMatch.Angle, ["MatchCount"] = allMatches.Count, ["MatchMode"] = p.MatchMode,
+                                    ["ScoreScale"] = "Percent", ["MatcherConfig"] = matcherConfig,
+                                    ["MatcherDiagnostics"] = PyramidShapeMatchCore.BuildMatcherDiagnostics(p, effectiveLevels)
+                                };
+
+                                var matchList = new List<Dictionary<string, object>>();
+                                for (var i = 0; i < allMatches.Count && i < p.MaxMatches; i++)
+                                {
+                                    cancellationToken.ThrowIfCancellationRequested();
+                                    var match = allMatches[i];
+                                    matchList.Add(new Dictionary<string, object>
+                                    {
+                                        ["Position"] = match.Position, ["X"] = match.Position.X, ["Y"] = match.Position.Y,
+                                        ["Score"] = match.Score, ["Angle"] = match.Angle, ["Scale"] = match.Scale,
+                                        ["Metadata"] = new Dictionary<string, object>(match.Metadata) { ["ScoreScale"] = "Percent" }
+                                    });
+                                    (outputData[$"Match{i}_X"], outputData[$"Match{i}_Y"], outputData[$"Match{i}_Score"], outputData[$"Match{i}_Angle"]) =
+                                        (match.Position.X, match.Position.Y, match.Score, match.Angle);
+                                }
+                                outputData["Matches"] = matchList;
+                                return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData));
+                            }
+                            catch { resultImage?.Dispose(); throw; }
                         }
-                        outputData["Matches"] = matchList;
-                        return OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData));
                     }
-                    catch { resultImage?.Dispose(); throw; }
                 }
+                finally { ownedTemplateWorking?.Dispose(); searchWorking?.Dispose(); offlineLease?.Dispose(); }
             }, cancellationToken);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { return OperatorExecutionOutput.Failure($"金字塔形状匹配失败: {ex.Message}"); }
+    }
+
+    private static bool TryValidateOfflineTemplateMat(Mat template, out string error)
+    {
+        error = string.Empty;
+        if (template.Width > PyramidShapeMatchCore.MaxCanvasDimension || template.Height > PyramidShapeMatchCore.MaxCanvasDimension)
+        {
+            error = $"模板图像尺寸超出上限 {PyramidShapeMatchCore.MaxCanvasDimension}px: {template.Width}x{template.Height}";
+            return false;
+        }
+
+        var depth = template.Depth();
+        if (depth != MatType.CV_8U && depth != MatType.CV_16U && depth != MatType.CV_16S && depth != MatType.CV_32F && depth != MatType.CV_64F)
+        {
+            error = $"IMAGE_DEPTH_UNSUPPORTED: 离线模板位深不受支持 (Depth={depth})";
+            return false;
+        }
+
+        var channels = template.Channels();
+        if (channels is not (1 or 3 or 4))
+        {
+            error = $"IMAGE_CHANNELS_UNSUPPORTED: 离线模板通道数不受支持 (Channels={channels})";
+            return false;
+        }
+
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(template, quiet: true))
+        {
+            error = "IMAGE_NONFINITE_INPUT: 离线模板包含 NaN 或 Infinity";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static (Mat Search, Mat Template) PrepareWorkingImagePair(Mat searchSrc, Mat templateSrc)
+    {
+        var searchDepth = searchSrc.Depth();
+        var templateDepth = templateSrc.Depth();
+
+        if (searchDepth == MatType.CV_8U && templateDepth == MatType.CV_8U)
+        {
+            return (EnsureWorking8U(searchSrc), EnsureWorking8U(templateSrc));
+        }
+
+        if (searchDepth != MatType.CV_8U && searchDepth == templateDepth)
+        {
+            using var searchSingle = EnsureDepthSafeSingleChannelGray(searchSrc);
+            using var templateSingle = EnsureDepthSafeSingleChannelGray(templateSrc);
+            Cv2.MinMaxLoc(searchSingle, out double minS, out double maxS);
+            Cv2.MinMaxLoc(templateSingle, out double minT, out double maxT);
+            var jointMin = Math.Min(minS, minT);
+            var jointMax = Math.Max(maxS, maxT);
+            var search8 = ScaleSingleChannelToByte(searchSingle, jointMin, jointMax);
+            Mat? template8 = null;
+            try
+            {
+                template8 = ScaleSingleChannelToByte(templateSingle, jointMin, jointMax);
+                return (search8, template8);
+            }
+            catch
+            {
+                search8.Dispose();
+                template8?.Dispose();
+                throw;
+            }
+        }
+
+        var searchNorm = searchDepth == MatType.CV_8U
+            ? EnsureWorking8U(searchSrc)
+            : ConvertNon8UToByteSingleChannel(searchSrc);
+        Mat? templateNorm = null;
+        try
+        {
+            templateNorm = templateDepth == MatType.CV_8U
+                ? EnsureWorking8U(templateSrc)
+                : ConvertNon8UToByteSingleChannel(templateSrc);
+            return (searchNorm, templateNorm);
+        }
+        catch
+        {
+            searchNorm.Dispose();
+            templateNorm?.Dispose();
+            throw;
+        }
+    }
+
+    private static Mat EnsureWorking8U(Mat src)
+    {
+        if (src.Channels() == 4)
+        {
+            var bgr = new Mat();
+            Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
+            return bgr;
+        }
+
+        return src.Clone();
+    }
+
+    private static Mat ConvertNon8UToByteSingleChannel(Mat src)
+    {
+        using var single = EnsureDepthSafeSingleChannelGray(src);
+        Cv2.MinMaxLoc(single, out double minVal, out double maxVal);
+        return ScaleSingleChannelToByte(single, minVal, maxVal);
+    }
+
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Mat ScaleSingleChannelToByte(Mat luma, double minVal, double maxVal)
+    {
+        var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+            return gray8;
+        }
+
+        var range = maxVal - minVal;
+        var scale = 255.0 / range;
+        if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+            return gray8;
+        }
+
+        using var half = new Mat();
+        luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+        var halfMin = minVal * 0.5;
+        var halfRange = (maxVal * 0.5) - halfMin;
+        var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+        if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+        {
+            half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+        }
+        else
+        {
+            Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+        }
+
+        return gray8;
     }
 
     private static TemplateMatcher CreateAdaptiveTemplateMatcher(Mat templateMat, in PyramidShapeMatchCore.PyramidShapeMatchParameters p, CancellationToken cancellationToken)
@@ -218,7 +437,7 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
 
     private static Mat? ReadTemplateImage(string path)
     {
-        try { var bytes = File.ReadAllBytes(path); return bytes.Length == 0 ? null : Cv2.ImDecode(bytes, ImreadModes.Color); }
+        try { var bytes = File.ReadAllBytes(path); return bytes.Length == 0 ? null : Cv2.ImDecode(bytes, ImreadModes.Unchanged); }
         catch { return null; }
     }
 
@@ -232,21 +451,218 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
             var color = i == 0 ? new Scalar(0, 255, 0) : new Scalar(255, 255, 0);
             var (halfW, halfH) = (Math.Max(1, match.TemplateWidth / 2), Math.Max(1, match.TemplateHeight / 2));
             var (topLeft, bottomRight) = (new Point(match.Position.X - halfW, match.Position.Y - halfH), new Point(match.Position.X + halfW, match.Position.Y + halfH));
-            Cv2.Rectangle(image, topLeft, bottomRight, color, 2);
-            Cv2.DrawMarker(image, match.Position, color, MarkerTypes.Cross, 20, 2);
-            Cv2.PutText(image, $"{match.Score:F1}%", new Point(topLeft.X, topLeft.Y - 5), HersheyFonts.HersheySimplex, 0.5, color, 1);
+            DrawSafeRectangle(image, topLeft, bottomRight, color, 2);
+            DrawSafeCross(image, match.Position, 10, color, 2);
+            DrawSafeText(image, $"{match.Score:F1}%", new Point(topLeft.X, topLeft.Y - 5), HersheyFonts.HersheySimplex, 0.5, color, 1);
             if (Math.Abs(match.Angle) > 0.1f)
-                Cv2.PutText(image, $"{match.Angle:F1}deg", new Point(topLeft.X, topLeft.Y + 15), HersheyFonts.HersheySimplex, 0.4, color, 1);
+                DrawSafeText(image, $"{match.Angle:F1}deg", new Point(topLeft.X, topLeft.Y + 15), HersheyFonts.HersheySimplex, 0.4, color, 1);
         }
         var statusColor = primaryMatch.IsValid ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
-        Cv2.PutText(image, primaryMatch.IsValid ? $"OK: found {validMatches.Count} match(es)" : $"NG: no match >= {minScore:F1}%", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, statusColor, 2);
+        DrawSafeText(image, primaryMatch.IsValid ? $"OK: found {validMatches.Count} match(es)" : $"NG: no match >= {minScore:F1}%", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, statusColor, 2);
         if (primaryMatch.IsValid)
-            Cv2.PutText(image, $"Best ({primaryMatch.Position.X}, {primaryMatch.Position.Y}) score={primaryMatch.Score:F1}%", new Point(10, 55), HersheyFonts.HersheySimplex, 0.5, statusColor, 1);
+            DrawSafeText(image, $"Best ({primaryMatch.Position.X}, {primaryMatch.Position.Y}) score={primaryMatch.Score:F1}%", new Point(10, 55), HersheyFonts.HersheySimplex, 0.5, statusColor, 1);
         return (primaryMatch, validMatches);
     }
 
+    private static void DrawSafeRectangle(Mat canvas, Point topLeft, Point bottomRight, Scalar color, int thickness)
+    {
+        DrawSafeLineSegment(canvas, topLeft.X, topLeft.Y, bottomRight.X, topLeft.Y, color, thickness);
+        DrawSafeLineSegment(canvas, bottomRight.X, topLeft.Y, bottomRight.X, bottomRight.Y, color, thickness);
+        DrawSafeLineSegment(canvas, bottomRight.X, bottomRight.Y, topLeft.X, bottomRight.Y, color, thickness);
+        DrawSafeLineSegment(canvas, topLeft.X, bottomRight.Y, topLeft.X, topLeft.Y, color, thickness);
+    }
+
+    private static void DrawSafeCross(Mat canvas, Point center, int halfSize, Scalar color, int thickness)
+    {
+        DrawSafeLineSegment(canvas, center.X - halfSize, center.Y, center.X + halfSize, center.Y, color, thickness);
+        DrawSafeLineSegment(canvas, center.X, center.Y - halfSize, center.X, center.Y + halfSize, color, thickness);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        foreach (var seg in PyramidShapeMatchCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+                continue;
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeText(
+        Mat canvas,
+        string text,
+        Point origin,
+        HersheyFonts fontFace,
+        double fontScale,
+        Scalar color,
+        int thickness)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+
+        var textSize = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness * 2);
+        var minX = Math.Max(0, origin.X - pad);
+        var minY = Math.Max(0, origin.Y - textSize.Height - pad);
+        var maxX = Math.Min(canvas.Width, origin.X + textSize.Width + pad);
+        var maxY = Math.Min(canvas.Height, origin.Y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+            return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(origin.X - minX, origin.Y - minY), fontFace, fontScale, color, thickness);
+    }
+
     public override ValidationResult ValidateParameters(Operator @operator) => PyramidShapeMatchCore.ValidateParameters(@operator);
-    public void Dispose() { _matcherCache.Dispose(); GC.SuppressFinalize(this); }
+    private bool TryAcquireOfflineTemplate(
+        string templatePath,
+        string offlineFileKey,
+        out RefCountedResourceCache<string, CachedPyramidOfflineTemplate>.Lease? lease,
+        out string error)
+    {
+        lease = null;
+        error = string.Empty;
+        if (_offlineTemplateCache.TryAcquire(offlineFileKey, out var hitLease))
+        {
+            lease = hitLease;
+            return true;
+        }
+
+        string? failure = null;
+        try
+        {
+            lease = _offlineTemplateCache.GetOrAdd(offlineFileKey, _ =>
+            {
+                Interlocked.Increment(ref _offlineTemplateDecodeCount);
+                var loaded = ReadTemplateImage(templatePath);
+                if (loaded == null || loaded.Empty())
+                {
+                    loaded?.Dispose();
+                    failure = $"无法加载模板图像: {templatePath}";
+                    throw new InvalidOperationException("__PYR_OFFLINE_FAIL__");
+                }
+
+                if (!TryValidateOfflineTemplateMat(loaded, out var validationErr))
+                {
+                    loaded.Dispose();
+                    failure = validationErr;
+                    throw new InvalidOperationException("__PYR_OFFLINE_FAIL__");
+                }
+
+                return BuildCachedOfflineTemplate(loaded);
+            });
+            return true;
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "__PYR_OFFLINE_FAIL__" && failure != null)
+        {
+            error = failure;
+            return false;
+        }
+    }
+
+    private static CachedPyramidOfflineTemplate BuildCachedOfflineTemplate(Mat rawOwned)
+    {
+        Mat? working8U = null;
+        Mat? luma = null;
+        try
+        {
+            var depth = rawOwned.Depth();
+            if (depth == MatType.CV_8U)
+            {
+                working8U = EnsureWorking8U(rawOwned);
+                rawOwned.Dispose();
+                var hash = ResourceFingerprint.ComputeMatPixelHash(working8U);
+                var res = new CachedPyramidOfflineTemplate(depth, null, 0.0, 255.0, working8U, hash);
+                working8U = null;
+                return res;
+            }
+
+            luma = EnsureDepthSafeSingleChannelGray(rawOwned);
+            rawOwned.Dispose();
+            Cv2.MinMaxLoc(luma, out double minT, out double maxT);
+            working8U = ScaleSingleChannelToByte(luma, minT, maxT);
+            var indepHash = ResourceFingerprint.ComputeMatPixelHash(working8U);
+            var entry = new CachedPyramidOfflineTemplate(depth, luma, minT, maxT, working8U, indepHash);
+            luma = null;
+            working8U = null;
+            return entry;
+        }
+        catch
+        {
+            working8U?.Dispose();
+            luma?.Dispose();
+            rawOwned.Dispose();
+            throw;
+        }
+    }
+
+    private static (Mat SearchWorking, Mat TemplateWorking, Mat? OwnedTemplateWorking, string WorkingTemplateHash)
+        PrepareWorkingImagePairWithCachedOffline(Mat searchSrc, CachedPyramidOfflineTemplate cached)
+    {
+        var searchDepth = searchSrc.Depth();
+        if (searchDepth != MatType.CV_8U && searchDepth == cached.OriginalDepth && cached.SingleChannelLuma != null)
+        {
+            using var searchSingle = EnsureDepthSafeSingleChannelGray(searchSrc);
+            Cv2.MinMaxLoc(searchSingle, out double minS, out double maxS);
+            var jointMin = Math.Min(minS, cached.LumaMin);
+            var jointMax = Math.Max(maxS, cached.LumaMax);
+            var search8 = ScaleSingleChannelToByte(searchSingle, jointMin, jointMax);
+            Mat? jointTemplate8 = null;
+            try
+            {
+                jointTemplate8 = ScaleSingleChannelToByte(cached.SingleChannelLuma, jointMin, jointMax);
+                var hash = ResourceFingerprint.ComputeMatPixelHash(jointTemplate8);
+                return (search8, jointTemplate8, jointTemplate8, hash);
+            }
+            catch
+            {
+                search8.Dispose();
+                jointTemplate8?.Dispose();
+                throw;
+            }
+        }
+
+        var searchNorm = searchDepth == MatType.CV_8U
+            ? EnsureWorking8U(searchSrc)
+            : ConvertNon8UToByteSingleChannel(searchSrc);
+        return (searchNorm, cached.IndependentWorking8U, null, cached.IndependentWorking8UHash);
+    }
+
+    private sealed class CachedPyramidOfflineTemplate(
+        MatType originalDepth,
+        Mat? singleChannelLuma,
+        double lumaMin,
+        double lumaMax,
+        Mat independentWorking8U,
+        string independentWorking8UHash) : IDisposable
+    {
+        public MatType OriginalDepth { get; } = originalDepth;
+        public Mat? SingleChannelLuma { get; } = singleChannelLuma;
+        public double LumaMin { get; } = lumaMin;
+        public double LumaMax { get; } = lumaMax;
+        public Mat IndependentWorking8U { get; } = independentWorking8U;
+        public string IndependentWorking8UHash { get; } = independentWorking8UHash;
+
+        public void Dispose()
+        {
+            IndependentWorking8U.Dispose();
+            SingleChannelLuma?.Dispose();
+        }
+    }
+
+    public void Dispose() { _matcherCache.Dispose(); _offlineTemplateCache.Dispose(); GC.SuppressFinalize(this); }
 
     private sealed class PyramidShapeDescriptorAdapter : IShapeMatcher
     {

@@ -284,4 +284,177 @@ public class LineMeasurementOperatorTests
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
+
+    [Theory]
+    [InlineData(3, "Huber")]
+    [InlineData(4, "L2")]
+    public async Task ExecuteAsync_WithCv16SMultiChannel_ShouldMeasureLineAndEmitEvidence(int channels, string fitLoss)
+    {
+        var op = new Operator($"line-16s-c{channels}-{fitLoss}", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 60, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("FitLoss", fitLoss, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("SigmaPx", 1.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeThreshold", 18.0, "double"));
+
+        var matType = channels == 3 ? MatType.CV_16SC3 : MatType.CV_16SC4;
+        using var mat = new Mat(200, 240, matType, new Scalar(-4000, -4000, -4000, 1000));
+        Cv2.Line(mat, new Point(20, 100), new Point(220, 100), new Scalar(12000, 12000, 12000, 1000), 3);
+        using var image = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(0.0, 2.0);
+        var evidence = result.OutputData["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.SourceAlgorithm.Should().Be($"ProbabilisticHough/{fitLoss}/GaussianDerivative");
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        outImg.Dispose();
+    }
+
+    [Theory]
+    [InlineData(3, "Huber")]
+    [InlineData(4, "L2")]
+    public async Task ExecuteAsync_WithCv64FMultiChannel_ShouldMeasureLineAndEmitEvidence(int channels, string fitLoss)
+    {
+        var op = new Operator($"line-64f-c{channels}-{fitLoss}", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 60, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("FitLoss", fitLoss, "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeModel", "GaussianDerivative", "enum"));
+        op.AddParameter(TestHelpers.CreateParameter("SigmaPx", 1.2, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("EdgeThreshold", 18.0, "double"));
+
+        var matType = channels == 3 ? MatType.CV_64FC3 : MatType.CV_64FC4;
+        using var mat = new Mat(200, 240, matType, new Scalar(-100.0, -100.0, -100.0, 1.0));
+        Cv2.Line(mat, new Point(20, 100), new Point(220, 100), new Scalar(500.0, 500.0, 500.0, 1.0), 3);
+        using var image = new ImageWrapper(mat);
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(0.0, 2.0);
+        var evidence = result.OutputData["MeasurementEvidence"].Should().BeOfType<MeasurementEvidence>().Subject;
+        evidence.SourceAlgorithm.Should().Be($"ProbabilisticHough/{fitLoss}/GaussianDerivative");
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        outImg.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatOrDoubleInputs_ShouldRejectWithNonFiniteErrorCode()
+    {
+        var op = new Operator("line-nonfinite", OperatorType.LineMeasurement, 0, 0);
+
+        using (var f32Nan = new Mat(64, 64, MatType.CV_32FC1, Scalar.All(0.0)))
+        {
+            f32Nan.Set(10, 10, float.NaN);
+            using var img = new ImageWrapper(f32Nan);
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(img));
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+
+        using (var f64Inf = new Mat(64, 64, MatType.CV_64FC1, Scalar.All(0.0)))
+        {
+            f64Inf.Set(10, 10, double.PositiveInfinity);
+            using var img = new ImageWrapper(f64Inf);
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(img));
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedChannelsOrDepths_ShouldRejectByContract()
+    {
+        var op = new Operator("line-unsupported", OperatorType.LineMeasurement, 0, 0);
+
+        using (var c2 = new ImageWrapper(new Mat(64, 64, MatType.CV_8UC2, Scalar.All(0))))
+        {
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(c2));
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+        }
+
+        using (var s8 = new ImageWrapper(new Mat(64, 64, MatType.CV_8SC1, Scalar.All(0))))
+        {
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(s8));
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+
+        using (var s32 = new ImageWrapper(new Mat(64, 64, MatType.CV_32SC1, Scalar.All(0))))
+        {
+            var res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(s32));
+            res.IsSuccess.Should().BeFalse();
+            res.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPreparedParameterAndSpatialContextExtensionKeys_ShouldSucceed()
+    {
+        var op = new Operator("line-ext-keys", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "ProbabilisticHough", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinLength", 120.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 60, "int"));
+
+        using var image = CreateHorizontalLineImage();
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["image"] = image,
+            ["Method"] = "ProbabilisticHough",
+            ["FitLoss"] = "L2",
+            ["__spatial_context__"] = new Dictionary<string, object> { ["FrameId"] = "cam0" }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(0.0, 2.0);
+        inputs.Should().ContainKey("Image");
+        inputs.Should().ContainKey("__spatial_context__");
+        (result.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithWide20000PxCanvas_ShouldDetectAndDrawWithoutOverflow()
+    {
+        var op = new Operator("line-wide-20000", OperatorType.LineMeasurement, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Method", "HoughLines", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 500, "int"));
+
+        using var mat = new Mat(80, 20000, MatType.CV_8UC1, Scalar.Black);
+        using (var seg1 = mat.SubMat(new Rect(0, 0, 8000, 80)))
+        {
+            Cv2.Line(seg1, new Point(0, 40), new Point(7999, 40), Scalar.White, 3);
+        }
+
+        using (var seg2 = mat.SubMat(new Rect(8000, 0, 8000, 80)))
+        {
+            Cv2.Line(seg2, new Point(0, 40), new Point(7999, 40), Scalar.White, 3);
+        }
+
+        using (var seg3 = mat.SubMat(new Rect(16000, 0, 4000, 80)))
+        {
+            Cv2.Line(seg3, new Point(0, 40), new Point(3999, 40), Scalar.White, 3);
+        }
+
+        using var image = new ImageWrapper(mat);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToDouble(result.OutputData!["Angle"]).Should().BeApproximately(0.0, 1.0);
+        Convert.ToDouble(result.OutputData["Length"]).Should().BeGreaterThan(19000.0);
+        var outImg = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.Width.Should().Be(20000);
+        outImg.Height.Should().Be(80);
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        outImg.Dispose();
+    }
 }

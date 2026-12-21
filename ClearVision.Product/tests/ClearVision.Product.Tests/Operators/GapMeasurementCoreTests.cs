@@ -252,13 +252,20 @@ public class GapMeasurementCoreTests
 
         var meta = operatorType.GetCustomAttribute<OperatorMetaAttribute>(inherit: false);
         meta.Should().NotBeNull();
-        meta!.Version.Should().Be("1.1.0");
+        meta!.Version.Should().Be("1.2.0");
+
+        var providerAttr = operatorType.GetCustomAttribute<OperatorImageContractProviderAttribute>(inherit: false);
+        providerAttr.Should().NotBeNull();
+        providerAttr!.ProviderType.Should().Be(typeof(GapMeasurementImageContractProvider));
 
         var dependencies = operatorType
             .GetCustomAttributes<OperatorGenerationDependencyAttribute>(inherit: false)
             .Select(static attr => attr.DependencyType)
             .ToArray();
         dependencies.Should().Contain(typeof(GapMeasurementCore));
+        dependencies.Should().Contain(typeof(GapMeasurementImageContractProvider));
+        dependencies.Should().Contain(typeof(ImageContractVariantFactory));
+        dependencies.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
         dependencies.Should().Contain(typeof(IndustrialCaliperKernel));
         dependencies.Should().Contain(typeof(MeasurementStatisticsHelper));
         dependencies.Should().Contain(typeof(OperatorImageDepthHelper));
@@ -292,6 +299,141 @@ public class GapMeasurementCoreTests
         enabledStates["OutlierSigmaK"].EffectiveIgnored.Should().BeFalse();
     }
 
+    [Fact]
+    public void ImageContractProvider_ShouldDeclareExact28VariantsWithoutMinMaxAndWithRejectNonFiniteForFloats()
+    {
+        var provider = new GapMeasurementImageContractProvider();
+        var contracts = provider.GetContracts(OperatorType.GapMeasurement, Array.Empty<string>(), OperatorLifecycle.Stable);
+
+        contracts.Should().ContainSingle();
+        var contract = contracts[0];
+        contract.InputPort.Should().Be("Image");
+        contract.ImplicitConversionPolicy.Should().NotContain("MinMax");
+        contract.Variants.Should().HaveCount(28);
+        contract.Variants.Should().OnlyContain(v => v.Verification != ImageContractVerification.Unknown);
+
+        var allowed = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Allowed).ToArray();
+        var rejected = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Rejected).ToArray();
+        allowed.Should().HaveCount(15);
+        rejected.Should().HaveCount(13);
+
+        allowed.Single(v => v.Depth == "CV_8U" && v.Channels == 1).Verification
+            .Should().Be(ImageContractVerification.VerifiedSupport);
+        allowed.Where(v => !(v.Depth == "CV_8U" && v.Channels == 1))
+            .Should().OnlyContain(v => v.Verification == ImageContractVerification.VerifiedConversion);
+
+        allowed.Where(v => v.Depth is "CV_32F" or "CV_64F")
+            .Should().OnlyContain(v =>
+                v.InputValuePolicy == ImageContractInputValuePolicy.RejectNonFinite &&
+                v.FailureCode == "IMAGE_NONFINITE_INPUT");
+
+        rejected.Where(v => v.Channels == 2)
+            .Should().HaveCount(7)
+            .And.OnlyContain(v => v.FailureCode == "IMAGE_CHANNELS_UNSUPPORTED");
+
+        rejected.Where(v => v.Depth is "CV_8S" or "CV_32S" && v.Channels != 2)
+            .Should().HaveCount(6)
+            .And.OnlyContain(v => v.FailureCode == "IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Fact]
+    public void TryParseFiniteDouble_And_ValidateParameters_ShouldRejectThousandsSeparatorsAndBooleans()
+    {
+        GapMeasurementCore.TryParseFiniteDouble("1,000", out _).Should().BeFalse();
+        GapMeasurementCore.TryParseFiniteDouble("1,234.5", out _).Should().BeFalse();
+        GapMeasurementCore.TryParseFiniteDouble(true, out _).Should().BeFalse();
+        GapMeasurementCore.TryParseFiniteDouble(false, out _).Should().BeFalse();
+        GapMeasurementCore.TryParseFiniteDouble("1000.5", out var valid).Should().BeTrue();
+        valid.Should().Be(1000.5);
+
+        using var jsonDoc = JsonDocument.Parse("""{"thousands":"1,000","flag":true}""");
+        GapMeasurementCore.TryParseFiniteDouble(jsonDoc.RootElement.GetProperty("thousands"), out _).Should().BeFalse();
+        GapMeasurementCore.TryParseFiniteDouble(jsonDoc.RootElement.GetProperty("flag"), out _).Should().BeFalse();
+
+        var sut = CreateSut();
+        sut.ValidateParameters(CreateOperator(new() { ["MinGap"] = "1,000" })).IsValid.Should().BeFalse();
+        sut.ValidateParameters(CreateOperator(new() { ["MaxGap"] = true })).IsValid.Should().BeFalse();
+        sut.ValidateParameters(CreateOperator(new() { ["ExpectedCount"] = true })).IsValid.Should().BeFalse();
+        sut.ValidateParameters(CreateOperator(new() { ["MultiScanCount"] = false })).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryNormalizeInputPorts_ShouldNormalizeInPlaceRejectConflictsAndAllowExtraInjectedKeys()
+    {
+        var inputs = new Dictionary<string, object>
+        {
+            ["points"] = new List<Position> { new(0, 0), new(10, 0) },
+            ["Direction"] = "Horizontal",
+            ["MinGap"] = 5.0,
+            ["__spatial_context__"] = new object()
+        };
+
+        GapMeasurementCore.TryNormalizeInputPorts(inputs, out var error).Should().BeTrue(error);
+        inputs.Should().ContainKey("Points");
+        inputs.Should().NotContainKey("points");
+        inputs.Should().ContainKey("Direction");
+        inputs.Should().ContainKey("MinGap");
+        inputs.Should().ContainKey("__spatial_context__");
+
+        var imageConflict = new Dictionary<string, object>
+        {
+            ["Image"] = new object(),
+            ["image"] = new object()
+        };
+        GapMeasurementCore.TryNormalizeInputPorts(imageConflict, out var imgErr).Should().BeFalse();
+        imgErr.Should().Contain("Image");
+
+        var pointsConflict = new Dictionary<string, object>
+        {
+            ["Points"] = new object(),
+            ["points"] = new object()
+        };
+        GapMeasurementCore.TryNormalizeInputPorts(pointsConflict, out var ptErr).Should().BeFalse();
+        ptErr.Should().Contain("Points");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PurePointsMode_WithExtraInjectedKeys_ShouldSucceed()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new() { ["Direction"] = "Horizontal" });
+        var inputs = new Dictionary<string, object>
+        {
+            ["points"] = new List<Position> { new(10, 5), new(30, 5), new(50, 5) },
+            ["Direction"] = "Horizontal",
+            ["MinGap"] = 10.0,
+            ["__spatial_context__"] = "injected-context"
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject.Should().Equal(20.0, 20.0);
+        inputs.Should().ContainKey("Points");
+        inputs.Should().ContainKey("__spatial_context__");
+    }
+
+    [Fact]
+    public void BisectLineSegment_ShouldSplitWideSegmentsIntoBoundedContiguousSubSegments()
+    {
+        var single = GapMeasurementCore.BisectLineSegment(10, 20, 510, 20);
+        single.Should().ContainSingle();
+        single[0].Should().Be(new GapLineSegment(10, 20, 510, 20));
+
+        var wide = GapMeasurementCore.BisectLineSegment(0, 10, 20000, 10);
+        wide.Count.Should().BeGreaterThan(1);
+        wide[0].X1.Should().Be(0);
+        wide[^1].X2.Should().Be(20000);
+        wide.Should().OnlyContain(s =>
+            Math.Abs((long)s.X2 - s.X1) <= GapMeasurementCore.MaxDirectLineSpan &&
+            Math.Abs((long)s.Y2 - s.Y1) <= GapMeasurementCore.MaxDirectLineSpan);
+        for (var i = 1; i < wide.Count; i++)
+        {
+            wide[i].X1.Should().Be(wide[i - 1].X2);
+            wide[i].Y1.Should().Be(wide[i - 1].Y2);
+        }
+    }
+
     private static GapMeasurementOperator CreateSut() =>
         new(Substitute.For<ILogger<GapMeasurementOperator>>());
 
@@ -307,5 +449,19 @@ public class GapMeasurementCoreTests
         }
 
         return op;
+    }
+
+    [Fact]
+    public void AnalyzeProfileFeatures_OnWide20000PxProfile_ShouldNotSwallowNarrowStripes()
+    {
+        var profile = new double[20_000];
+        for (var x = 18_200; x < 18_210; x++) profile[x] = 172.5;
+        for (var x = 18_230; x < 18_240; x++) profile[x] = 172.5;
+        for (var x = 18_260; x < 18_270; x++) profile[x] = 172.5;
+
+        var analysis = GapMeasurementCore.AnalyzeProfileFeatures(profile, robustMode: true);
+
+        analysis.Gaps.Should().HaveCount(2);
+        analysis.Gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
     }
 }

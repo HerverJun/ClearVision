@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `Measurement` |
 | 分类 (Category) | 测量 |
 | 分类顺序 (CategoryOrder) | 7 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -39,17 +39,18 @@
 ## 核心 API 调用链 / Core API Call Chain
 - `GapMeasurementCore, Cv2.Reduce (分段行/列均值投影), IndustrialCaliperKernel, MeasurementStatisticsHelper, OperatorImageDepthHelper`
 - `Cv2.Reduce`
-- `Cv2.PutText`
+- `Cv2.Split`
+- `Cv2.Add`
+- `Cv2.MinMaxLoc`
+- `Cv2.Compare`
 - `Cv2.MeanStdDev`
 - `Cv2.Threshold`
 - `Cv2.CountNonZero`
 - `Cv2.Line`
 - `Cv2.Circle`
+- `Cv2.PutText`
 - `OperatorImageDepthHelper.EnsureSingleChannelGray`
-- `OperatorImageDepthHelper.ConvertSingleChannelToByte`
 - `OperatorImageDepthHelper.EnsureBgrColor`
-- `OperatorExecutionOutput.Success(...)`
-- `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -92,13 +93,16 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U | 1, 3, 4 | Exact support for CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with 1, 3, or 4 channels (15 allowed, 13 rejected, 0 unknown). | Depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1 for projection and CV_8UC3 for visualization. | Output Image is CV_8UC3; numerical gap outputs are computed in double precision from the aggregated 1D projection profile. | Non-finite values in CV_32F/CV_64F inputs are rejected fail-closed. | RejectNonFiniteFor32FAnd64F | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8SC1, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC3, CV_32SC4 | CV_8S and CV_32S depths are not supported for GapMeasurement image input. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC1 | CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3. | `Allowed` | `VerifiedSupport` | Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection. | Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments. | Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3. | `Allowed` | `VerifiedConversion` | Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection. | Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments. | Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | CV_8U C1 is processed natively; CV_16U/CV_16S/CV_32F/CV_64F and 3/4-channel inputs are converted via depth-safe BT.601 luminance extraction and overflow-safe linear scaling to CV_8UC1/CV_8UC3. | `Allowed` | `VerifiedConversion` | Multi-channel CV_16S/CV_64F inputs avoid OpenCV CvtColor via split + BT.601 weighted sum; non-8U inputs use overflow-safe linear scaling to [0, 255] before projection. | Output Image is a CV_8UC3 visualization canvas with gap measurement overlays drawn using local SubMat and bisected line segments. | Floating-point CV_32F and CV_64F inputs reject NaN and Infinity fail-closed. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC2, CV_8SC2, CV_16UC2, CV_16SC2, CV_32SC2, CV_32FC2, CV_64FC2 | Two-channel images are outside the supported GapMeasurement image contract (supported channels: 1, 3, 4). | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -106,8 +110,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3D7E61290DBE6C31C3F005D596B677C6E220D4940E0A9FBB66EC085D507EE62F`
+- 组合指纹 (Generation Fingerprint)：`B678F1B650078F8381D7D7C827CFFA0651303B138C4EF7A2E48FB831CEDA04DC`
 - `type:ClearVision.Product.Infrastructure.Operators.GapMeasurementCore`
+- `type:ClearVision.Product.Infrastructure.Operators.GapMeasurementImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.IndustrialCaliperKernel`
 - `type:ClearVision.Product.Infrastructure.Operators.MeasurementStatisticsHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
@@ -137,7 +144,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：连接器排针、引脚阵列、光栅条纹或散热鳍片的周期性相邻间隙均值、P95 与一致性标准差统计。
@@ -154,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

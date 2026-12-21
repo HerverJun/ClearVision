@@ -14,8 +14,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "line-measure",
     Keywords = new[] { "直线", "线段", "角度", "霍夫", "Line", "Hough", "FitLine", "GaussianDerivative", "Steger" },
-    Version = "1.3.0"
+    Version = "1.4.0"
 )]
+[OperatorImageContractProvider(typeof(LineMeasurementImageContractProvider))]
 [AlgorithmInfo(
     Name = "霍夫初值引导的多截面 Steger 高斯导数卡尺重采样与正交 IRLS 直线计量",
     CoreApi = "LineMeasurementCore（多截面高斯导数重采样）, GeometryRefinementKernel.RefineLine（正交 IRLS 精化）, IndustrialCaliperKernel.SampleBandProfile, MeasurementEvidenceFactory, Cv2.Canny / HoughLines / HoughLinesP / FitLine",
@@ -41,6 +42,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorGenerationDependency(typeof(LineMeasurementCore))]
+[OperatorGenerationDependency(typeof(LineMeasurementImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(GeometryRefinementKernel))]
@@ -81,11 +85,6 @@ public class LineMeasurementOperator : OperatorBase
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
-        }
-
         var validation = ValidateParameters(@operator);
         if (!validation.IsValid)
         {
@@ -93,24 +92,42 @@ public class LineMeasurementOperator : OperatorBase
                 validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid line measurement parameters"));
         }
 
-        var method = LineMeasurementCore.ResolveMethod(GetStringParam(@operator, "Method", "ProbabilisticHough"))!;
-        _ = TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold);
+        if (!LineMeasurementCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        if (!TryGetInputImage(inputs, LineMeasurementCore.ImageInputPort, out var imageWrapper) || imageWrapper == null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
+        }
+
+        _ = LineMeasurementCore.TryReadStrictStringParam(@operator, "Method", "ProbabilisticHough", out var rawMethod);
+        var method = LineMeasurementCore.ResolveMethod(rawMethod)!;
+        _ = LineMeasurementCore.TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold);
         var minLength = 50.0;
         var maxGap = 10.0;
         if (!method.Equals("HoughLines", StringComparison.OrdinalIgnoreCase))
         {
-            _ = TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out minLength);
-            _ = TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out maxGap);
+            _ = LineMeasurementCore.TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out minLength);
+            _ = LineMeasurementCore.TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out maxGap);
         }
 
-        var fitLoss = ResolveFitLoss(GetStringParam(@operator, "FitLoss", "L2"))!.Value;
-        var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"))!.Value;
+        _ = LineMeasurementCore.TryReadStrictStringParam(@operator, "FitLoss", "L2", out var rawFitLoss);
+        var fitLoss = LineMeasurementCore.ResolveFitLoss(rawFitLoss)!.Value;
+        _ = LineMeasurementCore.TryReadStrictStringParam(@operator, "EdgeModel", "Legacy", out var rawEdgeModel);
+        var edgeModel = LineMeasurementCore.ResolveEdgeModel(rawEdgeModel)!.Value;
         var sigmaPx = 1.2;
         var edgeThreshold = 18.0;
         if (edgeModel == LineEdgeRefinementModel.GaussianDerivative)
         {
-            _ = TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out sigmaPx);
-            _ = TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out edgeThreshold);
+            _ = LineMeasurementCore.TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out sigmaPx);
+            _ = LineMeasurementCore.TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out edgeThreshold);
         }
 
         var src = imageWrapper.GetMat();
@@ -119,9 +136,17 @@ public class LineMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("无法解码输入图像"));
         }
 
+        if (src.Width > LineMeasurementCore.MaxSupportedCanvasDimension ||
+            src.Height > LineMeasurementCore.MaxSupportedCanvasDimension)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"Input image dimensions ({src.Width}x{src.Height}) exceed maximum supported size ({LineMeasurementCore.MaxSupportedCanvasDimension}px)"));
+        }
+
         var caliperOptions = new CaliperRefinementOptions(edgeModel, sigmaPx, edgeThreshold);
 
-        using var gray = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        using var gray = EnsureWorkingGray8(luma);
         using var edges = new Mat();
         Cv2.Canny(gray, edges, 50, 150);
 
@@ -159,14 +184,16 @@ public class LineMeasurementOperator : OperatorBase
             return Task.FromResult(failure);
         }
 
-        Mat? resultImage = OperatorImageDepthHelper.EnsureBgrColor(src);
+        Mat? resultImage = EnsureDepthSafeBgr8Canvas(src, gray);
         try
         {
             foreach (var lineResult in lineResults)
             {
-                var pt1 = new Point((int)Math.Round(lineResult.Line.StartX), (int)Math.Round(lineResult.Line.StartY));
-                var pt2 = new Point((int)Math.Round(lineResult.Line.EndX), (int)Math.Round(lineResult.Line.EndY));
-                Cv2.Line(resultImage, pt1, pt2, new Scalar(0, 255, 0), 2);
+                var x1 = RoundCoordClamped(lineResult.Line.StartX, resultImage.Width);
+                var y1 = RoundCoordClamped(lineResult.Line.StartY, resultImage.Height);
+                var x2 = RoundCoordClamped(lineResult.Line.EndX, resultImage.Width);
+                var y2 = RoundCoordClamped(lineResult.Line.EndY, resultImage.Height);
+                DrawSafeLineSegment(resultImage, x1, y1, x2, y2, new Scalar(0, 255, 0), 2);
             }
 
             var firstLine = lineResults[0];
@@ -249,37 +276,52 @@ public class LineMeasurementOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var method = LineMeasurementCore.ResolveMethod(GetStringParam(@operator, "Method", "ProbabilisticHough"));
+        if (!LineMeasurementCore.TryReadStrictStringParam(@operator, "Method", "ProbabilisticHough", out var rawMethod))
+        {
+            return ValidationResult.Invalid("Method must be HoughLines, ProbabilisticHough or FitLine");
+        }
+
+        var method = LineMeasurementCore.ResolveMethod(rawMethod);
         if (method == null)
         {
             return ValidationResult.Invalid("Method must be HoughLines, ProbabilisticHough or FitLine");
         }
 
-        if (!TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold) || threshold < 1)
+        if (!LineMeasurementCore.TryReadStrictIntParam(@operator, "Threshold", 100, out var threshold) || threshold < 1)
         {
             return ValidationResult.Invalid("累加阈值必须是大于等于 1 的有效整数");
         }
 
         if (!method.Equals("HoughLines", StringComparison.OrdinalIgnoreCase))
         {
-            if (!TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out var minLength) || !double.IsFinite(minLength) || minLength < 0)
+            if (!LineMeasurementCore.TryReadStrictDoubleParam(@operator, "MinLength", 50.0, out var minLength) || !double.IsFinite(minLength) || minLength < 0)
             {
                 return ValidationResult.Invalid("最小长度必须是非负有限数");
             }
 
-            if (!TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out var maxGap) || !double.IsFinite(maxGap) || maxGap < 0)
+            if (!LineMeasurementCore.TryReadStrictDoubleParam(@operator, "MaxGap", 10.0, out var maxGap) || !double.IsFinite(maxGap) || maxGap < 0)
             {
                 return ValidationResult.Invalid("最大间隙必须是非负有限数");
             }
         }
 
-        var fitLoss = ResolveFitLoss(GetStringParam(@operator, "FitLoss", "L2"));
+        if (!LineMeasurementCore.TryReadStrictStringParam(@operator, "FitLoss", "L2", out var rawFitLoss))
+        {
+            return ValidationResult.Invalid("FitLoss must be L2, Huber or Welsch");
+        }
+
+        var fitLoss = LineMeasurementCore.ResolveFitLoss(rawFitLoss);
         if (fitLoss == null)
         {
             return ValidationResult.Invalid("FitLoss must be L2, Huber or Welsch");
         }
 
-        var edgeModel = LineMeasurementCore.ResolveEdgeModel(GetStringParam(@operator, "EdgeModel", "Legacy"));
+        if (!LineMeasurementCore.TryReadStrictStringParam(@operator, "EdgeModel", "Legacy", out var rawEdgeModel))
+        {
+            return ValidationResult.Invalid("EdgeModel must be Legacy or GaussianDerivative");
+        }
+
+        var edgeModel = LineMeasurementCore.ResolveEdgeModel(rawEdgeModel);
         if (edgeModel == null)
         {
             return ValidationResult.Invalid("EdgeModel must be Legacy or GaussianDerivative");
@@ -287,13 +329,13 @@ public class LineMeasurementOperator : OperatorBase
 
         if (edgeModel == LineEdgeRefinementModel.GaussianDerivative)
         {
-            if (!TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out var sigmaPx) ||
+            if (!LineMeasurementCore.TryReadStrictDoubleParam(@operator, "SigmaPx", 1.2, out var sigmaPx) ||
                 !double.IsFinite(sigmaPx) || sigmaPx < 0.5 || sigmaPx > 10.0)
             {
                 return ValidationResult.Invalid("SigmaPx must be between 0.5 and 10.0");
             }
 
-            if (!TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out var edgeThreshold) ||
+            if (!LineMeasurementCore.TryReadStrictDoubleParam(@operator, "EdgeThreshold", 18.0, out var edgeThreshold) ||
                 !double.IsFinite(edgeThreshold) || edgeThreshold < 1.0 || edgeThreshold > 255.0)
             {
                 return ValidationResult.Invalid("EdgeThreshold must be between 1.0 and 255.0");
@@ -303,39 +345,127 @@ public class LineMeasurementOperator : OperatorBase
         return ValidationResult.Valid();
     }
 
-    private static bool TryReadStrictDoubleParam(Operator @operator, string name, double defaultValue, out double value)
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {
-        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (param == null || param.Value == null)
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
         {
-            value = defaultValue;
-            return true;
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
         }
 
-        return LineMeasurementCore.TryParseStrictDouble(param.Value, out value);
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
     }
 
-    private static bool TryReadStrictIntParam(Operator @operator, string name, int defaultValue, out int value)
+    private static Mat EnsureWorkingGray8(Mat luma)
     {
-        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (param == null || param.Value == null)
+        if (luma.Depth() == MatType.CV_8U && luma.Channels() == 1)
         {
-            value = defaultValue;
-            return true;
+            return luma.Clone();
         }
 
-        return LineMeasurementCore.TryParseStrictInt(param.Value, out value);
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+            return gray8;
+        }
+
+        var range = maxVal - minVal;
+        var scale = 255.0 / range;
+        if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+        }
+        else
+        {
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+            }
+            else
+            {
+                Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            }
+        }
+
+        return gray8;
     }
 
-    private static GeometryRefinementLoss? ResolveFitLoss(string? raw)
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src, Mat gray8)
     {
-        return raw?.Trim().ToLowerInvariant() switch
+        if (src.Depth() == MatType.CV_8U)
         {
-            "l2" => GeometryRefinementLoss.L2,
-            "huber" => GeometryRefinementLoss.Huber,
-            "welsch" => GeometryRefinementLoss.Welsch,
-            _ => null
-        };
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
+
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
+    }
+
+    private static int RoundCoordClamped(double value, int maxExtent)
+    {
+        if (!double.IsFinite(value))
+        {
+            return 0;
+        }
+
+        var upper = Math.Max(0, maxExtent - 1);
+        return (int)Math.Clamp(Math.Round(value), 0.0, upper);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        var pad = Math.Max(2, thickness);
+        foreach (var seg in LineMeasurementCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+            {
+                continue;
+            }
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
     }
 
     private static List<LineMeasurementResult> DetectHoughLines(

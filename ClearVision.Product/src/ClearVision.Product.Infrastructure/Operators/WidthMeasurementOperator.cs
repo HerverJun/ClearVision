@@ -22,8 +22,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "沿平行边缘或参考直线执行多扫描亚像素卡尺测宽，并支持 MAD 鲁棒离群剔除。",
     CategoryId = OperatorCategoryId.Measurement,
     IconName = "ruler",
-    Keywords = new[] { "width", "thickness", "gap", "distance" }
+    Keywords = new[] { "width", "thickness", "gap", "distance" },
+    Version = "1.1.0"
 )]
+[OperatorImageContractProvider(typeof(WidthMeasurementImageContractProvider))]
 [AlgorithmInfo(
     Name = "双参考线引导的多截面物理空间高斯导数卡尺测宽与跨扫描一致性配对",
     CoreApi = "WidthMeasurementCore（BuildReferenceScanPairs / DetectPhysicalStepEdges / SelectConsistentEdgePairsAcrossScans / ComputeSummary 多扫描一致性测宽）, IndustrialCaliperKernel.SampleBandProfile, Cv2.Canny/HoughLinesP",
@@ -49,6 +51,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [OperatorGenerationDependency(typeof(WidthMeasurementCore))]
+[OperatorGenerationDependency(typeof(WidthMeasurementImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(CaliperMeasurementEngine))]
 [OperatorGenerationDependency(typeof(IndustrialCaliperKernel))]
 [OperatorGenerationDependency(typeof(MeasurementStatisticsHelper))]
@@ -96,6 +101,16 @@ public class WidthMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(message));
         }
 
+        if (!WidthMeasurementCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
@@ -107,16 +122,23 @@ public class WidthMeasurementOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
-        var mode = GetStringParam(@operator, "MeasureMode", "AutoEdge");
+        if (src.Width > WidthMeasurementCore.MaxSupportedCanvasDimension ||
+            src.Height > WidthMeasurementCore.MaxSupportedCanvasDimension)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"Input image dimensions ({src.Width}x{src.Height}) exceed maximum supported size ({WidthMeasurementCore.MaxSupportedCanvasDimension}px)"));
+        }
+
+        _ = WidthMeasurementCore.TryReadStrictStringParam(@operator, "MeasureMode", "AutoEdge", out var mode);
         var scanConfig = WidthMeasurementCore.ResolveScanConfig(@operator);
-        var direction = GetStringParam(@operator, "Direction", "Perpendicular");
+        _ = WidthMeasurementCore.TryReadStrictStringParam(@operator, "Direction", "Perpendicular", out var direction);
         var customAngle = 0.0;
         if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase))
         {
             _ = WidthMeasurementCore.TryReadStrictDoubleParam(@operator, "CustomAngle", 0.0, out customAngle);
         }
 
-        var robustMode = GetBoolParam(@operator, "RobustMode", true);
+        _ = WidthMeasurementCore.TryReadStrictBoolParam(@operator, "RobustMode", true, out var robustMode);
         var outlierSigmaK = 3.0;
         if (robustMode)
         {
@@ -127,7 +149,8 @@ public class WidthMeasurementOperator : OperatorBase
         var sampleCount = scanConfig.SampleCount;
         var multiScanCount = scanConfig.MultiScanCount;
 
-        using var gray = ConvertToGrayMat(src);
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        using var gray = EnsureWorkingGray8(luma);
 
         LineData line1;
         LineData line2;
@@ -135,10 +158,10 @@ public class WidthMeasurementOperator : OperatorBase
         if (mode.Equals("ManualLines", StringComparison.OrdinalIgnoreCase))
         {
             if (inputs == null ||
-                !inputs.TryGetValue("Line1", out var line1Obj) || !TryParseLine(line1Obj, out line1) ||
-                !inputs.TryGetValue("Line2", out var line2Obj) || !TryParseLine(line2Obj, out line2))
+                !inputs.TryGetValue(WidthMeasurementCore.Line1InputPort, out var line1Obj) || !WidthMeasurementCore.TryParseLine(line1Obj, out line1) ||
+                !inputs.TryGetValue(WidthMeasurementCore.Line2InputPort, out var line2Obj) || !WidthMeasurementCore.TryParseLine(line2Obj, out line2))
             {
-                return Task.FromResult(OperatorExecutionOutput.Failure("ManualLines mode requires Line1 and Line2 inputs"));
+                return Task.FromResult(OperatorExecutionOutput.Failure("ManualLines mode requires valid non-degenerate Line1 and Line2 inputs"));
             }
         }
         else
@@ -198,7 +221,7 @@ public class WidthMeasurementOperator : OperatorBase
                 $"[NoFeature] Robust valid sample count {summary.ValidSampleCount} is below MinValidSamples {minValidSamples}"));
         }
 
-        var resultImage = OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        var resultImage = EnsureDepthSafeBgr8Canvas(src, gray);
         DrawMeasurementOverlay(resultImage, line1, line2, measurements, summary.MeanWidth, summary.MinWidth, summary.MaxWidth);
 
         var output = CreateImageOutput(resultImage, "ImageWidth", "ImageHeight", new Dictionary<string, object>
@@ -229,10 +252,21 @@ public class WidthMeasurementOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var mode = GetStringParam(@operator, "MeasureMode", "AutoEdge");
+        if (!WidthMeasurementCore.TryReadStrictStringParam(@operator, "MeasureMode", "AutoEdge", out var mode))
+        {
+            return ValidationResult.Invalid("MeasureMode must be AutoEdge or ManualLines");
+        }
+
         var scanConfig = WidthMeasurementCore.ResolveScanConfig(@operator);
-        var direction = GetStringParam(@operator, "Direction", "Perpendicular");
-        var robustMode = GetBoolParam(@operator, "RobustMode", true);
+        if (!WidthMeasurementCore.TryReadStrictStringParam(@operator, "Direction", "Perpendicular", out var direction))
+        {
+            return ValidationResult.Invalid("Direction must be Perpendicular or Custom");
+        }
+
+        if (!WidthMeasurementCore.TryReadStrictBoolParam(@operator, "RobustMode", true, out var robustMode))
+        {
+            return ValidationResult.Invalid("RobustMode must be a boolean value");
+        }
 
         var customAngle = 0.0;
         if (direction.Equals("Custom", StringComparison.OrdinalIgnoreCase) &&
@@ -262,9 +296,92 @@ public class WidthMeasurementOperator : OperatorBase
             minValidSamples);
     }
 
-    private static Mat ConvertToGrayMat(Mat src)
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {
-        return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Mat EnsureWorkingGray8(Mat luma)
+    {
+        if (luma.Depth() == MatType.CV_8U && luma.Channels() == 1)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        var gray8 = new Mat();
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+            return gray8;
+        }
+
+        var range = maxVal - minVal;
+        var scale = 255.0 / range;
+        if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+        {
+            luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+        }
+        else
+        {
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+            }
+            else
+            {
+                Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            }
+        }
+
+        return gray8;
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src, Mat gray8)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
+        }
+
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
     }
 
     private static List<MeasurementSample> BuildMeasurementSamples(
@@ -426,8 +543,8 @@ public class WidthMeasurementOperator : OperatorBase
 
     private static void DrawMeasurementOverlay(Mat image, LineData line1, LineData line2, IReadOnlyList<MeasurementSample> measurements, double mean, double min, double max)
     {
-        Cv2.Line(image, new Point((int)line1.StartX, (int)line1.StartY), new Point((int)line1.EndX, (int)line1.EndY), new Scalar(0, 255, 0), 2);
-        Cv2.Line(image, new Point((int)line2.StartX, (int)line2.StartY), new Point((int)line2.EndX, (int)line2.EndY), new Scalar(255, 200, 0), 2);
+        DrawSafeLineSegment(image, RoundCoordClamped(line1.StartX, image.Width), RoundCoordClamped(line1.StartY, image.Height), RoundCoordClamped(line1.EndX, image.Width), RoundCoordClamped(line1.EndY, image.Height), new Scalar(0, 255, 0), 2);
+        DrawSafeLineSegment(image, RoundCoordClamped(line2.StartX, image.Width), RoundCoordClamped(line2.StartY, image.Height), RoundCoordClamped(line2.EndX, image.Width), RoundCoordClamped(line2.EndY, image.Height), new Scalar(255, 200, 0), 2);
 
         var step = Math.Max(1, measurements.Count / 6);
         for (var i = 0; i < measurements.Count; i += step)
@@ -437,89 +554,101 @@ public class WidthMeasurementOperator : OperatorBase
             var end = sample.UsedSubpixel ? sample.EndEdge : sample.ReferenceEnd;
             var color = sample.UsedSubpixel ? new Scalar(0, 0, 255) : new Scalar(0, 165, 255);
 
-            Cv2.Line(
-                image,
-                new Point((int)Math.Round(start.X), (int)Math.Round(start.Y)),
-                new Point((int)Math.Round(end.X), (int)Math.Round(end.Y)),
-                color,
-                1);
+            var sx = RoundCoordClamped(start.X, image.Width);
+            var sy = RoundCoordClamped(start.Y, image.Height);
+            var ex = RoundCoordClamped(end.X, image.Width);
+            var ey = RoundCoordClamped(end.Y, image.Height);
 
-            Cv2.Circle(image, new Point((int)Math.Round(start.X), (int)Math.Round(start.Y)), 2, color, -1);
-            Cv2.Circle(image, new Point((int)Math.Round(end.X), (int)Math.Round(end.Y)), 2, color, -1);
+            DrawSafeLineSegment(image, sx, sy, ex, ey, color, 1);
+            DrawSafeCircle(image, sx, sy, 2, color, -1);
+            DrawSafeCircle(image, ex, ey, 2, color, -1);
         }
 
-        Cv2.PutText(
+        DrawSafeText(
             image,
             $"Width Mean:{mean:F2}px Min:{min:F2}px Max:{max:F2}px",
-            new Point(8, 24),
+            8,
+            24,
             HersheyFonts.HersheySimplex,
             0.6,
             new Scalar(255, 255, 255),
             2);
     }
 
-    private static bool TryParseLine(object? obj, out LineData line)
+    private static int RoundCoordClamped(double value, int maxExtent)
     {
-        line = new LineData();
-        if (obj == null)
+        if (!double.IsFinite(value))
         {
-            return false;
+            return 0;
         }
 
-        if (obj is LineData lineData)
-        {
-            line = lineData;
-            return true;
-        }
-
-        if (obj is IDictionary<string, object> dict)
-        {
-            if (TryGetFloat(dict, "StartX", out var sx) &&
-                TryGetFloat(dict, "StartY", out var sy) &&
-                TryGetFloat(dict, "EndX", out var ex) &&
-                TryGetFloat(dict, "EndY", out var ey))
-            {
-                line = new LineData(sx, sy, ex, ey);
-                return true;
-            }
-
-            if (TryGetFloat(dict, "X1", out sx) &&
-                TryGetFloat(dict, "Y1", out sy) &&
-                TryGetFloat(dict, "X2", out ex) &&
-                TryGetFloat(dict, "Y2", out ey))
-            {
-                line = new LineData(sx, sy, ex, ey);
-                return true;
-            }
-        }
-
-        if (obj is IDictionary legacy)
-        {
-            var normalized = legacy.Cast<DictionaryEntry>()
-                .Where(e => e.Key != null)
-                .ToDictionary(e => e.Key!.ToString() ?? string.Empty, e => e.Value ?? 0f, StringComparer.OrdinalIgnoreCase);
-            return TryParseLine(normalized, out line);
-        }
-
-        return false;
+        var upper = Math.Max(0, maxExtent - 1);
+        return (int)Math.Clamp(Math.Round(value), 0.0, upper);
     }
 
-    private static bool TryGetFloat(IDictionary<string, object> dict, string key, out float value)
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
     {
-        value = 0;
-        if (!dict.TryGetValue(key, out var raw) || raw == null)
+        var pad = Math.Max(2, thickness);
+        foreach (var seg in WidthMeasurementCore.BisectLineSegment(x1, y1, x2, y2))
         {
-            return false;
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+            {
+                continue;
+            }
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeCircle(Mat canvas, int cx, int cy, int radius, Scalar color, int thickness)
+    {
+        var pad = Math.Max(2, radius + Math.Max(1, thickness));
+        var minX = Math.Max(0, cx - pad);
+        var minY = Math.Max(0, cy - pad);
+        var maxX = Math.Min(canvas.Width, cx + pad + 1);
+        var maxY = Math.Min(canvas.Height, cy + pad + 1);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
         }
 
-        return raw switch
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.Circle(local, new Point(cx - minX, cy - minY), radius, color, thickness);
+    }
+
+    private static void DrawSafeText(
+        Mat canvas,
+        string text,
+        int x,
+        int y,
+        HersheyFonts fontFace,
+        double fontScale,
+        Scalar color,
+        int thickness)
+    {
+        var textSize = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, x - pad);
+        var minY = Math.Max(0, y - textSize.Height - pad);
+        var maxX = Math.Min(canvas.Width, x + textSize.Width + pad);
+        var maxY = Math.Min(canvas.Height, y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
         {
-            float f => float.IsFinite(f) && (value = f) == f,
-            double d => double.IsFinite(d) && (value = (float)d) == (float)d,
-            int i => (value = i) == i,
-            long l => (value = l) == l,
-            _ => float.TryParse(raw.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value) && float.IsFinite(value)
-        };
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(x - minX, y - minY), fontFace, fontScale, color, thickness);
     }
 
     private sealed record MeasurementSample(

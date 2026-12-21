@@ -304,6 +304,176 @@ public class GapMeasurementOperatorTests
             sut.ExecuteAsync(CreateOperator(), new Dictionary<string, object> { { "Image", cancelImg } }, cts.Token));
     }
 
+    [Theory]
+    [InlineData("CV_16SC3")]
+    [InlineData("CV_16SC4")]
+    [InlineData("CV_64FC3")]
+    [InlineData("CV_64FC4")]
+    public async Task ExecuteAsync_WithMultiChannel16SOr64FInput_ShouldMeasureWithoutCvtColorCrash(string matTypeName)
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "RobustMode", true }
+        });
+
+        var matType = matTypeName switch
+        {
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_16SC4" => MatType.CV_16SC4,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName), matTypeName, null)
+        };
+        using var src = new Mat(60, 140, matType, new Scalar(10, 10, 10, 255));
+        Cv2.Rectangle(src, new Rect(20, 8, 10, 44), new Scalar(230, 230, 230, 255), -1);
+        Cv2.Rectangle(src, new Rect(50, 8, 10, 44), new Scalar(230, 230, 230, 255), -1);
+        Cv2.Rectangle(src, new Rect(80, 8, 10, 44), new Scalar(230, 230, 230, 255), -1);
+
+        using var image = new ImageWrapper(src.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var gaps = result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject;
+        gaps.Should().HaveCount(2);
+        gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+        using var outWrapper = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outWrapper.GetMat().Type().Should().Be(MatType.CV_8UC3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatOrDoubleImage_ShouldFailWithImageNonFiniteInput()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Direction", "Horizontal" } });
+
+        using (var nanMat = new Mat(40, 80, MatType.CV_32FC1, new Scalar(50.0)))
+        {
+            nanMat.Set(10, 10, float.NaN);
+            using var image = new ImageWrapper(nanMat.Clone());
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+
+        using (var infMat = new Mat(40, 80, MatType.CV_64FC1, new Scalar(50.0)))
+        {
+            infMat.Set(10, 10, double.PositiveInfinity);
+            using var image = new ImageWrapper(infMat.Clone());
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedChannelsOrDepth_ShouldFailWithContractCode()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Direction", "Horizontal" } });
+
+        using (var twoCh = new Mat(40, 80, MatType.CV_8UC2, new Scalar(10, 20)))
+        {
+            using var image = new ImageWrapper(twoCh.Clone());
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+        }
+
+        using (var s8 = new Mat(40, 80, MatType.CV_8SC1, new Scalar(10)))
+        {
+            using var image = new ImageWrapper(s8.Clone());
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+
+        using (var s32 = new Mat(40, 80, MatType.CV_32SC1, new Scalar(10)))
+        {
+            using var image = new ImageWrapper(s32.Clone());
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithPointsOnlyAndExtraInjectedKeys_ShouldSucceed()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Direction", "Horizontal" } });
+        var inputs = new Dictionary<string, object>
+        {
+            { "Points", new List<Position> { new(10, 20), new(30, 20), new(50, 20) } },
+            { "Direction", "Horizontal" },
+            { "MinGap", 5.0 },
+            { "__spatial_context__", "spatial-metadata" }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject.Should().Equal(20.0, 20.0);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithImageAndExtraInjectedKeys_ShouldSucceed()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object> { { "Direction", "Horizontal" } });
+
+        using var src = new Mat(60, 120, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(src, new Rect(20, 8, 10, 44), new Scalar(220), -1);
+        Cv2.Rectangle(src, new Rect(50, 8, 10, 44), new Scalar(220), -1);
+        Cv2.Rectangle(src, new Rect(80, 8, 10, 44), new Scalar(220), -1);
+
+        using var image = new ImageWrapper(src.Clone());
+        var inputs = new Dictionary<string, object>
+        {
+            { "image", image },
+            { "Direction", "Horizontal" },
+            { "MinGap", 10.0 },
+            { "__spatial_context__", "spatial-metadata" }
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var gaps = result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject;
+        gaps.Should().HaveCount(2);
+        gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+        inputs.Should().ContainKey("Image");
+        inputs.Should().ContainKey("__spatial_context__");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithWide20000x64Canvas_ShouldMeasureAndDrawWithoutOverflow()
+    {
+        var sut = CreateSut();
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Direction", "Horizontal" },
+            { "RobustMode", true }
+        });
+
+        using var wide = new Mat(64, 20_000, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(wide, new Rect(18_200, 8, 10, 48), new Scalar(230), -1);
+        Cv2.Rectangle(wide, new Rect(18_230, 8, 10, 48), new Scalar(230), -1);
+        Cv2.Rectangle(wide, new Rect(18_260, 8, 10, 48), new Scalar(230), -1);
+
+        using var image = new ImageWrapper(wide.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { { "Image", image } });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var gaps = result.OutputData!["Gaps"].Should().BeOfType<List<double>>().Subject;
+        gaps.Should().HaveCount(2);
+        gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+        using var outWrapper = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outWrapper.GetMat().Cols.Should().Be(20_000);
+        outWrapper.GetMat().Rows.Should().Be(64);
+    }
+
     private static GapMeasurementOperator CreateSut()
     {
         return new GapMeasurementOperator(Substitute.For<ILogger<GapMeasurementOperator>>());

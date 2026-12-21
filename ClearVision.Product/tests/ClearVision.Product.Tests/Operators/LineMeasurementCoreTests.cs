@@ -2,6 +2,7 @@ using System.Reflection;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -286,12 +287,23 @@ public class LineMeasurementCoreTests
             .ToArray();
 
         dependencies.Should().Contain(typeof(LineMeasurementCore));
+        dependencies.Should().Contain(typeof(LineMeasurementImageContractProvider));
+        dependencies.Should().Contain(typeof(ImageContractVariantFactory));
+        dependencies.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
         dependencies.Should().Contain(typeof(CaliperMeasurementEngine));
         dependencies.Should().Contain(typeof(IndustrialCaliperKernel));
         dependencies.Should().Contain(typeof(GeometryRefinementKernel));
         dependencies.Should().Contain(typeof(MeasurementGeometryHelper));
         dependencies.Should().Contain(typeof(MeasurementEvidenceFactory));
         dependencies.Should().Contain(typeof(OperatorImageDepthHelper));
+
+        var meta = type.GetCustomAttribute<OperatorMetaAttribute>(inherit: false);
+        meta.Should().NotBeNull();
+        meta!.Version.Should().Be("1.4.0");
+
+        var contractProvider = type.GetCustomAttribute<OperatorImageContractProviderAttribute>(inherit: false);
+        contractProvider.Should().NotBeNull();
+        contractProvider!.ProviderType.Should().Be(typeof(LineMeasurementImageContractProvider));
 
         var rules = type.GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false)
             .ToDictionary(static attr => attr.Parameter, StringComparer.OrdinalIgnoreCase);
@@ -304,6 +316,125 @@ public class LineMeasurementCoreTests
         rules["SigmaPx"].IgnoredWhenAll.Should().Contain("EdgeModel!=GaussianDerivative");
         rules.Should().ContainKey("EdgeThreshold");
         rules["EdgeThreshold"].IgnoredWhenAll.Should().Contain("EdgeModel!=GaussianDerivative");
+    }
+
+    [Fact]
+    public void ImageContractProvider_ShouldDeclareExact28VariantsWithoutMinMaxPolicy()
+    {
+        var provider = new LineMeasurementImageContractProvider();
+        var contracts = provider.GetContracts(OperatorType.LineMeasurement, ["Image"], OperatorLifecycle.Stable);
+
+        contracts.Should().HaveCount(1);
+        var contract = contracts[0];
+        contract.InputPort.Should().Be("Image");
+        contract.ImplicitConversionPolicy.Should().NotContain("MinMax");
+        contract.Variants.Should().HaveCount(28);
+        contract.Variants.Should().NotContain(v => v.Verification == ImageContractVerification.Unknown);
+
+        var allowed = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Allowed).ToList();
+        var rejected = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Rejected).ToList();
+        allowed.Should().HaveCount(15);
+        rejected.Should().HaveCount(13);
+
+        allowed.Single(v => v.Depth == "CV_8U" && v.Channels == 1).Verification
+            .Should().Be(ImageContractVerification.VerifiedSupport);
+        allowed.Where(v => !(v.Depth == "CV_8U" && v.Channels == 1))
+            .Should().OnlyContain(v => v.Verification == ImageContractVerification.VerifiedConversion);
+        allowed.Where(v => v.Depth is "CV_32F" or "CV_64F")
+            .Should().OnlyContain(v =>
+                v.InputValuePolicy == ImageContractInputValuePolicy.RejectNonFinite &&
+                v.FailureCode == "IMAGE_NONFINITE_INPUT");
+
+        rejected.Where(v => v.Channels == 2 && v.Depth is not ("CV_8S" or "CV_32S"))
+            .Should().HaveCount(5)
+            .And.OnlyContain(v => v.FailureCode == "IMAGE_CHANNELS_UNSUPPORTED");
+        rejected.Where(v => v.Depth is "CV_8S" or "CV_32S")
+            .Should().HaveCount(8)
+            .And.OnlyContain(v => v.FailureCode == "IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Theory]
+    [InlineData("1,000")]
+    [InlineData("1,234.5")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    public void TryParseStrictDouble_ShouldRejectThousandsSeparatorsAndNonFiniteStrings(string raw)
+    {
+        LineMeasurementCore.TryParseStrictDouble(raw, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryParseStrictNumeric_ShouldRejectBooleanValues()
+    {
+        LineMeasurementCore.TryParseStrictDouble(true, out _).Should().BeFalse();
+        LineMeasurementCore.TryParseStrictDouble(false, out _).Should().BeFalse();
+        LineMeasurementCore.TryParseStrictInt(true, out _).Should().BeFalse();
+        LineMeasurementCore.TryParseStrictInt(false, out _).Should().BeFalse();
+
+        var sut = new LineMeasurementOperator(Substitute.For<ILogger<LineMeasurementOperator>>());
+
+        var boolThreshold = new Operator("line-bool-th", OperatorType.LineMeasurement, 0, 0);
+        boolThreshold.AddParameter(TestHelpers.CreateParameter("Threshold", true, "int"));
+        sut.ValidateParameters(boolThreshold).IsValid.Should().BeFalse();
+
+        var commaMinLength = new Operator("line-comma-len", OperatorType.LineMeasurement, 0, 0);
+        commaMinLength.AddParameter(TestHelpers.CreateParameter("MinLength", "1,000", "double"));
+        sut.ValidateParameters(commaMinLength).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryNormalizeInputPorts_ShouldNormalizeInPlaceRejectConflictsAndPreserveExtensionKeys()
+    {
+        var imgToken = new object();
+        var ctxToken = new object();
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["image"] = imgToken,
+            ["Method"] = "ProbabilisticHough",
+            ["FitLoss"] = "Huber",
+            ["__spatial_context__"] = ctxToken
+        };
+
+        var ok = LineMeasurementCore.TryNormalizeInputPorts(inputs, out var error);
+
+        ok.Should().BeTrue(error);
+        inputs.Should().ContainKey("Image");
+        inputs.Should().NotContainKey("image");
+        inputs["Image"].Should().BeSameAs(imgToken);
+        inputs["Method"].Should().Be("ProbabilisticHough");
+        inputs["FitLoss"].Should().Be("Huber");
+        inputs["__spatial_context__"].Should().BeSameAs(ctxToken);
+
+        var conflicting = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Image"] = imgToken,
+            ["image"] = imgToken
+        };
+        LineMeasurementCore.TryNormalizeInputPorts(conflicting, out var conflictError).Should().BeFalse();
+        conflictError.Should().Contain("Image");
+    }
+
+    [Fact]
+    public void BisectLineSegment_ShouldKeepShortSegmentsAndSplitWideSegments()
+    {
+        var shortSegs = LineMeasurementCore.BisectLineSegment(10, 20, 200, 150, maxSpan: 8192);
+        shortSegs.Should().HaveCount(1);
+        shortSegs[0].Should().Be(new LineDrawSegment(10, 20, 200, 150));
+
+        var wideSegs = LineMeasurementCore.BisectLineSegment(0, 40, 19999, 40, maxSpan: 8192);
+        wideSegs.Count.Should().BeGreaterOrEqualTo(4);
+        wideSegs.First().X1.Should().Be(0);
+        wideSegs.Last().X2.Should().Be(19999);
+        for (var i = 0; i < wideSegs.Count; i++)
+        {
+            Math.Abs((long)wideSegs[i].X2 - wideSegs[i].X1).Should().BeLessOrEqualTo(8192);
+            Math.Abs((long)wideSegs[i].Y2 - wideSegs[i].Y1).Should().BeLessOrEqualTo(8192);
+            if (i > 0)
+            {
+                wideSegs[i].X1.Should().Be(wideSegs[i - 1].X2);
+                wideSegs[i].Y1.Should().Be(wideSegs[i - 1].Y2);
+            }
+        }
     }
 
     private static double[] BuildStepProfile(int count, double pitchPx, double edgePx, double leftIntensity, double rightIntensity, double blurSigmaPx)

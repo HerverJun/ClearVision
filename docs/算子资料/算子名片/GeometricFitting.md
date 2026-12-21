@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `Measurement` |
 | 分类 (Category) | 测量 |
 | 分类顺序 (CategoryOrder) | 7 |
-| 版本 (Version) | `1.2.0` |
+| 版本 (Version) | `1.3.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -39,19 +39,19 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `DevernaySubpixelEdgeEngine, GeometricFittingEngine (FitLine 正交TLS / FitCircle 加权Taubin+阻尼Gauss-Newton / FitEllipse 加权Halíř-Flusser+Sampson IRLS), Cv2.FindContours`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.FindContours`
-- `Cv2.DrawContours`
+- `Cv2.Split`
+- `Cv2.Add`
+- `Cv2.MinMaxLoc`
+- `Cv2.Compare`
+- `Cv2.Circle`
 - `Cv2.Line`
 - `Cv2.Ellipse`
-- `Cv2.Circle`
-- `Cv2.CvtColor`
+- `Cv2.DrawContours`
 - `Cv2.FitLine`
 - `Cv2.FitEllipse`
 - `Cv2.ContourArea`
 - `Cv2.Resize`
-- `Cv2.Threshold`
-- `MeasurementStatisticsHelper.ComputeConfidenceFromUncertainty`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -96,13 +96,16 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U | 1, 3, 4 | Verified support for CV_8U, CV_16U, CV_16S, CV_32F, and CV_64F grayscale, BGR, and BGRA images. | Explicit color-to-gray conversion (BT.601 via Cv2.Split for CV_16SC3/C4 and CV_64FC3/C4); CV_8U stays native, higher depths use overflow-safe linear range scaling to [0, 255] CV_8UC1. | Visualization Image output is always CV_8UC3. | Consistent [0, 255] working luminance domain across ThresholdContour and SubpixelEdges paths. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1 | CV_8U C1 processes directly; C3/C4 convert via explicit grayscale luminance (BT.601 for CV_16S/CV_64F); higher depths scale linearly with overflow protection to [0, 255] CV_8UC1. | `Allowed` | `VerifiedSupport` | C3/C4 -> Gray (BT.601 for CV_16S/CV_64F); CV_16U/CV_16S/CV_32F/CV_64F -> overflow-safe affine range scaling to [0, 255] CV_8UC1 (constant image maps to 0). | Visualization Image output is always CV_8UC3; fitted geometry and residual statistics are double-precision values. | Consistent [0, 255] working luminance domain across ThresholdContour and Devernay SubpixelEdges paths. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | CV_8U C1 processes directly; C3/C4 convert via explicit grayscale luminance (BT.601 for CV_16S/CV_64F); higher depths scale linearly with overflow protection to [0, 255] CV_8UC1. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray (BT.601 for CV_16S/CV_64F); CV_16U/CV_16S/CV_32F/CV_64F -> overflow-safe affine range scaling to [0, 255] CV_8UC1 (constant image maps to 0). | Visualization Image output is always CV_8UC3; fitted geometry and residual statistics are double-precision values. | Consistent [0, 255] working luminance domain across ThresholdContour and Devernay SubpixelEdges paths. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | CV_8U C1 processes directly; C3/C4 convert via explicit grayscale luminance (BT.601 for CV_16S/CV_64F); higher depths scale linearly with overflow protection to [0, 255] CV_8UC1. | `Allowed` | `VerifiedConversion` | C3/C4 -> Gray (BT.601 for CV_16S/CV_64F); CV_16U/CV_16S/CV_32F/CV_64F -> overflow-safe affine range scaling to [0, 255] CV_8UC1 (constant image maps to 0). | Visualization Image output is always CV_8UC3; fitted geometry and residual statistics are double-precision values. | Consistent [0, 255] working luminance domain across ThresholdContour and Devernay SubpixelEdges paths. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout; expected 1, 3, or 4 channels. | `Rejected` | `VerifiedRejection` | None | No output; rejected before native execution. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Unsupported bit depth for geometric fitting image input. | `Rejected` | `VerifiedRejection` | None | No output; rejected before native execution. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_OPERATOR_AND_PACKAGE_TESTS` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -110,13 +113,18 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`09245FE5DAF57D7EAA95CBAF1E6962445A70C8D8B6E079A9621006840B2338DE`
+- 组合指纹 (Generation Fingerprint)：`C6F818444FB0D19B7989992398949CBE6042781F114504CD8ED83FE171B6FA8D`
 - `type:ClearVision.Product.Infrastructure.Operators.DevernaySubpixelEdgeEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCircleSolver`
+- `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingCore`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEllipseSolver`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingEngine`
+- `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingLineSolver`
 - `type:ClearVision.Product.Infrastructure.Operators.GeometricFittingMath`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -135,7 +143,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 12 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 16 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：承接卡尺、圆弧卡尺或亚像素边缘算子输出的点集（InputPoints），对含局部毛刺、遮挡离群点的直线、圆弧或椭圆进行高精度鲁棒几何拟合。
@@ -153,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -2,7 +2,6 @@
 // Blob检测算子 - 检测图像中的连通区域
 // 作者：蘅芜君
 
-using System.Globalization;
 using System.Runtime.InteropServices;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
@@ -21,7 +20,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "blob",
     Keywords = new[] { "连通域", "缺陷区域", "斑点", "面积提取", "缺陷分析", "Blob", "Connected components" },
-    Version = "1.3.0"
+    Version = "1.4.0"
 )]
 [AlgorithmInfo(
     Name = "多模式连通域特征分析与分水岭粘连拆分",
@@ -35,8 +34,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "HSV 颜色过滤仅支持 8 位三通道或四通道彩色主图/同尺寸参考图。", "输出 Blobs 与 BlobFeatures 为特征字典集合，不可直接作为 Region 或轮廓点集接入区域布尔算子。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(BlobDetectionImageContractProvider))]
 [OperatorGenerationDependency(typeof(BlobAnalysisEngine))]
 [OperatorGenerationDependency(typeof(BlobSegmentation))]
+[OperatorGenerationDependency(typeof(BlobDetectionCore))]
+[OperatorGenerationDependency(typeof(BlobDetectionImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorParameterRule("FeatureFilter", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ReasonCode = "BLOB_FEATURE_FILTER_OPTIONAL")]
 [OperatorParameterRule("BgKernelSize", DisabledWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, HiddenWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, IgnoredWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, ReasonCode = "BLOB_DYNAMIC_ONLY_IN_DYNAMIC_MODE")]
 [OperatorParameterRule("DynamicOffset", DisabledWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, HiddenWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, IgnoredWhenAll = new[] { "SegmentationMode!=DynamicLocal" }, ReasonCode = "BLOB_DYNAMIC_ONLY_IN_DYNAMIC_MODE")]
@@ -93,6 +98,11 @@ public class BlobDetectionOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        if (!BlobDetectionCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(normalizeError));
+        }
+
         if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required"));
@@ -101,32 +111,41 @@ public class BlobDetectionOperator : OperatorBase
         ImageWrapper? sourceWrapper = null;
         TryGetInputImage(inputs, "SourceImage", out sourceWrapper);
 
-        var minArea = GetFloatParam(@operator, "MinArea", 100f, min: 0);
-        var maxArea = GetFloatParam(@operator, "MaxArea", 100000f, min: 0);
-        var color = GetStringParam(@operator, "Color", "White");
-        var segmentationMode = GetStringParam(@operator, "SegmentationMode", "Otsu");
-        var bgKernelSize = GetIntParam(@operator, "BgKernelSize", 51, min: 3, max: 511);
-        var dynamicOffset = GetDoubleParam(@operator, "DynamicOffset", 15.0, min: 0.0, max: 255.0);
-        var morphOpenSize = GetIntParam(@operator, "MorphOpenSize", 0, min: 0, max: 31);
-        var enableWatershedSplit = GetBoolParam(@operator, "EnableWatershedSplit", false);
-        var watershedMinPeakDistance = GetIntParam(@operator, "WatershedMinPeakDistance", 15, min: 3, max: 255);
-        var watershedDistRatio = GetDoubleParam(@operator, "WatershedDistRatio", 0.45, min: 0.05, max: 0.95);
-        var excludeBorderBlobs = GetBoolParam(@operator, "ExcludeBorderBlobs", false);
-        var minCircularity = GetDoubleParam(@operator, "MinCircularity", 0.0, min: 0, max: 1.0);
-        var minConvexity = GetDoubleParam(@operator, "MinConvexity", 0.0, min: 0, max: 1.0);
-        var minInertiaRatio = GetDoubleParam(@operator, "MinInertiaRatio", 0.0, min: 0, max: 1.0);
-        var minRectangularity = GetDoubleParam(@operator, "MinRectangularity", 0.0, min: 0, max: 1.0);
-        var minOrientedRectangularity = GetDoubleParam(@operator, "MinOrientedRectangularity", 0.0, min: 0, max: 1.0);
-        var minEccentricity = GetDoubleParam(@operator, "MinEccentricity", 0.0, min: 0, max: 1.0);
-        var outputDetailedFeatures = GetBoolParam(@operator, "OutputDetailedFeatures", false);
-        var featureFilter = GetStringParam(@operator, "FeatureFilter", string.Empty);
-        var enableColorFilter = GetBoolParam(@operator, "EnableColorFilter", false);
-        var hueLow = GetIntParam(@operator, "HueLow", 0, 0, 180);
-        var hueHigh = GetIntParam(@operator, "HueHigh", 180, 0, 180);
-        var satLow = GetIntParam(@operator, "SatLow", 50, 0, 255);
-        var satHigh = GetIntParam(@operator, "SatHigh", 255, 0, 255);
-        var valLow = GetIntParam(@operator, "ValLow", 50, 0, 255);
-        var valHigh = GetIntParam(@operator, "ValHigh", 255, 0, 255);
+        if (!BlobDetectionCore.TryResolveParameters(@operator, out var parameters, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        var minArea = parameters.MinArea;
+        var maxArea = parameters.MaxArea;
+        var segmentationMode = parameters.SegmentationMode;
+        var bgKernelSize = parameters.BgKernelSize;
+        var dynamicOffset = parameters.DynamicOffset;
+        var morphOpenSize = parameters.MorphOpenSize;
+        var enableWatershedSplit = parameters.EnableWatershedSplit;
+        var watershedMinPeakDistance = parameters.WatershedMinPeakDistance;
+        var watershedDistRatio = parameters.WatershedDistRatio;
+        var excludeBorderBlobs = parameters.ExcludeBorderBlobs;
+        var minCircularity = parameters.MinCircularity;
+        var minConvexity = parameters.MinConvexity;
+        var minInertiaRatio = parameters.MinInertiaRatio;
+        var minRectangularity = parameters.MinRectangularity;
+        var minOrientedRectangularity = parameters.MinOrientedRectangularity;
+        var minEccentricity = parameters.MinEccentricity;
+        var outputDetailedFeatures = parameters.OutputDetailedFeatures;
+        var featureFilter = parameters.FeatureFilter;
+        var enableColorFilter = parameters.EnableColorFilter;
+        var hueLow = parameters.HueLow;
+        var hueHigh = parameters.HueHigh;
+        var satLow = parameters.SatLow;
+        var satHigh = parameters.SatHigh;
+        var valLow = parameters.ValLow;
+        var valHigh = parameters.ValHigh;
 
         var src = imageWrapper.GetMat();
         if (src.Empty())
@@ -134,11 +153,17 @@ public class BlobDetectionOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid"));
         }
 
-        CompiledFeatureFilter? compiledFeatureFilter = null;
-        if (!string.IsNullOrWhiteSpace(featureFilter) &&
-            !TryCompileFeatureFilter(featureFilter, out compiledFeatureFilter, out var compileError))
+        if (!BlobDetectionCore.IsCanvasDimensionSupported(src.Cols, src.Rows))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(FormatFeatureFilterError(compileError)));
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"Input image dimensions ({src.Cols}x{src.Rows}) exceed maximum supported canvas size ({BlobDetectionCore.MaxCanvasDimension})."));
+        }
+
+        BlobDetectionCompiledFeatureFilter? compiledFeatureFilter = null;
+        if (!string.IsNullOrWhiteSpace(featureFilter) &&
+            !BlobDetectionCore.TryCompileFeatureFilter(featureFilter, out compiledFeatureFilter, out var compileError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(BlobDetectionCore.FormatFeatureFilterError(compileError)));
         }
 
         var sourceMat = sourceWrapper?.GetMat() ?? src;
@@ -159,6 +184,11 @@ public class BlobDetectionOperator : OperatorBase
         {
             sourceMat = src;
         }
+        else if (!BlobDetectionCore.IsCanvasDimensionSupported(sourceMat.Cols, sourceMat.Rows))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(
+                $"Source image dimensions ({sourceMat.Cols}x{sourceMat.Rows}) exceed maximum supported canvas size ({BlobDetectionCore.MaxCanvasDimension})."));
+        }
 
         Mat? graySource = null;
         Mat? colorMask = null;
@@ -176,36 +206,38 @@ public class BlobDetectionOperator : OperatorBase
             using var gray = new Mat();
             ConvertToGrayPreserveDepth(src, gray);
 
-            var detectDarkObjects = color.Equals("Black", StringComparison.OrdinalIgnoreCase);
+            var detectDarkObjects = parameters.DetectDarkObjects;
+            var isDirectBinary = segmentationMode.Equals("DirectBinary", StringComparison.OrdinalIgnoreCase);
             using var binary = new Mat();
-            if (segmentationMode.Equals("DynamicLocal", StringComparison.OrdinalIgnoreCase))
+            using (var gray8U = EnsureGray8U(gray, isDirectBinary))
             {
-                using var gray8U = EnsureGray8U(gray);
-                var grayBytes = CopyMatToFlatByteArray(gray8U);
-                var segmented = BlobAnalysisEngine.SegmentDynamicLocal(
-                    grayBytes,
-                    gray.Cols,
-                    gray.Rows,
-                    bgKernelSize,
-                    dynamicOffset,
-                    detectDarkObjects,
-                    cancellationToken);
-                CopyFlatByteArrayToMat(segmented, gray.Cols, gray.Rows, binary);
-            }
-            else if (segmentationMode.Equals("DirectBinary", StringComparison.OrdinalIgnoreCase))
-            {
-                using var gray8U = EnsureGray8U(gray);
-                var grayBytes = CopyMatToFlatByteArray(gray8U);
-                var segmented = BlobAnalysisEngine.SegmentDirectBinary(
-                    grayBytes,
-                    gray.Cols,
-                    gray.Rows,
-                    detectDarkObjects);
-                CopyFlatByteArrayToMat(segmented, gray.Cols, gray.Rows, binary);
-            }
-            else
-            {
-                BlobSegmentation.ApplyOtsu(gray, binary, detectDarkObjects);
+                if (segmentationMode.Equals("DynamicLocal", StringComparison.OrdinalIgnoreCase))
+                {
+                    var grayBytes = CopyMatToFlatByteArray(gray8U);
+                    var segmented = BlobAnalysisEngine.SegmentDynamicLocal(
+                        grayBytes,
+                        gray8U.Cols,
+                        gray8U.Rows,
+                        bgKernelSize,
+                        dynamicOffset,
+                        detectDarkObjects,
+                        cancellationToken);
+                    CopyFlatByteArrayToMat(segmented, gray8U.Cols, gray8U.Rows, binary);
+                }
+                else if (segmentationMode.Equals("DirectBinary", StringComparison.OrdinalIgnoreCase))
+                {
+                    var grayBytes = CopyMatToFlatByteArray(gray8U);
+                    var segmented = BlobAnalysisEngine.SegmentDirectBinary(
+                        grayBytes,
+                        gray8U.Cols,
+                        gray8U.Rows,
+                        detectDarkObjects);
+                    CopyFlatByteArrayToMat(segmented, gray8U.Cols, gray8U.Rows, binary);
+                }
+                else
+                {
+                    BlobSegmentation.ApplyOtsu(gray8U, binary, detectDarkObjects);
+                }
             }
 
             if (morphOpenSize >= 3)
@@ -252,19 +284,7 @@ public class BlobDetectionOperator : OperatorBase
                     MatType.CV_32S);
             }
 
-            var resultImage = new Mat();
-            if (sourceMat!.Channels() == 1)
-            {
-                Cv2.CvtColor(sourceMat, resultImage, ColorConversionCodes.GRAY2BGR);
-            }
-            else if (sourceMat.Channels() == 4)
-            {
-                Cv2.CvtColor(sourceMat, resultImage, ColorConversionCodes.BGRA2BGR);
-            }
-            else
-            {
-                sourceMat.CopyTo(resultImage);
-            }
+            var resultImage = EnsureDepthSafeBgr8Canvas(sourceMat);
 
             var blobs = new List<Dictionary<string, object>>();
             var blobFeatures = new List<Dictionary<string, object>>();
@@ -495,16 +515,14 @@ public class BlobDetectionOperator : OperatorBase
                     blobFeatures.Add(legacyCompatibleFeature);
                 }
 
-                var offsetContour = contour.Select(p => new Point(p.X + rect.X, p.Y + rect.Y)).ToArray();
-                Cv2.DrawContours(resultImage, new[] { offsetContour }, -1, new Scalar(0, 255, 0), 2);
-                Cv2.Circle(resultImage, (int)Math.Round(centerX), (int)Math.Round(centerY), 3, new Scalar(0, 255, 0), -1);
+                DrawBlobOverlayOnSubMat(resultImage, rect, contour, centerX, centerY);
             }
 
             if (!string.IsNullOrWhiteSpace(filterError))
             {
                 resultImage.Dispose();
                 return Task.FromResult(OperatorExecutionOutput.Failure(
-                    FormatFeatureFilterError(filterError)));
+                    BlobDetectionCore.FormatFeatureFilterError(filterError)));
             }
 
             var additionalData = new Dictionary<string, object>
@@ -523,117 +541,190 @@ public class BlobDetectionOperator : OperatorBase
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        BlobDetectionCore.ValidateParameters(@operator);
+
+    private static void DrawBlobOverlayOnSubMat(Mat resultImage, Rect blobRect, Point[] localContour, double centerX, double centerY)
     {
-        var minArea = GetFloatParam(@operator, "MinArea", 100f);
-        var maxArea = GetFloatParam(@operator, "MaxArea", 100000f);
+        const int pad = 6;
+        var roiLeft = Math.Clamp(blobRect.X - pad, 0, resultImage.Cols - 1);
+        var roiTop = Math.Clamp(blobRect.Y - pad, 0, resultImage.Rows - 1);
+        var roiRight = Math.Clamp(blobRect.X + blobRect.Width + pad, roiLeft + 1, resultImage.Cols);
+        var roiBottom = Math.Clamp(blobRect.Y + blobRect.Height + pad, roiTop + 1, resultImage.Rows);
+        var roiRect = new Rect(roiLeft, roiTop, roiRight - roiLeft, roiBottom - roiTop);
 
-        if (minArea < 0 || maxArea < 0)
+        using var roi = new Mat(resultImage, roiRect);
+        var color = new Scalar(0, 255, 0);
+        var offsetX = blobRect.X - roiRect.X;
+        var offsetY = blobRect.Y - roiRect.Y;
+
+        for (var i = 0; i < localContour.Length; i++)
         {
-            return ValidationResult.Invalid("面积范围不能为负数");
+            var p1 = localContour[i];
+            var p2 = localContour[(i + 1) % localContour.Length];
+            var x1 = p1.X + offsetX;
+            var y1 = p1.Y + offsetY;
+            var x2 = p2.X + offsetX;
+            var y2 = p2.Y + offsetY;
+
+            if (Math.Abs((long)x2 - x1) <= BlobDetectionCore.LargeCanvasBisectSpan &&
+                Math.Abs((long)y2 - y1) <= BlobDetectionCore.LargeCanvasBisectSpan)
+            {
+                Cv2.Line(roi, new Point(x1, y1), new Point(x2, y2), color, 2);
+                continue;
+            }
+
+            foreach (var seg in BlobDetectionCore.BisectLineSegment(x1, y1, x2, y2))
+            {
+                Cv2.Line(roi, new Point(seg.X1, seg.Y1), new Point(seg.X2, seg.Y2), color, 2);
+            }
         }
 
-        if (minArea >= maxArea)
+        var localCx = Math.Clamp((int)Math.Round(centerX) - roiRect.X, 0, roi.Cols - 1);
+        var localCy = Math.Clamp((int)Math.Round(centerY) - roiRect.Y, 0, roi.Rows - 1);
+        Cv2.Circle(roi, localCx, localCy, 3, color, -1);
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
         {
-            return ValidationResult.Invalid("最小面积必须小于最大面积");
+            var canvas = new Mat();
+            if (src.Channels() == 1)
+            {
+                Cv2.CvtColor(src, canvas, ColorConversionCodes.GRAY2BGR);
+            }
+            else if (src.Channels() == 4)
+            {
+                Cv2.CvtColor(src, canvas, ColorConversionCodes.BGRA2BGR);
+            }
+            else
+            {
+                src.CopyTo(canvas);
+            }
+
+            return canvas;
         }
 
-        var color = GetStringParam(@operator, "Color", "White");
-        var validColors = new[] { "White", "Black" };
-        if (!validColors.Contains(color, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Color must be White or Black.");
-        }
-
-        var segmentationMode = GetStringParam(@operator, "SegmentationMode", "Otsu");
-        var validModes = new[] { "Otsu", "DynamicLocal", "DirectBinary" };
-        if (!validModes.Contains(segmentationMode, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid($"SegmentationMode must be one of: {string.Join(", ", validModes)}");
-        }
-
-        var bgKernelSize = GetIntParam(@operator, "BgKernelSize", 51);
-        if (bgKernelSize < 3 || bgKernelSize > 511)
-        {
-            return ValidationResult.Invalid("BgKernelSize must be between 3 and 511.");
-        }
-
-        var dynamicOffset = GetDoubleParam(@operator, "DynamicOffset", 15.0);
-        if (dynamicOffset < 0.0 || dynamicOffset > 255.0)
-        {
-            return ValidationResult.Invalid("DynamicOffset must be between 0 and 255.");
-        }
-
-        var morphOpenSize = GetIntParam(@operator, "MorphOpenSize", 0);
-        if (morphOpenSize < 0 || morphOpenSize > 31)
-        {
-            return ValidationResult.Invalid("MorphOpenSize must be between 0 and 31.");
-        }
-
-        var watershedMinPeakDistance = GetIntParam(@operator, "WatershedMinPeakDistance", 15);
-        if (watershedMinPeakDistance < 3 || watershedMinPeakDistance > 255)
-        {
-            return ValidationResult.Invalid("WatershedMinPeakDistance must be between 3 and 255.");
-        }
-
-        var watershedDistRatio = GetDoubleParam(@operator, "WatershedDistRatio", 0.45);
-        if (watershedDistRatio < 0.05 || watershedDistRatio > 0.95)
-        {
-            return ValidationResult.Invalid("WatershedDistRatio must be between 0.05 and 0.95.");
-        }
-
-        var minOrientedRect = GetDoubleParam(@operator, "MinOrientedRectangularity", 0.0);
-        if (minOrientedRect < 0.0 || minOrientedRect > 1.0)
-        {
-            return ValidationResult.Invalid("MinOrientedRectangularity must be between 0 and 1.");
-        }
-
-        var featureFilter = GetStringParam(@operator, "FeatureFilter", string.Empty);
-        if (!string.IsNullOrWhiteSpace(featureFilter) &&
-            !TryCompileFeatureFilter(featureFilter, out _, out var compileError))
-        {
-            return ValidationResult.Invalid(FormatFeatureFilterError(compileError));
-        }
-
-        return ValidationResult.Valid();
+        using var gray = new Mat();
+        ConvertToGrayPreserveDepth(src, gray);
+        using var gray8U = EnsureGray8U(gray);
+        var bgr = new Mat();
+        Cv2.CvtColor(gray8U, bgr, ColorConversionCodes.GRAY2BGR);
+        return bgr;
     }
 
     private static void ConvertToGrayPreserveDepth(Mat src, Mat dst)
     {
-        if (src.Channels() == 4)
+        var channels = src.Channels();
+        if (channels == 1)
+        {
+            src.CopyTo(dst);
+            return;
+        }
+
+        var depth = src.Depth();
+        if ((depth == MatType.CV_16S || depth == MatType.CV_64F) && (channels == 3 || channels == 4))
+        {
+            Mat[]? splitChannels = null;
+            try
+            {
+                splitChannels = Cv2.Split(src);
+                using var b = new Mat();
+                using var g = new Mat();
+                using var r = new Mat();
+                splitChannels[0].ConvertTo(b, MatType.CV_64FC1);
+                splitChannels[1].ConvertTo(g, MatType.CV_64FC1);
+                splitChannels[2].ConvertTo(r, MatType.CV_64FC1);
+
+                using var weightedBG = new Mat();
+                using var luma64 = new Mat();
+                Cv2.AddWeighted(b, 0.114, g, 0.587, 0.0, weightedBG);
+                Cv2.AddWeighted(weightedBG, 1.0, r, 0.299, 0.0, luma64);
+
+                if (depth == MatType.CV_64F)
+                {
+                    luma64.CopyTo(dst);
+                }
+                else
+                {
+                    luma64.ConvertTo(dst, MatType.CV_16SC1);
+                }
+
+                return;
+            }
+            finally
+            {
+                if (splitChannels != null)
+                {
+                    foreach (var ch in splitChannels)
+                    {
+                        ch.Dispose();
+                    }
+                }
+            }
+        }
+
+        if (channels == 4)
         {
             Cv2.CvtColor(src, dst, ColorConversionCodes.BGRA2GRAY);
         }
-        else if (src.Channels() > 1)
+        else
         {
             Cv2.CvtColor(src, dst, ColorConversionCodes.BGR2GRAY);
         }
-        else
-        {
-            src.CopyTo(dst);
-        }
     }
 
-    private static Mat EnsureGray8U(Mat gray)
+    private static Mat EnsureGray8U(Mat gray, bool isDirectBinary = false)
     {
-        if (gray.Depth() == MatType.CV_8U)
+        var depth = gray.Depth();
+        if (depth == MatType.CV_8U)
         {
             return gray.Clone();
         }
 
         Cv2.MinMaxLoc(gray, out double min, out double max);
-        var dst = new Mat();
-        if (max > min && (min < 0.0 || max > 255.0))
+        if (!double.IsFinite(min) || !double.IsFinite(max))
         {
-            var alpha = 255.0 / (max - min);
-            var beta = -min * alpha;
-            gray.ConvertTo(dst, MatType.CV_8U, alpha, beta);
-        }
-        else
-        {
-            gray.ConvertTo(dst, MatType.CV_8U);
+            return new Mat(gray.Rows, gray.Cols, MatType.CV_8UC1, Scalar.Black);
         }
 
+        if (max <= min)
+        {
+            var isFloat = depth == MatType.CV_32F || depth == MatType.CV_64F;
+            var constantByte = BlobDetectionCore.ResolveConstantGray8Value(min, isFloat, isDirectBinary);
+            return new Mat(gray.Rows, gray.Cols, MatType.CV_8UC1, new Scalar(constantByte));
+        }
+
+        var dst = new Mat();
+        if (min >= 0.0 && max <= 255.0)
+        {
+            gray.ConvertTo(dst, MatType.CV_8U);
+            return dst;
+        }
+
+        var range = max - min;
+        if (gray.Depth() == MatType.CV_64F && double.IsInfinity(range))
+        {
+            var halfMin = min * 0.5;
+            var halfMax = max * 0.5;
+            var halfRange = halfMax - halfMin;
+            if (!double.IsFinite(halfRange) || halfRange <= 0.0)
+            {
+                return new Mat(gray.Rows, gray.Cols, MatType.CV_8UC1, Scalar.Black);
+            }
+
+            using var scaled = new Mat();
+            gray.ConvertTo(scaled, MatType.CV_64F, 0.5, 0.0);
+            var halfAlpha = 255.0 / halfRange;
+            var halfBeta = -halfMin * halfAlpha;
+            scaled.ConvertTo(dst, MatType.CV_8U, halfAlpha, halfBeta);
+            return dst;
+        }
+
+        var alpha = 255.0 / range;
+        var beta = -min * alpha;
+        gray.ConvertTo(dst, MatType.CV_8U, alpha, beta);
         return dst;
     }
 
@@ -855,631 +946,6 @@ public class BlobDetectionOperator : OperatorBase
             }
 
             return Math.Clamp(circularity, 0.0, 1.0);
-        }
-    }
-
-    private static readonly IReadOnlySet<string> FeatureFilterFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        "Area",
-        "ContourArea",
-        "Perimeter",
-        "Circularity",
-        "Convexity",
-        "Rectangularity",
-        "OrientedRectangularity",
-        "Angle",
-        "AspectRatio",
-        "MajorAxisLength",
-        "MinorAxisLength",
-        "Eccentricity",
-        "EulerNumber",
-        "MeanGray",
-        "GrayDeviation",
-        "Width",
-        "Height",
-        "X",
-        "Y",
-        "CenterX",
-        "CenterY",
-        "InertiaRatio",
-        "ConvexHullArea",
-        "HoleCount"
-    };
-
-    private static bool TryCompileFeatureFilter(
-        string filter,
-        out CompiledFeatureFilter? compiled,
-        out string? errorMessage)
-    {
-        compiled = null;
-        errorMessage = null;
-
-        try
-        {
-            var parser = new FeatureFilterParser(filter, FeatureFilterFields);
-            compiled = new CompiledFeatureFilter(parser.Parse());
-            return true;
-        }
-        catch (FeatureFilterParseException ex)
-        {
-            errorMessage = ex.Message;
-            return false;
-        }
-    }
-
-    private static string FormatFeatureFilterError(string? errorMessage)
-    {
-        return $"FeatureFilter 表达式无效：{errorMessage ?? "未知错误"}。支持字段：Area、Circularity、Convexity、Rectangularity、Eccentricity、MeanGray、Width、Height、CenterX、CenterY 等；示例：Area >= 100 && Circularity >= 0.8。";
-    }
-
-    private sealed class CompiledFeatureFilter
-    {
-        private readonly FeatureFilterNode _root;
-
-        public CompiledFeatureFilter(FeatureFilterNode root)
-        {
-            _root = root;
-        }
-
-        public bool TryEvaluate(
-            IReadOnlyDictionary<string, double> values,
-            out bool passed,
-            out string? errorMessage)
-        {
-            try
-            {
-                var result = _root.Evaluate(values);
-                passed = Math.Abs(result) > 1e-12;
-                errorMessage = null;
-                return true;
-            }
-            catch (Exception ex)
-            {
-                passed = false;
-                errorMessage = ex.Message;
-                return false;
-            }
-        }
-    }
-
-    private abstract class FeatureFilterNode
-    {
-        public abstract double Evaluate(IReadOnlyDictionary<string, double> values);
-
-        protected static double EnsureFinite(double value)
-        {
-            if (!double.IsFinite(value))
-            {
-                throw new InvalidOperationException("计算结果不是有限数");
-            }
-
-            return value;
-        }
-
-        protected static bool IsTrue(double value) => Math.Abs(value) > 1e-12;
-    }
-
-    private sealed class FeatureFilterLiteralNode : FeatureFilterNode
-    {
-        private readonly double _value;
-
-        public FeatureFilterLiteralNode(double value)
-        {
-            _value = value;
-        }
-
-        public override double Evaluate(IReadOnlyDictionary<string, double> values) => _value;
-    }
-
-    private sealed class FeatureFilterFieldNode : FeatureFilterNode
-    {
-        private readonly string _name;
-
-        public FeatureFilterFieldNode(string name)
-        {
-            _name = name;
-        }
-
-        public override double Evaluate(IReadOnlyDictionary<string, double> values)
-        {
-            if (!values.TryGetValue(_name, out var value))
-            {
-                throw new InvalidOperationException($"运行时缺少 FeatureFilter 字段：{_name}");
-            }
-
-            return value;
-        }
-    }
-
-    private sealed class FeatureFilterUnaryNode : FeatureFilterNode
-    {
-        private readonly FeatureFilterUnaryOperator _operator;
-        private readonly FeatureFilterNode _operand;
-
-        public FeatureFilterUnaryNode(FeatureFilterUnaryOperator @operator, FeatureFilterNode operand)
-        {
-            _operator = @operator;
-            _operand = operand;
-        }
-
-        public override double Evaluate(IReadOnlyDictionary<string, double> values)
-        {
-            var operand = _operand.Evaluate(values);
-            return _operator switch
-            {
-                FeatureFilterUnaryOperator.Plus => operand,
-                FeatureFilterUnaryOperator.Minus => EnsureFinite(-operand),
-                FeatureFilterUnaryOperator.Not => IsTrue(operand) ? 0 : 1,
-                _ => throw new InvalidOperationException("未知的一元运算符")
-            };
-        }
-    }
-
-    private sealed class FeatureFilterBinaryNode : FeatureFilterNode
-    {
-        private readonly FeatureFilterBinaryOperator _operator;
-        private readonly FeatureFilterNode _left;
-        private readonly FeatureFilterNode _right;
-
-        public FeatureFilterBinaryNode(
-            FeatureFilterBinaryOperator @operator,
-            FeatureFilterNode left,
-            FeatureFilterNode right)
-        {
-            _operator = @operator;
-            _left = left;
-            _right = right;
-        }
-
-        public override double Evaluate(IReadOnlyDictionary<string, double> values)
-        {
-            var left = _left.Evaluate(values);
-            if (_operator == FeatureFilterBinaryOperator.And)
-            {
-                return IsTrue(left) && IsTrue(_right.Evaluate(values)) ? 1 : 0;
-            }
-
-            if (_operator == FeatureFilterBinaryOperator.Or)
-            {
-                return IsTrue(left) || IsTrue(_right.Evaluate(values)) ? 1 : 0;
-            }
-
-            var right = _right.Evaluate(values);
-            return _operator switch
-            {
-                FeatureFilterBinaryOperator.Add => EnsureFinite(left + right),
-                FeatureFilterBinaryOperator.Subtract => EnsureFinite(left - right),
-                FeatureFilterBinaryOperator.Multiply => EnsureFinite(left * right),
-                FeatureFilterBinaryOperator.Divide => right == 0
-                    ? throw new InvalidOperationException("FeatureFilter 不允许除以零")
-                    : EnsureFinite(left / right),
-                FeatureFilterBinaryOperator.Modulo => right == 0
-                    ? throw new InvalidOperationException("FeatureFilter 不允许对零取模")
-                    : EnsureFinite(left % right),
-                FeatureFilterBinaryOperator.Equal => NearlyEqual(left, right) ? 1 : 0,
-                FeatureFilterBinaryOperator.NotEqual => NearlyEqual(left, right) ? 0 : 1,
-                FeatureFilterBinaryOperator.Less => left < right ? 1 : 0,
-                FeatureFilterBinaryOperator.LessOrEqual => left <= right ? 1 : 0,
-                FeatureFilterBinaryOperator.Greater => left > right ? 1 : 0,
-                FeatureFilterBinaryOperator.GreaterOrEqual => left >= right ? 1 : 0,
-                _ => throw new InvalidOperationException("未知的二元运算符")
-            };
-        }
-
-        private static bool NearlyEqual(double left, double right)
-        {
-            return Math.Abs(left - right) <= 1e-12;
-        }
-    }
-
-    private enum FeatureFilterUnaryOperator
-    {
-        Plus,
-        Minus,
-        Not
-    }
-
-    private enum FeatureFilterBinaryOperator
-    {
-        And,
-        Or,
-        Add,
-        Subtract,
-        Multiply,
-        Divide,
-        Modulo,
-        Equal,
-        NotEqual,
-        Less,
-        LessOrEqual,
-        Greater,
-        GreaterOrEqual
-    }
-
-    private sealed class FeatureFilterParser
-    {
-        private readonly FeatureFilterLexer _lexer;
-        private readonly IReadOnlySet<string> _allowedFields;
-        private FeatureFilterToken _current;
-
-        public FeatureFilterParser(string expression, IReadOnlySet<string> allowedFields)
-        {
-            _lexer = new FeatureFilterLexer(expression);
-            _allowedFields = allowedFields;
-            _current = _lexer.Next();
-        }
-
-        public FeatureFilterNode Parse()
-        {
-            var expression = ParseOr();
-            if (_current.Kind != FeatureFilterTokenKind.End)
-            {
-                throw Error($"表达式包含无法识别的内容“{_current.Text}”");
-            }
-
-            return expression;
-        }
-
-        private FeatureFilterNode ParseOr()
-        {
-            var left = ParseAnd();
-            while (Match(FeatureFilterTokenKind.Or))
-            {
-                left = new FeatureFilterBinaryNode(FeatureFilterBinaryOperator.Or, left, ParseAnd());
-            }
-
-            return left;
-        }
-
-        private FeatureFilterNode ParseAnd()
-        {
-            var left = ParseComparison();
-            while (Match(FeatureFilterTokenKind.And))
-            {
-                left = new FeatureFilterBinaryNode(FeatureFilterBinaryOperator.And, left, ParseComparison());
-            }
-
-            return left;
-        }
-
-        private FeatureFilterNode ParseComparison()
-        {
-            var left = ParseAdditive();
-            if (!TryReadComparisonOperator(out var @operator))
-            {
-                return left;
-            }
-
-            var right = ParseAdditive();
-            if (IsComparisonOperator(_current.Kind))
-            {
-                throw Error("FeatureFilter 每个表达式只允许一个比较运算符");
-            }
-
-            return new FeatureFilterBinaryNode(@operator, left, right);
-        }
-
-        private FeatureFilterNode ParseAdditive()
-        {
-            var left = ParseMultiplicative();
-            while (_current.Kind is FeatureFilterTokenKind.Plus or FeatureFilterTokenKind.Minus)
-            {
-                var @operator = _current.Kind == FeatureFilterTokenKind.Plus
-                    ? FeatureFilterBinaryOperator.Add
-                    : FeatureFilterBinaryOperator.Subtract;
-                Advance();
-                left = new FeatureFilterBinaryNode(@operator, left, ParseMultiplicative());
-            }
-
-            return left;
-        }
-
-        private FeatureFilterNode ParseMultiplicative()
-        {
-            var left = ParseUnary();
-            while (_current.Kind is FeatureFilterTokenKind.Star or FeatureFilterTokenKind.Slash or FeatureFilterTokenKind.Percent)
-            {
-                var @operator = _current.Kind switch
-                {
-                    FeatureFilterTokenKind.Star => FeatureFilterBinaryOperator.Multiply,
-                    FeatureFilterTokenKind.Slash => FeatureFilterBinaryOperator.Divide,
-                    _ => FeatureFilterBinaryOperator.Modulo
-                };
-                Advance();
-                left = new FeatureFilterBinaryNode(@operator, left, ParseUnary());
-            }
-
-            return left;
-        }
-
-        private FeatureFilterNode ParseUnary()
-        {
-            if (_current.Kind is FeatureFilterTokenKind.Plus or FeatureFilterTokenKind.Minus or FeatureFilterTokenKind.Not)
-            {
-                var @operator = _current.Kind switch
-                {
-                    FeatureFilterTokenKind.Plus => FeatureFilterUnaryOperator.Plus,
-                    FeatureFilterTokenKind.Minus => FeatureFilterUnaryOperator.Minus,
-                    _ => FeatureFilterUnaryOperator.Not
-                };
-                Advance();
-                return new FeatureFilterUnaryNode(@operator, ParseUnary());
-            }
-
-            return ParsePrimary();
-        }
-
-        private FeatureFilterNode ParsePrimary()
-        {
-            var token = _current;
-            switch (token.Kind)
-            {
-                case FeatureFilterTokenKind.Number:
-                    Advance();
-                    return new FeatureFilterLiteralNode(token.Number);
-                case FeatureFilterTokenKind.True:
-                    Advance();
-                    return new FeatureFilterLiteralNode(1);
-                case FeatureFilterTokenKind.False:
-                    Advance();
-                    return new FeatureFilterLiteralNode(0);
-                case FeatureFilterTokenKind.Identifier:
-                    Advance();
-                    if (!_allowedFields.Contains(token.Text))
-                    {
-                        throw Error($"未知 FeatureFilter 字段“{token.Text}”");
-                    }
-
-                    return new FeatureFilterFieldNode(token.Text);
-                case FeatureFilterTokenKind.LeftParen:
-                    Advance();
-                    var nested = ParseOr();
-                    Expect(FeatureFilterTokenKind.RightParen, "缺少右括号“)”");
-                    return nested;
-                case FeatureFilterTokenKind.End:
-                    throw Error("表达式意外结束");
-                default:
-                    throw Error($"此处需要字段、数字或括号，实际为“{token.Text}”");
-            }
-        }
-
-        private bool TryReadComparisonOperator(out FeatureFilterBinaryOperator @operator)
-        {
-            @operator = default;
-            @operator = _current.Kind switch
-            {
-                FeatureFilterTokenKind.Equal => FeatureFilterBinaryOperator.Equal,
-                FeatureFilterTokenKind.NotEqual => FeatureFilterBinaryOperator.NotEqual,
-                FeatureFilterTokenKind.Less => FeatureFilterBinaryOperator.Less,
-                FeatureFilterTokenKind.LessOrEqual => FeatureFilterBinaryOperator.LessOrEqual,
-                FeatureFilterTokenKind.Greater => FeatureFilterBinaryOperator.Greater,
-                FeatureFilterTokenKind.GreaterOrEqual => FeatureFilterBinaryOperator.GreaterOrEqual,
-                _ => default
-            };
-
-            if (!IsComparisonOperator(_current.Kind))
-            {
-                return false;
-            }
-
-            Advance();
-            return true;
-        }
-
-        private static bool IsComparisonOperator(FeatureFilterTokenKind kind)
-        {
-            return kind is FeatureFilterTokenKind.Equal or
-                FeatureFilterTokenKind.NotEqual or
-                FeatureFilterTokenKind.Less or
-                FeatureFilterTokenKind.LessOrEqual or
-                FeatureFilterTokenKind.Greater or
-                FeatureFilterTokenKind.GreaterOrEqual;
-        }
-
-        private bool Match(FeatureFilterTokenKind kind)
-        {
-            if (_current.Kind != kind)
-            {
-                return false;
-            }
-
-            Advance();
-            return true;
-        }
-
-        private void Expect(FeatureFilterTokenKind kind, string message)
-        {
-            if (!Match(kind))
-            {
-                throw Error(message);
-            }
-        }
-
-        private void Advance()
-        {
-            _current = _lexer.Next();
-        }
-
-        private FeatureFilterParseException Error(string message)
-        {
-            return new FeatureFilterParseException($"{message}（位置 {_current.Position}）");
-        }
-    }
-
-    private sealed class FeatureFilterLexer
-    {
-        private readonly string _expression;
-        private int _position;
-
-        public FeatureFilterLexer(string expression)
-        {
-            _expression = expression;
-        }
-
-        public FeatureFilterToken Next()
-        {
-            SkipWhitespace();
-            if (_position >= _expression.Length)
-            {
-                return new FeatureFilterToken(FeatureFilterTokenKind.End, string.Empty, 0, _position);
-            }
-
-            var start = _position;
-            var current = _expression[_position];
-            if (char.IsDigit(current) || (current == '.' && _position + 1 < _expression.Length && char.IsDigit(_expression[_position + 1])))
-            {
-                return ReadNumber(start);
-            }
-
-            if (char.IsLetter(current) || current == '_')
-            {
-                return ReadIdentifier(start);
-            }
-
-            _position++;
-            return current switch
-            {
-                '(' => new FeatureFilterToken(FeatureFilterTokenKind.LeftParen, "(", 0, start),
-                ')' => new FeatureFilterToken(FeatureFilterTokenKind.RightParen, ")", 0, start),
-                '+' => new FeatureFilterToken(FeatureFilterTokenKind.Plus, "+", 0, start),
-                '-' => new FeatureFilterToken(FeatureFilterTokenKind.Minus, "-", 0, start),
-                '*' => new FeatureFilterToken(FeatureFilterTokenKind.Star, "*", 0, start),
-                '/' => new FeatureFilterToken(FeatureFilterTokenKind.Slash, "/", 0, start),
-                '%' => new FeatureFilterToken(FeatureFilterTokenKind.Percent, "%", 0, start),
-                '&' when ConsumeIf('&') => new FeatureFilterToken(FeatureFilterTokenKind.And, "&&", 0, start),
-                '|' when ConsumeIf('|') => new FeatureFilterToken(FeatureFilterTokenKind.Or, "||", 0, start),
-                '=' when ConsumeIf('=') => new FeatureFilterToken(FeatureFilterTokenKind.Equal, "==", 0, start),
-                '=' => new FeatureFilterToken(FeatureFilterTokenKind.Equal, "=", 0, start),
-                '!' when ConsumeIf('=') => new FeatureFilterToken(FeatureFilterTokenKind.NotEqual, "!=", 0, start),
-                '!' => new FeatureFilterToken(FeatureFilterTokenKind.Not, "!", 0, start),
-                '<' when ConsumeIf('=') => new FeatureFilterToken(FeatureFilterTokenKind.LessOrEqual, "<=", 0, start),
-                '<' when ConsumeIf('>') => new FeatureFilterToken(FeatureFilterTokenKind.NotEqual, "<>", 0, start),
-                '<' => new FeatureFilterToken(FeatureFilterTokenKind.Less, "<", 0, start),
-                '>' when ConsumeIf('=') => new FeatureFilterToken(FeatureFilterTokenKind.GreaterOrEqual, ">=", 0, start),
-                '>' => new FeatureFilterToken(FeatureFilterTokenKind.Greater, ">", 0, start),
-                '&' => throw Error("单独的“&”无效，请使用“&&”"),
-                '|' => throw Error("单独的“|”无效，请使用“||”"),
-                _ => throw Error($"无法识别字符“{current}”")
-            };
-        }
-
-        private FeatureFilterToken ReadNumber(int start)
-        {
-            while (_position < _expression.Length && (char.IsDigit(_expression[_position]) || _expression[_position] == '.'))
-            {
-                _position++;
-            }
-
-            if (_position < _expression.Length && (_expression[_position] == 'e' || _expression[_position] == 'E'))
-            {
-                _position++;
-                if (_position < _expression.Length && (_expression[_position] == '+' || _expression[_position] == '-'))
-                {
-                    _position++;
-                }
-
-                var exponentStart = _position;
-                while (_position < _expression.Length && char.IsDigit(_expression[_position]))
-                {
-                    _position++;
-                }
-
-                if (exponentStart == _position)
-                {
-                    throw Error("科学计数法缺少指数数字");
-                }
-            }
-
-            var text = _expression[start.._position];
-            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number))
-            {
-                throw Error($"数字“{text}”无效");
-            }
-
-            return new FeatureFilterToken(FeatureFilterTokenKind.Number, text, number, start);
-        }
-
-        private FeatureFilterToken ReadIdentifier(int start)
-        {
-            _position++;
-            while (_position < _expression.Length && (char.IsLetterOrDigit(_expression[_position]) || _expression[_position] == '_'))
-            {
-                _position++;
-            }
-
-            var text = _expression[start.._position];
-            var kind = text.ToUpperInvariant() switch
-            {
-                "AND" => FeatureFilterTokenKind.And,
-                "OR" => FeatureFilterTokenKind.Or,
-                "NOT" => FeatureFilterTokenKind.Not,
-                "TRUE" => FeatureFilterTokenKind.True,
-                "FALSE" => FeatureFilterTokenKind.False,
-                _ => FeatureFilterTokenKind.Identifier
-            };
-            return new FeatureFilterToken(kind, text, 0, start);
-        }
-
-        private bool ConsumeIf(char expected)
-        {
-            if (_position >= _expression.Length || _expression[_position] != expected)
-            {
-                return false;
-            }
-
-            _position++;
-            return true;
-        }
-
-        private void SkipWhitespace()
-        {
-            while (_position < _expression.Length && char.IsWhiteSpace(_expression[_position]))
-            {
-                _position++;
-            }
-        }
-
-        private FeatureFilterParseException Error(string message)
-        {
-            return new FeatureFilterParseException($"{message}（位置 {_position}）");
-        }
-    }
-
-    private readonly record struct FeatureFilterToken(
-        FeatureFilterTokenKind Kind,
-        string Text,
-        double Number,
-        int Position);
-
-    private enum FeatureFilterTokenKind
-    {
-        End,
-        Number,
-        Identifier,
-        True,
-        False,
-        LeftParen,
-        RightParen,
-        Plus,
-        Minus,
-        Star,
-        Slash,
-        Percent,
-        And,
-        Or,
-        Not,
-        Equal,
-        NotEqual,
-        Less,
-        LessOrEqual,
-        Greater,
-        GreaterOrEqual
-    }
-
-    private sealed class FeatureFilterParseException : Exception
-    {
-        public FeatureFilterParseException(string message) : base(message)
-        {
         }
     }
 
