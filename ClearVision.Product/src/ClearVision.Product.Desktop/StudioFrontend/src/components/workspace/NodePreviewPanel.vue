@@ -131,18 +131,6 @@ const nodeDisplayName = computed(() => {
   return props.node.title || props.node.name || getOperatorTypeDisplayName(props.node.type, props.node.type);
 });
 
-const nodeParamChips = computed(() => {
-  const params = Array.isArray(props.node?.parameters) ? props.node!.parameters! : [];
-  return params.slice(0, 6).map((p) => {
-    const rec = p as Record<string, unknown>;
-    const label = String(rec.displayName ?? rec.DisplayName ?? rec.name ?? rec.Name ?? '');
-    const rawVal = rec.value ?? rec.Value ?? rec.defaultValue ?? '';
-    const value =
-      typeof rawVal === 'boolean' ? (rawVal ? '是' : '否') : String(rawVal ?? '');
-    return { label, value: value.length > 18 ? `${value.slice(0, 18)}…` : value };
-  });
-});
-
 const outputEntries = computed(() => {
   const data = props.result?.outputData;
   if (!data || typeof data !== 'object') return [];
@@ -348,7 +336,7 @@ function handleImagePointerLeave(): void {
 
         <!-- Stage Canvas Area -->
         <div
-          class="relative aspect-video min-h-[180px] max-h-[42vh] w-full bg-[#090b0f]"
+          class="relative aspect-[4/3] min-h-[228px] max-h-[52vh] w-full bg-[#090b0f]"
           :class="imageMode === 'actual' ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'"
           data-testid="preview-image-stage"
           @mousemove="handleImagePointerMove"
@@ -412,29 +400,6 @@ function handleImagePointerLeave(): void {
       <!-- Reserved Assist Bar Slot -->
       <slot name="assist-bar" :node="node" :result="result" />
 
-      <!-- Current Operator Parameter Snapshot Card -->
-      <div class="rounded-md border border-border bg-surface p-3">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-[13px] font-semibold text-fg truncate">
-            当前算子 <span class="font-normal text-fg-muted ml-1">{{ node ? nodeDisplayName : '请选择一个算子' }}</span>
-          </div>
-          <span v-if="node" class="shrink-0 font-mono text-xs text-fg-subtle">{{ node.type }}</span>
-        </div>
-        <div v-if="node && stale" class="mt-1 text-xs text-warn-soft-fg">
-          参数或流程已变更，需重新预览
-        </div>
-        <div v-if="node && nodeParamChips.length > 0" class="mt-2 flex flex-wrap gap-1.5">
-          <span
-            v-for="chip in nodeParamChips"
-            :key="chip.label"
-            class="inline-flex items-center gap-1 rounded border border-border bg-toolbar px-2 py-0.5 text-xs"
-          >
-            <span class="text-fg-subtle">{{ chip.label }}</span>
-            <strong class="font-mono font-medium text-fg">{{ chip.value }}</strong>
-          </span>
-        </div>
-      </div>
-
       <!-- Structured Module Result Card -->
       <div class="rounded-md border border-border bg-surface p-3 space-y-2.5">
         <div class="flex items-center justify-between">
@@ -442,6 +407,10 @@ function handleImagePointerLeave(): void {
           <span class="rounded-full border px-2 py-0.5 text-xs" :class="statusPill.cls">
             {{ statusPill.text }}
           </span>
+        </div>
+
+        <div v-if="node && stale" class="text-xs text-warn-soft-fg">
+          参数或流程已变更，需重新预览
         </div>
 
         <dl class="grid grid-cols-[84px_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-[13px]">

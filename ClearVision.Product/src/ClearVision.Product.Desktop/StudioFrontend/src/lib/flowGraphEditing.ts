@@ -1,10 +1,11 @@
 import type { Connection } from '@vue-flow/core';
 import {
   arePortTypesCompatible,
-  getPortTypeColor,
   getPortTypeMismatchMessage,
   resolveCanonicalPortType,
 } from '@/engine/core/canvas/portTypeCompatibility.mjs';
+import { getRefinedPortColor, type NodeRuntimeStatus } from '@/lib/flowNodeVisuals';
+import type { ActiveConnectionContext, NodeConnectedPorts } from '@/lib/flowPortVisibility';
 import type { OperatorMetadata, OperatorParameter } from '@/types/studio';
 import {
   clonePlain,
@@ -19,7 +20,19 @@ export interface StudioCanvasOverlayContext {
   decisionSourceNodeId: { readonly value: string | null };
   globalVarBadges: { readonly value: Map<string, NodeGlobalVarBadges> };
   readOnly: { readonly value: boolean };
-  onDoubleClickNode: (nodeId: string) => void;
+  connectedPortIndex: { readonly value: Map<string, NodeConnectedPorts> };
+  expandedNodeIds: { readonly value: ReadonlySet<string> };
+  activeConnection: { readonly value: ActiveConnectionContext | null };
+  hoveredNodeId: { readonly value: string | null };
+  nodeRuntimeStatuses: { readonly value: ReadonlyMap<string, NodeRuntimeStatus> };
+  onToggleExpand: (nodeId: string) => void;
+  onRefreshNodeInternals: (nodeId: string) => void;
+  onRunNode: (nodeId: string) => void;
+  onToggleDisabled: (nodeId: string) => void;
+  onDuplicateNode: (nodeId: string) => void;
+  onDeleteNode: (nodeId: string) => void;
+  onOpenHelp: (nodeId: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
 }
 
 export const STUDIO_CANVAS_OVERLAY_KEY = Symbol('cv-studio-canvas-overlay');
@@ -151,7 +164,7 @@ export function validateAndBuildEdge(
     .filter((e) => e.target === connection.target && e.targetHandle === connection.targetHandle)
     .map((e) => e.id);
 
-  const stroke = getPortTypeColor(sourceType) || '#5ac8fa';
+  const stroke = getRefinedPortColor(sourceType);
   return {
     ok: true,
     replacedEdgeIds,
@@ -161,7 +174,7 @@ export function validateAndBuildEdge(
       target: connection.target,
       sourceHandle: sourcePort.id,
       targetHandle: targetPort.id,
-      type: 'default',
+      type: 'studio',
       animated: false,
       style: { stroke, strokeWidth: 2 },
       data: {
@@ -340,14 +353,14 @@ export class FlowHistoryStack {
     const previous = this.past.pop();
     if (!previous) return null;
     this.future.push(clonePlain(current));
-    return clonePlain(previous);
+    return previous;
   }
 
   redo(current: FlowGraphSnapshot): FlowGraphSnapshot | null {
     const next = this.future.pop();
     if (!next) return null;
     this.past.push(clonePlain(current));
-    return clonePlain(next);
+    return next;
   }
 
   clear(): void {

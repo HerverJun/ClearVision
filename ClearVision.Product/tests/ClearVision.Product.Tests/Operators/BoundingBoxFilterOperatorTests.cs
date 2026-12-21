@@ -232,4 +232,123 @@ public class BoundingBoxFilterOperatorTests
 
         return op;
     }
+
+    [Theory]
+    [InlineData("CV_8UC1")]
+    [InlineData("CV_8UC3")]
+    [InlineData("CV_8UC4")]
+    [InlineData("CV_16UC1")]
+    [InlineData("CV_16UC3")]
+    [InlineData("CV_16UC4")]
+    [InlineData("CV_32FC1")]
+    [InlineData("CV_32FC3")]
+    [InlineData("CV_32FC4")]
+    public async Task ExecuteAsync_WithSupportedVisualizationImageLayouts_ShouldEmitBgr8Canvas(string matTypeName)
+    {
+        var matType = matTypeName switch
+        {
+            "CV_8UC1" => MatType.CV_8UC1,
+            "CV_8UC3" => MatType.CV_8UC3,
+            "CV_8UC4" => MatType.CV_8UC4,
+            "CV_16UC1" => MatType.CV_16UC1,
+            "CV_16UC3" => MatType.CV_16UC3,
+            "CV_16UC4" => MatType.CV_16UC4,
+            "CV_32FC1" => MatType.CV_32FC1,
+            "CV_32FC3" => MatType.CV_32FC3,
+            "CV_32FC4" => MatType.CV_32FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName), matTypeName, null)
+        };
+
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FilterMode", "Score" },
+            { "MinScore", 0.5 }
+        });
+
+        var detections = new DetectionList(new[]
+        {
+            new DetectionResult("wire", 0.9f, 10, 10, 20, 20)
+        });
+
+        using var sourceMat = new Mat(64, 64, matType, Scalar.All(100));
+        using var inputImage = new ImageWrapper(sourceMat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Detections", detections },
+            { "Image", inputImage }
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["Count"].Should().Be(1);
+        var outputImage = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outputImage.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        outputImage.GetMat().Width.Should().Be(64);
+        outputImage.GetMat().Height.Should().Be(64);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloat32Image_ShouldFailClosed()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FilterMode", "Score" },
+            { "MinScore", 0.5 }
+        });
+
+        var detections = new DetectionList(new[]
+        {
+            new DetectionResult("wire", 0.9f, 10, 10, 20, 20)
+        });
+
+        using var sourceMat = new Mat(32, 32, MatType.CV_32FC1, Scalar.All(1.0));
+        sourceMat.Set(5, 5, float.NaN);
+        using var inputImage = new ImageWrapper(sourceMat.Clone());
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Detections", detections },
+            { "Image", inputImage }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(BoundingBoxFilterCore.FailureCodeNonFiniteInput);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithHugeCoordinatesAndCaseInsensitiveKeys_ShouldRenderSafelyAndNormalizeKeys()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FilterMode", "Region" },
+            { "RegionX", -50000 },
+            { "RegionY", -50000 },
+            { "RegionW", 100000 },
+            { "RegionH", 100000 }
+        });
+
+        var detections = new DetectionList(new[]
+        {
+            new DetectionResult("huge", 0.95f, -30000, -30000, 60000, 60000)
+        });
+
+        using var sourceMat = new Mat(80, 80, MatType.CV_8UC3, Scalar.All(0));
+        using var inputImage = new ImageWrapper(sourceMat.Clone());
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "detections", detections },
+            { "image", inputImage }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        inputs.ContainsKey("Detections").Should().BeTrue();
+        inputs.ContainsKey("detections").Should().BeFalse();
+        inputs.ContainsKey("Image").Should().BeTrue();
+        inputs.ContainsKey("image").Should().BeFalse();
+        result.OutputData!["Count"].Should().Be(1);
+    }
 }

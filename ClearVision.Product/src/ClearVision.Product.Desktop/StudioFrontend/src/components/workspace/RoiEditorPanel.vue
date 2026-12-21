@@ -36,6 +36,7 @@ const loadingImage = ref(false);
 const imageError = ref('');
 const imageBounds = ref<RoiImageBounds | null>(null);
 const draftGeometry = ref<RoiGeometry | null>(null);
+const zoomPercent = ref<number>(100);
 
 let imageCanvas: ImageCanvas | null = null;
 let stageResizeObserver: ResizeObserver | null = null;
@@ -106,7 +107,12 @@ async function mountCanvasSession(): Promise<void> {
 
   imageCanvas = new ImageCanvas(canvasId, {
     interactionMode: 'roi-rect',
+    stageTone: 'darkroom',
+    showLegacyInfoOverlay: false,
     onOverlayChanged: handleOverlayChanged,
+    onViewStateChange: (state) => {
+      zoomPercent.value = Math.max(1, Math.round((state.scale || 1) * 100));
+    },
   });
 
   if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
@@ -260,14 +266,14 @@ onBeforeUnmount(() => disposeCanvas());
       <span>{{ roiState.readonlyMessage }}</span>
     </div>
 
-    <DialogRoot :open="modalOpen" @update:open="(v) => (modalOpen = v)">
+    <DialogRoot v-model:open="modalOpen" :unmount-on-hide="false">
       <DialogPortal>
         <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/50 backdrop-blur-[1px]" />
         <DialogContent
           class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex h-[min(720px,calc(100vh-32px))] w-[min(920px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
           data-testid="roi-editor-modal"
         >
-          <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <DialogTitle class="truncate text-sm font-semibold text-fg">ROI 交互编辑 · {{ nodeDisplayName }}</DialogTitle>
@@ -279,6 +285,13 @@ onBeforeUnmount(() => disposeCanvas());
             </div>
 
             <div class="flex shrink-0 items-center gap-1.5">
+              <span
+                v-if="imageBounds"
+                class="mr-1 rounded border border-border bg-toolbar px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted"
+                data-testid="roi-zoom-label"
+              >
+                {{ zoomPercent }}%
+              </span>
               <UiButton variant="secondary" size="xs" :disabled="!imageSrc" @click="handleFitWindow">
                 <Maximize2 class="size-3.5" /><span>适应窗口</span>
               </UiButton>
@@ -303,8 +316,8 @@ onBeforeUnmount(() => disposeCanvas());
             </div>
           </div>
 
-          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#101318]" data-testid="roi-modal-stage">
-            <canvas v-if="imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
+          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0b0e14]" data-testid="roi-modal-stage">
+            <canvas v-if="modalOpen && imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
 
             <div
               v-if="!imageSrc"

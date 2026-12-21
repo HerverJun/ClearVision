@@ -1,8 +1,14 @@
+// AkazeFeatureMatchOperator.cs
+// AKAZE 特征匹配与单应性几何校验算子（生产胶水层，核心几何/参数/契约/量化/裁剪委托给 AkazeFeatureMatchCore）
+
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -14,14 +20,46 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "feature-match"
 )]
-[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持单通道灰度图或多通道彩色图（内部自动转灰度提取 AKAZE 特征）。")]
-[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像；连接后优先于 TemplatePath 参数提取模板特征。")]
-[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了透视投影四边形、代表匹配点及 OK/NG 内点统计叠加信息的可视化图像。")]
+[OperatorImageContractProvider(typeof(AkazeFeatureMatchImageContractProvider))]
+[OperatorGenerationDependency(typeof(AkazeFeatureMatchCore))]
+[OperatorGenerationDependency(typeof(AkazeFeatureMatchImageContractProvider))]
+[OperatorGenerationDependency(typeof(FeatureMatchOperatorBase))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Memory/RefCountedResourceCache.cs")]
+[OperatorGenerationDependency(typeof(ResourceFingerprint))]
+[OperatorParameterRule(
+    "TemplatePath",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    ResourceKind = OperatorResourceKind.TemplateResource,
+    SatisfiedByInputPorts = new[] { "Template" },
+    ReasonCode = AkazeFeatureMatchCore.TemplateRuleReasonCode)]
+[OperatorParameterRule(
+    "CandidateProfile",
+    DisabledWhenAll = new[] { "EnableCandidateProfile!=true" },
+    HiddenWhenAll = new[] { "EnableCandidateProfile!=true" },
+    IgnoredWhenAll = new[] { "EnableCandidateProfile!=true" },
+    ReasonCode = AkazeFeatureMatchCore.CandidateProfileRuleReasonCode)]
+[OperatorParameterRule(
+    "OriginX",
+    DisabledWhenAll = new[] { "OriginMode!=Custom" },
+    HiddenWhenAll = new[] { "OriginMode!=Custom" },
+    IgnoredWhenAll = new[] { "OriginMode!=Custom" },
+    ReasonCode = AkazeFeatureMatchCore.CustomOriginRuleReasonCode)]
+[OperatorParameterRule(
+    "OriginY",
+    DisabledWhenAll = new[] { "OriginMode!=Custom" },
+    HiddenWhenAll = new[] { "OriginMode!=Custom" },
+    IgnoredWhenAll = new[] { "OriginMode!=Custom" },
+    ReasonCode = AkazeFeatureMatchCore.CustomOriginRuleReasonCode)]
+[InputPort("Image", "搜索图像", PortDataType.Image, IsRequired = true, Description = "待检索的场景图像，支持 8U/16U/32F 的 1/3/4 通道输入（内部自动转灰度并安全量化至 8 位域提取 AKAZE 特征）。")]
+[InputPort("Template", "模板图像", PortDataType.Image, IsRequired = false, Description = "可选在线模板图像（支持 8U/16U/32F 的 1/3/4 通道输入）；连接后优先于 TemplatePath 参数提取模板 AKAZE 描述子。")]
+[OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了经安全视口裁剪的透视投影四边形、代表匹配点及 OK/NG 内点统计叠加信息的 8 位 BGR 可视化图像。")]
 [OutputPort("Position", "匹配位置", PortDataType.Point, Description = "按 OriginMode 计算并经单应矩阵投影到场景图像中的目标参考点像素坐标 (X, Y)。")]
-[OutputPort("MatchPoint", "代表匹配点", PortDataType.Point, Description = "最优特征匹配对在场景图像中的关键点像素坐标；无匹配时回退为图像中心。")]
+[OutputPort("MatchPoint", "代表匹配点", PortDataType.Point, Description = "最优特征匹配对在场景图像中的关键点像素坐标；无匹配时回退为图像中心或零点。")]
 [OutputPort("IsMatch", "是否匹配", PortDataType.Boolean, Description = "单应性矩阵几何与内点校验是否通过，true 表示定位成功，false 表示业务级 NG。")]
 [OutputPort("Score", "匹配分数", PortDataType.Float, Description = "基于内点比例与重投影误差计算的单应性几何验证分数（0~1）。")]
-[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", Description = "离线模板图像文件路径；仅在未连接 Template 输入端口时生效，内部按文件指纹缓存特征。")]
+[OperatorParam("TemplatePath", "模板路径", "file", DefaultValue = "", IsRequired = false, Description = "离线模板图像文件路径；仅在未连接 Template 输入端口时生效，内部按文件指纹与引用计数缓存特征。")]
 [OperatorParam("Threshold", "检测阈值", "double", DefaultValue = 0.001, Min = 0.0001, Max = 0.1, Description = "AKAZE 非线性尺度空间特征响应阈值（0.0001~0.1），越小提取的特征点越多但耗时增加。")]
 [OperatorParam("MinMatchCount", "最小匹配数", "int", DefaultValue = 10, Min = 3, Max = 100, Description = "通过单应性校验所需的最小有效匹配对与最小内点数量阈值（3~100）。")]
 [OperatorParam("EnableSymmetryTest", "对称测试", "bool", DefaultValue = true, Description = "是否启用模板与场景双向互为最优匹配的对称性过滤，开启后可显著抑制误匹配。")]
@@ -45,11 +83,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("OriginY", "Origin Y", "double", DefaultValue = 0.0, Description = "当 OriginMode 为 Custom 时，自定义参考原点在模板图像中的 Y 像素坐标（单位：px）。")]
 [AlgorithmInfo(
     Name = "AKAZE 单应性局部特征匹配",
-    CoreApi = "OpenCvSharp.AKAZE 特征提取 + BFMatcher(Hamming) 汉明匹配 + FindHomography(RANSAC) 单应性拟合",
-    ImplementationStrategy = "从场景图与模板图提取 AKAZE 非线性尺度空间二进制特征，经 Lowe 距离比值与可选双向对称测试过滤匹配对，再通过 RANSAC 拟合单应性矩阵并执行凸性、面积比与重投影误差几何校验，输出参考原点投影位置 Position 与代表匹配点 MatchPoint。",
+    CoreApi = "OpenCvSharp.AKAZE 特征提取 + BFMatcher(Hamming) 汉明匹配 + FindHomography(RANSAC) + AkazeFeatureMatchCore 预归一化 2x2 Schur 补单应几何校验",
+    ImplementationStrategy = "将场景图与模板图（支持 8U/16U/32F 的 1/3/4 通道）统一转换为灰度并经防次正规溢出的仿射量化映射至 CV_8UC1 域提取 AKAZE 非线性尺度空间二进制特征，经 Lowe 距离比值与可选双向对称测试过滤匹配对，再通过 RANSAC 拟合单应性矩阵并交由纯托管双精度核心执行范数预归一化、齐次分母同号裕度、平移不变 2x2 Schur 补雅可比保向非奇异性、中心化鞋带面积与四顶点凸性校验，输出参考原点投影位置 Position、MatchPoint、Score 及业务级 NG 诊断指标。",
     TimeComplexity = "O(P + T*S)，其中 P 为图像像素数，T 与 S 分别为保留的模板与场景特征描述子数量",
     TypicalLatency = "FeatureMatchContractRunner 基准：合成契约图像 22 个用例全部通过，平均耗时约 11.7 ms。",
-    SpaceComplexity = "O(P + T + S)，另加 TemplatePath 模式下容量受限的进程内静态模板特征缓存。",
+    SpaceComplexity = "O(P + T + S)，另加 TemplatePath 模式下容量上限 20 的引用计数 LRU 模板特征缓存。",
     SuitableUseCases = new[]
     {
         "具有丰富角点或斑块纹理的标签、PCB 标识、印刷图案及局部零件定位。",
@@ -66,343 +104,983 @@ namespace ClearVision.Product.Infrastructure.Operators;
     {
         "Score 为基于内点比例与重投影误差的单应性几何验证分，并非归一化灰度相关系数。",
         "MatchRatio、RansacThreshold、MinMatchCount 与 MinInlierRatio 需结合现场回放样本验证调优。",
-        "TemplatePath 模式使用按文件指纹与检测器配置索引的容量受限进程内缓存。"
+        "TemplatePath 模式使用按文件指纹与检测器配置索引的引用计数 LRU 缓存。"
     },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 public class AkazeFeatureMatchOperator : FeatureMatchOperatorBase
 {
+    private const int OfflineTemplateCacheCapacity = 20;
+    private const int RepresentativeMarkerSizePx = 20;
+
+    private static readonly RefCountedResourceCache<string, AkazeCachedTemplateFeatures> SharedOfflineTemplateCache = new(
+        defaultCapacity: OfflineTemplateCacheCapacity,
+        disposeResource: static entry => entry.Dispose(),
+        comparer: StringComparer.Ordinal);
+
     public override OperatorType OperatorType => OperatorType.AkazeFeatureMatch;
 
     public AkazeFeatureMatchOperator(ILogger<AkazeFeatureMatchOperator> logger) : base(logger)
     {
     }
 
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        AkazeFeatureMatchCore.ValidateParameters(@operator);
+
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!AkazeFeatureMatchCore.TryResolveParameters(@operator, out var parameters, out var paramError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像。"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        var templatePath = GetStringParam(@operator, "TemplatePath", "");
-        var threshold = GetDoubleParam(@operator, "Threshold", 0.001, min: 0.0001, max: 0.1);
-        var minMatchCount = GetIntParam(@operator, "MinMatchCount", 10, min: 3, max: 100);
-        var enableSymmetryTest = GetBoolParam(@operator, "EnableSymmetryTest", true);
-        var maxFeatures = GetIntParam(@operator, "MaxFeatures", 500, min: 100, max: 2000);
-        var matchRatio = GetDoubleParam(@operator, "MatchRatio", 0.75, min: 0.5, max: 0.95);
-        var ransacThreshold = GetDoubleParam(@operator, "RansacThreshold", 5.0, min: 0.5, max: 10.0);
-        var minInlierRatio = GetDoubleParam(@operator, "MinInlierRatio", 0.25, min: 0.1, max: 1.0);
-        var allowCenterOnlyProjection = GetBoolParam(@operator, "AllowCenterOnlyProjection", false);
-        var candidateProfile = ResolveFeatureMatchCandidateProfile(@operator);
-        if (candidateProfile.Enabled && candidateProfile.Name == "default_v3")
+        if (!TryResolvePortWrapper(inputs, "Image", isRequired: true, out var sceneWrapper, out var scenePortError) ||
+            sceneWrapper is null)
         {
-            threshold = 0.001;
-            minMatchCount = 6;
-            maxFeatures = 1200;
-            matchRatio = 0.75;
-            ransacThreshold = 5.0;
-            minInlierRatio = 0.25;
-            allowCenterOnlyProjection = false;
-            candidateProfile = candidateProfile with { Applied = true };
+            return Task.FromResult(OperatorExecutionOutput.Failure(scenePortError));
         }
 
-        var srcImage = imageWrapper.GetMat();
-        using var srcGray = ToGray(srcImage);
-        using var akaze = AKAZE.Create(threshold: (float)threshold);
-
-        var srcDescriptors = new Mat();
-        akaze.DetectAndCompute(srcGray, null, out KeyPoint[] srcKeyPoints, srcDescriptors);
-        if (srcKeyPoints.Length < 4 || srcDescriptors.Empty())
+        if (!TryResolvePortWrapper(inputs, "Template", isRequired: false, out var onlineTemplateWrapper, out var templatePortError))
         {
-            srcDescriptors.Dispose();
-            return Task.FromResult(CreateFailedOutput(srcImage, "场景特征点不足。", 0, 0, candidateProfile));
+            return Task.FromResult(OperatorExecutionOutput.Failure(templatePortError));
         }
 
-        Mat? templateImage = null;
-        Mat? templateDescriptors = null;
-        KeyPoint[]? templateKeyPoints = null;
-        var disposeTemplateImage = false;
+        AkazeTemplateFeaturesHandle? templateHandle = null;
+        Mat? srcDescriptors = null;
 
         try
         {
-            if (TryGetInputImage(inputs, "Template", out var templateWrapper) && templateWrapper != null)
+            var sceneImage = sceneWrapper.MatReadOnly;
+            if (sceneImage.Empty())
             {
-                templateImage = templateWrapper.GetMat();
-                using var templateGray = ToGray(templateImage);
-                templateDescriptors = new Mat();
-                akaze.DetectAndCompute(templateGray, null, out templateKeyPoints, templateDescriptors);
+                return Task.FromResult(OperatorExecutionOutput.Failure("输入搜索图像为空。"));
             }
-            else if (!string.IsNullOrWhiteSpace(templatePath))
-            {
-                var cached = GetOrLoadTemplate(
-                    templatePath,
-                    $"AKAZE:{threshold:F6}:{maxFeatures}",
-                    templateGray =>
-                    {
-                        var descriptors = new Mat();
-                        akaze.DetectAndCompute(templateGray, null, out KeyPoint[] keyPoints, descriptors);
-                        return (keyPoints, descriptors);
-                    });
 
-                if (cached.HasValue)
+            if (!ValidateMatAgainstContract(
+                    sceneImage,
+                    AkazeFeatureMatchImageContractProvider.ImageContract,
+                    "Image",
+                    out var sceneContractError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(sceneContractError));
+            }
+
+            // 在线 Template 端口显式连接时优先于离线 TemplatePath（完全忽略 TemplatePath，不访问磁盘）
+            if (onlineTemplateWrapper is not null)
+            {
+                var onlineTemplateMat = onlineTemplateWrapper.MatReadOnly;
+                if (onlineTemplateMat.Empty())
                 {
-                    (templateImage, templateKeyPoints, templateDescriptors) = cached.Value;
-                    disposeTemplateImage = true;
+                    return Task.FromResult(OperatorExecutionOutput.Failure("在线 Template 输入图像为空。"));
+                }
+
+                if (!ValidateMatAgainstContract(
+                        onlineTemplateMat,
+                        AkazeFeatureMatchImageContractProvider.TemplateContract,
+                        "Template",
+                        out var onlineTemplateError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(onlineTemplateError));
+                }
+
+                if (!TryExtractAkazeFeatures(onlineTemplateMat, parameters, out var onlineFeatures, out var onlineExtractError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(onlineExtractError));
+                }
+
+                templateHandle = new AkazeTemplateFeaturesHandle(cacheLease: null, ownedFeatures: onlineFeatures);
+            }
+            else if (!string.IsNullOrWhiteSpace(parameters.TemplatePath))
+            {
+                if (!TryAcquireOrLoadOfflineTemplate(parameters, cancellationToken, out templateHandle, out var offlineLoadError))
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(offlineLoadError));
                 }
             }
 
-            if (templateImage == null || templateKeyPoints == null || templateKeyPoints.Length < 4 || templateDescriptors == null || templateDescriptors.Empty())
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!TryConvertToGray8U(sceneImage, "Image", out var sceneGray8U, out var sceneGrayError))
             {
-                return Task.FromResult(CreateFailedOutput(srcImage, "模板特征点不足。", 0, 0, candidateProfile));
+                return Task.FromResult(OperatorExecutionOutput.Failure(sceneGrayError));
             }
 
-            var (filteredTemplateKeyPoints, filteredTemplateDescriptors) = FilterFeatures(templateKeyPoints, templateDescriptors, maxFeatures);
-            templateDescriptors.Dispose();
-            templateDescriptors = filteredTemplateDescriptors;
-            templateKeyPoints = filteredTemplateKeyPoints;
-
-            List<DMatch> goodMatches;
-            if (enableSymmetryTest)
+            KeyPoint[] srcKeyPoints;
+            using (sceneGray8U)
+            using (var akaze = AKAZE.Create(threshold: (float)parameters.Threshold))
             {
-                goodMatches = MatchWithSymmetryTest(templateDescriptors, srcDescriptors, matchRatio);
-            }
-            else
-            {
-                using var matcher = new BFMatcher(NormTypes.Hamming, crossCheck: false);
-                var matches = matcher.KnnMatch(templateDescriptors, srcDescriptors, k: 2);
-                goodMatches = new List<DMatch>();
-                foreach (var match in matches)
-                {
-                    if (match.Length >= 2 && match[0].Distance < matchRatio * match[1].Distance)
-                    {
-                        goodMatches.Add(match[0]);
-                    }
-                }
+                srcDescriptors = new Mat();
+                akaze.DetectAndCompute(sceneGray8U, null, out srcKeyPoints, srcDescriptors);
             }
 
-            var (homography, corners, metrics) = EstimateAndVerifyHomography(
-                templateKeyPoints,
+            var candidateProfile = ToBaseCandidateProfile(parameters.CandidateProfileState);
+            if (srcKeyPoints.Length < 4 || srcDescriptors.Empty())
+            {
+                return Task.FromResult(CreateBusinessNgOutput(
+                    sceneImage,
+                    "场景特征点不足。",
+                    inliers: 0,
+                    totalMatches: 0,
+                    parameters.CanonicalOriginMode,
+                    candidateProfile));
+            }
+
+            var templateFeatures = templateHandle?.Features;
+            if (templateFeatures is null ||
+                templateFeatures.KeyPoints.Length < 4 ||
+                templateFeatures.Descriptors is null ||
+                templateFeatures.Descriptors.Empty())
+            {
+                return Task.FromResult(CreateBusinessNgOutput(
+                    sceneImage,
+                    "模板特征点不足。",
+                    inliers: 0,
+                    totalMatches: 0,
+                    parameters.CanonicalOriginMode,
+                    candidateProfile));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var goodMatches = MatchDescriptorsDeterministic(
+                templateFeatures.Descriptors,
+                srcDescriptors,
+                parameters.MatchRatio,
+                parameters.EnableSymmetryTest);
+
+            var referenceOrigin = AkazeFeatureMatchCore.ResolveReferenceOrigin(
+                parameters,
+                templateFeatures.ImageWidth,
+                templateFeatures.ImageHeight);
+
+            var verification = EstimateAndVerifyHomographyManaged(
+                templateFeatures.KeyPoints,
                 srcKeyPoints,
                 goodMatches,
-                new Size(templateImage.Width, templateImage.Height),
-                srcImage.Size(),
-                ransacThreshold,
-                minMatchCount,
-                minInliers: minMatchCount,
-                minInlierRatio,
-                allowCenterOnlyProjection);
-            var origin = ResolveReferenceOrigin(@operator, templateImage.Size());
+                templateFeatures.ImageWidth,
+                templateFeatures.ImageHeight,
+                sceneImage.Width,
+                sceneImage.Height,
+                referenceOrigin,
+                parameters);
 
-            var verificationScore = HomographyVerificationHelper.ComputeVerificationScore(metrics, ransacThreshold);
-            var isMatch = metrics.VerificationPassed;
-            var resultImage = srcImage.Clone();
-            var boxColor = isMatch ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
+            var isMatch = verification.VerificationPassed;
+            var representativePoint = ResolveRepresentativePoint(goodMatches, srcKeyPoints, sceneImage.Width, sceneImage.Height);
+            var resolvedPosition = isMatch && verification.HasValidReferenceProjection
+                ? verification.ProjectedReferenceOrigin
+                : representativePoint;
 
-            if (homography != null && !homography.Empty() && isMatch)
+            if (!TryCreateVisualizationCanvas(sceneImage, out var resultImage, out var canvasError))
             {
-                DrawPerspectiveBox(resultImage, homography, templateImage.Width, templateImage.Height, boxColor);
+                return Task.FromResult(OperatorExecutionOutput.Failure(canvasError));
             }
 
-            var representativePoint = new Point(resultImage.Width / 2, resultImage.Height / 2);
-            if (goodMatches.Count > 0)
+            try
             {
-                var bestMatch = goodMatches[0];
-                representativePoint = new Point(
-                    (int)srcKeyPoints[bestMatch.TrainIdx].Pt.X,
-                    (int)srcKeyPoints[bestMatch.TrainIdx].Pt.Y);
-                Cv2.DrawMarker(resultImage, representativePoint, boxColor, MarkerTypes.Cross, 20, 2);
-            }
+                var boxColor = isMatch ? new Scalar(0, 255, 0) : new Scalar(0, 0, 255);
+                if (isMatch && verification.Corners.Count == 4)
+                {
+                    var clippedSegments = AkazeFeatureMatchCore.ClipQuadrilateralForDrawing(verification.Corners);
+                    for (var i = 0; i < clippedSegments.Count; i++)
+                    {
+                        var seg = clippedSegments[i];
+                        Cv2.Line(resultImage, new Point(seg.X1, seg.Y1), new Point(seg.X2, seg.Y2), boxColor, 3);
+                    }
+                }
 
-            var position = TryProjectReferencePoint(homography, origin, corners, out var projectedCenter)
-                ? projectedCenter
-                : new Position(representativePoint.X, representativePoint.Y);
+                if (goodMatches.Count > 0 &&
+                    AkazeFeatureMatchCore.TryClipMarkerPointToSafeViewport(
+                        representativePoint,
+                        RepresentativeMarkerSizePx,
+                        out var markerX,
+                        out var markerY))
+                {
+                    Cv2.DrawMarker(resultImage, new Point(markerX, markerY), boxColor, MarkerTypes.Cross, RepresentativeMarkerSizePx, 2);
+                }
 
-            Cv2.PutText(
-                resultImage,
-                $"{(isMatch ? "OK" : "NG")}: Inliers={metrics.InlierCount}/{metrics.MatchCount}",
-                new Point(10, 30),
-                HersheyFonts.HersheySimplex,
-                0.6,
-                boxColor,
-                2);
-
-            if (!isMatch && !string.IsNullOrWhiteSpace(metrics.FailureReason))
-            {
                 Cv2.PutText(
                     resultImage,
-                    ToOpenCvOverlayText(metrics.FailureReason),
-                    new Point(10, 60),
+                    $"{(isMatch ? "OK" : "NG")}: Inliers={verification.InlierCount}/{verification.MatchCount}",
+                    new Point(10, 30),
                     HersheyFonts.HersheySimplex,
-                    0.5,
+                    0.6,
                     boxColor,
                     2);
+
+                if (!isMatch && !string.IsNullOrWhiteSpace(verification.FailureReason))
+                {
+                    Cv2.PutText(
+                        resultImage,
+                        AkazeFeatureMatchCore.SanitizeAsciiOverlayText(verification.FailureReason),
+                        new Point(10, 60),
+                        HersheyFonts.HersheySimplex,
+                        0.5,
+                        boxColor,
+                        2);
+                }
+
+                var outputCorners = new List<Position>(verification.Corners.Count);
+                for (var i = 0; i < verification.Corners.Count; i++)
+                {
+                    var corner = verification.Corners[i];
+                    if (!corner.IsFinite)
+                    {
+                        resultImage.Dispose();
+                        return Task.FromResult(OperatorExecutionOutput.Failure("Projected corner contains non-finite coordinates."));
+                    }
+
+                    outputCorners.Add(corner.ToPosition());
+                }
+
+                if (!resolvedPosition.IsFinite ||
+                    !representativePoint.IsFinite ||
+                    !double.IsFinite(verification.VerificationScore) ||
+                    !double.IsFinite(verification.InlierRatio) ||
+                    !double.IsFinite(verification.MeanReprojectionError) ||
+                    !double.IsFinite(verification.MaxReprojectionError) ||
+                    !double.IsFinite(verification.AreaRatio))
+                {
+                    resultImage.Dispose();
+                    return Task.FromResult(OperatorExecutionOutput.Failure("AKAZE feature matching produced non-finite numeric output."));
+                }
+
+                var outputPosition = resolvedPosition.ToPosition();
+                var outputMatchPoint = representativePoint.ToPosition();
+                var outputData = new Dictionary<string, object>
+                {
+                    { "IsMatch", isMatch },
+                    { "Score", verification.VerificationScore },
+                    { "Inliers", verification.InlierCount },
+                    { "TotalMatches", verification.MatchCount },
+                    { "InlierRatio", verification.InlierRatio },
+                    { "Position", outputPosition },
+                    { "MatchPoint", outputMatchPoint },
+                    { "X", outputPosition.X },
+                    { "Y", outputPosition.Y },
+                    { "ScoreDefinition", "HomographyVerificationScore" },
+                    { "FailureReason", verification.FailureReason },
+                    { "HomographyFailureReason", verification.FailureReason },
+                    { "MeanReprojectionError", verification.MeanReprojectionError },
+                    { "MaxReprojectionError", verification.MaxReprojectionError },
+                    { "AreaRatio", verification.AreaRatio },
+                    { "CornersInsideCount", verification.CornersInsideCount },
+                    { "ProjectedCenterInside", verification.ProjectedCenterInside },
+                    { "Corners", outputCorners },
+                    { "OriginMode", parameters.CanonicalOriginMode }
+                };
+
+                if (!isMatch && !string.IsNullOrWhiteSpace(verification.FailureReason))
+                {
+                    outputData["Message"] = verification.FailureReason;
+                }
+
+                AddFeatureMatchCandidateProfileOutputs(outputData, candidateProfile);
+                return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData)));
             }
-
-            homography?.Dispose();
-
-            var outputData = new Dictionary<string, object>
+            catch
             {
-                { "IsMatch", isMatch },
-                { "Score", verificationScore },
-                { "Inliers", metrics.InlierCount },
-                { "TotalMatches", metrics.MatchCount },
-                { "InlierRatio", metrics.InlierRatio },
-                { "Position", position },
-                { "MatchPoint", new Position(representativePoint.X, representativePoint.Y) },
-                { "X", position.X },
-                { "Y", position.Y },
-                { "ScoreDefinition", "HomographyVerificationScore" },
-                { "FailureReason", metrics.FailureReason },
-                { "HomographyFailureReason", metrics.FailureReason },
-                { "MeanReprojectionError", metrics.MeanReprojectionError },
-                { "MaxReprojectionError", metrics.MaxReprojectionError },
-                { "AreaRatio", metrics.AreaRatio },
-                { "CornersInsideCount", metrics.CornersInsideCount },
-                { "ProjectedCenterInside", metrics.ProjectedCenterInside },
-                { "Corners", corners.Select(c => new Position(c.X, c.Y)).ToList() },
-                { "OriginMode", GetStringParam(@operator, "OriginMode", "Center") }
-            };
-            AddFeatureMatchCandidateProfileOutputs(outputData, candidateProfile);
-
-            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData)));
+                resultImage.Dispose();
+                throw;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "AkazeFeatureMatch execution failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"AKAZE 特征匹配执行失败: {ex.Message}"));
         }
         finally
         {
-            srcDescriptors.Dispose();
-            templateDescriptors?.Dispose();
-            if (disposeTemplateImage)
-            {
-                templateImage?.Dispose();
-            }
+            srcDescriptors?.Dispose();
+            templateHandle?.Dispose();
         }
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var candidateValidation = ValidateFeatureMatchCandidateProfile(@operator, "default_v3");
-        if (!candidateValidation.IsValid)
-        {
-            return candidateValidation;
-        }
-
-        var threshold = GetDoubleParam(@operator, "Threshold", 0.001);
-        if (threshold < 0.0001 || threshold > 0.1)
-        {
-            return ValidationResult.Invalid("检测阈值必须在 0.0001-0.1 之间。");
-        }
-
-        var minMatchCount = GetIntParam(@operator, "MinMatchCount", 10);
-        if (minMatchCount < 3 || minMatchCount > 100)
-        {
-            return ValidationResult.Invalid("最小匹配数必须在 3-100 之间。");
-        }
-
-        var matchRatio = GetDoubleParam(@operator, "MatchRatio", 0.75);
-        if (matchRatio < 0.5 || matchRatio > 0.95)
-        {
-            return ValidationResult.Invalid("MatchRatio must be between 0.5 and 0.95.");
-        }
-
-        var ransacThreshold = GetDoubleParam(@operator, "RansacThreshold", 5.0);
-        if (ransacThreshold < 0.5 || ransacThreshold > 10.0)
-        {
-            return ValidationResult.Invalid("RansacThreshold must be between 0.5 and 10.0.");
-        }
-
-        var minInlierRatio = GetDoubleParam(@operator, "MinInlierRatio", 0.25);
-        if (minInlierRatio < 0.1 || minInlierRatio > 1.0)
-        {
-            return ValidationResult.Invalid("MinInlierRatio must be between 0.1 and 1.0.");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static Mat ToGray(Mat src)
-    {
-        if (src.Channels() == 1)
-        {
-            return src.Clone();
-        }
-
-        var gray = new Mat();
-        Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-        return gray;
-    }
-
-    private OperatorExecutionOutput CreateFailedOutput(
-        Mat input,
+    private OperatorExecutionOutput CreateBusinessNgOutput(
+        Mat sceneImage,
         string reason,
         int inliers,
         int totalMatches,
+        string canonicalOriginMode,
         FeatureMatchCandidateProfile candidateProfile)
     {
-        var output = input.Clone();
-        Cv2.PutText(output, $"NG: {ToOpenCvOverlayText(reason)}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
-        Cv2.PutText(output, $"Score: {inliers}/{totalMatches}", new Point(10, 60), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 0, 255), 2);
-
-        var outputData = new Dictionary<string, object>
+        if (!TryCreateVisualizationCanvas(sceneImage, out var outputCanvas, out var canvasError))
         {
-            { "IsMatch", false },
-            { "Score", 0.0 },
-            { "Inliers", inliers },
-            { "TotalMatches", totalMatches },
-            { "InlierRatio", 0.0 },
-            { "Message", reason },
-            { "FailureReason", reason },
-            { "HomographyFailureReason", reason },
-            { "Position", new Position(0, 0) },
-            { "MatchPoint", new Position(0, 0) },
-            { "X", 0 },
-            { "Y", 0 },
-            { "ScoreDefinition", "HomographyVerificationScore" },
-            { "MeanReprojectionError", double.PositiveInfinity },
-            { "MaxReprojectionError", double.PositiveInfinity },
-            { "AreaRatio", 0.0 },
-            { "CornersInsideCount", 0 },
-            { "ProjectedCenterInside", false }
-        };
-        AddFeatureMatchCandidateProfileOutputs(outputData, candidateProfile);
-
-        return OperatorExecutionOutput.Success(CreateImageOutput(output, outputData));
-    }
-
-    private Position ResolveReferenceOrigin(Operator @operator, Size templateSize)
-    {
-        var originMode = GetStringParam(@operator, "OriginMode", "Center");
-        return originMode.Trim().ToLowerInvariant() switch
-        {
-            "topleft" => new Position(0, 0),
-            "custom" => new Position(
-                GetDoubleParam(@operator, "OriginX", 0.0),
-                GetDoubleParam(@operator, "OriginY", 0.0)),
-            _ => new Position(templateSize.Width / 2.0, templateSize.Height / 2.0)
-        };
-    }
-
-    private static bool TryProjectReferencePoint(Mat? homography, Position origin, Point2f[] projectedCorners, out Position center)
-    {
-        center = new Position(0, 0);
-        if (homography != null && !homography.Empty())
-        {
-            var projected = Cv2.PerspectiveTransform(new[] { new Point2f((float)origin.X, (float)origin.Y) }, homography);
-            if (projected.Length == 1)
-            {
-                center = new Position(projected[0].X, projected[0].Y);
-                return true;
-            }
+            return OperatorExecutionOutput.Failure(canvasError);
         }
 
-        if (projectedCorners.Length != 4)
+        try
+        {
+            Cv2.PutText(
+                outputCanvas,
+                $"NG: {AkazeFeatureMatchCore.SanitizeAsciiOverlayText(reason)}",
+                new Point(10, 30),
+                HersheyFonts.HersheySimplex,
+                0.6,
+                new Scalar(0, 0, 255),
+                2);
+            Cv2.PutText(
+                outputCanvas,
+                $"Score: {inliers}/{totalMatches}",
+                new Point(10, 60),
+                HersheyFonts.HersheySimplex,
+                0.6,
+                new Scalar(0, 0, 255),
+                2);
+
+            var outputData = new Dictionary<string, object>
+            {
+                { "IsMatch", false },
+                { "Score", 0.0 },
+                { "Inliers", inliers },
+                { "TotalMatches", totalMatches },
+                { "InlierRatio", 0.0 },
+                { "Message", reason },
+                { "FailureReason", reason },
+                { "HomographyFailureReason", reason },
+                { "Position", new Position(0.0, 0.0) },
+                { "MatchPoint", new Position(0.0, 0.0) },
+                { "X", 0.0 },
+                { "Y", 0.0 },
+                { "ScoreDefinition", "HomographyVerificationScore" },
+                { "MeanReprojectionError", 0.0 },
+                { "MaxReprojectionError", 0.0 },
+                { "AreaRatio", 0.0 },
+                { "CornersInsideCount", 0 },
+                { "ProjectedCenterInside", false },
+                { "Corners", new List<Position>() },
+                { "OriginMode", canonicalOriginMode }
+            };
+            AddFeatureMatchCandidateProfileOutputs(outputData, candidateProfile);
+
+            return OperatorExecutionOutput.Success(CreateImageOutput(outputCanvas, outputData));
+        }
+        catch
+        {
+            outputCanvas.Dispose();
+            throw;
+        }
+    }
+
+    private static FeatureMatchCandidateProfile ToBaseCandidateProfile(AkazeFeatureMatchCandidateProfileState state) =>
+        new(state.Name, state.Enabled, state.Applied);
+
+    private static bool TryResolvePortWrapper(
+        Dictionary<string, object>? inputs,
+        string expectedPortName,
+        bool isRequired,
+        out ImageWrapper? wrapper,
+        out string error)
+    {
+        wrapper = null;
+        error = string.Empty;
+
+        if (inputs is null)
+        {
+            if (isRequired)
+            {
+                error = "未提供输入图像。";
+                return false;
+            }
+
+            return true;
+        }
+
+        string? matchedKey = null;
+        object? matchedValue = null;
+        foreach (var kvp in inputs)
+        {
+            if (!string.Equals(kvp.Key, expectedPortName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (matchedKey is not null)
+            {
+                error = $"输入字典中存在大小写重复的端口键 '{expectedPortName}'。";
+                return false;
+            }
+
+            matchedKey = kvp.Key;
+            matchedValue = kvp.Value;
+        }
+
+        if (matchedKey is null ||
+            matchedValue is null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
+        {
+            if (isRequired)
+            {
+                error = "未提供输入图像。";
+                return false;
+            }
+
+            return true;
+        }
+
+        if (!ImageWrapper.TryGetFromObject(matchedValue, out var resolvedWrapper, out var ownsCreatedWrapper) ||
+            resolvedWrapper is null)
+        {
+            error = $"端口 '{expectedPortName}' 的输入对象无法解析为有效图像。";
+            return false;
+        }
+
+        if (!string.Equals(matchedKey, expectedPortName, StringComparison.Ordinal))
+        {
+            inputs.Remove(matchedKey);
+            inputs[expectedPortName] = ownsCreatedWrapper ? resolvedWrapper : matchedValue;
+        }
+        else if (ownsCreatedWrapper)
+        {
+            inputs[expectedPortName] = resolvedWrapper;
+        }
+
+        wrapper = resolvedWrapper;
+        return true;
+    }
+
+    private static bool ValidateMatAgainstContract(
+        Mat mat,
+        ClearVision.Product.Core.Services.ImageInputContract contract,
+        string portName,
+        out string error)
+    {
+        var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(mat.Depth());
+        if (!AkazeFeatureMatchCore.TryValidateImageLayout(
+                depthName,
+                mat.Channels(),
+                mat.Cols,
+                mat.Rows,
+                portName,
+                out _,
+                out error))
         {
             return false;
         }
 
-        center = new Position(projectedCorners.Average(point => point.X), projectedCorners.Average(point => point.Y));
-        return true;
+        return ImageInputRuntimeContractEvaluator.TryValidateResolvedMode(
+            OperatorType.AkazeFeatureMatch,
+            contract,
+            mat,
+            "Default",
+            out error);
+    }
+
+    private static bool TryAcquireOrLoadOfflineTemplate(
+        AkazeFeatureMatchParameters parameters,
+        CancellationToken cancellationToken,
+        out AkazeTemplateFeaturesHandle? handle,
+        out string error)
+    {
+        handle = null;
+        cancellationToken.ThrowIfCancellationRequested();
+        var templatePath = parameters.TemplatePath;
+
+        if (!File.Exists(templatePath))
+        {
+            error = $"模板图像文件不存在: '{templatePath}'。";
+            return false;
+        }
+
+        byte[] fileBytes;
+        try
+        {
+            fileBytes = File.ReadAllBytes(templatePath);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            error = $"读取模板图像文件失败 ('{templatePath}'): {ex.Message}";
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (fileBytes.Length == 0)
+        {
+            error = $"模板图像文件为空: '{templatePath}'。";
+            return false;
+        }
+
+        var metadataKey = ResourceFingerprint.BuildFileMetadataKey(templatePath);
+        var cacheKey = AkazeFeatureMatchCore.BuildTemplateCacheKey(
+            metadataKey,
+            fileBytes,
+            parameters.Threshold,
+            parameters.MaxFeatures);
+
+        if (SharedOfflineTemplateCache.TryAcquire(cacheKey, out var cachedLease))
+        {
+            handle = new AkazeTemplateFeaturesHandle(cachedLease, ownedFeatures: null);
+            error = string.Empty;
+            return true;
+        }
+
+        try
+        {
+            var lease = SharedOfflineTemplateCache.GetOrAdd(cacheKey, _ =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var decoded = Cv2.ImDecode(fileBytes, ImreadModes.Unchanged);
+                if (decoded.Empty())
+                {
+                    throw new InvalidOperationException($"无法解码模板图像文件: '{templatePath}'。");
+                }
+
+                if (!ValidateMatAgainstContract(
+                        decoded,
+                        AkazeFeatureMatchImageContractProvider.TemplateContract,
+                        "Template",
+                        out var contractError))
+                {
+                    throw new InvalidOperationException(contractError);
+                }
+
+                if (!TryExtractAkazeFeatures(decoded, parameters, out var extracted, out var extractError) ||
+                    extracted is null)
+                {
+                    throw new InvalidOperationException(extractError);
+                }
+
+                return extracted;
+            });
+
+            handle = new AkazeTemplateFeaturesHandle(lease, ownedFeatures: null);
+            error = string.Empty;
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static bool TryExtractAkazeFeatures(
+        Mat sourceMat,
+        AkazeFeatureMatchParameters parameters,
+        out AkazeCachedTemplateFeatures? features,
+        out string error)
+    {
+        features = null;
+        if (!TryConvertToGray8U(sourceMat, "Template", out var gray8U, out error))
+        {
+            return false;
+        }
+
+        var descriptors = new Mat();
+        try
+        {
+            KeyPoint[] keyPoints;
+            using (gray8U)
+            using (var akaze = AKAZE.Create(threshold: (float)parameters.Threshold))
+            {
+                akaze.DetectAndCompute(gray8U, null, out keyPoints, descriptors);
+            }
+
+            if (keyPoints.Length == 0 || descriptors.Empty())
+            {
+                descriptors.Dispose();
+                features = new AkazeCachedTemplateFeatures(
+                    Array.Empty<KeyPoint>(),
+                    descriptors: null,
+                    sourceMat.Width,
+                    sourceMat.Height);
+                error = string.Empty;
+                return true;
+            }
+
+            if (keyPoints.Length > parameters.MaxFeatures)
+            {
+                var (filteredKpts, filteredDesc) = FilterTopFeaturesDeterministic(keyPoints, descriptors, parameters.MaxFeatures);
+                descriptors.Dispose();
+                keyPoints = filteredKpts;
+                descriptors = filteredDesc;
+            }
+
+            features = new AkazeCachedTemplateFeatures(keyPoints, descriptors, sourceMat.Width, sourceMat.Height);
+            error = string.Empty;
+            return true;
+        }
+        catch
+        {
+            descriptors.Dispose();
+            throw;
+        }
+    }
+
+    private static bool TryConvertToGray8U(
+        Mat src,
+        string portName,
+        out Mat gray8U,
+        out string error)
+    {
+        gray8U = null!;
+        using var singleChannel = OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        var depth = singleChannel.Depth();
+
+        if (depth == MatType.CV_8U)
+        {
+            gray8U = singleChannel.Clone();
+            error = string.Empty;
+            return true;
+        }
+
+        var rows = singleChannel.Rows;
+        var cols = singleChannel.Cols;
+        var totalPixels = checked(rows * cols);
+        var dstBytes = new byte[totalPixels];
+        var srcStep = singleChannel.Step();
+        var srcPtr = singleChannel.Data;
+
+        if (depth == MatType.CV_16U)
+        {
+            var rawShort = new short[totalPixels];
+            for (var r = 0; r < rows; r++)
+            {
+                var rowPtr = (nint)checked(srcPtr.ToInt64() + ((long)r * srcStep));
+                Marshal.Copy(rowPtr, rawShort, r * cols, cols);
+            }
+
+            var rawUshort = MemoryMarshal.Cast<short, ushort>(rawShort.AsSpan());
+            AkazeFeatureMatchCore.Quantize16UTo8U(rawUshort, dstBytes);
+        }
+        else if (depth == MatType.CV_32F)
+        {
+            var rawFloat = new float[totalPixels];
+            for (var r = 0; r < rows; r++)
+            {
+                var rowPtr = (nint)checked(srcPtr.ToInt64() + ((long)r * srcStep));
+                Marshal.Copy(rowPtr, rawFloat, r * cols, cols);
+            }
+
+            if (!AkazeFeatureMatchCore.TryQuantize32FTo8U(rawFloat, dstBytes, out var quantizeError))
+            {
+                error = $"{quantizeError} (InputPort={portName})";
+                return false;
+            }
+        }
+        else
+        {
+            error = $"{AkazeFeatureMatchCore.FailureCodeDepthUnsupported}: OperatorType={OperatorType.AkazeFeatureMatch}; InputPort={portName}; Depth={ImageInputRuntimeContractEvaluator.ToDepthName(depth)}.";
+            return false;
+        }
+
+        var output = new Mat(rows, cols, MatType.CV_8UC1);
+        try
+        {
+            var dstStep = output.Step();
+            var dstPtr = output.Data;
+            for (var r = 0; r < rows; r++)
+            {
+                var rowPtr = (nint)checked(dstPtr.ToInt64() + ((long)r * dstStep));
+                Marshal.Copy(dstBytes, r * cols, rowPtr, cols);
+            }
+
+            gray8U = output;
+            error = string.Empty;
+            return true;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
+
+    private static bool TryCreateVisualizationCanvas(
+        Mat src,
+        out Mat canvasBgr8,
+        out string error)
+    {
+        canvasBgr8 = null!;
+        if (src.Depth() == MatType.CV_8U)
+        {
+            canvasBgr8 = OperatorImageDepthHelper.EnsureBgrColor(src);
+            error = string.Empty;
+            return true;
+        }
+
+        if (!TryConvertToGray8U(src, "Image", out var gray8U, out error))
+        {
+            return false;
+        }
+
+        using (gray8U)
+        {
+            canvasBgr8 = OperatorImageDepthHelper.EnsureBgrColor(gray8U);
+            return true;
+        }
+    }
+
+    private static (KeyPoint[] KeyPoints, Mat Descriptors) FilterTopFeaturesDeterministic(
+        KeyPoint[] keyPoints,
+        Mat descriptors,
+        int maxFeatures)
+    {
+        var count = keyPoints.Length;
+        var responses = new float[count];
+        var xs = new float[count];
+        var ys = new float[count];
+        for (var i = 0; i < count; i++)
+        {
+            responses[i] = keyPoints[i].Response;
+            xs[i] = keyPoints[i].Pt.X;
+            ys[i] = keyPoints[i].Pt.Y;
+        }
+
+        var selected = AkazeFeatureMatchCore.SelectTopFeatureIndices(responses, xs, ys, maxFeatures);
+        var filteredKpts = new KeyPoint[selected.Length];
+        var filteredDesc = new Mat(selected.Length, descriptors.Cols, descriptors.Type());
+        try
+        {
+            for (var outIdx = 0; outIdx < selected.Length; outIdx++)
+            {
+                var srcIdx = selected[outIdx];
+                filteredKpts[outIdx] = keyPoints[srcIdx];
+                using var srcRow = descriptors.Row(srcIdx);
+                using var dstRow = filteredDesc.Row(outIdx);
+                srcRow.CopyTo(dstRow);
+            }
+
+            return (filteredKpts, filteredDesc);
+        }
+        catch
+        {
+            filteredDesc.Dispose();
+            throw;
+        }
+    }
+
+    private List<DMatch> MatchDescriptorsDeterministic(
+        Mat templateDescriptors,
+        Mat sceneDescriptors,
+        double matchRatio,
+        bool enableSymmetryTest)
+    {
+        List<DMatch> rawMatches;
+        if (enableSymmetryTest)
+        {
+            rawMatches = MatchWithSymmetryTest(templateDescriptors, sceneDescriptors, matchRatio);
+        }
+        else
+        {
+            using var matcher = new BFMatcher(NormTypes.Hamming, crossCheck: false);
+            var knnMatches = matcher.KnnMatch(templateDescriptors, sceneDescriptors, k: 2);
+            rawMatches = new List<DMatch>(knnMatches.Length);
+            foreach (var pair in knnMatches)
+            {
+                if (pair.Length >= 2 && pair[0].Distance < matchRatio * pair[1].Distance)
+                {
+                    rawMatches.Add(pair[0]);
+                }
+            }
+        }
+
+        rawMatches.Sort(static (a, b) =>
+        {
+            var cmp = a.Distance.CompareTo(b.Distance);
+            if (cmp != 0) return cmp;
+            cmp = a.QueryIdx.CompareTo(b.QueryIdx);
+            if (cmp != 0) return cmp;
+            return a.TrainIdx.CompareTo(b.TrainIdx);
+        });
+        return rawMatches;
+    }
+
+    private static AkazeFeatureMatchHomographyVerificationResult EstimateAndVerifyHomographyManaged(
+        KeyPoint[] templateKeyPoints,
+        KeyPoint[] sceneKeyPoints,
+        IReadOnlyList<DMatch> goodMatches,
+        int templateWidth,
+        int templateHeight,
+        int sceneWidth,
+        int sceneHeight,
+        AkazeFeatureMatchPoint2D referenceOrigin,
+        AkazeFeatureMatchParameters parameters)
+    {
+        if (goodMatches.Count < 4)
+        {
+            return AkazeFeatureMatchCore.CreateInsufficientCorrespondencesResult(goodMatches.Count);
+        }
+
+        var count = goodMatches.Count;
+        var srcPtsFloat = new Point2f[count];
+        var dstPtsFloat = new Point2f[count];
+        var templatePts2D = new AkazeFeatureMatchPoint2D[count];
+        var scenePts2D = new AkazeFeatureMatchPoint2D[count];
+
+        for (var i = 0; i < count; i++)
+        {
+            var match = goodMatches[i];
+            if ((uint)match.QueryIdx >= (uint)templateKeyPoints.Length ||
+                (uint)match.TrainIdx >= (uint)sceneKeyPoints.Length)
+            {
+                return AkazeFeatureMatchCore.CreateEstimationFailedResult(count);
+            }
+
+            var tPt = templateKeyPoints[match.QueryIdx].Pt;
+            var sPt = sceneKeyPoints[match.TrainIdx].Pt;
+            srcPtsFloat[i] = tPt;
+            dstPtsFloat[i] = sPt;
+            templatePts2D[i] = new AkazeFeatureMatchPoint2D(tPt.X, tPt.Y);
+            scenePts2D[i] = new AkazeFeatureMatchPoint2D(sPt.X, sPt.Y);
+        }
+
+        using var mask = new Mat();
+        using var estimated = Cv2.FindHomography(
+            InputArray.Create(srcPtsFloat),
+            InputArray.Create(dstPtsFloat),
+            HomographyMethods.Ransac,
+            parameters.RansacThreshold,
+            mask);
+
+        if (estimated.Empty() || estimated.Rows != 3 || estimated.Cols != 3)
+        {
+            return AkazeFeatureMatchCore.CreateEstimationFailedResult(count);
+        }
+
+        double[,] homography3x3;
+        if (estimated.Type() == MatType.CV_64FC1)
+        {
+            homography3x3 = ReadHomography64F(estimated);
+        }
+        else
+        {
+            using var converted64 = new Mat();
+            estimated.ConvertTo(converted64, MatType.CV_64FC1);
+            homography3x3 = ReadHomography64F(converted64);
+        }
+
+        var inlierFlags = ReadRansacInlierFlags(mask, count);
+        return AkazeFeatureMatchCore.VerifyHomography(
+            homography3x3,
+            templatePts2D,
+            scenePts2D,
+            inlierFlags,
+            templateWidth,
+            templateHeight,
+            sceneWidth,
+            sceneHeight,
+            referenceOrigin,
+            parameters.RansacThreshold,
+            parameters.MinMatchCount,
+            minInliers: parameters.MinMatchCount,
+            parameters.MinInlierRatio,
+            parameters.AllowCenterOnlyProjection);
+    }
+
+    private static double[,] ReadHomography64F(Mat mat64)
+    {
+        var h = new double[3, 3];
+        for (var r = 0; r < 3; r++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                h[r, c] = mat64.Get<double>(r, c);
+            }
+        }
+
+        return h;
+    }
+
+    private static bool[] ReadRansacInlierFlags(Mat mask, int expectedCount)
+    {
+        var flags = new bool[expectedCount];
+        if (mask.Empty())
+        {
+            return flags;
+        }
+
+        if (mask.Rows == expectedCount)
+        {
+            for (var i = 0; i < expectedCount; i++)
+            {
+                flags[i] = mask.Get<byte>(i, 0) != 0;
+            }
+
+            return flags;
+        }
+
+        if (mask.Cols == expectedCount)
+        {
+            for (var i = 0; i < expectedCount; i++)
+            {
+                flags[i] = mask.Get<byte>(0, i) != 0;
+            }
+        }
+
+        return flags;
+    }
+
+    private static AkazeFeatureMatchPoint2D ResolveRepresentativePoint(
+        IReadOnlyList<DMatch> goodMatches,
+        KeyPoint[] sceneKeyPoints,
+        int sceneWidth,
+        int sceneHeight)
+    {
+        if (goodMatches.Count > 0)
+        {
+            var best = goodMatches[0];
+            if ((uint)best.TrainIdx < (uint)sceneKeyPoints.Length)
+            {
+                var pt = sceneKeyPoints[best.TrainIdx].Pt;
+                if (float.IsFinite(pt.X) && float.IsFinite(pt.Y))
+                {
+                    return new AkazeFeatureMatchPoint2D(pt.X, pt.Y);
+                }
+            }
+        }
+
+        return new AkazeFeatureMatchPoint2D(sceneWidth / 2.0, sceneHeight / 2.0);
+    }
+
+    private sealed class AkazeCachedTemplateFeatures : IDisposable
+    {
+        public AkazeCachedTemplateFeatures(
+            KeyPoint[] keyPoints,
+            Mat? descriptors,
+            int imageWidth,
+            int imageHeight)
+        {
+            KeyPoints = keyPoints;
+            Descriptors = descriptors;
+            ImageWidth = imageWidth;
+            ImageHeight = imageHeight;
+        }
+
+        public KeyPoint[] KeyPoints { get; }
+
+        public Mat? Descriptors { get; }
+
+        public int ImageWidth { get; }
+
+        public int ImageHeight { get; }
+
+        public void Dispose() => Descriptors?.Dispose();
+    }
+
+    private sealed class AkazeTemplateFeaturesHandle : IDisposable
+    {
+        private readonly RefCountedResourceCache<string, AkazeCachedTemplateFeatures>.Lease? _cacheLease;
+        private readonly AkazeCachedTemplateFeatures? _ownedFeatures;
+
+        public AkazeTemplateFeaturesHandle(
+            RefCountedResourceCache<string, AkazeCachedTemplateFeatures>.Lease? cacheLease,
+            AkazeCachedTemplateFeatures? ownedFeatures)
+        {
+            _cacheLease = cacheLease;
+            _ownedFeatures = ownedFeatures;
+        }
+
+        public AkazeCachedTemplateFeatures? Features => _cacheLease != null ? _cacheLease.Resource : _ownedFeatures;
+
+        public void Dispose()
+        {
+            _cacheLease?.Dispose();
+            _ownedFeatures?.Dispose();
+        }
     }
 }

@@ -29,17 +29,19 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：先通过运行时图像输入契约校验阈值模式组合（支持 UseOtsu 兼容标志叠加）及源 Mat 位深下的动态范围合法性，将多通道图像转为灰度并保持源位深，调用 Cv2.Threshold 执行全局固定阈值或 Otsu/Triangle 直方图自动阈值分割。
+- 核心实现策略：先通过纯托管 ThresholdCore 按 InvariantCulture 严格校验阈值模式组合（支持 UseOtsu 兼容标志叠加、枚举名及带标签选项解析）与源 Mat 位深动态值域（含 CV_32F 单精度有限值溢出门禁），前后置校验浮点像素有限性，将多通道图像转为灰度并保持源位深，调用 Cv2.Threshold 执行全局固定阈值或 Otsu/Triangle 直方图自动阈值分割。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
+- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `ImageInputRuntimeContractEvaluator.TryResolveThresholdType -> Cv2.CvtColor(可选) -> Cv2.Threshold`
-- `OperatorBase.Get*Param(...)`
+- `ThresholdCore.TryResolveParameters -> ImageInputRuntimeContractEvaluator.TryValidateResolvedMode -> Cv2.CheckRange -> Cv2.CvtColor(可选) -> Cv2.Threshold`
+- `Cv2.CheckRange`
 - `Cv2.CvtColor`
 - `Cv2.Threshold`
+- `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -94,7 +96,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`656F598290B92DDC752CC529EC0405D7A022ED40458E5CC11BDB5B344F9D024D`
+- 组合指纹 (Generation Fingerprint)：`1FD5ECACE251F205D7BE652C771F7D94743EC46F0A067D64DF2762D5FC29AD58`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.ThresholdCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ThresholdImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
@@ -106,7 +110,7 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(W*H)（Otsu 与 Triangle 额外包含 O(256) 直方图遍历开销） |
+| 时间复杂度 (Time Complexity) | O(W*H)（Otsu 与 Triangle 额外包含直方图遍历开销） |
 | 典型耗时 (Typical Latency) | 1080p 8 位图像通常 < 1.5 ms |
 | 内存特征 (Memory Profile) | O(W*H) |
 
@@ -114,7 +118,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：光照均匀、前景与背景对比鲜明的快速全局二值化（Binary/BinaryInv）或高光限幅截断（Trunc/ToZero）。
@@ -122,8 +126,8 @@
 - 不适合 (Not Suitable)：存在强烈局部阴影、弧面反光或渐变背景照明的场景（应改用 AdaptiveThreshold 或 BlobAnalysis 局部动态阈值）。
 
 ## 已知限制 / Known Limitations
-1. Otsu 与 Triangle 自动阈值模式受 OpenCV 8 位单通道直方图契约限制，高深位浮点图像仅支持固定阈值模式。
-2. 当传入的 Threshold 或 MaxValue 超出输入图像位深允许的值域（如 8U 下超出 0~255）时，运行时契约会直接返回失败而非静默截断。
+1. Otsu 仅验证准入 CV_8U/CV_16U，Triangle 仅准入 CV_8U，高深位有符号与浮点图像仅支持固定阈值模式。
+2. 当传入的 Threshold 或 MaxValue 超出输入图像位深允许的值域（如 8U 下超出 0~255 或 32F 下超出单精度有限范围）时，运行时契约会直接返回失败而非静默截断。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
@@ -131,4 +135,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

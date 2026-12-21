@@ -26,10 +26,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(W_out×H_out×3)",
     SuitableUseCases = new[] { "多工位相机画面、原图与处理结果图的并排（Horizontal/Vertical）或 2×2 四宫格（Grid）检测看板合成", "将不同角度光源或不同波段采集的 2~3 幅同尺寸单通道图像合并为伪彩色三通道图像（ChannelMerge）" },
     UnsuitableUseCases = new[] { "存在重叠视场且需要特征点配准与接缝羽化融合的全景拼接（应使用图像拼接算子）", "16 位或 32 位浮点高精度图像的无损排版或 4 通道输出合并（空间排版画布固定为 CV_8UC3，通道合并固定输出 3 通道）" },
-    KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4）；同位深输入无损保留原始位深（如 CV_16UC3），仅当多幅输入位深混用不一致时统一按 min-max 归一化至 8 位（CV_8UC3），不足 3 幅时按合并位深填充全零黑通道" },
+    KnownLimitations = new[] { "Horizontal/Vertical/Grid 模式固定创建 CV_8UC3 画布，1 通道或 4 通道输入会自动转换为 3 通道 BGR（丢弃 Alpha 通道）", "ChannelMerge 模式要求参与合并的图像尺寸严格一致，最多只取前 3 幅输入（忽略 Image4）；同位深输入无损保留原始位深（如 CV_16UC3），仅当多幅输入位深混用不一致时统一经线性动态范围缩放归一化至 8 位（CV_8UC3），不足 3 幅时按合并位深填充全零黑通道", "输出画布受单边 32768 像素与总像素 100000000 上限门禁保护；BackgroundColor 采用严格的 #RRGGBB 或 #RRGGBBAA 十六进制格式（空串或 null 回退默认 #000000，其余非法值失败关闭）" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
-[OperatorImageContractProvider(typeof(ImageComposeImageContractProvider))]
+[OperatorImageContractProvider(typeof(ImageComposeExactImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageComposeCore))]
+[OperatorGenerationDependency(typeof(ImageComposeExactImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [InputPort("Image1", "输入图像1", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 1 通道（B 通道）的首幅必填输入图像（支持 8U/16U/32F 1/3/4 通道）。")]
 [InputPort("Image2", "输入图像2", PortDataType.Image, IsRequired = true, Description = "参与排版或作为合并第 2 通道（G 通道）的第二幅必填输入图像（通道合并时尺寸须与图像1一致）。")]
 [InputPort("Image3", "输入图像3", PortDataType.Image, IsRequired = false, Description = "可选的第三幅输入图像；在通道合并模式下作为第 3 通道（R 通道），未提供时自动补全黑通道。")]
@@ -37,7 +42,20 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("Image", "组合图像", PortDataType.Image, Description = "按所选布局模式排版拼接（CV_8UC3）或多通道合并（同位深输入无损保留原始位深的 3 通道图像，混用位深时输出 CV_8UC3）生成的输出图像。")]
 [OperatorParam("Mode", "Mode", "enum", Description = "组合布局方式：Horizontal 水平并排，Vertical 垂直堆叠，Grid 固定 2 列网格排列，ChannelMerge 取前 3 幅灰度合并为 BGR。", DefaultValue = "Horizontal", Options = new[] { "Horizontal|水平拼接", "Vertical|垂直拼接", "Grid|双列网格", "ChannelMerge|多通道合并" })]
 [OperatorParam("Padding", "Padding", "int", Description = "水平、垂直或网格排版模式下相邻子图像之间的间隔像素宽度（单位 px，范围 0~1000；ChannelMerge 模式下忽略）。", DefaultValue = 0, Min = 0, Max = 1000)]
-[OperatorParam("BackgroundColor", "Background Color", "string", Description = "空间排版模式下间隔区域与尺寸留白处的填充颜色，采用 #RRGGBB 六位十六进制格式（默认 #000000 黑色）。", DefaultValue = "#000000")]
+[OperatorParameterRule(
+    "Padding",
+    DisabledWhenAll = new[] { "Mode==ChannelMerge" },
+    HiddenWhenAll = new[] { "Mode==ChannelMerge" },
+    IgnoredWhenAll = new[] { "Mode==ChannelMerge" },
+    ReasonCode = ImageComposeCore.PaddingRuleReasonCode)]
+[OperatorParam("BackgroundColor", "Background Color", "string", Description = "空间排版模式下间隔区域与尺寸留白处的填充颜色，采用严格的 #RRGGBB 或 #RRGGBBAA 十六进制格式（默认 #000000 黑色；空串或 null 回退默认；ChannelMerge 模式下忽略）。", DefaultValue = "#000000", IsRequired = false)]
+[OperatorParameterRule(
+    "BackgroundColor",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    DisabledWhenAll = new[] { "Mode==ChannelMerge" },
+    HiddenWhenAll = new[] { "Mode==ChannelMerge" },
+    IgnoredWhenAll = new[] { "Mode==ChannelMerge" },
+    ReasonCode = ImageComposeCore.BackgroundColorRuleReasonCode)]
 public class ImageComposeOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.ImageCompose;
@@ -51,137 +69,149 @@ public class ImageComposeOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        if (!TryGetInputImage(inputs, "Image1", out var image1) || image1 == null ||
-            !TryGetInputImage(inputs, "Image2", out var image2) || image2 == null)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!ImageComposeCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(
+                GetType(),
+                OperatorType,
+                @operator,
+                inputs,
+                out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        if (!ImageComposeCore.TryResolveParameters(@operator, out var parameters, out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
+
+        if (!TryGetInputImage(inputs, ImageComposeCore.Image1Port, out var image1) || image1 == null ||
+            !TryGetInputImage(inputs, ImageComposeCore.Image2Port, out var image2) || image2 == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Image1 and Image2 are required"));
         }
 
-        var images = new List<Mat> { image1.GetMat(), image2.GetMat() };
-        if (TryGetInputImage(inputs, "Image3", out var image3) && image3 != null)
+        var images = new List<Mat>(4) { image1.GetMat(), image2.GetMat() };
+        if (TryGetInputImage(inputs, ImageComposeCore.Image3Port, out var image3) && image3 != null)
         {
             images.Add(image3.GetMat());
         }
 
-        if (TryGetInputImage(inputs, "Image4", out var image4) && image4 != null)
+        if (TryGetInputImage(inputs, ImageComposeCore.Image4Port, out var image4) && image4 != null)
         {
             images.Add(image4.GetMat());
         }
 
-        if (images.Any(m => m.Empty()))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("One or more input images are invalid"));
-        }
-
-        var mode = GetStringParam(@operator, "Mode", "Horizontal");
-        var padding = GetIntParam(@operator, "Padding", 0, 0, 1000);
-        var bgColor = ParseColor(GetStringParam(@operator, "BackgroundColor", "#000000"));
-
-        Mat result = mode.ToLowerInvariant() switch
-        {
-            "horizontal" => ComposeHorizontal(images, padding, bgColor),
-            "vertical" => ComposeVertical(images, padding, bgColor),
-            "grid" => ComposeGrid(images, padding, bgColor),
-            "channelmerge" => ComposeChannels(images),
-            _ => throw new InvalidOperationException("Unsupported compose mode")
-        };
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(result)));
-    }
-
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var mode = GetStringParam(@operator, "Mode", "Horizontal");
-        var validModes = new[] { "Horizontal", "Vertical", "Grid", "ChannelMerge" };
-        if (!validModes.Contains(mode, StringComparer.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Mode must be Horizontal, Vertical, Grid or ChannelMerge");
-        }
-
-        var padding = GetIntParam(@operator, "Padding", 0);
-        if (padding < 0)
-        {
-            return ValidationResult.Invalid("Padding must be >= 0");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static Mat ComposeHorizontal(IReadOnlyList<Mat> images, int padding, Scalar bg)
-    {
-        var width = images.Sum(i => i.Width) + padding * (images.Count - 1);
-        var height = images.Max(i => i.Height);
-        var result = new Mat(height, width, MatType.CV_8UC3, bg);
-
-        var x = 0;
-        foreach (var img in images)
-        {
-            using var bgr = EnsureBgr(img);
-            using var roi = new Mat(result, new Rect(x, 0, bgr.Width, bgr.Height));
-            bgr.CopyTo(roi);
-            x += img.Width + padding;
-        }
-
-        return result;
-    }
-
-    private static Mat ComposeVertical(IReadOnlyList<Mat> images, int padding, Scalar bg)
-    {
-        var width = images.Max(i => i.Width);
-        var height = images.Sum(i => i.Height) + padding * (images.Count - 1);
-        var result = new Mat(height, width, MatType.CV_8UC3, bg);
-
-        var y = 0;
-        foreach (var img in images)
-        {
-            using var bgr = EnsureBgr(img);
-            using var roi = new Mat(result, new Rect(0, y, bgr.Width, bgr.Height));
-            bgr.CopyTo(roi);
-            y += img.Height + padding;
-        }
-
-        return result;
-    }
-
-    private static Mat ComposeGrid(IReadOnlyList<Mat> images, int padding, Scalar bg)
-    {
-        var cols = 2;
-        var rows = (int)Math.Ceiling(images.Count / 2.0);
-        var cellW = images.Max(i => i.Width);
-        var cellH = images.Max(i => i.Height);
-
-        var width = cols * cellW + padding * (cols - 1);
-        var height = rows * cellH + padding * (rows - 1);
-        var result = new Mat(height, width, MatType.CV_8UC3, bg);
-
+        var specs = new List<ImageComposeImageSpec>(images.Count);
         for (var i = 0; i < images.Count; i++)
         {
-            var r = i / cols;
-            var c = i % cols;
-            var x = c * (cellW + padding);
-            var y = r * (cellH + padding);
-            using var bgr = EnsureBgr(images[i]);
-            using var roi = new Mat(result, new Rect(x, y, bgr.Width, bgr.Height));
-            bgr.CopyTo(roi);
+            var mat = images[i];
+            if (mat.Empty())
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure($"One or more input images are invalid (Image{i + 1} is empty)."));
+            }
+
+            var depth = mat.Depth();
+            var depthName = ImageInputRuntimeContractEvaluator.ToDepthName(depth);
+            if (depth == MatType.CV_32F && !Cv2.CheckRange(mat, quiet: true))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"{ImageComposeCore.FailureCodeNonFiniteInput}: Input Image{i + 1} ({depthName}) contains NaN or Infinity values."));
+            }
+
+            specs.Add(new ImageComposeImageSpec(mat.Cols, mat.Rows, depthName, mat.Channels()));
         }
 
-        return result;
-    }
-
-    private static Mat ComposeChannels(IReadOnlyList<Mat> images)
-    {
-        var targetSize = images[0].Size();
-        if (images.Take(3).Any(img => img.Size() != targetSize))
+        if (!ImageComposeCore.TryBuildLayoutPlan(parameters, specs, out var plan, out var planError))
         {
-            throw new InvalidOperationException("Channel compose requires all input images to have identical dimensions.");
+            return Task.FromResult(OperatorExecutionOutput.Failure(planError));
         }
 
-        var channels = new List<Mat>(3);
+        var bg = new Scalar(
+            parameters.BackgroundColor.B,
+            parameters.BackgroundColor.G,
+            parameters.BackgroundColor.R);
+
+        Mat? result = null;
         try
         {
-            foreach (var img in images.Take(3))
+            cancellationToken.ThrowIfCancellationRequested();
+
+            result = parameters.Mode == ImageComposeMode.ChannelMerge
+                ? ComposeChannels(images, plan, cancellationToken)
+                : ComposeSpatial(images, plan, bg, cancellationToken);
+
+            if (result.Depth() == MatType.CV_32F && !Cv2.CheckRange(result, quiet: true))
             {
-                channels.Add(OperatorImageDepthHelper.EnsureSingleChannelGray(img));
+                var overflowType = result.Type();
+                result.Dispose();
+                result = null;
+                return Task.FromResult(OperatorExecutionOutput.Failure(
+                    $"{ImageComposeCore.FailureCodeNonFiniteOutput}: Composed output ({overflowType}) contains NaN or Infinity values."));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var output = CreateImageOutput(result);
+            result = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        finally
+        {
+            result?.Dispose();
+        }
+    }
+
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ImageComposeCore.TryResolveParameters(@operator, out _, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
+
+    private static Mat ComposeSpatial(
+        IReadOnlyList<Mat> images,
+        ImageComposeLayoutPlan plan,
+        Scalar bg,
+        CancellationToken cancellationToken)
+    {
+        Mat? result = new Mat(plan.OutputHeight, plan.OutputWidth, MatType.CV_8UC3, bg);
+        try
+        {
+            foreach (var placement in plan.Placements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var bgr = EnsureBgr(images[placement.SourceIndex]);
+                using var roi = new Mat(result, new Rect(placement.X, placement.Y, placement.Width, placement.Height));
+                bgr.CopyTo(roi);
+            }
+
+            var output = result;
+            result = null;
+            return output;
+        }
+        finally
+        {
+            result?.Dispose();
+        }
+    }
+
+    private static Mat ComposeChannels(
+        IReadOnlyList<Mat> images,
+        ImageComposeLayoutPlan plan,
+        CancellationToken cancellationToken)
+    {
+        var channels = new List<Mat>(3);
+        Mat? merged = null;
+        try
+        {
+            foreach (var placement in plan.Placements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                channels.Add(OperatorImageDepthHelper.EnsureSingleChannelGray(images[placement.SourceIndex]));
             }
 
             var firstDepth = channels[0].Depth();
@@ -192,6 +222,7 @@ public class ImageComposeOperator : OperatorBase
             {
                 for (var i = 0; i < channels.Count; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (channels[i].Depth() != MatType.CV_8U)
                     {
                         var converted = OperatorImageDepthHelper.ConvertSingleChannelToByte(channels[i], out _, out _);
@@ -204,15 +235,20 @@ public class ImageComposeOperator : OperatorBase
             var zeroChannelType = MatType.MakeType(targetDepth, 1);
             while (channels.Count < 3)
             {
-                channels.Add(new Mat(targetSize.Height, targetSize.Width, zeroChannelType, Scalar.All(0)));
+                cancellationToken.ThrowIfCancellationRequested();
+                channels.Add(new Mat(plan.OutputHeight, plan.OutputWidth, zeroChannelType, Scalar.All(0)));
             }
 
-            var merged = new Mat();
+            merged = new Mat();
             Cv2.Merge(channels.ToArray(), merged);
-            return merged;
+
+            var output = merged;
+            merged = null;
+            return output;
         }
         finally
         {
+            merged?.Dispose();
             foreach (var c in channels)
             {
                 c.Dispose();
@@ -223,28 +259,5 @@ public class ImageComposeOperator : OperatorBase
     private static Mat EnsureBgr(Mat src)
     {
         return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
-    }
-
-    private static Scalar ParseColor(string value)
-    {
-        var text = value?.Trim() ?? "#000000";
-        if (text.StartsWith('#'))
-        {
-            text = text[1..];
-        }
-
-        if (text.Length != 6)
-        {
-            return Scalar.Black;
-        }
-
-        if (!byte.TryParse(text[0..2], System.Globalization.NumberStyles.HexNumber, null, out var r) ||
-            !byte.TryParse(text[2..4], System.Globalization.NumberStyles.HexNumber, null, out var g) ||
-            !byte.TryParse(text[4..6], System.Globalization.NumberStyles.HexNumber, null, out var b))
-        {
-            return Scalar.Black;
-        }
-
-        return new Scalar(b, g, r);
     }
 }

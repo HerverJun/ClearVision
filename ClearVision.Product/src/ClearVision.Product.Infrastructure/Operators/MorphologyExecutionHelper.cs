@@ -60,8 +60,16 @@ internal static class MorphologyExecutionHelper
 
         using var kernel = Cv2.GetStructuringElement(shape, new Size(kernelWidth, kernelHeight), anchor);
         var dst = new Mat();
-        Cv2.MorphologyEx(src, dst, morphType, kernel, anchor, iterations);
-        return dst;
+        try
+        {
+            Cv2.MorphologyEx(src, dst, morphType, kernel, anchor, iterations);
+            return dst;
+        }
+        catch
+        {
+            dst.Dispose();
+            throw;
+        }
     }
 
     private static MorphShapes ParseShape(string kernelShape)

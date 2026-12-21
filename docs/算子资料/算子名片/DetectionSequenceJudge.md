@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DefectDetection` |
 | 分类 (Category) | 缺陷检测 |
 | 分类顺序 (CategoryOrder) | 6 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.0.2` |
 | 生命周期 (Lifecycle) | 实验 `Experimental` |
 | 生命周期说明 (Lifecycle Note) | 顺序、行聚类和槽位分配策略需针对现场布局及遮挡情况验证。 |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,26 +29,22 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：对上游检测框列表按 MinConfidence 过滤后，可选应用 4 点透视变换将检测中心与槽位点投影到标准平面；根据 GroupingMode 执行单行属性排序、自适应 Y 容差多行聚类展平或最近邻槽位容差匹配分配，再比对期望标签序列 ExpectedLabels 与期望数量，输出缺失/重复标签与完整诊断信息。
+- 核心实现策略：对上游检测框列表执行有限性与非负尺寸校验并按 MinConfidence 过滤后，可选应用纯托管 IEEE-754 双精度 Hartley 各向同性预归一化 4 点单应透视变换将检测中心与槽位点投影到标准平面；根据 GroupingMode 执行单行确定性破平局排序、自适应 Y 容差多行聚类展平或匈牙利全局最小代价槽位容差匹配分配，再比对期望标签序列 ExpectedLabels 与期望数量，输出缺失/重复标签与完整诊断信息。
 - 先校验必填输入：`Detections`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`SlotPoints`、`PerspectiveSrcPoints`、`PerspectiveDstPoints`。
 - 参数解析覆盖 13 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
-- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `DetectionOutputInspector 解析 -> 可选 Cv2.GetPerspectiveTransform 透视校正 -> 单行/行聚类/槽位分配排序 -> 序列一致性校验`
-- `OperatorBase.Get*Param(...)`
-- `Cv2.GetPerspectiveTransform`
-- `JsonDocument.Parse`
+- `DetectionOutputInspector 解析 -> 可选纯托管 Hartley 预归一化 4 点单应透视校正 -> 单行/行聚类/匈牙利槽位分配排序 -> 序列一致性校验`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ExpectedLabels` | 期望标签序列 | `string` | "" | - | Yes | 按顺序填写的期望标签，使用逗号分隔。 |
+| `ExpectedLabels` | 期望标签序列 | `string` | "" | - | No | 按顺序填写的期望标签，使用逗号分隔。 |
 | `SortBy` | 排序字段 | `enum` | CenterX | CenterX/中心 X；CenterY/中心 Y；TopY/顶部 Y；Confidence/置信度；Area/面积 | Yes | 判定前用于排序检测结果的字段。 |
 | `Direction` | 排序方向 | `enum` | Ascending | Ascending/升序；Descending/降序；LeftToRight/从左到右；RightToLeft/从右到左；TopToBottom/从上到下；BottomToTop/从下到上 | Yes | 排序后的方向。 |
 | `ExpectedCount` | 期望数量 | `int` | 0 | [0, 256] | Yes | 期望检测数量；为 0 时从期望标签序列推导。 |
@@ -56,11 +52,11 @@
 | `AllowMissing` | 允许缺失 | `bool` | false | - | Yes | 期望标签缺失时是否仍判为匹配。 |
 | `AllowDuplicate` | 允许重复 | `bool` | false | - | Yes | 标签重复时是否仍判为匹配。 |
 | `GroupingMode` | 分组模式 | `enum` | SingleRow | SingleRow/单行；RowCluster/行聚类；SlotAssignment/槽位分配；Auto/自动 | Yes | SingleRow 使用单行排序，RowCluster 按行分组，SlotAssignment 按槽位分配，Auto 优先使用槽位。 |
-| `ExpectedSlots` | 期望槽位 | `string` | "" | - | Yes | 期望槽位中心点，支持 JSON 数组或 x:y;x:y 简写。 |
+| `ExpectedSlots` | 期望槽位 | `string` | "" | - | No | 期望槽位中心点，支持 JSON 数组或 x:y;x:y 简写。 |
 | `RowTolerance` | 行容差 | `double` | 0 | [0, 5000] | Yes | 行聚类允许的最大 Y 偏差；0 表示自动。 |
 | `SlotTolerance` | 槽位容差 | `double` | 0 | [0, 5000] | Yes | 分配到期望槽位的最大距离；0 表示自动。 |
-| `PerspectiveSrcPointsJson` | 透视源点 JSON | `string` | "" | - | Yes | 可选的 4 点透视源点 JSON 数组。 |
-| `PerspectiveDstPointsJson` | 透视目标点 JSON | `string` | "" | - | Yes | 可选的 4 点透视目标点 JSON 数组。 |
+| `PerspectiveSrcPointsJson` | 透视源点 JSON | `string` | "" | - | No | 可选的 4 点透视源点 JSON 数组。 |
+| `PerspectiveDstPointsJson` | 透视目标点 JSON | `string` | "" | - | No | 可选的 4 点透视目标点 JSON 数组。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -92,7 +88,12 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `ExpectedSlots` | optional; - | visible: -; hidden: ANY(GroupingMode == SingleRow \|\| GroupingMode == RowCluster) | enabled: -; disabled: ANY(GroupingMode == SingleRow \|\| GroupingMode == RowCluster) | ANY(GroupingMode == SingleRow \|\| GroupingMode == RowCluster) | - | SlotPoints | `GROUPING_MODE_SLOTS` |
+| `PerspectiveDstPointsJson` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | PerspectiveDstPoints | `PERSPECTIVE_DST_POINTS` |
+| `PerspectiveSrcPointsJson` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | PerspectiveSrcPoints | `PERSPECTIVE_SRC_POINTS` |
+| `RowTolerance` | metadata; - | visible: -; hidden: ALL(GroupingMode == SingleRow) | enabled: -; disabled: ALL(GroupingMode == SingleRow) | ALL(GroupingMode == SingleRow) | - | - | `GROUPING_MODE_ROW_TOLERANCE` |
+| `SlotTolerance` | metadata; - | visible: -; hidden: ANY(GroupingMode == SingleRow \|\| GroupingMode == RowCluster) | enabled: -; disabled: ANY(GroupingMode == SingleRow \|\| GroupingMode == RowCluster) | ANY(GroupingMode == SingleRow \|\| GroupingMode == RowCluster) | - | - | `GROUPING_MODE_SLOTS` |
+| `SortBy` | metadata; - | visible: -; hidden: ALL(GroupingMode == SlotAssignment) | enabled: -; disabled: ALL(GroupingMode == SlotAssignment) | ALL(GroupingMode == SlotAssignment) | - | - | `GROUPING_MODE_SORT` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -100,8 +101,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0C9F98BC26A57A7499597702E840E78B275DC2322AE2B97F61AFE5ABDCECBB65`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`BD6BCA42BD0791351F2564B62FF469D533F1E933BF59C42F2C09F3C83729A5E8`
+- `type:ClearVision.Product.Infrastructure.Operators.DetectionSequenceJudgeCore`
+- `type:ClearVision.Product.Infrastructure.Services.DetectionOutputInspector`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -120,7 +122,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：线束端子颜色线序核对、连接器插针防错、按键/字符/元器件排列顺序一致性判定。
@@ -138,4 +140,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
