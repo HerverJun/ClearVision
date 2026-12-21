@@ -504,4 +504,56 @@ public sealed class PyramidShapeMatchOperatorTests
         foreach (var wrapper in outputData.Values.OfType<ImageWrapper>())
             wrapper.Release();
     }
+
+    [Fact]
+    public async Task ExecuteAsync_Offline16BitPngTemplateWithNarrowDynamicRange_ShouldPreserveDepthAndMatchScene()
+    {
+        var tempPath = Path.Combine(Path.GetTempPath(), $"pyr_offline_16u_{Guid.NewGuid():N}.png");
+        try
+        {
+            using var tmpl8 = CreateLShapeTemplate(80, 80);
+            using var tmplGray8 = new Mat();
+            Cv2.CvtColor(tmpl8, tmplGray8, ColorConversionCodes.BGR2GRAY);
+
+            // Map 0 -> 1000 and 255 -> 1100 in CV_16UC1 (would collapse to <0.4 LSB in 8-bit if decoded with ImreadModes.Color)
+            using var tmpl16 = new Mat();
+            tmplGray8.ConvertTo(tmpl16, MatType.CV_16UC1, 100.0 / 255.0, 1000.0);
+            Cv2.ImWrite(tempPath, tmpl16);
+
+            using var scene16 = new Mat(220, 260, MatType.CV_16UC1, new Scalar(1000));
+            using (var roi = new Mat(scene16, new Rect(90, 70, 80, 80)))
+            {
+                tmpl16.CopyTo(roi);
+            }
+
+            using var sut = new PyramidShapeMatchOperator(NullLogger<PyramidShapeMatchOperator>.Instance);
+            var op = CreateOperator(
+                ("TemplatePath", tempPath, "file"),
+                ("MatchMode", "Template", "enum"),
+                ("MinScore", 75.0, "double"),
+                ("AngleRange", 0, "int"),
+                ("PyramidLevels", 2, "int"));
+
+            var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = new ImageWrapper(scene16.Clone())
+            });
+            try
+            {
+                Assert.True(result.IsSuccess, result.ErrorMessage);
+                Assert.True((bool)result.OutputData!["IsMatch"]);
+            }
+            finally
+            {
+                ReleaseOutputImages(result.OutputData);
+            }
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
 }

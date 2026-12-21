@@ -201,8 +201,27 @@ public class FisheyeUndistortOperator : OperatorBase, IDisposable
             output["Message"] = "Fisheye undistortion applied using CalibrationBundleV2.";
 
             var resultData = CreateImageOutput(dst, output);
-            if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper primaryWrapper)
-                resultData["UndistortedImage"] = primaryWrapper.CreateSharedView();
+            if (resultData.TryGetValue("Image", out var imgObj) && imgObj is ImageWrapper rootOwner)
+            {
+                var primaryView = rootOwner.CreateSharedView();
+                ImageWrapper? secondaryView = null;
+                try
+                {
+                    secondaryView = rootOwner.CreateSharedView();
+                    resultData["Image"] = primaryView;
+                    resultData["UndistortedImage"] = secondaryView;
+                }
+                catch
+                {
+                    secondaryView?.Dispose();
+                    primaryView.Dispose();
+                    throw;
+                }
+                finally
+                {
+                    rootOwner.Release();
+                }
+            }
 
             return Task.FromResult(OperatorExecutionOutput.Success(resultData));
         }

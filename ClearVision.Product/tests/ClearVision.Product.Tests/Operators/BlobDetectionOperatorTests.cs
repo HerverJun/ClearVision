@@ -920,4 +920,32 @@ public class BlobDetectionOperatorTests
         Cv2.Rectangle(image, new Rect(60, 10, 30, 20), Scalar.White, -1);
         return new ImageWrapper(image);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_DirectBinary_WithConstantNon8BitForegroundAndBackgroundMasks_ShouldPreserveBinaryPolarity()
+    {
+        var op = new Operator("direct-const-16u", OperatorType.BlobAnalysis, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("SegmentationMode", "DirectBinary", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Color", "White", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 100, "int"));
+        op.AddParameter(TestHelpers.CreateParameter("MaxArea", 10000, "int"));
+
+        using var white16U = new Mat(64, 64, MatType.CV_16UC1, new Scalar(65535));
+        var white16Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(white16U.Clone())));
+        white16Res.IsSuccess.Should().BeTrue(white16Res.ErrorMessage);
+        Convert.ToInt32(white16Res.OutputData!["BlobCount"]).Should().Be(1);
+        (white16Res.OutputData["Image"] as ImageWrapper)?.Dispose();
+
+        using var white32F = new Mat(64, 64, MatType.CV_32FC1, new Scalar(1.0));
+        var white32Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(white32F.Clone())));
+        white32Res.IsSuccess.Should().BeTrue(white32Res.ErrorMessage);
+        Convert.ToInt32(white32Res.OutputData!["BlobCount"]).Should().Be(1);
+        (white32Res.OutputData["Image"] as ImageWrapper)?.Dispose();
+
+        using var black16U = new Mat(64, 64, MatType.CV_16UC1, new Scalar(0));
+        var black16Res = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(new ImageWrapper(black16U.Clone())));
+        black16Res.IsSuccess.Should().BeTrue(black16Res.ErrorMessage);
+        Convert.ToInt32(black16Res.OutputData!["BlobCount"]).Should().Be(0);
+        (black16Res.OutputData["Image"] as ImageWrapper)?.Dispose();
+    }
 }

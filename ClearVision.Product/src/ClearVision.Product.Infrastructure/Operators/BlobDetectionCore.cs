@@ -165,6 +165,21 @@ internal static class BlobDetectionCore
         return true;
     }
 
+    public static byte ResolveConstantGray8Value(double constantValue, bool isFloatingDepth, bool isDirectBinary)
+    {
+        if (!double.IsFinite(constantValue) || constantValue <= 0.0)
+        {
+            return 0;
+        }
+
+        if (isDirectBinary && isFloatingDepth && constantValue <= 1.0)
+        {
+            return (byte)Math.Clamp(Math.Round(constantValue * 255.0), 0.0, 255.0);
+        }
+
+        return (byte)Math.Clamp(Math.Round(constantValue), 0.0, 255.0);
+    }
+
     public static bool IsCanvasDimensionSupported(int width, int height) =>
         width > 0 && height > 0 && width <= MaxCanvasDimension && height <= MaxCanvasDimension;
 

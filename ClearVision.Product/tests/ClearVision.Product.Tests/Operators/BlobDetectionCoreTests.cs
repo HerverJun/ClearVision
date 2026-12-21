@@ -281,4 +281,17 @@ public class BlobDetectionCoreTests
         BlobDetectionCore.IsCanvasDimensionSupported(32769, 100).Should().BeFalse();
         BlobDetectionCore.IsCanvasDimensionSupported(0, 100).Should().BeFalse();
     }
+
+    [Fact]
+    public void ResolveConstantGray8Value_ShouldPreserveConstantForegroundMasksInDirectBinaryMode()
+    {
+        BlobDetectionCore.ResolveConstantGray8Value(65535.0, isFloatingDepth: false, isDirectBinary: true).Should().Be(255);
+        BlobDetectionCore.ResolveConstantGray8Value(1000.0, isFloatingDepth: false, isDirectBinary: true).Should().Be(255);
+        BlobDetectionCore.ResolveConstantGray8Value(1.0, isFloatingDepth: true, isDirectBinary: true).Should().Be(255);
+        BlobDetectionCore.ResolveConstantGray8Value(255.0, isFloatingDepth: true, isDirectBinary: true).Should().Be(255);
+        BlobDetectionCore.ResolveConstantGray8Value(1e308, isFloatingDepth: true, isDirectBinary: true).Should().Be(255);
+        BlobDetectionCore.ResolveConstantGray8Value(0.0, isFloatingDepth: false, isDirectBinary: true).Should().Be(0);
+        BlobDetectionCore.ResolveConstantGray8Value(-50.0, isFloatingDepth: false, isDirectBinary: true).Should().Be(0);
+        BlobDetectionCore.ResolveConstantGray8Value(double.NaN, isFloatingDepth: true, isDirectBinary: true).Should().Be(0);
+    }
 }

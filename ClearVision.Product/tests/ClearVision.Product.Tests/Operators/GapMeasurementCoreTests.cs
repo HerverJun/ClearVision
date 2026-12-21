@@ -450,4 +450,18 @@ public class GapMeasurementCoreTests
 
         return op;
     }
+
+    [Fact]
+    public void AnalyzeProfileFeatures_OnWide20000PxProfile_ShouldNotSwallowNarrowStripes()
+    {
+        var profile = new double[20_000];
+        for (var x = 18_200; x < 18_210; x++) profile[x] = 172.5;
+        for (var x = 18_230; x < 18_240; x++) profile[x] = 172.5;
+        for (var x = 18_260; x < 18_270; x++) profile[x] = 172.5;
+
+        var analysis = GapMeasurementCore.AnalyzeProfileFeatures(profile, robustMode: true);
+
+        analysis.Gaps.Should().HaveCount(2);
+        analysis.Gaps.Should().OnlyContain(g => g >= 18.0 && g <= 22.0);
+    }
 }

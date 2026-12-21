@@ -224,4 +224,34 @@ public class GeometricFittingCoreTests
         segments[0].X1.Should().Be(0);
         segments[^1].X2.Should().Be(20000);
     }
+
+    private readonly struct FieldOnlyPoint2d(double x, double y)
+    {
+        public readonly double X = x;
+        public readonly double Y = y;
+    }
+
+    [Fact]
+    public void TryExtractInputPoints_WithFieldOnlyPointStructs_ShouldExtractAndRejectNonFiniteFields()
+    {
+        var okInputs = new Dictionary<string, object>
+        {
+            ["Points"] = new object[]
+            {
+                new FieldOnlyPoint2d(12.5, 34.25),
+                new FieldOnlyPoint2d(56.75, 78.5)
+            }
+        };
+
+        GeometricFittingCore.TryExtractInputPoints(okInputs, out var points, out var error).Should().BeTrue(error);
+        points.Should().HaveCount(2);
+        points[0].X.Should().Be(12.5);
+        points[1].Y.Should().Be(78.5);
+
+        var nanFieldInputs = new Dictionary<string, object>
+        {
+            ["Points"] = new object[] { new FieldOnlyPoint2d(double.PositiveInfinity, 1.0) }
+        };
+        GeometricFittingCore.TryExtractInputPoints(nanFieldInputs, out _, out _).Should().BeFalse();
+    }
 }

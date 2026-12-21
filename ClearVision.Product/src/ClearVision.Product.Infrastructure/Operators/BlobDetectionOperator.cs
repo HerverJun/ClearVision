@@ -207,8 +207,9 @@ public class BlobDetectionOperator : OperatorBase
             ConvertToGrayPreserveDepth(src, gray);
 
             var detectDarkObjects = parameters.DetectDarkObjects;
+            var isDirectBinary = segmentationMode.Equals("DirectBinary", StringComparison.OrdinalIgnoreCase);
             using var binary = new Mat();
-            using (var gray8U = EnsureGray8U(gray))
+            using (var gray8U = EnsureGray8U(gray, isDirectBinary))
             {
                 if (segmentationMode.Equals("DynamicLocal", StringComparison.OrdinalIgnoreCase))
                 {
@@ -674,17 +675,25 @@ public class BlobDetectionOperator : OperatorBase
         }
     }
 
-    private static Mat EnsureGray8U(Mat gray)
+    private static Mat EnsureGray8U(Mat gray, bool isDirectBinary = false)
     {
-        if (gray.Depth() == MatType.CV_8U)
+        var depth = gray.Depth();
+        if (depth == MatType.CV_8U)
         {
             return gray.Clone();
         }
 
         Cv2.MinMaxLoc(gray, out double min, out double max);
-        if (!double.IsFinite(min) || !double.IsFinite(max) || max <= min)
+        if (!double.IsFinite(min) || !double.IsFinite(max))
         {
             return new Mat(gray.Rows, gray.Cols, MatType.CV_8UC1, Scalar.Black);
+        }
+
+        if (max <= min)
+        {
+            var isFloat = depth == MatType.CV_32F || depth == MatType.CV_64F;
+            var constantByte = BlobDetectionCore.ResolveConstantGray8Value(min, isFloat, isDirectBinary);
+            return new Mat(gray.Rows, gray.Cols, MatType.CV_8UC1, new Scalar(constantByte));
         }
 
         var dst = new Mat();

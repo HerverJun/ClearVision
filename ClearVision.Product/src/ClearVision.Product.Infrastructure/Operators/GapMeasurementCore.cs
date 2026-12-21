@@ -230,12 +230,12 @@ internal static class GapMeasurementCore
 
         var sigma = robustMode ? 1.6 : 1.2;
         var threshold = IndustrialCaliperKernel.EstimateEdgeThreshold(profile, minimumThreshold: 2.0);
-        var rawEdges = IndustrialCaliperKernel.DetectEdges(profile, threshold, "Both", sigma: sigma)
+        var rawEdges = DetectProfileEdgesWindowed(profile, threshold, sigma)
             .OrderBy(static edge => edge.Position)
             .ToList();
         if (rawEdges.Count < 2) return new ProjectionGapAnalysis(featurePositions, gaps);
 
-        var minPeakDistance = Math.Max(6.0, profile.Count / 150.0);
+        var minPeakDistance = Math.Clamp(profile.Count / 150.0, 6.0, 8.0);
         var edges = new List<IndustrialCaliperEdge>(rawEdges.Count);
         foreach (var edge in rawEdges)
         {
@@ -254,7 +254,7 @@ internal static class GapMeasurementCore
         gaps = ChooseMoreStableGapSet(ComputeInterStripeGaps(brightPairs), ComputeInterStripeGaps(darkPairs));
         if (gaps.Count == 0)
         {
-            var centerFallback = BuildCenterFallbackGaps(profile, threshold, sigma);
+            var centerFallback = BuildCenterFallbackGaps(rawEdges);
             if (centerFallback.Count > 0) gaps = centerFallback;
         }
 
@@ -445,10 +445,65 @@ internal static class GapMeasurementCore
         }
     }
 
-    private static List<double> BuildCenterFallbackGaps(IReadOnlyList<double> profile, double threshold, double sigma)
+    private static List<IndustrialCaliperEdge> DetectProfileEdgesWindowed(
+        IReadOnlyList<double> profile,
+        double threshold,
+        double sigma)
     {
-        var brightCenters = IndustrialCaliperKernel.DetectStripeCenters(profile, threshold, "Bright", sigma);
-        var darkCenters = IndustrialCaliperKernel.DetectStripeCenters(profile, threshold, "Dark", sigma);
+        const int WindowSize = 512;
+        const int Margin = 32;
+        const int Stride = WindowSize - (Margin * 2);
+
+        if (profile.Count <= 768)
+        {
+            return IndustrialCaliperKernel.DetectEdges(profile, threshold, "Both", sigma: sigma);
+        }
+
+        var collected = new List<IndustrialCaliperEdge>();
+        for (var start = 0; start < profile.Count; start += Stride)
+        {
+            var len = Math.Min(WindowSize, profile.Count - start);
+            if (len < 5)
+            {
+                break;
+            }
+
+            var isFirst = start == 0;
+            var isLast = start + len >= profile.Count;
+            var slice = new double[len];
+            for (var i = 0; i < len; i++)
+            {
+                slice[i] = profile[start + i];
+            }
+
+            var keepMin = isFirst ? 0.0 : Margin;
+            var keepMax = isLast ? len : len - Margin;
+            var localEdges = IndustrialCaliperKernel.DetectEdges(slice, threshold, "Both", sigma: sigma);
+            foreach (var edge in localEdges)
+            {
+                if (edge.Position >= keepMin && (isLast ? edge.Position <= keepMax : edge.Position < keepMax))
+                {
+                    collected.Add(new IndustrialCaliperEdge(start + edge.Position, edge.Strength, edge.Polarity));
+                }
+            }
+
+            if (isLast)
+            {
+                break;
+            }
+        }
+
+        return collected;
+    }
+
+    private static List<double> BuildCenterFallbackGaps(IReadOnlyList<IndustrialCaliperEdge> rawEdges)
+    {
+        var brightCenters = IndustrialCaliperKernel.BuildPairs(rawEdges, "positive_to_negative", int.MaxValue)
+            .Select(static pair => (pair.First.Position + pair.Second.Position) * 0.5)
+            .ToList();
+        var darkCenters = IndustrialCaliperKernel.BuildPairs(rawEdges, "negative_to_positive", int.MaxValue)
+            .Select(static pair => (pair.First.Position + pair.Second.Position) * 0.5)
+            .ToList();
         return ChooseMoreStableGapSet(ComputeSortedCenterGaps(brightCenters), ComputeSortedCenterGaps(darkCenters));
     }
 

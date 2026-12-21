@@ -429,7 +429,7 @@ public class PyramidShapeMatchOperator : OperatorBase, IDisposable
 
     private static Mat? ReadTemplateImage(string path)
     {
-        try { var bytes = File.ReadAllBytes(path); return bytes.Length == 0 ? null : Cv2.ImDecode(bytes, ImreadModes.Color); }
+        try { var bytes = File.ReadAllBytes(path); return bytes.Length == 0 ? null : Cv2.ImDecode(bytes, ImreadModes.Unchanged); }
         catch { return null; }
     }
 

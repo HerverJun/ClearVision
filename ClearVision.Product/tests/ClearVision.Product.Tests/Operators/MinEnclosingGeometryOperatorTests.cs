@@ -315,7 +315,7 @@ public class MinEnclosingGeometryOperatorTests
         opCircle.Parameters.Add(TestHelpers.CreateParameter("Operation", "SmallestCircle"));
         opCircle.Parameters.Add(TestHelpers.CreateParameter("MinArea", 50));
 
-        var circleRes = await _operator.ExecuteAsync(opCircle, TestHelpers.CreateImageInputs(image));
+        var circleRes = await _operator.ExecuteAsync(opCircle, TestHelpers.CreateImageInputs(image.AddRef()));
         circleRes.IsSuccess.Should().BeTrue(circleRes.ErrorMessage);
         var circleGeom = circleRes.OutputData!["GeometryResult"].Should().BeOfType<Dictionary<string, object>>().Subject;
         Convert.ToBoolean(circleGeom["Success"]).Should().BeTrue();
@@ -325,12 +325,11 @@ public class MinEnclosingGeometryOperatorTests
         Convert.ToDouble(circleGeom["Radius"]).Should().BeApproximately(30.0, 2.0);
         (circleRes.OutputData["Image"] as ImageWrapper)?.Dispose();
 
-        image.AddRef();
         var opRect = new Operator("MinEnclosingGeometry", OperatorType.MinEnclosingGeometry, 0, 0);
         opRect.Parameters.Add(TestHelpers.CreateParameter("Operation", "MinAreaRect"));
         opRect.Parameters.Add(TestHelpers.CreateParameter("MinArea", 50));
 
-        var rectRes = await _operator.ExecuteAsync(opRect, TestHelpers.CreateImageInputs(image));
+        var rectRes = await _operator.ExecuteAsync(opRect, TestHelpers.CreateImageInputs(image.AddRef()));
         rectRes.IsSuccess.Should().BeTrue(rectRes.ErrorMessage);
         var rectGeom = rectRes.OutputData!["GeometryResult"].Should().BeOfType<Dictionary<string, object>>().Subject;
         Convert.ToBoolean(rectGeom["Success"]).Should().BeTrue();

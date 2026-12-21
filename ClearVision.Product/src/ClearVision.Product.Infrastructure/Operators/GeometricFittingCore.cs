@@ -802,9 +802,13 @@ public static class GeometricFittingCore
             }
         }
 
+        const System.Reflection.BindingFlags MemberFlags =
+            System.Reflection.BindingFlags.Public |
+            System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.IgnoreCase;
         var type = item.GetType();
-        var xProp = type.GetProperty("X");
-        var yProp = type.GetProperty("Y");
+        var xProp = type.GetProperty("X", MemberFlags);
+        var yProp = type.GetProperty("Y", MemberFlags);
         if (xProp is not null && yProp is not null)
         {
             if (TryParseStrictDouble(xProp.GetValue(item), out var rx) &&
@@ -816,6 +820,22 @@ public static class GeometricFittingCore
 
             point = default;
             error = "Point X/Y properties must be valid finite numbers.";
+            return false;
+        }
+
+        var xField = type.GetField("X", MemberFlags);
+        var yField = type.GetField("Y", MemberFlags);
+        if (xField is not null && yField is not null)
+        {
+            if (TryParseStrictDouble(xField.GetValue(item), out var fx) &&
+                TryParseStrictDouble(yField.GetValue(item), out var fy))
+            {
+                point = new GeoPoint2D(fx, fy);
+                return true;
+            }
+
+            point = default;
+            error = "Point X/Y fields must be valid finite numbers.";
             return false;
         }
 
