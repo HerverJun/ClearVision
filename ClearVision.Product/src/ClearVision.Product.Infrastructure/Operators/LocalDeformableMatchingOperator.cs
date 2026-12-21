@@ -27,7 +27,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     LifecycleNote = "TPS 局部形变与多候选搜索为实验能力，尚需目标域数据验证鲁棒性和性能。",
     IconName = "deformable-match",
     Keywords = new[] { "Deformable", "Local", "Matching", "MLS", "Occlusion", "MultiTarget", "NMS" },
-    Version = "1.1.1"
+    Version = "1.2.0"
 )]
 [OperatorImageContractProvider(typeof(LocalDeformableMatchingExactImageContractProvider))]
 [OperatorGenerationDependency(typeof(LocalDeformableMatchingCore))]

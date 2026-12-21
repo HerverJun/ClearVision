@@ -18,24 +18,26 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "region-union",
     Keywords = new[] { "Region", "Union", "Boolean", "Merge", "Combine" },
-    Version = "1.0.2"
+    Version = "1.1.0"
 )]
+[OperatorGenerationDependency(typeof(RegionUnionCore))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/ValueObjects/Region.cs")]
 [AlgorithmInfo(
-    Name = "游程编码区域排序归并求并集",
-    CoreApi = "Region.RunLengths -> OrderBy(Y, StartX) -> MergeOverlappingRuns -> Region",
-    ImplementationStrategy = "拼接两个输入区域的全部水平游程，按行号 Y 与起始列 StartX 升序排列后线性扫描一遍，将同一行内重叠或首尾相邻（StartX <= EndX + 1）的游程合并为单一连续区间，构造并集 Region。",
-    TimeComplexity = "O((R1 + R2) log(R1 + R2))（R1、R2 分别为两区域游程数量）",
+    Name = "游程编码区域规范化双指针归并求并集",
+    CoreApi = "RegionUnionCore（TryValidateParameters / TryResolveInputs / TryNormalizeRuns / TryComputeUnion / CreatePreviewCanvasPlan / TryClipRunToViewport）",
+    ImplementationStrategy = "先分别对 Region1 与 Region2 规范化有效游程（忽略退化游程、按 (Y, StartX) 排序并使用 long 算术归并重叠/相邻游程防止 EndX == int.MaxValue 溢出），再对两路有序游程执行双指针线性归并求并集；可视化采用有界 4096×4096 黑底画布与 RLE 游程直接着色预览，彻底避免相距极远区域 ToMat() / GetContourPoints() 导致的 OOM。",
+    TimeComplexity = "O(R1 log R1 + R2 log R2)（R1、R2 分别为两区域游程数量；规范化后合并为线性 O(R1 + R2)）",
     TypicalLatency = "100 组合成黄金基准样本实测平均 0.312 ms，最大 1.415 ms",
     SpaceComplexity = "O(R1 + R2)",
     SuitableUseCases = new[] { "合并多路阈值或不同特征通道检出的前景缺陷区域，或在几何测量前将拆分处理的子区域重新组合。" },
     UnsuitableUseCases = new[] { "合并后仍需区分各源连通分量独立类别标签或实例身份的多实例语义融合场景。" },
-    KnownLimitations = new[] { "两个输入端口均要求已转换为 Region 对象，合并后展平为单一二值区域集合。", "可视化输出采用相对于并集外接框加边距的局部画布绘制，仅作区域诊断预览而非全图坐标对齐底图。" },
+    KnownLimitations = new[] { "两个输入端口均要求已转换为 Region 对象，合并后展平为单一二值区域集合。", "可视化预览画布最大尺寸钳位为 4096×4096 px，超出部分仅裁剪预览显示，不影响输出 Region 坐标与面积。", "去重后区域面积上限为 Int32.MaxValue，超出时将 Fail-Closed 返回溢出诊断错误。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
 [InputPort("Region1", "区域1", PortDataType.Region, IsRequired = true, Description = "参与并集运算（A ∪ B）的第一个输入像素区域 A。")]
 [InputPort("Region2", "区域2", PortDataType.Region, IsRequired = true, Description = "参与并集运算（A ∪ B）的第二个输入像素区域 B。")]
 [OutputPort("Region", "并集区域", PortDataType.Region, Description = "由属于 Region1 或属于 Region2 的全部前景像素合并构成的 RLE Region。")]
-[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "并集对比预览图（半透明蓝为 Region1，半透明红为 Region2，绿色闭合轮廓为合并后的并集边界）。")]
+[OutputPort("Image", "可视化图像", PortDataType.Image, Description = "并集对比预览图（半透明蓝为 Region1，半透明红为 Region2，绿色高亮为并集边界）。")]
 [OutputPort("Area", "并集面积", PortDataType.Integer, Description = "并集 Region 包含的去重后前景像素总面积（像素²）。")]
 public class RegionUnionOperator : OperatorBase
 {
@@ -43,114 +45,209 @@ public class RegionUnionOperator : OperatorBase
 
     public RegionUnionOperator(ILogger<RegionUnionOperator> logger) : base(logger) { }
 
-    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
+    protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
+        Operator @operator,
+        Dictionary<string, object>? inputs,
+        CancellationToken cancellationToken)
     {
-        if (!TryGetInputRegion(inputs, "Region1", out var r1) || r1 == null)
-            return Task.FromResult(OperatorExecutionOutput.Failure("Region1 required."));
-        if (!TryGetInputRegion(inputs, "Region2", out var r2) || r2 == null)
-            return Task.FromResult(OperatorExecutionOutput.Failure("Region2 required."));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!RegionUnionCore.TryValidateParameters(@operator, out var paramError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!RegionUnionCore.TryResolveInputs(inputs, out var r1, out var r2, out var inputError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputError));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-
-        // 合并游程并排序
-        var allRuns = new List<RunLength>();
-        allRuns.AddRange(r1.RunLengths);
-        allRuns.AddRange(r2.RunLengths);
-        allRuns = allRuns.OrderBy(r => r.Y).ThenBy(r => r.StartX).ToList();
-
-        // 合并重叠的游程
-        var merged = MergeOverlappingRuns(allRuns);
-        var union = new Region(merged);
-
+        if (!RegionUnionCore.TryComputeUnion(r1, r2, out var unionResult, out var unionError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(unionError));
+        }
         stopwatch.Stop();
 
-        var vis = CreateVisualization(r1, r2, union);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(vis, new Dictionary<string, object>
+        Mat? vis = null;
+        try
         {
-            { "Region", union },
-            { "Area", union.Area },
-            { "Region1Area", r1.Area },
-            { "Region2Area", r2.Area },
-            { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
-        })));
+            vis = CreateVisualization(r1, r2, unionResult.Region, unionResult.Area);
+            var output = CreateImageOutput(vis, new Dictionary<string, object>
+            {
+                { "Region", unionResult.Region },
+                { "Area", unionResult.Area },
+                { "Region1Area", unionResult.Region1Area },
+                { "Region2Area", unionResult.Region2Area },
+                { "ProcessingTimeMs", stopwatch.ElapsedMilliseconds }
+            });
+            vis = null;
+            return Task.FromResult(OperatorExecutionOutput.Success(output));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "RegionUnion visualization rendering failed.");
+            return Task.FromResult(OperatorExecutionOutput.Failure($"RegionUnion visualization rendering failed: {ex.Message}"));
+        }
+        finally
+        {
+            vis?.Dispose();
+        }
     }
 
-    private List<RunLength> MergeOverlappingRuns(List<RunLength> runs)
+    private static Mat CreateVisualization(Region r1, Region r2, Region union, int unionArea)
     {
-        if (runs.Count <= 1)
-            return runs;
-
-        var result = new List<RunLength>();
-        var current = runs[0];
-
-        for (int i = 1; i < runs.Count; i++)
+        var plan = RegionUnionCore.CreatePreviewCanvasPlan(union);
+        var mat = new Mat(plan.Height, plan.Width, MatType.CV_8UC3, Scalar.Black);
+        try
         {
-            var next = runs[i];
+            var indexer = mat.GetGenericIndexer<Vec3b>();
 
-            if (next.Y == current.Y && next.StartX <= current.EndX + 1)
+            // 绘制 Region1 (蓝色半透明)
+            BlendRegionRuns(indexer, r1, plan, new Vec3b(255, 0, 0), alpha: 0.3);
+            // 绘制 Region2 (红色半透明)
+            BlendRegionRuns(indexer, r2, plan, new Vec3b(0, 0, 255), alpha: 0.3);
+            // 绘制并集边界 (绿色)
+            DrawRegionBoundary(indexer, union, plan, new Vec3b(0, 255, 0));
+
+            Cv2.PutText(mat, $"Union Area: {unionArea}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
+            return mat;
+        }
+        catch
+        {
+            mat.Dispose();
+            throw;
+        }
+    }
+
+    private static void BlendRegionRuns(
+        MatIndexer<Vec3b> indexer,
+        Region region,
+        RegionUnionCanvasPlan plan,
+        Vec3b color,
+        double alpha)
+    {
+        if (region.RunLengths.Count == 0)
+        {
+            return;
+        }
+
+        double invAlpha = 1.0 - alpha;
+        foreach (var run in region.RunLengths)
+        {
+            if (!RegionUnionCore.TryClipRunToViewport(
+                    run,
+                    plan.OffsetX,
+                    plan.OffsetY,
+                    plan.Width,
+                    plan.Height,
+                    out var destY,
+                    out var destStartX,
+                    out var destEndX))
             {
-                // 同一行且重叠或相邻，合并
-                current = new RunLength(current.Y, current.StartX, Math.Max(current.EndX, next.EndX));
+                continue;
             }
-            else
+
+            for (int x = destStartX; x <= destEndX; x++)
             {
-                result.Add(current);
-                current = next;
+                var pixel = indexer[destY, x];
+                byte b = ClampToByte(pixel.Item0 * invAlpha + color.Item0 * alpha);
+                byte g = ClampToByte(pixel.Item1 * invAlpha + color.Item1 * alpha);
+                byte r = ClampToByte(pixel.Item2 * invAlpha + color.Item2 * alpha);
+                indexer[destY, x] = new Vec3b(b, g, r);
             }
         }
-        result.Add(current);
-
-        return result;
     }
 
-    private bool TryGetInputRegion(Dictionary<string, object>? inputs, string key, out Region? region)
+    private static void DrawRegionBoundary(
+        MatIndexer<Vec3b> indexer,
+        Region union,
+        RegionUnionCanvasPlan plan,
+        Vec3b color)
     {
-        region = null;
-        if (inputs?.TryGetValue(key, out var val) == true && val is Region r)
-        { region = r; return true; }
+        if (union.RunLengths.Count == 0)
+        {
+            return;
+        }
+
+        var rows = new Dictionary<int, List<(int StartX, int EndX)>>();
+        foreach (var run in union.RunLengths)
+        {
+            if (!RegionUnionCore.TryClipRunToViewport(
+                    run,
+                    plan.OffsetX,
+                    plan.OffsetY,
+                    plan.Width,
+                    plan.Height,
+                    out var destY,
+                    out var destStartX,
+                    out var destEndX))
+            {
+                continue;
+            }
+
+            if (!rows.TryGetValue(destY, out var list))
+            {
+                list = [];
+                rows[destY] = list;
+            }
+
+            list.Add((destStartX, destEndX));
+        }
+
+        foreach (var (y, list) in rows)
+        {
+            rows.TryGetValue(y - 1, out var upperRow);
+            rows.TryGetValue(y + 1, out var lowerRow);
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                var (startX, endX) = list[i];
+                indexer[y, startX] = color;
+                indexer[y, endX] = color;
+
+                for (int x = startX + 1; x < endX; x++)
+                {
+                    if (!ContainsX(upperRow, x) || !ContainsX(lowerRow, x))
+                    {
+                        indexer[y, x] = color;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool ContainsX(List<(int StartX, int EndX)>? rowRuns, int x)
+    {
+        if (rowRuns is null || rowRuns.Count == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < rowRuns.Count; i++)
+        {
+            var (startX, endX) = rowRuns[i];
+            if (x >= startX && x <= endX)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
-    private Mat CreateVisualization(Region r1, Region r2, Region uni)
+    private static byte ClampToByte(double value)
     {
-        var bbox = uni.BoundingBox;
-        int pad = 20, w = Math.Max(400, bbox.Width + pad * 2), h = Math.Max(300, bbox.Height + pad * 2);
-        var mat = new Mat(h, w, MatType.CV_8UC3, Scalar.Black);
-
-        // 绘制 Region1 (蓝色半透明)
-        DrawRegion(mat, r1, bbox, new Scalar(255, 0, 0), pad, 0.3);
-        // 绘制 Region2 (红色半透明)
-        DrawRegion(mat, r2, bbox, new Scalar(0, 0, 255), pad, 0.3);
-        // 绘制并集 (绿色)
-        DrawRegionContour(mat, uni, bbox, new Scalar(0, 255, 0), pad, 2);
-
-        Cv2.PutText(mat, $"Union Area: {uni.Area}", new Point(10, 30), HersheyFonts.HersheySimplex, 0.6, new Scalar(0, 255, 0), 2);
-        return mat;
+        int rounded = (int)Math.Round(value, MidpointRounding.ToEven);
+        return (byte)Math.Clamp(rounded, 0, 255);
     }
 
-    private void DrawRegion(Mat mat, Region region, OpenCvSharp.Rect bbox, OpenCvSharp.Scalar color, int pad, double alpha)
-    {
-        using var rmat = region.ToMat();
-        var rbbox = region.BoundingBox;
-        var roi = new OpenCvSharp.Rect(rbbox.X - bbox.X + pad, rbbox.Y - bbox.Y + pad, rmat.Width, rmat.Height);
-        if (roi.X >= 0 && roi.Y >= 0 && roi.Right <= mat.Width && roi.Bottom <= mat.Height)
-        {
-            using var c = new Mat(rmat.Size(), MatType.CV_8UC3, new OpenCvSharp.Scalar(color.Val0, color.Val1, color.Val2));
-            Cv2.BitwiseAnd(c, c, c, rmat);
-            Cv2.AddWeighted(mat[roi], 1 - alpha, c, alpha, 0, mat[roi]);
-        }
-    }
-
-    private void DrawRegionContour(Mat mat, Region region, OpenCvSharp.Rect bbox, OpenCvSharp.Scalar color, int pad, int thickness)
-    {
-        var pts = region.GetContourPoints();
-        if (pts.Count > 0)
-        {
-            var shifted = pts.Select(p => new Point(p.X - bbox.X + pad, p.Y - bbox.Y + pad)).ToArray();
-            Cv2.Polylines(mat, new[] { shifted }, true, color, thickness);
-        }
-    }
-
-    public override ValidationResult ValidateParameters(Operator @operator) => ValidationResult.Valid();
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        RegionUnionCore.TryValidateParameters(@operator, out var error)
+            ? ValidationResult.Valid()
+            : ValidationResult.Invalid(error);
 }

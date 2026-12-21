@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `FlowControl` |
 | 分类 (Category) | 流程控制 |
 | 分类顺序 (CategoryOrder) | 12 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 该类算子主要对上游值、集合或流程状态做判断、转换、聚合或路由，不直接改写图像像素。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：优先按 FieldName（忽略大小写，未命中时回退至 Value 键）从输入字典提取待判值，先核验可选的 Confidence 是否满足最低置信度门限，再按布尔、双精度浮点（同时支持绝对与相对容差）或精确字符串比较规则评估条件，统一产出 OK/NG 文本、布尔标志与 1/0 字符串码。
+- 核心实现策略：优先按 FieldName（精确大小写优先，未命中再忽略大小写，仍未命中时回退至 Value 键）从输入字典提取待判值并归一化 JsonElement，先核验可选的 Confidence 是否为有限数值且满足最低置信度门限，再按布尔、有限双精度浮点（无溢出绝对/相对容差）或精确字符串比较规则评估条件，统一产出 OK/NG 文本、布尔标志与 1/0 字符串码。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Value`、`Confidence`。
 - 参数解析覆盖 8 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,19 +37,18 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `MinConfidence 前置门控 + NearlyEqual(absTol, relTol) 浮点容差比对 + 布尔/字符串相等判定`
-- `OperatorBase.Get*Param(...)`
+- `MinConfidence 前置门控 + NearlyEqual(absTol, relTol) 无溢出浮点容差比对 + 布尔/字符串相等判定`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `FieldName` | Field Name | `string` | Value | - | Yes | 优先从输入字典中查找的顶层键名（忽略大小写）；找不到对应非空值时自动回退读取 Value 端口。 |
-| `Condition` | Condition | `enum` | Equal | Equal/等于；NotEqual/不等于；GreaterThan/大于；LessThan/小于；GreaterOrEqual/大于等于；LessOrEqual/小于等于；Range/范围内 | Yes | 业务合规比较条件；等于/不等于兼容布尔、数值容差及精确字符串，其余大小与区间条件要求数值输入。 |
-| `ExpectValue` | Expected Value | `string` | 1 | - | Yes | 非 Range 模式下的期望目标值（支持数值、true/false/1/0/yes/no 布尔字面量或精确匹配文本）。 |
-| `ExpectValueMin` | Expected Min | `string` | "" | - | Yes | Range 范围判定模式下的数值下限文本（含容差闭区间），需可解析为有限浮点数。 |
-| `ExpectValueMax` | Expected Max | `string` | "" | - | Yes | Range 范围判定模式下的数值上限文本（含容差闭区间），需可解析为有限浮点数。 |
+| `FieldName` | Field Name | `string` | Value | - | Yes | 优先从输入字典中查找的顶层键名（精确大小写优先，未命中再忽略大小写）；找不到对应非空值时自动回退读取 Value 端口。 |
+| `Condition` | Condition | `enum` | Equal | Equal/等于；NotEqual/不等于；GreaterThan/大于；LessThan/小于；GreaterOrEqual/大于等于；LessOrEqual/小于等于；Range/范围内 | Yes | 业务合规比较条件；等于/不等于兼容布尔、数值容差及精确字符串，其余大小与区间条件要求有限数值输入。 |
+| `ExpectValue` | Expected Value | `string` | 1 | - | No | 非 Range 模式下的期望目标值（支持数值、true/false/1/0/yes/no 布尔字面量或精确匹配文本）。 |
+| `ExpectValueMin` | Expected Min | `string` | "" | - | No | Range 范围判定模式下的数值下限文本（含容差闭区间），需可解析为有限浮点数。 |
+| `ExpectValueMax` | Expected Max | `string` | "" | - | No | Range 范围判定模式下的数值上限文本（含容差闭区间），需可解析为有限浮点数。 |
 | `MinConfidence` | 最小置信度 | `double` | 0 | [0, 1] | Yes | 前置最低置信度阈值（0.0~1.0）；大于 0 时若 Confidence 端口缺失或低于此值将直接判为 NG。 |
 | `NumericAbsTolerance` | Numeric Absolute Tolerance | `double` | 0.0001 | [0, 1000000] | Yes | 数值相等与边界比较允许的最大绝对误差阈值（\|a - b\| <= AbsTol 即视为相等）。 |
 | `NumericRelTolerance` | Numeric Relative Tolerance | `double` | 1E-06 | [0, 1] | Yes | 数值相等与边界比较允许的最大相对误差比例（\|a - b\| <= max(\|a\|,\|b\|) * RelTol 即视为相等）。 |
@@ -74,7 +73,9 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `ExpectValue` | optional; - | visible: -; hidden: ALL(Condition == Range) | enabled: -; disabled: ALL(Condition == Range) | ALL(Condition == Range) | - | - | `RESULT_JUDGMENT_EXPECT_VALUE_NOT_USED_IN_RANGE` |
+| `ExpectValueMax` | optional; - | visible: -; hidden: ALL(Condition != Range) | enabled: -; disabled: ALL(Condition != Range) | ALL(Condition != Range) | - | - | `RESULT_JUDGMENT_EXPECT_MAX_ONLY_IN_RANGE` |
+| `ExpectValueMin` | optional; - | visible: -; hidden: ALL(Condition != Range) | enabled: -; disabled: ALL(Condition != Range) | ALL(Condition != Range) | - | - | `RESULT_JUDGMENT_EXPECT_MIN_ONLY_IN_RANGE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -82,8 +83,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F67C7A2D183CB07932AA136571E19B54171270EEF0BFD3D365A5644345F38219`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`234C55F33097398A902B2EAC6758FDBC7E9B0E9CEDE084FD54436E85652822A5`
+- `type:ClearVision.Product.Infrastructure.Operators.ResultJudgmentCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -108,11 +109,11 @@
 - 不适合 (Not Suitable)：深层嵌套 JSON/对象的点号路径提取（FieldName 仅匹配顶层输入字典键名）。
 
 ## 已知限制 / Known Limitations
-1. 当 MinConfidence > 0 但未提供有效数值 Confidence 输入时，算子不会抛错中断，而是直接判定为 NG（Details 提示置信度缺失或过低）。
-2. 字符串相等比较区分大小写（Ordinal），且仅在双方均无法解析为布尔或数值时才退化为纯文本比较。
+1. 当 MinConfidence > 0 但未提供有效有限数值 Confidence 输入时，算子不会抛错中断，而是直接判定为 NG（Details 提示置信度缺失或过低）。
+2. 字符串相等比较区分大小写（Ordinal），且仅在双方均无法解析为布尔或有限数值时才退化为纯文本比较。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

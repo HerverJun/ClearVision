@@ -18,7 +18,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "支持灰度模板匹配与 Steger 稀疏梯度形状匹配（空间-姿态联合金字塔粗精搜索与亚像素/亚角度精修）。",
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "shape-match",
-    Version = "1.3.0"
+    Version = "1.4.0"
 )]
 [AlgorithmInfo(
     Name = "金字塔旋转尺度灰度与稀疏梯度形状匹配",

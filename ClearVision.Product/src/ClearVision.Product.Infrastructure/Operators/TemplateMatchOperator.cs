@@ -21,7 +21,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.MatchingAndLocalization,
     IconName = "template",
     Keywords = new[] { "模板匹配", "定位", "找图", "Template", "Match", "Locate", "NGVC", "GradientVector" },
-    Version = "1.3.0"
+    Version = "1.4.0"
 )]
 [OperatorImageContractProvider(typeof(TemplateMatchImageContractProvider))]
 [OperatorGenerationDependency(typeof(TemplateMatchCore))]

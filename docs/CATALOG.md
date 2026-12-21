@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-21 09:17:19 +08:00`
+> 生成时间 / Generated At: `2026-12-21 03:22:27 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -77,15 +77,15 @@
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 7 | `1.0.0` | 多模式灰阶与二值图像形态学变换 | [MorphologicalOperation](./operators/MorphologicalOperation.md) |
 | `OperatorType.Morphology` | 形态学（旧版） | `Implemented` | `Unknown` | `CompatibilityOnly` | `NotValidated` | 1 | 1 | 6 | `1.0.0` | 方形核图像形态学变换（旧版兼容） | [Morphology](./operators/Morphology.md) |
 | `OperatorType.RectangleRegion` | 矩形框定义 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 1 | 4 | `1.0.1` | 参数化轴对齐矩形框构造 | [RectangleRegion](./operators/RectangleRegion.md) |
-| `OperatorType.RegionClosing` | 区域闭运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.0.2` | 游程编码区域形态学闭运算 | [RegionClosing](./operators/RegionClosing.md) |
-| `OperatorType.RegionComplement` | 区域补集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 0 | `1.0.2` | 有界游程编码区域补集计算 | [RegionComplement](./operators/RegionComplement.md) |
-| `OperatorType.RegionDifference` | 区域差集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.0.2` | 游程编码区域同行区间差集 | [RegionDifference](./operators/RegionDifference.md) |
+| `OperatorType.RegionClosing` | 区域闭运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.1.0` | 纯托管游程编码行区间区域形态学闭运算 | [RegionClosing](./operators/RegionClosing.md) |
+| `OperatorType.RegionComplement` | 区域补集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 0 | `1.1.0` | 纯托管有界游程编码区域补集计算 | [RegionComplement](./operators/RegionComplement.md) |
+| `OperatorType.RegionDifference` | 区域差集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.1.0` | 纯托管游程编码按行双指针区间差集 | [RegionDifference](./operators/RegionDifference.md) |
 | `OperatorType.RegionDilation` | 区域膨胀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 游程编码行区间归并区域膨胀 | [RegionDilation](./operators/RegionDilation.md) |
 | `OperatorType.RegionErosion` | 区域腐蚀 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 4 | `1.1.0` | 纯托管游程编码行区间区域形态学腐蚀 | [RegionErosion](./operators/RegionErosion.md) |
-| `OperatorType.RegionIntersection` | 区域交集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.0.2` | 游程编码区域同行区间交集 | [RegionIntersection](./operators/RegionIntersection.md) |
+| `OperatorType.RegionIntersection` | 区域交集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.1.0` | 纯托管游程编码按行双指针线性求交 | [RegionIntersection](./operators/RegionIntersection.md) |
 | `OperatorType.RegionOpening` | 区域开运算 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 3 | `1.1.0` | 纯托管游程编码行区间区域形态学开运算 | [RegionOpening](./operators/RegionOpening.md) |
 | `OperatorType.RegionSkeleton` | 区域骨架化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 2 | `1.1.0` | Zhang-Suen 双步并行区域骨架细化 | [RegionSkeleton](./operators/RegionSkeleton.md) |
-| `OperatorType.RegionUnion` | 区域并集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.0.2` | 游程编码区域排序归并求并集 | [RegionUnion](./operators/RegionUnion.md) |
+| `OperatorType.RegionUnion` | 区域并集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 0 | `1.1.0` | 游程编码区域规范化双指针归并求并集 | [RegionUnion](./operators/RegionUnion.md) |
 | `OperatorType.Thresholding` | 全局阈值处理 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.1.0` | 契约驱动多模式全局阈值分割 | [Thresholding](./operators/Thresholding.md) |
 
 ### 特征提取 / `FeatureExtraction` (13)
@@ -112,7 +112,7 @@
 | `OperatorType.ContourExtrema` | 轮廓极值 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 6 | 4 | `1.1.0` | 双精度定向轮廓极值线性扫描与自适应安全视口可视化 | [ContourExtrema](./operators/ContourExtrema.md) |
 | `OperatorType.EdgeIntersection` | 边线交点 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 1 | `1.1.0` | 中心化双精度二维直线/线段解析求交与尺度不变平行门禁 | [EdgeIntersection](./operators/EdgeIntersection.md) |
 | `OperatorType.GradientShapeMatch` | 梯度形状匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 6 | 12 | `1.2.0` | 梯度方向量化形状匹配 | [GradientShapeMatch](./operators/GradientShapeMatch.md) |
-| `OperatorType.LocalDeformableMatching` | 局部可变形匹配 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 6 | 15 | `1.1.1` | 由粗到精局部可变形匹配 | [LocalDeformableMatching](./operators/LocalDeformableMatching.md) |
+| `OperatorType.LocalDeformableMatching` | 局部可变形匹配 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 6 | 15 | `1.2.0` | 由粗到精局部可变形匹配 | [LocalDeformableMatching](./operators/LocalDeformableMatching.md) |
 | `OperatorType.OrbFeatureMatch` | ORB特征匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 13 | 17 | `1.0.0` | ORB 单应性局部特征匹配 | [OrbFeatureMatch](./operators/OrbFeatureMatch.md) |
 | `OperatorType.ParallelLineFind` | 平行线查找 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 8 | 10 | `1.1.0` | 同向共享基准系法向垂距与纵向重叠平行线对优选 | [ParallelLineFind](./operators/ParallelLineFind.md) |
 | `OperatorType.PlanarMatching` | 平面特征匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 19 | 20 | `1.2.0` | 多特征单应性平面匹配 | [PlanarMatching](./operators/PlanarMatching.md) |
@@ -123,14 +123,14 @@
 | `OperatorType.QuadrilateralFind` | 四边形查找 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 4 | `1.1.0` | 多边形逼近与亚像素角点四边形检测 | [QuadrilateralFind](./operators/QuadrilateralFind.md) |
 | `OperatorType.RectangleDetection` | 矩形检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 4 | `1.1.0` | 直角约束轮廓矩形检测 | [RectangleDetection](./operators/RectangleDetection.md) |
 | `OperatorType.RoiTransform` | ROI位姿变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 1 | `1.1.0` | 位姿驱动 ROI 矩形变换 | [RoiTransform](./operators/RoiTransform.md) |
-| `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 16 | `1.3.0` | 金字塔旋转尺度灰度与稀疏梯度形状匹配 | [ShapeMatching](./operators/ShapeMatching.md) |
-| `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.3.0` | 多域模板匹配与归一化梯度向量匹配（NGVC） | [TemplateMatching](./operators/TemplateMatching.md) |
+| `OperatorType.ShapeMatching` | 旋转尺度模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 16 | `1.4.0` | 金字塔旋转尺度灰度与稀疏梯度形状匹配 | [ShapeMatching](./operators/ShapeMatching.md) |
+| `OperatorType.TemplateMatching` | 模板匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 13 | 20 | `1.4.0` | 多域模板匹配与归一化梯度向量匹配（NGVC） | [TemplateMatching](./operators/TemplateMatching.md) |
 
 ### 缺陷检测 / `DefectDetection` (4)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.DetectionSequenceJudge` | 检测顺序判定 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 4 | 13 | 13 | `1.0.2` | 多目标空间排序、槽位分配与标签序列判定 | [DetectionSequenceJudge](./operators/DetectionSequenceJudge.md) |
-| `OperatorType.DualModalVoting` | 双模态投票 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `1.0.1` | 深度学习与传统视觉双模态决策融合 | [DualModalVoting](./operators/DualModalVoting.md) |
+| `OperatorType.DualModalVoting` | 双模态投票 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 3 | 6 | `1.1.0` | 深度学习与传统视觉双模态决策融合 | [DualModalVoting](./operators/DualModalVoting.md) |
 | `OperatorType.EdgePairDefect` | 边缘间距缺陷检测 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 4 | 7 | `1.1.0` | 双边法向剖面边缘间距凹凸缺陷检测 | [EdgePairDefect](./operators/EdgePairDefect.md) |
 | `OperatorType.SurfaceDefectDetection` | 表面缺陷检测 | `Implemented` | `Unknown` | `Experimental` | `NotValidated` | 2 | 8 | 24 | `2.0.1` | 多模式传统表面缺陷响应增强与连通域精筛 | [SurfaceDefectDetection](./operators/SurfaceDefectDetection.md) |
 
@@ -219,7 +219,7 @@
 | `OperatorType.Delay` | 延时 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 1 | `1.0.0` | 基于 Task.Delay 的协作式异步非阻塞延时与数据流透传 | [Delay](./operators/Delay.md) |
 | `OperatorType.ForEach` | ForEach 循环 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.0.1` | 受控权限快照绑定的集合迭代子图并行/串行调度 | [ForEach](./operators/ForEach.md) |
 | `OperatorType.FrameChangeTrigger` | 帧变化触发 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 10 | 20 | `1.0.1` | 基于 ROI 灰度帧差、参考背景更新与单调时钟边沿冷却的视频流到料软触发 | [FrameChangeTrigger](./operators/FrameChangeTrigger.md) |
-| `OperatorType.ResultJudgment` | 结果判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 8 | `1.0.1` | 带置信度门限与绝对/相对双容差的工位业务 OK/NG 综合判定 | [ResultJudgment](./operators/ResultJudgment.md) |
+| `OperatorType.ResultJudgment` | 结果判定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 5 | 8 | `1.1.0` | 带置信度门限与绝对/相对双容差的工位业务 OK/NG 综合判定 | [ResultJudgment](./operators/ResultJudgment.md) |
 | `OperatorType.TriggerModule` | 触发模块 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.1` | 基于实例状态隔离的软件、定时间隔与外部电平触发状态机 | [TriggerModule](./operators/TriggerModule.md) |
 | `OperatorType.TryCatch` | Try分支透传 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 4 | 3 | `1.0.0` | 兼容拓扑的 Try 分支零拷贝/引用计数透传 | [TryCatch](./operators/TryCatch.md) |
 
