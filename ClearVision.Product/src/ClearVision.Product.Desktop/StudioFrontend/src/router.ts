@@ -33,6 +33,8 @@ export const router = createRouter({
   ],
 });
 
+let authSessionHooksInstalled = false;
+
 export function installAuthSessionHooks(targetRouter = router): void {
   const auth = useAuthStore();
   const workspace = useWorkspaceStore();
@@ -88,7 +90,10 @@ export function installAuthSessionHooks(targetRouter = router): void {
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
-  installAuthSessionHooks();
+  if (!authSessionHooksInstalled) {
+    installAuthSessionHooks();
+    authSessionHooksInstalled = true;
+  }
 
   if (!auth.initialized) {
     await auth.bootstrap();

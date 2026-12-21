@@ -8,11 +8,10 @@ import {
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import {
-  isAppConfigRevisionConflictError,
   isCameraRuntimeConflictError,
   useGeneralSettingsStore,
 } from '@/stores/generalSettings';
-import { ApiError, describeApiError, isStaleSessionError } from '@/lib/apiClient';
+import { ApiError, describeApiError, isPersistenceConflictError, isStaleSessionError } from '@/lib/apiClient';
 import { Capabilities } from '@/lib/permissions';
 import { pushToast } from '@/lib/toast';
 import { applyStudioTheme, type StudioTheme } from '@/lib/theme';
@@ -119,7 +118,7 @@ async function handleSaveSettings(): Promise<void> {
     pushToast(result.message, 'success');
   } catch (err) {
     if (isStaleSessionError(err)) return;
-    if (isAppConfigRevisionConflictError(err)) {
+    if (isPersistenceConflictError(err)) {
       pushToast('常规设置存在版本冲突，当前输入已保留，请先刷新最新配置。', 'warning', 5000);
       return;
     }
@@ -153,7 +152,7 @@ async function handleConfirmResetAll(): Promise<void> {
       pushToast(CAMERA_RUNTIME_CONFLICT_NOTICE, 'error');
       return;
     }
-    if (isAppConfigRevisionConflictError(err)) {
+    if (isPersistenceConflictError(err)) {
       pushToast('常规设置存在版本冲突，当前输入已保留，请先刷新最新配置。', 'warning', 5000);
       return;
     }

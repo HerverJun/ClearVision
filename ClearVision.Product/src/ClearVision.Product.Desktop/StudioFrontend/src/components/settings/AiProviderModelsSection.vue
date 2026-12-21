@@ -69,7 +69,7 @@ const modelTimeoutDraft = ref(120000);
 const modelReasoningModeDraft = ref<AiReasoningMode>('auto');
 const modelReasoningEffortDraft = ref<AiReasoningEffort>('medium');
 
-const existingModelIds = computed(() => new Set(props.models.map((m) => m.model.toLowerCase())));
+const existingModelIds = computed(() => new Set(props.models.map((m) => (m.model ?? '').toLowerCase())));
 const availableSuggestions = computed(() =>
   (props.preset?.suggestedModels ?? []).filter((id) => !existingModelIds.value.has(id.toLowerCase()))
 );

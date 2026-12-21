@@ -32,8 +32,6 @@ public class McFrameBuilder
     private const ushort WordAccess = 0x0000;
     private const ushort BitAccess = 0x0001;
 
-    private byte _sequenceNumber;
-
     public byte NetworkNumber { get; set; } = DefaultNetworkNumber;
     public byte PcNumber { get; set; } = DefaultPcNumber;
     public ushort ModuleIo { get; set; } = DefaultModuleIo;
@@ -245,6 +243,4 @@ public class McFrameBuilder
             _ => $"未知错误: 0x{endCode:X4}"
         };
     }
-
-    public byte GetNextSequenceNumber() => _sequenceNumber++;
 }

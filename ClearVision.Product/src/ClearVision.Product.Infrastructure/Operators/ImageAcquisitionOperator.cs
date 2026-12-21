@@ -170,6 +170,7 @@ public class ImageAcquisitionOperator : OperatorBase
                     var sharedMat = Cv2.ImDecode(sharedFrame.ImageData, ImreadModes.Unchanged);
                     if (sharedMat.Empty())
                     {
+                        sharedMat.Dispose();
                         return OperatorExecutionOutput.Failure("Camera returned invalid image data.");
                     }
 
@@ -218,6 +219,7 @@ public class ImageAcquisitionOperator : OperatorBase
                 var mat = Cv2.ImDecode(imageData, ImreadModes.Unchanged);
                 if (mat.Empty())
                 {
+                    mat.Dispose();
                     return OperatorExecutionOutput.Failure("相机返回的图像数据无效");
                 }
 
@@ -484,29 +486,54 @@ public class ImageAcquisitionOperator : OperatorBase
             return Cv2.ImDecode(envelope.Payload.ToArray(), ImreadModes.Unchanged);
         }
 
-        var matType = envelope.PixelFormat.Equals("Mono8", StringComparison.OrdinalIgnoreCase)
-            ? MatType.CV_8UC1
-            : MatType.CV_8UC3;
+        if (envelope.Width <= 0 || envelope.Height <= 0)
+        {
+            throw new InvalidDataException($"FrameEnvelope dimensions must be positive (actual: {envelope.Width}x{envelope.Height}).");
+        }
+
+        var isMono8 = envelope.PixelFormat.Equals("Mono8", StringComparison.OrdinalIgnoreCase);
+        var isBgr8 = envelope.PixelFormat.Equals("BGR8", StringComparison.OrdinalIgnoreCase);
+        var isRgb8 = envelope.PixelFormat.Equals("RGB8", StringComparison.OrdinalIgnoreCase);
+        if (!isMono8 && !isBgr8 && !isRgb8)
+        {
+            throw new NotSupportedException($"Unsupported raw FrameEnvelope pixel format: '{envelope.PixelFormat}'.");
+        }
+
+        var matType = isMono8 ? MatType.CV_8UC1 : MatType.CV_8UC3;
+        var bytesPerPixel = isMono8 ? 1 : 3;
+        var expectedRowBytesLong = (long)envelope.Width * bytesPerPixel;
+        var totalBytesLong = expectedRowBytesLong * envelope.Height;
+        if (expectedRowBytesLong > int.MaxValue || totalBytesLong > int.MaxValue)
+        {
+            throw new InvalidDataException($"FrameEnvelope byte size overflows supported range ({envelope.Width}x{envelope.Height}, format={envelope.PixelFormat}).");
+        }
+
+        var span = envelope.Payload.Span;
+        var expectedRowBytes = (int)expectedRowBytesLong;
+        var totalBytes = (int)totalBytesLong;
+        if (span.Length < totalBytes)
+        {
+            throw new InvalidDataException($"FrameEnvelope payload is truncated: expected at least {totalBytes} bytes, got {span.Length}.");
+        }
+
         var decoded = Memory.MatPool.Shared.Rent(envelope.Width, envelope.Height, matType);
         try
         {
-            var span = envelope.Payload.Span;
-            var expectedRowBytes = envelope.Width * (int)decoded.ElemSize();
             var dstStep = (int)decoded.Step();
             var dstBase = (byte*)decoded.DataPointer;
-            if (dstStep == expectedRowBytes && span.Length >= expectedRowBytes * envelope.Height)
+            if (dstStep == expectedRowBytes)
             {
-                span[..(expectedRowBytes * envelope.Height)].CopyTo(new Span<byte>(dstBase, expectedRowBytes * envelope.Height));
+                span[..totalBytes].CopyTo(new Span<byte>(dstBase, totalBytes));
             }
             else
             {
                 for (var r = 0; r < envelope.Height; r++)
                 {
-                    span.Slice(r * expectedRowBytes, expectedRowBytes).CopyTo(new Span<byte>(dstBase + (r * dstStep), expectedRowBytes));
+                    span.Slice(r * expectedRowBytes, expectedRowBytes).CopyTo(new Span<byte>(dstBase + ((long)r * dstStep), expectedRowBytes));
                 }
             }
 
-            if (envelope.PixelFormat.Equals("RGB8", StringComparison.OrdinalIgnoreCase))
+            if (isRgb8)
             {
                 Cv2.CvtColor(decoded, decoded, ColorConversionCodes.RGB2BGR);
             }

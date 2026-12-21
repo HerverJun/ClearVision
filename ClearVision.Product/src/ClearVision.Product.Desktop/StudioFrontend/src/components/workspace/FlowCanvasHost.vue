@@ -61,6 +61,7 @@ const zoomPercent = ref(100);
 const isDragOver = ref(false);
 const boxSelectMode = ref(false);
 const showMinimap = ref(false);
+let pendingInitialFit = false;
 
 const nodeHelp = ref({ open: false, title: '', subtitle: '', content: '' });
 const contextMenu = ref<CanvasContextMenuState>({ open: false, kind: 'pane', x: 0, y: 0, nodeId: null });
@@ -195,13 +196,21 @@ function syncFlowIntoCanvas(flow: ProjectFlowData | null): void {
   }
   globalVarSchema.value = props.globalVariables ? clonePlain(props.globalVariables) : null;
   emitSelection(null);
+  pendingInitialFit = nodes.value.length > 0;
   void nextTick(() => {
     if (nodes.value.length > 0) fitToView();
     else {
+      pendingInitialFit = false;
       void vueFlow.setViewport({ x: 0, y: 0, zoom: 1 });
       syncZoomBadge();
     }
   });
+}
+
+function handleNodesInitialized(): void {
+  if (!pendingInitialFit || nodes.value.length === 0) return;
+  pendingInitialFit = false;
+  fitToView();
 }
 
 function selectEdge(edgeId: string): void {
@@ -372,6 +381,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  pendingInitialFit = false;
   window.removeEventListener('keydown', handleWindowKeyDown);
   document.removeEventListener('mousedown', handleDocumentMouseDown);
   closeContextMenu();
@@ -439,6 +449,7 @@ defineExpose({
       @pane-context-menu="handlePaneContextMenu"
       @node-drag-start="() => { closeContextMenu(); mutations.beginNodeDrag(); }"
       @node-drag-stop="mutations.endNodeDrag"
+      @nodes-initialized="handleNodesInitialized"
     >
       <template #node-operator="nodeProps">
         <OperatorFlowNode v-bind="nodeProps" />

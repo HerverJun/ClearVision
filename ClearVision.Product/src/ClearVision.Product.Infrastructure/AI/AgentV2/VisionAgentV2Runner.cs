@@ -30,14 +30,14 @@ public sealed class VisionAgentV2Runner
         """;
 
     private readonly IOperatorFactory _operatorFactory;
-    private readonly IFlowExecutionEngine _executionEngine;
+    private readonly IFlowExecutionService _executionService;
 
     public VisionAgentV2Runner(
         IOperatorFactory operatorFactory,
-        IFlowExecutionEngine executionEngine)
+        IFlowExecutionService executionService)
     {
         _operatorFactory = operatorFactory;
-        _executionEngine = executionEngine;
+        _executionService = executionService;
     }
 
     public async Task<AgentV2RunSummary> RunAsync(
@@ -56,7 +56,7 @@ public sealed class VisionAgentV2Runner
             onProgress);
 
         var draftBuilder = new AgentV2FlowDraftBuilder(_operatorFactory);
-        var sandboxRunner = new AgentV2SandboxRunner(_executionEngine);
+        var sandboxRunner = new AgentV2SandboxRunner(_executionService);
         var tools = new AgentV2VisionTools(
             _operatorFactory,
             draftBuilder,

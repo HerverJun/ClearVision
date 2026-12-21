@@ -163,6 +163,12 @@ public static class StationEndpoints
                 return Results.BadRequest(new { error = payloadError });
             }
 
+            if (request.CommandType == StationCommandType.DeployPackage &&
+                !TryValidateDeployPackagePayloadUrl(payloadJson, out var urlError))
+            {
+                return Results.BadRequest(new { error = urlError });
+            }
+
             var command = store.CreateCommand(
                 stationId,
                 request.CommandType,
@@ -474,6 +480,68 @@ public static class StationEndpoints
             message = exception.Message,
             maximumWindowDays = StationResultQueryBudget.MaximumWindowDays
         });
+
+    private static bool TryValidateDeployPackagePayloadUrl(string payloadJson, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return true;
+            }
+
+            string? downloadUrl = null;
+            foreach (var prop in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "downloadUrl", StringComparison.OrdinalIgnoreCase))
+                {
+                    downloadUrl = prop.Value.ValueKind == JsonValueKind.String
+                        ? prop.Value.GetString()
+                        : null;
+                    break;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(downloadUrl))
+            {
+                return true;
+            }
+
+            var trimmed = downloadUrl.Trim();
+            if (trimmed.StartsWith("//", StringComparison.Ordinal) ||
+                trimmed.StartsWith("\\\\", StringComparison.Ordinal))
+            {
+                error = "DeployPackageDownloadUrlInvalid";
+                return false;
+            }
+
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out var absolute))
+            {
+                if (absolute.Scheme != Uri.UriSchemeHttp && absolute.Scheme != Uri.UriSchemeHttps)
+                {
+                    error = "DeployPackageDownloadUrlInvalid";
+                    return false;
+                }
+
+                return true;
+            }
+
+            if (!trimmed.StartsWith("/", StringComparison.Ordinal))
+            {
+                error = "DeployPackageDownloadUrlInvalid";
+                return false;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            error = "InvalidPayloadJson";
+            return false;
+        }
+    }
 
     private static bool TryNormalizePayloadJson(string? payloadJson, out string normalizedPayloadJson, out string? error)
     {

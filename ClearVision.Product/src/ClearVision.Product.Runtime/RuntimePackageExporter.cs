@@ -874,6 +874,12 @@ public sealed class RuntimePackageExporter
                 }
 
                 parameter.Value = asset.RelativePath;
+                var defaultText = NormalizeScalar(parameter.DefaultValue);
+                if (!string.IsNullOrWhiteSpace(defaultText) &&
+                    string.Equals(defaultText, sourcePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    parameter.DefaultValue = asset.RelativePath;
+                }
             }
 
             await BundleDeepLearningAutoLabelsAsync(

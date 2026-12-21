@@ -481,16 +481,23 @@ public sealed class VisionDatabaseMaintenanceService
                     .Count();
             }
 
-            marker.State = RecoveryStatePackageReplaced;
-            PersistRecoveryMarkerNoLock(marker, databasePath, VisionDatabaseMaintenanceStage.RecoveryMarkerWrite);
-            Checkpoint(VisionDatabaseMaintenanceStage.PackageReplaced, databasePath, operationId);
+            if (replacePackages)
+            {
+                marker.State = RecoveryStatePackageReplaced;
+                PersistRecoveryMarkerNoLock(marker, databasePath, VisionDatabaseMaintenanceStage.RecoveryMarkerWrite);
+                Checkpoint(VisionDatabaseMaintenanceStage.PackageReplaced, databasePath, operationId);
+            }
 
             var status = await VerifyPublishedDatabaseAsync(databasePath, cancellationToken);
             Checkpoint(VisionDatabaseMaintenanceStage.RestoreVerified, databasePath, operationId);
 
             marker.State = RecoveryStateCompleted;
             marker.CompletedAtUtc = DateTimeOffset.UtcNow;
-            PersistRecoveryMarkerNoLock(marker, databasePath, VisionDatabaseMaintenanceStage.RecoveryMarkerWrite);
+            PersistRecoveryMarkerNoLock(
+                marker,
+                databasePath,
+                VisionDatabaseMaintenanceStage.RecoveryMarkerWrite,
+                onMoved: () => commitCompleted = true);
             commitCompleted = true;
             Checkpoint(VisionDatabaseMaintenanceStage.RecoveryMarkerCompleted, databasePath, operationId);
             completed = true;
@@ -781,30 +788,33 @@ public sealed class VisionDatabaseMaintenanceService
                 VisionDatabaseMaintenanceStage.RollbackDatabase,
                 injectFault);
 
-            var rollbackPackagesPath = Path.Combine(rollbackDirectory, "packages");
-            if (marker.PreviousPackageRootExisted)
+            if (marker.ReplacePackages)
             {
-                if (!Directory.Exists(rollbackPackagesPath))
+                var rollbackPackagesPath = Path.Combine(rollbackDirectory, "packages");
+                if (marker.PreviousPackageRootExisted)
                 {
-                    Directory.CreateDirectory(rollbackPackagesPath);
-                }
+                    if (!Directory.Exists(rollbackPackagesPath))
+                    {
+                        Directory.CreateDirectory(rollbackPackagesPath);
+                    }
 
-                ReplacePackageRootNoLock(
-                    rollbackPackagesPath,
-                    marker.PackageRootDirectory,
-                    marker.DatabasePath,
-                    marker.OperationId,
-                    ComputeDirectorySha256(rollbackPackagesPath),
-                    VisionDatabaseMaintenanceStage.RollbackPackage,
-                    injectFault);
-            }
-            else
-            {
-                RemovePackageRootNoLock(
-                    marker.PackageRootDirectory,
-                    marker.DatabasePath,
-                    marker.OperationId,
-                    injectFault);
+                    ReplacePackageRootNoLock(
+                        rollbackPackagesPath,
+                        marker.PackageRootDirectory,
+                        marker.DatabasePath,
+                        marker.OperationId,
+                        ComputeDirectorySha256(rollbackPackagesPath),
+                        VisionDatabaseMaintenanceStage.RollbackPackage,
+                        injectFault);
+                }
+                else
+                {
+                    RemovePackageRootNoLock(
+                        marker.PackageRootDirectory,
+                        marker.DatabasePath,
+                        marker.OperationId,
+                        injectFault);
+                }
             }
 
             await VerifyPublishedDatabaseAsync(marker.DatabasePath, cancellationToken);
@@ -892,8 +902,8 @@ public sealed class VisionDatabaseMaintenanceService
         VisionDatabaseMaintenanceStage stage,
         bool injectFault)
     {
-        var bytes = File.ReadAllBytes(candidateDatabasePath);
         var tempPath = databasePath + ".maintenance-" + operationId + "." + Guid.NewGuid().ToString("N") + ".candidate";
+        var movedSidecars = new List<(string OriginalPath, string BackupPath)>();
         try
         {
             RunStage(
@@ -903,20 +913,55 @@ public sealed class VisionDatabaseMaintenanceService
                 () =>
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
-                    WriteAllBytesDurable(tempPath, bytes);
+                    // 流式复制候选库并落盘，避免整库读入托管内存
+                    CopyFileDurable(candidateDatabasePath, tempPath);
                     EnsureFileHash(tempPath, expectedCandidateSha256);
                     SqliteConnection.ClearAllPools();
+
+                    // 先将 -wal/-shm 等旁路文件临时改名备份；若主库 File.Move 失败则回滚旁路文件，防止 WAL 丢失
                     foreach (var sidecarPath in VisionDatabaseMaintenance
                         .GetSqliteDatabaseFiles(databasePath)
                         .Where(path => !string.Equals(path, databasePath, StringComparison.OrdinalIgnoreCase)))
                     {
                         if (File.Exists(sidecarPath))
                         {
-                            File.Delete(sidecarPath);
+                            var backupSidecarPath = sidecarPath + ".maintenance-bak-" + operationId;
+                            File.Move(sidecarPath, backupSidecarPath, overwrite: true);
+                            movedSidecars.Add((sidecarPath, backupSidecarPath));
                         }
                     }
 
-                    File.Move(tempPath, databasePath, overwrite: true);
+                    try
+                    {
+                        File.Move(tempPath, databasePath, overwrite: true);
+                    }
+                    catch
+                    {
+                        for (var i = movedSidecars.Count - 1; i >= 0; i--)
+                        {
+                            var (originalPath, backupPath) = movedSidecars[i];
+                            try
+                            {
+                                if (File.Exists(backupPath) && !File.Exists(originalPath))
+                                {
+                                    File.Move(backupPath, originalPath, overwrite: false);
+                                }
+                            }
+                            catch
+                            {
+                                // 尽量恢复旁路文件，不掩盖原始 File.Move 异常
+                            }
+                        }
+
+                        throw;
+                    }
+
+                    foreach (var (_, backupPath) in movedSidecars)
+                    {
+                        TryDeleteFile(backupPath);
+                    }
+
+                    movedSidecars.Clear();
                     FlushExistingFile(databasePath);
                 },
                 injectFault);
@@ -1058,7 +1103,8 @@ public sealed class VisionDatabaseMaintenanceService
         VisionDatabaseRecoveryMarker marker,
         string databasePath,
         VisionDatabaseMaintenanceStage stage,
-        bool injectFault = true)
+        bool injectFault = true,
+        Action? onMoved = null)
     {
         ValidateRecoveryMarker(marker, databasePath);
         var markerPath = GetRecoveryMarkerPath(databasePath);
@@ -1075,6 +1121,7 @@ public sealed class VisionDatabaseMaintenanceService
                     Directory.CreateDirectory(Path.GetDirectoryName(markerPath)!);
                     WriteAllBytesDurable(tempPath, bytes);
                     File.Move(tempPath, markerPath, overwrite: true);
+                    onMoved?.Invoke();
                     FlushExistingFile(markerPath);
                 },
                 injectFault);
@@ -1082,6 +1129,16 @@ public sealed class VisionDatabaseMaintenanceService
         finally
         {
             TryDeleteFile(tempPath);
+        }
+    }
+
+    private static void CopyFileDurable(string sourcePath, string destinationPath)
+    {
+        using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var destination = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            source.CopyTo(destination);
+            destination.Flush(flushToDisk: true);
         }
     }
 

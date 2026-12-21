@@ -284,7 +284,7 @@ export const useResultsStore = defineStore('results', () => {
       return;
     }
     const projectId = filters.value.projectId.trim();
-    if (!projectId) { clearListAndAnalytics(); return; }
+    if (!projectId) { loadingList.value = false; loadingAnalytics.value = false; clearListAndAnalytics(); return; }
     loadingList.value = true; loadingAnalytics.value = true;
     const pid = encodeURIComponent(projectId);
     const aq = buildProjectAnalysisQuery(filters.value, false);

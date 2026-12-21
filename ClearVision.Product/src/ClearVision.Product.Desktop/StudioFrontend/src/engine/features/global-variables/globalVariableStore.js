@@ -1,6 +1,4 @@
-﻿import httpClient from '../../core/messaging/httpClient.js';
-
-export const GLOBAL_VARIABLE_TYPES = Object.freeze(['String', 'Int64', 'Double', 'Boolean']);
+﻿export const GLOBAL_VARIABLE_TYPES = Object.freeze(['String', 'Int64', 'Double', 'Boolean']);
 export const GLOBAL_VARIABLE_CONVERSION_MODES = Object.freeze(['Exact', 'Round', 'Floor', 'Ceiling', 'Truncate']);
 const MIN_INT64 = -9223372036854775808n;
 const MAX_INT64 = 9223372036854775807n;
@@ -82,66 +80,6 @@ export function normalizeTargetBinding(binding = {}) {
         conversionMode: normalizeConversionMode(binding.conversionMode ?? binding.ConversionMode),
         expression: String(binding.expression ?? binding.Expression ?? '')
     };
-}
-
-export async function loadGlobalVariableValues(projectId) {
-    if (!projectId) {
-        return [];
-    }
-
-    const values = await httpClient.get(`/projects/${projectId}/global-variable-values`);
-    return normalizeArray(values).map(normalizeGlobalVariableValue);
-}
-
-export async function saveGlobalVariableSchema(projectId, schema, expectedPersistenceRevision) {
-    if (!projectId) {
-        throw new Error('工程 ID 不能为空。');
-    }
-
-    if (!Number.isInteger(expectedPersistenceRevision) || expectedPersistenceRevision < 0) {
-        throw new Error('expectedPersistenceRevision is required for global-variable schema saves.');
-    }
-    const revision = expectedPersistenceRevision;
-
-    const response = await httpClient.put(`/projects/${projectId}/global-variables`, {
-        expectedPersistenceRevision: revision,
-        schema: normalizeGlobalVariableSchema(schema)
-    });
-    const savedRevision = Number(response?.persistenceRevision ?? response?.PersistenceRevision);
-    return {
-        globalVariables: normalizeGlobalVariableSchema(
-            response?.globalVariables ?? response?.GlobalVariables ?? response?.schema ?? response?.Schema
-        ),
-        persistenceRevision: Number.isInteger(savedRevision) && savedRevision >= 0
-            ? savedRevision
-            : revision
-    };
-}
-
-export async function writeGlobalVariableValue(projectId, variableId, value, expectedVersion = null) {
-    const body = { value };
-    if (expectedVersion !== null && expectedVersion !== undefined) {
-        body.expectedVersion = expectedVersion;
-    }
-
-    const values = await httpClient.put(`/projects/${projectId}/global-variable-values/${variableId}`, body);
-    return normalizeArray(values).map(normalizeGlobalVariableValue);
-}
-
-export async function resetGlobalVariableValues(projectId, expectedVersions = null) {
-    const body = expectedVersions && Object.keys(expectedVersions).length > 0
-        ? { expectedVersions }
-        : {};
-    const values = await httpClient.post(`/projects/${projectId}/global-variable-values/reset`, body);
-    return normalizeArray(values).map(normalizeGlobalVariableValue);
-}
-
-export async function resetGlobalVariableValue(projectId, variableId, expectedVersion = null) {
-    const body = expectedVersion !== null && expectedVersion !== undefined
-        ? { expectedVersion }
-        : {};
-    const values = await httpClient.post(`/projects/${projectId}/global-variable-values/${variableId}/reset`, body);
-    return normalizeArray(values).map(normalizeGlobalVariableValue);
 }
 
 export function createGlobalVariableDefinition({

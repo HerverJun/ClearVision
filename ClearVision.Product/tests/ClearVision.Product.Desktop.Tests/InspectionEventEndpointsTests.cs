@@ -397,6 +397,20 @@ public class InspectionEventEndpointsTests
             {
                 app.UseMiddleware<AuthMiddleware>();
             }
+            else
+            {
+                app.Use(async (context, next) =>
+                {
+                    context.Items["CurrentUser"] = new ClearVision.Product.Application.Services.UserSession
+                    {
+                        UserId = "event-test-operator",
+                        Username = "event-test-operator",
+                        Role = "Operator",
+                        ExpiresAt = DateTime.UtcNow.AddHours(1)
+                    };
+                    await next();
+                });
+            }
             app.MapInspectionEventEndpoints();
             await app.StartAsync();
 
@@ -424,9 +438,7 @@ public class InspectionEventEndpointsTests
 
         public Task WaitForInterfaceSubscriptionAsync(TimeSpan? timeout = null)
         {
-            return timeout.HasValue
-                ? _interfaceSubscriptionReady.Task.WaitAsync(timeout.Value)
-                : _interfaceSubscriptionReady.Task;
+            return _interfaceSubscriptionReady.Task.WaitAsync(timeout ?? TimeSpan.FromSeconds(10));
         }
 
         public Task PublishAsync<T>(T eventData, CancellationToken ct = default)

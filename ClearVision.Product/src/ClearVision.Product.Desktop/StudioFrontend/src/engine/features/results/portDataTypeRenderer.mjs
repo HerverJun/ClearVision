@@ -503,60 +503,6 @@ function buildResultCardsFromOutputData(outputData, options = {}) {
     }));
 }
 
-function getResultStatusClass(status) {
-    const normalized = String(status || '').trim().toLowerCase();
-    if (normalized === 'ng' || normalized === 'error') {
-        return 'ng';
-    }
-
-    if (normalized === 'ok' || normalized === 'pass' || normalized === 'passed') {
-        return 'ok';
-    }
-
-    return 'info';
-}
-
-function getResultStatusLabel(status) {
-    const normalized = String(status || '').trim();
-    return normalized.length > 0 ? normalized : 'INFO';
-}
-
-function renderResultCardHtml(card, options = {}) {
-    const normalizedCard = normalizeAnalysisCard(card, options.fallbackStatus || 'OK');
-    const statusClass = getResultStatusClass(normalizedCard.status || options.fallbackStatus || 'Info');
-    const statusTitle = statusClass === 'info'
-        ? '算子执行数据，仅供分析；不代表最终 OK/NG 判定'
-        : '结果状态';
-    const requestedMaxFields = Number(options.maxFields);
-    const maxFields = Number.isFinite(requestedMaxFields)
-        ? Math.max(0, Math.floor(requestedMaxFields))
-        : normalizedCard.fields.length;
-    const visibleFields = normalizedCard.fields.slice(0, maxFields);
-    const hiddenFieldCount = Math.max(0, normalizedCard.fields.length - visibleFields.length);
-    const rows = visibleFields.map(field => `
-        <div class="cv-result-field cv-result-field-${escapeHtml(inferResultCategory(field))}">
-            <span class="cv-result-label">${escapeHtml(field.label || field.key)}</span>
-            <span class="cv-result-rendered-value">${renderPortDataTypeValue(field)}</span>
-        </div>
-    `).join('');
-    const hiddenHint = hiddenFieldCount > 0
-        ? `<div class="cv-result-hint">+${hiddenFieldCount} more fields</div>`
-        : '';
-
-    return `
-        <div class="ac-card cv-result-card ac-status-${statusClass}" data-card-type="${escapeHtml(normalizedCard.category)}">
-            <div class="ac-card-header">
-                <span class="ac-card-title">${escapeHtml(normalizedCard.title)}</span>
-                <span class="cv-result-card-status ${statusClass}" title="${escapeHtml(statusTitle)}">${escapeHtml(getResultStatusLabel(normalizedCard.status))}</span>
-            </div>
-            <div class="ac-card-body cv-result-card-body">
-                ${rows || '<span class="cv-result-empty">No fields</span>'}
-                ${hiddenHint}
-            </div>
-        </div>
-    `;
-}
-
 function summarizeResultField(field) {
     const dataType = inferPortDataType(field?.key, field?.value, field?.dataType);
     if (dataType === 'DetectionList' || dataType === 'DetectionResult') {
@@ -571,8 +517,20 @@ function summarizeResultField(field) {
         return field.value ? 'True' : 'False';
     }
 
-    if (['Point', 'Rectangle', 'CircleData', 'LineData'].includes(dataType)) {
-        return renderPortDataTypeValue(field).replace(/<[^>]+>/g, '');
+    if (dataType === 'Point') {
+        return formatPoint(field.value);
+    }
+
+    if (dataType === 'Rectangle') {
+        return formatRectangle(field.value);
+    }
+
+    if (dataType === 'CircleData') {
+        return formatCircle(field.value);
+    }
+
+    if (dataType === 'LineData') {
+        return formatLine(field.value);
     }
 
     if (typeof field?.value === 'string') {
@@ -597,6 +555,5 @@ export {
     inferResultCategory,
     normalizeAnalysisCard,
     renderPortDataTypeValue,
-    renderResultCardHtml,
     summarizeResultField
 };

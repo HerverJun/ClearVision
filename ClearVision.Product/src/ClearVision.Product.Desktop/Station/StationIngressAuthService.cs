@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ClearVision.Product.Runtime.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -50,7 +52,7 @@ public sealed class StationIngressAuthService
         }
 
         var suppliedToken = ExtractToken(context);
-        if (!string.Equals(suppliedToken, _options.SharedToken, StringComparison.Ordinal))
+        if (!FixedTimeTokenEquals(suppliedToken, _options.SharedToken))
         {
             failureReason = "Station ingress token is invalid.";
             _logger.LogWarning("Rejected Station ingress request from {RemoteIpAddress}", context?.Connection.RemoteIpAddress);
@@ -59,6 +61,19 @@ public sealed class StationIngressAuthService
 
         failureReason = string.Empty;
         return true;
+    }
+
+    private static bool FixedTimeTokenEquals(string? supplied, string? expected)
+    {
+        if (string.IsNullOrEmpty(supplied) || string.IsNullOrEmpty(expected))
+        {
+            return false;
+        }
+
+        var suppliedBytes = Encoding.UTF8.GetBytes(supplied);
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        return suppliedBytes.Length == expectedBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(suppliedBytes, expectedBytes);
     }
 
     private static string? ExtractToken(HttpContext? context)

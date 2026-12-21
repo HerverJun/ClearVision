@@ -44,8 +44,8 @@
 - `Cv2.MedianBlur`
 - `Cv2.BilateralFilter`
 - `SpatialFilterKernel.Apply`
-- `SpatialFilterKernel.TryValidate`
 - `SpatialFilterKernel.TryParseMode`
+- `SpatialFilterKernel.TryValidate`
 - `SpatialFilterKernel.TryValidateInput`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -57,7 +57,7 @@
 | `KernelSize` | 核大小 | `int` | 5 | [1, 63] | Yes | Gaussian/Median 范围 1-31 且偶数核向上调整为奇数；Mean/Box 范围 1-63 并保留配置尺寸。 |
 | `SigmaX` | X方向Sigma | `double` | 1 | [0.1, 10] | Yes | 仅高斯滤波生效的水平 X 方向高斯核标准差（单位 px，范围 0.1~10.0），控制水平方向平滑衰减宽度。 |
 | `SigmaY` | Y方向Sigma | `double` | 0 | [0, 10] | Yes | 仅高斯滤波生效的垂直 Y 方向高斯核标准差（单位 px，范围 0.0~10.0）；设为 0 时由 OpenCV 自动取与 SigmaX 相同的值。 |
-| `BorderType` | 边界类型 | `enum` | 4 | 0/常量填充(Constant)；1/边缘复制(Replicate)；2/镜像反射(Reflect)；3/周期环绕(Wrap)；4/默认反射(Default) | Yes | 非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值；当前内核校验仅允许 0/1/2/4，选择 3 会校验失败）。 |
+| `BorderType` | 边界类型 | `enum` | 4 | 0/常量填充(Constant)；1/边缘复制(Replicate)；2/镜像反射(Reflect)；4/默认反射(Default) | Yes | 非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值，仅允许 0/1/2/4）。 |
 | `Diameter` | 双边直径 | `int` | 9 | [1, 25] | Yes | 仅双边滤波生效的像素邻域直径（单位 px，范围 1~25）；执行时自动规范化为不小于 3 的奇数有效直径。 |
 | `SigmaColor` | 双边色彩Sigma | `double` | 75 | [1, 255] | Yes | 仅双边滤波生效的色彩/灰阶值域高斯标准差（范围 1~255），值越大允许跨越大色差进行平滑混合。 |
 | `SigmaSpace` | 双边空间Sigma | `double` | 75 | [1, 255] | Yes | 仅双边滤波生效的空间距离高斯标准差（单位 px，范围 1~255），控制邻域坐标距离对平滑权重的影响。 |
@@ -120,7 +120,7 @@
 | `Image` | - | `FILTERING_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7C00C6DFE39D287D12EAA1F4D3F6E2202F53B34A94C8791B910B35E1B2307771`
+- 组合指纹 (Generation Fingerprint)：`357D399ADAC70D4EBECCB99EC1A61EB7162915C22EAC65108A579CE581C3F1A1`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel`
 
@@ -152,7 +152,7 @@
 - 不适合 (Not Suitable)：极暗低信噪比静态场景的无损降噪（单帧空域平滑会损失高频细节，建议优先使用多帧时域平均）
 
 ## 已知限制 / Known Limitations
-1. BorderType 虽在选项中列出 3（Wrap），但 SpatialFilterKernel.TryValidate 仅放行 0、1、2、4，配置为 3 时会被校验拒绝
+1. BorderType 仅支持 OpenCV 边界模式 0（Constant）、1（Replicate）、2（Reflect）与 4（Default）
 2. Median 模式下核尺寸 3/5 仅支持 8U/16U/32F、核尺寸 >=7 仅支持 8U；Bilateral 模式仅支持 8U/32F 的 1 或 3 通道图像
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
@@ -161,4 +161,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-16 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

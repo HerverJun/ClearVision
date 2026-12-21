@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T12:04:54.0299232+00:00",
-  "generationFingerprint": "122D0A81A8D79316DA75469F88FD03B4FD884FC5CFEF35B3B6B154EADD8F17E1",
+  "generatedAt": "2026-12-21T09:17:19.5836846+08:00",
+  "generationFingerprint": "E352B7980DA9D06E9449C0B8729A5858CC648AEF16E9C4F1E9F8234E5F5059C3",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1040,7 +1040,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "8FA05A32B1B4E70E7757B0DE1E4299AF81EC004B802A221EB788E8D29460BE9B",
+      "generationFingerprint": "7C17F03CEC716E5003B0E8AF82971A2FB1150C3351431F3D7DA3A241DE05E88A",
       "docPath": "算子资料/算子名片/ImageAcquisition.md"
     },
     {
@@ -2994,7 +2994,7 @@
           "name": "BorderType",
           "displayName": "边界类型",
           "dataType": "enum",
-          "description": "非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值；当前内核校验仅允许 0/1/2/4，选择 3 会校验失败）。",
+          "description": "非中值滤波模式下的图像边界外推方式（对应 OpenCV BorderTypes 整数值，仅允许 0/1/2/4）。",
           "defaultValue": "4",
           "min": null,
           "max": null,
@@ -3011,10 +3011,6 @@
             {
               "value": "2",
               "label": "镜像反射(Reflect)"
-            },
-            {
-              "value": "3",
-              "label": "周期环绕(Wrap)"
             },
             {
               "value": "4",
@@ -3722,7 +3718,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.SpatialFilterKernel"
       ],
-      "generationFingerprint": "7C00C6DFE39D287D12EAA1F4D3F6E2202F53B34A94C8791B910B35E1B2307771",
+      "generationFingerprint": "357D399ADAC70D4EBECCB99EC1A61EB7162915C22EAC65108A579CE581C3F1A1",
       "docPath": "算子资料/算子名片/Filtering.md"
     },
     {
@@ -4123,7 +4119,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.FrameAveragingWindowStore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "93B4034A29D657BA977D1FF66D1AB2EB884371576C5FF572D4FF73D53D6AB6E4",
+      "generationFingerprint": "E798E98584E1C41D42ACF3CDDAC5039696B00D3AD424EB865D79F32E3CE92826",
       "docPath": "算子资料/算子名片/FrameAveraging.md"
     },
     {
@@ -57876,7 +57872,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "75AA58BA54FA6520623820876292B123493C0AB6A63D46E22A9909A3D6F618B6",
+      "generationFingerprint": "220417354690F60CE395A9DD146D691A274446E02450AE2DB017537D3CA6EA85",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -58482,7 +58478,7 @@
         }
       ],
       "generationDependencies": [],
-      "generationFingerprint": "9CC2D75B341E5FC09AAE72F4930573A243CE17BCCF765CC7E9D8795CB5E6EB08",
+      "generationFingerprint": "A8F07BF89F68561E1CE32BE62D12DA717266D12CD51904E80B7C7FBB63A8364D",
       "docPath": "算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -65400,7 +65396,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "627246957A3431101CCF5348A7C7B89E851C0C3A6C4DC373E9BE504AC53A85D3",
+      "generationFingerprint": "CB8B8210596F35CEE4AFD0A9E342E1B9834BB77FF0EF345CA54266B04BDC2661",
       "docPath": "算子资料/算子名片/FrameChangeTrigger.md"
     },
     {

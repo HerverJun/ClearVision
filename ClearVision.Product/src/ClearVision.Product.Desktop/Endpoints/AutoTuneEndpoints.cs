@@ -308,7 +308,8 @@ public static class AutoTuneEndpoints
             }
         })
         .WithName("GetParameterSuggestions")
-        .WithDescription("基于当前执行结果获取参数调整建议");
+        .WithDescription("基于当前执行结果获取参数调整建议")
+        .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
         // GET /api/autotune/strategies - 获取支持的调参策略
         group.MapGet("/strategies", () =>

@@ -231,21 +231,27 @@ public class PlanarScaleOffsetCalibrationService : IPlanarScaleOffsetCalibration
         }
 
         var trimmedFileName = fileName.Trim();
-        if (Path.IsPathRooted(trimmedFileName))
+        var normalizedRelativePath = trimmedFileName.Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
+        if (Path.IsPathRooted(trimmedFileName) ||
+            Path.IsPathRooted(normalizedRelativePath) ||
+            trimmedFileName.StartsWith('\\') ||
+            trimmedFileName.StartsWith('/') ||
+            (trimmedFileName.Length >= 2 && char.IsLetter(trimmedFileName[0]) && trimmedFileName[1] == ':'))
         {
             throw new ArgumentException("Calibration file name must be relative.", nameof(fileName));
         }
 
-        if (!trimmedFileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        if (!normalizedRelativePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
-            trimmedFileName += ".json";
+            normalizedRelativePath += ".json";
         }
 
         var calibrationRoot = Path.GetFullPath(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "ClearVision",
             CalibrationDirectoryName));
-        var fullPath = Path.GetFullPath(Path.Combine(calibrationRoot, trimmedFileName));
+        var fullPath = Path.GetFullPath(Path.Combine(calibrationRoot, normalizedRelativePath));
         var rootWithSeparator = Path.TrimEndingDirectorySeparator(calibrationRoot) + Path.DirectorySeparatorChar;
         if (!fullPath.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
         {

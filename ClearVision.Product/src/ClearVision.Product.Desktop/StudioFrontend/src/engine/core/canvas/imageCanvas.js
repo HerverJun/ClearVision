@@ -231,6 +231,7 @@ class ImageCanvas {
         this._dblClickHandler = this.handleDoubleClick.bind(this);
         this._contextMenuHandler = this.handleContextMenu.bind(this);
         this._keyDownHandler = this.handleKeyDown.bind(this);
+        this._themeChangeHandler = () => this.invalidate();
 
         this.initialize();
     }
@@ -269,6 +270,7 @@ class ImageCanvas {
         }
         this.canvas.addEventListener('keydown', this._keyDownHandler);
         window.addEventListener('blur', this._windowBlurHandler);
+        window.addEventListener('cv:theme-changed', this._themeChangeHandler);
 
         // 启动渲染循环（由脏标记驱动）
         this.invalidate();
@@ -315,6 +317,7 @@ class ImageCanvas {
         this.canvas.removeEventListener('contextmenu', this._contextMenuHandler);
         this.canvas.removeEventListener('keydown', this._keyDownHandler);
         window.removeEventListener('blur', this._windowBlurHandler);
+        window.removeEventListener('cv:theme-changed', this._themeChangeHandler);
 
         // 释放旧的 Blob URL
         this._revokeImageUrl();
@@ -420,6 +423,8 @@ class ImageCanvas {
                 const blob = new Blob([imageSource]);
                 urlToRevoke = URL.createObjectURL(blob);
                 img.src = urlToRevoke;
+            } else {
+                reject(new TypeError('不支持的图像源类型'));
             }
         });
     }
@@ -496,6 +501,10 @@ class ImageCanvas {
         const canvasHeight = this._logicalHeight;
         const imageWidth = this.image.width;
         const imageHeight = this.image.height;
+
+        if (!Number.isFinite(imageWidth) || !Number.isFinite(imageHeight) || imageWidth <= 0 || imageHeight <= 0) {
+            return;
+        }
 
         // 【关键修复】如果画布尺寸为0（容器隐藏时），不计算缩放，等到可见时再处理
         if (canvasWidth === 0 || canvasHeight === 0) {

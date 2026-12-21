@@ -43,7 +43,8 @@ public sealed class StationRegistryServiceTests
 
         station.Should().NotBeNull();
         station!.RecentResults.Should().HaveCount(1);
-        station.LastSequenceId.Should().Be(7);
+        // 严格连续游标：未收到 1..6 时游标保持 0，重复 seq=7 仍通过集合去重
+        station.LastSequenceId.Should().Be(0);
         station.LastDiagnosticCode.Should().Be("NG-1");
     }
 

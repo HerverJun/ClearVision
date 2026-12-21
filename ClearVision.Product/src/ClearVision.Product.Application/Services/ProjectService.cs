@@ -364,131 +364,6 @@ public class ProjectService
         return MapMutationResult(result);
     }
 
-    private static string ResolveFlowName(string? requestedName, string? storedName, string? databaseName)
-    {
-        if (!string.IsNullOrWhiteSpace(requestedName))
-        {
-            return requestedName.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(storedName))
-        {
-            return storedName.Trim();
-        }
-
-        if (!string.IsNullOrWhiteSpace(databaseName))
-        {
-            return databaseName.Trim();
-        }
-
-        return "MainFlow";
-    }
-
-    /// <summary>
-    /// 将OperatorFlowDto转换为Core实体
-    /// </summary>
-    private OperatorFlow MapDtoToFlow(OperatorFlowDto dto, Guid? flowId = null)
-    {
-        var flow = new OperatorFlow(dto.Name)
-        {
-            DecisionConfiguration = dto.DecisionConfiguration
-        };
-
-        // 【关键修复】如果指定了 flowId (通常是 Project.Id)，强制设置它
-        // EF Core Table Splitting 要求 Project.Id == Flow.Id
-        if (flowId.HasValue)
-        {
-            // Flow继承自Entity，Id定义在Entity中
-            typeof(ClearVision.Product.Core.Entities.Base.Entity)
-                .GetProperty("Id")?
-                .SetValue(flow, flowId.Value);
-        }
-
-        // 添加算子
-        foreach (var opDto in dto.Operators)
-        {
-            var canonicalType = OperatorTypeAliasResolver.Resolve(opDto.Type);
-            var op = new Operator(
-                opDto.Name,
-                canonicalType,
-                opDto.X,
-                opDto.Y
-            )
-            {
-                Metadata = opDto.Metadata == null
-                    ? null
-                    : new Dictionary<string, object?>(opDto.Metadata, StringComparer.OrdinalIgnoreCase)
-            };
-
-            // 设置ID（如果提供了）
-            if (opDto.Id != Guid.Empty)
-            {
-                // 使用反射设置ID，因为构造函数会生成新的ID
-                typeof(Operator).GetProperty("Id")?.SetValue(op, opDto.Id);
-            }
-
-            // 恢复输入端口（保留ID以维持连线）
-            foreach (var portDto in opDto.InputPorts)
-            {
-                op.LoadInputPort(portDto.Id, portDto.Name, portDto.DataType, portDto.IsRequired);
-            }
-
-            // 恢复输出端口（保留ID以维持连线）
-            foreach (var portDto in opDto.OutputPorts)
-            {
-                op.LoadOutputPort(portDto.Id, portDto.Name, portDto.DataType);
-            }
-
-            // 添加参数
-            foreach (var paramDto in opDto.Parameters)
-            {
-                var param = new Parameter(
-                    paramDto.Id == Guid.Empty ? Guid.NewGuid() : paramDto.Id,
-                    paramDto.Name,
-                    paramDto.DisplayName,
-                    paramDto.Description ?? string.Empty,
-                    paramDto.DataType,
-                    paramDto.DefaultValue,
-                    paramDto.MinValue,
-                    paramDto.MaxValue,
-                    paramDto.IsRequired,
-                    paramDto.Options
-                );
-
-                if (paramDto.Value != null)
-                {
-                    param.SetValue(paramDto.Value);
-                }
-
-                op.AddParameter(param);
-            }
-
-            flow.AddOperator(op);
-        }
-
-        // 添加连接
-        foreach (var connDto in dto.Connections)
-        {
-            // 【修复】修正参数顺序：sourceOperatorId, sourcePortId, targetOperatorId, targetPortId
-            var connection = new OperatorConnection(
-                connDto.SourceOperatorId,
-                connDto.SourcePortId,        // 修正：第2个参数应该是 SourcePortId
-                connDto.TargetOperatorId,    // 修正：第3个参数应该是 TargetOperatorId
-                connDto.TargetPortId
-            );
-
-            // 设置连接ID
-            if (connDto.Id != Guid.Empty)
-            {
-                typeof(OperatorConnection).GetProperty("Id")?.SetValue(connection, connDto.Id);
-            }
-
-            flow.AddConnection(connection);
-        }
-
-        return flow;
-    }
-
     /// <summary>
     /// 删除工程
     /// </summary>
@@ -727,17 +602,6 @@ public class ProjectService
     private static bool IsProjectRecoveryRequired(InvalidOperationException ex) =>
         ex.Message.StartsWith("PSV001:", StringComparison.Ordinal);
 
-    private async Task<OperatorFlowDto?> LoadStoredFlowDtoAsync(Guid projectId)
-    {
-        var flowJson = await _flowStorage.LoadFlowJsonAsync(projectId);
-        if (string.IsNullOrWhiteSpace(flowJson))
-        {
-            return null;
-        }
-
-        return JsonSerializer.Deserialize<OperatorFlowDto>(flowJson, _jsonOptions);
-    }
-
     private OperatorFlowDto AdmitFlowForPersistence(OperatorFlowDto flow, string source)
     {
         var disabledOperators = flow.Operators
@@ -774,18 +638,6 @@ public class ProjectService
         }
 
         return admission.Flow;
-    }
-
-    private async Task<OperatorFlow?> LoadStoredFlowEntityAsync(Guid projectId)
-    {
-        var flowJson = await _flowStorage.LoadFlowJsonAsync(projectId);
-        if (string.IsNullOrWhiteSpace(flowJson))
-        {
-            return null;
-        }
-
-        var flowDto = JsonSerializer.Deserialize<OperatorFlowDto>(flowJson, _jsonOptions);
-        return flowDto?.ToEntity();
     }
 
     private ProjectDto MapToDto(Project project)

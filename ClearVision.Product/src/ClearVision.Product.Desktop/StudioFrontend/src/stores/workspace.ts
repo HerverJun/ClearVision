@@ -395,6 +395,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     conflictMessage.value = null;
 
     const startFlowRevision = flowRevision.value;
+    const startProjectName = project.name;
+    const startProjectDescription = project.description ?? '';
     const liveFlow = mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), project.flow);
     const expectedRevision = options.expectedRevisionOverride !== undefined ? options.expectedRevisionOverride : persistenceRevision.value;
     let completedSteps = 0;
@@ -446,10 +448,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       const isSameProject = currentProject.value?.id === project.id;
       const baseProject = isSameProject && currentProject.value ? currentProject.value : project;
       const hasConcurrentEdit = isSameProject && flowRevision.value !== startFlowRevision;
+      const hasConcurrentRename = isSameProject && baseProject.name !== startProjectName;
+      const hasConcurrentDescEdit = isSameProject && (baseProject.description ?? '') !== startProjectDescription;
       const savedProject: ProjectDetail = {
         ...baseProject,
-        name: String(savedMeta?.name ?? savedMeta?.Name ?? baseProject.name),
-        description: String(savedMeta?.description ?? savedMeta?.Description ?? baseProject.description ?? ''),
+        name: hasConcurrentRename ? baseProject.name : String(savedMeta?.name ?? savedMeta?.Name ?? baseProject.name),
+        description: hasConcurrentDescEdit ? (baseProject.description ?? '') : String(savedMeta?.description ?? savedMeta?.Description ?? baseProject.description ?? ''),
         modifiedAt: String(savedMeta?.modifiedAt ?? savedMeta?.ModifiedAt ?? new Date().toISOString()),
         persistenceRevision: nextRevision ?? undefined,
         flow: hasConcurrentEdit ? baseProject.flow : mergedFlow,

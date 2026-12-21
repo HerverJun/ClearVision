@@ -89,6 +89,17 @@ public sealed class AnalysisEndpointsTests
             builder.WebHost.UseTestServer();
             builder.Services.AddSingleton(service);
             var application = builder.Build();
+            application.Use(async (context, next) =>
+            {
+                context.Items["CurrentUser"] = new UserSession
+                {
+                    UserId = "analysis-test-operator",
+                    Username = "analysis-test-operator",
+                    Role = "Operator",
+                    ExpiresAt = DateTime.UtcNow.AddHours(1)
+                };
+                await next();
+            });
             application.MapAnalysisEndpoints();
             await application.StartAsync();
             return new AnalysisEndpointTestHost(application, application.GetTestClient());

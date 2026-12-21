@@ -150,7 +150,7 @@
 | `Triggered` | - | `FRAME_CHANGE_TRIGGER_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`627246957A3431101CCF5348A7C7B89E851C0C3A6C4DC373E9BE504AC53A85D3`
+- 组合指纹 (Generation Fingerprint)：`CB8B8210596F35CEE4AFD0A9E342E1B9834BB77FF0EF345CA54266B04BDC2661`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.FrameChangeTriggerCore`
 - `type:ClearVision.Product.Infrastructure.Operators.FrameChangeTriggerCoreEngine`
@@ -202,4 +202,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-19 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -213,7 +213,18 @@ async function handleRefreshModels(): Promise<void> {
   else if (!aiStore.modelsError) pushToast(`已刷新模型列表（可用 ${aiStore.supportedModels.length} 个）`, 'success');
 }
 
+function confirmOverwriteUnsavedWorkspace(actionLabel: string): boolean {
+  const project = workspaceStore.currentProject;
+  if (!project) return true;
+  const hasLocalDraft = workspaceStore.pendingLocalDraft?.projectId === project.id;
+  if (!workspaceStore.dirty && !hasLocalDraft) return true;
+  return window.confirm(
+    `工程「${project.name}」当前存在未保存修改或本机草稿，${actionLabel}将覆盖服务端流程并丢弃未保存内容，是否继续？`
+  );
+}
+
 async function handleApplyFlow(turnId: string): Promise<void> {
+  if (!confirmOverwriteUnsavedWorkspace('应用 AI 流程')) return;
   try {
     const rec = await aiStore.applyTurnFlow(turnId);
     const revText = rec.appliedRevision !== null ? `（Rev ${rec.appliedRevision}）` : '';
@@ -225,6 +236,7 @@ async function handleApplyFlow(turnId: string): Promise<void> {
 }
 
 async function handleUndoFlow(turnId: string): Promise<void> {
+  if (!confirmOverwriteUnsavedWorkspace('撤销本次 AI 流程应用')) return;
   try {
     const undone = await aiStore.undoAppliedTurn(turnId);
     pushToast(undone ? '已撤销本次 AI 流程应用，恢复至先前版本' : '工程已有后续保存或切换，无法撤销本次应用', undone ? 'info' : 'warning');

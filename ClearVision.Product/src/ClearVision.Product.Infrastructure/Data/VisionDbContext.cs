@@ -236,7 +236,7 @@ public class VisionDbContext : DbContext
             entity.Property(e => e.Role).IsRequired();
             entity.Property(e => e.IsActive).IsRequired();
             entity.Property(e => e.LastLoginAt);
-            entity.HasIndex(e => e.Username).IsUnique();
+            entity.HasIndex(e => e.Username).IsUnique().HasFilter("\"IsDeleted\" = 0");
             entity.HasIndex(e => e.IsActive);
         });
 

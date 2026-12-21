@@ -1770,4 +1770,144 @@ public sealed class ProjectSaveCoordinatorTests
 
         public void Delete(string scopeId) => _inner.Delete(scopeId);
     }
+
+    [Fact]
+    public async Task RecoverAllAsync_WhenMultiplePendingCommitsHaveReversedDirectoryOrder_ShouldReplayByFromRevision()
+    {
+        var root = CreateTempPath();
+        try
+        {
+            var project = new Project("initial");
+            var repository = new InMemoryProjectRepository(project);
+            var flowStorage = new InMemoryProjectFlowStorage();
+            var flow0 = SerializeFlow("rev0");
+            var flow1 = SerializeFlow("rev1");
+            var flow2 = SerializeFlow("rev2");
+            await flowStorage.SaveFlowJsonAsync(project.Id, flow0, 0);
+
+            var saveIdRev1 = Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff");
+            var saveIdRev2 = Guid.Parse("00000000-0000-0000-0000-000000000001");
+            WritePendingCommitDirectory(
+                root,
+                project,
+                saveIdRev1,
+                fromRevision: 0,
+                toRevision: 1,
+                nextName: "rev1-name",
+                previousFlowJson: flow0,
+                nextFlowJson: flow1,
+                createdAtUtc: DateTimeOffset.UtcNow.AddMinutes(5));
+            WritePendingCommitDirectory(
+                root,
+                project,
+                saveIdRev2,
+                fromRevision: 1,
+                toRevision: 2,
+                nextName: "rev2-name",
+                previousFlowJson: flow1,
+                nextFlowJson: flow2,
+                createdAtUtc: DateTimeOffset.UtcNow.AddMinutes(-5));
+
+            var coordinator = new ProjectSaveCoordinator(repository, flowStorage, transactionRoot: root);
+            var summary = await coordinator.RecoverAllAsync();
+
+            summary.RecoveredCount.Should().Be(2);
+            summary.RecoveryRequiredProjectIds.Should().BeEmpty();
+            summary.Failures.Should().BeEmpty();
+            project.PersistenceRevision.Should().Be(2);
+            project.Name.Should().Be("rev2-name");
+            flowStorage.FlowJson.Should().Be(flow2);
+            flowStorage.Metadata!.PersistenceRevision.Should().Be(2);
+            Directory.EnumerateFiles(root, "manifest.json", SearchOption.AllDirectories).Should().BeEmpty();
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(root);
+        }
+    }
+
+    [Fact]
+    public async Task ProjectAccessLease_ConcurrentDispose_ShouldInvokeReleaseExactlyOnce()
+    {
+        var releaseCount = 0;
+        var lease = new ProjectAccessLease(Guid.NewGuid(), () => Interlocked.Increment(ref releaseCount));
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var tasks = Enumerable.Range(0, 16)
+            .Select(index => Task.Run(async () =>
+            {
+                await startGate.Task;
+                if (index % 2 == 0)
+                {
+                    lease.Dispose();
+                }
+                else
+                {
+                    await lease.DisposeAsync();
+                }
+            }))
+            .ToArray();
+
+        startGate.SetResult();
+        await Task.WhenAll(tasks);
+
+        releaseCount.Should().Be(1);
+    }
+
+    private static void WritePendingCommitDirectory(
+        string root,
+        Project project,
+        Guid saveId,
+        long fromRevision,
+        long toRevision,
+        string nextName,
+        string previousFlowJson,
+        string nextFlowJson,
+        DateTimeOffset createdAtUtc)
+    {
+        var saveDirectory = Path.Combine(root, project.Id.ToString("D"), saveId.ToString("D"));
+        Directory.CreateDirectory(saveDirectory);
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            WriteIndented = true,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        };
+        var candidate = new ProjectCandidate(
+            project.Id,
+            nextName,
+            project.Description,
+            project.Version,
+            new Dictionary<string, string>(project.GlobalSettings),
+            new ProjectGlobalVariableSchema(),
+            fromRevision,
+            toRevision,
+            project.CreatedAt,
+            project.ModifiedAt);
+        var projectBytes = JsonSerializer.SerializeToUtf8Bytes(candidate, jsonOptions);
+        var flowBytes = Encoding.UTF8.GetBytes(nextFlowJson);
+        var previousFlowBytes = Encoding.UTF8.GetBytes(previousFlowJson);
+
+        File.WriteAllBytes(Path.Combine(saveDirectory, "project-candidate.json"), projectBytes);
+        File.WriteAllBytes(Path.Combine(saveDirectory, "flow.json"), flowBytes);
+
+        var manifest = new ProjectSaveManifest(
+            SchemaVersion: 1,
+            SaveId: saveId,
+            ProjectId: project.Id,
+            FromRevision: fromRevision,
+            ToRevision: toRevision,
+            Participants: [ProjectSaveParticipant.Project, ProjectSaveParticipant.Flow],
+            Artifacts:
+            [
+                ProjectSaveArtifact.From("project-candidate.json", fromRevision, toRevision, projectBytes),
+                ProjectSaveArtifact.From("flow.json", fromRevision, toRevision, flowBytes, previousFlowBytes)
+            ],
+            Phase: ProjectSavePhase.CommitIntended,
+            CreatedAtUtc: createdAtUtc,
+            Operation: ProjectSaveOperation.ExistingMutation);
+        File.WriteAllBytes(
+            Path.Combine(saveDirectory, "manifest.json"),
+            JsonSerializer.SerializeToUtf8Bytes(manifest, jsonOptions));
+    }
 }

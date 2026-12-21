@@ -37,7 +37,6 @@ public sealed class RuntimePackageLoader
         try
         {
             var packageFile = Path.Combine(normalizedRoot, "package.json");
-            var flowDefaultFile = Path.Combine(normalizedRoot, "flow.json");
             var profileFile = Path.Combine(normalizedRoot, "runtime-profile.json");
             var validationFile = Path.Combine(normalizedRoot, "quality", "validation-report.json");
 
@@ -301,10 +300,26 @@ public sealed class RuntimePackageLoader
                     continue;
                 }
 
+                var originalValueText = NormalizeScalar(parameter.Value);
                 parameter.Value = RebasePackageRelativeValue(parameter.Value, packageRoot);
-                parameter.DefaultValue = RebasePackageRelativeValue(parameter.DefaultValue, packageRoot);
+                var defaultText = NormalizeScalar(parameter.DefaultValue);
+                if (!string.IsNullOrWhiteSpace(defaultText) &&
+                    !Path.IsPathFullyQualified(defaultText) &&
+                    ((!string.IsNullOrWhiteSpace(originalValueText) &&
+                      string.Equals(defaultText, originalValueText, StringComparison.OrdinalIgnoreCase)) ||
+                     IsPackagedResourceRelativePath(defaultText)))
+                {
+                    parameter.DefaultValue = RebasePackageRelativeValue(parameter.DefaultValue, packageRoot);
+                }
             }
         }
+    }
+
+    private static bool IsPackagedResourceRelativePath(string path)
+    {
+        var normalized = path.Replace('\\', '/');
+        return normalized.StartsWith("assets/", StringComparison.OrdinalIgnoreCase) &&
+               !normalized.Contains("..", StringComparison.Ordinal);
     }
 
     private static object? RebasePackageRelativeValue(object? value, string packageRoot)
