@@ -576,4 +576,201 @@ public class GeometricFittingOperatorTests
         var worldY = (localOffsetX * sinA) + (localOffsetY * cosA) + ellipse.Center.Y;
         return new Point2f((float)worldX, (float)worldY);
     }
+
+    [Theory]
+    [InlineData("ThresholdContour", "Circle", "CV_16SC3")]
+    [InlineData("ThresholdContour", "Circle", "CV_16SC4")]
+    [InlineData("ThresholdContour", "Line", "CV_64FC3")]
+    [InlineData("ThresholdContour", "Ellipse", "CV_64FC4")]
+    [InlineData("SubpixelEdges", "Circle", "CV_16SC3")]
+    [InlineData("SubpixelEdges", "Circle", "CV_64FC3")]
+    public async Task ExecuteAsync_WithMultiChannel16SAnd64F_ShouldSucceedAndOutputBgr8Canvas(
+        string pointSource,
+        string fitType,
+        string matSpec)
+    {
+        var matType = matSpec switch
+        {
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_16SC4" => MatType.CV_16SC4,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matSpec))
+        };
+
+        using var base8 = new Mat(220, 260, MatType.CV_8UC1, Scalar.Black);
+        switch (fitType)
+        {
+            case "Line":
+                Cv2.Line(base8, new Point(25, 40), new Point(235, 180), Scalar.White, 4);
+                break;
+            case "Ellipse":
+                Cv2.Ellipse(base8, new RotatedRect(new Point2f(130, 110), new Size2f(130, 72), 20), Scalar.White, -1);
+                break;
+            default:
+                Cv2.Circle(base8, new Point(130, 110), 48, Scalar.White, -1);
+                break;
+        }
+
+        var channels = matType.Channels;
+        using var merged = new Mat();
+        var plane = new Mat();
+        if (matType.Depth == MatType.CV_16S)
+        {
+            base8.ConvertTo(plane, MatType.CV_16SC1, 100.0, -5000.0);
+        }
+        else
+        {
+            base8.ConvertTo(plane, MatType.CV_64FC1, 10.0, -250.0);
+        }
+
+        var planes = Enumerable.Range(0, channels).Select(_ => plane).ToArray();
+        try
+        {
+            Cv2.Merge(planes, merged);
+        }
+        finally
+        {
+            plane.Dispose();
+        }
+
+        using var wrapper = new ImageWrapper(merged.Clone());
+        var op = new Operator("GeoFitMultiDepth", OperatorType.GeometricFitting, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("FitType", fitType, "string"));
+        op.AddParameter(TestHelpers.CreateParameter("PointSource", pointSource, "string"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", 100.0, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("MinArea", 50, "int"));
+        if (pointSource == "SubpixelEdges")
+        {
+            op.AddParameter(TestHelpers.CreateParameter("EdgeSigma", 1.2, "double"));
+            op.AddParameter(TestHelpers.CreateParameter("EdgeLowThreshold", 20.0, "double"));
+            op.AddParameter(TestHelpers.CreateParameter("EdgeHighThreshold", 50.0, "double"));
+            op.AddParameter(TestHelpers.CreateParameter("RobustMethod", "GeoTukey", "string"));
+        }
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImg = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInputPointsOn16SC3_ShouldSucceedAndOutputBgr8Canvas()
+    {
+        using var mat = new Mat(240, 280, MatType.CV_16SC3, new Scalar(-200, -100, 0));
+        using var wrapper = new ImageWrapper(mat.Clone());
+
+        var points = Enumerable.Range(0, 48)
+            .Select(i =>
+            {
+                var a = 2.0 * Math.PI * i / 48.0;
+                return new Position(140.0 + (55.0 * Math.Cos(a)), 120.0 + (55.0 * Math.Sin(a)));
+            })
+            .ToList();
+
+        var inputs = TestHelpers.CreateImageInputs(wrapper);
+        inputs["Points"] = points;
+        inputs["FitType"] = "Circle";
+        inputs["__spatial_context__"] = new Dictionary<string, object> { ["source"] = "test" };
+
+        var op = new Operator("GeoFitInput16S", OperatorType.GeometricFitting, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("FitType", "Circle", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("PointSource", "InputPoints", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("RobustMethod", "GeoTukey", "string"));
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outImg = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_WithNonFiniteFloatOrDoubleImage_ShouldRejectWithNonFiniteError(bool useDouble)
+    {
+        var type = useDouble ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        using var mat = new Mat(64, 64, type, Scalar.All(10.0));
+        if (useDouble)
+        {
+            mat.Set(10, 10, double.NaN);
+        }
+        else
+        {
+            mat.Set(10, 10, float.PositiveInfinity);
+        }
+
+        using var wrapper = new ImageWrapper(mat.Clone());
+        var op = new Operator("GeoFitNonFinite", OperatorType.GeometricFitting, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Theory]
+    [InlineData("CV_8UC2", "IMAGE_CHANNELS_UNSUPPORTED")]
+    [InlineData("CV_8SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_32SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    public async Task ExecuteAsync_WithUnsupportedLayoutOrDepth_ShouldRejectBeforeExecution(string matSpec, string expectedCode)
+    {
+        var matType = matSpec switch
+        {
+            "CV_8UC2" => MatType.CV_8UC2,
+            "CV_8SC1" => MatType.CV_8SC1,
+            "CV_32SC1" => MatType.CV_32SC1,
+            _ => throw new ArgumentOutOfRangeException(nameof(matSpec))
+        };
+
+        using var wrapper = new ImageWrapper(new Mat(64, 64, matType, Scalar.All(0)));
+        var op = new Operator("GeoFitUnsupported", OperatorType.GeometricFitting, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(expectedCode);
+    }
+
+    [Theory]
+    [InlineData("Line")]
+    [InlineData("Circle")]
+    [InlineData("Ellipse")]
+    public async Task ExecuteAsync_WithWide20000x160Canvas_TargetNearRightEdge_ShouldFitAndDrawSafely(string fitType)
+    {
+        const int width = 20000;
+        const int height = 160;
+        const double cx = 19200.0;
+        const double cy = 80.0;
+
+        using var canvas = new ImageWrapper(new Mat(height, width, MatType.CV_8UC3, Scalar.Black));
+        var points = fitType switch
+        {
+            "Line" => Enumerable.Range(0, 60).Select(i => new Position(18700.0 + (i * 15.0), 40.0 + (i * 1.2))).ToList(),
+            "Ellipse" => Enumerable.Range(0, 60).Select(i =>
+            {
+                var t = 2.0 * Math.PI * i / 60.0;
+                return new Position(cx + (120.0 * Math.Cos(t)), cy + (45.0 * Math.Sin(t)));
+            }).ToList(),
+            _ => Enumerable.Range(0, 60).Select(i =>
+            {
+                var t = 2.0 * Math.PI * i / 60.0;
+                return new Position(cx + (50.0 * Math.Cos(t)), cy + (50.0 * Math.Sin(t)));
+            }).ToList()
+        };
+
+        var inputs = TestHelpers.CreateImageInputs(canvas.AddRef());
+        inputs["Points"] = points;
+
+        var op = new Operator("GeoFitWideCanvas", OperatorType.GeometricFitting, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("FitType", fitType, "string"));
+        op.AddParameter(TestHelpers.CreateParameter("PointSource", "InputPoints", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("RobustMethod", "GeoTukey", "string"));
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+
+        using var outImg = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImg.GetMat().Width.Should().Be(width);
+        outImg.GetMat().Height.Should().Be(height);
+        outImg.GetMat().Type().Should().Be(MatType.CV_8UC3);
+    }
 }

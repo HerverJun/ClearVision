@@ -57,6 +57,10 @@ public class CircleMeasurementPureLogicTests
 
         dependencyTypes.Should().BeEquivalentTo(new[]
         {
+            typeof(CircleMeasurementCore),
+            typeof(CircleMeasurementImageContractProvider),
+            typeof(ImageContractVariantFactory),
+            typeof(ImageInputRuntimeContractEvaluator),
             typeof(CircleCaliperFitV2Kernel),
             typeof(IndustrialCaliperKernel),
             typeof(GeometryRefinementKernel),

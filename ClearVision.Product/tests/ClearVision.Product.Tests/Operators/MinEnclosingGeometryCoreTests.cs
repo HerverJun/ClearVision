@@ -346,12 +346,19 @@ public class MinEnclosingGeometryCoreTests
         var operatorType = typeof(MinEnclosingGeometryOperator);
         var meta = operatorType.GetCustomAttribute<OperatorMetaAttribute>(inherit: false);
         meta.Should().NotBeNull();
-        meta!.Version.Should().Be("1.1.0");
+        meta!.Version.Should().Be("1.2.0");
+
+        var contractProviderAttr = operatorType.GetCustomAttribute<OperatorImageContractProviderAttribute>(inherit: false);
+        contractProviderAttr.Should().NotBeNull();
+        contractProviderAttr!.ProviderType.Should().Be(typeof(MinEnclosingGeometryImageContractProvider));
 
         var dependencies = operatorType.GetCustomAttributes<OperatorGenerationDependencyAttribute>(inherit: false)
             .Select(static attr => attr.DependencyType)
             .ToArray();
         dependencies.Should().Contain(typeof(MinEnclosingGeometryCore));
+        dependencies.Should().Contain(typeof(MinEnclosingGeometryImageContractProvider));
+        dependencies.Should().Contain(typeof(ImageContractVariantFactory));
+        dependencies.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
         dependencies.Should().Contain(typeof(OperatorImageDepthHelper));
 
         var rawRules = operatorType.GetCustomAttributes<OperatorParameterRuleAttribute>(inherit: false).ToArray();
@@ -401,6 +408,117 @@ public class MinEnclosingGeometryCoreTests
         AssertActive(fitArcStates["OutlierRatio"]);
         AssertActive(fitArcStates["MinArcAngle"]);
         AssertActive(fitArcStates["MaxArcAngle"]);
+    }
+
+    [Fact]
+    public void ImageContractProvider_ShouldDeclare28ExactVariantsWithNoMinMaxAndRejectNonFiniteForFloats()
+    {
+        var provider = new MinEnclosingGeometryImageContractProvider();
+        var contracts = provider.GetContracts(OperatorType.MinEnclosingGeometry, ["Image"], OperatorLifecycle.Stable);
+        contracts.Should().HaveCount(1);
+
+        var contract = contracts[0];
+        contract.InputPort.Should().Be("Image");
+        contract.ImplicitConversionPolicy.Should().NotContainEquivalentOf("MinMax");
+        contract.Variants.Should().HaveCount(28);
+        contract.Variants.Should().OnlyContain(v => v.Mode == "Default");
+        contract.Variants.Should().NotContain(v => v.Verification == ImageContractVerification.Unknown);
+
+        var allowed = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Allowed).ToList();
+        var rejected = contract.Variants.Where(v => v.Admission == ImageContractAdmission.Rejected).ToList();
+        allowed.Should().HaveCount(15);
+        rejected.Should().HaveCount(13);
+
+        allowed.Single(v => v.Depth == "CV_8U" && v.Channels == 1)
+            .Verification.Should().Be(ImageContractVerification.VerifiedSupport);
+        allowed.Where(v => !(v.Depth == "CV_8U" && v.Channels == 1))
+            .Should().OnlyContain(v => v.Verification == ImageContractVerification.VerifiedConversion);
+
+        allowed.Where(v => v.Depth is "CV_32F" or "CV_64F")
+            .Should().OnlyContain(v =>
+                v.InputValuePolicy == ImageContractInputValuePolicy.RejectNonFinite &&
+                v.FailureCode == "IMAGE_NONFINITE_INPUT");
+
+        rejected.Where(v => v.Channels == 2 && v.Depth is not ("CV_8S" or "CV_32S"))
+            .Should().HaveCount(5)
+            .And.OnlyContain(v => v.FailureCode == "IMAGE_CHANNELS_UNSUPPORTED");
+
+        rejected.Where(v => v.Depth is "CV_8S" or "CV_32S")
+            .Should().HaveCount(8)
+            .And.OnlyContain(v => v.FailureCode == "IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Theory]
+    [InlineData("SmallestCircle", "Threshold", "1,000")]
+    [InlineData("SmallestCircle", "Threshold", true)]
+    [InlineData("SmallestCircle", "MinArea", "1,000")]
+    [InlineData("SmallestCircle", "MinArea", true)]
+    [InlineData("FitCircleRobust", "RansacIterations", "1,000")]
+    [InlineData("FitCircleRobust", "RansacIterations", false)]
+    [InlineData("FitCircleRobust", "RansacInlierThreshold", "1,0")]
+    [InlineData("FitArc", "MinArcAngle", true)]
+    public void ValidateParameters_ShouldRejectThousandsSeparatorsAndBooleansForNumericParams(
+        string operation,
+        string paramName,
+        object invalidValue)
+    {
+        var sut = new MinEnclosingGeometryOperator(Substitute.For<ILogger<MinEnclosingGeometryOperator>>());
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["Operation"] = operation,
+            [paramName] = invalidValue
+        });
+
+        sut.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryNormalizeInputPorts_ShouldNormalizeInPlacePreserveExtensionKeysAndRejectCaseConflicts()
+    {
+        var imageToken = new object();
+        var ctxToken = new object();
+        var inputs = new Dictionary<string, object>
+        {
+            ["image"] = imageToken,
+            ["Operation"] = "SmallestCircle",
+            ["Threshold"] = 127.0,
+            ["__spatial_context__"] = ctxToken
+        };
+
+        var ok = MinEnclosingGeometryCore.TryNormalizeInputPorts(inputs, out var error);
+        ok.Should().BeTrue(error);
+        inputs.Should().ContainKey("Image");
+        inputs["Image"].Should().BeSameAs(imageToken);
+        inputs.Should().NotContainKey("image");
+        inputs["Operation"].Should().Be("SmallestCircle");
+        inputs["Threshold"].Should().Be(127.0);
+        inputs["__spatial_context__"].Should().BeSameAs(ctxToken);
+
+        var conflicting = new Dictionary<string, object>
+        {
+            ["Image"] = imageToken,
+            ["image"] = new object()
+        };
+        MinEnclosingGeometryCore.TryNormalizeInputPorts(conflicting, out var conflictError).Should().BeFalse();
+        conflictError.Should().Contain("Conflicting");
+    }
+
+    [Fact]
+    public void BisectLineSegment_ShouldKeepShortSegmentsAndSplitWideSegmentsWithinMaxSpan()
+    {
+        var shortSegs = MinEnclosingGeometryCore.BisectLineSegment(10, 20, 300, 40, maxSpan: 8192);
+        shortSegs.Should().ContainSingle();
+        shortSegs[0].Should().Be(new MinEnclosingGeometryLineSegment(10, 20, 300, 40));
+
+        var wideSegs = MinEnclosingGeometryCore.BisectLineSegment(0, 10, 25000, 110, maxSpan: 8192);
+        wideSegs.Count.Should().BeGreaterOrEqualTo(4);
+        wideSegs[0].X1.Should().Be(0);
+        wideSegs[0].Y1.Should().Be(10);
+        wideSegs[^1].X2.Should().Be(25000);
+        wideSegs[^1].Y2.Should().Be(110);
+        wideSegs.Should().OnlyContain(s =>
+            Math.Abs((long)s.X2 - s.X1) <= 8192 &&
+            Math.Abs((long)s.Y2 - s.Y1) <= 8192);
     }
 
     private static Dictionary<string, OperatorParameterConstraintState> ResolveStates(
