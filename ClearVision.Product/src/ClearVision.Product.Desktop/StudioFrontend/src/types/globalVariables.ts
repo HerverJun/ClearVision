@@ -147,6 +147,18 @@ export function isBindableParameterKind(kindOrDataType: string | null | undefine
   return !NON_BINDABLE_PARAM_TYPES.has(normalized);
 }
 
+export function isBindableOperatorParameter(
+  operatorType: string | null | undefined,
+  parameterName: string | null | undefined,
+  kindOrDataType: string | null | undefined
+): boolean {
+  if (!isBindableParameterKind(kindOrDataType)) return false;
+  const opType = String(operatorType ?? '').trim().toLowerCase();
+  const paramName = String(parameterName ?? '').trim().toLowerCase();
+  if (opType === 'foreach' && paramName === 'subgraph') return false;
+  return true;
+}
+
 export function inferVariableTypeForParameter(kindOrDataType: string | null | undefined): GlobalVariableValueType {
   const normalized = String(kindOrDataType ?? '').trim().toLowerCase();
   if (INT_PORT_TYPES.has(normalized)) return 'Int64';
@@ -265,6 +277,7 @@ export function extractFlowTargetParameters(flow: ProjectFlowData | null | undef
   const result: FlowTargetParameterCandidate[] = [];
   for (const op of readFlowOperators(flow)) {
     const operatorId = String(op.id ?? op.Id ?? '').trim();
+    const operatorType = String(op.type ?? op.Type ?? '').trim();
     const params = op.parameters ?? op.Parameters;
     if (!operatorId || !Array.isArray(params)) continue;
     const operatorName = String(op.name ?? op.Name ?? op.title ?? op.Title ?? op.type ?? op.Type ?? operatorId);
@@ -275,7 +288,10 @@ export function extractFlowTargetParameters(flow: ProjectFlowData | null | undef
       const parameterName = String(param.name ?? param.Name ?? '').trim();
       if (!parameterId || !parameterName) continue;
       const rawDataType = String(param.dataType ?? param.DataType ?? param.type ?? param.Type ?? 'string').trim();
-      if (!isBindableParameterKind(rawDataType) || isPathLikeParameter({ ...param, name: parameterName, dataType: rawDataType })) {
+      if (
+        !isBindableOperatorParameter(operatorType, parameterName, rawDataType) ||
+        isPathLikeParameter({ ...param, name: parameterName, dataType: rawDataType })
+      ) {
         continue;
       }
       const parameterDisplayName = String(param.displayName ?? param.DisplayName ?? parameterName).trim() || parameterName;

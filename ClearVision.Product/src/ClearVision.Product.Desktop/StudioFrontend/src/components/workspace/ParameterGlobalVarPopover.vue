@@ -11,7 +11,7 @@ import {
 import {
   formatPortDataTypeLabel,
   getGlobalVariableTypeMeta,
-  isBindableParameterKind,
+  isBindableOperatorParameter,
   isIntParameterType,
   type GlobalVariableConversionMode,
   type GlobalVariableItem,
@@ -78,7 +78,10 @@ watch(open, (next) => {
   if (next) query.value = '';
 });
 
-const canBind = computed(() => isBindableParameterKind(props.param.kind) && isBindableParameterKind(props.param.dataType));
+const canBind = computed(() =>
+  isBindableOperatorParameter(props.node.type, props.param.name, props.param.kind) &&
+  isBindableOperatorParameter(props.node.type, props.param.name, props.param.dataType)
+);
 const binding = computed(() => props.param.globalVariableBinding);
 const paramTypeLabel = computed(() => formatPortDataTypeLabel(props.param.dataType || props.param.kind));
 const operatorName = computed(() => props.node.title || props.node.name || props.node.type);

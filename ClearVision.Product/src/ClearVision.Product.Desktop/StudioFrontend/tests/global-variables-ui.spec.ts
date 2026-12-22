@@ -67,7 +67,7 @@ describe('Phase 3 global variable UI upgrade contracts', () => {
     const patched = patchNodeParametersInGraph(parsed.nodes, 'op-x', { NewParam: 1 });
     expect(patched.updatedNode?.data?.parameters.find((p) => p.name === 'NewParam')?.id).toBeTruthy();
 
-    expect(extractFlowTargetParameters(FLOW_WITH_REFS).map((p) => p.parameterName)).toEqual(['Threshold', 'SubGraph']);
+    expect(extractFlowTargetParameters(FLOW_WITH_REFS).map((p) => p.parameterName)).toEqual(['Threshold']);
     expect(extractFlowVariableOperatorRefs(FLOW_WITH_REFS)).toEqual([
       expect.objectContaining({ operatorId: 'sub-read', operatorType: 'VariableRead', variableName: 'threshold_val', isNestedSubGraph: true }),
     ]);
