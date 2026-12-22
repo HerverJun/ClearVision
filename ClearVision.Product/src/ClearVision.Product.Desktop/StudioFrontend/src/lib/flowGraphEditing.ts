@@ -76,13 +76,16 @@ export function patchNodeParametersInGraph(
       const def = parameterDefinitions?.find(
         (d) => String(d.name ?? d.Name ?? '').toLowerCase() === keyLower
       );
+      const existingDefId = String(def?.id ?? def?.Id ?? '').trim();
       const created: OperatorParameter = def
         ? {
             ...(clonePlain(def) as OperatorParameter),
+            id: existingDefId || generateFlowUuid(),
             name: String(def.name ?? def.Name ?? name),
             value: clonePlain(value),
           }
         : {
+            id: generateFlowUuid(),
             name,
             displayName: name,
             dataType: inferParamDataType(value),

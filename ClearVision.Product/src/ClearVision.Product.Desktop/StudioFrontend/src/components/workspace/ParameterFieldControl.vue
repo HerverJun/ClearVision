@@ -6,9 +6,15 @@ import {
   SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, SelectViewport,
   SelectItem, SelectItemText, SelectItemIndicator,
 } from 'reka-ui';
-import { Minus, Plus, ChevronDown, Check, Loader2, Link2, HelpCircle } from 'lucide-vue-next';
+import { Minus, Plus, ChevronDown, Check, Loader2, Link2, HelpCircle, X } from 'lucide-vue-next';
 import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
+import ParameterGlobalVarPopover, {
+  type ParameterBindGlobalVariablePayload,
+  type ParameterCreateAndBindGlobalVariablePayload,
+  type ParameterUnbindGlobalVariablePayload,
+} from '@/components/workspace/ParameterGlobalVarPopover.vue';
+import { getGlobalVariableTypeMeta } from '@/types/globalVariables';
 import { apiClient, describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import {
@@ -30,12 +36,17 @@ const props = withDefaults(
     allParams?: NormalizedParameter[];
     readOnly?: boolean;
     cameraBindings?: CameraBindingOption[];
+    globalVariables?: Record<string, unknown> | null;
   }>(),
-  { projectId: '', allParams: undefined, readOnly: false, cameraBindings: undefined }
+  { projectId: '', allParams: undefined, readOnly: false, cameraBindings: undefined, globalVariables: null }
 );
 
 const emit = defineEmits<{
   'update-parameters': [payload: { nodeId: string; patch: Record<string, unknown> }];
+  'bind-global-variable': [payload: ParameterBindGlobalVariablePayload];
+  'unbind-global-variable': [payload: ParameterUnbindGlobalVariablePayload];
+  'create-bind-global-variable': [payload: ParameterCreateAndBindGlobalVariablePayload];
+  'open-global-variables': [variableId: string];
 }>();
 
 const pendingPick = ref<PendingFilePickRequest | null>(null);
@@ -188,34 +199,91 @@ watch(
     :data-effective-disabled="String(param.dependency.disabled)"
     :data-effective-required="String(param.dependency.required)"
   >
-    <div class="flex items-center gap-1 min-w-0">
-      <label
-        class="min-w-0 truncate text-[13px] font-medium text-fg-muted"
-        :title="`${param.displayName} (${param.name})`"
-      >
-        <span>{{ param.displayName }}</span>
-        <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
-      </label>
-      <UiTooltip v-if="param.description" :content="param.description" side="top">
-        <button
-          type="button"
-          tabindex="-1"
-          :aria-label="`${param.displayName} 说明`"
-          class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-fg-subtle hover:text-action cursor-help"
+    <div class="flex items-center justify-between gap-1.5 min-w-0">
+      <div class="flex items-center gap-1 min-w-0">
+        <label
+          class="min-w-0 truncate text-[13px] font-medium text-fg-muted"
+          :title="`${param.displayName} (${param.name})`"
         >
-          <HelpCircle class="size-3.5" />
-        </button>
-      </UiTooltip>
+          <span>{{ param.displayName }}</span>
+          <span v-if="param.dependency.required" class="ml-0.5 text-action" :data-testid="`param-required-${param.name}`">*</span>
+        </label>
+        <UiTooltip v-if="param.description" :content="param.description" side="top">
+          <button
+            type="button"
+            tabindex="-1"
+            :aria-label="`${param.displayName} 说明`"
+            class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-fg-subtle hover:text-action cursor-help"
+          >
+            <HelpCircle class="size-3.5" />
+          </button>
+        </UiTooltip>
+      </div>
+      <ParameterGlobalVarPopover
+        :node="node"
+        :param="param"
+        :global-variables="globalVariables"
+        :read-only="readOnly"
+        @bind-global-variable="(p) => emit('bind-global-variable', p)"
+        @unbind-global-variable="(p) => emit('unbind-global-variable', p)"
+        @create-bind-global-variable="(p) => emit('create-bind-global-variable', p)"
+        @open-global-variables="(id) => emit('open-global-variables', id)"
+      />
     </div>
 
     <div
       v-if="param.globalVariableBinding"
       :data-testid="`param-gv-badge-${param.name}`"
-      class="inline-flex max-w-full items-center gap-1 rounded border border-info/30 bg-info-soft px-1.5 py-0.5 text-xs font-medium text-info-soft-fg"
+      class="flex items-center justify-between gap-1.5 rounded-md border px-2 py-1 text-xs font-medium"
+      :class="
+        param.globalVariableBinding.missing
+          ? 'border-ng/35 bg-ng-soft text-ng-soft-fg'
+          : 'border-action/30 bg-action-soft/75 text-action-soft-fg'
+      "
       :title="`已绑定全局变量 ${param.globalVariableBinding.displayName}，运行时由全局变量提供`"
     >
-      <Link2 class="size-3 shrink-0" />
-      <span class="truncate">已绑定全局变量：{{ param.globalVariableBinding.displayName }}{{ param.globalVariableBinding.missing ? '（变量缺失）' : '' }}</span>
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+        @click="emit('open-global-variables', param.globalVariableBinding.variableId)"
+      >
+        <span
+          class="size-1.5 shrink-0 rounded-full"
+          :style="{ backgroundColor: param.globalVariableBinding.missing ? 'var(--cv-ng)' : getGlobalVariableTypeMeta(param.globalVariableBinding.valueType).color }"
+        />
+        <Link2 class="size-3 shrink-0 opacity-75" />
+        <span class="truncate">{{ param.globalVariableBinding.displayName }}{{ param.globalVariableBinding.missing ? '（变量缺失）' : '' }}</span>
+        <span
+          v-if="!param.globalVariableBinding.missing && param.globalVariableBinding.variableName && param.globalVariableBinding.variableName !== param.globalVariableBinding.displayName"
+          class="hidden sm:inline truncate font-mono text-[11px] font-normal opacity-75"
+        >
+          {{ param.globalVariableBinding.variableName }}
+        </span>
+        <span
+          v-if="param.globalVariableBinding.conversionMode !== 'Exact'"
+          class="shrink-0 rounded bg-surface/80 px-1 py-0.25 font-mono text-[10px] text-fg-muted"
+        >
+          {{ param.globalVariableBinding.conversionMode }}
+        </span>
+      </button>
+      <button
+        v-if="!readOnly"
+        type="button"
+        aria-label="解除全局变量绑定"
+        title="解除绑定"
+        :data-testid="`param-gv-quick-unbind-${param.name}`"
+        class="inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-surface/80 hover:text-ng cursor-pointer transition-colors"
+        @click="
+          emit('unbind-global-variable', {
+            nodeId: node.id,
+            parameterId: param.id,
+            parameterName: param.name,
+            bindingId: param.globalVariableBinding.bindingId,
+          })
+        "
+      >
+        <X class="size-3" />
+      </button>
     </div>
 
     <!-- Bool -->

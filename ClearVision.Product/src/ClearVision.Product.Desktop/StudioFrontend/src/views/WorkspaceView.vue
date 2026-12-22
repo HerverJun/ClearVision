@@ -10,6 +10,7 @@ import { describeApiError, isPersistenceConflictError, isStaleSessionError } fro
 import { pushToast } from '@/lib/toast';
 import { mergeFlowWithBaseMetadata, safePanelStorage } from '@/lib/utils';
 import { useWorkspacePanelFocus } from '@/lib/useWorkspacePanelFocus';
+import { useWorkspaceGlobalVariableBindings } from '@/lib/useWorkspaceGlobalVariableBindings';
 import type { FlowTemplateDto } from '@/lib/templateFlowConverter';
 import { buildNodeRuntimeStatuses } from '@/lib/flowNodeVisuals';
 import UiButton from '@/components/ui/UiButton.vue';
@@ -29,7 +30,6 @@ import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.
 import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
 import type { DecisionConfigurationDto } from '@/types/decision';
 import { normalizeGlobalVariableSchema } from '@/engine/features/global-variables/globalVariableStore.js';
-import type { ProjectGlobalVariableSchema } from '@/types/globalVariables';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
 const route = useRoute();
@@ -47,6 +47,7 @@ const canvasFlow = shallowRef<ProjectFlowData | null>(null);
 const exportingDraft = ref(false);
 const reloadConfirmOpen = ref(false);
 const globalVariablesDialogOpen = ref(false);
+const globalVariablesInitialId = ref<string | null>(null);
 const finalDecisionDialogOpen = ref(false);
 const templateLibraryOpen = ref(false);
 const runtimePackageDialogOpen = ref(false);
@@ -63,6 +64,9 @@ const projectId = computed(() => String(route.params.id ?? ''));
 const activeProjectId = computed(() => workspace.currentProject?.id ?? projectId.value);
 const isReadOnly = computed(() => auth.isAuthenticated && !auth.canEditProject);
 const canPreview = computed(() => !auth.isAuthenticated || auth.canPreviewDraft);
+const globalVariableCount = computed(() =>
+  normalizeGlobalVariableSchema(workspace.currentProject?.globalVariables).variables.length
+);
 const roiSourceImageBase64 = computed(() => workspace.previewResult?.inputImageBase64 || workspace.previewInputImageBase64 || null);
 const nodeRuntimeStatuses = computed(() =>
   buildNodeRuntimeStatuses({
@@ -116,19 +120,31 @@ function captureDialogFlowSnapshot(): ProjectFlowData | null {
   return mergeFlowWithBaseMetadata(canvasHostRef.value?.serializeFlow() ?? null, workspace.currentProject?.flow ?? null);
 }
 
-function openSnapshotDialog(kind: 'globalVariables' | 'finalDecision'): void {
+function openSnapshotDialog(kind: 'globalVariables' | 'finalDecision', initialVariableId?: string | null): void {
   if (!workspace.currentProject) return;
   dialogFlowSnapshot.value = captureDialogFlowSnapshot();
-  if (kind === 'globalVariables') globalVariablesDialogOpen.value = true;
-  else finalDecisionDialogOpen.value = true;
+  if (kind === 'globalVariables') {
+    globalVariablesInitialId.value = initialVariableId ?? null;
+    globalVariablesDialogOpen.value = true;
+  } else {
+    finalDecisionDialogOpen.value = true;
+  }
 }
 
-function handleApplyGlobalVariables(schema: ProjectGlobalVariableSchema): void {
-  const plainSchema = schema as unknown as Record<string, unknown>;
-  canvasHostRef.value?.setGlobalVariableSchema(plainSchema);
-  workspace.setGlobalVariables(plainSchema);
-  pushToast('已应用到工程草稿，请保存生效', 'success', 2500);
-}
+const {
+  handleApplyGlobalVariables,
+  cleanBindingsForTemplateFlow,
+  handleBindGlobalVariable,
+  handleUnbindGlobalVariable,
+  handleCreateAndBindGlobalVariable,
+  handleOpenGlobalVariables,
+} = useWorkspaceGlobalVariableBindings({
+  canvasHostRef,
+  workspace,
+  isReadOnly,
+  resolveParameterDefinitions,
+  onOpenGlobalVariablesDialog: (variableId) => openSnapshotDialog('globalVariables', variableId),
+});
 
 function handleApplyDecisionConfiguration(config: DecisionConfigurationDto | null): void {
   const plainConfig = config ? (config as unknown as Record<string, unknown>) : null;
@@ -141,33 +157,7 @@ function handleApplyTemplateFlow(payload: { template: FlowTemplateDto; flow: Pro
   const clonedFlow = structuredClone(payload.flow);
   canvasFlow.value = clonedFlow;
   workspace.setSelectedNode(null);
-
-  let removedBindings = 0;
-  const existingGv = workspace.currentProject?.globalVariables;
-  if (existingGv) {
-    const normalized = normalizeGlobalVariableSchema(existingGv);
-    const nextOpIds = new Set(
-      (clonedFlow.operators ?? []).map((op) => String(op.id ?? '').toLowerCase()).filter(Boolean)
-    );
-    const keptSources = normalized.sourceBindings.filter((b) => nextOpIds.has(b.operatorId.toLowerCase()));
-    const keptTargets = normalized.targetBindings.filter((b) => nextOpIds.has(b.operatorId.toLowerCase()));
-    removedBindings =
-      (normalized.sourceBindings.length - keptSources.length) +
-      (normalized.targetBindings.length - keptTargets.length);
-    if (removedBindings > 0) {
-      const cleanedSchema = {
-        ...normalized,
-        sourceBindings: keptSources,
-        targetBindings: keptTargets,
-      } as unknown as Record<string, unknown>;
-      canvasHostRef.value?.setGlobalVariableSchema(cleanedSchema);
-      workspace.setGlobalVariables(cleanedSchema);
-    } else {
-      workspace.markDirty();
-    }
-  } else {
-    workspace.markDirty();
-  }
+  const removedBindings = cleanBindingsForTemplateFlow(clonedFlow);
 
   pushToast(
     removedBindings > 0
@@ -450,6 +440,7 @@ onUnmounted(() => {
       :can-preview="canPreview" :is-read-only="isReadOnly" :is-admin="auth.isAdmin"
       :inspector-collapsed="inspectorCollapsed" :preview-collapsed="previewCollapsed"
       :focus-mode="isFocusMode" :can-toggle-focus-mode="canToggleFocusMode"
+      :global-variable-count="globalVariableCount"
       @open-template-library="templateLibraryOpen = true"
       @open-global-variables="openSnapshotDialog('globalVariables')"
       @open-final-decision="openSnapshotDialog('finalDecision')"
@@ -511,6 +502,10 @@ onUnmounted(() => {
               :project-id="projectId" :node="workspace.selectedNode" :metadata="workspace.selectedMetadata"
               :global-variables="workspace.currentProject?.globalVariables ?? null" :read-only="isReadOnly"
               @update-parameters="handleUpdateParameters"
+              @bind-global-variable="handleBindGlobalVariable"
+              @unbind-global-variable="handleUnbindGlobalVariable"
+              @create-bind-global-variable="handleCreateAndBindGlobalVariable"
+              @open-global-variables="handleOpenGlobalVariables"
             >
               <template #roi-editor="{ node, metadata, readOnly }">
                 <NPointCalibrationWorkbench
@@ -604,7 +599,8 @@ onUnmounted(() => {
 
     <GlobalVariableDialog
       v-model:open="globalVariablesDialogOpen" :schema="workspace.currentProject?.globalVariables ?? null"
-      :flow="dialogFlowSnapshot" :read-only="isReadOnly" @apply="handleApplyGlobalVariables"
+      :flow="dialogFlowSnapshot" :initial-variable-id="globalVariablesInitialId" :read-only="isReadOnly"
+      @apply="handleApplyGlobalVariables"
     />
 
     <FinalDecisionDialog

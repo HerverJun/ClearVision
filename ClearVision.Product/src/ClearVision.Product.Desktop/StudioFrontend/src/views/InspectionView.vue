@@ -367,6 +367,7 @@ onBeforeUnmount(() => {
     <RuntimeVariablesDrawer
       v-model:open="variablesDrawerOpen"
       :variables="inspectionStore.runtimeVariables"
+      :project-schema="activeProjectDetail?.globalVariables ?? null"
       :loading="inspectionStore.loadingRuntimeVariables"
       :mutating="inspectionStore.mutatingRuntimeVariables"
       :can-edit="canEditRuntimeVariables"

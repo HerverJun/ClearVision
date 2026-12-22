@@ -127,6 +127,17 @@ function normalizePort(
   };
 }
 
+function normalizeNodeParameters(rawParameters: unknown): OperatorParameter[] {
+  if (!Array.isArray(rawParameters)) return [];
+  return clonePlain(rawParameters as OperatorParameter[]).map((param) => {
+    const rec = param as Record<string, unknown>;
+    const existingId = String(rec.id ?? rec.Id ?? '').trim();
+    const id = existingId || generateFlowUuid();
+    if ('Id' in rec && !('id' in rec)) delete rec.Id;
+    return { ...param, id };
+  });
+}
+
 export function deserializeFlowToGraph(
   flow: ProjectFlowData | Record<string, unknown> | null | undefined,
   operatorMap?: Map<string, OperatorMetadata>
@@ -160,7 +171,7 @@ export function deserializeFlowToGraph(
     const rawOutputs = (op.outputPorts ?? op.OutputPorts ?? op.outputs ?? []) as Record<string, unknown>[];
     const inputs = rawInputs.map((p) => normalizePort(operatorType, p, 'input'));
     const outputs = rawOutputs.map((p) => normalizePort(operatorType, p, 'output'));
-    const parameters = clonePlain((op.parameters ?? op.Parameters ?? []) as OperatorParameter[]);
+    const parameters = normalizeNodeParameters(op.parameters ?? op.Parameters ?? []);
     const metadata = (op.metadata ?? op.Metadata) as Record<string, unknown> | undefined;
     const isEnabled = op.isEnabled ?? op.IsEnabled;
     const disabled = isEnabled === false || op.disabled === true;
@@ -414,7 +425,7 @@ export function createOperatorFlowNode(
       disabled: false,
       inputs: rawInputs.map((p) => normalizePort(canonicalType, p, 'input')),
       outputs: rawOutputs.map((p) => normalizePort(canonicalType, p, 'output')),
-      parameters: clonePlain((config.parameters ?? operator.parameters ?? []) as OperatorParameter[]),
+      parameters: normalizeNodeParameters(config.parameters ?? operator.parameters ?? []),
     },
   };
 }

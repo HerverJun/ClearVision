@@ -1,9 +1,11 @@
+import { normalizeValueType } from '@/engine/features/global-variables/globalVariableStore.js';
 import {
   getOperatorOutputAvailabilityStates, getParameterEffectiveState, normalizeParameterName,
   type OutputAvailabilityState, type ParameterDependencyRule, type ParameterEffectiveState,
 } from '@/engine/shared/parameterDependencyRules.js';
 import { isPathLikeParameter, resolveFilePickerFilter } from '@/lib/filePicker';
 import { normalizeCameraBinding, type CameraBindingConfig } from '@/types/camera';
+import type { GlobalVariableConversionMode, GlobalVariableValueType } from '@/types/globalVariables';
 import type { FlowOperatorNode, OperatorMetadata, OperatorParameter, OperatorParameterOption } from '@/types/studio';
 
 export type ParameterEditorKind = 'int' | 'double' | 'enum' | 'bool' | 'string' | 'file' | 'cameraBinding';
@@ -12,11 +14,12 @@ export interface ParameterDependencyInfo {
   hint: string; reasonCode: string; rule: ParameterDependencyRule | null;
 }
 export interface GlobalVariableTargetBindingInfo {
-  variableId: string; variableName: string; displayName: string; missing: boolean;
+  bindingId: string; variableId: string; variableName: string; displayName: string;
+  valueType: GlobalVariableValueType; conversionMode: GlobalVariableConversionMode; missing: boolean;
 }
 export interface NormalizedParameter {
   id?: string; name: string; displayName: string; description: string; group: string;
-  kind: ParameterEditorKind; value: unknown; min?: number; max?: number; step: number;
+  dataType: string; kind: ParameterEditorKind; value: unknown; min?: number; max?: number; step: number;
   options: OperatorParameterOption[]; fileFilter?: string;
   dependency: ParameterDependencyInfo; globalVariableBinding: GlobalVariableTargetBindingInfo | null;
 }
@@ -153,13 +156,24 @@ export function resolveGlobalVariableBinding(nodeId: string, param: { id?: unkno
     return paramId && bindId ? bindId === paramId : Boolean(bindName && bindName === paramName);
   }) as Dict | undefined;
   if (!matched) return null;
+  const bindingId = readText(matched.id ?? matched.Id);
   const variableId = readText(matched.variableId ?? matched.VariableId);
   const rawVars = globalVariables.variables ?? globalVariables.Variables;
   const variable = Array.isArray(rawVars)
     ? (rawVars.find((v) => v && typeof v === 'object' && readText((v as Dict).id ?? (v as Dict).Id).toLowerCase() === variableId.toLowerCase()) as Dict | undefined)
     : undefined;
   const variableName = readText(variable?.name ?? variable?.Name) || variableId;
-  return { variableId, variableName, displayName: readText(variable?.displayName ?? variable?.DisplayName) || variableName, missing: !variable };
+  const rawMode = readText(matched.conversionMode ?? matched.ConversionMode);
+  const conversionMode = (['Exact', 'Round', 'Floor', 'Ceiling', 'Truncate'].includes(rawMode) ? rawMode : 'Exact') as GlobalVariableConversionMode;
+  return {
+    bindingId,
+    variableId,
+    variableName,
+    displayName: readText(variable?.displayName ?? variable?.DisplayName) || variableName,
+    valueType: normalizeValueType(readText(variable?.valueType ?? variable?.ValueType) || 'String'),
+    conversionMode,
+    missing: !variable,
+  };
 }
 
 export function buildNormalizedParameters(node: FlowOperatorNode, metadata?: OperatorMetadata, globalVariables?: Dict | null): NormalizedParameter[] {
@@ -183,6 +197,7 @@ export function buildNormalizedParameters(node: FlowOperatorNode, metadata?: Ope
       displayName: pickText(nodeRec, metaRec, 'displayName', 'DisplayName') || name,
       description: pickText(nodeRec, metaRec, 'description', 'Description'),
       group: pickText(nodeRec, metaRec, 'group', 'Group') || pickText(nodeRec, metaRec, 'category', 'Category') || DEFAULT_GROUP,
+      dataType,
       kind,
       value: kind === 'bool' ? toBooleanValue(rawValue) : rawValue,
       min,
