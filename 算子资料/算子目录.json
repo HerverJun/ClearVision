@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T18:26:39.6253999+08:00",
-  "generationFingerprint": "A05E3A59954AB0199CA5DFB8D1951AB850359AB47321DAD4A4BC753FDEBF2722",
+  "generatedAt": "2026-12-22T23:45:50.8195927+08:00",
+  "generationFingerprint": "A8E4E5F149AF139BFA8C45D106BED24FF11AB1010683866B518BB2F583CF4CDC",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -65412,7 +65412,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "621CCEC15EAC94A88345C2A0BD29623E3F65192DA01D5A9401F9BA0FC8183B27",
+      "generationFingerprint": "97637997E945D2F48099312500A514A2339558250B064C7ADE42E67C31CE319E",
       "docPath": "算子资料/算子名片/VariableIncrement.md"
     },
     {
@@ -65708,7 +65708,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "E37633F19E97F985A78B7D95361D0CFE6D7A98DC0C6C23B70A43BF7B7544FE77",
+      "generationFingerprint": "B6A89415E5DAE86473684F495AB72052B7F6732A070771A8ACA99DCFDF5192C3",
       "docPath": "算子资料/算子名片/VariableRead.md"
     },
     {
@@ -66027,7 +66027,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "CAEFCF48864B6B49136D313D14C9F567295EAA635A971CD828F24AA731FA9A46",
+      "generationFingerprint": "E3804CA04D98AF7F979A86C4B7C0C5B93B2B83882B2D88EDD8C57C77F6184F61",
       "docPath": "算子资料/算子名片/VariableWrite.md"
     },
     {
@@ -66683,7 +66683,7 @@
       "imageInputContracts": [],
       "resourceRequirements": [],
       "generationDependencies": [],
-      "generationFingerprint": "C009E200BB89492AC7F77C3BFCA648F735DE339C73E6B7B4BDC340034AAA4734",
+      "generationFingerprint": "C8D20EA72F9C2CEA02AA90302C788360D06D349428B8D18D12CE55AEADA4D930",
       "docPath": "算子资料/算子名片/ForEach.md"
     },
     {

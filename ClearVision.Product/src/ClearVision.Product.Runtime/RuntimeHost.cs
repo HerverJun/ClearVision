@@ -132,7 +132,20 @@ public sealed class RuntimeHost : IAsyncDisposable
 
     public IReadOnlyList<ProjectVariableValueSnapshot> GetProjectVariableSnapshots()
     {
-        return _projectVariableSession?.GetSnapshots() ?? [];
+        var session = _projectVariableSession;
+        if (session == null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return session.GetSnapshots();
+        }
+        catch (ObjectDisposedException)
+        {
+            return [];
+        }
     }
 
     public async Task<ProjectVariableValueSnapshot> SetProjectVariableValueAsync(
@@ -840,7 +853,11 @@ public sealed class RuntimeHost : IAsyncDisposable
                 continue;
             }
 
-            result.PublicGlobalVariables[definition.Name] = ProjectVariableValueConverter.ToObject(snapshot.Value);
+            var rawValue = ProjectVariableValueConverter.ToObject(snapshot.Value);
+            result.PublicGlobalVariables[definition.Name] =
+                definition.ValueType == ProjectGlobalVariableValueType.Int64 && rawValue is long longValue
+                    ? longValue.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : rawValue;
         }
     }
 
@@ -1189,7 +1206,9 @@ public sealed class RuntimeHost : IAsyncDisposable
         try
         {
             PersistLoadedProjectVariableSession(candidate);
+            var previousSession = _projectVariableSession;
             _projectVariableSession = candidate.CreateSnapshotClone();
+            previousSession?.Dispose();
             return ProjectVariableCommitResult.Success();
         }
         catch (Exception ex)

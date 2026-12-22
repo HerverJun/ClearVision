@@ -507,37 +507,6 @@ public class VariableWriteOperator : OperatorBase
         return false;
     }
 
-    private static bool TryGetJsonElementMember(JsonElement element, string memberName, out object? value)
-    {
-        value = null;
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        foreach (var property in element.EnumerateObject())
-        {
-            if (!property.Name.Equals(memberName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            value = property.Value.ValueKind switch
-            {
-                JsonValueKind.String => property.Value.GetString(),
-                JsonValueKind.Number when property.Value.TryGetInt64(out var longValue) => longValue,
-                JsonValueKind.Number when property.Value.TryGetDouble(out var doubleValue) => doubleValue,
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.Null => null,
-                _ => property.Value
-            };
-            return true;
-        }
-
-        return false;
-    }
-
     private OperatorExecutionOutput WriteProjectVariable(
         Guid operatorId,
         string variableIdText,
@@ -551,6 +520,12 @@ public class VariableWriteOperator : OperatorBase
         if (context == null)
         {
             return OperatorExecutionOutput.Failure("Project variable session is not available.");
+        }
+
+        if (!context.AllowWrites)
+        {
+            return OperatorExecutionOutput.Failure(
+                "GV042: VariableWrite with Scope='Project' is not allowed inside a ForEach SubGraph; use Scope='Local' or perform project variable writes at the top level.");
         }
 
         ProjectGlobalVariableDefinition definition;

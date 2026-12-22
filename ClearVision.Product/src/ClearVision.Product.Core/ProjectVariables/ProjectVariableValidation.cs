@@ -459,20 +459,4 @@ public sealed class ProjectVariableBindingIndex
     {
         return _sourceBindingsByOperatorId.TryGetValue(operatorId, out var bindings) ? bindings : [];
     }
-
-    public IEnumerable<(Guid SourceOperatorId, Guid TargetOperatorId, Guid VariableId)> GetImplicitEdges(ProjectGlobalVariableSchema schema)
-    {
-        var sourceByVariableId = schema.SourceBindings
-            .Where(binding => binding.VariableId != Guid.Empty)
-            .GroupBy(binding => binding.VariableId)
-            .ToDictionary(group => group.Key, group => group.First());
-        foreach (var target in schema.TargetBindings)
-        {
-            if (sourceByVariableId.TryGetValue(target.VariableId, out var source) &&
-                source.OperatorId != target.OperatorId)
-            {
-                yield return (source.OperatorId, target.OperatorId, target.VariableId);
-            }
-        }
-    }
 }

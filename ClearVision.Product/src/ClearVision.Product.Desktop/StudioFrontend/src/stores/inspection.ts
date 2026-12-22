@@ -77,6 +77,7 @@ export const useInspectionStore = defineStore('inspection', () => {
   let ownedObjectUrl: string | null = null;
   let imageLoadSeq = 0;
   let imageAbortController: AbortController | null = null;
+  let runtimeVarsSeq = 0;
   let eventLogSeq = 0;
   const seenResultTimestamps = new Map<string, number>();
 
@@ -341,37 +342,53 @@ export const useInspectionStore = defineStore('inspection', () => {
     });
   }
 
+  const isActiveRuntimeVarsRequest = (seq: number, targetProjectId: string): boolean =>
+    seq === runtimeVarsSeq && (projectId.value === null || projectId.value === targetProjectId);
+
   const loadRuntimeVariables = (targetProjectId: string) =>
-    runWithFlag(loadingRuntimeVariables, async () =>
-      applyRuntimeVariables(await apiClient.get<unknown[]>(`/projects/${encodeURIComponent(targetProjectId)}/global-variable-values`))
-    );
+    runWithFlag(loadingRuntimeVariables, async () => {
+      const seq = ++runtimeVarsSeq;
+      const raw = await apiClient.get<unknown[]>(`/projects/${encodeURIComponent(targetProjectId)}/global-variable-values`);
+      return isActiveRuntimeVarsRequest(seq, targetProjectId) ? applyRuntimeVariables(raw) : runtimeVariables.value;
+    });
 
   const updateRuntimeVariable = (targetProjectId: string, varId: string, value: unknown, expectedVersion?: number | null) =>
     runWithFlag(mutatingRuntimeVariables, async () => {
+      const seq = ++runtimeVarsSeq;
       const ver = resolveVarVersion(varId, expectedVersion);
-      return applyRuntimeVariables(
-        await apiClient.put<unknown[]>(
-          `/projects/${encodeURIComponent(targetProjectId)}/global-variable-values/${encodeURIComponent(varId)}`,
-          { value, ...(ver !== undefined ? { expectedVersion: ver } : {}) }
-        )
+      const raw = await apiClient.put<unknown[]>(
+        `/projects/${encodeURIComponent(targetProjectId)}/global-variable-values/${encodeURIComponent(varId)}`,
+        { value, ...(ver !== undefined ? { expectedVersion: ver } : {}) }
       );
+      return isActiveRuntimeVarsRequest(seq, targetProjectId) ? applyRuntimeVariables(raw) : runtimeVariables.value;
     });
 
   const resetRuntimeVariables = (targetProjectId: string, varId?: string, expectedVersion?: number | null) =>
     runWithFlag(mutatingRuntimeVariables, async () => {
+      const seq = ++runtimeVarsSeq;
       const pid = encodeURIComponent(targetProjectId);
       const raw = varId
         ? await apiClient.post<unknown[]>(
             `/projects/${pid}/global-variable-values/${encodeURIComponent(varId)}/reset`,
             (() => { const v = resolveVarVersion(varId, expectedVersion); return v !== undefined ? { expectedVersion: v } : {}; })()
           )
-        : await apiClient.post<unknown[]>(`/projects/${pid}/global-variable-values/reset`, {});
-      return applyRuntimeVariables(raw);
+        : await apiClient.post<unknown[]>(
+            `/projects/${pid}/global-variable-values/reset`,
+            (() => {
+              const expectedVersions: Record<string, number> = {};
+              for (const item of runtimeVariables.value) {
+                if (Number.isFinite(item.version)) expectedVersions[item.variableId] = item.version;
+              }
+              return Object.keys(expectedVersions).length > 0 ? { expectedVersions } : {};
+            })()
+          );
+      return isActiveRuntimeVarsRequest(seq, targetProjectId) ? applyRuntimeVariables(raw) : runtimeVariables.value;
     });
 
   function reset(): void {
     stopStream();
     clearResultImage();
+    runtimeVarsSeq += 1;
     seenResultTimestamps.clear();
     projectId.value = null; runtimeState.value = createIdleRuntimeState(); progress.value = null;
     latestResult.value = null; recentResults.value = []; eventLogs.value = []; runtimeVariables.value = [];

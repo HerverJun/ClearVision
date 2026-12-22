@@ -992,6 +992,154 @@ public sealed class FlowExecutionProjectVariableBindingTests
     }
 
     [Fact]
+    public async Task ExecuteFlowAsync_TargetBinding_ShouldInjectParameterIntoRealResultJudgmentOperatorWithoutMutatingFlowDefinition()
+    {
+        var variableId = Guid.NewGuid();
+        var expectParamId = Guid.NewGuid();
+        var judgeOp = new Operator(Guid.NewGuid(), "Judge", OperatorType.ResultJudgment, 0, 0);
+        judgeOp.AddParameter(new Parameter(Guid.NewGuid(), "FieldName", "FieldName", "", "string", "Value"));
+        judgeOp.AddParameter(new Parameter(Guid.NewGuid(), "Condition", "Condition", "", "enum", "Equal"));
+        judgeOp.AddParameter(new Parameter(expectParamId, "ExpectValue", "ExpectValue", "", "string", "999"));
+        var flow = new OperatorFlow("real-target-binding-injection");
+        flow.AddOperator(judgeOp);
+
+        var schema = new ProjectGlobalVariableSchema
+        {
+            Variables =
+            [
+                new ProjectGlobalVariableDefinition
+                {
+                    Id = variableId,
+                    Name = "judge.expected",
+                    DisplayName = "judge.expected",
+                    ValueType = ProjectGlobalVariableValueType.String,
+                    InitialValue = JsonSerializer.SerializeToElement("5")
+                }
+            ],
+            TargetBindings =
+            [
+                new ProjectGlobalVariableTargetBinding
+                {
+                    Id = Guid.NewGuid(),
+                    VariableId = variableId,
+                    OperatorId = judgeOp.Id,
+                    ParameterId = expectParamId,
+                    OperatorName = judgeOp.Name,
+                    ParameterName = "ExpectValue"
+                }
+            ]
+        };
+
+        using var session = new ProjectVariableSession(schema);
+        var context = new ProjectVariableExecutionContext(session, ProjectVariableBindingIndex.Build(schema), Guid.NewGuid());
+        var realExecutor = new ResultJudgmentOperator(NullLogger<ResultJudgmentOperator>.Instance);
+        using var service = new FlowExecutionService(
+            [realExecutor],
+            NullLogger<FlowExecutionService>.Instance,
+            new VariableContext(),
+            new ProjectVariableExecutionContextAccessor());
+
+        var result = await service.ExecuteFlowAsync(flow, new Dictionary<string, object> { ["Value"] = 5 }, context);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().ContainKey("IsOk");
+        result.OutputData!["IsOk"].Should().Be(true);
+        result.OutputData["JudgmentResult"].Should().Be("OK");
+        // Verify original flow parameter definition remains untouched (no shared mutation)
+        judgeOp.Parameters.Single(p => p.Id == expectParamId).GetValue().Should().Be("999");
+    }
+
+    [Fact]
+    public async Task VariableReadOperator_WithOutputFieldName_ShouldHonorConversionMode()
+    {
+        var variableId = Guid.NewGuid();
+        var schema = new ProjectGlobalVariableSchema
+        {
+            Variables =
+            [
+                new ProjectGlobalVariableDefinition
+                {
+                    Id = variableId,
+                    Name = "payload.json",
+                    DisplayName = "payload.json",
+                    ValueType = ProjectGlobalVariableValueType.String,
+                    InitialValue = JsonSerializer.SerializeToElement("""{"Score": 4.7}""")
+                }
+            ]
+        };
+
+        using var session = new ProjectVariableSession(schema);
+        var accessor = new ProjectVariableExecutionContextAccessor();
+        using var scope = accessor.BeginScope(new ProjectVariableExecutionContext(session, ProjectVariableBindingIndex.Build(schema), Guid.NewGuid()));
+        var readExecutor = new VariableReadOperator(NullLogger<VariableReadOperator>.Instance, new VariableContext(), accessor);
+
+        Operator MakeReadOp(string mode)
+        {
+            var op = new Operator(Guid.NewGuid(), $"Read_{mode}", OperatorType.VariableRead, 0, 0);
+            op.AddParameter(new Parameter(Guid.NewGuid(), "Scope", "Scope", "", "enum", "Project"));
+            op.AddParameter(new Parameter(Guid.NewGuid(), "VariableId", "VariableId", "", "string", variableId.ToString("D")));
+            op.AddParameter(new Parameter(Guid.NewGuid(), "VariableName", "VariableName", "", "string", "payload.json"));
+            op.AddParameter(new Parameter(Guid.NewGuid(), "DataType", "DataType", "", "enum", "Int"));
+            op.AddParameter(new Parameter(Guid.NewGuid(), "OutputFieldName", "OutputFieldName", "", "string", "Score"));
+            op.AddParameter(new Parameter(Guid.NewGuid(), "ConversionMode", "ConversionMode", "", "enum", mode));
+            return op;
+        }
+
+        var exactResult = await readExecutor.ExecuteAsync(MakeReadOp("Exact"));
+        exactResult.IsSuccess.Should().BeFalse();
+
+        var floorResult = await readExecutor.ExecuteAsync(MakeReadOp("Floor"));
+        floorResult.IsSuccess.Should().BeTrue(floorResult.ErrorMessage);
+        Convert.ToInt64(floorResult.OutputData!["Value"]).Should().Be(4L);
+    }
+
+    [Fact]
+    public async Task NestedReadOnlyScope_ShouldRejectProjectWriteAndIncrementWithGv042_WhileAllowingProjectRead()
+    {
+        var variableId = Guid.NewGuid();
+        var schema = CreateSingleInt64Schema(variableId, 10L);
+        using var session = new ProjectVariableSession(schema);
+        var accessor = new ProjectVariableExecutionContextAccessor();
+        var outer = new ProjectVariableExecutionContext(session, ProjectVariableBindingIndex.Build(schema), Guid.NewGuid());
+        using var nestedScope = accessor.BeginScope(outer.CreateNestedReadOnlyScope());
+
+        var varCtx = new VariableContext();
+        var readExecutor = new VariableReadOperator(NullLogger<VariableReadOperator>.Instance, varCtx, accessor);
+        var writeExecutor = new VariableWriteOperator(NullLogger<VariableWriteOperator>.Instance, varCtx, accessor);
+        var incExecutor = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, varCtx, accessor);
+
+        var readOp = new Operator(Guid.NewGuid(), "SubRead", OperatorType.VariableRead, 0, 0);
+        readOp.AddParameter(new Parameter(Guid.NewGuid(), "Scope", "Scope", "", "enum", "Project"));
+        readOp.AddParameter(new Parameter(Guid.NewGuid(), "VariableId", "VariableId", "", "string", variableId.ToString("D")));
+        readOp.AddParameter(new Parameter(Guid.NewGuid(), "VariableName", "VariableName", "", "string", "stats.count"));
+        readOp.AddParameter(new Parameter(Guid.NewGuid(), "DataType", "DataType", "", "enum", "Int"));
+
+        var readRes = await readExecutor.ExecuteAsync(readOp);
+        readRes.IsSuccess.Should().BeTrue(readRes.ErrorMessage);
+        Convert.ToInt64(readRes.OutputData!["Value"]).Should().Be(10L);
+
+        var writeOp = new Operator(Guid.NewGuid(), "SubWrite", OperatorType.VariableWrite, 0, 0);
+        writeOp.AddParameter(new Parameter(Guid.NewGuid(), "Scope", "Scope", "", "enum", "Project"));
+        writeOp.AddParameter(new Parameter(Guid.NewGuid(), "VariableId", "VariableId", "", "string", variableId.ToString("D")));
+        writeOp.AddParameter(new Parameter(Guid.NewGuid(), "VariableName", "VariableName", "", "string", "stats.count"));
+        writeOp.AddParameter(new Parameter(Guid.NewGuid(), "DataType", "DataType", "", "enum", "Int"));
+        writeOp.AddParameter(new Parameter(Guid.NewGuid(), "UseStaticValue", "UseStaticValue", "", "bool", true));
+        writeOp.AddParameter(new Parameter(Guid.NewGuid(), "StaticValue", "StaticValue", "", "string", "42"));
+        var writeRes = await writeExecutor.ExecuteAsync(writeOp);
+        writeRes.IsSuccess.Should().BeFalse();
+        writeRes.ErrorMessage.Should().Contain("GV042");
+
+        var incOp = new Operator(Guid.NewGuid(), "SubInc", OperatorType.VariableIncrement, 0, 0);
+        incOp.AddParameter(new Parameter(Guid.NewGuid(), "Scope", "Scope", "", "enum", "Project"));
+        incOp.AddParameter(new Parameter(Guid.NewGuid(), "VariableId", "VariableId", "", "string", variableId.ToString("D")));
+        incOp.AddParameter(new Parameter(Guid.NewGuid(), "VariableName", "VariableName", "", "string", "stats.count"));
+        incOp.AddParameter(new Parameter(Guid.NewGuid(), "Delta", "Delta", "", "int", 1));
+        var incRes = await incExecutor.ExecuteAsync(incOp);
+        incRes.IsSuccess.Should().BeFalse();
+        incRes.ErrorMessage.Should().Contain("GV042");
+    }
+
+    [Fact]
     public async Task ExecuteFlowAsync_WhenParallelModeUsesProjectVariables_ShouldRunIndependentLayerConcurrentlyAndRespectImplicitEdge()
     {
         var variableId = Guid.NewGuid();

@@ -68,6 +68,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       currentProject.value
         ? mergeFlowWithBaseMetadata(flowSnapshotProvider?.(), currentProject.value.flow)
         : null,
+    getGlobalVariables: () => currentProject.value?.globalVariables ?? null,
     getBaseRevision: () => persistenceRevision.value,
     isDirty: () => dirty.value,
   });
@@ -175,7 +176,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     invalidatePendingPreview();
     resetPreviewState();
     selectedNode.value = null;
-    currentProject.value = { ...project, flow: restoredFlow };
+    const restoredGlobalVariables =
+      draft.globalVariables && typeof draft.globalVariables === 'object'
+        ? (JSON.parse(JSON.stringify(draft.globalVariables)) as Record<string, unknown>)
+        : project.globalVariables;
+    currentProject.value = { ...project, flow: restoredFlow, globalVariables: restoredGlobalVariables };
     pendingLocalDraft.value = null;
     dirty.value = true;
     flowRevision.value += 1;
@@ -420,15 +425,29 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       if (metaRev !== null) { nextRevision = metaRev; syncRevision(metaRev); }
 
       let savedFlowResponse: Record<string, unknown> | null = null;
+      const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
+      const hasGvChange = Boolean(project.globalVariables && currentGvSig !== savedGlobalVariablesSignature.value);
+      let savedGlobalVariables: Record<string, unknown> | undefined;
+
       if (liveFlow) {
-        savedFlowResponse = await apiClient.put<Record<string, unknown>>(`/projects/${project.id}/flow`, toUpdateFlowRequest(liveFlow, nextRevision), stepOpts);
+        savedFlowResponse = await apiClient.put<Record<string, unknown>>(
+          `/projects/${project.id}/flow`,
+          toUpdateFlowRequest(liveFlow, nextRevision, hasGvChange ? project.globalVariables : null),
+          stepOpts
+        );
         completedSteps = 2;
         const flowRev = readPersistenceRevision(savedFlowResponse);
         if (flowRev !== null) { nextRevision = flowRev; syncRevision(flowRev); }
-      }
-
-      const currentGvSig = project.globalVariables ? JSON.stringify(project.globalVariables) : '';
-      if (project.globalVariables && currentGvSig !== savedGlobalVariablesSignature.value) {
+        if (hasGvChange) {
+          savedGlobalVariables =
+            (savedFlowResponse?.globalVariables as Record<string, unknown> | undefined) ??
+            (savedFlowResponse?.GlobalVariables as Record<string, unknown> | undefined) ??
+            project.globalVariables;
+          if (currentProject.value?.id === project.id) {
+            savedGlobalVariablesSignature.value = currentGvSig;
+          }
+        }
+      } else if (hasGvChange && project.globalVariables) {
         const gvPayload: Record<string, unknown> = {
           schema: project.globalVariables,
           ...(nextRevision !== null && Number.isFinite(nextRevision) ? { expectedPersistenceRevision: nextRevision } : {}),
@@ -437,6 +456,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         completedSteps = 3;
         const gvRev = readPersistenceRevision(savedGv);
         if (gvRev !== null) { nextRevision = gvRev; syncRevision(gvRev); }
+        savedGlobalVariables =
+          (savedGv?.globalVariables as Record<string, unknown> | undefined) ??
+          (savedGv?.GlobalVariables as Record<string, unknown> | undefined) ??
+          (savedGv?.schema as Record<string, unknown> | undefined) ??
+          project.globalVariables;
         if (currentProject.value?.id === project.id) savedGlobalVariablesSignature.value = currentGvSig;
       }
 
@@ -457,6 +481,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         modifiedAt: String(savedMeta?.modifiedAt ?? savedMeta?.ModifiedAt ?? new Date().toISOString()),
         persistenceRevision: nextRevision ?? undefined,
         flow: hasConcurrentEdit ? baseProject.flow : mergedFlow,
+        ...(savedGlobalVariables && !hasConcurrentEdit ? { globalVariables: savedGlobalVariables } : {}),
       };
       if (isSameProject) {
         currentProject.value = savedProject;

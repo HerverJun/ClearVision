@@ -138,6 +138,12 @@ public class VariableIncrementOperator : OperatorBase
             return OperatorExecutionOutput.Failure("Project variable session is not available.");
         }
 
+        if (!context.AllowWrites)
+        {
+            return OperatorExecutionOutput.Failure(
+                "GV042: VariableIncrement with Scope='Project' is not allowed inside a ForEach SubGraph; use Scope='Local' or perform project variable writes at the top level.");
+        }
+
         ProjectGlobalVariableDefinition definition;
         if (Guid.TryParse(variableIdText, out var variableId) &&
             context.Session.TryGetDefinition(variableId, out definition!))

@@ -18,6 +18,7 @@ export interface LocalProjectDraft {
   basePersistenceRevision: number | null;
   nodeCount: number;
   flow: ProjectFlowData;
+  globalVariables?: Record<string, unknown> | null;
 }
 
 export interface LocalDraftStoreOptions {
@@ -30,6 +31,7 @@ export interface ProjectDraftControllerOptions extends LocalDraftStoreOptions {
   delayMs?: number;
   getProject: () => ProjectDetail | null;
   getLiveFlow: () => ProjectFlowData | null;
+  getGlobalVariables?: () => Record<string, unknown> | null | undefined;
   getBaseRevision: () => number | null;
   isDirty: () => boolean;
 }
@@ -148,6 +150,7 @@ export function createLocalDraftStore(options: LocalDraftStoreOptions) {
             ? parsed.nodeCount
             : operators.length,
         flow: parsed.flow,
+        ...(isPlainObject(parsed.globalVariables) ? { globalVariables: parsed.globalVariables } : {}),
       };
     } catch {
       try {
@@ -162,7 +165,8 @@ export function createLocalDraftStore(options: LocalDraftStoreOptions) {
   function write(
     project: Pick<ProjectDetail, 'id' | 'name'>,
     flow: ProjectFlowData,
-    basePersistenceRevision: number | null
+    basePersistenceRevision: number | null,
+    globalVariables?: Record<string, unknown> | null
   ): LocalProjectDraft | null {
     const ctx = resolveContext(project.id);
     if (!ctx || !isPlainObject(flow)) return null;
@@ -179,6 +183,7 @@ export function createLocalDraftStore(options: LocalDraftStoreOptions) {
       basePersistenceRevision: normalizeRevision(basePersistenceRevision),
       nodeCount: Array.isArray(flow.operators) ? flow.operators.length : 0,
       flow,
+      ...(isPlainObject(globalVariables) ? { globalVariables } : {}),
     };
 
     try {
@@ -236,7 +241,7 @@ export function createProjectDraftController(options: ProjectDraftControllerOpti
       }
       const liveFlow = options.getLiveFlow();
       if (!liveFlow) return;
-      store.write(project, liveFlow, options.getBaseRevision());
+      store.write(project, liveFlow, options.getBaseRevision(), options.getGlobalVariables?.() ?? null);
     }, delayMs);
   }
 

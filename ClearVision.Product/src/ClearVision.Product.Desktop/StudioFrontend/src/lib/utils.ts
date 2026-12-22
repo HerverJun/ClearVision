@@ -49,7 +49,8 @@ function readOwnDecisionConfiguration(
 
 export function toUpdateFlowRequest(
   flow: ProjectFlowData | Record<string, unknown> | null | undefined,
-  expectedPersistenceRevision?: number | null
+  expectedPersistenceRevision?: number | null,
+  globalVariables?: Record<string, unknown> | null
 ): Record<string, unknown> {
   const source = (flow ?? {}) as Record<string, unknown>;
   const operators = Array.isArray(source.operators)
@@ -79,6 +80,10 @@ export function toUpdateFlowRequest(
     if (Number.isFinite(rev)) {
       request.expectedPersistenceRevision = rev;
     }
+  }
+
+  if (globalVariables && typeof globalVariables === 'object') {
+    request.globalVariables = globalVariables;
   }
 
   return request;

@@ -91,7 +91,7 @@ const sourceBindingIssue = computed(() => {
 const targetItems = computed(() =>
   props.targetBindings.map((binding) => {
     if (!hasFlowOps.value) return { binding, issue: '' };
-    const resolved = resolveFlowTargetParameter(props.flow, binding.operatorId, binding.parameterId);
+    const resolved = resolveFlowTargetParameter(props.flow, binding.operatorId, binding.parameterId, binding.parameterName);
     if (!resolved.exists) return { binding, issue: '算子或参数已失效' };
     const compatible = isVariableCompatibleWithDataType(props.draft.valueType, resolved.dataType, binding.conversionMode);
     return { binding, issue: compatible ? '' : '类型不兼容' };

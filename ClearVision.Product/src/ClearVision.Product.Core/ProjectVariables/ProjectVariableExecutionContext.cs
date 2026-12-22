@@ -9,13 +9,15 @@ public sealed class ProjectVariableExecutionContext
         ProjectVariableBindingIndex bindingIndex,
         Guid runId,
         bool isPreview = false,
-        ProjectVariableCommitHandler? commitHandler = null)
+        ProjectVariableCommitHandler? commitHandler = null,
+        bool allowWrites = true)
     {
         Session = session ?? throw new ArgumentNullException(nameof(session));
         BindingIndex = bindingIndex ?? throw new ArgumentNullException(nameof(bindingIndex));
         RunId = runId;
         IsPreview = isPreview;
         CommitHandler = commitHandler;
+        AllowWrites = allowWrites;
     }
 
     public IProjectVariableSession Session { get; }
@@ -27,6 +29,11 @@ public sealed class ProjectVariableExecutionContext
     public bool IsPreview { get; }
 
     public ProjectVariableCommitHandler? CommitHandler { get; }
+
+    public bool AllowWrites { get; }
+
+    public ProjectVariableExecutionContext CreateNestedReadOnlyScope() =>
+        new(Session, BindingIndex, RunId, IsPreview, commitHandler: null, allowWrites: false);
 }
 
 public delegate ProjectVariableCommitResult ProjectVariableCommitHandler(

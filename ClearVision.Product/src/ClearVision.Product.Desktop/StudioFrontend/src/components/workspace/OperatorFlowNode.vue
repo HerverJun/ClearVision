@@ -39,7 +39,7 @@ const overlay = inject<StudioCanvasOverlayContext | null>(STUDIO_CANVAS_OVERLAY_
 const isReadOnly = computed(() => Boolean(overlay?.readOnly.value));
 const isDecisionSource = computed(() => overlay?.decisionSourceNodeId.value === props.id);
 const gvBadges = computed<NodeGlobalVarBadges | null>(
-  () => overlay?.globalVarBadges.value.get(props.id) ?? null
+  () => overlay?.globalVarBadges.value.get(props.id.toLowerCase()) ?? overlay?.globalVarBadges.value.get(props.id) ?? null
 );
 const runtimeStatus = computed<NodeRuntimeStatus | null>(
   () => overlay?.nodeRuntimeStatuses.value.get(props.id) ?? null

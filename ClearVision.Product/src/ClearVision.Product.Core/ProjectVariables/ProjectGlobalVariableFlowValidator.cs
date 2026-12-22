@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
 
 namespace ClearVision.Product.Core.ProjectVariables;
@@ -50,8 +51,38 @@ public static class ProjectGlobalVariableFlowValidator
     {
         ArgumentNullException.ThrowIfNull(flow);
         var references = new List<ProjectVariableOperatorReference>();
+        CollectOperatorReferences(flow, depth: 0, hostTopLevelOperatorId: null, references);
+        return new ProjectVariableReferenceIndex(references);
+    }
+
+    private static void CollectOperatorReferences(
+        OperatorFlow flow,
+        int depth,
+        Guid? hostTopLevelOperatorId,
+        List<ProjectVariableOperatorReference> references)
+    {
+        if (depth > NestedExecutionFlowCatalog.MaximumNestingDepth)
+        {
+            return;
+        }
+
         foreach (var op in flow.Operators)
         {
+            if (op.Type == OperatorType.ForEach)
+            {
+                if (NestedExecutionFlowCatalog.TryResolveForEachSubGraph(op, out var subGraph, out _, out _) &&
+                    subGraph != null)
+                {
+                    CollectOperatorReferences(
+                        subGraph,
+                        depth + 1,
+                        hostTopLevelOperatorId ?? op.Id,
+                        references);
+                }
+
+                continue;
+            }
+
             if (op.Type is not (OperatorType.VariableRead or OperatorType.VariableWrite or OperatorType.VariableIncrement))
             {
                 continue;
@@ -75,10 +106,10 @@ public static class ProjectGlobalVariableFlowValidator
                 TryGetParameterId(op, "ConversionMode"),
                 GetParameterText(op, "ConversionMode"),
                 TryGetParameterId(op, "Expression"),
-                GetParameterText(op, "Expression")));
+                GetParameterText(op, "Expression"),
+                IsNestedSubGraph: depth > 0,
+                HostOperatorId: hostTopLevelOperatorId));
         }
-
-        return new ProjectVariableReferenceIndex(references);
     }
 
     public static bool HasProjectVariableSemantics(OperatorFlow flow, ProjectGlobalVariableSchema? schema)
@@ -108,6 +139,7 @@ public static class ProjectGlobalVariableFlowValidator
         }
 
         return BuildReferenceIndex(flow).References.Any(reference =>
+            !reference.IsNestedSubGraph &&
             reference.OperatorType is OperatorType.VariableWrite or OperatorType.VariableIncrement);
     }
 
@@ -287,9 +319,12 @@ public static class ProjectGlobalVariableFlowValidator
 
         foreach (var reference in BuildReferenceIndex(flow).References)
         {
+            var effectiveOperatorId = reference.IsNestedSubGraph
+                ? (reference.HostOperatorId ?? reference.OperatorId)
+                : reference.OperatorId;
             foreach (var expressionVariableId in ResolveExpressionVariableIds(reference.Expression, variablesByName))
             {
-                AddAccess(readersByVariableId, expressionVariableId, reference.OperatorId);
+                AddAccess(readersByVariableId, expressionVariableId, effectiveOperatorId);
             }
 
             if (!TryResolveVariableId(reference, variablesById, variablesByName, out var variableId))
@@ -300,14 +335,14 @@ public static class ProjectGlobalVariableFlowValidator
             switch (reference.OperatorType)
             {
                 case OperatorType.VariableRead:
-                    AddAccess(readersByVariableId, variableId, reference.OperatorId);
+                    AddAccess(readersByVariableId, variableId, effectiveOperatorId);
                     break;
-                case OperatorType.VariableWrite:
-                    AddAccess(writersByVariableId, variableId, reference.OperatorId);
+                case OperatorType.VariableWrite when !reference.IsNestedSubGraph:
+                    AddAccess(writersByVariableId, variableId, effectiveOperatorId);
                     break;
-                case OperatorType.VariableIncrement:
-                    AddAccess(readersByVariableId, variableId, reference.OperatorId);
-                    AddAccess(writersByVariableId, variableId, reference.OperatorId);
+                case OperatorType.VariableIncrement when !reference.IsNestedSubGraph:
+                    AddAccess(readersByVariableId, variableId, effectiveOperatorId);
+                    AddAccess(writersByVariableId, variableId, effectiveOperatorId);
                     break;
             }
         }
@@ -367,6 +402,16 @@ public static class ProjectGlobalVariableFlowValidator
         IReadOnlyDictionary<string, ProjectGlobalVariableDefinition> variablesByName,
         List<ProjectGlobalVariableDiagnostic> diagnostics)
     {
+        if (reference.IsNestedSubGraph &&
+            reference.OperatorType is OperatorType.VariableWrite or OperatorType.VariableIncrement)
+        {
+            diagnostics.Add(new ProjectGlobalVariableDiagnostic(
+                "GV042",
+                $"{reference.OperatorType} with Scope='Project' is not allowed inside a ForEach SubGraph; use Scope='Local' or perform project variable writes at the top level.",
+                null,
+                reference.OperatorId));
+        }
+
         ProjectGlobalVariableDefinition? byId = null;
         ProjectGlobalVariableDefinition? byName = null;
         var hasId = Guid.TryParse(reference.VariableIdText, out var variableId);
@@ -609,7 +654,9 @@ public sealed record ProjectVariableOperatorReference(
     Guid? ConversionModeParameterId,
     string? ConversionModeText,
     Guid? ExpressionParameterId,
-    string? Expression)
+    string? Expression,
+    bool IsNestedSubGraph = false,
+    Guid? HostOperatorId = null)
 {
     public ProjectVariableConversionMode ConversionMode =>
         Enum.TryParse<ProjectVariableConversionMode>(ConversionModeText, ignoreCase: true, out var mode)

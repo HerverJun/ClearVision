@@ -7,6 +7,7 @@ namespace ClearVision.Product.Application.DTOs;
 using ClearVision.Product.Core.Decisions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.ValueObjects;
 
 /// <summary>
@@ -130,5 +131,10 @@ public class UpdateFlowRequest
 
     public List<OperatorDto> Operators { get; set; } = new();
     public List<OperatorConnectionDto> Connections { get; set; } = new();
+
+    /// <summary>
+    /// 可选：与流程在同一事务内原子保存的工程全局变量 Schema（消除删算子/解绑与换模板时的 GV009 死锁）。
+    /// </summary>
+    public ProjectGlobalVariableSchema? GlobalVariables { get; set; }
 
 }

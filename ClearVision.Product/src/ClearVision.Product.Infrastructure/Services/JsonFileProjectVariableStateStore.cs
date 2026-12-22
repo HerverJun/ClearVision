@@ -157,8 +157,20 @@ public sealed class JsonFileProjectVariableStateStore : IProjectVariableStateSto
 
     public void Save(string scopeId, ProjectGlobalVariableSchema schema, IReadOnlyList<ProjectVariableValueSnapshot> snapshots)
     {
-        var metadata = LoadMetadata(scopeId);
-        Save(scopeId, schema, snapshots, metadata?.PersistenceRevision ?? 0, metadata?.SaveId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scopeId);
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        _gate.Wait();
+        try
+        {
+            var metadata = LoadMetadataForWriteNoLock(scopeId);
+            SaveNoLock(scopeId, schema, snapshots, metadata?.PersistenceRevision ?? 0, metadata?.SaveId);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public void Save(
@@ -176,63 +188,107 @@ public sealed class JsonFileProjectVariableStateStore : IProjectVariableStateSto
         _gate.Wait();
         try
         {
-            _fileSystem.CreateDirectory(_basePath);
-            var definitionsById = schema.Variables
-                .Where(variable => variable.Id != Guid.Empty)
-                .GroupBy(variable => variable.Id)
-                .ToDictionary(group => group.Key, group => group.First());
-            var schemaHash = ProjectGlobalVariableSchemaValidator.ComputeSchemaHash(schema);
-            var entries = snapshots
-                .OrderBy(snapshot => snapshot.VariableId)
-                .Select(snapshot => new ProjectVariableStateFileEntry
-                {
-                    VariableId = snapshot.VariableId,
-                    Value = SerializeSnapshotValue(snapshot, definitionsById),
-                    Version = snapshot.Version,
-                    UpdatedAtUtc = snapshot.UpdatedAtUtc,
-                    UpdatedBy = snapshot.UpdatedBy,
-                    RunId = snapshot.RunId,
-                    OperatorId = snapshot.OperatorId
-                })
-                .ToList();
-            var state = new ProjectVariableStateFile
-            {
-                ScopeId = scopeId,
-                SchemaHash = schemaHash,
-                StateHash = ComputeStateHash(schemaHash, entries),
-                PersistenceRevision = persistenceRevision,
-                SaveId = saveId,
-                Generation = ComputeGeneration(snapshots),
-                SavedAtUtc = DateTimeOffset.UtcNow,
-                Variables = entries
-            };
-
-            var json = JsonSerializer.Serialize(state, ProjectVariableJson.Options);
-            using var _ = JsonDocument.Parse(json);
-
-            var filePath = GetFilePath(scopeId);
-            var tempPath = GetTempPath(scopeId);
-            var lastGoodPath = GetLastGoodPath(scopeId);
-
-            try
-            {
-                _fileSystem.WriteAllText(tempPath, json, new UTF8Encoding(false));
-                if (_fileSystem.FileExists(filePath))
-                {
-                    _fileSystem.Copy(filePath, lastGoodPath, overwrite: true);
-                }
-
-                _fileSystem.Move(tempPath, filePath, overwrite: true);
-            }
-            catch
-            {
-                TryDeleteTempFile(tempPath);
-                throw;
-            }
+            SaveNoLock(scopeId, schema, snapshots, persistenceRevision, saveId);
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    private void SaveNoLock(
+        string scopeId,
+        ProjectGlobalVariableSchema schema,
+        IReadOnlyList<ProjectVariableValueSnapshot> snapshots,
+        long persistenceRevision,
+        Guid? saveId)
+    {
+        _fileSystem.CreateDirectory(_basePath);
+        var definitionsById = schema.Variables
+            .Where(variable => variable.Id != Guid.Empty)
+            .GroupBy(variable => variable.Id)
+            .ToDictionary(group => group.Key, group => group.First());
+        var schemaHash = ProjectGlobalVariableSchemaValidator.ComputeSchemaHash(schema);
+        var entries = snapshots
+            .OrderBy(snapshot => snapshot.VariableId)
+            .Select(snapshot => new ProjectVariableStateFileEntry
+            {
+                VariableId = snapshot.VariableId,
+                Value = SerializeSnapshotValue(snapshot, definitionsById),
+                Version = snapshot.Version,
+                UpdatedAtUtc = snapshot.UpdatedAtUtc,
+                UpdatedBy = snapshot.UpdatedBy,
+                RunId = snapshot.RunId,
+                OperatorId = snapshot.OperatorId
+            })
+            .ToList();
+        var state = new ProjectVariableStateFile
+        {
+            ScopeId = scopeId,
+            SchemaHash = schemaHash,
+            StateHash = ComputeStateHash(schemaHash, entries),
+            PersistenceRevision = persistenceRevision,
+            SaveId = saveId,
+            Generation = ComputeGeneration(snapshots),
+            SavedAtUtc = DateTimeOffset.UtcNow,
+            Variables = entries
+        };
+
+        var json = JsonSerializer.Serialize(state, ProjectVariableJson.Options);
+        using var _ = JsonDocument.Parse(json);
+
+        var filePath = GetFilePath(scopeId);
+        var tempPath = GetTempPath(scopeId);
+        var lastGoodPath = GetLastGoodPath(scopeId);
+
+        try
+        {
+            _fileSystem.WriteAllText(tempPath, json, new UTF8Encoding(false));
+            if (_fileSystem.FileExists(filePath))
+            {
+                _fileSystem.Copy(filePath, lastGoodPath, overwrite: true);
+            }
+
+            _fileSystem.Move(tempPath, filePath, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteTempFile(tempPath);
+            throw;
+        }
+    }
+
+    private ProjectVariableStateMetadata? LoadMetadataForWriteNoLock(string scopeId)
+    {
+        var primary = TryReadMetadataNoLock(GetFilePath(scopeId));
+        if (primary != null)
+        {
+            return primary;
+        }
+
+        return TryReadMetadataNoLock(GetLastGoodPath(scopeId));
+    }
+
+    private ProjectVariableStateMetadata? TryReadMetadataNoLock(string path)
+    {
+        if (!_fileSystem.FileExists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = _fileSystem.ReadAllText(path, Encoding.UTF8);
+            if (!TryDeserialize(json, out var state))
+            {
+                return null;
+            }
+
+            return ToMetadata(state);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            return null;
         }
     }
 
@@ -849,8 +905,13 @@ internal sealed class PhysicalProjectVariableStateFileSystem : IProjectVariableS
 
     public string ReadAllText(string path, Encoding encoding) => File.ReadAllText(path, encoding);
 
-    public void WriteAllText(string path, string contents, Encoding encoding) =>
-        File.WriteAllText(path, contents, encoding);
+    public void WriteAllText(string path, string contents, Encoding encoding)
+    {
+        var bytes = encoding.GetBytes(contents);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+        stream.Write(bytes, 0, bytes.Length);
+        stream.Flush(flushToDisk: true);
+    }
 
     public void Copy(string sourceFileName, string destFileName, bool overwrite) =>
         File.Copy(sourceFileName, destFileName, overwrite);

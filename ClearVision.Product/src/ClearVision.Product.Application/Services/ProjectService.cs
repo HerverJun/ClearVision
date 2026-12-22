@@ -356,10 +356,18 @@ public class ProjectService
             Operators = request.Operators,
             Connections = request.Connections
         };
+        var patch = request.GlobalVariables != null
+            ? new ProjectMutationPatch(
+                ProjectPatchValue<string>.Absent(),
+                ProjectPatchValue<string?>.Absent(),
+                ProjectPatchValue<OperatorFlowDto>.Present(flowDto),
+                ProjectPatchValue<ProjectGlobalVariableSchema>.Present(request.GlobalVariables),
+                "flow-and-global-variables-update")
+            : ProjectMutationPatch.FlowOnly(flowDto);
         var result = await _mutationAuthority.MutateAsync(
             id,
             RequireExpectedPersistenceRevision(request.ExpectedPersistenceRevision),
-            ProjectMutationPatch.FlowOnly(flowDto),
+            patch,
             PrepareExplicitFlowForPersistence);
         return MapMutationResult(result);
     }

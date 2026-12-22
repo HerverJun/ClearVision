@@ -286,31 +286,32 @@ export function computeGlobalVarBadgeMap(
   const varNames = new Map<string, string>();
   const variables = (schema.variables ?? schema.Variables ?? []) as Record<string, unknown>[];
   for (const v of variables) {
-    const id = String(v.id ?? v.Id ?? '');
-    if (id) varNames.set(id, String(v.name ?? v.Name ?? id));
+    const id = String(v.id ?? v.Id ?? '').trim();
+    if (id) varNames.set(id.toLowerCase(), String(v.name ?? v.Name ?? id));
   }
 
   const ensure = (opId: string) => {
-    let entry = map.get(opId);
+    const key = opId.trim().toLowerCase();
+    let entry = map.get(key);
     if (!entry) {
       entry = { reads: [], writes: [] };
-      map.set(opId, entry);
+      map.set(key, entry);
     }
     return entry;
   };
 
   const sources = (schema.sourceBindings ?? schema.SourceBindings ?? []) as Record<string, unknown>[];
   for (const b of sources) {
-    const opId = String(b.operatorId ?? b.OperatorId ?? b.sourceOperatorId ?? '');
-    const varId = String(b.variableId ?? b.VariableId ?? '');
-    if (opId) ensure(opId).writes.push(varNames.get(varId) || varId || '变量');
+    const opId = String(b.operatorId ?? b.OperatorId ?? b.sourceOperatorId ?? '').trim();
+    const varId = String(b.variableId ?? b.VariableId ?? '').trim();
+    if (opId) ensure(opId).writes.push(varNames.get(varId.toLowerCase()) || varId || '变量');
   }
 
   const targets = (schema.targetBindings ?? schema.TargetBindings ?? []) as Record<string, unknown>[];
   for (const b of targets) {
-    const opId = String(b.operatorId ?? b.OperatorId ?? b.targetOperatorId ?? '');
-    const varId = String(b.variableId ?? b.VariableId ?? '');
-    if (opId) ensure(opId).reads.push(varNames.get(varId) || varId || '变量');
+    const opId = String(b.operatorId ?? b.OperatorId ?? b.targetOperatorId ?? '').trim();
+    const varId = String(b.variableId ?? b.VariableId ?? '').trim();
+    if (opId) ensure(opId).reads.push(varNames.get(varId.toLowerCase()) || varId || '变量');
   }
 
   return map;

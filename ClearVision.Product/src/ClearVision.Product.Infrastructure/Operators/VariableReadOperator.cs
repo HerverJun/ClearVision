@@ -743,7 +743,7 @@ public class VariableReadOperator : OperatorBase
             rawValue = ProjectVariableValueConverter.ToObject(snapshot.Value) ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(outputFieldName))
             {
-                if (!TryResolveReadValue(rawValue, definition.Name, defaultValue, dataType, outputFieldName, failOnMissingOutputField, null, out value, out outputFieldFound, out readSourceSuffix, out var readError))
+                if (!TryResolveReadValue(rawValue, definition.Name, defaultValue, dataType, outputFieldName, failOnMissingOutputField, conversionMode, out value, out outputFieldFound, out readSourceSuffix, out var readError))
                 {
                     return OperatorExecutionOutput.Failure(readError);
                 }

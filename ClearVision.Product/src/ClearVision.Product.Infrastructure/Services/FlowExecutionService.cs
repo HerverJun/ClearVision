@@ -881,7 +881,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 break;
             }
 
-            if (!TryApplyProjectVariableTargetBindings(op, inputs, out var targetBindingError))
+            if (!TryApplyProjectVariableTargetBindings(op, inputs, out var effectiveOp, out var targetBindingError))
             {
                 result.OperatorResults.Add(new OperatorExecutionResult
                 {
@@ -896,7 +896,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             }
 
             // 执行算子
-            var opResult = await ExecuteOperatorInternalAsync(op, executor, inputs, cancellationToken);
+            var opResult = await ExecuteOperatorInternalAsync(effectiveOp, executor, inputs, cancellationToken);
             result.OperatorResults.Add(opResult);
 
             if (!opResult.IsSuccess)
@@ -976,8 +976,10 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
     private bool TryApplyProjectVariableTargetBindings(
         Operator op,
         Dictionary<string, object> inputs,
+        out Operator effectiveOp,
         out string? error)
     {
+        effectiveOp = op;
         error = null;
         var context = _projectVariableContextAccessor.Current;
         if (context == null)
@@ -985,7 +987,14 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return true;
         }
 
-        foreach (var binding in context.BindingIndex.GetTargets(op.Id))
+        var bindings = context.BindingIndex.GetTargets(op.Id);
+        if (bindings.Count == 0)
+        {
+            return true;
+        }
+
+        var parameterOverrides = new Dictionary<Guid, object?>();
+        foreach (var binding in bindings)
         {
             if (!context.Session.TryGetDefinition(binding.VariableId, out var definition))
             {
@@ -1022,9 +1031,50 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             }
 
             inputs[parameter.Name] = converted!;
+            parameterOverrides[parameter.Id] = converted;
         }
 
+        effectiveOp = CloneOperatorWithParameterOverrides(op, parameterOverrides);
         return true;
+    }
+
+    private static Operator CloneOperatorWithParameterOverrides(
+        Operator source,
+        IReadOnlyDictionary<Guid, object?> parameterOverrides)
+    {
+        var clone = new Operator(source.Id, source.Name, source.Type, source.Position.X, source.Position.Y)
+        {
+            IsEnabled = source.IsEnabled,
+            Metadata = source.Metadata,
+            InputPorts = source.InputPorts,
+            OutputPorts = source.OutputPorts,
+            Parameters = new List<Parameter>(source.Parameters.Count)
+        };
+
+        foreach (var parameter in source.Parameters)
+        {
+            if (!parameterOverrides.TryGetValue(parameter.Id, out var overrideValue))
+            {
+                clone.Parameters.Add(parameter);
+                continue;
+            }
+
+            var overridden = new Parameter(
+                parameter.Id,
+                parameter.Name,
+                parameter.DisplayName,
+                parameter.Description,
+                parameter.DataType,
+                parameter.DefaultValue,
+                parameter.MinValue,
+                parameter.MaxValue,
+                parameter.IsRequired,
+                parameter.Options);
+            overridden.SetValue(overrideValue);
+            clone.Parameters.Add(overridden);
+        }
+
+        return clone;
     }
 
     private bool TryCommitProjectVariableSourceBindings(
@@ -1039,7 +1089,20 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return true;
         }
 
-        foreach (var binding in context.BindingIndex.GetSources(op.Id))
+        var bindings = context.BindingIndex.GetSources(op.Id);
+        if (bindings.Count == 0)
+        {
+            return true;
+        }
+
+        if (!context.AllowWrites)
+        {
+            error = "GV042: project global variable source bindings cannot write inside a ForEach SubGraph.";
+            return false;
+        }
+
+        var updates = new List<(Guid VariableId, JsonElement Value)>(bindings.Count);
+        foreach (var binding in bindings)
         {
             if (!context.Session.TryGetDefinition(binding.VariableId, out var definition))
             {
@@ -1066,32 +1129,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 error = $"GV023: source output '{port.Name}' did not produce a value for project global variable '{definition.Name}'.";
                 return false;
             }
-        }
-
-        var updates = new List<(Guid VariableId, JsonElement Value)>();
-        foreach (var binding in context.BindingIndex.GetSources(op.Id))
-        {
-            context.Session.TryGetDefinition(binding.VariableId, out var definition);
-            var port = op.OutputPorts.First(item => item.Id == binding.OutputPortId);
-            var foundPortValue = outputs.TryGetValue(port.Name, out var value);
-            if (!foundPortValue &&
-                !string.IsNullOrWhiteSpace(binding.OutputPortName))
-            {
-                foundPortValue = outputs.TryGetValue(binding.OutputPortName, out value);
-            }
-
-            if (!foundPortValue)
-            {
-                error = $"GV023: source output '{port.Name}' did not produce a value for project global variable '{definition!.Name}'.";
-                return false;
-            }
 
             try
             {
                 var resolved = ResolveSourceBindingResultPath(binding, value);
                 if (!resolved.Succeeded)
                 {
-                    error = $"GV029: source output '{port.Name}' cannot update project global variable '{definition!.Name}': {resolved.Diagnostic}";
+                    error = $"GV029: source output '{port.Name}' cannot update project global variable '{definition.Name}': {resolved.Diagnostic}";
                     return false;
                 }
 
@@ -1099,7 +1143,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 var expressionVariables = ProjectVariableValueTransform.BuildExpressionVariables(context.Session, resolvedValue);
                 if (!ProjectVariableValueTransform.TryConvertToVariableValue(
                         resolvedValue,
-                        definition!.ValueType,
+                        definition.ValueType,
                         binding.ConversionMode,
                         binding.Expression,
                         expressionVariables,
@@ -1114,7 +1158,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             }
             catch (Exception ex)
             {
-                error = $"GV029: source output '{port.Name}' cannot update project global variable '{definition!.Name}': {ex.Message}";
+                error = $"GV029: source output '{port.Name}' cannot update project global variable '{definition.Name}': {ex.Message}";
                 return false;
             }
         }
@@ -1272,7 +1316,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return preparationFailure;
         }
 
-        if (!TryApplyProjectVariableTargetBindings(op, inputs, out var targetBindingError))
+        if (!TryApplyProjectVariableTargetBindings(op, inputs, out var effectiveOp, out var targetBindingError))
         {
             var targetBindingResult = new OperatorExecutionResult
             {
@@ -1290,7 +1334,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             return targetBindingResult;
         }
 
-        var opResult = await ExecuteOperatorInternalAsync(op, executor, inputs, layerCts.Token);
+        var opResult = await ExecuteOperatorInternalAsync(effectiveOp, executor, inputs, layerCts.Token);
 
         if (opResult.IsSuccess)
         {
@@ -3452,7 +3496,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                     break;
                 }
 
-                if (!TryApplyProjectVariableTargetBindings(op, inputs, out var targetBindingError))
+                if (!TryApplyProjectVariableTargetBindings(op, inputs, out var effectiveOp, out var targetBindingError))
                 {
                     var debugResult = new OperatorDebugResult
                     {
@@ -3474,11 +3518,11 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 var normalizedInputSnapshot = ConvertImageWrappersToBytes(inputs, options.ImageFormat, MaxNormalizedCollectionItems);
                 var cacheKey = (options.DebugSessionId, op.Id);
                 var cacheEnabledForOperator = options.EnableIntermediateCache &&
-                    CanUseDebugIntermediateCache(op, _projectVariableContextAccessor.Current);
+                    CanUseDebugIntermediateCache(effectiveOp, _projectVariableContextAccessor.Current);
                 string? cacheFingerprint = null;
                 if (cacheEnabledForOperator)
                 {
-                    cacheFingerprint = CreateDebugCacheFingerprint(op, inputs);
+                    cacheFingerprint = CreateDebugCacheFingerprint(effectiveOp, inputs);
                 }
                 else if (options.EnableIntermediateCache)
                 {
@@ -3537,7 +3581,7 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
                 }
 
                 // 执行算子
-                var opResult = await ExecuteOperatorInternalAsync(op, executor, inputs, cts.Token);
+                var opResult = await ExecuteOperatorInternalAsync(effectiveOp, executor, inputs, cts.Token);
                 var (normalizedOutputData, publicOutputData) = BuildDebugSnapshotAndPublicOutput(
                     opResult.OutputData,
                     options.ImageFormat,

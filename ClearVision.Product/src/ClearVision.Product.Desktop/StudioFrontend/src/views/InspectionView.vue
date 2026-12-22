@@ -147,6 +147,7 @@ async function handleRunSingle(): Promise<void> {
       flowData,
       expectedProjectRevision,
     });
+    void inspectionStore.loadRuntimeVariables(pid).catch(() => {});
   } catch (error) {
     if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required) {
       pushToast(describeApiError(error, '单次检测失败'), 'error');
@@ -170,6 +171,7 @@ async function handleRunSingleImage(payload: {
       flowData,
       expectedProjectRevision,
     });
+    void inspectionStore.loadRuntimeVariables(pid).catch(() => {});
   } catch (error) {
     if (!isStaleSessionError(error) && !inspectionStore.configureFinalDecisionPrompt?.required) {
       pushToast(describeApiError(error, `选图检测失败（${payload.fileName}）`), 'error');
@@ -202,6 +204,7 @@ async function handleStopRealtime(): Promise<void> {
   if (!pid) return;
   try {
     await inspectionStore.stopRealtime(pid);
+    void inspectionStore.loadRuntimeVariables(pid).catch(() => {});
     pushToast('连续检测已停止', 'info');
   } catch (error) {
     if (!isStaleSessionError(error)) {

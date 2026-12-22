@@ -28,6 +28,7 @@ import FinalDecisionDialog from '@/components/workspace/FinalDecisionDialog.vue'
 import TemplateLibraryDialog from '@/components/workspace/TemplateLibraryDialog.vue';
 import ExportRuntimePackageDialog from '@/components/projects/ExportRuntimePackageDialog.vue';
 import type { DecisionConfigurationDto } from '@/types/decision';
+import { normalizeGlobalVariableSchema } from '@/engine/features/global-variables/globalVariableStore.js';
 import type { ProjectGlobalVariableSchema } from '@/types/globalVariables';
 import type { FlowOperatorNode, OperatorMetadata, ProjectFlowData } from '@/types/studio';
 
@@ -102,6 +103,7 @@ function handleRestoreLocalDraft(): void {
   const restored = workspace.restoreLocalDraft();
   if (!restored) return;
   canvasFlow.value = JSON.parse(JSON.stringify(restored)) as ProjectFlowData;
+  canvasHostRef.value?.setGlobalVariableSchema(workspace.currentProject?.globalVariables ?? null);
   pushToast('已恢复本机未保存草稿', 'info');
 }
 
@@ -136,10 +138,44 @@ function handleApplyDecisionConfiguration(config: DecisionConfigurationDto | nul
 }
 
 function handleApplyTemplateFlow(payload: { template: FlowTemplateDto; flow: ProjectFlowData }): void {
-  canvasFlow.value = structuredClone(payload.flow);
+  const clonedFlow = structuredClone(payload.flow);
+  canvasFlow.value = clonedFlow;
   workspace.setSelectedNode(null);
-  workspace.markDirty();
-  pushToast(`已套用模板“${payload.template.name}”，请保存生效`, 'success', 2500);
+
+  let removedBindings = 0;
+  const existingGv = workspace.currentProject?.globalVariables;
+  if (existingGv) {
+    const normalized = normalizeGlobalVariableSchema(existingGv);
+    const nextOpIds = new Set(
+      (clonedFlow.operators ?? []).map((op) => String(op.id ?? '').toLowerCase()).filter(Boolean)
+    );
+    const keptSources = normalized.sourceBindings.filter((b) => nextOpIds.has(b.operatorId.toLowerCase()));
+    const keptTargets = normalized.targetBindings.filter((b) => nextOpIds.has(b.operatorId.toLowerCase()));
+    removedBindings =
+      (normalized.sourceBindings.length - keptSources.length) +
+      (normalized.targetBindings.length - keptTargets.length);
+    if (removedBindings > 0) {
+      const cleanedSchema = {
+        ...normalized,
+        sourceBindings: keptSources,
+        targetBindings: keptTargets,
+      } as unknown as Record<string, unknown>;
+      canvasHostRef.value?.setGlobalVariableSchema(cleanedSchema);
+      workspace.setGlobalVariables(cleanedSchema);
+    } else {
+      workspace.markDirty();
+    }
+  } else {
+    workspace.markDirty();
+  }
+
+  pushToast(
+    removedBindings > 0
+      ? `已套用模板“${payload.template.name}”，并清理 ${removedBindings} 项失效的全局变量绑定，请保存生效`
+      : `已套用模板“${payload.template.name}”，请保存生效`,
+    removedBindings > 0 ? 'warning' : 'success',
+    removedBindings > 0 ? 4000 : 2500
+  );
 }
 
 async function provideRuntimePackageFlow(): Promise<ProjectFlowData | undefined> {
