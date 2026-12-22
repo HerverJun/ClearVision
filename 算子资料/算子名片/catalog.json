@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T18:05:31.7475100+08:00",
-  "generationFingerprint": "1A75BB6630BF2C1A0E493EF02B844F69329FADF0DF3958A36ED64C8C7ED05C5D",
+  "generatedAt": "2026-12-22T18:14:29.7181578+08:00",
+  "generationFingerprint": "411061C5007F251B2D5F6AB7A0405A24A512DACFEB4B63C590F17AC0E64DFD64",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -56111,7 +56111,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "78C9629416757FB7B2B7B3F9BC5EA08A2CA6698430CD633D231641C9A0B859E5",
+      "generationFingerprint": "E3154D7978179294C24AD08104DC3A9D05AC1C7041C60D3F5E25D1B72E2E7640",
       "docPath": "算子资料/算子名片/StereoCalibration.md"
     },
     {

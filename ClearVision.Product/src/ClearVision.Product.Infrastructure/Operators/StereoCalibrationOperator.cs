@@ -1526,10 +1526,18 @@ public class StereoCalibrationOperator : OperatorBase
 
     private static string[] GetImageFiles(string folder)
     {
-        return Directory.GetFiles(folder, "*.png")
-            .Concat(Directory.GetFiles(folder, "*.jpg"))
-            .Concat(Directory.GetFiles(folder, "*.jpeg"))
-            .Concat(Directory.GetFiles(folder, "*.bmp"))
+        return Directory.GetFiles(folder, "*.*")
+            .Where(path =>
+            {
+                var ext = Path.GetExtension(path);
+                return ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".tif", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".tiff", StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 

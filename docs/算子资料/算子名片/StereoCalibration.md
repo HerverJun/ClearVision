@@ -119,7 +119,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`78C9629416757FB7B2B7B3F9BC5EA08A2CA6698430CD633D231641C9A0B859E5`
+- 组合指纹 (Generation Fingerprint)：`E3154D7978179294C24AD08104DC3A9D05AC1C7041C60D3F5E25D1B72E2E7640`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

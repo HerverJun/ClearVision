@@ -251,7 +251,7 @@ public class ImageAcquisitionOperatorContractTests
 
         var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
         {
-            ["FrameEnvelope"] = envelope
+            ["ProvidedFrameEnvelope"] = envelope
         });
 
         result.IsSuccess.Should().BeFalse();
