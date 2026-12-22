@@ -1,6 +1,3 @@
-using System.Collections;
-using System.Globalization;
-using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -19,7 +16,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "coordinate-transform",
     Keywords = new[] { "pixel", "world", "coordinate", "transform", "calibration", "ray-plane" },
-    Version = "1.0.1"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "多坐标系双向像素-世界映射（支持二维平面变换与三维相机射线-平面求交）",
@@ -33,6 +30,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "仅接受 Quality.Accepted 为 true 的 CalibrationBundleV2 标定包或已发布运行时标定资产。", "未提供输入图像时默认生成 640x480 黑色背景可视化预览图。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(PixelToWorldTransformImageContractProvider))]
+[OperatorGenerationDependency(typeof(PixelToWorldTransformCore))]
+[OperatorGenerationDependency(typeof(PixelToWorldTransformImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Helpers))]
+[OperatorGenerationDependency(typeof(CalibrationPlanarTransformRuntime))]
+[OperatorGenerationDependency(typeof(SpatialCalibrationTransformService))]
+[OperatorGenerationDependency(typeof(SpatialContextV1))]
+[OperatorGenerationDependency(typeof(FrameRefV1))]
+[OperatorGenerationDependency(typeof(SpatialTransform2DV1))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选背景图像；提供时在其上绘制输入点与转换结果可视化，并读取其关联的图像空间上下文（SpatialContext）。")]
 [InputPort("Points", "输入点集", PortDataType.PointList, IsRequired = false, Description = "待转换的二维或三维点列表；未连接时自动回退使用参数 InputPointX 与 InputPointY 构成单点输入。")]
 [InputPort("CalibrationData", "标定数据", PortDataType.String, IsRequired = false, Description = "通过质量门禁的 CalibrationBundleV2 JSON 字符串；未连接时可通过运行时标定资产 ID 或内联参数解析。")]
@@ -46,14 +55,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("UnitScale", "Unit Scale (mm per unit)", "double", DefaultValue = 1.0, Min = 0.0001, Max = 10000.0, Description = "每个标定世界坐标单位对应的毫米换算系数（mm/unit，范围 0.0001~10000.0，标定单位为 mm 时保持 1.0）。")]
 [OperatorParam("InputPointX", "Input Point X (Single Point Mode)", "double", DefaultValue = 0.0, Description = "未连接 Points 点集输入端口时，单点转换模式下使用的输入点 X 坐标（像素 px 或世界物理单位）。")]
 [OperatorParam("InputPointY", "Input Point Y (Single Point Mode)", "double", DefaultValue = 0.0, Description = "未连接 Points 点集输入端口时，单点转换模式下使用的输入点 Y 坐标（像素 px 或世界物理单位）。")]
-[OperatorParam("CalibrationAssetId", "Runtime Calibration Asset Id", "string", DefaultValue = "", Description = "未直接传入 CalibrationData 时，从工程运行时资产库检索标定包的标定资产 ID。")]
-[OperatorParam("CalibrationBundleId", "Runtime Calibration Bundle Id", "string", DefaultValue = "", Description = "未直接传入 CalibrationData 时，按指定标定包唯一 BundleId 精确绑定运行时标定数据。")]
+[OperatorParam("CalibrationAssetId", "Runtime Calibration Asset Id", "string", DefaultValue = "", IsRequired = false, Description = "未直接传入 CalibrationData 时，从工程运行时资产库检索标定包的标定资产 ID。")]
+[OperatorParam("CalibrationBundleId", "Runtime Calibration Bundle Id", "string", DefaultValue = "", IsRequired = false, Description = "未直接传入 CalibrationData 时，按指定标定包唯一 BundleId 精确绑定运行时标定数据。")]
 [OperatorParam("UseDistortion", "Use Distortion Model", "bool", DefaultValue = true, Description = "在三维相机射线投影/反投影路径中是否启用标定包内的镜头畸变模型（Brown-Conrady 或鱼眼 Kannala-Brandt）。")]
 [OperatorParam("GenerateReport", "Generate Accuracy Report", "bool", DefaultValue = true, Description = "是否对转换点执行正逆往返重投影自检并生成包含最大/平均往返残差的 AccuracyReport 精度报告。")]
 public class PixelToWorldTransformOperator : OperatorBase
 {
-    private const double Epsilon = 1e-12;
-    private static readonly HashSet<int> BrownConradyCoefficientLengths = new() { 4, 5, 8, 12, 14 };
+    private const double Epsilon = PixelToWorldTransformCore.Epsilon;
 
     public override OperatorType OperatorType => OperatorType.PixelToWorldTransform;
 
@@ -66,49 +74,52 @@ public class PixelToWorldTransformOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var transformMode = GetStringParam(@operator, "TransformMode", "PixelToWorld");
-        var isPixelToWorld = transformMode.Equals("PixelToWorld", StringComparison.OrdinalIgnoreCase);
-        var isWorldToPixel = transformMode.Equals("WorldToPixel", StringComparison.OrdinalIgnoreCase);
-        if (!isPixelToWorld && !isWorldToPixel)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!PixelToWorldTransformCore.TryParseParameters(@operator, out var parameters, out var paramError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("TransformMode must be PixelToWorld or WorldToPixel."));
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        var worldPlaneZ = GetDoubleParam(@operator, "WorldPlaneZ", 0.0);
-        var configuredUnitScale = GetDoubleParam(@operator, "UnitScale", 1.0);
-        var requestedInputFrame = GetStringParam(@operator, "InputFrame", "Auto");
-        var requestedOutputFrame = GetStringParam(@operator, "OutputFrame", "Auto");
-        var useDistortion = GetBoolParam(@operator, "UseDistortion", true);
-        var generateReport = GetBoolParam(@operator, "GenerateReport", true);
+        if (!PixelToWorldTransformCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        var isPixelToWorld = parameters.IsPixelToWorld;
+        var worldPlaneZ = parameters.WorldPlaneZ;
+        var configuredUnitScale = parameters.UnitScale;
+        var requestedInputFrame = parameters.InputFrame;
+        var requestedOutputFrame = parameters.OutputFrame;
+        var useDistortion = parameters.UseDistortion;
+        var generateReport = parameters.GenerateReport;
 
         if (!TryResolveCalibrationData(@operator, inputs, out var calibrationJson, out var runtimeCalibrationAsset, out var calibrationResolveError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(calibrationResolveError ?? "CalibrationBundleV2 data is required."));
         }
 
-        if (!CalibrationBundleV2Json.TryDeserialize(calibrationJson!, out var bundle, out var parseError))
+        if (!PixelToWorldTransformCore.TryValidateCalibrationBundleJson(calibrationJson, out var bundle, out var bundleError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure($"Invalid CalibrationBundleV2: {parseError}"));
-        }
-
-        if (!CalibrationBundleV2Json.TryRequireAccepted(bundle, out var acceptedError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(acceptedError));
+            return Task.FromResult(OperatorExecutionOutput.Failure(bundleError));
         }
 
         if (!SpatialCalibrationTransformService.TryResolveWorldUnitContract(
                 bundle.Unit,
                 configuredUnitScale,
-                IsParameterExplicitlyConfigured(@operator, "UnitScale"),
+                PixelToWorldTransformCore.IsParameterExplicitlyConfigured(@operator, "UnitScale"),
                 out var worldUnit,
                 out var unitError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(unitError));
         }
 
-        var unitScale = worldUnit.MillimetersPerUnit;
-
-        if (!TryGetInputPoints(@operator, inputs, out var inputPoints, out var pointError))
+        if (!TryGetInputPoints(parameters, inputs, out var inputPoints, out var pointError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(pointError));
         }
@@ -166,28 +177,8 @@ public class PixelToWorldTransformOperator : OperatorBase
             generateReport));
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var unitScale = GetDoubleParam(@operator, "UnitScale", 1.0);
-        if (unitScale <= 0 || !double.IsFinite(unitScale))
-        {
-            return ValidationResult.Invalid("UnitScale must be a positive finite number.");
-        }
-
-        var worldPlaneZ = GetDoubleParam(@operator, "WorldPlaneZ", 0.0);
-        if (!double.IsFinite(worldPlaneZ))
-        {
-            return ValidationResult.Invalid("WorldPlaneZ must be finite.");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private static bool IsParameterExplicitlyConfigured(Operator @operator, string parameterName)
-    {
-        return @operator.Parameters.Any(parameter =>
-            string.Equals(parameter.Name, parameterName, StringComparison.OrdinalIgnoreCase));
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        PixelToWorldTransformCore.ValidateParameters(@operator);
 
     private OperatorExecutionOutput ExecutePlanarPath(
         Operator @operator,
@@ -1035,31 +1026,8 @@ public class PixelToWorldTransformOperator : OperatorBase
         return true;
     }
 
-    private static bool MatricesEqual(double[][] left, double[][] right)
-    {
-        if (left.Length != right.Length)
-        {
-            return false;
-        }
-
-        for (var row = 0; row < left.Length; row++)
-        {
-            if (left[row].Length != right[row].Length)
-            {
-                return false;
-            }
-
-            for (var column = 0; column < left[row].Length; column++)
-            {
-                if (Math.Abs(left[row][column] - right[row][column]) > Epsilon)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
-    }
+    private static bool MatricesEqual(double[][] left, double[][] right) =>
+        PixelToWorldTransformCore.MatricesEqual(left, right);
 
     private static bool TryGetInputValue(
         IReadOnlyDictionary<string, object> inputs,
@@ -1382,71 +1350,196 @@ public class PixelToWorldTransformOperator : OperatorBase
         };
     }
 
-    private static double ComputePercentile(IReadOnlyList<double> values, double percentile)
-    {
-        if (values.Count == 0)
-        {
-            return 0.0;
-        }
+    private static double ComputePercentile(IReadOnlyList<double> values, double percentile) =>
+        PixelToWorldTransformCore.ComputePercentile(values, percentile);
 
-        var ordered = values.OrderBy(static value => value).ToArray();
-        if (ordered.Length == 1)
-        {
-            return ordered[0];
-        }
-
-        var position = Math.Clamp(percentile, 0.0, 1.0) * (ordered.Length - 1);
-        var lower = (int)Math.Floor(position);
-        var upper = (int)Math.Ceiling(position);
-        if (lower == upper)
-        {
-            return ordered[lower];
-        }
-
-        var ratio = position - lower;
-        return ordered[lower] * (1.0 - ratio) + ordered[upper] * ratio;
-    }
-
-    private Mat DrawVisualization(
+    private static Mat DrawVisualization(
         Mat source,
         IReadOnlyList<Point3d> inputPoints,
         IReadOnlyList<Point3d> outputPoints,
         string transformMode)
     {
-        var result = source.Clone();
-        for (var i = 0; i < inputPoints.Count && i < outputPoints.Count; i++)
+        var result = EnsureDepthSafeBgr8Canvas(source);
+        try
         {
-            var x = (int)Math.Round(inputPoints[i].X);
-            var y = (int)Math.Round(inputPoints[i].Y);
-            Cv2.Circle(result, new Point(x, y), 4, new Scalar(0, 0, 255), -1);
-            var label = transformMode.Equals("PixelToWorld", StringComparison.OrdinalIgnoreCase)
-                ? $"W({outputPoints[i].X:F2},{outputPoints[i].Y:F2})"
-                : $"P({outputPoints[i].X:F1},{outputPoints[i].Y:F1})";
-            Cv2.PutText(
+            var isPixelToWorld = transformMode.Equals("PixelToWorld", StringComparison.OrdinalIgnoreCase);
+            for (var i = 0; i < inputPoints.Count && i < outputPoints.Count; i++)
+            {
+                var x = (int)Math.Round(inputPoints[i].X);
+                var y = (int)Math.Round(inputPoints[i].Y);
+                DrawSafeCross(result, new Point(x, y), 4, new Scalar(0, 0, 255), 2);
+                var label = isPixelToWorld
+                    ? $"W({outputPoints[i].X:F2},{outputPoints[i].Y:F2})"
+                    : $"P({outputPoints[i].X:F1},{outputPoints[i].Y:F1})";
+                DrawSafeText(
+                    result,
+                    label,
+                    new Point(x + 6, y - 6),
+                    HersheyFonts.HersheySimplex,
+                    0.4,
+                    new Scalar(0, 255, 0),
+                    1);
+            }
+
+            DrawSafeText(
                 result,
-                label,
-                new Point(x + 6, y - 6),
+                $"Mode: {transformMode}",
+                new Point(10, 25),
                 HersheyFonts.HersheySimplex,
-                0.4,
-                new Scalar(0, 255, 0),
-                1);
+                0.6,
+                new Scalar(255, 255, 0),
+                2);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
         }
 
-        Cv2.PutText(
-            result,
-            $"Mode: {transformMode}",
-            new Point(10, 25),
-            HersheyFonts.HersheySimplex,
-            0.6,
-            new Scalar(255, 255, 0),
-            2);
-        return result;
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        using var gray8 = ConvertLumaTo8U(luma);
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
     }
 
-    private static bool IsSupportedPlanarKind(CalibrationKindV2 kind)
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
     {
-        return kind == CalibrationKindV2.PlanarTransform2D || kind == CalibrationKindV2.RigidTransform2D;
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            var luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
+        }
     }
+
+    private static Mat ConvertLumaTo8U(Mat luma)
+    {
+        if (luma.Type() == MatType.CV_8UC1)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        var gray8 = new Mat();
+        try
+        {
+            if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+                return gray8;
+            }
+
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+                return gray8;
+            }
+
+            // Overflow-safe half-scaling for extreme CV_64F dynamic ranges (e.g. ±1e308).
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsFinite(halfRange) && double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                return gray8;
+            }
+
+            Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            return gray8;
+        }
+        catch
+        {
+            gray8.Dispose();
+            throw;
+        }
+    }
+
+    private static void DrawSafeCross(Mat canvas, Point center, int halfSize, Scalar color, int thickness)
+    {
+        DrawSafeLineSegment(canvas, center.X - halfSize, center.Y, center.X + halfSize, center.Y, color, thickness);
+        DrawSafeLineSegment(canvas, center.X, center.Y - halfSize, center.X, center.Y + halfSize, color, thickness);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        var pad = Math.Max(2, thickness);
+        var minX = Math.Max(0, Math.Min(x1, x2) - pad);
+        var minY = Math.Max(0, Math.Min(y1, y2) - pad);
+        var maxX = Math.Min(canvas.Width, Math.Max(x1, x2) + pad + 1);
+        var maxY = Math.Min(canvas.Height, Math.Max(y1, y2) + pad + 1);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.Line(
+            local,
+            new Point(x1 - minX, y1 - minY),
+            new Point(x2 - minX, y2 - minY),
+            color,
+            thickness);
+    }
+
+    private static void DrawSafeText(Mat canvas, string text, Point org, HersheyFonts fontFace, double fontScale, Scalar color, int thickness)
+    {
+        var size = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, org.X - pad);
+        var minY = Math.Max(0, org.Y - size.Height - pad);
+        var maxX = Math.Min(canvas.Width, org.X + size.Width + pad);
+        var maxY = Math.Min(canvas.Height, org.Y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(org.X - minX, org.Y - minY), fontFace, fontScale, color, thickness);
+    }
+
+    private static bool IsSupportedPlanarKind(CalibrationKindV2 kind) =>
+        PixelToWorldTransformCore.IsSupportedPlanarKind(kind);
 
     private bool TryResolveCalibrationData(
         Operator @operator,
@@ -1459,7 +1552,7 @@ public class PixelToWorldTransformOperator : OperatorBase
         runtimeCalibrationAsset = null;
         error = null;
         if (inputs != null &&
-            TryGetInputValue(inputs, "CalibrationData", out var dataObj) &&
+            TryGetInputValue(inputs, PixelToWorldTransformCore.CalibrationDataPortName, out var dataObj) &&
             dataObj is string inlineData &&
             !string.IsNullOrWhiteSpace(inlineData))
         {
@@ -1467,7 +1560,7 @@ public class PixelToWorldTransformOperator : OperatorBase
             return true;
         }
 
-        var inlineParameterData = GetStringParam(@operator, "CalibrationData", string.Empty);
+        var inlineParameterData = PixelToWorldTransformCore.ReadOptionalStringParam(@operator, PixelToWorldTransformCore.CalibrationDataPortName);
         if (!string.IsNullOrWhiteSpace(inlineParameterData))
         {
             calibrationData = inlineParameterData;
@@ -1546,7 +1639,7 @@ public class PixelToWorldTransformOperator : OperatorBase
         return true;
     }
 
-    private string ReadStringInputOrParameter(
+    private static string ReadStringInputOrParameter(
         Operator @operator,
         Dictionary<string, object>? inputs,
         params string[] names)
@@ -1556,7 +1649,7 @@ public class PixelToWorldTransformOperator : OperatorBase
             foreach (var name in names)
             {
                 if (TryGetInputValue(inputs, name, out var value) &&
-                    TryReadNonEmptyString(value, out var text))
+                    PixelToWorldTransformCore.TryReadNonEmptyString(value, out var text))
                 {
                     return text;
                 }
@@ -1565,7 +1658,7 @@ public class PixelToWorldTransformOperator : OperatorBase
 
         foreach (var name in names)
         {
-            var value = GetStringParam(@operator, name, string.Empty);
+            var value = PixelToWorldTransformCore.ReadOptionalStringParam(@operator, name);
             if (!string.IsNullOrWhiteSpace(value))
             {
                 return value.Trim();
@@ -1575,22 +1668,8 @@ public class PixelToWorldTransformOperator : OperatorBase
         return string.Empty;
     }
 
-    private static bool TryReadNonEmptyString(object? value, out string text)
-    {
-        text = value switch
-        {
-            null => string.Empty,
-            string raw => raw.Trim(),
-            JsonElement { ValueKind: JsonValueKind.String } element => element.GetString()?.Trim() ?? string.Empty,
-            JsonElement { ValueKind: JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False } element => element.ToString().Trim(),
-            _ => value.ToString()?.Trim() ?? string.Empty
-        };
-
-        return !string.IsNullOrWhiteSpace(text);
-    }
-
-    private bool TryGetInputPoints(
-        Operator @operator,
+    private static bool TryGetInputPoints(
+        PixelToWorldTransformParameters parameters,
         Dictionary<string, object>? inputs,
         out List<Point3d> points,
         out string error)
@@ -1598,11 +1677,17 @@ public class PixelToWorldTransformOperator : OperatorBase
         points = new List<Point3d>();
         error = string.Empty;
 
-        if (inputs != null && inputs.TryGetValue("Points", out var rawPoints) && rawPoints != null)
+        if (inputs != null && inputs.TryGetValue(PixelToWorldTransformCore.PointsPortName, out var rawPoints) && rawPoints != null)
         {
-            if (!TryAppendInputPoints(rawPoints, points, out error))
+            var managedPoints = new List<ManagedPoint3D>();
+            if (!PixelToWorldTransformCore.TryAppendInputPoints(rawPoints, managedPoints, out error))
             {
                 return false;
+            }
+
+            foreach (var mp in managedPoints)
+            {
+                points.Add(new Point3d(mp.X, mp.Y, mp.Z));
             }
         }
 
@@ -1611,467 +1696,14 @@ public class PixelToWorldTransformOperator : OperatorBase
             return true;
         }
 
-        if (inputs != null && inputs.ContainsKey("Points"))
+        if (inputs != null && inputs.ContainsKey(PixelToWorldTransformCore.PointsPortName))
         {
             error = "Points input is provided but contains no valid points.";
             return false;
         }
 
-        var x = GetDoubleParam(@operator, "InputPointX", 0.0);
-        var y = GetDoubleParam(@operator, "InputPointY", 0.0);
-        points.Add(new Point3d(x, y, 0));
+        points.Add(new Point3d(parameters.InputPointX, parameters.InputPointY, 0));
         return true;
-    }
-
-    private static bool TryAppendInputPoints(
-        object rawPoints,
-        ICollection<Point3d> output,
-        out string error)
-    {
-        error = string.Empty;
-
-        if (rawPoints is IEnumerable<Position> positions)
-        {
-            foreach (var position in positions)
-            {
-                output.Add(new Point3d(position.X, position.Y, 0));
-            }
-
-            return true;
-        }
-
-        if (rawPoints is IEnumerable<Point2f> point2Fs)
-        {
-            foreach (var point in point2Fs)
-            {
-                output.Add(new Point3d(point.X, point.Y, 0));
-            }
-
-            return true;
-        }
-
-        if (rawPoints is IEnumerable<Point3f> point3Fs)
-        {
-            foreach (var point in point3Fs)
-            {
-                output.Add(new Point3d(point.X, point.Y, point.Z));
-            }
-
-            return true;
-        }
-
-        if (rawPoints is IEnumerable<Point3d> point3Ds)
-        {
-            foreach (var point in point3Ds)
-            {
-                output.Add(point);
-            }
-
-            return true;
-        }
-
-        if (rawPoints is string json && !string.IsNullOrWhiteSpace(json))
-        {
-            return TryAppendPointsFromJson(json, output, out error);
-        }
-
-        if (rawPoints is IEnumerable enumerable)
-        {
-            var index = 0;
-            foreach (var item in enumerable)
-            {
-                if (!TryAppendPointObject(item, output, out error))
-                {
-                    error = $"Points[{index}]: {error}";
-                    return false;
-                }
-
-                index++;
-            }
-
-            return true;
-        }
-
-        error = $"Unsupported Points input type: {rawPoints.GetType().Name}.";
-        return false;
-    }
-
-    private static bool TryAppendPointObject(object? item, ICollection<Point3d> output, out string error)
-    {
-        error = string.Empty;
-        switch (item)
-        {
-            case Position pos:
-                output.Add(new Point3d(pos.X, pos.Y, 0));
-                return true;
-            case Point3d p3d:
-                output.Add(p3d);
-                return true;
-            case Point2f p2f:
-                output.Add(new Point3d(p2f.X, p2f.Y, 0));
-                return true;
-            case Point3f p3f:
-                output.Add(new Point3d(p3f.X, p3f.Y, p3f.Z));
-                return true;
-            case JsonElement element:
-                return TryAppendPointFromJsonElement(element, output, out error);
-            case IDictionary<string, object> dictionary:
-                return TryAppendPointFromDictionary(dictionary, output, out error);
-            case null:
-                error = "Point item is null.";
-                return false;
-        }
-
-        if (item is IEnumerable numericTuple && item is not string)
-        {
-            var values = new List<double>();
-            var index = 0;
-            foreach (var coordinate in numericTuple)
-            {
-                try
-                {
-                    values.Add(Convert.ToDouble(coordinate, CultureInfo.InvariantCulture));
-                }
-                catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
-                {
-                    error = $"Point coordinate [{index}] must be numeric: {ex.Message}";
-                    return false;
-                }
-
-                index++;
-            }
-
-            if (values.Count < 2)
-            {
-                error = "Point numeric sequence must contain at least X and Y.";
-                return false;
-            }
-
-            return TryAppendPointFromScalars(
-                values[0],
-                values[1],
-                values.Count >= 3 ? values[2] : null,
-                output,
-                out error);
-        }
-
-        var type = item.GetType();
-        var x = type.GetProperty("X")?.GetValue(item);
-        var y = type.GetProperty("Y")?.GetValue(item);
-        var z = type.GetProperty("Z")?.GetValue(item);
-        if (x == null || y == null)
-        {
-            error = $"Unsupported point item type '{type.Name}'.";
-            return false;
-        }
-
-        return TryAppendPointFromScalars(x, y, z, output, out error);
-    }
-
-    private static bool TryAppendPointFromDictionary(
-        IDictionary<string, object> dictionary,
-        ICollection<Point3d> output,
-        out string error)
-    {
-        error = string.Empty;
-        var x = TryGetDictionaryValue(dictionary, "X", out var rawX) ? rawX : null;
-        var y = TryGetDictionaryValue(dictionary, "Y", out var rawY) ? rawY : null;
-        var z = TryGetDictionaryValue(dictionary, "Z", out var rawZ) ? rawZ : null;
-        if (x == null || y == null)
-        {
-            error = "Point object must contain X and Y.";
-            return false;
-        }
-
-        return TryAppendPointFromScalars(x, y, z, output, out error);
-    }
-
-    private static bool TryGetDictionaryValue(IDictionary<string, object> dictionary, string key, out object? value)
-    {
-        foreach (var pair in dictionary)
-        {
-            if (pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
-            {
-                value = pair.Value;
-                return true;
-            }
-        }
-
-        value = null;
-        return false;
-    }
-
-    private static bool TryAppendPointFromScalars(
-        object rawX,
-        object rawY,
-        object? rawZ,
-        ICollection<Point3d> output,
-        out string error)
-    {
-        error = string.Empty;
-        try
-        {
-            if (!TryConvertCoordinate(rawX, out var x, out var xError))
-            {
-                error = $"X {xError}";
-                return false;
-            }
-
-            if (!TryConvertCoordinate(rawY, out var y, out var yError))
-            {
-                error = $"Y {yError}";
-                return false;
-            }
-
-            var z = 0.0;
-            if (rawZ != null && !TryConvertCoordinate(rawZ, out z, out var zError))
-            {
-                error = $"Z {zError}";
-                return false;
-            }
-
-            if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z))
-            {
-                error = "Point coordinates must be finite.";
-                return false;
-            }
-
-            output.Add(new Point3d(x, y, z));
-            return true;
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
-        {
-            error = $"Point coordinates must be numeric: {ex.Message}";
-            return false;
-        }
-    }
-
-    private static bool TryConvertCoordinate(object raw, out double value, out string error)
-    {
-        value = 0.0;
-        error = string.Empty;
-
-        if (raw is JsonElement element)
-        {
-            if (element.ValueKind == JsonValueKind.Number)
-            {
-                value = element.GetDouble();
-                return double.IsFinite(value) || Fail("must be finite.", out error);
-            }
-
-            if (element.ValueKind == JsonValueKind.String &&
-                double.TryParse(element.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed) &&
-                double.IsFinite(parsed))
-            {
-                value = parsed;
-                return true;
-            }
-
-            error = "must be a valid number.";
-            return false;
-        }
-
-        try
-        {
-            value = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
-            return true;
-        }
-        catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException)
-        {
-            error = $"must be numeric: {ex.Message}";
-            return false;
-        }
-
-        static bool Fail(string message, out string failure)
-        {
-            failure = message;
-            return false;
-        }
-    }
-
-    private static bool TryAppendPointFromJsonElement(
-        JsonElement item,
-        ICollection<Point3d> output,
-        out string error)
-    {
-        error = string.Empty;
-        if (item.ValueKind == JsonValueKind.Array)
-        {
-            var values = new List<double>();
-            foreach (var coordinate in item.EnumerateArray())
-            {
-                if (coordinate.ValueKind != JsonValueKind.Number)
-                {
-                    error = "Point array coordinates must be numbers.";
-                    return false;
-                }
-
-                values.Add(coordinate.GetDouble());
-            }
-
-            if (values.Count < 2)
-            {
-                error = "Point array must contain at least X and Y.";
-                return false;
-            }
-
-            return TryAppendPointFromScalars(
-                values[0],
-                values[1],
-                values.Count >= 3 ? values[2] : null,
-                output,
-                out error);
-        }
-
-        if (item.ValueKind != JsonValueKind.Object)
-        {
-            error = "Point item must be an object.";
-            return false;
-        }
-
-        if (!TryReadNumberAny(item, ["X", "Item0"], required: true, out var x, out var xError))
-        {
-            error = $"X {xError}";
-            return false;
-        }
-
-        if (!TryReadNumberAny(item, ["Y", "Item1"], required: true, out var y, out var yError))
-        {
-            error = $"Y {yError}";
-            return false;
-        }
-
-        var z = 0.0;
-        if (!TryReadNumberAny(item, ["Z", "Item2"], required: false, out z, out var zError))
-        {
-            error = $"Z {zError}";
-            return false;
-        }
-
-        output.Add(new Point3d(x, y, z));
-        return true;
-    }
-
-    private static bool TryAppendPointsFromJson(string json, ICollection<Point3d> output, out string error)
-    {
-        error = string.Empty;
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-            {
-                error = "Points JSON must be an array of point objects.";
-                return false;
-            }
-
-            var index = 0;
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                {
-                    error = $"Points[{index}] must be an object.";
-                    return false;
-                }
-
-                if (!TryAppendPointFromJsonElement(item, output, out var itemError))
-                {
-                    error = $"Points[{index}]: {itemError}";
-                    return false;
-                }
-
-                index++;
-            }
-
-            if (index == 0)
-            {
-                error = "Points JSON must contain at least one point.";
-                return false;
-            }
-
-            return true;
-        }
-        catch (JsonException ex)
-        {
-            error = $"Invalid Points JSON: {ex.Message}";
-            return false;
-        }
-    }
-
-    private static bool TryReadNumber(
-        JsonElement obj,
-        string name,
-        bool required,
-        out double value,
-        out string error)
-    {
-        value = 0;
-        error = string.Empty;
-        foreach (var property in obj.EnumerateObject())
-        {
-            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (property.Value.ValueKind == JsonValueKind.Number)
-            {
-                var parsed = property.Value.GetDouble();
-                if (!double.IsFinite(parsed))
-                {
-                    error = "must be finite.";
-                    return false;
-                }
-
-                value = parsed;
-                return true;
-            }
-
-            if (property.Value.ValueKind == JsonValueKind.String &&
-                double.TryParse(property.Value.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var fromString) &&
-                double.IsFinite(fromString))
-            {
-                value = fromString;
-                return true;
-            }
-
-            error = "must be a valid number.";
-            return false;
-        }
-
-        if (required)
-        {
-            error = "is required.";
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool TryReadNumberAny(
-        JsonElement obj,
-        IReadOnlyList<string> names,
-        bool required,
-        out double value,
-        out string error)
-    {
-        foreach (var name in names)
-        {
-            if (TryReadNumber(obj, name, required: true, out value, out error))
-            {
-                return true;
-            }
-
-            if (!error.Contains("is required", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        value = 0;
-        error = required
-            ? $"is required; expected one of {string.Join("/", names)}."
-            : string.Empty;
-        return !required;
     }
 
     private static bool TryResolveRayPlaneCalibrationFrames(
@@ -2243,47 +1875,23 @@ public class PixelToWorldTransformOperator : OperatorBase
         out string error)
     {
         worldPoint = default;
-        error = string.Empty;
-
         if (!TryResolveNormalizedCameraPoint(context, distortion, pixelX, pixelY, out var normalized, out error))
         {
             return false;
         }
 
-        var rayCamera = Normalize(new Point3d(normalized.X, normalized.Y, 1.0));
-
-        var rayWorld = TransformDirection(context.CameraToWorld, rayCamera);
-        if (Math.Abs(rayWorld.Z) <= Epsilon)
+        if (!PixelToWorldTransformCore.TryIntersectRayWithWorldPlane(
+                context.CameraToWorld,
+                normalized.X,
+                normalized.Y,
+                worldPlaneZ,
+                out var managedWorld,
+                out error))
         {
-            error = "Ray is parallel to the target world plane.";
             return false;
         }
 
-        var cameraCenter = TransformPoint(context.CameraToWorld, new Point3d(0, 0, 0));
-        var scale = (worldPlaneZ - cameraCenter.Z) / rayWorld.Z;
-        if (!double.IsFinite(scale))
-        {
-            error = "Ray-plane intersection scale is not finite.";
-            return false;
-        }
-
-        if (scale <= Epsilon)
-        {
-            error = "Ray-plane intersection is behind the camera or too close to be numerically stable.";
-            return false;
-        }
-
-        worldPoint = new Point3d(
-            cameraCenter.X + scale * rayWorld.X,
-            cameraCenter.Y + scale * rayWorld.Y,
-            worldPlaneZ);
-
-        if (!IsFinite(worldPoint))
-        {
-            error = "Computed world point is not finite.";
-            return false;
-        }
-
+        worldPoint = new Point3d(managedWorld.X, managedWorld.Y, managedWorld.Z);
         return true;
     }
 
@@ -2307,7 +1915,7 @@ public class PixelToWorldTransformOperator : OperatorBase
             return true;
         }
 
-        if (!CalibrationBundleV2Helpers.IsFiniteVector(distortion.Coefficients))
+        if (!PixelToWorldTransformCore.IsFiniteVector(distortion.Coefficients))
         {
             error = "Distortion coefficients contain NaN or Infinity.";
             return false;
@@ -2316,9 +1924,9 @@ public class PixelToWorldTransformOperator : OperatorBase
         switch (distortion.Model)
         {
             case DistortionModelV2.BrownConrady:
-                if (!BrownConradyCoefficientLengths.Contains(distortion.Coefficients.Length))
+                if (!PixelToWorldTransformCore.IsValidBrownConradyCoeffLength(distortion.Coefficients.Length))
                 {
-                    error = $"BrownConrady distortion in ray-plane path requires one of coefficient lengths: {string.Join(", ", BrownConradyCoefficientLengths.OrderBy(v => v))}.";
+                    error = "BrownConrady distortion in ray-plane path requires one of coefficient lengths: 4, 5, 8, 12, 14.";
                     return false;
                 }
 
@@ -2521,74 +2129,18 @@ public class PixelToWorldTransformOperator : OperatorBase
 
     private static Point3d TransformPoint(double[][] matrix, Point3d point)
     {
-        var x = matrix[0][0] * point.X + matrix[0][1] * point.Y + matrix[0][2] * point.Z + matrix[0][3];
-        var y = matrix[1][0] * point.X + matrix[1][1] * point.Y + matrix[1][2] * point.Z + matrix[1][3];
-        var z = matrix[2][0] * point.X + matrix[2][1] * point.Y + matrix[2][2] * point.Z + matrix[2][3];
-        var w = matrix[3][0] * point.X + matrix[3][1] * point.Y + matrix[3][2] * point.Z + matrix[3][3];
-        if (Math.Abs(w) <= Epsilon)
-        {
-            return new Point3d(double.NaN, double.NaN, double.NaN);
-        }
-
-        return new Point3d(x / w, y / w, z / w);
+        var transformed = PixelToWorldTransformCore.TransformPoint(matrix, new ManagedPoint3D(point.X, point.Y, point.Z));
+        return new Point3d(transformed.X, transformed.Y, transformed.Z);
     }
 
-    private static Point3d TransformDirection(double[][] matrix, Point3d direction)
-    {
-        var x = matrix[0][0] * direction.X + matrix[0][1] * direction.Y + matrix[0][2] * direction.Z;
-        var y = matrix[1][0] * direction.X + matrix[1][1] * direction.Y + matrix[1][2] * direction.Z;
-        var z = matrix[2][0] * direction.X + matrix[2][1] * direction.Y + matrix[2][2] * direction.Z;
-        return Normalize(new Point3d(x, y, z));
-    }
+    private static bool TryInvert4x4(double[][] matrix, out double[][] inverse) =>
+        PixelToWorldTransformCore.TryInvert4x4(matrix, out inverse);
 
-    private static Point3d Normalize(Point3d vector)
-    {
-        var norm = Math.Sqrt(vector.X * vector.X + vector.Y * vector.Y + vector.Z * vector.Z);
-        if (norm <= Epsilon)
-        {
-            return new Point3d(double.NaN, double.NaN, double.NaN);
-        }
+    private static bool IsFinite(Point3d point) =>
+        double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
 
-        return new Point3d(vector.X / norm, vector.Y / norm, vector.Z / norm);
-    }
-
-    private static bool TryInvert4x4(double[][] matrix, out double[][] inverse)
-    {
-        inverse = Array.Empty<double[]>();
-        try
-        {
-            using var mat = CalibrationBundleV2Helpers.ToMat(matrix);
-            using var inv = new Mat();
-            var invertResult = Cv2.Invert(mat, inv, DecompTypes.LU);
-            if (Math.Abs(invertResult) <= Epsilon)
-            {
-                return false;
-            }
-
-            inverse = CalibrationBundleV2Helpers.ToJaggedMatrix(inv);
-            return CalibrationBundleV2Json.HasMatrix(inverse, 4, 4) && CalibrationBundleV2Helpers.IsFiniteMatrix(inverse);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool IsFinite(Point3d point)
-    {
-        return double.IsFinite(point.X) && double.IsFinite(point.Y) && double.IsFinite(point.Z);
-    }
-
-    private static double[][] CloneMatrix(double[][] source)
-    {
-        var clone = new double[source.Length][];
-        for (var i = 0; i < source.Length; i++)
-        {
-            clone[i] = source[i].ToArray();
-        }
-
-        return clone;
-    }
+    private static double[][] CloneMatrix(double[][] source) =>
+        PixelToWorldTransformCore.CloneMatrix(source);
 
     private static bool TryMapRayPlaneFrame(string? frame, out RayPlaneFrame mapped)
     {

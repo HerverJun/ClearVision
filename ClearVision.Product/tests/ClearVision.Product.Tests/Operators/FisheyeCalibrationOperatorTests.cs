@@ -357,6 +357,189 @@ public class FisheyeCalibrationOperatorTests
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void OperatorMeta_Version_ShouldBe130_AndImageContractShouldHave28Variants()
+    {
+        var meta = typeof(FisheyeCalibrationOperator)
+            .GetCustomAttributes(typeof(ClearVision.Product.Core.Attributes.OperatorMetaAttribute), false)
+            .Cast<ClearVision.Product.Core.Attributes.OperatorMetaAttribute>()
+            .Single();
+        meta.Version.Should().Be("1.3.0");
+
+        var contracts = ClearVision.Product.Core.Services.OperatorImageContractResolver.Resolve(
+            typeof(FisheyeCalibrationOperator),
+            OperatorType.FisheyeCalibration);
+        contracts.Should().HaveCount(1);
+        contracts[0].Variants.Should().HaveCount(28);
+        contracts[0].Variants.Should().NotContain(v => v.Admission == ClearVision.Product.Core.Services.ImageContractAdmission.Unknown);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaseVariantImagePort_ShouldNormalizeAndSucceed()
+    {
+        var op = CreateSingleImageOperator();
+        using var chessboard = CreateChessboardImage(9, 6, 40);
+        chessboard.AddRef();
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["image"] = chessboard
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Found"].Should().Be(true);
+        inputs.Should().ContainKey("Image");
+        inputs.Should().NotContainKey("image");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseImagePorts_ShouldFail()
+    {
+        var op = CreateSingleImageOperator();
+        using var img1 = CreateChessboardImage(9, 6, 40);
+        using var img2 = CreateChessboardImage(9, 6, 40);
+        img1.AddRef();
+        img2.AddRef();
+        var inputs = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Image"] = img1,
+            ["image"] = img2
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Image");
+    }
+
+    [Theory]
+    [InlineData("CV_16UC1", 1, 257.0)]
+    [InlineData("CV_16UC3", 3, 257.0)]
+    [InlineData("CV_16SC1", 1, 100.0)]
+    [InlineData("CV_16SC3", 3, 100.0)]
+    [InlineData("CV_16SC4", 4, 100.0)]
+    [InlineData("CV_32FC1", 1, 1.0 / 255.0)]
+    [InlineData("CV_32FC3", 3, 1.0 / 255.0)]
+    [InlineData("CV_64FC1", 1, 1.0 / 255.0)]
+    [InlineData("CV_64FC3", 3, 1.0 / 255.0)]
+    [InlineData("CV_64FC4", 4, 1.0 / 255.0)]
+    public async Task ExecuteAsync_SingleImage_WithAdmittedDepthAndChannels_ShouldDetectChessboard(
+        string matTypeName,
+        int channels,
+        double scale)
+    {
+        var op = CreateSingleImageOperator();
+        using var baseBoard = CreateChessboardImage(9, 6, 40);
+        using var converted = new Mat();
+        using var sourceMat = channels switch
+        {
+            1 => ConvertToSingleChannel(baseBoard.GetMat()),
+            4 => ConvertToBgra(baseBoard.GetMat()),
+            _ => baseBoard.GetMat().Clone()
+        };
+        sourceMat.ConvertTo(converted, ParseMatType(matTypeName), scale);
+        using var wrapper = new ImageWrapper(converted.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Found"].Should().Be(true);
+        Convert.ToInt32(result.OutputData["CornerCount"]).Should().Be(54);
+        var outImage = result.OutputData["Image"].Should().BeOfType<ImageWrapper>().Subject;
+        outImage.GetMat().Type().Should().Be(MatType.CV_8UC3);
+    }
+
+    [Theory]
+    [InlineData("CV_32FC1", float.NaN)]
+    [InlineData("CV_32FC3", float.PositiveInfinity)]
+    [InlineData("CV_64FC1", double.NaN)]
+    [InlineData("CV_64FC3", double.NegativeInfinity)]
+    public async Task ExecuteAsync_SingleImage_WithNonFiniteFloatInput_ShouldFailContract(
+        string matTypeName,
+        double badValue)
+    {
+        var op = CreateSingleImageOperator();
+        var mt = ParseMatType(matTypeName);
+        using var mat = new Mat(120, 120, mt, Scalar.All(0.5));
+        if (mt.Depth == MatType.CV_32F)
+        {
+            if (mt.Channels == 1)
+                mat.Set(10, 10, (float)badValue);
+            else
+                mat.Set(10, 10, new Vec3f((float)badValue, 0.5f, 0.5f));
+        }
+        else
+        {
+            if (mt.Channels == 1)
+                mat.Set(10, 10, badValue);
+            else
+                mat.Set(10, 10, new Vec3d(badValue, 0.5, 0.5));
+        }
+
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Theory]
+    [InlineData("CV_8SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_32SC1", "IMAGE_DEPTH_UNSUPPORTED")]
+    [InlineData("CV_8UC2", "IMAGE_CHANNELS_UNSUPPORTED")]
+    [InlineData("CV_32FC2", "IMAGE_CHANNELS_UNSUPPORTED")]
+    public async Task ExecuteAsync_SingleImage_WithUnsupportedDepthOrChannels_ShouldFailContract(
+        string matTypeName,
+        string expectedFailureCode)
+    {
+        var op = CreateSingleImageOperator();
+        using var mat = new Mat(64, 64, ParseMatType(matTypeName), Scalar.All(0));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(expectedFailureCode);
+    }
+
+    private static MatType ParseMatType(string matTypeName) => matTypeName switch
+    {
+        "CV_8SC1" => MatType.CV_8SC1,
+        "CV_8UC2" => MatType.CV_8UC2,
+        "CV_16UC1" => MatType.CV_16UC1,
+        "CV_16UC3" => MatType.CV_16UC3,
+        "CV_16SC1" => MatType.CV_16SC1,
+        "CV_16SC3" => MatType.CV_16SC3,
+        "CV_16SC4" => MatType.CV_16SC4,
+        "CV_32SC1" => MatType.CV_32SC1,
+        "CV_32FC1" => MatType.CV_32FC1,
+        "CV_32FC2" => MatType.CV_32FC2,
+        "CV_32FC3" => MatType.CV_32FC3,
+        "CV_64FC1" => MatType.CV_64FC1,
+        "CV_64FC3" => MatType.CV_64FC3,
+        "CV_64FC4" => MatType.CV_64FC4,
+        _ => throw new ArgumentOutOfRangeException(nameof(matTypeName), matTypeName, "Unsupported test MatType.")
+    };
+
+    private static Mat ConvertToSingleChannel(Mat bgr)
+    {
+        var gray = new Mat();
+        Cv2.CvtColor(bgr, gray, ColorConversionCodes.BGR2GRAY);
+        return gray;
+    }
+
+    private static Mat ConvertToBgra(Mat bgr)
+    {
+        var bgra = new Mat();
+        Cv2.CvtColor(bgr, bgra, ColorConversionCodes.BGR2BGRA);
+        return bgra;
+    }
+
     private static Operator CreateSingleImageOperator()
     {
         var op = new Operator("FisheyeCalibration", OperatorType.FisheyeCalibration, 0, 0);

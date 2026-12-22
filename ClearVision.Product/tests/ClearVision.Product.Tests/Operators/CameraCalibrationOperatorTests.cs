@@ -337,6 +337,166 @@ public class CameraCalibrationOperatorTests
         _operator.ValidateParameters(op).IsValid.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidMinValidImages_ShouldFailValidation()
+    {
+        var op = CreateSingleImageOperator();
+        op.AddParameter(TestHelpers.CreateParameter("MinValidImages", 2, "int"));
+
+        var result = await _operator.ExecuteAsync(op, null);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("MinValidImages");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseInsensitiveImagePort_ShouldFail()
+    {
+        var op = CreateSingleImageOperator();
+        using var mat = new Mat(64, 64, MatType.CV_8UC1, Scalar.All(128));
+        using var img1 = new ImageWrapper(mat.Clone());
+        using var img2 = new ImageWrapper(mat.Clone());
+        var inputs = new Dictionary<string, object>
+        {
+            ["Image"] = img1,
+            ["image"] = img2
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Image");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseImagePort_ShouldNormalizeAndSucceed()
+    {
+        var op = CreateSingleImageOperator();
+        using var chessboard = CreateChessboardImage(9, 6, 40);
+        chessboard.AddRef();
+        var inputs = new Dictionary<string, object> { ["image"] = chessboard };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Found"].Should().Be(true);
+    }
+
+    [Theory]
+    [InlineData("CV_16U", 1)]
+    [InlineData("CV_16S", 3)]
+    [InlineData("CV_32F", 3)]
+    [InlineData("CV_64F", 3)]
+    public async Task ExecuteAsync_SingleImage_MultiDepthAndMultiChannel_ShouldDetectChessboardSafely(string depthName, int channels)
+    {
+        var op = CreateSingleImageOperator();
+        using var baseImg = CreateChessboardImage(9, 6, 40);
+        using var converted = ConvertTestMat(baseImg.GetMat(), depthName, channels);
+        using var wrapper = new ImageWrapper(converted.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Found"].Should().Be(true);
+        Convert.ToInt32(result.OutputData["CornerCount"]).Should().Be(54);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SingleImage_FloatWithNaN_ShouldRejectNonFinite()
+    {
+        var op = CreateSingleImageOperator();
+        using var mat = new Mat(64, 64, MatType.CV_32FC1, Scalar.All(10.0));
+        mat.Set(5, 5, float.NaN);
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SingleImage_DoubleColorWithInfinity_ShouldRejectNonFinite()
+    {
+        var op = CreateSingleImageOperator();
+        using var mat = new Mat(64, 64, MatType.CV_64FC3, new Scalar(10.0, 20.0, 30.0));
+        mat.Set(3, 3, new Vec3d(1.0, double.PositiveInfinity, 3.0));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SingleImage_CV32S_ShouldRejectUnsupportedDepth()
+    {
+        var op = CreateSingleImageOperator();
+        using var mat = new Mat(64, 64, MatType.CV_32SC1, Scalar.All(100));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SingleImage_TwoChannel_ShouldRejectUnsupportedChannels()
+    {
+        var op = CreateSingleImageOperator();
+        using var mat = new Mat(64, 64, MatType.CV_8UC2, Scalar.All(100));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+    }
+
+    private static Mat ConvertTestMat(Mat bgr8, string depthName, int channels)
+    {
+        var targetDepth = depthName switch
+        {
+            "CV_16U" => MatType.CV_16U,
+            "CV_16S" => MatType.CV_16S,
+            "CV_32F" => MatType.CV_32F,
+            "CV_64F" => MatType.CV_64F,
+            _ => throw new ArgumentOutOfRangeException(nameof(depthName))
+        };
+        var scale = depthName switch
+        {
+            "CV_16U" => 257.0,
+            "CV_16S" => 100.0,
+            "CV_32F" => 1.0 / 255.0,
+            "CV_64F" => 1.0 / 255.0,
+            _ => 1.0
+        };
+        using var chAdjusted = new Mat();
+        if (channels == 1)
+        {
+            Cv2.CvtColor(bgr8, chAdjusted, ColorConversionCodes.BGR2GRAY);
+        }
+        else if (channels == 4)
+        {
+            Cv2.CvtColor(bgr8, chAdjusted, ColorConversionCodes.BGR2BGRA);
+        }
+        else
+        {
+            bgr8.CopyTo(chAdjusted);
+        }
+
+        var result = new Mat();
+        chAdjusted.ConvertTo(result, MatType.MakeType(targetDepth, channels), scale);
+        return result;
+    }
+
     private static Operator CreateSingleImageOperator()
     {
         var op = new Operator("Calib", OperatorType.CameraCalibration, 0, 0);

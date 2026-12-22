@@ -861,6 +861,149 @@ public class PixelToWorldTransformOperatorTests
         diagnostics.Should().Contain(item => item.Contains("SYNTHETIC_IMAGE_SPATIAL_CONTEXT_OMITTED", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Metadata_ShouldExposeVersion110AndOptionalAssetParameters()
+    {
+        var type = typeof(PixelToWorldTransformOperator);
+        var meta = type.GetCustomAttributes(typeof(ClearVision.Product.Core.Attributes.OperatorMetaAttribute), false)
+            .Cast<ClearVision.Product.Core.Attributes.OperatorMetaAttribute>().Single();
+        meta.Version.Should().Be("1.1.0");
+
+        var paramsByName = type.GetCustomAttributes(typeof(ClearVision.Product.Core.Attributes.OperatorParamAttribute), false)
+            .Cast<ClearVision.Product.Core.Attributes.OperatorParamAttribute>()
+            .ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+        paramsByName["CalibrationAssetId"].IsRequired.Should().BeFalse();
+        paramsByName["CalibrationBundleId"].IsRequired.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOpenCvPoint2dList_ShouldTransformPublicFieldPoints()
+    {
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+        var inputs = new Dictionary<string, object>
+        {
+            ["CalibrationData"] = CreateAcceptedScaleOffsetBundleJson(),
+            ["Points"] = new List<Point2d> { new(150.0, 200.0), new(50.0, 100.0) }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var outputPoints = Assert.IsType<List<Point3d>>(result.OutputData!["TransformedPoints"]);
+        outputPoints.Should().HaveCount(2);
+        outputPoints[0].X.Should().BeApproximately(3.0, 1e-9);
+        outputPoints[0].Y.Should().BeApproximately(4.0, 1e-9);
+        outputPoints[1].X.Should().BeApproximately(1.0, 1e-9);
+        outputPoints[1].Y.Should().BeApproximately(2.0, 1e-9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseInputPorts_ShouldNormalizeAndSucceed()
+    {
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+        var inputs = new Dictionary<string, object>
+        {
+            ["calibrationdata"] = CreateAcceptedScaleOffsetBundleJson(),
+            ["points"] = new List<Point2d> { new(100.0, 50.0) }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        var point = Assert.IsType<List<Point3d>>(result.OutputData!["TransformedPoints"]).Single();
+        point.X.Should().BeApproximately(2.0, 1e-9);
+        point.Y.Should().BeApproximately(1.0, 1e-9);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithSupportedHighDepthAndMultiChannelImages_ShouldProduceBgr8Visualization()
+    {
+        var types = new[]
+        {
+            MatType.CV_16UC1,
+            MatType.CV_16SC3,
+            MatType.CV_16SC4,
+            MatType.CV_32FC1,
+            MatType.CV_64FC3,
+            MatType.CV_64FC4
+        };
+
+        foreach (var matType in types)
+        {
+            var op = CreatePixelToWorldOperator("PixelToWorld");
+            using var image = new Mat(64, 64, matType, Scalar.All(100));
+            using var wrapper = new ImageWrapper(image);
+            wrapper.AddRef();
+            var inputs = new Dictionary<string, object>
+            {
+                ["Image"] = wrapper,
+                ["CalibrationData"] = CreateAcceptedScaleOffsetBundleJson(),
+                ["Points"] = new List<Point2d> { new(32.0, 32.0) }
+            };
+
+            var result = await _operator.ExecuteAsync(op, inputs);
+
+            result.IsSuccess.Should().BeTrue($"MatType={matType} should succeed: {result.ErrorMessage}");
+            using var outputImage = Assert.IsType<ImageWrapper>(result.OutputData!["Image"]);
+            outputImage.GetMat().Type().Should().Be(MatType.CV_8UC3);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatImage_ShouldRejectByContract()
+    {
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+        using var image = new Mat(32, 32, MatType.CV_32FC1, Scalar.All(1.0));
+        image.Set(5, 5, float.NaN);
+        using var wrapper = new ImageWrapper(image);
+        wrapper.AddRef();
+        var inputs = new Dictionary<string, object>
+        {
+            ["Image"] = wrapper,
+            ["CalibrationData"] = CreateAcceptedScaleOffsetBundleJson(),
+            ["Points"] = new List<Point2d> { new(10.0, 10.0) }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedImageDepthOrChannels_ShouldRejectByContract()
+    {
+        var op = CreatePixelToWorldOperator("PixelToWorld");
+
+        using (var img32s = new Mat(32, 32, MatType.CV_32SC1, Scalar.All(10)))
+        using (var wrap32s = new ImageWrapper(img32s))
+        {
+            wrap32s.AddRef();
+            var res32s = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = wrap32s,
+                ["CalibrationData"] = CreateAcceptedScaleOffsetBundleJson(),
+                ["Points"] = new List<Point2d> { new(10.0, 10.0) }
+            });
+            res32s.IsSuccess.Should().BeFalse();
+            res32s.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+
+        using (var img2ch = new Mat(32, 32, MatType.CV_8UC2, Scalar.All(10)))
+        using (var wrap2ch = new ImageWrapper(img2ch))
+        {
+            wrap2ch.AddRef();
+            var res2ch = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+            {
+                ["Image"] = wrap2ch,
+                ["CalibrationData"] = CreateAcceptedScaleOffsetBundleJson(),
+                ["Points"] = new List<Point2d> { new(10.0, 10.0) }
+            });
+            res2ch.IsSuccess.Should().BeFalse();
+            res2ch.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+        }
+    }
+
     private static Operator CreatePixelToWorldOperator(string transformMode)
     {
         var op = new Operator("PixelToWorldTransform", OperatorType.PixelToWorldTransform, 0, 0);
