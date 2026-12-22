@@ -419,21 +419,30 @@ internal static class StereoCalibrationCore
             diagnostics.Add($"Rejected samples: {JoinKeys(failedPairKeys)}");
         }
 
-        var maxPerViewErrorLeft = leftPerViewErrors.Count > 0 ? leftPerViewErrors.Max() : 0.0;
-        var maxPerViewErrorRight = rightPerViewErrors.Count > 0 ? rightPerViewErrors.Max() : 0.0;
-        var maxPerViewError = Math.Max(maxPerViewErrorLeft, maxPerViewErrorRight);
+        var maxPerViewErrorLeft = ComputeMaxErrorPreservingNonFinite(leftPerViewErrors);
+        var maxPerViewErrorRight = ComputeMaxErrorPreservingNonFinite(rightPerViewErrors);
+        var maxPerViewError = (!double.IsFinite(maxPerViewErrorLeft) || !double.IsFinite(maxPerViewErrorRight))
+            ? double.PositiveInfinity
+            : Math.Max(maxPerViewErrorLeft, maxPerViewErrorRight);
         diagnostics.Add($"MaxPerViewError={maxPerViewError:F4}");
 
         var perViewOutliers = pairKeys
-            .Select((key, index) => new
+            .Select((key, index) =>
             {
-                Key = key,
-                Error = Math.Max(
-                    index < leftPerViewErrors.Count ? leftPerViewErrors[index] : double.PositiveInfinity,
-                    index < rightPerViewErrors.Count ? rightPerViewErrors[index] : double.PositiveInfinity)
+                var leftErr = index < leftPerViewErrors.Count ? leftPerViewErrors[index] : double.PositiveInfinity;
+                var rightErr = index < rightPerViewErrors.Count ? rightPerViewErrors[index] : double.PositiveInfinity;
+                var combinedErr = (!double.IsFinite(leftErr) || leftErr < 0.0 ||
+                                   !double.IsFinite(rightErr) || rightErr < 0.0)
+                    ? double.PositiveInfinity
+                    : Math.Max(leftErr, rightErr);
+                return new
+                {
+                    Key = key,
+                    Error = combinedErr
+                };
             })
             .Where(item => !double.IsFinite(item.Error) || item.Error > PerViewErrorAcceptanceThreshold)
-            .OrderByDescending(item => item.Error)
+            .OrderByDescending(item => double.IsFinite(item.Error) ? item.Error : double.PositiveInfinity)
             .Take(10)
             .Select(item => $"{item.Key}={item.Error:F4}px")
             .ToArray();
@@ -471,6 +480,31 @@ internal static class StereoCalibrationCore
             TotalSampleCount = totalPairs,
             Diagnostics = diagnostics
         };
+    }
+
+    private static double ComputeMaxErrorPreservingNonFinite(IReadOnlyList<double> errors)
+    {
+        if (errors.Count == 0)
+        {
+            return 0.0;
+        }
+
+        var max = 0.0;
+        for (var i = 0; i < errors.Count; i++)
+        {
+            var err = errors[i];
+            if (!double.IsFinite(err) || err < 0.0)
+            {
+                return double.PositiveInfinity;
+            }
+
+            if (err > max)
+            {
+                max = err;
+            }
+        }
+
+        return max;
     }
 
     public static IReadOnlyList<StereoLineSegment> BisectLineSegment(

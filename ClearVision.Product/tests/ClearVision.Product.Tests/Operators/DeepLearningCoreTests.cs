@@ -264,6 +264,40 @@ public sealed class DeepLearningCoreTests
         result.IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void TryReadStrictParams_WhenInvalidText_ShouldPreserveDefaultValues()
+    {
+        var op = new Operator("dl-invalid", OperatorType.DeepLearning, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MaxClassMasks", "MaxClassMasks", string.Empty, "string", "abc"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ScaleToUnitRange", "ScaleToUnitRange", string.Empty, "string", "not-a-bool"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Confidence", "Confidence", string.Empty, "string", "NaN"));
+
+        DeepLearningCore.TryReadStrictIntParam(op, "MaxClassMasks", 32, out var maxMasks).Should().BeFalse();
+        maxMasks.Should().Be(32);
+
+        DeepLearningCore.TryReadStrictBoolParam(op, "ScaleToUnitRange", true, out var scaleToUnit).Should().BeFalse();
+        scaleToUnit.Should().BeTrue();
+
+        DeepLearningCore.TryReadStrictDoubleParam(op, "Confidence", 0.5, out var confidence).Should().BeFalse();
+        confidence.Should().Be(0.5);
+    }
+
+    [Fact]
+    public void ApplyNmsIndices_WithOversizedBoxes_ShouldFallbackWithoutOverflowOrHang()
+    {
+        var boxes = new[]
+        {
+            new DeepLearningDetectionBox(0, 0, 20, 20, 0.90f, 0),
+            new DeepLearningDetectionBox(0, 0, 100_000, 100_000, 0.99f, 0),
+            new DeepLearningDetectionBox(100, 100, 100_000, 100_000, 0.85f, 0),
+            new DeepLearningDetectionBox(200_000, 200_000, 20, 20, 0.80f, 0)
+        };
+
+        var (kept, comparisons) = DeepLearningCore.ApplyNmsIndices(boxes, 0.45f);
+        kept.Should().BeEquivalentTo([0, 1, 3]);
+        comparisons.Should().BeGreaterThan(0);
+    }
+
     private static Operator CreateOperatorWithParam(string name, object value, string dataType)
     {
         var op = new Operator("dl-test", OperatorType.DeepLearning, 0, 0);

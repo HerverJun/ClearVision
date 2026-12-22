@@ -362,6 +362,8 @@ internal static class ImageSaveCore
         return fileName;
     }
 
+    internal const int MaxUniqueOutputAttempts = 10_000;
+
     internal static void ResolveUniqueOutputPath(
         string directory,
         string fileName,
@@ -369,25 +371,63 @@ internal static class ImageSaveCore
         out string actualFileName,
         out string fullPath)
     {
+        if (!TryResolveUniqueOutputPath(directory, fileName, overwrite, 0, out actualFileName, out fullPath, out _, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+    }
+
+    internal static bool TryResolveUniqueOutputPath(
+        string directory,
+        string fileName,
+        bool overwrite,
+        int startCounter,
+        out string actualFileName,
+        out string fullPath,
+        out int nextCounter,
+        out string error)
+    {
         actualFileName = fileName;
         fullPath = Path.Combine(directory, actualFileName);
+        nextCounter = Math.Max(1, startCounter);
+        error = string.Empty;
 
-        if (overwrite || !File.Exists(fullPath))
+        if (overwrite)
         {
-            return;
+            return true;
+        }
+
+        if (startCounter <= 0 && !File.Exists(fullPath))
+        {
+            nextCounter = 1;
+            return true;
         }
 
         var dir = Path.GetDirectoryName(fullPath) ?? directory;
         var name = Path.GetFileNameWithoutExtension(fullPath);
         var ext = Path.GetExtension(fullPath);
-        var counter = 1;
+        var counter = Math.Max(1, startCounter);
 
-        do
+        while (counter <= MaxUniqueOutputAttempts)
         {
-            actualFileName = $"{name}_{counter:D3}{ext}";
-            fullPath = Path.Combine(dir, actualFileName);
+            var candidateName = $"{name}_{counter:D3}{ext}";
+            var candidatePath = Path.Combine(dir, candidateName);
             counter++;
-        } while (File.Exists(fullPath));
+            if (!File.Exists(candidatePath))
+            {
+                actualFileName = candidateName;
+                fullPath = candidatePath;
+                nextCounter = counter;
+                return true;
+            }
+        }
+
+        actualFileName = string.Empty;
+        fullPath = string.Empty;
+        nextCounter = MaxUniqueOutputAttempts + 1;
+        return Fail(
+            $"Unable to allocate a unique output file name for '{fileName}' after {MaxUniqueOutputAttempts} attempts.",
+            out error);
     }
 
     internal static ImageSaveEncodingPlan BuildEncodingPlan(string format, string depthName, int channels)

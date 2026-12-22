@@ -912,4 +912,55 @@ public class FisheyeCalibrationOperatorTests
 
         return points;
     }
+
+    [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithAlphaChannelNaNFloat4Tiff_ShouldRejectAllNonFiniteSamples()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"fisheye_alpha_nan_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            using var boardWrapper = CreateChessboardImage(9, 6, 32);
+            using var bgr32 = new Mat();
+            boardWrapper.GetMat().ConvertTo(bgr32, MatType.CV_32FC3, 1.0 / 255.0);
+            using var alpha32 = new Mat(bgr32.Rows, bgr32.Cols, MatType.CV_32FC1, new Scalar(1.0f));
+            alpha32.Set(2, 2, float.NaN);
+
+            Mat[] bgrChannels = Cv2.Split(bgr32);
+            using var bgra32 = new Mat();
+            try
+            {
+                Cv2.Merge([bgrChannels[0], bgrChannels[1], bgrChannels[2], alpha32], bgra32);
+            }
+            finally
+            {
+                foreach (var ch in bgrChannels)
+                {
+                    ch.Dispose();
+                }
+            }
+
+            for (var i = 1; i <= 12; i++)
+            {
+                Cv2.ImWrite(Path.Combine(tempRoot, $"board_{i:D2}.tiff"), bgra32).Should().BeTrue();
+            }
+
+            var op = new Operator("FisheyeCalibration", OperatorType.FisheyeCalibration, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("Mode", "FolderCalibration", "enum"));
+            op.AddParameter(TestHelpers.CreateParameter("ImageFolder", tempRoot, "string"));
+            op.AddParameter(TestHelpers.CreateParameter("BoardWidth", 9, "int"));
+            op.AddParameter(TestHelpers.CreateParameter("BoardHeight", 6, "int"));
+
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>());
+
+            result.IsSuccess.Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

@@ -272,4 +272,36 @@ public class PixelToWorldTransformCoreTests
         var rejectedDepths = contract.Variants.Where(v => v.FailureCode == "IMAGE_DEPTH_UNSUPPORTED").ToList();
         rejectedDepths.Should().HaveCount(8);
     }
+
+    private sealed class DualCasePoint
+    {
+        public double X { get; init; }
+        public double x { get; init; }
+        public double Y { get; init; }
+        public double y { get; init; }
+    }
+
+    [Fact]
+    public void TryAppendInputPoints_ShouldRejectBoolOrCharCoordinatesAndHandleDualCaseMembersWithoutAmbiguousMatch()
+    {
+        var boolList = new List<ManagedPoint3D>();
+        var boolDict = new Dictionary<string, object> { ["X"] = true, ["Y"] = 10.0 };
+        var boolOk = PixelToWorldTransformCore.TryAppendInputPoints(new object[] { boolDict }, boolList, out var boolErr);
+        boolOk.Should().BeFalse();
+        boolErr.Should().Contain("boolean");
+
+        var charList = new List<ManagedPoint3D>();
+        var charDict = new Dictionary<string, object> { ["X"] = 'A', ["Y"] = 10.0 };
+        var charOk = PixelToWorldTransformCore.TryAppendInputPoints(new object[] { charDict }, charList, out var charErr);
+        charOk.Should().BeFalse();
+        charErr.Should().Contain("character");
+
+        var dualList = new List<ManagedPoint3D>();
+        var dualCase = new DualCasePoint { X = 12.5, x = -1.0, Y = 34.5, y = -2.0 };
+        var dualOk = PixelToWorldTransformCore.TryAppendInputPoints(new object[] { dualCase }, dualList, out var dualErr);
+        dualOk.Should().BeTrue(dualErr);
+        dualList.Should().ContainSingle();
+        dualList[0].X.Should().Be(12.5);
+        dualList[0].Y.Should().Be(34.5);
+    }
 }

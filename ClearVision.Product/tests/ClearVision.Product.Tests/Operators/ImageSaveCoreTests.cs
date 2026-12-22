@@ -322,4 +322,45 @@ public class ImageSaveCoreTests
         var result = ImageSaveCore.EnsureSingleTrailingDirectorySeparator(input);
         result.Should().Be(expectedPrefix);
     }
+
+    [Fact]
+    public void TryResolveUniqueOutputPath_WithPositiveStartCounter_ShouldAdvanceMonotonicallyAndEnforceLimit()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"imagesave_core_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var ok = ImageSaveCore.TryResolveUniqueOutputPath(
+                tempDir,
+                "frame.png",
+                overwrite: false,
+                startCounter: 1,
+                out var fileName,
+                out var fullPath,
+                out var nextCounter,
+                out var error);
+
+            ok.Should().BeTrue(error);
+            fileName.Should().Be("frame_001.png");
+            fullPath.Should().Be(Path.Combine(tempDir, "frame_001.png"));
+            nextCounter.Should().Be(2);
+
+            var exhausted = ImageSaveCore.TryResolveUniqueOutputPath(
+                tempDir,
+                "frame.png",
+                overwrite: false,
+                startCounter: ImageSaveCore.MaxUniqueOutputAttempts + 1,
+                out _,
+                out _,
+                out _,
+                out var exhaustedError);
+
+            exhausted.Should().BeFalse();
+            exhaustedError.Should().Contain("attempts");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

@@ -255,4 +255,33 @@ public class StereoCalibrationCoreTests
 
         totalVariants.Should().Be(56);
     }
+
+    [Fact]
+    public void EvaluateStereoCalibrationQuality_WithMixedNaNPerViewErrors_ShouldRejectAndPrioritizeNonFiniteOutliers()
+    {
+        var pairKeys = Enumerable.Range(1, 12).Select(i => $"pair_{i:D2}").ToArray();
+        var leftErrors = Enumerable.Repeat(1.5, 11).Append(double.NaN).ToArray();
+        var rightErrors = Enumerable.Repeat(0.2, 12).ToArray();
+
+        var quality = StereoCalibrationCore.EvaluateStereoCalibrationQuality(
+            "Chessboard",
+            9,
+            6,
+            25.0,
+            validPairs: 12,
+            totalPairs: 12,
+            minValidPairs: 12,
+            stereoMeanError: 0.25,
+            leftMeanError: 0.20,
+            rightMeanError: 0.20,
+            epipolarError: 0.15,
+            leftPerViewErrors: leftErrors,
+            rightPerViewErrors: rightErrors,
+            pairKeys: pairKeys,
+            failedPairKeys: Array.Empty<string>());
+
+        quality.Accepted.Should().BeFalse();
+        double.IsPositiveInfinity(quality.MaxError).Should().BeTrue();
+        quality.Diagnostics.Should().Contain(d => d.StartsWith("Per-view outliers:", StringComparison.Ordinal) && d.Contains("pair_12=", StringComparison.Ordinal));
+    }
 }

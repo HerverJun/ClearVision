@@ -198,7 +198,13 @@ internal static class DeepLearningCore
             return false;
         }
 
-        return bool.TryParse(text.Trim(), out value);
+        if (bool.TryParse(text.Trim(), out var parsed))
+        {
+            value = parsed;
+            return true;
+        }
+
+        return false;
     }
 
     internal static bool TryReadStrictIntParam(
@@ -226,8 +232,9 @@ internal static class DeepLearningCore
             return true;
         }
 
-        if (raw is JsonElement { ValueKind: JsonValueKind.Number } jn && jn.TryGetInt32(out value))
+        if (raw is JsonElement { ValueKind: JsonValueKind.Number } jn && jn.TryGetInt32(out var jnValue))
         {
+            value = jnValue;
             return true;
         }
 
@@ -241,7 +248,13 @@ internal static class DeepLearningCore
             return false;
         }
 
-        return int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+        {
+            value = parsed;
+            return true;
+        }
+
+        return false;
     }
 
     internal static bool TryReadStrictDoubleParam(
@@ -287,19 +300,16 @@ internal static class DeepLearningCore
                 if (string.IsNullOrWhiteSpace(jsText) ||
                     !double.TryParse(jsText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out candidate))
                 {
-                    value = default;
                     return false;
                 }
 
                 break;
             default:
-                value = default;
                 return false;
         }
 
         if (!double.IsFinite(candidate))
         {
-            value = default;
             return false;
         }
 
@@ -772,11 +782,14 @@ internal static class DeepLearningCore
             indices.Add(i);
         }
 
+        const long maxNmsCellsPerBox = 4096;
         var cellSize = GetNmsCellSize(detections);
         foreach (var indices in indicesByClass.Values)
         {
             indices.Sort((left, right) => detections[right].Confidence.CompareTo(detections[left].Confidence));
             var keptBySpatialCell = new Dictionary<long, List<int>>();
+            var keptInClass = new List<int>();
+            var oversizedKept = new List<int>();
             var candidateNeighbors = new HashSet<int>();
 
             for (var i = 0; i < indices.Count; i++)
@@ -788,37 +801,61 @@ internal static class DeepLearningCore
                     continue;
                 }
 
-                candidateNeighbors.Clear();
-                var minCellX = QuantizeToCell(candidateBox.X1, cellSize);
-                var maxCellX = QuantizeToCell(candidateBox.X2, cellSize);
-                var minCellY = QuantizeToCell(candidateBox.Y1, cellSize);
-                var maxCellY = QuantizeToCell(candidateBox.Y2, cellSize);
+                var useGrid = TryGetSpatialCellBounds(
+                    candidateBox,
+                    cellSize,
+                    maxNmsCellsPerBox,
+                    out var minCellX,
+                    out var maxCellX,
+                    out var minCellY,
+                    out var maxCellY);
 
-                for (var cellX = minCellX; cellX <= maxCellX; cellX++)
+                var suppressed = false;
+                if (useGrid)
                 {
-                    for (var cellY = minCellY; cellY <= maxCellY; cellY++)
+                    candidateNeighbors.Clear();
+                    for (var cellX = minCellX; cellX <= maxCellX; cellX++)
                     {
-                        var key = BuildSpatialKey(cellX, cellY);
-                        if (!keptBySpatialCell.TryGetValue(key, out var neighborIndexes))
+                        for (var cellY = minCellY; cellY <= maxCellY; cellY++)
                         {
-                            continue;
-                        }
+                            var key = BuildSpatialKey(cellX, cellY);
+                            if (!keptBySpatialCell.TryGetValue(key, out var neighborIndexes))
+                            {
+                                continue;
+                            }
 
-                        for (var idx = 0; idx < neighborIndexes.Count; idx++)
+                            for (var idx = 0; idx < neighborIndexes.Count; idx++)
+                            {
+                                candidateNeighbors.Add(neighborIndexes[idx]);
+                            }
+                        }
+                    }
+
+                    for (var idx = 0; idx < oversizedKept.Count; idx++)
+                    {
+                        candidateNeighbors.Add(oversizedKept[idx]);
+                    }
+
+                    foreach (var keptIndex in candidateNeighbors)
+                    {
+                        iouComparisons++;
+                        if (CalculateIoU(candidateBox, nmsBoxes[keptIndex]) > iouThreshold)
                         {
-                            candidateNeighbors.Add(neighborIndexes[idx]);
+                            suppressed = true;
+                            break;
                         }
                     }
                 }
-
-                var suppressed = false;
-                foreach (var keptIndex in candidateNeighbors)
+                else
                 {
-                    iouComparisons++;
-                    if (CalculateIoU(candidateBox, nmsBoxes[keptIndex]) > iouThreshold)
+                    for (var idx = 0; idx < keptInClass.Count; idx++)
                     {
-                        suppressed = true;
-                        break;
+                        iouComparisons++;
+                        if (CalculateIoU(candidateBox, nmsBoxes[keptInClass[idx]]) > iouThreshold)
+                        {
+                            suppressed = true;
+                            break;
+                        }
                     }
                 }
 
@@ -828,19 +865,27 @@ internal static class DeepLearningCore
                 }
 
                 keep.Add(candidateIndex);
-                for (var cellX = minCellX; cellX <= maxCellX; cellX++)
+                keptInClass.Add(candidateIndex);
+                if (useGrid)
                 {
-                    for (var cellY = minCellY; cellY <= maxCellY; cellY++)
+                    for (var cellX = minCellX; cellX <= maxCellX; cellX++)
                     {
-                        var key = BuildSpatialKey(cellX, cellY);
-                        if (!keptBySpatialCell.TryGetValue(key, out var cellEntries))
+                        for (var cellY = minCellY; cellY <= maxCellY; cellY++)
                         {
-                            cellEntries = [];
-                            keptBySpatialCell[key] = cellEntries;
-                        }
+                            var key = BuildSpatialKey(cellX, cellY);
+                            if (!keptBySpatialCell.TryGetValue(key, out var cellEntries))
+                            {
+                                cellEntries = [];
+                                keptBySpatialCell[key] = cellEntries;
+                            }
 
-                        cellEntries.Add(candidateIndex);
+                            cellEntries.Add(candidateIndex);
+                        }
                     }
+                }
+                else
+                {
+                    oversizedKept.Add(candidateIndex);
                 }
             }
         }
@@ -908,8 +953,55 @@ internal static class DeepLearningCore
         return Math.Clamp((int)MathF.Round(meanSideLength), 16, 256);
     }
 
-    private static int QuantizeToCell(float coordinate, int cellSize) =>
-        (int)MathF.Floor(coordinate / cellSize);
+    private static bool TryGetSpatialCellBounds(
+        DeepLearningNmsBox box,
+        int cellSize,
+        long maxCellsPerBox,
+        out int minCellX,
+        out int maxCellX,
+        out int minCellY,
+        out int maxCellY)
+    {
+        minCellX = 0;
+        maxCellX = 0;
+        minCellY = 0;
+        maxCellY = 0;
+
+        if (!TryQuantizeToCell(box.X1, cellSize, out minCellX) ||
+            !TryQuantizeToCell(box.X2, cellSize, out maxCellX) ||
+            !TryQuantizeToCell(box.Y1, cellSize, out minCellY) ||
+            !TryQuantizeToCell(box.Y2, cellSize, out maxCellY))
+        {
+            return false;
+        }
+
+        if (maxCellX < minCellX || maxCellY < minCellY)
+        {
+            return false;
+        }
+
+        var spanX = (long)maxCellX - minCellX + 1;
+        var spanY = (long)maxCellY - minCellY + 1;
+        if (spanX <= 0 || spanY <= 0 || spanX > maxCellsPerBox || spanY > maxCellsPerBox)
+        {
+            return false;
+        }
+
+        return spanX * spanY <= maxCellsPerBox;
+    }
+
+    private static bool TryQuantizeToCell(float coordinate, int cellSize, out int cell)
+    {
+        var scaled = Math.Floor((double)coordinate / cellSize);
+        if (!double.IsFinite(scaled) || scaled < int.MinValue || scaled > int.MaxValue)
+        {
+            cell = 0;
+            return false;
+        }
+
+        cell = (int)scaled;
+        return true;
+    }
 
     private static long BuildSpatialKey(int cellX, int cellY) =>
         ((long)cellX << 32) | (uint)cellY;

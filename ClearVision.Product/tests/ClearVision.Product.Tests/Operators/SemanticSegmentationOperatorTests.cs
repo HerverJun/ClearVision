@@ -332,6 +332,29 @@ public sealed class SemanticSegmentationOperatorTests
         p1.Item2.Should().BeApproximately(1.0f, 1e-5f);
     }
 
+    [Fact]
+    public void BuildClassMasks_WithDuplicateCaseInsensitiveClassNames_ShouldProduceDistinctEntriesWithoutLeaking()
+    {
+        using var classMap = new Mat(2, 2, MatType.CV_8UC1, new Scalar(0));
+        classMap.Set(0, 1, (byte)1);
+        var masks = SemanticSegmentationOperator.BuildClassMasks(
+            classMap,
+            selectedClassIds: [0, 1],
+            classNames: ["defect", "Defect"]);
+        try
+        {
+            masks.Should().HaveCount(2);
+            masks.Values.Should().OnlyContain(m => !m.Empty());
+        }
+        finally
+        {
+            foreach (var mask in masks.Values)
+            {
+                mask.Dispose();
+            }
+        }
+    }
+
     private static Operator CreateOperator(string inputSize = "2,2", int? maxClassMasks = null)
     {
         var op = new Operator("segmentation", OperatorType.SemanticSegmentation, 0, 0);

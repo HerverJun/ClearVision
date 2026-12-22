@@ -314,4 +314,15 @@ public sealed class SemanticSegmentationCoreTests
         plan.Scale.Should().BeApproximately(expectedScale, 1e-12);
         plan.Shift.Should().BeApproximately(expectedShift, 1e-12);
     }
+
+    [Fact]
+    public void ComputeFloatNormalizationPlan_WithSubnormalNegativeSpan_ShouldFallbackToFiniteConstantFill()
+    {
+        var plan = SemanticSegmentationCore.ComputeFloatNormalizationPlan(-1e-320, 0.0, scaleToUnitRange: true);
+
+        plan.UseConstantFill.Should().BeTrue();
+        float.IsFinite(plan.ConstantFillValue).Should().BeTrue();
+        double.IsFinite(plan.Scale).Should().BeTrue();
+        double.IsFinite(plan.Shift).Should().BeTrue();
+    }
 }

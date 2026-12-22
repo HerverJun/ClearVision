@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T09:08:00.6168782+00:00",
-  "generationFingerprint": "210E385B96D0D4D79AD9ADFF4BB722AE0AFD5EE2D330A29EAD17A3A2116DC3BC",
+  "generatedAt": "2026-12-22T18:05:31.7475100+08:00",
+  "generationFingerprint": "1A75BB6630BF2C1A0E493EF02B844F69329FADF0DF3958A36ED64C8C7ED05C5D",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -1078,7 +1078,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
       ],
-      "generationFingerprint": "3F69E116A89EC5AE32327AFAB4CA3540B04E19C81BBDC5776B6062C7A3D1769A",
+      "generationFingerprint": "068CA78169DA431D96997B6A1FB68EBF95D2F2CAA830E1743110C0330792A14E",
       "docPath": "算子资料/算子名片/ImageAcquisition.md"
     },
     {
@@ -52346,7 +52346,7 @@
           "name": "ImageFolder",
           "displayName": "图像文件夹",
           "dataType": "string",
-          "description": "FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 12 张同分辨率有效图像）。",
+          "description": "FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 MinValidImages 张同分辨率有效图像）。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -52362,6 +52362,17 @@
           "min": null,
           "max": null,
           "isRequired": false,
+          "options": null
+        },
+        {
+          "name": "MinValidImages",
+          "displayName": "Minimum Valid Images",
+          "dataType": "int",
+          "description": "文件夹标定要求成功检出角点的最少有效图像数量（3~1000，默认 12 张）。",
+          "defaultValue": "12",
+          "min": "3",
+          "max": "1000",
+          "isRequired": true,
           "options": null
         }
       ],
@@ -52569,6 +52580,50 @@
           "satisfiedByInputPorts": null
         },
         {
+          "parameter": "MinValidImages",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
           "parameter": "OutlierRejectionMode",
           "requiredPolicy": "metadata",
           "requiredWhen": null,
@@ -52726,7 +52781,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "F385C2633319F3B65D8F68DA07722C7CD4493A17D209B825B30502AE4F661EFD",
+      "generationFingerprint": "1DF033746CA37BC0B4D92E3FD7964A0399D39C54F5001757F4A153023953991E",
       "docPath": "算子资料/算子名片/CameraCalibration.md"
     },
     {
@@ -53679,7 +53734,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "0DACBC92468366D30A60638BB480A949D4DA733D525916C069DFE3CA556273E7",
+      "generationFingerprint": "F2A5788131EBF258F5347D98A8A5591F23F7BBAE4CDEACCC2F7CD1A4DFB15AAE",
       "docPath": "算子资料/算子名片/FisheyeCalibration.md"
     },
     {
@@ -55425,7 +55480,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformCore",
         "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformImageContractProvider"
       ],
-      "generationFingerprint": "71265AE9DAE8EBE21D377515A2AA3615CECFFB08E50CB76470F3E936CB3F7263",
+      "generationFingerprint": "664149041146BF4535D6FF5E7BD3DD3E6F798AF1B4988BAEABA54FDF3C892E01",
       "docPath": "算子资料/算子名片/PixelToWorldTransform.md"
     },
     {
@@ -56056,7 +56111,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore",
         "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider"
       ],
-      "generationFingerprint": "0C1B1D53B1B1EBC7C29A1EB987918ACA44CC10204D8CE4DCAD2660977F2D1FF9",
+      "generationFingerprint": "78C9629416757FB7B2B7B3F9BC5EA08A2CA6698430CD633D231641C9A0B859E5",
       "docPath": "算子资料/算子名片/StereoCalibration.md"
     },
     {
@@ -60199,7 +60254,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "B9E9B9DB0887400B86A818F7B31858AC648D0D4791D558E1CE8B3CEF43649150",
+      "generationFingerprint": "DF31271021AB2375EC7E90CFFE6DC43C1CBE6980F790982BE8D7D8032D35310C",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -60377,7 +60432,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.OcrRecognitionImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.OcrEngineProvider"
       ],
-      "generationFingerprint": "AF396C8FF6555D742967A3805C41F72F02420726AA299CA5CD9F67FDA6AFD1D7",
+      "generationFingerprint": "AA7E08F6CF1958A6B7A0DBF677CC1ED33B32F4A51C7BCC07A6F0B407D1829194",
       "docPath": "算子资料/算子名片/OcrRecognition.md"
     },
     {
@@ -60875,7 +60930,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker"
       ],
-      "generationFingerprint": "E68EA48C79B8A710E8838451EDCA0DC5A4D72A1B259BA6E688F12656334B907C",
+      "generationFingerprint": "59FDBB08CC5263629A43F55D0C010330E4913D8CE7C4795355622C5B82D8F36C",
       "docPath": "算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -73235,7 +73290,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveImageContractProvider"
       ],
-      "generationFingerprint": "E8F69A52916257775367C331024FC2B398DF862FE57C010DBCF538D1C6D6502A",
+      "generationFingerprint": "6528ED22E534EAD5361E2F66EDECC0EF35F6D39E0DC88309E2B477D235A4188D",
       "docPath": "算子资料/算子名片/ImageSave.md"
     },
     {

@@ -518,19 +518,37 @@ internal static class PixelToWorldTransformCore
 
     private static bool TryGetMemberValue(Type type, object instance, string memberName, out object? value)
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase;
-        var property = type.GetProperty(memberName, flags);
-        if (property != null && property.GetIndexParameters().Length == 0 && property.CanRead)
+        const BindingFlags exactFlags = BindingFlags.Instance | BindingFlags.Public;
+        const BindingFlags ignoreCaseFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase;
+
+        try
         {
-            value = property.GetValue(instance);
-            return true;
+            var property = type.GetProperty(memberName, exactFlags) ?? type.GetProperty(memberName, ignoreCaseFlags);
+            if (property != null && property.GetIndexParameters().Length == 0 && property.CanRead)
+            {
+                value = property.GetValue(instance);
+                return true;
+            }
+        }
+        catch (AmbiguousMatchException)
+        {
+            value = null;
+            return false;
         }
 
-        var field = type.GetField(memberName, flags);
-        if (field != null)
+        try
         {
-            value = field.GetValue(instance);
-            return true;
+            var field = type.GetField(memberName, exactFlags) ?? type.GetField(memberName, ignoreCaseFlags);
+            if (field != null)
+            {
+                value = field.GetValue(instance);
+                return true;
+            }
+        }
+        catch (AmbiguousMatchException)
+        {
+            value = null;
+            return false;
         }
 
         value = null;
@@ -671,6 +689,11 @@ internal static class PixelToWorldTransformCore
             }
 
             return Fail("must be a valid finite number.", out error);
+        }
+
+        if (raw is bool or char)
+        {
+            return Fail("must be numeric (boolean/character values are not allowed).", out error);
         }
 
         try

@@ -915,10 +915,14 @@ public class DeepLearningOperator : OperatorBase
         DeepLearningTaskResolution taskResolution,
         CancellationToken cancellationToken)
     {
-        var segmentationOperator = BuildSegmentationOperator(@operator, session, modelTarget);
+        if (!TryBuildSegmentationOperator(@operator, session, modelTarget, out var segmentationOperator, out var buildError))
+        {
+            return OperatorExecutionOutput.Failure(buildError);
+        }
+
         var executor = new SemanticSegmentationOperator(NullLogger<SemanticSegmentationOperator>.Instance);
         var result = await executor.ExecuteWithSessionAsync(
-            segmentationOperator,
+            segmentationOperator!,
             source,
             session,
             modelTarget,
@@ -946,23 +950,56 @@ public class DeepLearningOperator : OperatorBase
         return result;
     }
 
-    private Operator BuildSegmentationOperator(
+    internal bool TryBuildSegmentationOperator(
         Operator source,
         InferenceSession session,
-        ResolvedModelTarget modelTarget)
+        ResolvedModelTarget modelTarget,
+        out Operator? segmentationOperator,
+        out string error)
     {
+        segmentationOperator = null;
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "ClassNames", string.Empty, out var classNames))
+        {
+            error = "ClassNames must be a valid string.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictIntParam(source, "MaxClassMasks", DeepLearningCore.DefaultMaxClassMasks, out var maxClassMasks))
+        {
+            error = "MaxClassMasks must be a valid integer.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictBoolParam(source, "ScaleToUnitRange", DeepLearningCore.DefaultScaleToUnitRange, out var scaleToUnitRange))
+        {
+            error = "ScaleToUnitRange must be a valid boolean.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "ChannelOrder", DeepLearningCore.DefaultChannelOrder, out var channelOrder))
+        {
+            error = "ChannelOrder must be a valid string.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "Mean", DeepLearningCore.DefaultMean, out var mean))
+        {
+            error = "Mean must be a valid string.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "Std", DeepLearningCore.DefaultStd, out var std))
+        {
+            error = "Std must be a valid string.";
+            return false;
+        }
+
         var op = new Operator(source.Name, OperatorType.SemanticSegmentation, source.Position.X, source.Position.Y);
         AddParameter(op, "ModelPath", modelTarget.ResolvedPath, "file");
         AddParameter(op, "ModelId", string.Empty, "string");
         AddParameter(op, "ModelCatalogPath", string.Empty, "file");
         AddParameter(op, "InputSize", ResolveSegmentationInputSize(source, session, modelTarget.Entry), "string");
         AddParameter(op, "NumClasses", ResolveSegmentationClassCount(source, session, modelTarget.Entry), "int");
-        DeepLearningCore.TryReadStrictStringParam(source, "ClassNames", string.Empty, out var classNames);
-        DeepLearningCore.TryReadStrictIntParam(source, "MaxClassMasks", DeepLearningCore.DefaultMaxClassMasks, out var maxClassMasks);
-        DeepLearningCore.TryReadStrictBoolParam(source, "ScaleToUnitRange", DeepLearningCore.DefaultScaleToUnitRange, out var scaleToUnitRange);
-        DeepLearningCore.TryReadStrictStringParam(source, "ChannelOrder", DeepLearningCore.DefaultChannelOrder, out var channelOrder);
-        DeepLearningCore.TryReadStrictStringParam(source, "Mean", DeepLearningCore.DefaultMean, out var mean);
-        DeepLearningCore.TryReadStrictStringParam(source, "Std", DeepLearningCore.DefaultStd, out var std);
         AddParameter(op, "ClassNames", classNames, "string");
         AddParameter(op, "MaxClassMasks", maxClassMasks, "int");
         AddParameter(op, "ExecutionProvider", "cpu", "enum");
@@ -970,7 +1007,9 @@ public class DeepLearningOperator : OperatorBase
         AddParameter(op, "ChannelOrder", channelOrder, "enum");
         AddParameter(op, "Mean", mean, "string");
         AddParameter(op, "Std", std, "string");
-        return op;
+        segmentationOperator = op;
+        error = string.Empty;
+        return true;
     }
 
     private ClassificationInputContract ResolveClassificationInputContract(
@@ -3260,7 +3299,7 @@ public class DeepLearningOperator : OperatorBase
         for (int i = 0; i < detections.Count; i++)
         {
             var det = detections[i];
-            var color = ClassColors[Math.Abs(det.ClassId) % ClassColors.Length];
+            var color = ClassColors[(int)(Math.Abs((long)det.ClassId) % ClassColors.Length)];
 
             // 绘制安全矩形框（<= 32767px SubMat/线段二分保护）
             var rect = new Rect((int)det.X, (int)det.Y, (int)det.Width, (int)det.Height);

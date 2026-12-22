@@ -101,7 +101,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`E8F69A52916257775367C331024FC2B398DF862FE57C010DBCF538D1C6D6502A`
+- 组合指纹 (Generation Fingerprint)：`6528ED22E534EAD5361E2F66EDECC0EF35F6D39E0DC88309E2B477D235A4188D`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageSaveCore`
@@ -128,7 +128,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 8 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 11 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：条件分支判定为 NG 后自动归档现场缺陷原图或带标注框的复判证据图。

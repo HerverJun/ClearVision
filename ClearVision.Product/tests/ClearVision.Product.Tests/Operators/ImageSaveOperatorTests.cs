@@ -496,6 +496,44 @@ public class ImageSaveOperatorTests
         }
     }
 
+    [Fact]
+    public async Task ExecuteAsync_WithMultiChannelFloatDifferentRanges_ShouldPreserveChannelRatios()
+    {
+        var outputDir = CreateOutputDirectory();
+        using var mat = new OpenCvSharp.Mat(8, 8, OpenCvSharp.MatType.CV_32FC3, new OpenCvSharp.Scalar(0.0, 0.0, 0.0));
+        // B channel spans [0, 1], R channel spans [0, 100]; global range scaling must keep B weak (~3) rather than stretching B to 255.
+        mat.Set(0, 0, new OpenCvSharp.Vec3f(1.0f, 50.0f, 100.0f));
+        var image = new ImageWrapper(mat.Clone());
+
+        try
+        {
+            var op = new Operator("test", OperatorType.ImageSave, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("Directory", outputDir, "string"));
+            op.AddParameter(TestHelpers.CreateParameter("FileNameTemplate", "ratio_preserve.png", "string"));
+
+            image.AddRef();
+            var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+            result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+            var filePath = result.OutputData!["FilePath"].Should().BeOfType<string>().Subject;
+            using var saved = OpenCvSharp.Cv2.ImRead(filePath, OpenCvSharp.ImreadModes.Unchanged);
+            saved.Type().Should().Be(OpenCvSharp.MatType.CV_8UC3);
+            var px = saved.At<OpenCvSharp.Vec3b>(0, 0);
+            px.Item0.Should().BeLessThan(10);
+            px.Item1.Should().BeInRange(120, 135);
+            px.Item2.Should().Be(255);
+        }
+        finally
+        {
+            if (image.RefCount > 0)
+            {
+                image.Release();
+            }
+
+            SafeDeleteDirectory(outputDir);
+        }
+    }
+
     private static string CreateOutputDirectory()
     {
         return Path.GetFullPath(Path.Combine(

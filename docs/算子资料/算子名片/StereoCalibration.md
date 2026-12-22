@@ -50,7 +50,7 @@
 - `Cv2.ProjectPoints`
 - `Cv2.Remap`
 - `Cv2.CvtColor`
-- `Cv2.Split`
+- `Cv2.CheckRange`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -119,7 +119,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0C1B1D53B1B1EBC7C29A1EB987918ACA44CC10204D8CE4DCAD2660977F2D1FF9`
+- 组合指纹 (Generation Fingerprint)：`78C9629416757FB7B2B7B3F9BC5EA08A2CA6698430CD633D231641C9A0B859E5`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`

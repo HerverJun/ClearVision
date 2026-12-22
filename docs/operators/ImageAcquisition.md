@@ -102,7 +102,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`3F69E116A89EC5AE32327AFAB4CA3540B04E19C81BBDC5776B6062C7A3D1769A`
+- 组合指纹 (Generation Fingerprint)：`068CA78169DA431D96997B6A1FB68EBF95D2F2CAA830E1743110C0330792A14E`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/CameraTriggerMode.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICamera.cs`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICameraFrameStreamCoordinator.cs`

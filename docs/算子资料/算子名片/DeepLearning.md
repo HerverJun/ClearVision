@@ -190,7 +190,7 @@
 | `TopClassLabel` | ALL(TaskType == ImageClassification) | `DEEP_LEARNING_CLASSIFICATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B9E9B9DB0887400B86A818F7B31858AC648D0D4791D558E1CE8B3CEF43649150`
+- 组合指纹 (Generation Fingerprint)：`DF31271021AB2375EC7E90CFFE6DC43C1CBE6980F790982BE8D7D8032D35310C`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider`
@@ -225,7 +225,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 35 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 36 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：基于 YOLOv5/v6/v8/v11 ONNX 模型的工业表面缺陷定位（Defect 模式）或零部件存在性/计数检测（Object 模式）。

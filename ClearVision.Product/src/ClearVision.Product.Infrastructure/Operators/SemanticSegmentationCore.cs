@@ -767,7 +767,10 @@ internal static class SemanticSegmentationCore
         {
             var scale = 0.5 / halfSpan;
             var shift = -halfMin / halfSpan;
-            return new FloatNormalizationPlan(false, 0f, scale, shift);
+            if (double.IsFinite(scale) && double.IsFinite(shift))
+            {
+                return new FloatNormalizationPlan(false, 0f, scale, shift);
+            }
         }
 
         var clampedConstant = globalMin < 0.0 ? 0.0f : 1.0f;

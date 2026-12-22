@@ -52,12 +52,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("DistortionProfile", "Distortion Profile", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动防过拟合", "Standard4_FixK3|四参数固定K3", "Standard5|五参数标准模型", "Rational8|八参数有理分式" }, Description = "畸变系数阶数配置：Auto 会根据角点视场边缘覆盖度自动锁定 K3 防止翘尾过拟合；仅文件夹标定生效。")]
 [OperatorParam("OutlierRejectionMode", "Outlier Rejection", "enum", DefaultValue = "IterativeMad", Options = new[] { "IterativeMad|迭代MAD稳健剔除", "SinglePassLegacy|单轮均值倍率剔除" }, Description = "高重投影误差离群图像剔除算法：IterativeMad 采用最多 4 轮中位数绝对偏差稳健剔除；仅文件夹标定生效。")]
 [OperatorParam("EnableHealthGate", "Enable Health Gate", "bool", DefaultValue = false, Description = "是否启用几何健康度硬门禁；开启后若视场覆盖率、四角覆盖数或标定板倾斜角多样性不足则将 Accepted 置为 false。")]
-[OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "", IsRequired = false, Description = "FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 12 张同分辨率有效图像）。")]
+[OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "", IsRequired = false, Description = "FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 MinValidImages 张同分辨率有效图像）。")]
 [OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", IsRequired = false, Description = "可选的标定资产唯一标识字符串；填写后输出候选资产标记与内容哈希以支持标定资产管理。")]
+[OperatorParam("MinValidImages", "Minimum Valid Images", "int", DefaultValue = 12, Min = 3, Max = 1000, Description = "文件夹标定要求成功检出角点的最少有效图像数量（3~1000，默认 12 张）。")]
 [OperatorParameterRule("DetectorMode", DisabledWhenAll = new[] { "PatternType!=Chessboard" }, HiddenWhenAll = new[] { "PatternType!=Chessboard" }, IgnoredWhenAll = new[] { "PatternType!=Chessboard" }, ReasonCode = "CAMERA_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD")]
 [OperatorParameterRule("DistortionProfile", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("OutlierRejectionMode", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("EnableHealthGate", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("MinValidImages", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("ImageFolder", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, RequiredWhenAll = new[] { "Mode==FolderCalibration" }, DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("CalibrationAssetId", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ReasonCode = "CAMERA_CALIB_ASSET_ID_OPTIONAL")]
 public class CameraCalibrationOperator : OperatorBase
@@ -1024,6 +1026,7 @@ public class CameraCalibrationOperator : OperatorBase
         // synthesize BT.601 luminance via Cv2.Split + weighted floating-point sum.
         var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
         Mat[]? ch = null;
+        Mat? luma = null;
         try
         {
             Cv2.Split(src, out ch);
@@ -1033,10 +1036,15 @@ public class CameraCalibrationOperator : OperatorBase
             ch[0].ConvertTo(b, targetType, 0.114);
             ch[1].ConvertTo(g, targetType, 0.587);
             ch[2].ConvertTo(r, targetType, 0.299);
-            var luma = new Mat();
+            luma = new Mat();
             Cv2.Add(b, g, luma);
             Cv2.Add(luma, r, luma);
             return luma;
+        }
+        catch
+        {
+            luma?.Dispose();
+            throw;
         }
         finally
         {
@@ -1103,8 +1111,21 @@ public class CameraCalibrationOperator : OperatorBase
 
     private static void DrawSafeDetectedCorners(Mat canvas, Size patternSize, Point2f[] corners)
     {
-        if (canvas.Width <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
-            canvas.Height <= CameraCalibrationCore.LargeCanvasDimensionLimit)
+        if (corners.Length == 0)
+        {
+            return;
+        }
+
+        var withinNativeDrawLimit =
+            canvas.Width <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
+            canvas.Height <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
+            corners.All(static pt =>
+                float.IsFinite(pt.X) &&
+                float.IsFinite(pt.Y) &&
+                pt.X >= 0f && pt.X <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
+                pt.Y >= 0f && pt.Y <= CameraCalibrationCore.LargeCanvasDimensionLimit);
+
+        if (withinNativeDrawLimit)
         {
             Cv2.DrawChessboardCorners(canvas, patternSize, corners, true);
             return;
@@ -1113,11 +1134,21 @@ public class CameraCalibrationOperator : OperatorBase
         var lineColor = new Scalar(0, 255, 0);
         for (var i = 0; i < corners.Length; i++)
         {
-            var pt = new Point((int)Math.Round(corners[i].X), (int)Math.Round(corners[i].Y));
+            var curr = corners[i];
+            if (!float.IsFinite(curr.X) || !float.IsFinite(curr.Y))
+            {
+                continue;
+            }
+
+            var pt = new Point((int)Math.Round(curr.X), (int)Math.Round(curr.Y));
             if (i + 1 < corners.Length)
             {
-                var next = new Point((int)Math.Round(corners[i + 1].X), (int)Math.Round(corners[i + 1].Y));
-                DrawSafeLineSegment(canvas, pt.X, pt.Y, next.X, next.Y, lineColor, 1);
+                var nextCorner = corners[i + 1];
+                if (float.IsFinite(nextCorner.X) && float.IsFinite(nextCorner.Y))
+                {
+                    var next = new Point((int)Math.Round(nextCorner.X), (int)Math.Round(nextCorner.Y));
+                    DrawSafeLineSegment(canvas, pt.X, pt.Y, next.X, next.Y, lineColor, 1);
+                }
             }
 
             DrawSafeCircle(canvas, pt, 5, lineColor, 2);

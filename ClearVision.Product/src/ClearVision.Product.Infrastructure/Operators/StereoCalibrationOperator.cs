@@ -333,6 +333,20 @@ public class StereoCalibrationOperator : OperatorBase
                     continue;
                 }
 
+                if (!TryValidateImageMatForCalibration(leftRaw, Path.GetFileName(pair.LeftFile), out var leftMatError))
+                {
+                    failedPairKeys.Add($"{pair.StableKey} ({leftMatError})");
+                    Logger.LogWarning("Rejected left calibration image for stereo pair {Key}: {Error}", pair.StableKey, leftMatError);
+                    continue;
+                }
+
+                if (!TryValidateImageMatForCalibration(rightRaw, Path.GetFileName(pair.RightFile), out var rightMatError))
+                {
+                    failedPairKeys.Add($"{pair.StableKey} ({rightMatError})");
+                    Logger.LogWarning("Rejected right calibration image for stereo pair {Key}: {Error}", pair.StableKey, rightMatError);
+                    continue;
+                }
+
                 using var leftImg = ConvertToGray8U(leftRaw);
                 using var rightImg = ConvertToGray8U(rightRaw);
 
@@ -556,7 +570,6 @@ public class StereoCalibrationOperator : OperatorBase
                 new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 100, 1e-5));
 
             result.ReprojectionErrorStereo = stereoRms;
-            result.Success = true;
             result.CameraMatrixLeft.Dispose();
             result.DistCoeffsLeft.Dispose();
             result.CameraMatrixRight.Dispose();
@@ -565,6 +578,19 @@ public class StereoCalibrationOperator : OperatorBase
             result.DistCoeffsLeft = CreateDoubleVector(distCoeffsLeft);
             result.CameraMatrixRight = CreateDoubleMatrix(cameraMatrixRight);
             result.DistCoeffsRight = CreateDoubleVector(distCoeffsRight);
+
+            if (!double.IsFinite(stereoRms) || stereoRms < 0.0 ||
+                !IsFiniteDoubleMat(result.CameraMatrixLeft) ||
+                !IsFiniteDoubleMat(result.DistCoeffsLeft) ||
+                !IsFiniteDoubleMat(result.CameraMatrixRight) ||
+                !IsFiniteDoubleMat(result.DistCoeffsRight) ||
+                !IsFiniteDoubleMat(result.RotationMatrix) ||
+                !IsFiniteDoubleMat(result.TranslationVector) ||
+                !IsFiniteDoubleMat(result.EssentialMatrix) ||
+                !IsFiniteDoubleMat(result.FundamentalMatrix))
+            {
+                throw new InvalidOperationException("Stereo calibration produced non-finite matrices or RMS error.");
+            }
 
             // 计算单独的重投影误差
             var leftStats = CalculateReprojectionStats(
@@ -582,6 +608,17 @@ public class StereoCalibrationOperator : OperatorBase
             // 计算极线误差
             result.EpipolarError = CalculateEpipolarError(
                 leftImagePoints, rightImagePoints, result.FundamentalMatrix);
+
+            if (!double.IsFinite(result.ReprojectionErrorLeft) || result.ReprojectionErrorLeft < 0.0 ||
+                !double.IsFinite(result.ReprojectionErrorRight) || result.ReprojectionErrorRight < 0.0 ||
+                !double.IsFinite(result.MaxPerViewErrorLeft) || result.MaxPerViewErrorLeft < 0.0 ||
+                !double.IsFinite(result.MaxPerViewErrorRight) || result.MaxPerViewErrorRight < 0.0 ||
+                !double.IsFinite(result.EpipolarError) || result.EpipolarError < 0.0)
+            {
+                throw new InvalidOperationException("Stereo calibration produced non-finite reprojection or epipolar error metrics.");
+            }
+
+            result.Success = true;
         }
         catch (Exception ex)
         {
@@ -790,6 +827,15 @@ public class StereoCalibrationOperator : OperatorBase
                 result.RightMap1,
                 result.RightMap2);
 
+            if (!IsFiniteDoubleMat(result.LeftRotation) ||
+                !IsFiniteDoubleMat(result.RightRotation) ||
+                !IsFiniteDoubleMat(result.LeftProjection) ||
+                !IsFiniteDoubleMat(result.RightProjection) ||
+                !IsFiniteDoubleMat(result.DisparityToDepth))
+            {
+                throw new InvalidOperationException("Stereo rectification produced non-finite projection or disparity-to-depth matrices.");
+            }
+
             result.Success = true;
         }
         catch (Exception ex)
@@ -852,27 +898,39 @@ public class StereoCalibrationOperator : OperatorBase
                 }
 
                 var viewError = 0.0;
+                var viewNonFinite = false;
                 for (var j = 0; j < projected.Length; j++)
                 {
                     var error = Math.Sqrt(
                         Math.Pow(projected[j].X - original[j].X, 2) +
                         Math.Pow(projected[j].Y - original[j].Y, 2));
+                    if (!double.IsFinite(error) || error < 0.0)
+                    {
+                        viewNonFinite = true;
+                        break;
+                    }
+
                     totalError += error;
                     viewError += error;
                     totalPoints++;
                 }
 
-                perViewErrors.Add(viewError / projected.Length);
+                perViewErrors.Add(viewNonFinite ? double.PositiveInfinity : viewError / projected.Length);
             }
 
-            var finiteErrors = perViewErrors.Where(double.IsFinite).ToArray();
-            var meanError = totalPoints > 0 ? totalError / totalPoints : double.PositiveInfinity;
-            var maxError = finiteErrors.Length > 0 ? finiteErrors.Max() : double.PositiveInfinity;
+            var hasNonFiniteView = perViewErrors.Count == 0 ||
+                                   perViewErrors.Any(e => !double.IsFinite(e) || e < 0.0);
+            var meanError = !hasNonFiniteView && totalPoints > 0 && double.IsFinite(totalError)
+                ? totalError / totalPoints
+                : double.PositiveInfinity;
+            var maxError = hasNonFiniteView
+                ? double.PositiveInfinity
+                : perViewErrors.Max();
             return new ReprojectionErrorStats(meanError, maxError, perViewErrors);
         }
         catch
         {
-            return new ReprojectionErrorStats(-1.0, double.PositiveInfinity, Array.Empty<double>());
+            return new ReprojectionErrorStats(double.PositiveInfinity, double.PositiveInfinity, Array.Empty<double>());
         }
     }
 
@@ -950,20 +1008,31 @@ public class StereoCalibrationOperator : OperatorBase
                         }
                     }
 
-                    // 点到极线的距离
-                    var distance = Math.Abs(line[0] * right[j].X + line[1] * right[j].Y + line[2]) /
-                                   Math.Sqrt(line[0] * line[0] + line[1] * line[1]);
+                    // 点到极线的距离（防退化基础矩阵导致极线法向量分母为 0）
+                    var denom = Math.Sqrt(line[0] * line[0] + line[1] * line[1]);
+                    if (!double.IsFinite(denom) || denom <= 1e-12)
+                    {
+                        return double.PositiveInfinity;
+                    }
+
+                    var distance = Math.Abs(line[0] * right[j].X + line[1] * right[j].Y + line[2]) / denom;
+                    if (!double.IsFinite(distance) || distance < 0.0)
+                    {
+                        return double.PositiveInfinity;
+                    }
 
                     totalError += distance;
                     totalPoints++;
                 }
             }
 
-            return totalPoints > 0 ? totalError / totalPoints : 0.0;
+            return totalPoints > 0 && double.IsFinite(totalError)
+                ? totalError / totalPoints
+                : double.PositiveInfinity;
         }
         catch
         {
-            return -1.0;
+            return double.PositiveInfinity;
         }
     }
 
@@ -990,20 +1059,36 @@ public class StereoCalibrationOperator : OperatorBase
                 rightColor.CopyTo(rightRoi);
             }
 
-            // 绘制角点（使用局部 SubMat 防止超宽拼接画布触发 XY_SHIFT=16 截断）
+            // 绘制角点（过滤非有限坐标，并使用局部 SubMat 防止超宽拼接画布触发 XY_SHIFT=16 截断）
             foreach (var corner in leftCorners)
             {
+                if (!float.IsFinite(corner.X) || !float.IsFinite(corner.Y))
+                {
+                    continue;
+                }
+
                 DrawSafeCircle(result, (int)Math.Round(corner.X), (int)Math.Round(corner.Y), 3, new Scalar(0, 0, 255), -1);
             }
 
             foreach (var corner in rightCorners)
             {
+                if (!float.IsFinite(corner.X) || !float.IsFinite(corner.Y))
+                {
+                    continue;
+                }
+
                 DrawSafeCircle(result, (int)Math.Round(corner.X) + leftMat.Width, (int)Math.Round(corner.Y), 3, new Scalar(0, 0, 255), -1);
             }
 
             // 绘制连接线（验证极线对齐前的匹配，递归二分防 XY_SHIFT=16 溢出回绕）
             for (int i = 0; i < Math.Min(leftCorners.Length, rightCorners.Length); i += 5)
             {
+                if (!float.IsFinite(leftCorners[i].X) || !float.IsFinite(leftCorners[i].Y) ||
+                    !float.IsFinite(rightCorners[i].X) || !float.IsFinite(rightCorners[i].Y))
+                {
+                    continue;
+                }
+
                 var x1 = (int)Math.Round(leftCorners[i].X);
                 var y1 = (int)Math.Round(leftCorners[i].Y);
                 var x2 = (int)Math.Round(rightCorners[i].X) + leftMat.Width;
@@ -1029,7 +1114,9 @@ public class StereoCalibrationOperator : OperatorBase
             using var leftRaw = Cv2.ImRead(leftFirstFile, ImreadModes.Unchanged);
             using var rightRaw = Cv2.ImRead(rightFirstFile, ImreadModes.Unchanged);
 
-            if (leftRaw.Empty() || rightRaw.Empty())
+            if (leftRaw.Empty() || rightRaw.Empty() ||
+                !TryValidateImageMatForCalibration(leftRaw, Path.GetFileName(leftFirstFile), out _) ||
+                !TryValidateImageMatForCalibration(rightRaw, Path.GetFileName(rightFirstFile), out _))
             {
                 return new Mat(480, 640, MatType.CV_8UC3, Scalar.Black);
             }
@@ -1222,6 +1309,53 @@ public class StereoCalibrationOperator : OperatorBase
             color.Dispose();
             throw;
         }
+    }
+
+    private static bool TryValidateImageMatForCalibration(Mat mat, string label, out string error)
+    {
+        if (mat.Empty())
+        {
+            error = $"[IMAGE_EMPTY] {label} is empty.";
+            return false;
+        }
+
+        var channels = mat.Channels();
+        if (channels != 1 && channels != 3 && channels != 4)
+        {
+            error = $"[IMAGE_CHANNELS_UNSUPPORTED] {label} does not support {channels} channels (only 1, 3, or 4 channels are supported).";
+            return false;
+        }
+
+        var depth = mat.Depth();
+        var supportedDepth = depth == MatType.CV_8U ||
+                             depth == MatType.CV_16U ||
+                             depth == MatType.CV_16S ||
+                             depth == MatType.CV_32F ||
+                             depth == MatType.CV_64F;
+        if (!supportedDepth)
+        {
+            error = $"[IMAGE_DEPTH_UNSUPPORTED] {label} does not support depth {depth}.";
+            return false;
+        }
+
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(mat, quiet: true))
+        {
+            error = $"[IMAGE_NONFINITE_INPUT] {label} contains NaN or Infinity values.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool IsFiniteDoubleMat(Mat? mat)
+    {
+        if (mat is null || mat.Empty())
+        {
+            return false;
+        }
+
+        return Cv2.CheckRange(mat, quiet: true);
     }
 
     private static Mat ExtractLumaMat(Mat src)

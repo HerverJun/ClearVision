@@ -119,12 +119,18 @@ public class ImageSaveOperator : OperatorBase
                 return OperatorExecutionOutput.Failure(pathError);
             }
 
-            ImageSaveCore.ResolveUniqueOutputPath(
-                parameters.Directory,
-                expandedName,
-                parameters.Overwrite,
-                out var actualFileName,
-                out var fullPath);
+            if (!ImageSaveCore.TryResolveUniqueOutputPath(
+                    parameters.Directory,
+                    expandedName,
+                    parameters.Overwrite,
+                    startCounter: 0,
+                    out var actualFileName,
+                    out var fullPath,
+                    out var nextCounter,
+                    out var uniqueError))
+            {
+                return OperatorExecutionOutput.Failure(uniqueError);
+            }
 
             if (!ImageSaveCore.TryResolveContainedPath(parameters.Directory, actualFileName, out fullPath, out pathError))
             {
@@ -148,10 +154,49 @@ public class ImageSaveOperator : OperatorBase
             var imageBytes = EncodeImage(plan.Extension, encodeMat, formatParams);
 
             var targetDir = Path.GetDirectoryName(fullPath) ?? parameters.Directory;
-            tempPath = Path.Combine(targetDir, $".{actualFileName}.{Guid.NewGuid():N}.tmp");
-            await File.WriteAllBytesAsync(tempPath, imageBytes, cancellationToken);
-            File.Move(tempPath, fullPath, overwrite: parameters.Overwrite);
-            tempPath = null;
+            var stagingPath = Path.Combine(targetDir, $".{actualFileName}.{Guid.NewGuid():N}.tmp");
+            tempPath = stagingPath;
+            await File.WriteAllBytesAsync(stagingPath, imageBytes, cancellationToken);
+
+            if (parameters.Overwrite)
+            {
+                File.Move(stagingPath, fullPath, overwrite: true);
+                tempPath = null;
+            }
+            else
+            {
+                var moved = false;
+                while (!moved)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        File.Move(stagingPath, fullPath, overwrite: false);
+                        tempPath = null;
+                        moved = true;
+                    }
+                    catch (IOException) when (File.Exists(fullPath))
+                    {
+                        if (!ImageSaveCore.TryResolveUniqueOutputPath(
+                                parameters.Directory,
+                                expandedName,
+                                overwrite: false,
+                                startCounter: nextCounter,
+                                out actualFileName,
+                                out fullPath,
+                                out nextCounter,
+                                out uniqueError))
+                        {
+                            return OperatorExecutionOutput.Failure(uniqueError);
+                        }
+
+                        if (!ImageSaveCore.TryResolveContainedPath(parameters.Directory, actualFileName, out fullPath, out pathError))
+                        {
+                            return OperatorExecutionOutput.Failure(pathError);
+                        }
+                    }
+                }
+            }
 
             Logger.LogInformation("[ImageSave] 图像已保存: {Path}, 格式={Format}, 大小={Width}x{Height}",
                 fullPath, parameters.Format, mat.Width, mat.Height);
@@ -227,11 +272,19 @@ public class ImageSaveOperator : OperatorBase
         {
             // Only dropping alpha (4 -> 3) on CV_8U
             var split = Cv2.Split(source);
+            Mat? merged = null;
             try
             {
-                var merged = new Mat();
+                merged = new Mat();
                 Cv2.Merge(new[] { split[0], split[1], split[2] }, merged);
-                return merged;
+                var result = merged;
+                merged = null;
+                return result;
+            }
+            catch
+            {
+                merged?.Dispose();
+                throw;
             }
             finally
             {
@@ -242,14 +295,16 @@ public class ImageSaveOperator : OperatorBase
             }
         }
 
-        // Convert each channel safely to CV_8U using Split/Merge (never Cv2.CvtColor on 16S/64F)
+        // Convert channels safely to CV_8U using Split/Merge with a shared global range
+        // (prevents Cv2.CvtColor crashes on 16S/64F and preserves cross-channel color ratios).
         var channels = Cv2.Split(source);
         var convertedChannels = new Mat[targetChannels];
         try
         {
+            ComputeGlobalChannelRange(channels, targetChannels, out var globalMin, out var globalMax);
             for (var i = 0; i < targetChannels; i++)
             {
-                convertedChannels[i] = ConvertSingleChannelTo8U(channels[i]);
+                convertedChannels[i] = ConvertSingleChannelTo8U(channels[i], globalMin, globalMax);
             }
 
             if (targetChannels == 1)
@@ -260,8 +315,16 @@ public class ImageSaveOperator : OperatorBase
             }
 
             var output = new Mat();
-            Cv2.Merge(convertedChannels, output);
-            return output;
+            try
+            {
+                Cv2.Merge(convertedChannels, output);
+                return output;
+            }
+            catch
+            {
+                output.Dispose();
+                throw;
+            }
         }
         finally
         {
@@ -277,7 +340,31 @@ public class ImageSaveOperator : OperatorBase
         }
     }
 
-    private static Mat ConvertSingleChannelTo8U(Mat singleChannel)
+    private static void ComputeGlobalChannelRange(Mat[] channels, int count, out double globalMin, out double globalMax)
+    {
+        globalMin = double.PositiveInfinity;
+        globalMax = double.NegativeInfinity;
+        for (var i = 0; i < count; i++)
+        {
+            Cv2.MinMaxLoc(channels[i], out double chMin, out double chMax);
+            if (!double.IsFinite(chMin) || !double.IsFinite(chMax))
+            {
+                throw new InvalidOperationException("IMAGE_NONFINITE_INPUT: 图像包含 NaN 或 Infinity 像素值。");
+            }
+
+            if (chMin < globalMin)
+            {
+                globalMin = chMin;
+            }
+
+            if (chMax > globalMax)
+            {
+                globalMax = chMax;
+            }
+        }
+    }
+
+    private static Mat ConvertSingleChannelTo8U(Mat singleChannel, double minVal, double maxVal)
     {
         var depth = singleChannel.Depth();
         if (depth == MatType.CV_8U)
@@ -285,31 +372,38 @@ public class ImageSaveOperator : OperatorBase
             return singleChannel.Clone();
         }
 
-        Cv2.MinMaxLoc(singleChannel, out double minVal, out double maxVal);
         if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
         {
             throw new InvalidOperationException("IMAGE_NONFINITE_INPUT: 图像包含 NaN 或 Infinity 像素值。");
         }
 
-        var dst = new Mat();
         var range = maxVal - minVal;
-
         if (!double.IsFinite(range))
         {
             // Extreme CV_64F range overflow protection: scale by 0.5 before computing span.
             var halfMin = minVal * 0.5;
             var halfMax = maxVal * 0.5;
             var halfRange = halfMax - halfMin;
-            if (!double.IsFinite(halfRange) || halfRange <= 0.0)
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (!double.IsFinite(halfRange) || halfRange <= 0.0 || !double.IsFinite(halfScale))
             {
                 var fill = (byte)Math.Clamp(Math.Round(minVal), 0.0, 255.0);
                 return new Mat(singleChannel.Rows, singleChannel.Cols, MatType.CV_8UC1, new Scalar(fill));
             }
 
-            using var scaled = new Mat();
-            singleChannel.ConvertTo(scaled, MatType.CV_64FC1, 0.5, -halfMin);
-            scaled.ConvertTo(dst, MatType.CV_8UC1, 255.0 / halfRange, 0.0);
-            return dst;
+            var halfDst = new Mat();
+            try
+            {
+                using var scaled = new Mat();
+                singleChannel.ConvertTo(scaled, MatType.CV_64FC1, 0.5, -halfMin);
+                scaled.ConvertTo(halfDst, MatType.CV_8UC1, halfScale, 0.0);
+                return halfDst;
+            }
+            catch
+            {
+                halfDst.Dispose();
+                throw;
+            }
         }
 
         if (range <= 1e-12)
@@ -320,8 +414,23 @@ public class ImageSaveOperator : OperatorBase
 
         var alpha = 255.0 / range;
         var beta = -minVal * alpha;
-        singleChannel.ConvertTo(dst, MatType.CV_8UC1, alpha, beta);
-        return dst;
+        if (!double.IsFinite(alpha) || !double.IsFinite(beta))
+        {
+            var fill = (byte)Math.Clamp(Math.Round(minVal), 0.0, 255.0);
+            return new Mat(singleChannel.Rows, singleChannel.Cols, MatType.CV_8UC1, new Scalar(fill));
+        }
+
+        var dst = new Mat();
+        try
+        {
+            singleChannel.ConvertTo(dst, MatType.CV_8UC1, alpha, beta);
+            return dst;
+        }
+        catch
+        {
+            dst.Dispose();
+            throw;
+        }
     }
 
     private static byte[] EncodeImage(string extension, Mat mat, ImageEncodingParam[]? formatParams)

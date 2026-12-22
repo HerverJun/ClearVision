@@ -44,13 +44,13 @@
 - `Cv2.ImRead`
 - `Cv2.FindChessboardCorners`
 - `Cv2.CornerSubPix`
+- `Cv2.CheckRange`
 - `Cv2.Split`
 - `Cv2.Add`
 - `Cv2.MinMaxLoc`
 - `Cv2.Compare`
 - `Cv2.DrawChessboardCorners`
 - `Cv2.Line`
-- `Cv2.Circle`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -113,7 +113,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0DACBC92468366D30A60638BB480A949D4DA733D525916C069DFE3CA556273E7`
+- 组合指纹 (Generation Fingerprint)：`F2A5788131EBF258F5347D98A8A5591F23F7BBAE4CDEACCC2F7CD1A4DFB15AAE`
 - `type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator`
 - `type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.FisheyeCalibrationImageContractProvider`

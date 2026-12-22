@@ -1421,6 +1421,7 @@ public class PixelToWorldTransformOperator : OperatorBase
 
         var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
         Mat[]? ch = null;
+        Mat? luma = null;
         try
         {
             Cv2.Split(src, out ch);
@@ -1430,10 +1431,15 @@ public class PixelToWorldTransformOperator : OperatorBase
             ch[0].ConvertTo(b, targetType, 0.114);
             ch[1].ConvertTo(g, targetType, 0.587);
             ch[2].ConvertTo(r, targetType, 0.299);
-            var luma = new Mat();
+            luma = new Mat();
             Cv2.Add(b, g, luma);
             Cv2.Add(luma, r, luma);
             return luma;
+        }
+        catch
+        {
+            luma?.Dispose();
+            throw;
         }
         finally
         {

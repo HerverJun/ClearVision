@@ -516,9 +516,9 @@ public class ImageAcquisitionOperator : OperatorBase
             return Cv2.ImDecode(envelope.Payload.ToArray(), ImreadModes.Unchanged);
         }
 
-        if (envelope.Width <= 0 || envelope.Height <= 0)
+        if (!ImageAcquisitionCore.TryValidateDimensions(envelope.Width, envelope.Height, out var dimError))
         {
-            throw new InvalidDataException($"FrameEnvelope dimensions must be positive (actual: {envelope.Width}x{envelope.Height}).");
+            throw new InvalidDataException(dimError);
         }
 
         var isMono8 = envelope.PixelFormat.Equals("Mono8", StringComparison.OrdinalIgnoreCase);

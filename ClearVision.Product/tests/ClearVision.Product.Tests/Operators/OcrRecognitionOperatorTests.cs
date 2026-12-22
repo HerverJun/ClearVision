@@ -236,6 +236,8 @@ public class OcrRecognitionOperatorTests : IDisposable
     }
 
     [Theory]
+    [InlineData("CV_8UC1", 1)]
+    [InlineData("CV_8UC3", 3)]
     [InlineData("CV_8UC4", 3)]
     [InlineData("CV_16UC1", 1)]
     [InlineData("CV_16UC3", 3)]
@@ -253,6 +255,8 @@ public class OcrRecognitionOperatorTests : IDisposable
     {
         var matType = matTypeName switch
         {
+            "CV_8UC1" => MatType.CV_8UC1,
+            "CV_8UC3" => MatType.CV_8UC3,
             "CV_8UC4" => MatType.CV_8UC4,
             "CV_16UC1" => MatType.CV_16UC1,
             "CV_16UC3" => MatType.CV_16UC3,

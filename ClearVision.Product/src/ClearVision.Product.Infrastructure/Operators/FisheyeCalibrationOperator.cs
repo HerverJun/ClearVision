@@ -251,15 +251,9 @@ public class FisheyeCalibrationOperator : OperatorBase
                     continue;
                 }
 
-                if (rawImg.Channels() is not (1 or 3 or 4))
+                if (!TryValidateImageMatForCalibration(rawImg, Path.GetFileName(file), out var matError))
                 {
-                    failedFiles.Add($"{Path.GetFileName(file)}: unsupported channel count ({rawImg.Channels()})");
-                    continue;
-                }
-
-                if (rawImg.Depth() is not (MatType.CV_8U or MatType.CV_16U or MatType.CV_16S or MatType.CV_32F or MatType.CV_64F))
-                {
-                    failedFiles.Add($"{Path.GetFileName(file)}: unsupported image depth ({rawImg.Depth()})");
+                    failedFiles.Add($"{Path.GetFileName(file)}: {matError}");
                     continue;
                 }
 
@@ -476,9 +470,7 @@ public class FisheyeCalibrationOperator : OperatorBase
         try
         {
             using var previewBase = Cv2.ImRead(imageFiles[0], ImreadModes.Unchanged);
-            if (previewBase.Empty() ||
-                previewBase.Channels() is not (1 or 3 or 4) ||
-                previewBase.Depth() is not (MatType.CV_8U or MatType.CV_16U or MatType.CV_16S or MatType.CV_32F or MatType.CV_64F))
+            if (!TryValidateImageMatForCalibration(previewBase, Path.GetFileName(imageFiles[0]), out _))
             {
                 resultImage = new Mat(imageSize.Value.Height, imageSize.Value.Width, MatType.CV_8UC3, Scalar.Black);
             }
@@ -1002,6 +994,43 @@ public class FisheyeCalibrationOperator : OperatorBase
         return points;
     }
 
+    private static bool TryValidateImageMatForCalibration(Mat mat, string label, out string error)
+    {
+        if (mat.Empty())
+        {
+            error = $"[IMAGE_EMPTY] {label} is empty.";
+            return false;
+        }
+
+        var channels = mat.Channels();
+        if (channels != 1 && channels != 3 && channels != 4)
+        {
+            error = $"[IMAGE_CHANNELS_UNSUPPORTED] {label} does not support {channels} channels (only 1, 3, or 4 channels are supported).";
+            return false;
+        }
+
+        var depth = mat.Depth();
+        var supportedDepth = depth == MatType.CV_8U ||
+                             depth == MatType.CV_16U ||
+                             depth == MatType.CV_16S ||
+                             depth == MatType.CV_32F ||
+                             depth == MatType.CV_64F;
+        if (!supportedDepth)
+        {
+            error = $"[IMAGE_DEPTH_UNSUPPORTED] {label} does not support depth {depth}.";
+            return false;
+        }
+
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(mat, quiet: true))
+        {
+            error = $"[IMAGE_NONFINITE_INPUT] {label} contains NaN or Infinity values.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
     private static Mat PrepareGray8Image(Mat src)
     {
         using var luma = EnsureDepthSafeSingleChannelGray(src);
@@ -1020,6 +1049,7 @@ public class FisheyeCalibrationOperator : OperatorBase
         // OpenCV cvtColor 不支持 16S/64F 多通道转灰度，改用 Cv2.Split + BT.601 权重叠加
         var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
         Mat[]? ch = null;
+        Mat? luma = null;
         try
         {
             Cv2.Split(src, out ch);
@@ -1029,10 +1059,15 @@ public class FisheyeCalibrationOperator : OperatorBase
             ch[0].ConvertTo(b, targetType, 0.114);
             ch[1].ConvertTo(g, targetType, 0.587);
             ch[2].ConvertTo(r, targetType, 0.299);
-            var luma = new Mat();
+            luma = new Mat();
             Cv2.Add(b, g, luma);
             Cv2.Add(luma, r, luma);
             return luma;
+        }
+        catch
+        {
+            luma?.Dispose();
+            throw;
         }
         finally
         {

@@ -1171,5 +1171,25 @@ public class DeepLearningOperatorTests
         return method!.Invoke(null, new object?[] { rawNames }).Should().BeAssignableTo<string[]>().Subject;
     }
 
+    [Fact]
+    public void TryBuildSegmentationOperator_WithInvalidSegmentationParams_ShouldFailClosed()
+    {
+        var opInvalidMasks = CreateTestOperator("model.onnx", 0.5f);
+        opInvalidMasks.AddParameter(new Parameter(Guid.NewGuid(), "MaxClassMasks", "MaxClassMasks", string.Empty, "string", "abc"));
+
+        var okMasks = _operator.TryBuildSegmentationOperator(opInvalidMasks, null!, null!, out var builtMasks, out var masksError);
+        okMasks.Should().BeFalse();
+        builtMasks.Should().BeNull();
+        masksError.Should().Contain("MaxClassMasks");
+
+        var opInvalidScale = CreateTestOperator("model.onnx", 0.5f);
+        opInvalidScale.AddParameter(new Parameter(Guid.NewGuid(), "ScaleToUnitRange", "ScaleToUnitRange", string.Empty, "string", "maybe"));
+
+        var okScale = _operator.TryBuildSegmentationOperator(opInvalidScale, null!, null!, out var builtScale, out var scaleError);
+        okScale.Should().BeFalse();
+        builtScale.Should().BeNull();
+        scaleError.Should().Contain("ScaleToUnitRange");
+    }
+
     #endregion
 }

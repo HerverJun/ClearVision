@@ -173,10 +173,15 @@ public class OcrRecognitionOperator : OperatorBase
 
             if (depth == MatType.CV_8U)
             {
-                // 若原图为 CV_8UC4，直接转移 droppedAlpha 所有权给调用方
-                var result8u = droppedAlpha!;
-                droppedAlpha = null;
-                return result8u;
+                if (droppedAlpha is not null)
+                {
+                    // 若原图为 CV_8UC4，直接转移 droppedAlpha 所有权给调用方
+                    var result8u = droppedAlpha;
+                    droppedAlpha = null;
+                    return result8u;
+                }
+
+                return src.Clone();
             }
 
             ComputeGlobalMinMax(working, out var globalMin, out var globalMax);
@@ -194,24 +199,31 @@ public class OcrRecognitionOperator : OperatorBase
 
             var targetType = targetChannels == 1 ? MatType.CV_8UC1 : MatType.CV_8UC3;
             var quantized = new Mat();
-
-            if (transform.IsConstant)
+            try
             {
-                working.ConvertTo(quantized, targetType, 0.0, 0.0);
+                if (transform.IsConstant)
+                {
+                    working.ConvertTo(quantized, targetType, 0.0, 0.0);
+                    return quantized;
+                }
+
+                if (transform.UseHalfRangeGuard)
+                {
+                    using var halfScaled = new Mat();
+                    var halfType = MatType.MakeType(MatType.CV_64F, targetChannels);
+                    working.ConvertTo(halfScaled, halfType, 0.5, 0.0);
+                    halfScaled.ConvertTo(quantized, targetType, transform.Scale, transform.Shift);
+                    return quantized;
+                }
+
+                working.ConvertTo(quantized, targetType, transform.Scale, transform.Shift);
                 return quantized;
             }
-
-            if (transform.UseHalfRangeGuard)
+            catch
             {
-                using var halfScaled = new Mat();
-                var halfType = MatType.MakeType(MatType.CV_64F, targetChannels);
-                working.ConvertTo(halfScaled, halfType, 0.5, 0.0);
-                halfScaled.ConvertTo(quantized, targetType, transform.Scale, transform.Shift);
-                return quantized;
+                quantized.Dispose();
+                throw;
             }
-
-            working.ConvertTo(quantized, targetType, transform.Scale, transform.Shift);
-            return quantized;
         }
         finally
         {
@@ -254,6 +266,13 @@ public class OcrRecognitionOperator : OperatorBase
             foreach (var ch in channels)
             {
                 Cv2.MinMaxLoc(ch, out double chMin, out double chMax);
+                if (!double.IsFinite(chMin) || !double.IsFinite(chMax))
+                {
+                    globalMin = double.NaN;
+                    globalMax = double.NaN;
+                    return;
+                }
+
                 if (chMin < globalMin)
                     globalMin = chMin;
                 if (chMax > globalMax)

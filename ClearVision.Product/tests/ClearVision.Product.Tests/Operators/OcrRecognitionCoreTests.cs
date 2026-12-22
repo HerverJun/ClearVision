@@ -249,4 +249,20 @@ public class OcrRecognitionCoreTests
         rejectedDepths.Should().HaveCount(8);
         rejectedDepths.Should().OnlyContain(v => v.FailureCode == "IMAGE_DEPTH_UNSUPPORTED");
     }
+
+    [Fact]
+    public void TryComputeQuantizationTransform_WithSubnormalNegativeSpan_ShouldFallbackToConstantWithFiniteCoefficients()
+    {
+        var ok = OcrRecognitionCore.TryComputeQuantizationTransform(
+            globalMin: -1e-320,
+            globalMax: 0.0,
+            isFloatingPoint: true,
+            out var transform,
+            out var error);
+
+        ok.Should().BeTrue(error);
+        transform.IsConstant.Should().BeTrue();
+        double.IsFinite(transform.Scale).Should().BeTrue();
+        double.IsFinite(transform.Shift).Should().BeTrue();
+    }
 }

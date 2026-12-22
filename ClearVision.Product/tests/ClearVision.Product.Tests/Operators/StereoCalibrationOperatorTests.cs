@@ -494,4 +494,45 @@ public class StereoCalibrationOperatorTests
 
         return points;
     }
+
+    [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithNonFiniteFloatTiffPairs_ShouldRejectWithContractCode()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"stereo_nan_folder_{Guid.NewGuid():N}");
+        var leftDir = Path.Combine(tempRoot, "left");
+        var rightDir = Path.Combine(tempRoot, "right");
+        Directory.CreateDirectory(leftDir);
+        Directory.CreateDirectory(rightDir);
+
+        try
+        {
+            for (var i = 1; i <= 3; i++)
+            {
+                using var leftMat = new Mat(64, 64, MatType.CV_32FC1, new Scalar(0.5f));
+                using var rightMat = new Mat(64, 64, MatType.CV_32FC1, new Scalar(0.5f));
+                leftMat.Set(4, 4, float.NaN);
+
+                Cv2.ImWrite(Path.Combine(leftDir, $"pair_{i:D2}_left.tiff"), leftMat).Should().BeTrue();
+                Cv2.ImWrite(Path.Combine(rightDir, $"pair_{i:D2}_right.tiff"), rightMat).Should().BeTrue();
+            }
+
+            var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("Mode", "FolderCalibration", "enum"));
+            op.AddParameter(TestHelpers.CreateParameter("LeftImageFolder", leftDir, "string"));
+            op.AddParameter(TestHelpers.CreateParameter("RightImageFolder", rightDir, "string"));
+            op.AddParameter(TestHelpers.CreateParameter("MinValidPairs", 3, "int"));
+
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>());
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

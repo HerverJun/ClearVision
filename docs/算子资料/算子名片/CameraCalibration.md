@@ -31,7 +31,7 @@
 ## 实现策略 / Implementation Strategy
 - 核心实现策略：支持棋盘格（优先 SB 扇区亚像素检测并支持自适应窗口传统回退）、对称与非对称圆点阵；文件夹标定模式要求至少 12 张同分辨率有效样本，结合视场覆盖度与板倾角健康度动态优选畸变模型（防止边缘覆盖不足时 k3 过拟合翘尾），经最多 4 轮迭代 MAD 离群视图剔除与重标定后，按均值<=0.35px、最大<=0.60px 及可选健康度门禁输出 CalibrationBundleV2。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
-- 参数解析覆盖 11 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
@@ -64,8 +64,9 @@
 | `DistortionProfile` | Distortion Profile | `enum` | Auto | Auto/自动防过拟合；Standard4_FixK3/四参数固定K3；Standard5/五参数标准模型；Rational8/八参数有理分式 | Yes | 畸变系数阶数配置：Auto 会根据角点视场边缘覆盖度自动锁定 K3 防止翘尾过拟合；仅文件夹标定生效。 |
 | `OutlierRejectionMode` | Outlier Rejection | `enum` | IterativeMad | IterativeMad/迭代MAD稳健剔除；SinglePassLegacy/单轮均值倍率剔除 | Yes | 高重投影误差离群图像剔除算法：IterativeMad 采用最多 4 轮中位数绝对偏差稳健剔除；仅文件夹标定生效。 |
 | `EnableHealthGate` | Enable Health Gate | `bool` | false | - | Yes | 是否启用几何健康度硬门禁；开启后若视场覆盖率、四角覆盖数或标定板倾斜角多样性不足则将 Accepted 置为 false。 |
-| `ImageFolder` | 图像文件夹 | `string` | "" | - | No | FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 12 张同分辨率有效图像）。 |
+| `ImageFolder` | 图像文件夹 | `string` | "" | - | No | FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 MinValidImages 张同分辨率有效图像）。 |
 | `CalibrationAssetId` | Calibration Asset Id | `string` | "" | - | No | 可选的标定资产唯一标识字符串；填写后输出候选资产标记与内容哈希以支持标定资产管理。 |
+| `MinValidImages` | Minimum Valid Images | `int` | 12 | [3, 1000] | Yes | 文件夹标定要求成功检出角点的最少有效图像数量（3~1000，默认 12 张）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -91,6 +92,7 @@
 | `DistortionProfile` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 | `EnableHealthGate` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 | `ImageFolder` | optional; ALL(Mode == FolderCalibration) | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE` |
+| `MinValidImages` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 | `OutlierRejectionMode` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
@@ -112,7 +114,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F385C2633319F3B65D8F68DA07722C7CD4493A17D209B825B30502AE4F661EFD`
+- 组合指纹 (Generation Fingerprint)：`1DF033746CA37BC0B4D92E3FD7964A0399D39C54F5001757F4A153023953991E`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
 - `type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator`

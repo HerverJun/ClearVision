@@ -182,12 +182,24 @@ internal static class OcrRecognitionCore
 
             var halfScale = 255.0 / halfRange;
             var halfShift = -halfMin * halfScale;
+            if (!double.IsFinite(halfScale) || !double.IsFinite(halfShift))
+            {
+                transform = new OcrQuantizationTransform(IsConstant: true, UseHalfRangeGuard: false, Scale: 0.0, Shift: 0.0);
+                return true;
+            }
+
             transform = new OcrQuantizationTransform(IsConstant: false, UseHalfRangeGuard: true, Scale: halfScale, Shift: halfShift);
             return true;
         }
 
         var scale = 255.0 / range;
         var shift = -globalMin * scale;
+        if (!double.IsFinite(scale) || !double.IsFinite(shift))
+        {
+            transform = new OcrQuantizationTransform(IsConstant: true, UseHalfRangeGuard: false, Scale: 0.0, Shift: 0.0);
+            return true;
+        }
+
         transform = new OcrQuantizationTransform(IsConstant: false, UseHalfRangeGuard: false, Scale: scale, Shift: shift);
         return true;
     }

@@ -913,7 +913,7 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         return colored;
     }
 
-    private static Dictionary<string, Mat> BuildClassMasks(
+    internal static Dictionary<string, Mat> BuildClassMasks(
         Mat classMap,
         IReadOnlyList<int> selectedClassIds,
         string[] classNames)
@@ -924,9 +924,29 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             for (var i = 0; i < selectedClassIds.Count; i++)
             {
                 var classId = selectedClassIds[i];
+                var baseKey = classNames[classId];
+                var key = baseKey;
+                if (masks.ContainsKey(key))
+                {
+                    key = $"{baseKey}#{classId}";
+                    var suffix = 1;
+                    while (masks.ContainsKey(key))
+                    {
+                        key = $"{baseKey}#{classId}_{suffix++}";
+                    }
+                }
+
                 var mask = new Mat();
-                Cv2.Compare(classMap, classId, mask, CmpType.EQ);
-                masks[classNames[classId]] = mask;
+                try
+                {
+                    Cv2.Compare(classMap, classId, mask, CmpType.EQ);
+                    masks.Add(key, mask);
+                }
+                catch
+                {
+                    mask.Dispose();
+                    throw;
+                }
             }
 
             return masks;

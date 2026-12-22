@@ -2,6 +2,7 @@ using ClearVision.Product.Core.Cameras;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
+using ClearVision.Product.Core.Streaming;
 using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
@@ -232,6 +233,29 @@ public class ImageAcquisitionOperatorContractTests
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithOversizedRawFrameEnvelope_ShouldFailBeforeRentingBuffer()
+    {
+        var envelope = new FrameEnvelope(
+            CameraId: "cam-oversized",
+            Sequence: 1,
+            HostReceiveTimestampUtc: DateTimeOffset.UtcNow,
+            Width: 40_000,
+            Height: 10,
+            PixelFormat: "Mono8",
+            PayloadKind: FramePayloadKind.Raw,
+            Payload: ReadOnlyMemory<byte>.Empty);
+        var op = CreateOperator(("SourceType", "Camera"));
+
+        var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["FrameEnvelope"] = envelope
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("32768");
     }
 
     private static MatType ToMatType(string depthName, int channels) => (depthName, channels) switch
