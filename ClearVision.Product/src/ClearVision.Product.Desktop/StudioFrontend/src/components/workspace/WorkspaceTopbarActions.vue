@@ -43,12 +43,14 @@ withDefaults(
     previewCollapsed?: boolean;
     focusMode?: boolean;
     canToggleFocusMode?: boolean;
+    globalVariableCount?: number;
   }>(),
   {
     inspectorCollapsed: false,
     previewCollapsed: false,
     focusMode: false,
     canToggleFocusMode: true,
+    globalVariableCount: 0,
   }
 );
 
@@ -144,6 +146,13 @@ const topbarActionsReady = inject(STUDIO_TOPBAR_READY_KEY, ref(false));
       >
         <Variable class="size-4 shrink-0" />
         <span class="hidden min-[1800px]:inline">全局变量</span>
+        <span
+          v-if="globalVariableCount > 0"
+          data-testid="topbar-gvar-count"
+          class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-action-soft px-1 font-mono text-[10px] font-semibold tabular-nums text-action-soft-fg"
+        >
+          {{ globalVariableCount }}
+        </span>
       </UiButton>
     </UiTooltip>
 

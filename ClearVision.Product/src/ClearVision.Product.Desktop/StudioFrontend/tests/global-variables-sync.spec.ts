@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import GlobalVariableDialog from '@/components/workspace/GlobalVariableDialog.vue';
 import RuntimeVariablesDrawer from '@/components/inspection/RuntimeVariablesDrawer.vue';
@@ -84,15 +84,15 @@ describe('Global variable data consistency, draft sync & runtime guards', () => 
     expect(wrapper.emitted('apply')).toBeUndefined();
 
     // Bind valid float port -> sets Round -> switch valueType to Double -> resets conversionMode to Exact
-    const srcSelect = document.body.querySelector<HTMLSelectElement>('[data-testid="gvar-select-source"]')!;
-    srcSelect.value = 'op-1::port-score';
-    srcSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    await nextTick();
-    expect(document.body.querySelector<HTMLSelectElement>('[data-testid="gvar-select-conversion"]')!.value).toBe('Round');
+    document.body.querySelector<HTMLElement>('[data-testid="gvar-source-picker"]')!.click();
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[data-testid="gvar-source-opt-op-1::port-score"]')).not.toBeNull()
+    );
+    document.body.querySelector<HTMLElement>('[data-testid="gvar-source-opt-op-1::port-score"]')!.click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="gvar-source-conversion-Round"]')?.className).toContain('bg-action');
 
-    const typeSelect = document.body.querySelector<HTMLSelectElement>('[data-testid="gvar-select-type"]')!;
-    typeSelect.value = 'Double';
-    typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    document.body.querySelector<HTMLElement>('[data-testid="gvar-type-Double"]')!.click();
     await nextTick();
     document.body.querySelector<HTMLElement>('[data-testid="gvar-apply-btn"]')!.click();
     await nextTick();

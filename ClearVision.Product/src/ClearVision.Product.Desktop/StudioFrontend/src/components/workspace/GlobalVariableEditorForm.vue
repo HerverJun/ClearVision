@@ -1,43 +1,34 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Link2, Unlink, AlertTriangle, X } from 'lucide-vue-next';
+import { computed, ref, watch } from 'vue';
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SwitchRoot, SwitchThumb } from 'reka-ui';
+import { ChevronDown, SlidersHorizontal } from 'lucide-vue-next';
+import { GLOBAL_VARIABLE_TYPES } from '@/engine/features/global-variables/globalVariableStore.js';
+import GlobalVariableBindingsSection from '@/components/workspace/GlobalVariableBindingsSection.vue';
 import {
-  GLOBAL_VARIABLE_CONVERSION_MODES,
-  GLOBAL_VARIABLE_TYPES,
-  getTypeLabel,
-  isVariableCompatibleWithDataType,
-  sameId,
-} from '@/engine/features/global-variables/globalVariableStore.js';
-import UiButton from '@/components/ui/UiButton.vue';
-import {
-  isFloatPortType,
-  isSourcePortCompatible,
-  readFlowOperators,
-  resolveFlowTargetParameter,
+  getGlobalVariableTypeMeta,
   type FlowOutputPortCandidate,
+  type FlowTargetParameterCandidate,
+  type FlowVariableOperatorRef,
   type GlobalVariableConversionMode,
   type GlobalVariableDraft,
   type GlobalVariableFieldErrors,
+  type GlobalVariableItem,
   type GlobalVariableSourceBinding,
   type GlobalVariableTargetBinding,
   type GlobalVariableValueType,
 } from '@/types/globalVariables';
 import type { ProjectFlowData } from '@/types/studio';
 
-const CONVERSION_LABELS: Readonly<Record<GlobalVariableConversionMode, string>> = {
-  Exact: '精确匹配 (Exact)',
-  Round: '四舍五入 (Round)',
-  Floor: '向下取整 (Floor)',
-  Ceiling: '向上取整 (Ceiling)',
-  Truncate: '截断小数 (Truncate)',
-};
-
 const props = withDefaults(
   defineProps<{
     draft: GlobalVariableDraft;
     sourceBinding: GlobalVariableSourceBinding | null;
     targetBindings: GlobalVariableTargetBinding[];
+    allTargetBindings: GlobalVariableTargetBinding[];
+    allVariables: Pick<GlobalVariableItem, 'id' | 'name' | 'displayName'>[];
     outputPorts: FlowOutputPortCandidate[];
+    targetParameters: FlowTargetParameterCandidate[];
+    operatorRefs: FlowVariableOperatorRef[];
     flow: ProjectFlowData | null;
     errors?: GlobalVariableFieldErrors;
     readOnly?: boolean;
@@ -50,80 +41,62 @@ const emit = defineEmits<{
   'change-value-type': [valueType: GlobalVariableValueType];
   'select-source': [candidate: FlowOutputPortCandidate | null];
   'change-source-conversion': [mode: GlobalVariableConversionMode];
+  'add-target-binding': [candidate: FlowTargetParameterCandidate];
+  'change-target-conversion': [payload: { bindingId: string; mode: GlobalVariableConversionMode }];
   'unbind-target': [bindingId: string];
+  'cleanup-invalid-bindings': [];
 }>();
 
+const advancedOpen = ref(false);
+
+watch(
+  () => [props.draft.id, props.errors?.min, props.errors?.max] as const,
+  ([nextId, minErr, maxErr], prev) => {
+    const prevId = prev?.[0];
+    if (nextId !== prevId) advancedOpen.value = Boolean(minErr || maxErr);
+    else if (minErr || maxErr) advancedOpen.value = true;
+  },
+  { immediate: true }
+);
+
 const isNumeric = computed(() => props.draft.valueType === 'Int64' || props.draft.valueType === 'Double');
-const hasFlowOps = computed(() => readFlowOperators(props.flow).length > 0);
 
-const compatibleOutputPorts = computed(() =>
-  props.outputPorts.filter((port) =>
-    isSourcePortCompatible(props.draft.valueType, port.dataType, props.sourceBinding?.conversionMode ?? 'Exact', {
-      allowSelectableFloatForInt64: true,
-    })
-  )
-);
-const hasNestedResultPath = computed(() => {
-  const b = props.sourceBinding;
-  return Boolean(b && b.resultPathVersion === 1 && b.resultPath && b.resultPath !== '$');
-});
-
-const selectedSourceKey = computed(() => {
-  const b = props.sourceBinding;
-  if (!b) return '';
-  return compatibleOutputPorts.value.find((p) => sameId(p.operatorId, b.operatorId) && sameId(p.outputPortId, b.outputPortId))?.key ?? '';
-});
-
-const sourceBindingIssue = computed(() => {
-  const b = props.sourceBinding;
-  if (!b || !hasFlowOps.value) return '';
-  const rawPort = props.outputPorts.find((p) => sameId(p.operatorId, b.operatorId) && sameId(p.outputPortId, b.outputPortId));
-  if (!rawPort) return '关联的算子或输出端口已不存在，请重新选择或清除绑定。';
-  if (!hasNestedResultPath.value && !isSourcePortCompatible(props.draft.valueType, rawPort.dataType, b.conversionMode)) {
-    if (props.draft.valueType === 'Int64' && isFloatPortType(rawPort.dataType) && b.conversionMode === 'Exact') {
-      return '整数变量绑定小数输出端口时，转换模式不能为 Exact，请选择四舍五入或取整模式。';
-    }
-    return `端口类型（${rawPort.dataTypeLabel}）与当前变量类型不兼容，请清除或重新选择。`;
+const advancedSummaryTags = computed(() => {
+  const tags: string[] = [];
+  if (props.draft.minText.trim() || props.draft.maxText.trim()) {
+    tags.push(`范围 ${props.draft.minText.trim() || '-∞'}~${props.draft.maxText.trim() || '+∞'}`);
   }
-  return '';
+  if (!props.draft.manualWriteAllowed) tags.push('禁手写');
+  if (props.draft.includeInResultMetadata) tags.push('写入结果元数据');
+  if (props.draft.description.trim()) tags.push('含说明');
+  return tags;
 });
-
-const targetItems = computed(() =>
-  props.targetBindings.map((binding) => {
-    if (!hasFlowOps.value) return { binding, issue: '' };
-    const resolved = resolveFlowTargetParameter(props.flow, binding.operatorId, binding.parameterId, binding.parameterName);
-    if (!resolved.exists) return { binding, issue: '算子或参数已失效' };
-    const compatible = isVariableCompatibleWithDataType(props.draft.valueType, resolved.dataType, binding.conversionMode);
-    return { binding, issue: compatible ? '' : '类型不兼容' };
-  })
-);
-
-function handleSourceChange(event: Event): void {
-  const key = (event.target as HTMLSelectElement).value;
-  emit('select-source', key ? (compatibleOutputPorts.value.find((p) => p.key === key) ?? null) : null);
-}
-
-function handleOrderInput(event: Event): void {
-  const parsed = Number.parseInt((event.target as HTMLInputElement).value.trim() || '0', 10);
-  emit('update:draft', { order: Number.isFinite(parsed) ? parsed : 0 });
-}
 
 const inputCls =
-  'h-8 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors';
+  'h-8.5 w-full min-w-0 rounded-md border border-border bg-toolbar px-2.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors';
 </script>
 
 <template>
   <div class="grid gap-3.5" data-testid="gvar-editor-form">
-    <!-- Basic Fields -->
-    <section class="grid gap-3 rounded-lg border border-border bg-surface p-3.5">
-      <div class="text-xs font-semibold text-fg">基础定义</div>
+    <!-- Section 1: Core Definition -->
+    <section class="grid gap-3.5 rounded-lg border border-border bg-surface p-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-fg">核心定义</span>
+        <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-toolbar px-2 py-0.5 font-mono text-[11px] text-fg-muted">
+          <span
+            class="size-1.5 rounded-full"
+            :style="{ backgroundColor: getGlobalVariableTypeMeta(draft.valueType).color }"
+          />
+          <span>{{ draft.valueType }}</span>
+        </span>
+      </div>
 
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="grid gap-1">
           <span class="text-xs font-medium text-fg-muted">变量名称 <span class="text-ng">*</span></span>
           <input
             type="text" autocomplete="off" placeholder="例如：judge.expected_count"
-            :value="draft.name" :disabled="readOnly" data-testid="gvar-input-name" :class="inputCls"
+            :value="draft.name" :disabled="readOnly" data-testid="gvar-input-name" :class="[inputCls, 'font-mono']"
             @input="(e) => emit('update:draft', { name: (e.target as HTMLInputElement).value })"
           />
           <span v-if="errors.name" class="text-xs text-ng" data-testid="gvar-error-name">{{ errors.name }}</span>
@@ -139,187 +112,190 @@ const inputCls =
         </label>
       </div>
 
-      <div class="grid gap-3 sm:grid-cols-2">
-        <label class="grid gap-1">
+      <!-- Segmented Type Selector + Matched Initial Value -->
+      <div class="grid gap-3 sm:grid-cols-[1.2fr_1fr] sm:items-start">
+        <div class="grid gap-1">
           <span class="text-xs font-medium text-fg-muted">数据类型</span>
-          <select
-            :value="draft.valueType" :disabled="readOnly" data-testid="gvar-select-type" :class="inputCls"
-            @change="(e) => emit('change-value-type', (e.target as HTMLSelectElement).value as GlobalVariableValueType)"
+          <div
+            role="radiogroup"
+            aria-label="数据类型"
+            data-testid="gvar-type-selector"
+            class="grid grid-cols-4 gap-1 rounded-lg border border-border bg-toolbar p-1"
           >
-            <option v-for="t in GLOBAL_VARIABLE_TYPES" :key="t" :value="t">{{ getTypeLabel(t) }} ({{ t }})</option>
-          </select>
+            <button
+              v-for="t in GLOBAL_VARIABLE_TYPES"
+              :key="t"
+              type="button"
+              role="radio"
+              :aria-checked="draft.valueType === t"
+              :disabled="readOnly"
+              :data-testid="`gvar-type-${t}`"
+              class="flex h-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+              :class="
+                draft.valueType === t
+                  ? 'border border-action/45 bg-surface text-fg cv-shadow-card'
+                  : 'border border-transparent text-fg-muted hover:text-fg'
+              "
+              @click="emit('change-value-type', t)"
+            >
+              <span
+                class="size-2 shrink-0 rounded-full"
+                :style="{ backgroundColor: getGlobalVariableTypeMeta(t).color }"
+              />
+              <span>{{ getGlobalVariableTypeMeta(t).label }}</span>
+            </button>
+          </div>
           <span v-if="errors.valueType" class="text-xs text-ng">{{ errors.valueType }}</span>
-        </label>
+        </div>
 
-        <label class="grid gap-1">
+        <div class="grid gap-1">
           <span class="text-xs font-medium text-fg-muted">初始值</span>
-          <select
+          <div
             v-if="draft.valueType === 'Boolean'"
-            :value="draft.initialValueText === 'true' ? 'true' : 'false'" :disabled="readOnly"
-            data-testid="gvar-input-initial" :class="inputCls"
-            @change="(e) => emit('update:draft', { initialValueText: (e.target as HTMLSelectElement).value })"
+            class="flex h-9 items-center justify-between rounded-md border border-border bg-toolbar px-3"
           >
-            <option value="false">否 (false)</option>
-            <option value="true">是 (true)</option>
-          </select>
+            <SwitchRoot
+              :model-value="draft.initialValueText === 'true'"
+              :disabled="readOnly"
+              data-testid="gvar-input-initial"
+              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 disabled:opacity-55 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25"
+              @update:model-value="(val) => emit('update:draft', { initialValueText: val ? 'true' : 'false' })"
+            >
+              <SwitchThumb class="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform duration-100 data-[state=checked]:translate-x-4" />
+            </SwitchRoot>
+            <span class="text-xs font-medium" :class="draft.initialValueText === 'true' ? 'text-action' : 'text-fg-subtle'">
+              {{ draft.initialValueText === 'true' ? '是 (true)' : '否 (false)' }}
+            </span>
+          </div>
           <input
-            v-else type="text"
+            v-else
+            type="text"
             :inputmode="draft.valueType === 'Int64' ? 'numeric' : draft.valueType === 'Double' ? 'decimal' : 'text'"
-            :value="draft.initialValueText" :disabled="readOnly"
+            :value="draft.initialValueText"
+            :disabled="readOnly"
             :placeholder="isNumeric ? '请输入数值' : '可选默认文本'"
-            data-testid="gvar-input-initial" :class="[inputCls, isNumeric && 'font-mono']"
+            data-testid="gvar-input-initial"
+            :class="[inputCls, isNumeric && 'font-mono tabular-nums']"
             @input="(e) => emit('update:draft', { initialValueText: (e.target as HTMLInputElement).value })"
           />
           <span v-if="errors.initialValue" class="text-xs text-ng" data-testid="gvar-error-initialValue">{{ errors.initialValue }}</span>
-        </label>
-      </div>
-
-      <div v-if="isNumeric" class="grid gap-3 sm:grid-cols-2">
-        <label class="grid gap-1">
-          <span class="text-xs font-medium text-fg-muted">最小值（可选）</span>
-          <input
-            type="text" :inputmode="draft.valueType === 'Int64' ? 'numeric' : 'decimal'" placeholder="不限制"
-            :value="draft.minText" :disabled="readOnly" data-testid="gvar-input-min" :class="[inputCls, 'font-mono']"
-            @input="(e) => emit('update:draft', { minText: (e.target as HTMLInputElement).value })"
-          />
-          <span v-if="errors.min" class="text-xs text-ng" data-testid="gvar-error-min">{{ errors.min }}</span>
-        </label>
-
-        <label class="grid gap-1">
-          <span class="text-xs font-medium text-fg-muted">最大值（可选）</span>
-          <input
-            type="text" :inputmode="draft.valueType === 'Int64' ? 'numeric' : 'decimal'" placeholder="不限制"
-            :value="draft.maxText" :disabled="readOnly" data-testid="gvar-input-max" :class="[inputCls, 'font-mono']"
-            @input="(e) => emit('update:draft', { maxText: (e.target as HTMLInputElement).value })"
-          />
-          <span v-if="errors.max" class="text-xs text-ng" data-testid="gvar-error-max">{{ errors.max }}</span>
-        </label>
-      </div>
-
-      <label class="grid gap-1">
-        <span class="text-xs font-medium text-fg-muted">说明描述</span>
-        <textarea
-          rows="2" placeholder="可选：记录变量业务含义、单位或上下游用途"
-          :value="draft.description" :disabled="readOnly" data-testid="gvar-input-description"
-          class="w-full resize-none rounded-md border border-border bg-toolbar px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
-          @input="(e) => emit('update:draft', { description: (e.target as HTMLTextAreaElement).value })"
-        />
-      </label>
-
-      <div class="grid gap-2.5 pt-0.5 sm:grid-cols-[1fr_1fr_92px] sm:items-center">
-        <label class="inline-flex items-center gap-2 text-xs text-fg-muted select-none cursor-pointer">
-          <input
-            type="checkbox" :checked="draft.includeInResultMetadata" :disabled="readOnly"
-            data-testid="gvar-check-metadata" class="rounded border-border accent-action disabled:cursor-not-allowed"
-            @change="(e) => emit('update:draft', { includeInResultMetadata: (e.target as HTMLInputElement).checked })"
-          />
-          <span>持久化到结果元数据</span>
-        </label>
-        <label class="inline-flex items-center gap-2 text-xs text-fg-muted select-none cursor-pointer">
-          <input
-            type="checkbox" :checked="draft.manualWriteAllowed" :disabled="readOnly"
-            data-testid="gvar-check-manual-write" class="rounded border-border accent-action disabled:cursor-not-allowed"
-            @change="(e) => emit('update:draft', { manualWriteAllowed: (e.target as HTMLInputElement).checked })"
-          />
-          <span>允许人工写入</span>
-        </label>
-        <label class="flex items-center gap-1.5 text-xs text-fg-muted">
-          <span class="shrink-0">排序</span>
-          <input
-            type="number" :value="draft.order" :disabled="readOnly" data-testid="gvar-input-order"
-            class="h-7 w-full min-w-0 rounded-md border border-border bg-toolbar px-2 font-mono text-xs text-fg disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none"
-            @input="handleOrderInput"
-          />
-        </label>
-      </div>
-    </section>
-
-    <!-- Source Binding -->
-    <section class="grid gap-2.5 rounded-lg border border-border bg-surface p-3.5">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 text-xs font-semibold text-fg">
-          <Link2 class="size-3.5 text-action" />
-          <span>来源绑定（算子输出端口）</span>
         </div>
-        <UiButton
-          v-if="sourceBinding" variant="ghost" size="xs" :disabled="readOnly"
-          data-testid="gvar-clear-source-btn" @click="emit('select-source', null)"
-        >
-          <X class="size-3" /><span>清除绑定</span>
-        </UiButton>
       </div>
+    </section>
 
-      <div class="grid gap-2.5 sm:grid-cols-2">
-        <label class="grid gap-1" :class="!(sourceBinding && isNumeric) && 'sm:col-span-2'">
-          <span class="text-xs text-fg-subtle">兼容的输出端口候选</span>
-          <select
-            :value="selectedSourceKey" :disabled="readOnly" data-testid="gvar-select-source" :class="inputCls"
-            @change="handleSourceChange"
-          >
-            <option value="">固定初始值（不绑定算子输出）</option>
-            <option v-for="port in compatibleOutputPorts" :key="port.key" :value="port.key">
-              {{ port.operatorName }} · {{ port.outputPortName }} ({{ port.dataTypeLabel }})
-            </option>
-          </select>
-        </label>
+    <!-- Section 2: Data Flow & Bindings -->
+    <GlobalVariableBindingsSection
+      :draft="draft"
+      :source-binding="sourceBinding"
+      :target-bindings="targetBindings"
+      :all-target-bindings="allTargetBindings"
+      :all-variables="allVariables"
+      :output-ports="outputPorts"
+      :target-parameters="targetParameters"
+      :operator-refs="operatorRefs"
+      :flow="flow"
+      :errors="errors"
+      :read-only="readOnly"
+      @select-source="(c) => emit('select-source', c)"
+      @change-source-conversion="(m) => emit('change-source-conversion', m)"
+      @add-target-binding="(c) => emit('add-target-binding', c)"
+      @change-target-conversion="(p) => emit('change-target-conversion', p)"
+      @unbind-target="(id) => emit('unbind-target', id)"
+      @cleanup-invalid-bindings="emit('cleanup-invalid-bindings')"
+    />
 
-        <label v-if="sourceBinding && isNumeric" class="grid gap-1">
-          <span class="text-xs text-fg-subtle">数值转换模式</span>
-          <select
-            :value="sourceBinding.conversionMode" :disabled="readOnly" data-testid="gvar-select-conversion" :class="inputCls"
-            @change="(e) => emit('change-source-conversion', (e.target as HTMLSelectElement).value as GlobalVariableConversionMode)"
-          >
-            <option v-for="m in GLOBAL_VARIABLE_CONVERSION_MODES" :key="m" :value="m">{{ CONVERSION_LABELS[m] }}</option>
-          </select>
-        </label>
-      </div>
-
-      <div v-if="sourceBinding && hasNestedResultPath" class="text-xs text-fg-subtle">
-        已保留嵌套字段路径：<span class="font-mono text-fg">{{ sourceBinding.resultPath }}</span>
-      </div>
-      <div
-        v-if="sourceBinding && sourceBindingIssue"
-        class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-2.5 py-1.5 text-xs text-warn-soft-fg"
-        data-testid="gvar-source-issue"
+    <!-- Section 3: Advanced & Safety Policies (Collapsible) -->
+    <CollapsibleRoot v-model:open="advancedOpen" class="overflow-hidden rounded-lg border border-border bg-surface">
+      <CollapsibleTrigger
+        data-testid="gvar-advanced-toggle"
+        class="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-toolbar/50 transition-colors cursor-pointer"
       >
-        <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-warn" />
-        <span>当前绑定：{{ sourceBinding.operatorName || sourceBinding.operatorId }}.{{ sourceBinding.outputPortName || sourceBinding.outputPortId }} — {{ sourceBindingIssue }}</span>
-      </div>
-      <span v-if="errors.sourceBinding" class="text-xs text-ng" data-testid="gvar-error-sourceBinding">{{ errors.sourceBinding }}</span>
-    </section>
-
-    <!-- Target Parameter Bindings -->
-    <section class="grid gap-2 rounded-lg border border-border bg-surface p-3.5">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-fg">已绑定目标参数</span>
-        <span class="font-mono text-xs text-fg-subtle">{{ targetBindings.length }} 项</span>
-      </div>
-
-      <div v-if="targetItems.length === 0" class="rounded-md border border-dashed border-border bg-toolbar/50 px-3 py-2.5 text-xs text-fg-subtle">
-        暂无已绑定的算子目标参数
-      </div>
-
-      <ul v-else class="grid gap-1.5" data-testid="gvar-target-list">
-        <li
-          v-for="{ binding, issue } in targetItems" :key="binding.id"
-          class="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs"
-          :class="issue ? 'border-warn/40 bg-warn-soft/60' : 'border-border bg-toolbar/60'"
-        >
-          <div class="min-w-0 truncate">
-            <span class="font-medium text-fg">{{ binding.operatorName || binding.operatorId }}</span>
-            <span class="mx-1 text-fg-subtle">·</span>
-            <span class="font-mono text-xs text-fg-muted">{{ binding.parameterName || binding.parameterId }}</span>
-            <span v-if="issue" class="ml-1.5 rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn-soft-fg">{{ issue }}</span>
+        <div class="flex items-center gap-2 min-w-0">
+          <SlidersHorizontal class="size-3.5 shrink-0 text-fg-subtle" />
+          <span class="text-xs font-semibold text-fg">高级与安全策略</span>
+          <div v-if="!advancedOpen && advancedSummaryTags.length > 0" class="flex flex-wrap items-center gap-1">
+            <span
+              v-for="tag in advancedSummaryTags"
+              :key="tag"
+              class="rounded bg-toolbar px-1.5 py-0.25 text-[11px] text-fg-muted"
+            >
+              {{ tag }}
+            </span>
           </div>
-          <UiButton
-            variant="ghost" size="xs" :disabled="readOnly"
-            :data-testid="`gvar-unbind-target-${binding.id}`" @click="emit('unbind-target', binding.id)"
-          >
-            <Unlink class="size-3" /><span>解绑</span>
-          </UiButton>
-        </li>
-      </ul>
-      <span v-if="errors.targetBindings" class="text-xs text-ng" data-testid="gvar-error-targetBindings">{{ errors.targetBindings }}</span>
-    </section>
+        </div>
+        <ChevronDown
+          class="size-4 shrink-0 text-fg-subtle transition-transform duration-150"
+          :class="advancedOpen && 'rotate-180'"
+        />
+      </CollapsibleTrigger>
+
+      <CollapsibleContent class="grid gap-3.5 border-t border-border p-4">
+        <div v-if="isNumeric" class="grid gap-3 sm:grid-cols-2">
+          <label class="grid gap-1">
+            <span class="text-xs font-medium text-fg-muted">最小值（可选）</span>
+            <input
+              type="text" :inputmode="draft.valueType === 'Int64' ? 'numeric' : 'decimal'" placeholder="不限制"
+              :value="draft.minText" :disabled="readOnly" data-testid="gvar-input-min" :class="[inputCls, 'font-mono tabular-nums']"
+              @input="(e) => emit('update:draft', { minText: (e.target as HTMLInputElement).value })"
+            />
+            <span v-if="errors.min" class="text-xs text-ng" data-testid="gvar-error-min">{{ errors.min }}</span>
+          </label>
+
+          <label class="grid gap-1">
+            <span class="text-xs font-medium text-fg-muted">最大值（可选）</span>
+            <input
+              type="text" :inputmode="draft.valueType === 'Int64' ? 'numeric' : 'decimal'" placeholder="不限制"
+              :value="draft.maxText" :disabled="readOnly" data-testid="gvar-input-max" :class="[inputCls, 'font-mono tabular-nums']"
+              @input="(e) => emit('update:draft', { maxText: (e.target as HTMLInputElement).value })"
+            />
+            <span v-if="errors.max" class="text-xs text-ng" data-testid="gvar-error-max">{{ errors.max }}</span>
+          </label>
+        </div>
+
+        <div class="grid gap-2.5 sm:grid-cols-2">
+          <div class="flex items-center justify-between gap-3 rounded-md border border-border/80 bg-toolbar/40 px-3 py-2">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-fg">允许人工写入</div>
+              <div class="text-[11px] text-fg-subtle">关闭后运行态禁止手动改写与重置</div>
+            </div>
+            <SwitchRoot
+              :model-value="draft.manualWriteAllowed"
+              :disabled="readOnly"
+              data-testid="gvar-check-manual-write"
+              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 disabled:opacity-55 disabled:cursor-not-allowed"
+              @update:model-value="(val) => emit('update:draft', { manualWriteAllowed: Boolean(val) })"
+            >
+              <SwitchThumb class="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform duration-100 data-[state=checked]:translate-x-4" />
+            </SwitchRoot>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 rounded-md border border-border/80 bg-toolbar/40 px-3 py-2">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-fg">持久化到结果元数据</div>
+              <div class="text-[11px] text-fg-subtle">检测完成时附带变量值快照</div>
+            </div>
+            <SwitchRoot
+              :model-value="draft.includeInResultMetadata"
+              :disabled="readOnly"
+              data-testid="gvar-check-metadata"
+              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors duration-100 data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=unchecked]:bg-surface-2 disabled:opacity-55 disabled:cursor-not-allowed"
+              @update:model-value="(val) => emit('update:draft', { includeInResultMetadata: Boolean(val) })"
+            >
+              <SwitchThumb class="block size-3.5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform duration-100 data-[state=checked]:translate-x-4" />
+            </SwitchRoot>
+          </div>
+        </div>
+
+        <label class="grid gap-1">
+          <span class="text-xs font-medium text-fg-muted">说明描述</span>
+          <textarea
+            rows="2" placeholder="可选：记录变量业务含义、单位或上下游用途"
+            :value="draft.description" :disabled="readOnly" data-testid="gvar-input-description"
+            class="w-full resize-none rounded-md border border-border bg-toolbar px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 transition-colors"
+            @input="(e) => emit('update:draft', { description: (e.target as HTMLTextAreaElement).value })"
+          />
+        </label>
+      </CollapsibleContent>
+    </CollapsibleRoot>
   </div>
 </template>

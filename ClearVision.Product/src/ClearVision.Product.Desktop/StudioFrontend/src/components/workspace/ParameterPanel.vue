@@ -5,6 +5,11 @@ import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-vue-next';
 import { getOperatorTypeDisplayName } from '@/engine/shared/operatorDisplayNames.js';
 import OperatorIcon from '@/components/ui/OperatorIcon.vue';
 import ParameterFieldControl from '@/components/workspace/ParameterFieldControl.vue';
+import type {
+  ParameterBindGlobalVariablePayload,
+  ParameterCreateAndBindGlobalVariablePayload,
+  ParameterUnbindGlobalVariablePayload,
+} from '@/components/workspace/ParameterGlobalVarPopover.vue';
 import { buildNormalizedParameters, groupNormalizedParameters } from '@/lib/parameterPanelModel';
 import type { FlowOperatorNode, OperatorMetadata } from '@/types/studio';
 
@@ -25,6 +30,10 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update-parameters': [payload: { nodeId: string; patch: Record<string, unknown> }];
+  'bind-global-variable': [payload: ParameterBindGlobalVariablePayload];
+  'unbind-global-variable': [payload: ParameterUnbindGlobalVariablePayload];
+  'create-bind-global-variable': [payload: ParameterCreateAndBindGlobalVariablePayload];
+  'open-global-variables': [variableId: string];
 }>();
 
 const paramFilter = ref('');
@@ -197,8 +206,13 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
             :node="node"
             :param="param"
             :all-params="normalizedParams"
+            :global-variables="globalVariables"
             :read-only="readOnly"
             @update-parameters="handleFieldUpdate"
+            @bind-global-variable="(p) => emit('bind-global-variable', p)"
+            @unbind-global-variable="(p) => emit('unbind-global-variable', p)"
+            @create-bind-global-variable="(p) => emit('create-bind-global-variable', p)"
+            @open-global-variables="(id) => emit('open-global-variables', id)"
           />
         </template>
 
@@ -233,8 +247,13 @@ function handleFieldUpdate(payload: { nodeId: string; patch: Record<string, unkn
                 :node="node"
                 :param="param"
                 :all-params="normalizedParams"
+                :global-variables="globalVariables"
                 :read-only="readOnly"
                 @update-parameters="handleFieldUpdate"
+                @bind-global-variable="(p) => emit('bind-global-variable', p)"
+                @unbind-global-variable="(p) => emit('unbind-global-variable', p)"
+                @create-bind-global-variable="(p) => emit('create-bind-global-variable', p)"
+                @open-global-variables="(id) => emit('open-global-variables', id)"
               />
             </CollapsibleContent>
           </CollapsibleRoot>

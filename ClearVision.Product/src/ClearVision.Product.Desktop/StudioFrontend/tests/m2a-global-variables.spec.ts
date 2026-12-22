@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import GlobalVariableDialog from '@/components/workspace/GlobalVariableDialog.vue';
 import type { ProjectGlobalVariableSchema } from '@/types/globalVariables';
@@ -14,12 +14,12 @@ const FLOW: ProjectFlowData = {
         { id: 'port-cnt', name: 'Count', displayName: '缺陷数', dataType: 1 },
         { id: 'port-score', name: 'Score', displayName: '置信度', dataType: 'Float' },
       ],
-      parameters: [{ id: 'param-th', name: 'Threshold', dataType: 'int' }],
+      parameters: [{ id: 'param-th', name: 'Threshold', displayName: '阈值', dataType: 'int' }],
     },
     {
       id: 'op-2', name: '文本拼接', type: 'StringFormat',
       outputPorts: [{ id: 'port-msg', name: 'Text', displayName: '报文', dataType: 'String' }],
-      parameters: [{ id: 'param-label', name: 'Label', dataType: 'string' }],
+      parameters: [{ id: 'param-label', name: 'Label', displayName: '标签', dataType: 'string' }],
     },
   ],
   connections: [],
@@ -31,13 +31,6 @@ async function setInput(sel: string, value: string): Promise<void> {
   const el = $<HTMLInputElement | HTMLTextAreaElement>(sel)!;
   el.value = value;
   el.dispatchEvent(new Event('input', { bubbles: true }));
-  await nextTick();
-}
-
-async function setSelect(sel: string, value: string): Promise<void> {
-  const el = $<HTMLSelectElement>(sel)!;
-  el.value = value;
-  el.dispatchEvent(new Event('change', { bubbles: true }));
   await nextTick();
 }
 
@@ -85,7 +78,7 @@ describe('M2-A global variable dialog & editor contracts', () => {
 
     // Invalid Int64 initial value blocked
     await setInput('[data-testid="gvar-input-name"]', 'batch.limit');
-    await setSelect('[data-testid="gvar-select-type"]', 'Int64');
+    await click('[data-testid="gvar-type-Int64"]');
     await setInput('[data-testid="gvar-input-initial"]', 'abc');
     await click('[data-testid="gvar-apply-btn"]');
     expect($('[data-testid="gvar-error-initialValue"]')?.textContent).toContain('整数');
@@ -93,21 +86,23 @@ describe('M2-A global variable dialog & editor contracts', () => {
 
     // Valid Int64 + compatible output port filtering (excludes Image/String)
     await setInput('[data-testid="gvar-input-initial"]', '42');
-    const sourceOpts = Array.from($<HTMLSelectElement>('[data-testid="gvar-select-source"]')!.options).map((o) => o.value);
-    expect(sourceOpts).toContain('op-1::port-cnt');
-    expect(sourceOpts).toContain('op-1::port-score');
-    expect(sourceOpts).not.toContain('op-1::port-img');
-    expect(sourceOpts).not.toContain('op-2::port-msg');
+    await click('[data-testid="gvar-source-picker"]');
+    await vi.waitFor(() => expect($('[data-testid="gvar-source-opt-op-1::port-cnt"]')).not.toBeNull());
+    expect($('[data-testid="gvar-source-opt-op-1::port-score"]')).not.toBeNull();
+    expect($('[data-testid="gvar-source-opt-op-1::port-img"]')).toBeNull();
+    expect($('[data-testid="gvar-source-opt-op-2::port-msg"]')).toBeNull();
 
     // Int64 <- Float defaults to Round; switching back to Exact must be blocked to prevent backend GV017
-    await setSelect('[data-testid="gvar-select-source"]', 'op-1::port-score');
-    expect($<HTMLSelectElement>('[data-testid="gvar-select-conversion"]')!.value).toBe('Round');
-    await setSelect('[data-testid="gvar-select-conversion"]', 'Exact');
+    await click('[data-testid="gvar-source-opt-op-1::port-score"]');
+    await flushPromises();
+    await click('[data-testid="gvar-source-conversion-Exact"]');
     await click('[data-testid="gvar-apply-btn"]');
     expect($('[data-testid="gvar-error-sourceBinding"]')?.textContent).toContain('Exact');
     expect(wrapper.emitted('apply')).toBeUndefined();
 
-    await setSelect('[data-testid="gvar-select-conversion"]', 'Round');
+    await click('[data-testid="gvar-source-conversion-Round"]');
+    await click('[data-testid="gvar-advanced-toggle"]');
+    await vi.waitFor(() => expect($('[data-testid="gvar-check-metadata"]')).not.toBeNull());
     await click('[data-testid="gvar-check-metadata"]');
     await click('[data-testid="gvar-apply-btn"]');
 
@@ -191,8 +186,9 @@ describe('M2-A global variable dialog & editor contracts', () => {
     expect($('[data-testid="gvar-readonly-badge"]')).not.toBeNull();
     expect($<HTMLButtonElement>('[data-testid="gvar-add-btn"]')!.disabled).toBe(true);
     expect($<HTMLInputElement>('[data-testid="gvar-input-name"]')!.disabled).toBe(true);
-    expect($<HTMLSelectElement>('[data-testid="gvar-select-type"]')!.disabled).toBe(true);
-    expect($<HTMLSelectElement>('[data-testid="gvar-select-source"]')!.disabled).toBe(true);
+    expect($<HTMLButtonElement>('[data-testid="gvar-type-Boolean"]')!.disabled).toBe(true);
+    expect($<HTMLButtonElement>('[data-testid="gvar-source-picker"]')!.disabled).toBe(true);
+    expect($('[data-testid="gvar-add-target-picker"]')).toBeNull();
     expect($<HTMLButtonElement>('[data-testid="gvar-unbind-target-tb-ro"]')!.disabled).toBe(true);
     expect($('[data-testid="gvar-apply-btn"]')).toBeNull();
     wrapper.unmount();
