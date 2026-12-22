@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T08:46:22.2866955+00:00",
-  "generationFingerprint": "196BAC0485BF831FD382A85E5CBBC5EE1892E4C6C8397426750C229D4D4AD031",
+  "generatedAt": "2026-12-22T09:08:00.6168782+00:00",
+  "generationFingerprint": "210E385B96D0D4D79AD9ADFF4BB722AE0AFD5EE2D330A29EAD17A3A2116DC3BC",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -60199,7 +60199,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "5D41F2D0990919B58BF44FFE3753DA702F69742BA1D15AFF39DFE5B31ADBBD2F",
+      "generationFingerprint": "B9E9B9DB0887400B86A818F7B31858AC648D0D4791D558E1CE8B3CEF43649150",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {

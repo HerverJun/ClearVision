@@ -1907,8 +1907,7 @@ public class DeepLearningOperator : OperatorBase
                     return;
                 }
 
-                ConvertSigned16ToByteDepth(src, dst, targetType);
-                return;
+                throw new InvalidOperationException("DeepLearning preprocessing only supports float images in [0,1], [0,255], or [0,65535].");
             default:
                 throw new NotSupportedException($"Unsupported image depth for deep learning preprocessing: {src.Depth()}.");
         }
