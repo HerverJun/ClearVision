@@ -450,30 +450,75 @@ internal static class ResultOutputCore
         Func<object, object?>? customNormalizer,
         HashSet<object> visited)
     {
+        var hasKnownCount = TryGetKnownCount(values, out var knownCount);
         var items = new List<object?>(Math.Min(maxFormattedCollectionItems, 64));
-        var totalCount = 0;
+        var hasMore = false;
 
         foreach (var value in values)
         {
-            totalCount++;
             if (items.Count < maxFormattedCollectionItems)
             {
                 items.Add(NormalizeForExportCore(value, maxFormattedCollectionItems, depth, customNormalizer, visited));
             }
+            else
+            {
+                hasMore = true;
+                break;
+            }
         }
 
-        if (totalCount <= maxFormattedCollectionItems)
+        if (!hasMore && (!hasKnownCount || knownCount <= maxFormattedCollectionItems))
         {
             return items;
+        }
+
+        if (hasKnownCount && knownCount >= items.Count)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["Items"] = items,
+                ["TotalCount"] = knownCount,
+                ["OmittedCount"] = knownCount - items.Count,
+                ["Truncated"] = true
+            };
         }
 
         return new Dictionary<string, object?>
         {
             ["Items"] = items,
-            ["TotalCount"] = totalCount,
-            ["OmittedCount"] = totalCount - items.Count,
             ["Truncated"] = true
         };
+    }
+
+    private static bool TryGetKnownCount(IEnumerable values, out int count)
+    {
+        if (values is ICollection collection)
+        {
+            count = collection.Count;
+            return true;
+        }
+
+        if (values is IReadOnlyCollection<object?> readOnlyObjectCollection)
+        {
+            count = readOnlyObjectCollection.Count;
+            return true;
+        }
+
+        foreach (var iface in values.GetType().GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IReadOnlyCollection<>))
+            {
+                var countProp = iface.GetProperty(nameof(IReadOnlyCollection<object>.Count));
+                if (countProp?.GetValue(values) is int genericCount)
+                {
+                    count = genericCount;
+                    return true;
+                }
+            }
+        }
+
+        count = 0;
+        return false;
     }
 
     internal static object NormalizeDoubleForExport(double value) =>

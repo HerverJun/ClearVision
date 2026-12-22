@@ -218,6 +218,33 @@ public class ResultOutputCoreTests
     }
 
     [Fact]
+    public void NormalizeForExport_UnboundedLazyEnumerable_ShouldStopAfterLimitWithoutHanging()
+    {
+        var enumeratedCount = 0;
+        IEnumerable<int> InfiniteSequence()
+        {
+            while (true)
+            {
+                enumeratedCount++;
+                if (enumeratedCount > 10)
+                {
+                    throw new InvalidOperationException("Enumeration did not stop at the export limit.");
+                }
+
+                yield return enumeratedCount;
+            }
+        }
+
+        var normalized = ResultOutputCore.NormalizeForExport(InfiniteSequence(), maxFormattedCollectionItems: 4)
+            .Should().BeOfType<Dictionary<string, object?>>().Subject;
+
+        enumeratedCount.Should().Be(5);
+        normalized["Truncated"].Should().Be(true);
+        normalized["Items"].Should().BeOfType<List<object?>>().Subject.Should().Equal(1, 2, 3, 4);
+        normalized.Should().NotContainKey("TotalCount");
+    }
+
+    [Fact]
     public void BuildFormattedOutput_Csv_ShouldNeutralizeFormulaInjection()
     {
         var output = new Dictionary<string, object>
