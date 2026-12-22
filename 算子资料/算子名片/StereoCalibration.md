@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `CalibrationAndCoordinates` |
 | 分类 (Category) | 标定与坐标 |
 | 分类顺序 (CategoryOrder) | 8 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -38,19 +38,19 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `Cv2.FindChessboardCorners / Cv2.FindCirclesGrid -> Cv2.CalibrateCamera -> Cv2.StereoCalibrate -> Cv2.StereoRectify -> Cv2.InitUndistortRectifyMap`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.FindChessboardCorners`
 - `Cv2.FindCirclesGrid`
 - `Cv2.CalibrateCamera`
 - `Cv2.StereoCalibrate`
 - `Cv2.StereoRectify`
 - `Cv2.InitUndistortRectifyMap`
-- `Cv2.CvtColor`
 - `Cv2.CornerSubPix`
 - `Cv2.ImRead`
 - `Cv2.SolvePnP`
 - `Cv2.ProjectPoints`
-- `Cv2.Circle`
+- `Cv2.Remap`
+- `Cv2.CvtColor`
+- `Cv2.Split`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -60,9 +60,9 @@
 | `BoardHeight` | 标定板高度 | `int` | 6 | [2, 30] | Yes | 标定板垂直方向的内角点数（棋盘格）或圆点行数（圆点阵），取值范围 2~30。 |
 | `SquareSize` | 方格尺寸（mm） | `double` | 25 | [0.1, 1000] | Yes | 相邻内角点或圆心之间的实际物理间距（单位：mm，范围 0.1~1000.0），直接决定双目基线平移向量 T 的物理尺度。 |
 | `Mode` | 模式 | `enum` | SinglePair | SinglePair/单对预览；FolderCalibration/文件夹标定 | Yes | 运行模式：SinglePair 仅验证单对左右图像角点同步检出；FolderCalibration 读取左右目录配对图像求解完整双目标定。 |
-| `LeftImageFolder` | 左图像文件夹 | `string` | "" | - | Yes | FolderCalibration 模式下存放左相机同步采集标定图像的本地文件夹路径。 |
-| `RightImageFolder` | 右图像文件夹 | `string` | "" | - | Yes | FolderCalibration 模式下存放右相机同步采集标定图像的本地文件夹路径（需与左目录图像一一配对）。 |
-| `CalibrationAssetId` | Calibration Asset Id | `string` | "" | - | Yes | 可选的双目标定资产唯一标识字符串，用于生成候选资产标记与内容哈希。 |
+| `LeftImageFolder` | 左图像文件夹 | `string` | "" | - | No | FolderCalibration 模式下存放左相机同步采集标定图像的本地文件夹路径。 |
+| `RightImageFolder` | 右图像文件夹 | `string` | "" | - | No | FolderCalibration 模式下存放右相机同步采集标定图像的本地文件夹路径（需与左目录图像一一配对）。 |
+| `CalibrationAssetId` | Calibration Asset Id | `string` | "" | - | No | 可选的双目标定资产唯一标识字符串，用于生成候选资产标记与内容哈希。 |
 | `MinValidPairs` | 最少有效对数 | `int` | 12 | [3, 100] | Yes | 文件夹双目标定要求左右同时成功检出角点的最少有效图像对数（3~100，默认 12 对）。 |
 | `ZeroDisparity` | 零视差 | `bool` | false | - | Yes | 极线校正时是否启用 CALIB_ZERO_DISPARITY 使左右校正后图像的主点（cx, cy）处于相同像素坐标。 |
 | `Alpha` | Alpha（0=裁剪，1=保留） | `double` | 0 | [-1, 1] | Yes | 立体校正自由缩放系数（-1.0~1.0）：0.0 裁剪至仅保留有效像素无黑边，1.0 保留全部原始像素，-1.0 使用默认缩放。 |
@@ -91,21 +91,27 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
-| - | - | - | - | - | - | - | - |
+| `LeftImageFolder` | optional; ALL(Mode == FolderCalibration) | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `STEREO_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
+| `MinValidPairs` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `STEREO_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
+| `RightImageFolder` | optional; ALL(Mode == FolderCalibration) | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `STEREO_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `LeftImage` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
-| `RightImage` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `LeftImage` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | 1, 3, 4 | Admits CV_8U, CV_16U, CV_16S, CV_32F, and CV_64F depths for 1, 3, and 4 channels on both LeftImage and RightImage. | None | Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution. | Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `RightImage` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | 1, 3, 4 | Admits CV_8U, CV_16U, CV_16S, CV_32F, and CV_64F depths for 1, 3, and 4 channels on both LeftImage and RightImage. | None | Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution. | Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `LeftImage` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `LeftImage` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
-| `RightImage` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `RightImage` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `LeftImage` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection. | `Allowed` | `VerifiedSupport` | None | Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution. | Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `LeftImage` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection. | `Allowed` | `VerifiedSupport` | None | Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution. | Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `LeftImage` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Stereo calibration does not admit CV_8S or CV_32S depths. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `LeftImage` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for stereo calibration. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `RightImage` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection. | `Allowed` | `VerifiedSupport` | None | Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution. | Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `RightImage` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection. | `Allowed` | `VerifiedSupport` | None | Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution. | Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `RightImage` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Stereo calibration does not admit CV_8S or CV_32S depths. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `RightImage` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for stereo calibration. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -113,8 +119,13 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`FB181D246ECC8528605E33C88455F4CF5E718BCB3A01011BD9860CC89FE066D0`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`0C1B1D53B1B1EBC7C29A1EB987918ACA44CC10204D8CE4DCAD2660977F2D1FF9`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -158,7 +169,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 11 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 15 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：双目立体视觉三维重建、视差深度计算（SGBM/BM）前的左右相机内外参联合标定与极线行对齐映射表生成。
@@ -177,4 +188,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

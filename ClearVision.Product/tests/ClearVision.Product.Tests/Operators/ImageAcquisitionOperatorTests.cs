@@ -90,9 +90,8 @@ public class ImageAcquisitionOperatorContractTests
         result.IsSuccess.Should().BeTrue(result.ErrorMessage);
         var outputWrapper = result.OutputData!["Image"].Should().BeOfType<ImageWrapper>().Subject;
 
-        // Simulate FlowExecutionService releasing the input reference after node execution.
-        inputWrapper.Release();
-
+        // OperatorBase.ExecuteAsync already released the input reference; AddRef kept outputWrapper alive with RefCount == 1.
+        outputWrapper.RefCount.Should().Be(1);
         outputWrapper.Width.Should().Be(10);
         outputWrapper.Height.Should().Be(6);
         outputWrapper.Channels.Should().Be(3);
@@ -189,6 +188,7 @@ public class ImageAcquisitionOperatorContractTests
         using var src = new Mat(3, 3, MatType.CV_32FC1, new Scalar(1.0));
         src.Set(1, 1, badValue);
         using var wrapper = new ImageWrapper(src.Clone());
+        wrapper.AddRef();
         var op = CreateOperator(("SourceType", "File"));
 
         var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
@@ -205,6 +205,7 @@ public class ImageAcquisitionOperatorContractTests
     {
         using var src = new Mat(3, 3, MatType.CV_32SC1, new Scalar(7));
         using var wrapper = new ImageWrapper(src.Clone());
+        wrapper.AddRef();
         var op = CreateOperator(("SourceType", "File"));
 
         var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>
@@ -221,6 +222,7 @@ public class ImageAcquisitionOperatorContractTests
     {
         using var src = new Mat(3, 3, MatType.CV_8UC2, new Scalar(1, 2));
         using var wrapper = new ImageWrapper(src.Clone());
+        wrapper.AddRef();
         var op = CreateOperator(("SourceType", "File"));
 
         var result = await _sut.ExecuteAsync(op, new Dictionary<string, object>

@@ -156,4 +156,136 @@ public class OcrRecognitionOperatorTests : IDisposable
         var normalizedExpected = NormalizeForComparison(expectedText);
         normalizedRecognized.Should().Contain(normalizedExpected);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseInsensitiveImageKeys_ShouldReturnFailure()
+    {
+        using var mat = new Mat(64, 64, MatType.CV_8UC3, Scalar.White);
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var inputs = new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["Image"] = wrapper,
+            ["image"] = wrapper
+        };
+
+        var op = new Operator("OCR重复键", OperatorType.OcrRecognition, 0, 0);
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Image");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatInput_ShouldRejectWithNonFiniteCode()
+    {
+        using var mat = new Mat(32, 32, MatType.CV_32FC1, new Scalar(0.5f));
+        mat.Set(0, 0, float.NaN);
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var op = new Operator("OCR浮点NaN", OperatorType.OcrRecognition, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteDoubleInput_ShouldRejectWithNonFiniteCode()
+    {
+        using var mat = new Mat(32, 32, MatType.CV_64FC1, new Scalar(0.5));
+        mat.Set(0, 0, double.PositiveInfinity);
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var op = new Operator("OCR双精度Inf", OperatorType.OcrRecognition, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedDepthCv32S_ShouldRejectWithDepthCode()
+    {
+        using var mat = new Mat(32, 32, MatType.CV_32SC1, new Scalar(128));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var op = new Operator("OCR不支持位深", OperatorType.OcrRecognition, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedTwoChannelInput_ShouldRejectWithChannelsCode()
+    {
+        using var mat = new Mat(32, 32, MatType.CV_8UC2, new Scalar(100, 200));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var op = new Operator("OCR不支持通道", OperatorType.OcrRecognition, 0, 0);
+        var result = await _operator.ExecuteAsync(op, TestHelpers.CreateImageInputs(wrapper));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+    }
+
+    [Theory]
+    [InlineData("CV_8UC4", 3)]
+    [InlineData("CV_16UC1", 1)]
+    [InlineData("CV_16UC3", 3)]
+    [InlineData("CV_16UC4", 3)]
+    [InlineData("CV_16SC1", 1)]
+    [InlineData("CV_16SC3", 3)]
+    [InlineData("CV_16SC4", 3)]
+    [InlineData("CV_32FC1", 1)]
+    [InlineData("CV_32FC3", 3)]
+    [InlineData("CV_32FC4", 3)]
+    [InlineData("CV_64FC1", 1)]
+    [InlineData("CV_64FC3", 3)]
+    [InlineData("CV_64FC4", 3)]
+    public void PrepareEncodeReadyMat_ShouldProduceJpegEncodable8BitMat(string matTypeName, int expectedChannels)
+    {
+        var matType = matTypeName switch
+        {
+            "CV_8UC4" => MatType.CV_8UC4,
+            "CV_16UC1" => MatType.CV_16UC1,
+            "CV_16UC3" => MatType.CV_16UC3,
+            "CV_16UC4" => MatType.CV_16UC4,
+            "CV_16SC1" => MatType.CV_16SC1,
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_16SC4" => MatType.CV_16SC4,
+            "CV_32FC1" => MatType.CV_32FC1,
+            "CV_32FC3" => MatType.CV_32FC3,
+            "CV_32FC4" => MatType.CV_32FC4,
+            "CV_64FC1" => MatType.CV_64FC1,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName), matTypeName, null)
+        };
+        using var src = new Mat(32, 48, matType, new Scalar(10, 50, 120, 255));
+        using var ready = OcrRecognitionOperator.PrepareEncodeReadyMat(src);
+
+        ready.Depth().Should().Be(MatType.CV_8U);
+        ready.Channels().Should().Be(expectedChannels);
+        Cv2.ImEncode(".jpg", ready, out var bytes).Should().BeTrue();
+        bytes.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void PrepareEncodeReadyMat_WithExtremeDoubleValues_ShouldEncodeWithoutOverflow()
+    {
+        using var src = new Mat(16, 16, MatType.CV_64FC1, new Scalar(-1e308));
+        src.Set(8, 8, 1e308);
+        using var ready = OcrRecognitionOperator.PrepareEncodeReadyMat(src);
+
+        ready.Type().Should().Be(MatType.CV_8UC1);
+        Cv2.ImEncode(".jpg", ready, out var bytes).Should().BeTrue();
+        bytes.Should().NotBeEmpty();
+    }
 }

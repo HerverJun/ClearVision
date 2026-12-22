@@ -932,7 +932,7 @@ public class PixelToWorldTransformOperatorTests
         {
             var op = CreatePixelToWorldOperator("PixelToWorld");
             using var image = new Mat(64, 64, matType, Scalar.All(100));
-            using var wrapper = new ImageWrapper(image);
+            using var wrapper = new ImageWrapper(image.Clone());
             wrapper.AddRef();
             var inputs = new Dictionary<string, object>
             {
@@ -955,7 +955,7 @@ public class PixelToWorldTransformOperatorTests
         var op = CreatePixelToWorldOperator("PixelToWorld");
         using var image = new Mat(32, 32, MatType.CV_32FC1, Scalar.All(1.0));
         image.Set(5, 5, float.NaN);
-        using var wrapper = new ImageWrapper(image);
+        using var wrapper = new ImageWrapper(image.Clone());
         wrapper.AddRef();
         var inputs = new Dictionary<string, object>
         {
@@ -976,7 +976,7 @@ public class PixelToWorldTransformOperatorTests
         var op = CreatePixelToWorldOperator("PixelToWorld");
 
         using (var img32s = new Mat(32, 32, MatType.CV_32SC1, Scalar.All(10)))
-        using (var wrap32s = new ImageWrapper(img32s))
+        using (var wrap32s = new ImageWrapper(img32s.Clone()))
         {
             wrap32s.AddRef();
             var res32s = await _operator.ExecuteAsync(op, new Dictionary<string, object>
@@ -990,7 +990,7 @@ public class PixelToWorldTransformOperatorTests
         }
 
         using (var img2ch = new Mat(32, 32, MatType.CV_8UC2, Scalar.All(10)))
-        using (var wrap2ch = new ImageWrapper(img2ch))
+        using (var wrap2ch = new ImageWrapper(img2ch.Clone()))
         {
             wrap2ch.AddRef();
             var res2ch = await _operator.ExecuteAsync(op, new Dictionary<string, object>

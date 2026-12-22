@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `Acquisition` |
 | 分类 (Category) | 采集 |
 | 分类顺序 (CategoryOrder) | 1 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -39,7 +39,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `File.ReadAllBytesAsync / ICameraFrameStreamCoordinator.AcquireFrameAsync / ICamera.AcquireSingleFrameAsync / Cv2.ImDecode`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.ImDecode`
 - `Cv2.CvtColor`
 - `File.ReadAllBytesAsync`
@@ -87,13 +86,15 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | 1, 3, 4 | Admits native industrial camera and file depths (CV_8U, CV_16U, CV_16S, CV_32F, CV_64F) for 1, 3 and 4 channels. | None | Preserve admitted input depth and channel count. | Lossless passthrough; reject NaN/Infinity for floating-point variants and reject dimensions above 32768px. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | CV_8S and CV_32S depths are not admitted by ImageAcquisition. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | ImageAcquisition preserves native industrial camera and offline file depths (CV_8U/CV_16U/CV_16S/CV_32F/CV_64F) across 1, 3, and 4 channels losslessly. | `Allowed` | `VerifiedSupport` | None | Preserve admitted input depth and channel count without implicit conversion. | Lossless passthrough via ImreadModes.Unchanged or AddRef()/Clone(); non-finite values rejected for CV_32F/CV_64F. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | ImageAcquisition preserves native industrial camera and offline file depths (CV_8U/CV_16U/CV_16S/CV_32F/CV_64F) across 1, 3, and 4 channels losslessly. | `Allowed` | `VerifiedSupport` | None | Preserve admitted input depth and channel count without implicit conversion. | Lossless passthrough via ImreadModes.Unchanged or AddRef()/Clone(); non-finite values rejected for CV_32F/CV_64F. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for ImageAcquisition. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -101,8 +102,16 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7C17F03CEC716E5003B0E8AF82971A2FB1150C3351431F3D7DA3A241DE05E88A`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`3F69E116A89EC5AE32327AFAB4CA3540B04E19C81BBDC5776B6062C7A3D1769A`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/CameraTriggerMode.cs`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICamera.cs`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICameraFrameStreamCoordinator.cs`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/IIndustrialCamera.cs`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ITriggerInputService.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageAcquisitionCore`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageAcquisitionImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -125,10 +134,10 @@
 | 内存特征 (Memory Profile) | O(W×H×C) |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
-- 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
+- 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 16 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 27 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：产线工业相机（软件触发、连续帧流、光电/串口光电触发）在线实时取图
@@ -146,4 +155,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

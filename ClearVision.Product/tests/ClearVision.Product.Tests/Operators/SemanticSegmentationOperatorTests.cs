@@ -164,6 +164,152 @@ public sealed class SemanticSegmentationOperatorTests
         }
     }
 
+    [Theory]
+    [InlineData("CV_8UC1")]
+    [InlineData("CV_16UC3")]
+    [InlineData("CV_16SC3")]
+    [InlineData("CV_16SC4")]
+    [InlineData("CV_32FC3")]
+    [InlineData("CV_64FC3")]
+    [InlineData("CV_64FC4")]
+    public async Task ExecuteAsync_WithAdmittedMultiDepthMultiChannelInputs_ShouldSucceed(string matTypeName)
+    {
+        var matType = matTypeName switch
+        {
+            "CV_8UC1" => MatType.CV_8UC1,
+            "CV_16UC3" => MatType.CV_16UC3,
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_16SC4" => MatType.CV_16SC4,
+            "CV_32FC3" => MatType.CV_32FC3,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName))
+        };
+
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+
+        using var mat = new Mat(2, 2, matType, Scalar.All(1));
+        using var image = new ImageWrapper(mat.Clone());
+        image.AddRef();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        try
+        {
+            result.IsSuccess.Should().BeTrue($"{matTypeName}: {result.ErrorMessage}");
+            var segmentationMap = result.OutputData!["SegmentationMap"].Should().BeOfType<ImageWrapper>().Subject;
+            var coloredMap = result.OutputData["ColoredMap"].Should().BeOfType<ImageWrapper>().Subject;
+            segmentationMap.MatReadOnly.Size().Should().Be(new Size(2, 2));
+            coloredMap.MatReadOnly.Type().Should().Be(MatType.CV_8UC3);
+        }
+        finally
+        {
+            DisposeSegmentationOutputs(result.OutputData);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatInput_ShouldRejectWithNonFiniteError()
+    {
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+
+        using var mat = new Mat(2, 2, MatType.CV_32FC3, Scalar.All(0.5));
+        mat.Set(0, 0, new Vec3f(float.NaN, 0.5f, 0.5f));
+        using var image = new ImageWrapper(mat.Clone());
+        image.AddRef();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteDoubleInput_ShouldRejectWithNonFiniteError()
+    {
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+
+        using var mat = new Mat(2, 2, MatType.CV_64FC3, Scalar.All(0.5));
+        mat.Set(0, 0, new Vec3d(double.PositiveInfinity, 0.5, 0.5));
+        using var image = new ImageWrapper(mat.Clone());
+        image.AddRef();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedDepthCv32S_ShouldReject()
+    {
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+
+        using var mat = new Mat(2, 2, MatType.CV_32SC1, Scalar.All(1));
+        using var image = new ImageWrapper(mat.Clone());
+        image.AddRef();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedTwoChannelInput_ShouldReject()
+    {
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+
+        using var mat = new Mat(2, 2, MatType.CV_8UC2, Scalar.All(1));
+        using var image = new ImageWrapper(mat.Clone());
+        image.AddRef();
+        var result = await sut.ExecuteAsync(op, TestHelpers.CreateImageInputs(image));
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercaseImagePortAndDuplicateKeys_ShouldNormalizeAndRejectConflict()
+    {
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+
+        using var image = new ImageWrapper(Cv2.ImRead(ResolveTestDataPath(@"model_test_suite\identity_2x2\input.png"), ImreadModes.Color));
+        image.AddRef();
+        var lowercaseInputs = new Dictionary<string, object> { ["image"] = image };
+        var okResult = await sut.ExecuteAsync(op, lowercaseInputs);
+        try
+        {
+            okResult.IsSuccess.Should().BeTrue(okResult.ErrorMessage);
+        }
+        finally
+        {
+            DisposeSegmentationOutputs(okResult.OutputData);
+        }
+
+        image.AddRef();
+        var conflictInputs = new Dictionary<string, object> { ["Image"] = image, ["image"] = image };
+        var conflictResult = await sut.ExecuteAsync(op, conflictInputs);
+        conflictResult.IsSuccess.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Std", "0,1,1")]
+    [InlineData("Mean", "NaN,0,0")]
+    [InlineData("ChannelOrder", "GRAY")]
+    [InlineData("ExecutionProvider", "tpu")]
+    public void ValidateParameters_WithInvalidStrictValues_ShouldReturnInvalid(string paramName, string paramValue)
+    {
+        var sut = new SemanticSegmentationOperator(Substitute.For<ILogger<SemanticSegmentationOperator>>());
+        var op = CreateOperator();
+        op.Parameters.First(p => p.Name == paramName).SetValue(paramValue);
+
+        var result = sut.ValidateParameters(op);
+        result.IsValid.Should().BeFalse();
+    }
+
     private static Operator CreateOperator(string inputSize = "2,2", int? maxClassMasks = null)
     {
         var op = new Operator("segmentation", OperatorType.SemanticSegmentation, 0, 0);

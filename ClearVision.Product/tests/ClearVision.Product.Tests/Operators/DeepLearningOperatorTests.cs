@@ -826,6 +826,110 @@ public class DeepLearningOperatorTests
         result.ErrorMessage.Should().Contain("模型文件不存在");
     }
 
+    [Fact]
+    public void PreprocessImage_WithSigned16BitMultiChannelInputs_ShouldNotCrash()
+    {
+        var method = typeof(DeepLearningOperator).GetMethod(
+            "PreprocessImage",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        foreach (var matType in new[] { OpenCvSharp.MatType.CV_16SC1, OpenCvSharp.MatType.CV_16SC3, OpenCvSharp.MatType.CV_16SC4 })
+        {
+            using var mat = new OpenCvSharp.Mat(16, 16, matType, new OpenCvSharp.Scalar(-1000, 0, 1000, 2000));
+            if (mat.Channels() == 1) mat.Set(0, 0, (short)1000); else if (mat.Channels() == 3) mat.Set(0, 0, new OpenCvSharp.Vec3s(1000, 500, -500)); else mat.Set(0, 0, new OpenCvSharp.Vec4s(1000, 500, -500, 1000));
+            var tensor = method!.Invoke(_operator, new object?[] { mat, 64 });
+            tensor.Should().BeAssignableTo<DenseTensor<float>>();
+            tensor.As<DenseTensor<float>>().Dimensions.ToArray().Should().Equal(1, 3, 64, 64);
+        }
+    }
+
+    [Fact]
+    public void PreprocessImage_WithDoubleMultiChannelInputs_ShouldNotCrash()
+    {
+        var method = typeof(DeepLearningOperator).GetMethod(
+            "PreprocessImage",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        foreach (var matType in new[] { OpenCvSharp.MatType.CV_64FC1, OpenCvSharp.MatType.CV_64FC3, OpenCvSharp.MatType.CV_64FC4 })
+        {
+            using var mat = new OpenCvSharp.Mat(16, 16, matType, new OpenCvSharp.Scalar(0.25, 0.5, 0.75, 1.0));
+            var tensor = method!.Invoke(_operator, new object?[] { mat, 64 });
+            tensor.Should().BeAssignableTo<DenseTensor<float>>();
+            tensor.As<DenseTensor<float>>().Dimensions.ToArray().Should().Equal(1, 3, 64, 64);
+        }
+    }
+
+    [Fact]
+    public void PreprocessImage_WithSixteenBitFourChannelInput_ShouldProduceThreeChannelTensor()
+    {
+        var method = typeof(DeepLearningOperator).GetMethod(
+            "PreprocessImage",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        using var bgra16 = new OpenCvSharp.Mat(16, 16, OpenCvSharp.MatType.CV_16UC4, new OpenCvSharp.Scalar(1024, 2048, 4096, 65535));
+        var tensor = method!.Invoke(_operator, new object?[] { bgra16, 64 });
+        tensor.Should().BeAssignableTo<DenseTensor<float>>();
+        tensor.As<DenseTensor<float>>().Dimensions.ToArray().Should().Equal(1, 3, 64, 64);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteFloatInput_ShouldFailWithContractError()
+    {
+        var op = CreateTestOperator("model.onnx", 0.5f);
+        using var mat = new OpenCvSharp.Mat(16, 16, OpenCvSharp.MatType.CV_32FC3, new OpenCvSharp.Scalar(0.5, 0.5, 0.5));
+        mat.Set(0, 0, new OpenCvSharp.Vec3f(float.NaN, 0.5f, 0.5f));
+        using var wrapper = new ImageWrapper(mat.Clone());
+        wrapper.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedDepthAndChannels_ShouldFailWithContractError()
+    {
+        var op = CreateTestOperator("model.onnx", 0.5f);
+
+        using (var int32Mat = new OpenCvSharp.Mat(16, 16, OpenCvSharp.MatType.CV_32SC1, new OpenCvSharp.Scalar(1)))
+        using (var int32Wrapper = new ImageWrapper(int32Mat.Clone()))
+        {
+            int32Wrapper.AddRef();
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = int32Wrapper });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+
+        using (var twoChMat = new OpenCvSharp.Mat(16, 16, OpenCvSharp.MatType.CV_8UC2, new OpenCvSharp.Scalar(1, 2)))
+        using (var twoChWrapper = new ImageWrapper(twoChMat.Clone()))
+        {
+            twoChWrapper.AddRef();
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = twoChWrapper });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseInsensitiveImagePorts_ShouldFail()
+    {
+        var op = CreateTestOperator("model.onnx", 0.5f);
+        var inputs = new Dictionary<string, object>
+        {
+            ["Image"] = CreateTestImage(),
+            ["image"] = CreateTestImage()
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Image");
+    }
+
     #endregion
 
     #region Helper Methods

@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `AiInference` |
 | 分类 (Category) | AI推理 |
 | 分类顺序 (CategoryOrder) | 9 |
-| 版本 (Version) | `1.1.1` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -38,19 +38,19 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `Microsoft.ML.OnnxRuntime.InferenceSession + OpenCvSharp Letterbox/归一化预处理 + YOLO 解码与内部 NMS / Top-K Softmax / 像素级语义分割`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.Resize`
-- `Cv2.Rectangle`
-- `Cv2.PutText`
-- `Cv2.CvtColor`
-- `Cv2.MinMaxLoc`
+- `Cv2.Merge`
 - `Cv2.Split`
+- `Cv2.MinMaxLoc`
 - `Cv2.GetTextSize`
+- `Cv2.Line`
+- `Cv2.PutText`
 - `File.Exists`
 - `Path.GetFullPath`
 - `Path.GetDirectoryName`
 - `Path.Combine`
-- `JsonSerializer.Deserialize`
+- `InferenceSession`
+- `ImageWrapper`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -159,13 +159,15 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U | 1, 3, 4 | Admits CV_8U, CV_16U, CV_16S, CV_32F and CV_64F for 1, 3 and 4 channels; rejects CV_8S, CV_32S and 2-channel layouts. | ConvertTo8BitBgr | Tensor input normalized to float32 3-channel layout; visualization output CV_8UC3. | CV_8U preserves exact values; CV_16U/CV_16S/CV_32F/CV_64F undergo overflow-safe conversion to 8-bit BGR. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Admitted 1/3/4-channel images are depth-safely converted to 8-bit BGR tensors and visualization canvases without unsupported CvtColor depth paths. | `Allowed` | `VerifiedSupport` | ConvertTo8BitBgr | Tensor input normalized to [1,3,H,W] or [1,H,W,3] float32; visualization output CV_8UC3. | CV_8U preserves exact byte values; CV_16U scales by 1/256; CV_16S maps dynamically to [0,255]; CV_32F/CV_64F preserve [0,1]/[0,255]/[0,65535] domains and reject non-finite values. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Admitted 1/3/4-channel images are depth-safely converted to 8-bit BGR tensors and visualization canvases without unsupported CvtColor depth paths. | `Allowed` | `VerifiedSupport` | ConvertTo8BitBgr | Tensor input normalized to [1,3,H,W] or [1,H,W,3] float32; visualization output CV_8UC3. | CV_8U preserves exact byte values; CV_16U scales by 1/256; CV_16S maps dynamically to [0,255]; CV_32F/CV_64F preserve [0,1]/[0,255]/[0,65535] domains and reject non-finite values. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Deep learning preprocessing does not admit CV_8S or CV_32S depths. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for deep learning tensor preprocessing. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -188,8 +190,13 @@
 | `TopClassLabel` | ALL(TaskType == ImageClassification) | `DEEP_LEARNING_CLASSIFICATION_OUTPUT` |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`220417354690F60CE395A9DD146D691A274446E02450AE2DB017537D3CA6EA85`
+- 组合指纹 (Generation Fingerprint)：`9920D3359F1CC6F490E70260E59D32A0C637C6DEEB57C2A381FF2827DE014897`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore`
+- `type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.DeepLearningTaskResolver`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 - `type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator`
 - `type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver`
 
@@ -218,7 +225,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 16 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 35 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：基于 YOLOv5/v6/v8/v11 ONNX 模型的工业表面缺陷定位（Defect 模式）或零部件存在性/计数检测（Object 模式）。
@@ -239,4 +246,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.1 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

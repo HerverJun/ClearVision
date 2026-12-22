@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-21T13:33:33.6947635+00:00",
-  "generationFingerprint": "041CEF933F6A31C38E13DB5730D495421238BCB7BAB711619F9669D3B562D92E",
+  "generatedAt": "2026-12-22T06:10:59.9765974+00:00",
+  "generationFingerprint": "1E004160AB9690EA1CD6FE9C8AD8A8DB0E39976C01138120C95B247959DC1381",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -462,8 +462,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -474,7 +474,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "Acquire",
         "Camera",
@@ -930,71 +930,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not admitted by ImageAcquisition.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ImageAcquisition preserves native industrial camera and offline file depths (CV_8U/CV_16U/CV_16S/CV_32F/CV_64F) across 1, 3, and 4 channels losslessly.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count without implicit conversion.",
+              "dynamicRangePolicy": "Lossless passthrough via ImreadModes.Unchanged or AddRef()/Clone(); non-finite values rejected for CV_32F/CV_64F.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ImageAcquisition preserves native industrial camera and offline file depths (CV_8U/CV_16U/CV_16S/CV_32F/CV_64F) across 1, 3, and 4 channels losslessly.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count without implicit conversion.",
+              "dynamicRangePolicy": "Lossless passthrough via ImreadModes.Unchanged or AddRef()/Clone(); non-finite values rejected for CV_32F/CV_64F.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for ImageAcquisition.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -1039,8 +1067,18 @@
           ]
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "7C17F03CEC716E5003B0E8AF82971A2FB1150C3351431F3D7DA3A241DE05E88A",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/CameraTriggerMode.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICamera.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICameraFrameStreamCoordinator.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/IIndustrialCamera.cs",
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Cameras/ITriggerInputService.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageAcquisitionCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageAcquisitionImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator"
+      ],
+      "generationFingerprint": "3F69E116A89EC5AE32327AFAB4CA3540B04E19C81BBDC5776B6062C7A3D1769A",
       "docPath": "算子资料/算子名片/ImageAcquisition.md"
     },
     {
@@ -52064,8 +52102,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -52076,7 +52114,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.2.0",
+      "version": "1.3.0",
       "keywords": [
         "Calibration",
         "Chessboard",
@@ -52312,7 +52350,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -52323,11 +52361,28 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         }
       ],
       "parameterConditions": [
+        {
+          "parameter": "CalibrationAssetId",
+          "requiredPolicy": "optional",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": null,
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "CAMERA_CALIB_ASSET_ID_OPTIONAL",
+          "visibleWhen": null,
+          "hiddenWhen": null,
+          "ignoredWhen": null,
+          "satisfiedByInputPorts": null
+        },
         {
           "parameter": "DetectorMode",
           "requiredPolicy": "metadata",
@@ -52462,8 +52517,17 @@
         },
         {
           "parameter": "ImageFolder",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
+          "requiredPolicy": "optional",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
           "enabledWhen": null,
           "disabledWhen": {
             "all": [
@@ -52554,80 +52618,115 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Calibration pattern detection converts 1/3/4-channel inputs to overflow-safe BT.601 8-bit grayscale (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4).",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "ConvertToGray8BT601",
+              "outputDepthPolicy": "Emit CV_8UC3 annotated visualization preview image.",
+              "dynamicRangePolicy": "Normalize admitted non-8U source numeric domains safely to CV_8UC1 with half-range overflow protection for extreme CV_64F values.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Calibration pattern detection converts 1/3/4-channel inputs to overflow-safe BT.601 8-bit grayscale (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4).",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "ConvertToGray8BT601",
+              "outputDepthPolicy": "Emit CV_8UC3 annotated visualization preview image.",
+              "dynamicRangePolicy": "Normalize admitted non-8U source numeric domains safely to CV_8UC1 with half-range overflow protection for extreme CV_64F values.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Camera calibration does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for camera calibration detection.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
       "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator"
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json",
+        "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.CameraCalibrationCore",
+        "type:ClearVision.Product.Infrastructure.Operators.CameraCalibrationImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "D4F37131A7ABA2ACBA5242409FF4C42C7A5614700C2310A9C0BB8F357599CB0B",
+      "generationFingerprint": "F385C2633319F3B65D8F68DA07722C7CD4493A17D209B825B30502AE4F661EFD",
       "docPath": "算子资料/算子名片/CameraCalibration.md"
     },
     {
@@ -52935,8 +53034,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -52947,7 +53046,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.2.0",
+      "version": "1.3.0",
       "keywords": [
         "Calibration",
         "Chessboard",
@@ -53156,7 +53255,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -53167,7 +53266,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -53328,8 +53427,17 @@
         },
         {
           "parameter": "ImageFolder",
-          "requiredPolicy": "metadata",
-          "requiredWhen": null,
+          "requiredPolicy": "optional",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
           "enabledWhen": null,
           "disabledWhen": {
             "all": [
@@ -53464,71 +53572,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Admits 1/3/4-channel images across CV_8U/CV_16U/CV_16S/CV_32F/CV_64F; multi-channel CV_16S and CV_64F use overflow-safe BT.601 split conversion to CV_8UC1 for corner detection.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "ConvertToGray8AndBgr8Visualization",
+              "outputDepthPolicy": "Always output CV_8UC3 visualization image with detected corners and diagnostics.",
+              "dynamicRangePolicy": "Normalize non-8-bit depths to CV_8UC1 using overflow-safe scaling prior to chessboard/circle-grid detection; reject non-finite floating inputs.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Admits 1/3/4-channel images across CV_8U/CV_16U/CV_16S/CV_32F/CV_64F; multi-channel CV_16S and CV_64F use overflow-safe BT.601 split conversion to CV_8UC1 for corner detection.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "ConvertToGray8AndBgr8Visualization",
+              "outputDepthPolicy": "Always output CV_8UC3 visualization image with detected corners and diagnostics.",
+              "dynamicRangePolicy": "Normalize non-8-bit depths to CV_8UC1 using overflow-safe scaling prior to chessboard/circle-grid detection; reject non-finite floating inputs.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Fisheye calibration does not admit CV_8S or CV_32S image depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for fisheye calibration corner detection.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -53536,9 +53672,14 @@
       "resourceRequirements": [],
       "generationDependencies": [
         "type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator",
-        "type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore"
+        "type:ClearVision.Product.Infrastructure.Calibration.FisheyeCalibrationCore",
+        "type:ClearVision.Product.Infrastructure.Operators.FisheyeCalibrationImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Operators.FisheyeCalibrationOperatorCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper"
       ],
-      "generationFingerprint": "7259AA7D0734A73521F7A2168B7B9339D0AF31751ADED9F2D96430C18BFF9A4C",
+      "generationFingerprint": "0DACBC92468366D30A60638BB480A949D4DA733D525916C069DFE3CA556273E7",
       "docPath": "算子资料/算子名片/FisheyeCalibration.md"
     },
     {
@@ -54915,8 +55056,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -54927,7 +55068,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "calibration",
         "coordinate",
@@ -55130,7 +55271,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -55141,7 +55282,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -55173,78 +55314,118 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Optional visualization background image is safely converted to CV_8UC3 canvas before rendering markers and coordinate labels.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
-                "CV_16SC2",
                 "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Visualization output is CV_8UC3 BGR canvas; input coordinate transform math is independent of image depth.",
+              "dynamicRangePolicy": "Preserve admitted source numeric domain during visualization normalization without implicit depth scaling on non-floating inputs.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Optional visualization background image is safely converted to CV_8UC3 canvas before rendering markers and coordinate labels.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "Visualization output is CV_8UC3 BGR canvas; input coordinate transform math is independent of image depth.",
+              "dynamicRangePolicy": "Preserve admitted source numeric domain during visualization normalization without implicit depth scaling on non-floating inputs.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for pixel-to-world visualization canvas.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Visualization canvas conversion does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "DD888337BD28CC4C999192192EE420101A1E5D6406BBFD2DD85A8585229244AC",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Calibration/SpatialContextV1.cs",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationPlanarTransformRuntime",
+        "type:ClearVision.Product.Infrastructure.Calibration.SpatialCalibrationTransformService",
+        "type:ClearVision.Product.Infrastructure.Calibration.SpatialContextV1",
+        "type:ClearVision.Product.Infrastructure.Calibration.SpatialTransform2DV1",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformCore",
+        "type:ClearVision.Product.Infrastructure.Operators.PixelToWorldTransformImageContractProvider"
+      ],
+      "generationFingerprint": "71265AE9DAE8EBE21D377515A2AA3615CECFFB08E50CB76470F3E936CB3F7263",
       "docPath": "算子资料/算子名片/PixelToWorldTransform.md"
     },
     {
@@ -55260,8 +55441,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -55272,7 +55453,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.2.0",
       "keywords": [
         "Binocular",
         "Calibration",
@@ -55454,7 +55635,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -55465,7 +55646,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -55476,7 +55657,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -55513,155 +55694,369 @@
           "options": null
         }
       ],
-      "parameterConditions": [],
+      "parameterConditions": [
+        {
+          "parameter": "LeftImageFolder",
+          "requiredPolicy": "optional",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "STEREO_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "MinValidPairs",
+          "requiredPolicy": "metadata",
+          "requiredWhen": null,
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "STEREO_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        },
+        {
+          "parameter": "RightImageFolder",
+          "requiredPolicy": "optional",
+          "requiredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "enabledWhen": null,
+          "disabledWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "atLeastOneGroup": null,
+          "mutuallyExclusiveGroup": null,
+          "aliasFor": null,
+          "deprecated": false,
+          "resourceKind": null,
+          "reasonCode": "STEREO_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE",
+          "visibleWhen": null,
+          "hiddenWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "ignoredWhen": {
+            "all": [
+              {
+                "parameter": "Mode",
+                "comparison": "not-equals",
+                "value": "FolderCalibration"
+              }
+            ],
+            "any": null
+          },
+          "satisfiedByInputPorts": null
+        }
+      ],
       "outputConditions": [],
       "imageInputContracts": [
         {
           "inputPort": "LeftImage",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
-                "CV_16SC2",
                 "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution.",
+              "dynamicRangePolicy": "Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution.",
+              "dynamicRangePolicy": "Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Stereo calibration does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for stereo calibration.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         },
         {
           "inputPort": "RightImage",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
-                "CV_8SC1",
-                "CV_8SC2",
-                "CV_8SC3",
-                "CV_8SC4",
+                "CV_8UC4",
                 "CV_16UC1",
-                "CV_16UC2",
                 "CV_16UC3",
                 "CV_16UC4",
                 "CV_16SC1",
-                "CV_16SC2",
                 "CV_16SC3",
-                "CV_16SC4",
-                "CV_32SC1",
-                "CV_32SC2",
-                "CV_32SC3",
-                "CV_32SC4",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution.",
+              "dynamicRangePolicy": "Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Depth-safe conversion (Cv2.Split + BT.601 for 16S/64F) normalizes 1/3/4-channel stereo inputs to CV_8UC1 for corner detection.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "Convert stereo preview/calibration visualization canvas to CV_8UC3 while preserving input resolution.",
+              "dynamicRangePolicy": "Normalize non-8U luminance range safely without overflow for corner detection; reject NaN/Infinity on floating inputs.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Stereo calibration does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8SC1",
+                "CV_8SC2",
+                "CV_8SC3",
+                "CV_8SC4",
+                "CV_32SC1",
+                "CV_32SC2",
+                "CV_32SC3",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for stereo calibration.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "FB181D246ECC8528605E33C88455F4CF5E718BCB3A01011BD9860CC89FE066D0",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers",
+        "type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationCore",
+        "type:ClearVision.Product.Infrastructure.Operators.StereoCalibrationImageContractProvider"
+      ],
+      "generationFingerprint": "0C1B1D53B1B1EBC7C29A1EB987918ACA44CC10204D8CE4DCAD2660977F2D1FF9",
       "docPath": "算子资料/算子名片/StereoCalibration.md"
     },
     {
@@ -57444,8 +57839,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -57456,7 +57851,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.1",
+      "version": "1.2.0",
       "keywords": [
         "AI",
         "Deep learning",
@@ -59663,71 +60058,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Admitted 1/3/4-channel images are depth-safely converted to 8-bit BGR tensors and visualization canvases without unsupported CvtColor depth paths.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "ConvertTo8BitBgr",
+              "outputDepthPolicy": "Tensor input normalized to [1,3,H,W] or [1,H,W,3] float32; visualization output CV_8UC3.",
+              "dynamicRangePolicy": "CV_8U preserves exact byte values; CV_16U scales by 1/256; CV_16S maps dynamically to [0,255]; CV_32F/CV_64F preserve [0,1]/[0,255]/[0,65535] domains and reject non-finite values.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Admitted 1/3/4-channel images are depth-safely converted to 8-bit BGR tensors and visualization canvases without unsupported CvtColor depth paths.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "ConvertTo8BitBgr",
+              "outputDepthPolicy": "Tensor input normalized to [1,3,H,W] or [1,H,W,3] float32; visualization output CV_8UC3.",
+              "dynamicRangePolicy": "CV_8U preserves exact byte values; CV_16U scales by 1/256; CV_16S maps dynamically to [0,255]; CV_32F/CV_64F preserve [0,1]/[0,255]/[0,65535] domains and reject non-finite values.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Deep learning preprocessing does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for deep learning tensor preprocessing.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -59767,11 +60190,16 @@
         }
       ],
       "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.DeepLearningCore",
+        "type:ClearVision.Product.Infrastructure.Operators.DeepLearningImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Operators.DeepLearningTaskResolver",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "220417354690F60CE395A9DD146D691A274446E02450AE2DB017537D3CA6EA85",
+      "generationFingerprint": "9920D3359F1CC6F490E70260E59D32A0C637C6DEEB57C2A381FF2827DE014897",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -59787,8 +60215,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -59799,7 +60227,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -59818,7 +60246,7 @@
           "displayName": "图像",
           "dataType": "Image",
           "isRequired": true,
-          "description": "待识别文字的输入图像（支持单通道灰度或三通道彩色图像，建议字符高度不低于 16 像素）。"
+          "description": "待识别文字的输入图像（支持 1/3/4 通道及 CV_8U/CV_16U/CV_16S/CV_32F/CV_64F 位深，建议字符高度不低于 16 像素；非 8 位或 4 通道输入将在 JPEG 编码前自动安全转换）。"
         }
       ],
       "outputPorts": [
@@ -59827,7 +60255,7 @@
           "displayName": "识别文本",
           "dataType": "String",
           "isRequired": false,
-          "description": "OCR 引擎识别并合并出的文本字符串；画面中未检出任何文字时输出空字符串。"
+          "description": "OCR 引擎识别并合并规范化后的文本字符串；画面中未检出任何文字时输出空字符串。"
         },
         {
           "name": "IsSuccess",
@@ -59844,78 +60272,112 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "CV_8UC1/CV_8UC3 pass directly into Cv2.ImEncode('.jpg'); 4-channel inputs drop alpha via Cv2.Split+Cv2.Merge; 16U/16S/32F/64F inputs are overflow-safely quantized to 8-bit before JPEG encoding.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "PrepareEncodeReady8Bit",
+              "outputDepthPolicy": "Emit recognized OCR Text string and IsSuccess boolean.",
+              "dynamicRangePolicy": "Preserve CV_8UC1/CV_8UC3 zero-copy; map floating [0,1] inputs to [0,255] and general dynamic ranges with half-range overflow protection for extreme CV_64F.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "CV_8UC1/CV_8UC3 pass directly into Cv2.ImEncode('.jpg'); 4-channel inputs drop alpha via Cv2.Split+Cv2.Merge; 16U/16S/32F/64F inputs are overflow-safely quantized to 8-bit before JPEG encoding.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "PrepareEncodeReady8Bit",
+              "outputDepthPolicy": "Emit recognized OCR Text string and IsSuccess boolean.",
+              "dynamicRangePolicy": "Preserve CV_8UC1/CV_8UC3 zero-copy; map floating [0,1] inputs to [0,255] and general dynamic ranges with half-range overflow protection for extreme CV_64F.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "OCR recognition does not admit CV_8S or CV_32S image depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for OCR JPEG encoding.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
       ],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "21A608A353CC2BC1013157291F2F30C0EF2B74F1E0AE5EA3A16CD46B708DDE93",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.OcrRecognitionCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OcrRecognitionImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Services.OcrEngineProvider"
+      ],
+      "generationFingerprint": "AF396C8FF6555D742967A3805C41F72F02420726AA299CA5CD9F67FDA6AFD1D7",
       "docPath": "算子资料/算子名片/OcrRecognition.md"
     },
     {
@@ -59931,8 +60393,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -59943,7 +60405,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "mask",
         "onnx",
@@ -60066,7 +60528,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -60077,7 +60539,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -60088,7 +60550,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -60121,7 +60583,7 @@
           "defaultValue": "",
           "min": null,
           "max": null,
-          "isRequired": true,
+          "isRequired": false,
           "options": null
         },
         {
@@ -60281,71 +60743,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
+              "condition": "Preprocessing safely converts 1/3/4-channel inputs via Cv2.Split/Merge (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4) before resizing and NCHW normalization.",
               "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
                 "CV_8UC1",
                 "CV_8UC3",
-                "CV_8UC4"
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
               ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
+              "conversionPolicy": "EnsureThreeChannelFloat32",
+              "outputDepthPolicy": "Emit CV_8UC1/CV_16UC1 SegmentationMap, CV_8UC3 ColoredMap, and CV_8UC1 per-class binary ClassMasks.",
+              "dynamicRangePolicy": "Keep CV_8U scaling exact; normalize non-8U depths safely to float32 without overflow prior to Mean/Std normalization.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             },
             {
               "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
+              "condition": "Preprocessing safely converts 1/3/4-channel inputs via Cv2.Split/Merge (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4) before resizing and NCHW normalization.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
               "exactInputTypes": [
-                "CV_8UC2",
+                "CV_32FC1",
+                "CV_32FC3",
+                "CV_32FC4",
+                "CV_64FC1",
+                "CV_64FC3",
+                "CV_64FC4"
+              ],
+              "conversionPolicy": "EnsureThreeChannelFloat32",
+              "outputDepthPolicy": "Emit CV_8UC1/CV_16UC1 SegmentationMap, CV_8UC3 ColoredMap, and CV_8UC1 per-class binary ClassMasks.",
+              "dynamicRangePolicy": "Keep CV_8U scaling exact; normalize non-8U depths safely to float32 without overflow prior to Mean/Std normalization.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Semantic segmentation does not admit CV_8S or CV_32S depths.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
-                "CV_32FC1",
-                "CV_32FC2",
-                "CV_32FC3",
-                "CV_32FC4",
-                "CV_64FC1",
-                "CV_64FC2",
-                "CV_64FC3",
-                "CV_64FC4"
+                "CV_32SC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for semantic segmentation preprocessing.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -60376,8 +60866,16 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "A8F07BF89F68561E1CE32BE62D12DA717266D12CD51904E80B7C7FBB63A8364D",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs",
+        "type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationCore",
+        "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider",
+        "type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker"
+      ],
+      "generationFingerprint": "D7C288AABAB6AEF74648777EE3766DDF62FBDEB8D9988D91F00BAFE34FF4837D",
       "docPath": "算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -72422,8 +72920,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -72434,7 +72932,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -72446,7 +72944,7 @@
         "生命周期:Stable",
         "算法类型:基于OpenCV"
       ],
-      "algorithm": "带路径防穿越校验与重名序号防覆盖保护的异步图像编码落盘",
+      "algorithm": "带路径防穿越校验、位深安全编码与重名序号防覆盖保护的原子图像落盘",
       "inputPorts": [
         {
           "name": "Image",
@@ -72488,7 +72986,7 @@
           "name": "FileNameTemplate",
           "displayName": "命名规则",
           "dataType": "string",
-          "description": "纯文件名模板（严禁含目录分隔符），支持 {yyyyMMdd_HHmmss}、{date}、{time}、{Guid} 占位符及 .jpg/.png/.bmp 扩展名。",
+          "description": "纯文件名模板（严禁含目录分隔符），支持 {yyyyMMdd_HHmmss}、{date}、{time}、{Guid} 占位符及 .jpg/.png/.bmp/.tiff 扩展名。",
           "defaultValue": "NG_{yyyyMMdd_HHmmss}_{Guid}.jpg",
           "min": null,
           "max": null,
@@ -72616,71 +73114,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not admitted by ImageSave.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ImageSave encodes 1/3/4-channel images across CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with format-aware depth/channel safety (preserving native PNG 16U and TIFF 16U/32F, and safely converting unsupported layouts to CV_8U/BGR).",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "FormatAwareSafeEncode",
+              "outputDepthPolicy": "Writes encoded image file in the selected format (PNG/TIFF preserve supported high depths; JPG/BMP and unsupported signed/float depths convert safely to CV_8U).",
+              "dynamicRangePolicy": "Reject non-finite values for CV_32F/CV_64F; overflow-safe linear normalization with half-range scaling for extreme CV_64F values when converting to CV_8U.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ImageSave encodes 1/3/4-channel images across CV_8U/CV_16U/CV_16S/CV_32F/CV_64F with format-aware depth/channel safety (preserving native PNG 16U and TIFF 16U/32F, and safely converting unsupported layouts to CV_8U/BGR).",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
+              "conversionPolicy": "FormatAwareSafeEncode",
+              "outputDepthPolicy": "Writes encoded image file in the selected format (PNG/TIFF preserve supported high depths; JPG/BMP and unsupported signed/float depths convert safely to CV_8U).",
+              "dynamicRangePolicy": "Reject non-finite values for CV_32F/CV_64F; overflow-safe linear normalization with half-range scaling for extreme CV_64F values when converting to CV_8U.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for ImageSave.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -72703,8 +73229,13 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "2984BB660450E878838DA7F966FC07B0905F7FD27A83A7D19422A0BB8B46D62C",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageSaveCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageSaveImageContractProvider"
+      ],
+      "generationFingerprint": "3F54E4BB275F93BAA9357812FA6DF56FCB50BCA783CCB13A6BE56EBED066AF6E",
       "docPath": "算子资料/算子名片/ImageSave.md"
     },
     {
@@ -72720,8 +73251,8 @@
       "lifecycle": "Stable",
       "lifecycleNote": null,
       "defaultHidden": false,
-      "defaultAiRecommendation": false,
-      "requiresLifecycleDisclosure": true,
+      "defaultAiRecommendation": true,
+      "requiresLifecycleDisclosure": false,
       "qualityState": {
         "execution": "Implemented",
         "algorithmQuality": "Unknown",
@@ -72732,7 +73263,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.1.0",
       "keywords": [
         "Display",
         "Output",
@@ -72901,71 +73432,99 @@
         {
           "inputPort": "Image",
           "contractVersion": "2.1",
-          "allowedVariantCount": 3,
-          "verifiedSupportVariantCount": 0,
+          "allowedVariantCount": 15,
+          "verifiedSupportVariantCount": 15,
           "verifiedConversionVariantCount": 0,
-          "legacyCompatibilityVariantCount": 3,
-          "verifiedRejectionVariantCount": 0,
-          "unknownVariantCount": 25,
-          "hasProductionSupport": false,
-          "compatibilityOnly": true,
-          "evidenceSummary": "Legacy 8U compatibility allowance — unverified",
+          "legacyCompatibilityVariantCount": 0,
+          "verifiedRejectionVariantCount": 13,
+          "unknownVariantCount": 0,
+          "hasProductionSupport": true,
+          "compatibilityOnly": false,
+          "evidenceSummary": "Verified production support is present.",
           "exactVariantGroups": [
             {
               "mode": "Default",
-              "condition": "Legacy 8U execution path retained for compatibility; no per-operator E2 evidence.",
-              "admission": "Allowed",
-              "verification": "LegacyCompatibilityAllowance",
+              "condition": "CV_8S and CV_32S depths are not admitted by ResultOutput image passthrough.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
               "exactInputTypes": [
-                "CV_8UC1",
-                "CV_8UC3",
-                "CV_8UC4"
-              ],
-              "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "8-bit legacy numeric domain.",
-              "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
-              "evidenceLevel": "E0_SOURCE_AUDIT"
-            },
-            {
-              "mode": "Default",
-              "condition": "No operator-specific executable evidence is registered.",
-              "admission": "Unknown",
-              "verification": "Unknown",
-              "exactInputTypes": [
-                "CV_8UC2",
                 "CV_8SC1",
                 "CV_8SC2",
                 "CV_8SC3",
                 "CV_8SC4",
-                "CV_16UC1",
-                "CV_16UC2",
-                "CV_16UC3",
-                "CV_16UC4",
-                "CV_16SC1",
-                "CV_16SC2",
-                "CV_16SC3",
-                "CV_16SC4",
                 "CV_32SC1",
                 "CV_32SC2",
                 "CV_32SC3",
-                "CV_32SC4",
+                "CV_32SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_DEPTH_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ResultOutput passes through 1/3/4-channel images natively via ImageWrapper.AddRef() while preserving depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
+                "CV_8UC1",
+                "CV_8UC3",
+                "CV_8UC4",
+                "CV_16UC1",
+                "CV_16UC3",
+                "CV_16UC4",
+                "CV_16SC1",
+                "CV_16SC3",
+                "CV_16SC4"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Lossless reference-counted passthrough without implicit depth scaling; non-finite values rejected for CV_32F/CV_64F.",
+              "inputValuePolicy": "Any",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "ResultOutput passes through 1/3/4-channel images natively via ImageWrapper.AddRef() while preserving depth and channel count.",
+              "admission": "Allowed",
+              "verification": "VerifiedSupport",
+              "exactInputTypes": [
                 "CV_32FC1",
-                "CV_32FC2",
                 "CV_32FC3",
                 "CV_32FC4",
                 "CV_64FC1",
-                "CV_64FC2",
                 "CV_64FC3",
                 "CV_64FC4"
               ],
               "conversionPolicy": "None",
-              "outputDepthPolicy": "Operator-specific legacy output policy; no Stage 2 depth widening.",
-              "dynamicRangePolicy": "Undefined until verified.",
+              "outputDepthPolicy": "Preserve admitted input depth and channel count.",
+              "dynamicRangePolicy": "Lossless reference-counted passthrough without implicit depth scaling; non-finite values rejected for CV_32F/CV_64F.",
+              "inputValuePolicy": "RejectNonFinite",
+              "failureCode": "IMAGE_NONFINITE_INPUT",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
+            },
+            {
+              "mode": "Default",
+              "condition": "Unsupported 2-channel image layout for ResultOutput image passthrough.",
+              "admission": "Rejected",
+              "verification": "VerifiedRejection",
+              "exactInputTypes": [
+                "CV_8UC2",
+                "CV_16UC2",
+                "CV_16SC2",
+                "CV_32FC2",
+                "CV_64FC2"
+              ],
+              "conversionPolicy": "None",
+              "outputDepthPolicy": "No output; rejected before the native image call.",
+              "dynamicRangePolicy": "Not applicable.",
               "inputValuePolicy": "Any",
-              "failureCode": "IMAGE_CONTRACT_UNKNOWN",
-              "evidenceLevel": "Unknown"
+              "failureCode": "IMAGE_CHANNELS_UNSUPPORTED",
+              "evidenceLevel": "E2_EXECUTABLE_PROBE"
             }
           ]
         }
@@ -72980,8 +73539,14 @@
           "satisfiedByInputPorts": []
         }
       ],
-      "generationDependencies": [],
-      "generationFingerprint": "17BC7B469978CD28A90E6B99520EB4E95F5AF7BE66CC98F970FA435672BE140A",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Application/Exports/CsvSanitizer.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory",
+        "type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator",
+        "type:ClearVision.Product.Infrastructure.Operators.ResultOutputCore",
+        "type:ClearVision.Product.Infrastructure.Operators.ResultOutputImageContractProvider"
+      ],
+      "generationFingerprint": "5BD6AA0595402837FA361EC21E8A65824E3F14CF775DDD669D0C561BAED522C2",
       "docPath": "算子资料/算子名片/ResultOutput.md"
     },
     {

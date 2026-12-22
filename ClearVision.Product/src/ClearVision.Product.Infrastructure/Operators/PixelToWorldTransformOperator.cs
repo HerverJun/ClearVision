@@ -40,7 +40,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorGenerationDependency(typeof(CalibrationPlanarTransformRuntime))]
 [OperatorGenerationDependency(typeof(SpatialCalibrationTransformService))]
 [OperatorGenerationDependency(typeof(SpatialContextV1))]
-[OperatorGenerationDependency(typeof(FrameRefV1))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Calibration/SpatialContextV1.cs")]
 [OperatorGenerationDependency(typeof(SpatialTransform2DV1))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = false, Description = "可选背景图像；提供时在其上绘制输入点与转换结果可视化，并读取其关联的图像空间上下文（SpatialContext）。")]
 [InputPort("Points", "输入点集", PortDataType.PointList, IsRequired = false, Description = "待转换的二维或三维点列表；未连接时自动回退使用参数 InputPointX 与 InputPointY 构成单点输入。")]

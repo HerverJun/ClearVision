@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-21 13:33:33 +00:00`
+> 生成时间 / Generated At: `2026-12-22 06:10:59 +00:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -33,7 +33,7 @@
 ### 采集 / `Acquisition` (1)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.ImageAcquisition` | 图像采集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 6 | `1.0.1` | 多源图像采集与帧流解码 | [ImageAcquisition](./ImageAcquisition.md) |
+| `OperatorType.ImageAcquisition` | 图像采集 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 6 | `1.1.0` | 多源图像采集与帧流解码 | [ImageAcquisition](./ImageAcquisition.md) |
 
 ### 图像预处理 / `ImagePreprocessing` (28)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
@@ -159,15 +159,15 @@
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.CalibrationLoader` | 标定加载 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 0 | 3 | 1 | `1.0.0` | CalibrationBundleV2 标定包加载与契约反序列化 | [CalibrationLoader](./CalibrationLoader.md) |
-| `OperatorType.CameraCalibration` | 相机标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 11 | `1.2.0` | 张正友平面标定法（融合 SB 扇区检测、自适应畸变阶数与迭代 MAD 离群剔除） | [CameraCalibration](./CameraCalibration.md) |
+| `OperatorType.CameraCalibration` | 相机标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 11 | `1.3.0` | 张正友平面标定法（融合 SB 扇区检测、自适应畸变阶数与迭代 MAD 离群剔除） | [CameraCalibration](./CameraCalibration.md) |
 | `OperatorType.CoordinateTransform` | 像素到物理坐标（单点） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 3 | 2 | `1.1.0` | 二维平面单点像素到物理坐标双精度变换与安全视口叠加 | [CoordinateTransform](./CoordinateTransform.md) |
-| `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.2.0` | Kannala-Brandt 鱼眼相机标定（融合 SB 检测、病态视图剥离与迭代 MAD 剔除） | [FisheyeCalibration](./FisheyeCalibration.md) |
+| `OperatorType.FisheyeCalibration` | 鱼眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 5 | 12 | `1.3.0` | Kannala-Brandt 鱼眼相机标定（融合 SB 检测、病态视图剥离与迭代 MAD 剔除） | [FisheyeCalibration](./FisheyeCalibration.md) |
 | `OperatorType.FisheyeUndistort` | 鱼眼去畸变 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.2.0` | Kannala-Brandt 鱼眼镜头去畸变与 LUT 缓存重映射 | [FisheyeUndistort](./FisheyeUndistort.md) |
 | `OperatorType.HandEyeCalibration` | 手眼标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 10 | 5 | `1.2.0` | 机器人手眼标定（AX=XB 三维刚体变换求解） | [HandEyeCalibration](./HandEyeCalibration.md) |
 | `OperatorType.HandEyeCalibrationValidator` | 手眼标定验证 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 8 | 1 | `1.0.1` | 手眼标定三维位姿一致性验证 | [HandEyeCalibrationValidator](./HandEyeCalibrationValidator.md) |
 | `OperatorType.NPointCalibration` | N点标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 18 | 11 | `1.2.0` | 基于 RANSAC / 直接最小二乘与射影几何校验的二维 N 点仿射/透视标定 | [NPointCalibration](./NPointCalibration.md) |
-| `OperatorType.PixelToWorldTransform` | 像素世界映射 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 3 | 11 | `1.0.1` | 多坐标系双向像素-世界映射（支持二维平面变换与三维相机射线-平面求交） | [PixelToWorldTransform](./PixelToWorldTransform.md) |
-| `OperatorType.StereoCalibration` | 双目标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 11 | `1.1.0` | 双目立体相机内外参联合标定与 Bouguet 极线校正 | [StereoCalibration](./StereoCalibration.md) |
+| `OperatorType.PixelToWorldTransform` | 像素世界映射 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 3 | 11 | `1.1.0` | 多坐标系双向像素-世界映射（支持二维平面变换与三维相机射线-平面求交） | [PixelToWorldTransform](./PixelToWorldTransform.md) |
+| `OperatorType.StereoCalibration` | 双目标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 9 | 11 | `1.2.0` | 双目立体相机内外参联合标定与 Bouguet 极线校正 | [StereoCalibration](./StereoCalibration.md) |
 | `OperatorType.TranslationRotationCalibration` | 平移旋转标定 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 19 | 8 | `1.2.0` | 二维平移旋转刚体/相似变换稳健标定（SVD / 最小二乘 + RANSAC / Huber） | [TranslationRotationCalibration](./TranslationRotationCalibration.md) |
 | `OperatorType.Undistort` | 畸变校正 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 3 | `1.1.0` | 针孔相机径向与切向畸变重映射校正 | [Undistort](./Undistort.md) |
 
@@ -175,9 +175,9 @@
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AnomalyDetection` | 异常检测 | `Implemented` | `PublicDatasetEvidence` | `Experimental` | `NotValidated` | 2 | 8 | 17 | `1.2.0` | 简化版 PatchCore 局部特征记忆库无监督异常检测 | [AnomalyDetection](./AnomalyDetection.md) |
-| `OperatorType.DeepLearning` | 深度学习 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 31 | 27 | `1.1.1` | 统一多任务 ONNX 深度学习推理引擎（YOLO 目标检测 / 图像分类 / 语义分割） | [DeepLearning](./DeepLearning.md) |
-| `OperatorType.OcrRecognition` | OCR 识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 0 | `1.0.0` | 基于 PaddleOCR 引擎的光学字符检测与文本识别 | [OcrRecognition](./OcrRecognition.md) |
-| `OperatorType.SemanticSegmentation` | 语义分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 12 | 12 | `1.0.1` | ONNX 像素级多类别语义分割推理 | [SemanticSegmentation](./SemanticSegmentation.md) |
+| `OperatorType.DeepLearning` | 深度学习 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 31 | 27 | `1.2.0` | 统一多任务 ONNX 深度学习推理引擎（YOLO 目标检测 / 图像分类 / 语义分割） | [DeepLearning](./DeepLearning.md) |
+| `OperatorType.OcrRecognition` | OCR 识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 0 | `1.1.0` | 基于 PaddleOCR 引擎的光学字符检测与文本识别 | [OcrRecognition](./OcrRecognition.md) |
+| `OperatorType.SemanticSegmentation` | 语义分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 12 | 12 | `1.1.0` | ONNX 像素级多类别语义分割推理 | [SemanticSegmentation](./SemanticSegmentation.md) |
 
 ### 3D点云 / `PointCloud3D` (6)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
@@ -239,6 +239,6 @@
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.Comment` | 注释 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 1 | `1.0.1` | 工作流设计意图注释与零副作用载荷透传 | [Comment](./Comment.md) |
 | `OperatorType.DatabaseWrite` | 数据库写入 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 4 | `1.1.0` | 受服务端数据库 Profile 管控的多方言自动建表与幂等 Upsert 持久化 | [DatabaseWrite](./DatabaseWrite.md) |
-| `OperatorType.ImageSave` | 图像保存 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 3 | `1.0.0` | 带路径防穿越校验与重名序号防覆盖保护的异步图像编码落盘 | [ImageSave](./ImageSave.md) |
-| `OperatorType.ResultOutput` | 结果输出 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 6 | 3 | `1.0.2` | 工位多路结果汇聚、有界集合归一化渲染与安全防注入文本导出 | [ResultOutput](./ResultOutput.md) |
+| `OperatorType.ImageSave` | 图像保存 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 3 | `1.1.0` | 带路径防穿越校验、位深安全编码与重名序号防覆盖保护的原子图像落盘 | [ImageSave](./ImageSave.md) |
+| `OperatorType.ResultOutput` | 结果输出 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 4 | 6 | 3 | `1.1.0` | 工位多路结果汇聚、有界集合归一化渲染与安全防注入文本导出 | [ResultOutput](./ResultOutput.md) |
 | `OperatorType.TextSave` | 文本保存 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 2 | 5 | `1.0.2` | 基于固定分片文件锁条带与防公式注入的线程安全文本/CSV/JSON 异步落盘 | [TextSave](./TextSave.md) |
