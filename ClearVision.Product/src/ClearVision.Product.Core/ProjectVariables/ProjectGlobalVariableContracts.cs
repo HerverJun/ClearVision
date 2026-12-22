@@ -320,7 +320,7 @@ public sealed class ProjectGlobalVariableDefinitionJsonConverter : JsonConverter
         {
             JsonValueKind.String => new ProjectVariableNumericBound(element.GetString() ?? string.Empty),
             JsonValueKind.Number => new ProjectVariableNumericBound(element.GetRawText()),
-            _ => (ProjectVariableNumericBound?)null
+            _ => throw new JsonException($"Invalid numeric bound for '{names[0]}': expected string, number, or null.")
         };
     }
 
@@ -343,25 +343,37 @@ public sealed class ProjectGlobalVariableDefinitionJsonConverter : JsonConverter
 
     private static ProjectGlobalVariableValueType ReadValueType(JsonElement root)
     {
-        if (!TryGetProperty(root, out var element, "valueType", "ValueType"))
+        if (!TryGetProperty(root, out var element, "valueType", "ValueType") ||
+            element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
             return ProjectGlobalVariableValueType.String;
         }
 
-        if (element.ValueKind == JsonValueKind.String &&
-            Enum.TryParse<ProjectGlobalVariableValueType>(element.GetString(), ignoreCase: true, out var textValue))
+        if (element.ValueKind == JsonValueKind.String)
         {
-            return textValue;
+            var raw = element.GetString();
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return ProjectGlobalVariableValueType.String;
+            }
+
+            if (Enum.TryParse<ProjectGlobalVariableValueType>(raw, ignoreCase: true, out var textValue) &&
+                Enum.IsDefined(typeof(ProjectGlobalVariableValueType), textValue))
+            {
+                return textValue;
+            }
+
+            throw new JsonException($"Unsupported project global variable valueType '{raw}'.");
         }
 
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out var numberValue))
+        if (element.ValueKind == JsonValueKind.Number &&
+            element.TryGetInt32(out var numberValue) &&
+            Enum.IsDefined(typeof(ProjectGlobalVariableValueType), numberValue))
         {
-            return Enum.IsDefined(typeof(ProjectGlobalVariableValueType), numberValue)
-                ? (ProjectGlobalVariableValueType)numberValue
-                : ProjectGlobalVariableValueType.String;
+            return (ProjectGlobalVariableValueType)numberValue;
         }
 
-        return ProjectGlobalVariableValueType.String;
+        throw new JsonException($"Unsupported project global variable valueType '{element.GetRawText()}'.");
     }
 
     private static Guid ReadGuid(JsonElement root, params string[] names)
@@ -391,7 +403,8 @@ public sealed class ProjectGlobalVariableDefinitionJsonConverter : JsonConverter
 
     private static bool ReadBoolean(JsonElement root, bool defaultValue, params string[] names)
     {
-        if (!TryGetProperty(root, out var element, names))
+        if (!TryGetProperty(root, out var element, names) ||
+            element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
             return defaultValue;
         }
@@ -401,13 +414,14 @@ public sealed class ProjectGlobalVariableDefinitionJsonConverter : JsonConverter
             JsonValueKind.True => true,
             JsonValueKind.False => false,
             JsonValueKind.String when bool.TryParse(element.GetString(), out var parsed) => parsed,
-            _ => defaultValue
+            _ => throw new JsonException($"Invalid boolean value for '{names[0]}': '{element.GetRawText()}'.")
         };
     }
 
     private static int ReadInt32(JsonElement root, int defaultValue, params string[] names)
     {
-        if (!TryGetProperty(root, out var element, names))
+        if (!TryGetProperty(root, out var element, names) ||
+            element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
             return defaultValue;
         }
@@ -416,7 +430,7 @@ public sealed class ProjectGlobalVariableDefinitionJsonConverter : JsonConverter
         {
             JsonValueKind.Number when element.TryGetInt32(out var parsed) => parsed,
             JsonValueKind.String when int.TryParse(element.GetString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) => parsed,
-            _ => defaultValue
+            _ => throw new JsonException($"Invalid integer value for '{names[0]}': '{element.GetRawText()}'.")
         };
     }
 

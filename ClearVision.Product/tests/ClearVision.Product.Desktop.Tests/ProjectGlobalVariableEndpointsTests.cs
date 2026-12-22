@@ -358,6 +358,98 @@ public sealed class ProjectGlobalVariableEndpointsTests
     }
 
     [Fact]
+    public async Task PutFlow_WithGlobalVariables_ShouldAtomicallyDeleteBoundOperatorAndUnbindVariableWithoutGv009Deadlock()
+    {
+        var variableId = Guid.NewGuid();
+        var boundOpId = Guid.NewGuid();
+        var boundPortId = Guid.NewGuid();
+        var keptOpId = Guid.NewGuid();
+        var initialSchema = CreateSchema(variableId, 1, manualWriteAllowed: true);
+        initialSchema.SourceBindings.Add(new ProjectGlobalVariableSourceBinding
+        {
+            Id = Guid.NewGuid(),
+            VariableId = variableId,
+            OperatorId = boundOpId,
+            OutputPortId = boundPortId,
+            OperatorName = "SourceOp",
+            OutputPortName = "Count"
+        });
+        var initialFlow = new OperatorFlowDto
+        {
+            Id = Guid.NewGuid(),
+            Name = "MainFlow",
+            Operators =
+            [
+                new OperatorDto
+                {
+                    Id = boundOpId,
+                    Name = "SourceOp",
+                    Type = OperatorType.Thresholding,
+                    OutputPorts = [new PortDto { Id = boundPortId, Name = "Count", DataType = PortDataType.Integer }]
+                },
+                new OperatorDto
+                {
+                    Id = keptOpId,
+                    Name = "ResultOutput",
+                    Type = OperatorType.ResultOutput
+                }
+            ]
+        }.WithStringDecisionBinding();
+
+        await using var host = await ProjectGlobalVariableEndpointHost.CreateAsync(
+            initialSchema,
+            storedFlowJson: SerializeFlow(initialFlow),
+            flowStorage: new RecordingProjectFlowStorage());
+        var cleanedSchema = CreateSchema(variableId, 1, manualWriteAllowed: true);
+
+        // Step 1: deleting boundOpId without updating GlobalVariables still fails with 422 GV009
+        using var splitResponse = await host.Client.PutAsJsonAsync(
+            $"/api/projects/{host.Project.Id}/flow",
+            new UpdateFlowRequest
+            {
+                Name = "MainFlow",
+                ExpectedPersistenceRevision = host.Project.PersistenceRevision,
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = keptOpId,
+                        Name = "ResultOutput",
+                        Type = OperatorType.ResultOutput
+                    }
+                ],
+                Connections = []
+            });
+        splitResponse.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, await splitResponse.Content.ReadAsStringAsync());
+
+        // Step 2: sending cleaned GlobalVariables together atomically succeeds in one revision
+        using var response = await host.Client.PutAsJsonAsync(
+            $"/api/projects/{host.Project.Id}/flow",
+            new UpdateFlowRequest
+            {
+                Name = "MainFlow",
+                ExpectedPersistenceRevision = host.Project.PersistenceRevision,
+                Operators =
+                [
+                    new OperatorDto
+                    {
+                        Id = keptOpId,
+                        Name = "ResultOutput",
+                        Type = OperatorType.ResultOutput
+                    }
+                ],
+                Connections = [],
+                GlobalVariables = cleanedSchema
+            });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("persistenceRevision").GetInt64().Should().Be(host.Project.PersistenceRevision);
+        body.GetProperty("globalVariables").GetProperty("sourceBindings").GetArrayLength().Should().Be(0);
+        host.Project.GlobalVariables.SourceBindings.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ProjectGlobalVariableEndpoints_ShouldRejectForbiddenWrite()
     {
         var variableId = Guid.NewGuid();

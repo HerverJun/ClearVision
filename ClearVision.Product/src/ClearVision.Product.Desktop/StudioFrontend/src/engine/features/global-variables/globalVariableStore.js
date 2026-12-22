@@ -7,15 +7,6 @@ const INTEGER_ERROR = '\u8bf7\u8f93\u5165\u6574\u6570\u3002';
 const NUMBER_ERROR = '\u8bf7\u8f93\u5165\u6570\u5b57\u3002';
 const REQUIRED_NUMBER_ERROR = '请输入初始值。';
 
-export function createEmptyGlobalVariableSchema() {
-    return {
-        schemaVersion: '1.0',
-        variables: [],
-        sourceBindings: [],
-        targetBindings: []
-    };
-}
-
 export function normalizeGlobalVariableSchema(schema) {
     return {
         schemaVersion: schema?.schemaVersion || schema?.SchemaVersion || '1.0',
@@ -25,7 +16,7 @@ export function normalizeGlobalVariableSchema(schema) {
     };
 }
 
-export function normalizeGlobalVariableDefinition(variable = {}) {
+function normalizeGlobalVariableDefinition(variable = {}) {
     const valueType = normalizeValueType(variable.valueType ?? variable.ValueType ?? 'String');
     const initialValue = variable.initialValue ?? variable.InitialValue;
     return {
@@ -43,7 +34,7 @@ export function normalizeGlobalVariableDefinition(variable = {}) {
     };
 }
 
-export function normalizeSourceBinding(binding = {}) {
+function normalizeSourceBinding(binding = {}) {
     const normalized = {
         id: binding.id ?? binding.Id ?? '',
         variableId: binding.variableId ?? binding.VariableId ?? '',
@@ -69,7 +60,7 @@ export function normalizeSourceBinding(binding = {}) {
     return normalized;
 }
 
-export function normalizeTargetBinding(binding = {}) {
+function normalizeTargetBinding(binding = {}) {
     return {
         id: binding.id ?? binding.Id ?? '',
         variableId: binding.variableId ?? binding.VariableId ?? '',
@@ -82,7 +73,7 @@ export function normalizeTargetBinding(binding = {}) {
     };
 }
 
-export function createGlobalVariableDefinition({
+function createGlobalVariableDefinition({
     id = '',
     name = '',
     displayName = '',
@@ -151,7 +142,7 @@ export function serializeVariableDraft(draft, schema, originalVariable = null) {
     };
 }
 
-export function validateVariableDraft(draft, schema, originalVariable = null) {
+function validateVariableDraft(draft, schema, originalVariable = null) {
     const errors = {};
     const name = String(draft?.name || '').trim();
     const valueType = normalizeValueType(draft?.valueType);
@@ -223,10 +214,11 @@ export function coerceGlobalVariableValue(valueType, rawValue) {
             return coerceInt64Text(rawValue);
         }
         case 'Double': {
-            if (rawValue === '') {
+            const text = String(rawValue).trim();
+            if (text === '') {
                 return { ok: false, value: null, error: REQUIRED_NUMBER_ERROR };
             }
-            const value = Number(String(rawValue).trim());
+            const value = Number(text);
             if (!Number.isFinite(value)) {
                 return { ok: false, value: null, error: NUMBER_ERROR };
             }
@@ -275,7 +267,7 @@ export function isVariableCompatibleWithDataType(valueType, dataType, conversion
     return false;
 }
 
-export function normalizeConversionMode(value) {
+function normalizeConversionMode(value) {
     const text = String(value || 'Exact').trim().toLowerCase();
     if (text === 'round') return 'Round';
     if (text === 'floor') return 'Floor';
@@ -338,19 +330,6 @@ export function sameId(left, right) {
     return String(left || '').toLowerCase() === String(right || '').toLowerCase();
 }
 
-function normalizeGlobalVariableValue(value = {}) {
-    return {
-        variableId: value.variableId ?? value.VariableId ?? '',
-        value: value.value ?? value.Value ?? null,
-        version: value.version ?? value.Version ?? 0,
-        updatedBy: value.updatedBy ?? value.UpdatedBy ?? '',
-        updatedAtUtc: value.updatedAtUtc ?? value.UpdatedAtUtc ?? value.updatedAt ?? value.UpdatedAt ?? '',
-        runId: value.runId ?? value.RunId ?? '',
-        operatorId: value.operatorId ?? value.OperatorId ?? '',
-        operatorName: value.operatorName ?? value.OperatorName ?? ''
-    };
-}
-
 function normalizeArray(value) {
     return Array.isArray(value) ? value : [];
 }
@@ -360,13 +339,13 @@ function hasOwn(value, key) {
 }
 
 function coerceNullableNumber(valueType, value) {
-    if (value === null || value === undefined || value === '') {
+    if (value === null || value === undefined || String(value).trim() === '') {
         return { ok: true, value: null, error: '' };
     }
     if (normalizeValueType(valueType) === 'Int64') {
         return coerceInt64Text(value);
     }
-    const parsed = Number(value);
+    const parsed = Number(String(value).trim());
     if (!Number.isFinite(parsed)) {
         return { ok: false, value: null, error: NUMBER_ERROR };
     }

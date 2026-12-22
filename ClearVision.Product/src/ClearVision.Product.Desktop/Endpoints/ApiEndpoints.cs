@@ -245,7 +245,8 @@ public static class ApiEndpoints
                     ConnectionCount = request.Connections.Count,
                     ProjectId = project.Id,
                     PersistenceRevision = project.PersistenceRevision,
-                    Flow = project.Flow
+                    Flow = project.Flow,
+                    GlobalVariables = project.GlobalVariables
                 });
             }
             catch (Exception ex)

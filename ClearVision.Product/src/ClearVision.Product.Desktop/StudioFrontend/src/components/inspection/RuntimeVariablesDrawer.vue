@@ -41,6 +41,7 @@ const emit = defineEmits<{
 }>();
 
 const drafts = ref<Record<string, string>>({});
+const lastSyncedValues = ref<Record<string, string>>({});
 const rowErrors = ref<Record<string, string>>({});
 const bannerError = ref('');
 
@@ -48,18 +49,40 @@ const hasAnyBlockedForResetAll = computed(() =>
   props.variables.some((v) => !v.manualWriteAllowed)
 );
 
-function syncDraftsFromVariables(): void {
-  const next: Record<string, string> = {};
+function syncDraftsFromVariables(options?: { forceAll?: boolean; forceVariableIds?: string[] }): void {
+  const forceAll = Boolean(options?.forceAll);
+  const forceSet = new Set(options?.forceVariableIds ?? []);
+  const nextDrafts: Record<string, string> = {};
+  const nextSynced: Record<string, string> = {};
+  const nextErrors: Record<string, string> = {};
+
   for (const item of props.variables) {
-    next[item.variableId] = formatValueForInput(item.valueType, item.value);
+    const serverFormatted = formatValueForInput(item.valueType, item.value);
+    const prevSynced = lastSyncedValues.value[item.variableId];
+    const currentDraft = drafts.value[item.variableId];
+    const hasUnsavedEdit = !forceAll && !forceSet.has(item.variableId) && prevSynced !== undefined && currentDraft !== undefined && currentDraft !== prevSynced;
+
+    nextDrafts[item.variableId] = hasUnsavedEdit ? currentDraft : serverFormatted;
+    nextSynced[item.variableId] = serverFormatted;
+    if (hasUnsavedEdit && rowErrors.value[item.variableId]) {
+      nextErrors[item.variableId] = rowErrors.value[item.variableId]!;
+    }
   }
-  drafts.value = next;
-  rowErrors.value = {};
+
+  drafts.value = nextDrafts;
+  lastSyncedValues.value = nextSynced;
+  rowErrors.value = nextErrors;
+}
+
+function isVersionConflictError(error: unknown): boolean {
+  return error instanceof ApiError && (error.code.toUpperCase() === 'GV025' || (error.status === 409 && error.code.toUpperCase() !== 'GV031'));
 }
 
 function formatVariableError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError && error.code.toUpperCase() === 'GV030') {
-    return '该变量不允许手动修改或重置（GV030）。';
+  if (error instanceof ApiError) {
+    const code = error.code.toUpperCase();
+    if (code === 'GV030') return '该变量不允许手动修改或重置（GV030）。';
+    if (code === 'GV025') return '变量值已在后台更新，已自动刷新为最新快照，请核对后重试（GV025）。';
   }
   return describeApiError(error, fallback);
 }
@@ -85,7 +108,7 @@ async function handleRefresh(): Promise<void> {
   bannerError.value = '';
   try {
     await props.onRefresh();
-    syncDraftsFromVariables();
+    syncDraftsFromVariables({ forceAll: true });
   } catch (error) {
     if (isStaleSessionError(error)) return;
     bannerError.value = formatVariableError(error, '加载运行态全局变量失败');
@@ -106,10 +129,15 @@ async function handleSaveVariable(item: RuntimeGlobalVariableValueDto): Promise<
 
   try {
     await props.onUpdateValue(item.variableId, coerced.value, item.version);
+    syncDraftsFromVariables({ forceVariableIds: [item.variableId] });
     pushToast(`已更新变量「${item.displayName || item.name}」`, 'success');
   } catch (error) {
     if (isStaleSessionError(error)) return;
     const msg = formatVariableError(error, '更新变量失败');
+    if (isVersionConflictError(error)) {
+      await props.onRefresh().catch(() => {});
+      syncDraftsFromVariables({ forceVariableIds: [item.variableId] });
+    }
     rowErrors.value = { ...rowErrors.value, [item.variableId]: msg };
     bannerError.value = msg;
   }
@@ -121,24 +149,35 @@ async function handleResetOne(item: RuntimeGlobalVariableValueDto): Promise<void
   rowErrors.value = { ...rowErrors.value, [item.variableId]: '' };
   try {
     await props.onResetVariable(item.variableId, item.version);
+    syncDraftsFromVariables({ forceVariableIds: [item.variableId] });
     pushToast(`已重置变量「${item.displayName || item.name}」`, 'success');
   } catch (error) {
     if (isStaleSessionError(error)) return;
     const msg = formatVariableError(error, '重置变量失败');
+    if (isVersionConflictError(error)) {
+      await props.onRefresh().catch(() => {});
+      syncDraftsFromVariables({ forceVariableIds: [item.variableId] });
+    }
     rowErrors.value = { ...rowErrors.value, [item.variableId]: msg };
     bannerError.value = msg;
   }
 }
 
 async function handleResetAll(): Promise<void> {
-  if (!props.canEdit || props.mutating || props.variables.length === 0) return;
+  if (!props.canEdit || props.mutating || props.variables.length === 0 || hasAnyBlockedForResetAll.value) return;
   bannerError.value = '';
   try {
     await props.onResetAll();
+    syncDraftsFromVariables({ forceAll: true });
     pushToast('已重置全部运行态全局变量', 'success');
   } catch (error) {
     if (isStaleSessionError(error)) return;
-    bannerError.value = formatVariableError(error, '重置全部变量失败');
+    const msg = formatVariableError(error, '重置全部变量失败');
+    if (isVersionConflictError(error)) {
+      await props.onRefresh().catch(() => {});
+      syncDraftsFromVariables({ forceAll: true });
+    }
+    bannerError.value = msg;
   }
 }
 
@@ -198,12 +237,12 @@ function formatUtcTime(iso: string | null): string {
           <UiButton
             variant="danger"
             size="xs"
-            :disabled="!canEdit || mutating || variables.length === 0"
+            :disabled="!canEdit || mutating || variables.length === 0 || hasAnyBlockedForResetAll"
             :title="
               !canEdit
                 ? '需要工程编辑权限（project.edit）'
                 : hasAnyBlockedForResetAll
-                  ? '存在禁止手动写入的变量，全部重置将返回 GV030'
+                  ? '存在禁止手动写入的变量，无法执行全部重置（GV030）'
                   : '重置全部运行态变量到初始值'
             "
             data-testid="btn-reset-all-runtime-vars"
@@ -283,8 +322,8 @@ function formatUtcTime(iso: string | null): string {
                 class="h-8 flex-1 rounded-md border border-border bg-toolbar px-2 text-xs text-fg focus:border-action focus:outline-none disabled:opacity-50"
                 :data-testid="`runtime-var-input-${item.variableId}`"
               >
-                <option value="true">true</option>
-                <option value="false">false</option>
+                <option value="true">是 (true)</option>
+                <option value="false">否 (false)</option>
               </select>
               <input
                 v-else

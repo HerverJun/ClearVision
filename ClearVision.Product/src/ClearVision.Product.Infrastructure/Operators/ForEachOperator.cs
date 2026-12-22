@@ -8,6 +8,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Core.ProjectVariables;
 using ClearVision.Product.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -364,6 +365,11 @@ public class ForEachOperator : OperatorBase
         var childSnapshot = executionPlan.CreateSnapshot();
         using var scope = _serviceScopeFactory.CreateScope();
         var flowExecution = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
+        var projectVarAccessor = scope.ServiceProvider.GetService<IProjectVariableExecutionContextAccessor>();
+        var outerProjectVarContext = projectVarAccessor?.Current;
+        using var readOnlyProjectVarScope = outerProjectVarContext != null
+            ? projectVarAccessor!.BeginScope(outerProjectVarContext.CreateNestedReadOnlyScope())
+            : null;
 
         return await flowExecution.ExecuteWithSnapshotAsync(
             childSnapshot,

@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-22 18:26:39 +08:00`
+> 生成时间 / Generated At: `2026-12-22 23:45:50 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -1153,6 +1153,7 @@
 ### OperatorType.ForEach / ForEach 循环
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-22T23:45:50.8195927+08:00` | `C8D20EA72F9C` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `C009E200BB89` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T19:13:00.8983064+08:00` | `83A7A1106385` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-08-31T19:06:29.2575855+08:00` | `DD3502EBCFAC` | `operator-runtime-metadata-v2` |
@@ -3366,6 +3367,7 @@
 ### OperatorType.VariableIncrement / 变量递增
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-22T23:45:50.8195927+08:00` | `97637997E945` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `621CCEC15EAC` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `E926ED16A6C9` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-13T15:25:22.2877465+08:00` | `2BC1D0FDBC7C` | `legacy-source-only` |
@@ -3385,6 +3387,7 @@
 ### OperatorType.VariableRead / 变量读取
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-22T23:45:50.8195927+08:00` | `B6A89415E5DA` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `E37633F19E97` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `4B8F42B4879D` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `32855968C1EF` | `operator-runtime-metadata-v2` |
@@ -3405,6 +3408,7 @@
 ### OperatorType.VariableWrite / 变量写入
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.0` | `2026-12-22T23:45:50.8195927+08:00` | `E3804CA04D98` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `CAEFCF48864B` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `E4648E486784` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `803372859ACF` | `operator-runtime-metadata-v2` |

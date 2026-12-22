@@ -126,6 +126,7 @@ function handleUpdateDraft(patch: Partial<GlobalVariableDraft>): void {
 
 function handleChangeValueType(nextType: GlobalVariableValueType): void {
   if (props.readOnly || !selectedDraft.value) return;
+  const variableId = selectedDraft.value.id;
   const normalizedType = normalizeValueType(nextType);
   const patch: Partial<GlobalVariableDraft> = { valueType: normalizedType };
   if (normalizedType === 'Boolean') {
@@ -135,32 +136,52 @@ function handleChangeValueType(nextType: GlobalVariableValueType): void {
     patch.minText = '';
     patch.maxText = '';
   }
+  if (normalizedType !== 'Int64') {
+    draftSourceBindings.value = draftSourceBindings.value.map((b) =>
+      sameId(b.variableId, variableId) && b.conversionMode !== 'Exact'
+        ? { ...b, conversionMode: 'Exact' }
+        : b
+    );
+  }
+  if (normalizedType !== 'Double') {
+    draftTargetBindings.value = draftTargetBindings.value.map((b) =>
+      sameId(b.variableId, variableId) && b.conversionMode !== 'Exact'
+        ? { ...b, conversionMode: 'Exact' }
+        : b
+    );
+  }
   handleUpdateDraft(patch);
 }
 
 function handleSelectSource(candidate: FlowOutputPortCandidate | null): void {
   if (props.readOnly || !selectedDraft.value) return;
   const variableId = selectedDraft.value.id;
+  const existing = draftSourceBindings.value.find((b) => sameId(b.variableId, variableId)) ?? null;
   const others = draftSourceBindings.value.filter((b) => !sameId(b.variableId, variableId));
   if (!candidate) {
     draftSourceBindings.value = others;
     clearVariableError(variableId);
     return;
   }
+  const samePort = Boolean(
+    existing && sameId(existing.operatorId, candidate.operatorId) && sameId(existing.outputPortId, candidate.outputPortId)
+  );
   const needsRounding = selectedDraft.value.valueType === 'Int64' && isFloatPortType(candidate.dataType);
-  draftSourceBindings.value = [
-    ...others,
-    {
-      id: createClientUuid(),
-      variableId,
-      operatorId: candidate.operatorId,
-      outputPortId: candidate.outputPortId,
-      operatorName: candidate.operatorName,
-      outputPortName: candidate.outputPortName,
-      conversionMode: needsRounding ? 'Round' : 'Exact',
-      expression: '',
-    },
-  ];
+  const nextBinding: GlobalVariableSourceBinding = {
+    id: samePort && existing?.id ? existing.id : createClientUuid(),
+    variableId,
+    operatorId: candidate.operatorId,
+    outputPortId: candidate.outputPortId,
+    operatorName: candidate.operatorName,
+    outputPortName: candidate.outputPortName,
+    conversionMode: needsRounding ? (samePort && existing && existing.conversionMode !== 'Exact' ? existing.conversionMode : 'Round') : 'Exact',
+    expression: samePort && existing ? existing.expression : '',
+  };
+  if (samePort && existing && existing.resultPathVersion === 1 && existing.resultPath) {
+    nextBinding.resultPathVersion = existing.resultPathVersion;
+    nextBinding.resultPath = existing.resultPath;
+  }
+  draftSourceBindings.value = [...others, nextBinding];
   clearVariableError(variableId);
 }
 
@@ -217,9 +238,13 @@ function handleApply(): void {
       continue;
     }
     const nested = b.resultPathVersion === 1 && Boolean(b.resultPath) && b.resultPath !== '$';
-    if (hasFlowOps.value && !nested) {
+    if (hasFlowOps.value) {
       const port = outputPorts.value.find((p) => sameId(p.operatorId, b.operatorId) && sameId(p.outputPortId, b.outputPortId));
-      if (port && !isSourcePortCompatible(variable.valueType, port.dataType, b.conversionMode)) {
+      if (!port) {
+        addError(variable.id, 'sourceBinding', '关联的算子或输出端口已不存在，请清除或重新选择。');
+        continue;
+      }
+      if (!nested && !isSourcePortCompatible(variable.valueType, port.dataType, b.conversionMode)) {
         const msg = variable.valueType === 'Int64' && isFloatPortType(port.dataType) && b.conversionMode === 'Exact'
           ? '整数变量绑定小数输出端口时必须选择显式取整转换模式（不能为 Exact）。'
           : '来源输出端口类型与变量类型不兼容，请清除或重新选择。';
@@ -245,8 +270,10 @@ function handleApply(): void {
     for (const b of activeTargets) {
       const v = varById.get(b.variableId.toLowerCase());
       if (!v) continue;
-      const info = resolveFlowTargetParameter(props.flow, b.operatorId, b.parameterId);
-      if (info.exists && !isVariableCompatibleWithDataType(v.valueType, info.dataType, b.conversionMode)) {
+      const info = resolveFlowTargetParameter(props.flow, b.operatorId, b.parameterId, b.parameterName);
+      if (!info.exists) {
+        addError(v.id, 'targetBindings', '关联的目标算子或参数已不存在，请先解绑失效项。');
+      } else if (!isVariableCompatibleWithDataType(v.valueType, info.dataType, b.conversionMode)) {
         addError(v.id, 'targetBindings', '目标参数类型与当前变量类型不兼容，请解绑或调整变量类型。');
       }
     }

@@ -156,14 +156,22 @@ export function extractFlowOutputPorts(flow: ProjectFlowData | null | undefined)
 export function resolveFlowTargetParameter(
   flow: ProjectFlowData | null | undefined,
   operatorId: string,
-  parameterId: string
+  parameterId: string,
+  parameterName?: string
 ): FlowTargetParameterInfo {
   const op = readFlowOperators(flow).find((i) => String(i.id ?? i.Id ?? '').toLowerCase() === operatorId.toLowerCase());
   const params = op ? (op.parameters ?? op.Parameters) : null;
   if (!Array.isArray(params)) return { exists: false, dataType: '' };
-  const param = params.find(
-    (i) => i && typeof i === 'object' && String((i as Record<string, unknown>).id ?? (i as Record<string, unknown>).Id ?? '').toLowerCase() === parameterId.toLowerCase()
-  ) as Record<string, unknown> | undefined;
+  const targetId = String(parameterId || '').trim().toLowerCase();
+  const targetName = String(parameterName || '').trim().toLowerCase();
+  const param = params.find((i) => {
+    if (!i || typeof i !== 'object') return false;
+    const rec = i as Record<string, unknown>;
+    const itemId = String(rec.id ?? rec.Id ?? '').trim().toLowerCase();
+    if (targetId && itemId) return itemId === targetId;
+    const itemName = String(rec.name ?? rec.Name ?? '').trim().toLowerCase();
+    return Boolean(targetName && itemName && itemName === targetName);
+  }) as Record<string, unknown> | undefined;
   return param
     ? { exists: true, dataType: String(param.dataType ?? param.DataType ?? param.type ?? param.Type ?? '') }
     : { exists: false, dataType: '' };

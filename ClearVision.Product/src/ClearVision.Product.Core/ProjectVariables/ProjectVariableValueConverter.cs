@@ -180,6 +180,7 @@ public static class ProjectVariableValueConverter
             int intValue => intValue,
             short shortValue => shortValue,
             byte byteValue => byteValue,
+            float floatValue when IsWhole(floatValue) => Convert.ToInt64(floatValue),
             double doubleValue when IsWhole(doubleValue) => Convert.ToInt64(doubleValue),
             decimal decimalValue when decimal.Truncate(decimalValue) == decimalValue => Convert.ToInt64(decimalValue),
             string stringValue when long.TryParse(stringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
@@ -197,6 +198,8 @@ public static class ProjectVariableValueConverter
             decimal decimalValue => EnsureFiniteDouble(Convert.ToDouble(decimalValue)),
             long longValue => longValue,
             int intValue => intValue,
+            short shortValue => shortValue,
+            byte byteValue => byteValue,
             string stringValue when double.TryParse(stringValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) => parsed,
             _ => throw new InvalidCastException($"Value type '{value.GetType().Name}' is not compatible with Double.")
         };
@@ -237,6 +240,7 @@ public static class ProjectVariableValueConverter
         return value.ValueKind switch
         {
             JsonValueKind.Number when value.TryGetInt64(out var longValue) => longValue,
+            JsonValueKind.Number when value.TryGetDecimal(out var decValue) && decimal.Truncate(decValue) == decValue => Convert.ToInt64(decValue),
             JsonValueKind.Number => throw new InvalidCastException("JSON number is not a valid Int64."),
             JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
             _ => throw new InvalidCastException($"JSON {value.ValueKind} is not compatible with Int64.")

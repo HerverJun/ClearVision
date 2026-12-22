@@ -660,6 +660,52 @@ public sealed class ProjectVariableSessionTests
     }
 
     [Fact]
+    public void JsonFileStateStore_Save3Arg_WhenMainFileHashCorrupt_ShouldInheritLastGoodMetadataAndRepair()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ClearVisionProjectVariableSaveCorruptMeta", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var scopeId = ProjectVariableSessionRegistry.ToProjectScopeId(Guid.NewGuid());
+            var variableId = Guid.NewGuid();
+            var schema = CreateSchema(variableId, 1);
+            var store = new JsonFileProjectVariableStateStore(root);
+            var saveId = Guid.NewGuid();
+
+            ProjectVariableValueSnapshot MakeSnapshot(long val, long ver) => new(
+                variableId,
+                JsonSerializer.SerializeToElement(val),
+                ver,
+                DateTimeOffset.UtcNow,
+                ProjectVariableUpdatedBy.StudioManual,
+                null,
+                null);
+
+            store.Save(scopeId, schema, [MakeSnapshot(3L, 1)], persistenceRevision: 7, saveId: saveId);
+            store.Save(scopeId, schema, [MakeSnapshot(9L, 2)], persistenceRevision: 7, saveId: saveId);
+
+            var filePath = GetCommittedStateFilePath(root);
+            var tampered = File.ReadAllText(filePath, Encoding.UTF8).Replace("\"version\": 2", "\"version\": 999");
+            File.WriteAllText(filePath, tampered, Encoding.UTF8);
+
+            // 3-arg Save must not throw GV041 and must inherit persistenceRevision=7/saveId from last-good
+            store.Save(scopeId, schema, [MakeSnapshot(15L, 3)]);
+
+            var repairedMeta = store.LoadMetadata(scopeId);
+            repairedMeta.Should().NotBeNull();
+            repairedMeta!.PersistenceRevision.Should().Be(7);
+            repairedMeta.SaveId.Should().Be(saveId);
+            LoadLongAndVersion(store, scopeId, schema, variableId).Should().Be((15L, 3L));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void JsonFileStateStore_Load_WhenCurrentSchemaMismatchesAndLegacyMatches_ShouldMigrateLegacyBySchemaHash()
     {
         var root = Path.Combine(Path.GetTempPath(), "ClearVisionProjectVariableLegacySchemaHash", Guid.NewGuid().ToString("N"));

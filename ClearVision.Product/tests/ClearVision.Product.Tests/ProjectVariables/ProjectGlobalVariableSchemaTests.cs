@@ -1049,6 +1049,103 @@ public sealed class ProjectGlobalVariableSchemaTests
         diagnostics.Should().Contain(item => item.Code == "GV017");
     }
 
+    [Theory]
+    [InlineData("""{"id":"11111111-1111-1111-1111-111111111111","name":"stats.a","valueType":"Int64","initialValue":"1","manualWriteAllowed":"yes"}""")]
+    [InlineData("""{"id":"11111111-1111-1111-1111-111111111111","name":"stats.a","valueType":"Int64","initialValue":"1","manualWriteAllowed":0}""")]
+    [InlineData("""{"id":"11111111-1111-1111-1111-111111111111","name":"stats.a","valueType":"Decimal","initialValue":"1"}""")]
+    [InlineData("""{"id":"11111111-1111-1111-1111-111111111111","name":"stats.a","valueType":"Int64","initialValue":"1","min":true}""")]
+    public void DeserializeDefinition_WhenFieldIsMalformed_ShouldThrowJsonExceptionInsteadOfSilentFallback(string json)
+    {
+        var act = () => JsonSerializer.Deserialize<ProjectGlobalVariableDefinition>(json, ProjectVariableJson.Options);
+
+        act.Should().Throw<JsonException>();
+    }
+
+    [Fact]
+    public void Validate_ForEachSubGraph_AllowsProjectReadAndOrdersTopLevelWriterBeforeForEach_ButRejectsProjectWriteAndIncrement()
+    {
+        var variableId = Guid.NewGuid();
+        var topWriter = CreateProjectVariableOperator(OperatorType.VariableWrite, variableId, "TopWrite");
+        var subRead = CreateProjectVariableOperator(OperatorType.VariableRead, variableId, "SubRead");
+        var subWrite = CreateProjectVariableOperator(OperatorType.VariableWrite, variableId, "SubWrite");
+        var subInc = CreateProjectVariableOperator(OperatorType.VariableIncrement, variableId, "SubInc");
+
+        var readOnlySubJson = JsonSerializer.Serialize(new
+        {
+            Id = Guid.NewGuid(),
+            Name = "ReadSub",
+            Operators = new[]
+            {
+                new
+                {
+                    subRead.Id,
+                    subRead.Name,
+                    Type = subRead.Type.ToString(),
+                    Parameters = subRead.Parameters.Select(p => new { p.Id, p.Name, p.DataType, Value = p.GetValue() }).ToArray()
+                }
+            },
+            Connections = Array.Empty<object>()
+        });
+        var forEachRead = new Operator(Guid.NewGuid(), "ForEachRead", OperatorType.ForEach, 0, 0);
+        forEachRead.AddParameter(new Parameter(Guid.NewGuid(), "SubGraph", "SubGraph", "", "string", readOnlySubJson));
+
+        var readFlow = new OperatorFlow("foreach-read-valid");
+        readFlow.AddOperator(forEachRead);
+        readFlow.AddOperator(topWriter);
+        var schema = new ProjectGlobalVariableSchema
+        {
+            Variables = [Variable("stats.count", ProjectGlobalVariableValueType.Int64, 0, variableId)]
+        };
+
+        ProjectGlobalVariableSchemaValidator.Validate(schema, readFlow).Should().BeEmpty();
+        ProjectGlobalVariableFlowValidator.HasProjectVariableSemantics(readFlow, schema).Should().BeTrue();
+        ProjectGlobalVariableFlowValidator.TryBuildExecutionOrder(readFlow, schema, [forEachRead, topWriter], out var ordered, out _)
+            .Should().BeTrue();
+        ordered.Select(op => op.Id).Should().ContainInOrder(topWriter.Id, forEachRead.Id);
+
+        var writeSubJson = JsonSerializer.Serialize(new
+        {
+            Id = Guid.NewGuid(),
+            Name = "WriteSub",
+            Operators = new[] { subWrite, subInc }.Select(op => new
+            {
+                op.Id,
+                op.Name,
+                Type = op.Type.ToString(),
+                Parameters = op.Parameters.Select(p => new { p.Id, p.Name, p.DataType, Value = p.GetValue() }).ToArray()
+            }).ToArray(),
+            Connections = Array.Empty<object>()
+        });
+        var forEachWrite = new Operator(Guid.NewGuid(), "ForEachWrite", OperatorType.ForEach, 0, 0);
+        forEachWrite.AddParameter(new Parameter(Guid.NewGuid(), "SubGraph", "SubGraph", "", "string", writeSubJson));
+        var writeFlow = new OperatorFlow("foreach-write-blocked");
+        writeFlow.AddOperator(forEachWrite);
+
+        var diagnostics = ProjectGlobalVariableSchemaValidator.Validate(schema, writeFlow);
+        diagnostics.Where(d => d.Code == "GV042").Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void ValueConverter_ShouldSupportFloatWholeToInt64_ByteShortToDouble_AndJsonWholeNumberToInt64()
+    {
+        ProjectVariableValueConverter.TryConvertToVariableValue(5.0f, ProjectGlobalVariableValueType.Int64, out var fromFloat, out _)
+            .Should().BeTrue();
+        fromFloat.GetInt64().Should().Be(5L);
+
+        ProjectVariableValueConverter.TryConvertToVariableValue((byte)7, ProjectGlobalVariableValueType.Double, out var fromByte, out _)
+            .Should().BeTrue();
+        fromByte.GetDouble().Should().Be(7d);
+
+        ProjectVariableValueConverter.TryConvertToVariableValue((short)-12, ProjectGlobalVariableValueType.Double, out var fromShort, out _)
+            .Should().BeTrue();
+        fromShort.GetDouble().Should().Be(-12d);
+
+        using var doc = JsonDocument.Parse("12.0");
+        ProjectVariableValueConverter.TryConvertToVariableValue(doc.RootElement, ProjectGlobalVariableValueType.Int64, out var fromJsonWhole, out _)
+            .Should().BeTrue();
+        fromJsonWhole.GetInt64().Should().Be(12L);
+    }
+
     public static IEnumerable<object[]> ExpressionLimitCases()
     {
         yield return
