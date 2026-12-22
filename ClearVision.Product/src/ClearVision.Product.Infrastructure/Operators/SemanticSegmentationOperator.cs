@@ -20,12 +20,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.AiInference,
     IconName = "semantic-segmentation",
     Keywords = new[] { "semantic segmentation", "segmentation", "onnx", "mask", "语义分割" },
-    Version = "1.0.1"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "ONNX 像素级多类别语义分割推理",
     CoreApi = "Microsoft.ML.OnnxRuntime.InferenceSession + NCHW 均值方差归一化预处理 + 逐像素 ArgMax 类别解码与伪彩色/掩码生成",
-    ImplementationStrategy = "支持显式 ONNX 模型路径（ModelPath）与模型目录资产（ModelCatalogPath + ModelId）双模式解析，采用带引用计数租约与文件变更指纹校验的会话缓存（最多缓存 4 个会话）；将输入图像缩放并按指定通道顺序（RGB/BGR）、[0,1] 缩放及 Mean/Std 归一化为 NCHW 张量执行推理，支持 [1,C,H,W] 或 [1,H,W,C] 输出张量逐像素取最大响应类别并还原至原图尺寸，输出单通道类别索引图、伪彩色叠加图及受 MaxClassMasks 数量上限保护的按类别二值掩码字典。",
+    ImplementationStrategy = "支持显式 ONNX 模型路径（ModelPath）与模型目录资产（ModelCatalogPath + ModelId）双模式解析，采用带引用计数租约与文件变更指纹校验的会话缓存（最多缓存 4 个会话）；通过 Cv2.Split/Merge 安全提取三通道并兼容多深度（CV_8U/16U/16S/32F/64F）归一化为 NCHW 张量执行推理，支持 [1,C,H,W]、[1,H,W,C] 与 [1,H,W] 输出张量逐像素取最大响应类别并还原至原图尺寸，输出单通道类别索引图、伪彩色图及受 MaxClassMasks 数量上限保护的按类别二值掩码字典。",
     TimeComplexity = "预处理与后处理解码 O(W_in*H_in*C + W*H*K)（C 为总类别数，K 为实际生成单类掩码数）；主体耗时取决于分割网络算力开销",
     TypicalLatency = "512x512 轻量分割模型在 CUDA 上约 5~20 ms，CPU 上约 40~200 ms",
     SpaceComplexity = "O(M_model + W_in*H_in*C + K*W*H)（含模型会话、输出类别张量及 K 张单类掩码图像）",
@@ -34,6 +34,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "当画面中出现的类别数超过 MaxClassMasks 上限时，超出部分的单类二值掩码将被截断省略并记录于 OmittedClassMaskCount。", "ExecutionProvider 设为 cuda 时要求运行环境已正确部署匹配的 CUDA/cuDNN 动态库，否则会话创建将报错。" },
     Dependencies = new[] { "Microsoft.ML.OnnxRuntime", "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(SemanticSegmentationImageContractProvider))]
+[OperatorGenerationDependency(typeof(SemanticSegmentationCore))]
+[OperatorGenerationDependency(typeof(SemanticSegmentationImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs")]
+[OperatorGenerationDependency(typeof(ModelCatalog))]
+[OperatorGenerationDependency(typeof(GpuAvailabilityChecker))]
 [OperatorParameterRule("ModelPath", RequiredPolicy = OperatorParameterRequiredPolicy.Required,
     AtLeastOneGroup = "semantic-segmentation-model-source", MutuallyExclusiveGroup = "semantic-segmentation-model-source",
     ResourceKind = OperatorResourceKind.ModelResource, ReasonCode = "SEMANTIC_SEGMENTATION_MODEL_SOURCE_REQUIRED")]
@@ -56,12 +64,12 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("ResolvedModelCatalogPath", "Resolved Model Catalog Path", PortDataType.String, Description = "通过模型目录加载时实际读取的模型目录清单 JSON 文件路径。")]
 [OutputPort("ModelSource", "Model Source", PortDataType.String, Description = "模型加载来源标识（explicit_path 为显式路径，model_catalog 为模型目录资产）。")]
 [OutputPort("ModelProvenance", "Model Provenance", PortDataType.Any, Description = "包含模型来源、文件标识、目录配置及解析路径的模型溯源元数据负载。")]
-[OperatorParam("ModelId", "Model Id", "string", DefaultValue = "", Description = "从模型目录（ModelCatalog）中检索语义分割 ONNX 模型的标识 ID（与 ModelPath 二选一互斥）。")]
-[OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "", Description = "自定义模型目录 JSON 清单文件路径；配合 ModelId 解析分割模型与默认输入尺寸/类别名。")]
-[OperatorParam("ModelPath", "Model Path", "file", DefaultValue = "", Description = "直接指定的本地语义分割 ONNX 模型文件（.onnx）路径（与 ModelId 二选一互斥）。")]
+[OperatorParam("ModelId", "Model Id", "string", DefaultValue = "", IsRequired = false, Description = "从模型目录（ModelCatalog）中检索语义分割 ONNX 模型的标识 ID（与 ModelPath 二选一互斥）。")]
+[OperatorParam("ModelCatalogPath", "Model Catalog Path", "file", DefaultValue = "", IsRequired = false, Description = "自定义模型目录 JSON 清单文件路径；配合 ModelId 解析分割模型与默认输入尺寸/类别名。")]
+[OperatorParam("ModelPath", "Model Path", "file", DefaultValue = "", IsRequired = false, Description = "直接指定的本地语义分割 ONNX 模型文件（.onnx）路径（与 ModelId 二选一互斥）。")]
 [OperatorParam("InputSize", "Input Size", "string", DefaultValue = "512,512", Description = "送入分割网络前缩放的模型输入宽高（格式为 Width,Height，如 512,512；目录含尺寸时可自动覆盖默认值）。")]
 [OperatorParam("NumClasses", "Num Classes", "int", DefaultValue = 21, Min = 2, Max = 4096, Description = "语义分割模型输出的类别通道总数（范围 2~4096，默认 21；保持默认值时优先读取模型目录类别数）。")]
-[OperatorParam("ClassNames", "Class Names", "string", DefaultValue = "", Description = "类别名称定义，支持 JSON 字符串数组或英文逗号分隔列表；留空时优先采用模型目录 class_names。")]
+[OperatorParam("ClassNames", "Class Names", "string", DefaultValue = "", IsRequired = false, Description = "类别名称定义，支持 JSON 字符串数组或英文逗号分隔列表；留空时优先采用模型目录 class_names。")]
 [OperatorParam("MaxClassMasks", "Max Class Masks", "int", DefaultValue = 32, Min = 0, Max = 4096, Description = "限制单帧最多生成的按类别二值掩码图像数量（0~4096）；设为 0 时关闭逐类别掩码生成以节省内存。")]
 [OperatorParam("ExecutionProvider", "Execution Provider", "enum", DefaultValue = "cpu", Options = new[] { "cpu|CPU 执行后端", "cuda|CUDA GPU 加速" }, Description = "ONNX Runtime 推理硬件执行后端：cpu 使用处理器多线程执行，cuda 使用 NVIDIA GPU 硬件加速。")]
 [OperatorParam("ScaleToUnitRange", "Scale To Unit Range", "bool", DefaultValue = true, Description = "预处理减均值除标准差前，是否先将输入像素值除以 255.0 缩放至 [0, 1] 归一化区间。")]
@@ -172,6 +180,13 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!SemanticSegmentationCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return OperatorExecutionOutput.Failure(portError);
+        }
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return OperatorExecutionOutput.Failure("Input image is required.");
@@ -183,10 +198,25 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             return OperatorExecutionOutput.Failure("Input image is invalid.");
         }
 
+        if (!SemanticSegmentationCore.ValidateInputDimensions(src.Cols, src.Rows, out var dimError))
+        {
+            return OperatorExecutionOutput.Failure(dimError);
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return OperatorExecutionOutput.Failure(contractError);
+        }
+
+        if (!SemanticSegmentationCore.TryParseParameters(@operator, out var parsedParams, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
+
         ResolvedModelTarget modelTarget;
         try
         {
-            modelTarget = ResolveModelTarget(@operator);
+            modelTarget = ResolveModelTarget(parsedParams);
         }
         catch (Exception ex)
         {
@@ -199,12 +229,10 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             return OperatorExecutionOutput.Failure($"Model file not found: {modelPath}");
         }
 
-        var executionProvider = NormalizeExecutionProvider(GetStringParam(@operator, "ExecutionProvider", "cpu"));
-
         SessionLease sessionLease;
         try
         {
-            sessionLease = await GetOrCreateSessionLeaseAsync(modelPath, executionProvider, cancellationToken);
+            sessionLease = await GetOrCreateSessionLeaseAsync(modelPath, parsedParams.ExecutionProvider, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -230,38 +258,44 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         ResolvedModelTarget modelTarget,
         CancellationToken cancellationToken)
     {
-        var modelCatalogEntry = modelTarget.Entry;
-        var rawInputSize = GetStringParam(@operator, "InputSize", "512,512");
-        var effectiveInputSize = ShouldUseCatalogInputSize(rawInputSize, modelCatalogEntry)
-            ? $"{modelCatalogEntry!.InputSize[0]},{modelCatalogEntry.InputSize[1]}"
-            : rawInputSize;
+        if (sourceImage == null || sourceImage.Empty())
+        {
+            return OperatorExecutionOutput.Failure("Input image is invalid.");
+        }
 
-        if (!TryParseSize(effectiveInputSize, out var inputWidth, out var inputHeight))
+        if (!SemanticSegmentationCore.ValidateInputDimensions(sourceImage.Cols, sourceImage.Rows, out var dimError))
+        {
+            return OperatorExecutionOutput.Failure(dimError);
+        }
+
+        if (!SemanticSegmentationCore.TryParseParameters(@operator, out var parsedParams, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
+
+        var modelCatalogEntry = modelTarget.Entry;
+        var effectiveInputSize = SemanticSegmentationCore.ShouldUseCatalogInputSize(parsedParams.RawInputSize, modelCatalogEntry?.InputSize)
+            ? $"{modelCatalogEntry!.InputSize[0]},{modelCatalogEntry.InputSize[1]}"
+            : parsedParams.RawInputSize;
+
+        if (!SemanticSegmentationCore.TryParseSize(effectiveInputSize, out var inputWidth, out var inputHeight))
         {
             return OperatorExecutionOutput.Failure("InputSize must be in 'width,height' format.");
         }
 
-        var numClasses = ResolveNumClasses(@operator, modelCatalogEntry);
-        if (!TryParseFloatTriplet(GetStringParam(@operator, "Mean", "0,0,0"), out var mean) ||
-            !TryParseFloatTriplet(GetStringParam(@operator, "Std", "1,1,1"), out var std) ||
-            std.Any(x => x <= 0f))
-        {
-            return OperatorExecutionOutput.Failure("Mean/Std must contain 3 numeric values and Std must be > 0.");
-        }
+        var numClasses = SemanticSegmentationCore.ResolveEffectiveNumClasses(
+            parsedParams.NumClasses,
+            modelCatalogEntry?.NumClasses);
 
-        var useUnitRange = GetBoolParam(@operator, "ScaleToUnitRange", true);
-        SegmentationChannelOrder channelOrder;
+        string[] classNames;
         try
         {
-            channelOrder = ParseChannelOrder(GetStringParam(@operator, "ChannelOrder", "RGB"));
+            classNames = ResolveClassNames(parsedParams.RawClassNames, modelCatalogEntry, numClasses);
         }
         catch (Exception ex)
         {
             return OperatorExecutionOutput.Failure(ex.Message);
         }
-
-        var classNames = ResolveClassNames(@operator, modelCatalogEntry, numClasses);
-        var maxClassMasks = GetIntParam(@operator, "MaxClassMasks", 32, min: 0, max: 4096);
 
         SegmentationExecutionResult executionResult;
         try
@@ -274,11 +308,11 @@ public sealed class SemanticSegmentationOperator : OperatorBase
                     inputHeight,
                     numClasses,
                     classNames,
-                    maxClassMasks,
-                    channelOrder,
-                    mean,
-                    std,
-                    useUnitRange),
+                    parsedParams.MaxClassMasks,
+                    parsedParams.ChannelOrder,
+                    parsedParams.Mean,
+                    parsedParams.Std,
+                    parsedParams.ScaleToUnitRange),
                 cancellationToken);
         }
         catch (OnnxRuntimeException ex)
@@ -292,35 +326,84 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             return OperatorExecutionOutput.Failure($"Segmentation execution failed: {ex.Message}");
         }
 
-        var output = new Dictionary<string, object>
+        ImageWrapper? segmentationMapWrapper = null;
+        ImageWrapper? coloredMapWrapper = null;
+        var maskWrappers = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        var wrappedMasks = new HashSet<Mat>();
+        try
         {
-            ["SegmentationMap"] = new ImageWrapper(executionResult.SegmentationMap),
-            ["ColoredMap"] = new ImageWrapper(executionResult.ColoredMap),
-            ["ClassMasks"] = executionResult.ClassMasks.ToDictionary(
-                pair => pair.Key,
-                pair => (object)new ImageWrapper(pair.Value),
-                StringComparer.OrdinalIgnoreCase),
-            ["ClassCount"] = executionResult.PresentClasses.Length,
-            ["ClassMaskCount"] = executionResult.ClassMasks.Count,
-            ["OmittedClassMaskCount"] = executionResult.OmittedClassMaskCount,
-            ["MaxClassMasks"] = executionResult.MaxClassMasks,
-            ["PresentClasses"] = executionResult.PresentClasses,
-            ["ResolvedModelPath"] = modelTarget.ResolvedPath,
-            ["ResolvedModelId"] = modelTarget.ModelId,
-            ["ResolvedModelCatalogPath"] = modelTarget.CatalogPath,
-            ["ModelSource"] = modelTarget.Source,
-            ["ModelProvenance"] = modelTarget.ToProvenancePayload()
-        };
+            segmentationMapWrapper = new ImageWrapper(executionResult.SegmentationMap);
+            coloredMapWrapper = new ImageWrapper(executionResult.ColoredMap);
 
-        return OperatorExecutionOutput.Success(output);
+            foreach (var pair in executionResult.ClassMasks)
+            {
+                var wrapper = new ImageWrapper(pair.Value);
+                wrappedMasks.Add(pair.Value);
+                maskWrappers[pair.Key] = wrapper;
+            }
+
+            var output = new Dictionary<string, object>
+            {
+                ["SegmentationMap"] = segmentationMapWrapper,
+                ["ColoredMap"] = coloredMapWrapper,
+                ["ClassMasks"] = maskWrappers,
+                ["ClassCount"] = executionResult.PresentClasses.Length,
+                ["ClassMaskCount"] = maskWrappers.Count,
+                ["OmittedClassMaskCount"] = executionResult.OmittedClassMaskCount,
+                ["MaxClassMasks"] = executionResult.MaxClassMasks,
+                ["PresentClasses"] = executionResult.PresentClasses,
+                ["ResolvedModelPath"] = modelTarget.ResolvedPath,
+                ["ResolvedModelId"] = modelTarget.ModelId,
+                ["ResolvedModelCatalogPath"] = modelTarget.CatalogPath,
+                ["ModelSource"] = modelTarget.Source,
+                ["ModelProvenance"] = modelTarget.ToProvenancePayload()
+            };
+
+            return OperatorExecutionOutput.Success(output);
+        }
+        catch (Exception ex)
+        {
+            segmentationMapWrapper?.Dispose();
+            if (segmentationMapWrapper == null)
+            {
+                executionResult.SegmentationMap.Dispose();
+            }
+
+            coloredMapWrapper?.Dispose();
+            if (coloredMapWrapper == null)
+            {
+                executionResult.ColoredMap.Dispose();
+            }
+
+            foreach (var wrapper in maskWrappers.Values.OfType<ImageWrapper>())
+            {
+                wrapper.Dispose();
+            }
+
+            foreach (var mask in executionResult.ClassMasks.Values)
+            {
+                if (!wrappedMasks.Contains(mask))
+                {
+                    mask.Dispose();
+                }
+            }
+
+            Logger.LogError(ex, "Failed to package segmentation output.");
+            return OperatorExecutionOutput.Failure($"Segmentation output packaging failed: {ex.Message}");
+        }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
+        if (!SemanticSegmentationCore.TryParseParameters(@operator, out var parsedParams, out var paramError))
+        {
+            return ValidationResult.Invalid(paramError);
+        }
+
         ResolvedModelTarget modelTarget;
         try
         {
-            modelTarget = ResolveModelTarget(@operator);
+            modelTarget = ResolveModelTarget(parsedParams);
         }
         catch (Exception ex)
         {
@@ -334,51 +417,39 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             return ValidationResult.Invalid($"Model file not found: {modelPath}");
         }
 
-        var rawInputSize = GetStringParam(@operator, "InputSize", "512,512");
-        var effectiveInputSize = ShouldUseCatalogInputSize(rawInputSize, modelCatalogEntry)
+        var effectiveInputSize = SemanticSegmentationCore.ShouldUseCatalogInputSize(parsedParams.RawInputSize, modelCatalogEntry?.InputSize)
             ? $"{modelCatalogEntry!.InputSize[0]},{modelCatalogEntry.InputSize[1]}"
-            : rawInputSize;
+            : parsedParams.RawInputSize;
 
-        if (!TryParseSize(effectiveInputSize, out _, out _))
+        if (!SemanticSegmentationCore.TryParseSize(effectiveInputSize, out _, out _))
         {
             return ValidationResult.Invalid("InputSize must be in 'width,height' format.");
         }
 
-        _ = ResolveNumClasses(@operator, modelCatalogEntry);
+        var numClasses = SemanticSegmentationCore.ResolveEffectiveNumClasses(
+            parsedParams.NumClasses,
+            modelCatalogEntry?.NumClasses);
 
-        if (!TryParseFloatTriplet(GetStringParam(@operator, "Mean", "0,0,0"), out _))
+        if (!SemanticSegmentationCore.TryParseClassNames(
+                string.IsNullOrWhiteSpace(parsedParams.RawClassNames) && modelCatalogEntry?.ClassNames?.Length > 0
+                    ? JsonSerializer.Serialize(modelCatalogEntry.ClassNames)
+                    : parsedParams.RawClassNames,
+                numClasses,
+                out _,
+                out var classNamesError))
         {
-            return ValidationResult.Invalid("Mean must contain 3 numeric values.");
+            return ValidationResult.Invalid(classNamesError);
         }
-
-        if (!TryParseFloatTriplet(GetStringParam(@operator, "Std", "1,1,1"), out var std) || std.Any(x => x <= 0f))
-        {
-            return ValidationResult.Invalid("Std must contain 3 positive numeric values.");
-        }
-
-        var executionProvider = NormalizeExecutionProvider(GetStringParam(@operator, "ExecutionProvider", "cpu"));
-        if (executionProvider is not ("cpu" or "cuda"))
-        {
-            return ValidationResult.Invalid("ExecutionProvider must be 'cpu' or 'cuda'.");
-        }
-
-        _ = ParseChannelOrder(GetStringParam(@operator, "ChannelOrder", "RGB"));
-        _ = ResolveClassNames(@operator, modelCatalogEntry, ResolveNumClasses(@operator, modelCatalogEntry));
-        _ = GetIntParam(@operator, "MaxClassMasks", 32, min: 0, max: 4096);
 
         return ValidationResult.Valid();
     }
 
-    private ResolvedModelTarget ResolveModelTarget(Operator @operator)
+    private static ResolvedModelTarget ResolveModelTarget(SemanticSegmentationParameters parsedParams)
     {
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
-        var modelId = GetStringParam(@operator, "ModelId", string.Empty);
-        var modelCatalogPath = GetStringParam(@operator, "ModelCatalogPath", string.Empty);
-
         var resolved = ModelCatalog.ResolveExplicitOrCatalog(
-            modelPath,
-            modelId,
-            modelCatalogPath,
+            parsedParams.ModelPath,
+            parsedParams.ModelId,
+            parsedParams.ModelCatalogPath,
             SupportedCatalogTypes);
 
         if (string.IsNullOrWhiteSpace(resolved.ResolvedPath))
@@ -389,32 +460,14 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         return resolved;
     }
 
-    private static bool ShouldUseCatalogInputSize(string rawInputSize, ModelCatalogEntry? modelCatalogEntry)
+    private static string[] ResolveClassNames(string rawClassNames, ModelCatalogEntry? modelCatalogEntry, int numClasses)
     {
-        return modelCatalogEntry?.InputSize?.Length == 2 &&
-               string.Equals(rawInputSize.Trim(), "512,512", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private int ResolveNumClasses(Operator @operator, ModelCatalogEntry? modelCatalogEntry)
-    {
-        var configured = GetIntParam(@operator, "NumClasses", 21, min: 2, max: 4096);
-        if (configured == 21 && modelCatalogEntry?.NumClasses > 0)
-        {
-            return modelCatalogEntry.NumClasses;
-        }
-
-        return configured;
-    }
-
-    private string[] ResolveClassNames(Operator @operator, ModelCatalogEntry? modelCatalogEntry, int numClasses)
-    {
-        var rawClassNames = GetStringParam(@operator, "ClassNames", string.Empty);
         if (string.IsNullOrWhiteSpace(rawClassNames) && modelCatalogEntry?.ClassNames?.Length > 0)
         {
-            return ParseClassNames(JsonSerializer.Serialize(modelCatalogEntry.ClassNames), numClasses);
+            return SemanticSegmentationCore.ParseClassNames(JsonSerializer.Serialize(modelCatalogEntry.ClassNames), numClasses);
         }
 
-        return ParseClassNames(rawClassNames, numClasses);
+        return SemanticSegmentationCore.ParseClassNames(rawClassNames, numClasses);
     }
 
     private async Task<SessionLease> GetOrCreateSessionLeaseAsync(string modelPath, string executionProvider, CancellationToken cancellationToken)
@@ -571,89 +624,83 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         using var results = session.Run([NamedOnnxValue.CreateFromTensor(inputName, tensor)]);
         var output = results.First().AsTensor<float>();
         var dims = output.Dimensions.ToArray();
+        ReadOnlySpan<float> outputSpan = output is DenseTensor<float> denseTensor
+            ? denseTensor.Buffer.Span
+            : output.ToArray();
 
-        if (dims.Length != 4)
+        if (!SemanticSegmentationCore.TryDecodeArgMax(
+                outputSpan,
+                dims,
+                numClasses,
+                classNames,
+                maxClassMasks,
+                out var decoded,
+                out var decodeError))
         {
-            throw new InvalidOperationException($"Segmentation output must be 4D. Actual rank: {dims.Length}.");
+            throw new InvalidOperationException(decodeError);
         }
-
-        var isChannelsFirst = dims[1] == numClasses;
-        var isChannelsLast = dims[3] == numClasses;
-        if (!isChannelsFirst && !isChannelsLast)
-        {
-            throw new InvalidOperationException(
-                $"Unable to infer class dimension from output shape [{string.Join(", ", dims)}] with NumClasses={numClasses}.");
-        }
-
-        var outputHeight = isChannelsFirst ? dims[2] : dims[1];
-        var outputWidth = isChannelsFirst ? dims[3] : dims[2];
 
         var classMapType = numClasses <= byte.MaxValue ? MatType.CV_8UC1 : MatType.CV_16UC1;
-        using var smallClassMap = new Mat(outputHeight, outputWidth, classMapType, Scalar.Black);
-        var presentClasses = new HashSet<int>();
+        using var smallClassMap = new Mat(decoded.Height, decoded.Width, classMapType, Scalar.Black);
 
         if (classMapType == MatType.CV_8UC1)
         {
             var classMapIndexer = smallClassMap.GetGenericIndexer<byte>();
-            for (var y = 0; y < outputHeight; y++)
+            for (var y = 0; y < decoded.Height; y++)
             {
-                for (var x = 0; x < outputWidth; x++)
+                var rowOffset = y * decoded.Width;
+                for (var x = 0; x < decoded.Width; x++)
                 {
-                    var bestClass = 0;
-                    var bestScore = float.NegativeInfinity;
-                    for (var c = 0; c < numClasses; c++)
-                    {
-                        var score = isChannelsFirst ? output[0, c, y, x] : output[0, y, x, c];
-                        if (score > bestScore)
-                        {
-                            bestScore = score;
-                            bestClass = c;
-                        }
-                    }
-
-                    classMapIndexer[y, x] = (byte)bestClass;
-                    presentClasses.Add(bestClass);
+                    classMapIndexer[y, x] = (byte)decoded.ClassIds[rowOffset + x];
                 }
             }
         }
         else
         {
             var classMapIndexer = smallClassMap.GetGenericIndexer<ushort>();
-            for (var y = 0; y < outputHeight; y++)
+            for (var y = 0; y < decoded.Height; y++)
             {
-                for (var x = 0; x < outputWidth; x++)
+                var rowOffset = y * decoded.Width;
+                for (var x = 0; x < decoded.Width; x++)
                 {
-                    var bestClass = 0;
-                    var bestScore = float.NegativeInfinity;
-                    for (var c = 0; c < numClasses; c++)
-                    {
-                        var score = isChannelsFirst ? output[0, c, y, x] : output[0, y, x, c];
-                        if (score > bestScore)
-                        {
-                            bestScore = score;
-                            bestClass = c;
-                        }
-                    }
-
-                    classMapIndexer[y, x] = (ushort)bestClass;
-                    presentClasses.Add(bestClass);
+                    classMapIndexer[y, x] = (ushort)decoded.ClassIds[rowOffset + x];
                 }
             }
         }
 
-        var finalClassMap = new Mat();
-        Cv2.Resize(smallClassMap, finalClassMap, sourceImage.Size(), 0, 0, InterpolationFlags.Nearest);
+        Mat? finalClassMap = null;
+        Mat? coloredMap = null;
+        Dictionary<string, Mat>? classMasks = null;
+        try
+        {
+            finalClassMap = new Mat();
+            Cv2.Resize(smallClassMap, finalClassMap, sourceImage.Size(), 0, 0, InterpolationFlags.Nearest);
 
-        var coloredMap = BuildColoredMap(finalClassMap, numClasses);
-        var (classMasks, omittedClassMaskCount) = BuildClassMasks(finalClassMap, presentClasses, classNames, maxClassMasks);
+            coloredMap = BuildColoredMap(finalClassMap, numClasses);
+            classMasks = BuildClassMasks(finalClassMap, decoded.SelectedMaskClassIds, classNames);
 
-        return new SegmentationExecutionResult(
-            finalClassMap,
-            coloredMap,
-            classMasks,
-            presentClasses.Select(c => classNames[c]).ToArray(),
-            maxClassMasks,
-            omittedClassMaskCount);
+            return new SegmentationExecutionResult(
+                finalClassMap,
+                coloredMap,
+                classMasks,
+                decoded.PresentClasses.Select(static s => s.ClassName).ToArray(),
+                maxClassMasks,
+                decoded.OmittedClassMaskCount);
+        }
+        catch
+        {
+            finalClassMap?.Dispose();
+            coloredMap?.Dispose();
+            if (classMasks != null)
+            {
+                foreach (var mask in classMasks.Values)
+                {
+                    mask.Dispose();
+                }
+            }
+
+            throw;
+        }
     }
 
     private static DenseTensor<float> PreprocessImage(
@@ -665,12 +712,11 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         float[] std,
         bool scaleToUnitRange)
     {
-        using var prepared = EnsureThreeChannel(sourceImage);
+        using var prepared = EnsureThreeChannelSafe(sourceImage);
         using var resized = new Mat();
         Cv2.Resize(prepared, resized, new Size(inputWidth, inputHeight), 0, 0, InterpolationFlags.Linear);
 
-        using var floatImage = new Mat();
-        resized.ConvertTo(floatImage, MatType.CV_32FC3, scaleToUnitRange ? 1.0 / 255.0 : 1.0);
+        using var floatImage = ConvertToFloat32BgrSafe(resized, scaleToUnitRange);
 
         var tensor = new DenseTensor<float>([1, 3, inputHeight, inputWidth]);
         var indexer = floatImage.GetGenericIndexer<Vec3f>();
@@ -693,9 +739,145 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         return tensor;
     }
 
-    private static Mat EnsureThreeChannel(Mat image)
+    /// <summary>
+    /// 使用 Cv2.Split/Merge 提取或复制三通道，避免 Cv2.CvtColor 在 CV_16SC3/C4 及 CV_64FC3/C4 上发生原生位深崩溃。
+    /// </summary>
+    private static Mat EnsureThreeChannelSafe(Mat image)
     {
-        return OperatorImageDepthHelper.EnsureBgrColor(image);
+        var channels = image.Channels();
+        if (channels == 3)
+        {
+            return image.Clone();
+        }
+
+        var result = new Mat();
+        if (channels == 1)
+        {
+            Cv2.Merge([image, image, image], result);
+            return result;
+        }
+
+        if (channels == 4)
+        {
+            Mat[]? split = null;
+            try
+            {
+                Cv2.Split(image, out split);
+                Cv2.Merge([split[0], split[1], split[2]], result);
+                return result;
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
+            finally
+            {
+                if (split != null)
+                {
+                    foreach (var ch in split)
+                    {
+                        ch.Dispose();
+                    }
+                }
+            }
+        }
+
+        result.Dispose();
+        throw new InvalidOperationException($"Unsupported image channel count: {channels}. Expected 1, 3, or 4 channels.");
+    }
+
+    internal static Mat ConvertToFloat32BgrSafe(Mat bgrImage, bool scaleToUnitRange)
+    {
+        var depth = bgrImage.Depth();
+        var output = new Mat();
+        try
+        {
+            if (depth == MatType.CV_8U)
+            {
+                bgrImage.ConvertTo(output, MatType.CV_32FC3, scaleToUnitRange ? 1.0 / 255.0 : 1.0);
+                return output;
+            }
+
+            if (depth == MatType.CV_16U)
+            {
+                bgrImage.ConvertTo(output, MatType.CV_32FC3, scaleToUnitRange ? 1.0 / ushort.MaxValue : 1.0);
+                return output;
+            }
+
+            if (depth == MatType.CV_16S)
+            {
+                if (scaleToUnitRange)
+                {
+                    const double span = short.MaxValue - (double)short.MinValue;
+                    const double scale = 1.0 / span;
+                    const double shift = -short.MinValue * scale;
+                    bgrImage.ConvertTo(output, MatType.CV_32FC3, scale, shift);
+                }
+                else
+                {
+                    bgrImage.ConvertTo(output, MatType.CV_32FC3, 1.0, 0.0);
+                }
+
+                return output;
+            }
+
+            if (depth == MatType.CV_32F || depth == MatType.CV_64F)
+            {
+                var (globalMin, globalMax) = GetGlobalMinMaxAcrossChannels(bgrImage);
+                var plan = SemanticSegmentationCore.ComputeFloatNormalizationPlan(globalMin, globalMax, scaleToUnitRange);
+                if (plan.UseConstantFill)
+                {
+                    output.Dispose();
+                    return new Mat(bgrImage.Rows, bgrImage.Cols, MatType.CV_32FC3, Scalar.All(plan.ConstantFillValue));
+                }
+
+                bgrImage.ConvertTo(output, MatType.CV_32FC3, plan.Scale, plan.Shift);
+                return output;
+            }
+
+            bgrImage.ConvertTo(output, MatType.CV_32FC3, 1.0, 0.0);
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
+
+    private static (double Min, double Max) GetGlobalMinMaxAcrossChannels(Mat image)
+    {
+        Mat[]? channels = null;
+        try
+        {
+            Cv2.Split(image, out channels);
+            var minVal = double.PositiveInfinity;
+            var maxVal = double.NegativeInfinity;
+            foreach (var ch in channels)
+            {
+                Cv2.MinMaxLoc(ch, out double chMin, out double chMax);
+                if (!double.IsFinite(chMin) || !double.IsFinite(chMax))
+                {
+                    return (double.NaN, double.NaN);
+                }
+
+                if (chMin < minVal) minVal = chMin;
+                if (chMax > maxVal) maxVal = chMax;
+            }
+
+            return (minVal, maxVal);
+        }
+        finally
+        {
+            if (channels != null)
+            {
+                foreach (var ch in channels)
+                {
+                    ch.Dispose();
+                }
+            }
+        }
     }
 
     private static Mat BuildColoredMap(Mat classMap, int numClasses)
@@ -710,7 +892,8 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             {
                 for (var x = 0; x < classMap.Cols; x++)
                 {
-                    colorIndexer[y, x] = GetPaletteColor(classIndexer[y, x], numClasses);
+                    var c = SemanticSegmentationCore.GetPaletteColor(classIndexer[y, x], numClasses);
+                    colorIndexer[y, x] = new Vec3b(c.B, c.G, c.R);
                 }
             }
         }
@@ -721,7 +904,8 @@ public sealed class SemanticSegmentationOperator : OperatorBase
             {
                 for (var x = 0; x < classMap.Cols; x++)
                 {
-                    colorIndexer[y, x] = GetPaletteColor(classIndexer[y, x], numClasses);
+                    var c = SemanticSegmentationCore.GetPaletteColor(classIndexer[y, x], numClasses);
+                    colorIndexer[y, x] = new Vec3b(c.B, c.G, c.R);
                 }
             }
         }
@@ -729,143 +913,53 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         return colored;
     }
 
-    private static (Dictionary<string, Mat> Masks, int OmittedCount) BuildClassMasks(
+    internal static Dictionary<string, Mat> BuildClassMasks(
         Mat classMap,
-        IEnumerable<int> presentClasses,
-        string[] classNames,
-        int maxClassMasks)
+        IReadOnlyList<int> selectedClassIds,
+        string[] classNames)
     {
-        var orderedClasses = presentClasses.OrderBy(x => x).ToArray();
-        var maskLimit = Math.Max(0, maxClassMasks);
-        var emittedCount = Math.Min(maskLimit, orderedClasses.Length);
         var masks = new Dictionary<string, Mat>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < emittedCount; i++)
-        {
-            var classId = orderedClasses[i];
-            var mask = new Mat();
-            Cv2.Compare(classMap, classId, mask, CmpType.EQ);
-            masks[classNames[classId]] = mask;
-        }
-
-        return (masks, orderedClasses.Length - emittedCount);
-    }
-
-    private static string NormalizeExecutionProvider(string executionProvider)
-    {
-        return string.IsNullOrWhiteSpace(executionProvider)
-            ? "cpu"
-            : executionProvider.Trim().ToLowerInvariant();
-    }
-
-    private static SegmentationChannelOrder ParseChannelOrder(string raw)
-    {
-        return raw.Trim().ToUpperInvariant() switch
-        {
-            "RGB" => SegmentationChannelOrder.RGB,
-            "BGR" => SegmentationChannelOrder.BGR,
-            _ => throw new InvalidOperationException("ChannelOrder must be RGB or BGR.")
-        };
-    }
-
-    private static bool TryParseSize(string raw, out int width, out int height)
-    {
-        width = 0;
-        height = 0;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length != 2)
-        {
-            return false;
-        }
-
-        return int.TryParse(parts[0], out width) &&
-               int.TryParse(parts[1], out height) &&
-               width > 0 &&
-               height > 0;
-    }
-
-    private static bool TryParseFloatTriplet(string raw, out float[] values)
-    {
-        values = [];
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length != 3)
-        {
-            return false;
-        }
-
-        var parsed = new float[3];
-        for (var i = 0; i < parts.Length; i++)
-        {
-            if (!float.TryParse(parts[i], out parsed[i]))
-            {
-                return false;
-            }
-        }
-
-        values = parsed;
-        return true;
-    }
-
-    private static string[] ParseClassNames(string raw, int numClasses)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return Enumerable.Range(0, numClasses).Select(i => $"class_{i}").ToArray();
-        }
-
-        string[] names;
         try
         {
-            names = raw.TrimStart().StartsWith("[", StringComparison.Ordinal)
-                ? JsonSerializer.Deserialize<string[]>(raw) ?? []
-                : raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            for (var i = 0; i < selectedClassIds.Count; i++)
+            {
+                var classId = selectedClassIds[i];
+                var baseKey = classNames[classId];
+                var key = baseKey;
+                if (masks.ContainsKey(key))
+                {
+                    key = $"{baseKey}#{classId}";
+                    var suffix = 1;
+                    while (masks.ContainsKey(key))
+                    {
+                        key = $"{baseKey}#{classId}_{suffix++}";
+                    }
+                }
+
+                var mask = new Mat();
+                try
+                {
+                    Cv2.Compare(classMap, classId, mask, CmpType.EQ);
+                    masks.Add(key, mask);
+                }
+                catch
+                {
+                    mask.Dispose();
+                    throw;
+                }
+            }
+
+            return masks;
         }
-        catch (JsonException ex)
+        catch
         {
-            throw new InvalidOperationException($"ClassNames must be a JSON array or comma-separated list: {ex.Message}", ex);
+            foreach (var mask in masks.Values)
+            {
+                mask.Dispose();
+            }
+
+            throw;
         }
-
-        if (names.Length == 0)
-        {
-            return Enumerable.Range(0, numClasses).Select(i => $"class_{i}").ToArray();
-        }
-
-        if (names.Length < numClasses)
-        {
-            var expanded = Enumerable.Range(0, numClasses).Select(i => i < names.Length ? names[i] : $"class_{i}").ToArray();
-            return expanded;
-        }
-
-        return names.Take(numClasses).ToArray();
-    }
-
-    private static Vec3b GetPaletteColor(int classId, int numClasses)
-    {
-        if (numClasses <= 0)
-        {
-            return new Vec3b(0, 0, 0);
-        }
-
-        var hue = (classId * 53) % 180;
-        using var hsv = new Mat(1, 1, MatType.CV_8UC3, new Scalar(hue, 220, 255));
-        using var bgr = new Mat();
-        Cv2.CvtColor(hsv, bgr, ColorConversionCodes.HSV2BGR);
-        return bgr.Get<Vec3b>(0, 0);
-    }
-
-    private enum SegmentationChannelOrder
-    {
-        RGB = 0,
-        BGR = 1
     }
 
     private sealed record SegmentationExecutionResult(

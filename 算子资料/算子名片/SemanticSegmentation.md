@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `AiInference` |
 | 分类 (Category) | AI推理 |
 | 分类顺序 (CategoryOrder) | 9 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -29,7 +29,7 @@
 源码中包含模型或推理资源解析逻辑，核心结果取决于模型文件、标签配置、阈值和运行时推理环境。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：支持显式 ONNX 模型路径（ModelPath）与模型目录资产（ModelCatalogPath + ModelId）双模式解析，采用带引用计数租约与文件变更指纹校验的会话缓存（最多缓存 4 个会话）；将输入图像缩放并按指定通道顺序（RGB/BGR）、[0,1] 缩放及 Mean/Std 归一化为 NCHW 张量执行推理，支持 [1,C,H,W] 或 [1,H,W,C] 输出张量逐像素取最大响应类别并还原至原图尺寸，输出单通道类别索引图、伪彩色叠加图及受 MaxClassMasks 数量上限保护的按类别二值掩码字典。
+- 核心实现策略：支持显式 ONNX 模型路径（ModelPath）与模型目录资产（ModelCatalogPath + ModelId）双模式解析，采用带引用计数租约与文件变更指纹校验的会话缓存（最多缓存 4 个会话）；通过 Cv2.Split/Merge 安全提取三通道并兼容多深度（CV_8U/16U/16S/32F/64F）归一化为 NCHW 张量执行推理，支持 [1,C,H,W]、[1,H,W,C] 与 [1,H,W] 输出张量逐像素取最大响应类别并还原至原图尺寸，输出单通道类别索引图、伪彩色图及受 MaxClassMasks 数量上限保护的按类别二值掩码字典。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
 - 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -38,14 +38,14 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `Microsoft.ML.OnnxRuntime.InferenceSession + NCHW 均值方差归一化预处理 + 逐像素 ArgMax 类别解码与伪彩色/掩码生成`
-- `OperatorBase.Get*Param(...)`
+- `Cv2.Split`
 - `Cv2.Resize`
-- `Cv2.Compare`
 - `Cv2.CvtColor`
+- `Cv2.Merge`
+- `Cv2.MinMaxLoc`
+- `Cv2.Compare`
 - `File.Exists`
 - `JsonSerializer.Serialize`
-- `JsonSerializer.Deserialize`
-- `OperatorImageDepthHelper.EnsureBgrColor`
 - `InferenceSession`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
@@ -54,12 +54,12 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `ModelId` | 模型ID | `string` | "" | - | Yes | 从模型目录（ModelCatalog）中检索语义分割 ONNX 模型的标识 ID（与 ModelPath 二选一互斥）。 |
-| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | Yes | 自定义模型目录 JSON 清单文件路径；配合 ModelId 解析分割模型与默认输入尺寸/类别名。 |
-| `ModelPath` | 模型路径 | `file` | "" | - | Yes | 直接指定的本地语义分割 ONNX 模型文件（.onnx）路径（与 ModelId 二选一互斥）。 |
+| `ModelId` | 模型ID | `string` | "" | - | No | 从模型目录（ModelCatalog）中检索语义分割 ONNX 模型的标识 ID（与 ModelPath 二选一互斥）。 |
+| `ModelCatalogPath` | 模型目录路径 | `file` | "" | - | No | 自定义模型目录 JSON 清单文件路径；配合 ModelId 解析分割模型与默认输入尺寸/类别名。 |
+| `ModelPath` | 模型路径 | `file` | "" | - | No | 直接指定的本地语义分割 ONNX 模型文件（.onnx）路径（与 ModelId 二选一互斥）。 |
 | `InputSize` | 输入尺寸 | `string` | 512,512 | - | Yes | 送入分割网络前缩放的模型输入宽高（格式为 Width,Height，如 512,512；目录含尺寸时可自动覆盖默认值）。 |
 | `NumClasses` | 类别数量 | `int` | 21 | [2, 4096] | Yes | 语义分割模型输出的类别通道总数（范围 2~4096，默认 21；保持默认值时优先读取模型目录类别数）。 |
-| `ClassNames` | 类别名称 | `string` | "" | - | Yes | 类别名称定义，支持 JSON 字符串数组或英文逗号分隔列表；留空时优先采用模型目录 class_names。 |
+| `ClassNames` | 类别名称 | `string` | "" | - | No | 类别名称定义，支持 JSON 字符串数组或英文逗号分隔列表；留空时优先采用模型目录 class_names。 |
 | `MaxClassMasks` | 最大类别掩码数 | `int` | 32 | [0, 4096] | Yes | 限制单帧最多生成的按类别二值掩码图像数量（0~4096）；设为 0 时关闭逐类别掩码生成以节省内存。 |
 | `ExecutionProvider` | 执行后端 | `enum` | cpu | cpu/CPU 执行后端；cuda/CUDA GPU 加速 | Yes | ONNX Runtime 推理硬件执行后端：cpu 使用处理器多线程执行，cuda 使用 NVIDIA GPU 硬件加速。 |
 | `ScaleToUnitRange` | 缩放到单位区间 | `bool` | true | - | Yes | 预处理减均值除标准差前，是否先将输入像素值除以 255.0 缩放至 [0, 1] 归一化区间。 |
@@ -100,13 +100,15 @@
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | 1, 3, 4 | Admits CV_8U, CV_16U, CV_16S, CV_32F, and CV_64F for 1, 3, and 4 channels via overflow-safe split/merge preprocessing. | EnsureThreeChannelFloat32 | Emit CV_8UC1/CV_16UC1 SegmentationMap, CV_8UC3 ColoredMap, and CV_8UC1 per-class binary ClassMasks. | Keep CV_8U scaling exact; normalize non-8U depths safely to float32 without overflow prior to Mean/Std normalization. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Preprocessing safely converts 1/3/4-channel inputs via Cv2.Split/Merge (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4) before resizing and NCHW normalization. | `Allowed` | `VerifiedSupport` | EnsureThreeChannelFloat32 | Emit CV_8UC1/CV_16UC1 SegmentationMap, CV_8UC3 ColoredMap, and CV_8UC1 per-class binary ClassMasks. | Keep CV_8U scaling exact; normalize non-8U depths safely to float32 without overflow prior to Mean/Std normalization. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Preprocessing safely converts 1/3/4-channel inputs via Cv2.Split/Merge (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4) before resizing and NCHW normalization. | `Allowed` | `VerifiedSupport` | EnsureThreeChannelFloat32 | Emit CV_8UC1/CV_16UC1 SegmentationMap, CV_8UC3 ColoredMap, and CV_8UC1 per-class binary ClassMasks. | Keep CV_8U scaling exact; normalize non-8U depths safely to float32 without overflow prior to Mean/Std normalization. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Semantic segmentation does not admit CV_8S or CV_32S depths. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for semantic segmentation preprocessing. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -114,8 +116,14 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`A8F07BF89F68561E1CE32BE62D12DA717266D12CD51904E80B7C7FBB63A8364D`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`59FDBB08CC5263629A43F55D0C010330E4913D8CE7C4795355622C5B82D8F36C`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs`
+- `type:ClearVision.Product.Infrastructure.AI.Runtime.ModelCatalog`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -131,7 +139,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 10 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 17 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：涂胶轨迹完整性、焊缝区域提取、多材质表面缺陷像素级面积测量与复杂形状区域分割。
@@ -151,4 +159,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

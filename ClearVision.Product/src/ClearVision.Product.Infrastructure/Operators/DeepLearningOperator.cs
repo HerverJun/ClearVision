@@ -69,8 +69,9 @@ public enum DetectionOutputFormat
     CategoryId = OperatorCategoryId.AiInference,
     IconName = "ai",
     Keywords = new[] { "深度学习", "AI", "模型", "推理", "缺陷识别", "目标检测", "图像分类", "语义分割", "ONNX", "YOLO", "Deep learning" },
-    Version = "1.1.1"
+    Version = "1.2.0"
 )]
+[OperatorImageContractProvider(typeof(DeepLearningImageContractProvider))]
 [AlgorithmInfo(
     Name = "统一多任务 ONNX 深度学习推理引擎（YOLO 目标检测 / 图像分类 / 语义分割）",
     CoreApi = "Microsoft.ML.OnnxRuntime.InferenceSession + OpenCvSharp Letterbox/归一化预处理 + YOLO 解码与内部 NMS / Top-K Softmax / 像素级语义分割",
@@ -141,6 +142,11 @@ public enum DetectionOutputFormat
 [OperatorOutputRule("ClassMaskCount", AvailableWhenAll = new[] { "TaskType==SemanticSegmentation" }, ReasonCode = "DEEP_LEARNING_SEGMENTATION_OUTPUT")]
 [OperatorOutputRule("OmittedClassMaskCount", AvailableWhenAll = new[] { "TaskType==SemanticSegmentation" }, ReasonCode = "DEEP_LEARNING_SEGMENTATION_OUTPUT")]
 [OperatorOutputRule("PresentClasses", AvailableWhenAll = new[] { "TaskType==SemanticSegmentation" }, ReasonCode = "DEEP_LEARNING_SEGMENTATION_OUTPUT")]
+[OperatorGenerationDependency(typeof(DeepLearningCore))]
+[OperatorGenerationDependency(typeof(DeepLearningImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/Operators/OnnxModelFileVersion.cs")]
 [OperatorGenerationDependency(typeof(DeepLearningTaskResolver))]
 [OperatorGenerationDependency(typeof(SemanticSegmentationOperator))]
 [OperatorGenerationDependency(typeof(DeepLearningLabelResolver))]
@@ -421,17 +427,35 @@ public class DeepLearningOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        // 1. 获取输入图像
+        // 1. 规范化输入端口并获取输入图像
+        if (!DeepLearningCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+        {
+            return OperatorExecutionOutput.Failure(normalizeError);
+        }
+
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
         {
             return OperatorExecutionOutput.Failure("未提供输入图像");
         }
 
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return OperatorExecutionOutput.Failure(contractError);
+        }
+
         // 2. 获取参数
-        var explicitModelPath = GetStringParam(@operator, "ModelPath", string.Empty);
-        var modelId = GetStringParam(@operator, "ModelId", string.Empty);
-        var requestedTaskRaw = GetStringParam(@operator, "TaskType", "ObjectDetection");
-        if (!DeepLearningTaskResolver.TryParse(requestedTaskRaw, out var requestedTaskType))
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ModelPath", string.Empty, out var explicitModelPath))
+        {
+            return OperatorExecutionOutput.Failure("ModelPath must be a valid string.");
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ModelId", string.Empty, out var modelId))
+        {
+            return OperatorExecutionOutput.Failure("ModelId must be a valid string.");
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "TaskType", DeepLearningCore.DefaultTaskType, out var requestedTaskRaw) ||
+            !DeepLearningTaskResolver.TryParse(requestedTaskRaw, out var requestedTaskType))
         {
             return OperatorExecutionOutput.Failure(
                 "TaskType must be ObjectDetection, ImageClassification, SemanticSegmentation or Auto.");
@@ -460,24 +484,38 @@ public class DeepLearningOperator : OperatorBase
             return OperatorExecutionOutput.Failure($"模型文件不存在: {modelPath}");
         }
 
-        // 4. 解码图像
+        // 4. 解码图像并校验尺寸边界
         var src = imageWrapper.GetMat();
         if (src.Empty())
         {
             return OperatorExecutionOutput.Failure("无法解码输入图像");
         }
 
+        if (!DeepLearningCore.TryValidateImageDimensions(src.Width, src.Height, out var dimensionError))
+        {
+            return OperatorExecutionOutput.Failure(dimensionError);
+        }
+
         var originalWidth = src.Width;
         var originalHeight = src.Height;
 
         // 5. 加载模型（支持GPU加速 - P3-O3.1）
-        var executionProvider = GetStringParam(@operator, "ExecutionProvider", "Auto");
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ExecutionProvider", DeepLearningCore.DefaultExecutionProvider, out var executionProvider))
+        {
+            return OperatorExecutionOutput.Failure("ExecutionProvider must be a valid string.");
+        }
+
         if (!TryResolveSessionGpuMode(@operator, executionProvider, out var useGpu, out var providerError))
         {
             return OperatorExecutionOutput.Failure(providerError);
         }
 
-        var gpuDeviceId = GetIntParam(@operator, "GpuDeviceId", 0, 0, 15);
+        if (!DeepLearningCore.TryReadStrictIntParam(@operator, "GpuDeviceId", DeepLearningCore.DefaultGpuDeviceId, out var gpuDeviceId))
+        {
+            return OperatorExecutionOutput.Failure("GpuDeviceId must be a valid integer.");
+        }
+
+        gpuDeviceId = Math.Clamp(gpuDeviceId, DeepLearningCore.MinGpuDeviceId, DeepLearningCore.MaxGpuDeviceId);
         using var modelSessionLease = await AcquireModelSessionWithVerifiedExecutionProviderAsync(modelPath, useGpu, gpuDeviceId, cancellationToken).ConfigureAwait(false);
         if (modelSessionLease == null)
         {
@@ -523,18 +561,49 @@ public class DeepLearningOperator : OperatorBase
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var confidenceThreshold = GetFloatParam(@operator, "Confidence", 0.5f, 0.0f, 1.0f);
-        var inputSize = GetIntParam(@operator, "InputSize", DefaultInputSize);
-        var yoloVersionStr = GetStringParam(@operator, "ModelVersion", "Auto");
+        if (!DeepLearningCore.TryReadStrictFloatParam(@operator, "Confidence", DeepLearningCore.DefaultConfidence, out var confidenceThreshold))
+        {
+            return OperatorExecutionOutput.Failure("Confidence must be a valid finite number.");
+        }
+
+        confidenceThreshold = Math.Clamp(confidenceThreshold, 0.0f, 1.0f);
+        if (!DeepLearningCore.TryReadStrictIntParam(@operator, "InputSize", DeepLearningCore.DefaultInputSize, out var inputSize))
+        {
+            return OperatorExecutionOutput.Failure("InputSize must be a valid integer.");
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ModelVersion", DeepLearningCore.DefaultModelVersion, out var yoloVersionStr))
+        {
+            return OperatorExecutionOutput.Failure("ModelVersion must be a valid string.");
+        }
+
         var yoloVersion = ParseYoloVersion(yoloVersionStr);
-        var targetClassesStr = GetStringParam(@operator, "TargetClasses", string.Empty);
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "TargetClasses", string.Empty, out var targetClassesStr))
+        {
+            return OperatorExecutionOutput.Failure("TargetClasses must be a valid string.");
+        }
+
         var labelsPath = ResolveLabelsPath(@operator);
-        var enableInternalNms = GetBoolParam(@operator, "EnableInternalNms", true);
-        var nmsIouThreshold = GetFloatParam(@operator, "NmsIouThreshold", 0.45f, 0.0f, 1.0f);
+        if (!DeepLearningCore.TryReadStrictBoolParam(@operator, "EnableInternalNms", DeepLearningCore.DefaultEnableInternalNms, out var enableInternalNms))
+        {
+            return OperatorExecutionOutput.Failure("EnableInternalNms must be a valid boolean.");
+        }
+
+        if (!DeepLearningCore.TryReadStrictFloatParam(@operator, "NmsIouThreshold", DeepLearningCore.DefaultNmsIouThreshold, out var nmsIouThreshold))
+        {
+            return OperatorExecutionOutput.Failure("NmsIouThreshold must be a valid finite number.");
+        }
+
+        nmsIouThreshold = Math.Clamp(nmsIouThreshold, 0.0f, 1.0f);
         DetectionOutputFormat outputFormat;
         try
         {
-            outputFormat = ParseDetectionOutputFormat(GetStringParam(@operator, "OutputFormat", "Auto"));
+            if (!DeepLearningCore.TryReadStrictStringParam(@operator, "OutputFormat", DeepLearningCore.DefaultOutputFormat, out var outputFormatStr))
+            {
+                return OperatorExecutionOutput.Failure("OutputFormat must be a valid string.");
+            }
+
+            outputFormat = ParseDetectionOutputFormat(outputFormatStr);
         }
         catch (Exception ex)
         {
@@ -599,7 +668,10 @@ public class DeepLearningOperator : OperatorBase
         var detections = postprocessResult.Detections;
         Logger.LogInformation("[DeepLearning] 检测到目标数量: {DetectionCount}", detections.Count);
 
-        var detectionMode = GetStringParam(@operator, "DetectionMode", "Defect");
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "DetectionMode", DeepLearningCore.DefaultDetectionMode, out var detectionMode))
+        {
+            return OperatorExecutionOutput.Failure("DetectionMode must be a valid string.");
+        }
         var isObjectMode = detectionMode.Equals("Object", StringComparison.OrdinalIgnoreCase);
 
         // 10. 绘制结果
@@ -680,29 +752,12 @@ public class DeepLearningOperator : OperatorBase
             .ToArray();
     }
 
-    private bool TryResolveSessionGpuMode(
+    private static bool TryResolveSessionGpuMode(
         Operator @operator,
         string executionProvider,
         out bool useGpu,
-        out string error)
-    {
-        error = string.Empty;
-        useGpu = false;
-        switch (executionProvider.Trim().ToUpperInvariant())
-        {
-            case "AUTO":
-                useGpu = GetBoolParam(@operator, "UseGpu", true);
-                return true;
-            case "CPU":
-                return true;
-            case "CUDA":
-                useGpu = true;
-                return true;
-            default:
-                error = "ExecutionProvider must be Auto, CPU or CUDA.";
-                return false;
-        }
-    }
+        out string error) =>
+        DeepLearningCore.TryResolveSessionGpuMode(@operator, executionProvider, out useGpu, out error);
 
     private OperatorExecutionOutput ExecuteImageClassification(
         Operator @operator,
@@ -717,20 +772,31 @@ public class DeepLearningOperator : OperatorBase
         {
             cancellationToken.ThrowIfCancellationRequested();
             var inputContract = ResolveClassificationInputContract(@operator, session, modelTarget.Entry);
-            var channelOrder = GetStringParam(@operator, "ChannelOrder", "RGB").Trim().ToUpperInvariant();
+            if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ChannelOrder", DeepLearningCore.DefaultChannelOrder, out var channelOrderRaw))
+            {
+                return OperatorExecutionOutput.Failure("ChannelOrder must be RGB or BGR.");
+            }
+
+            var channelOrder = channelOrderRaw.Trim().ToUpperInvariant();
             if (channelOrder is not ("RGB" or "BGR"))
             {
                 return OperatorExecutionOutput.Failure("ChannelOrder must be RGB or BGR.");
             }
 
-            if (!TryParseFloatTriplet(GetStringParam(@operator, "Mean", "0,0,0"), out var mean) ||
-                !TryParseFloatTriplet(GetStringParam(@operator, "Std", "1,1,1"), out var std) ||
+            if (!DeepLearningCore.TryReadStrictStringParam(@operator, "Mean", DeepLearningCore.DefaultMean, out var meanStr) ||
+                !DeepLearningCore.TryReadStrictStringParam(@operator, "Std", DeepLearningCore.DefaultStd, out var stdStr) ||
+                !TryParseFloatTriplet(meanStr, out var mean) ||
+                !TryParseFloatTriplet(stdStr, out var std) ||
                 std.Any(value => value <= 0f))
             {
                 return OperatorExecutionOutput.Failure("Mean/Std must contain 3 numeric values and Std must be > 0.");
             }
 
-            var scaleToUnitRange = GetBoolParam(@operator, "ScaleToUnitRange", true);
+            if (!DeepLearningCore.TryReadStrictBoolParam(@operator, "ScaleToUnitRange", DeepLearningCore.DefaultScaleToUnitRange, out var scaleToUnitRange))
+            {
+                return OperatorExecutionOutput.Failure("ScaleToUnitRange must be a valid boolean.");
+            }
+
             var inputName = session.InputMetadata.Keys.Single();
             var tensor = PreprocessClassification(
                 source,
@@ -768,8 +834,16 @@ public class DeepLearningOperator : OperatorBase
 
             var selected = classificationOutputs[0];
             var (labels, labelSource) = ResolveClassificationLabels(@operator, session, modelTarget.Entry, selected.Values.Length);
-            var topK = GetIntParam(@operator, "TopK", 5, min: 1, max: 100);
-            var scoreMode = GetStringParam(@operator, "ClassificationScoreMode", "Auto");
+            if (!DeepLearningCore.TryReadStrictIntParam(@operator, "TopK", DeepLearningCore.DefaultTopK, out var topK))
+            {
+                return OperatorExecutionOutput.Failure("TopK must be a valid integer.");
+            }
+
+            topK = Math.Clamp(topK, DeepLearningCore.MinTopK, DeepLearningCore.MaxTopK);
+            if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ClassificationScoreMode", DeepLearningCore.DefaultClassificationScoreMode, out var scoreMode))
+            {
+                return OperatorExecutionOutput.Failure("ClassificationScoreMode must be a valid string.");
+            }
             var postprocess = PostprocessClassification(selected.Values, labels, topK, scoreMode);
 
             var outputImage = NormalizeToBgr8(source);
@@ -841,10 +915,14 @@ public class DeepLearningOperator : OperatorBase
         DeepLearningTaskResolution taskResolution,
         CancellationToken cancellationToken)
     {
-        var segmentationOperator = BuildSegmentationOperator(@operator, session, modelTarget);
+        if (!TryBuildSegmentationOperator(@operator, session, modelTarget, out var segmentationOperator, out var buildError))
+        {
+            return OperatorExecutionOutput.Failure(buildError);
+        }
+
         var executor = new SemanticSegmentationOperator(NullLogger<SemanticSegmentationOperator>.Instance);
         var result = await executor.ExecuteWithSessionAsync(
-            segmentationOperator,
+            segmentationOperator!,
             source,
             session,
             modelTarget,
@@ -872,25 +950,66 @@ public class DeepLearningOperator : OperatorBase
         return result;
     }
 
-    private Operator BuildSegmentationOperator(
+    internal bool TryBuildSegmentationOperator(
         Operator source,
         InferenceSession session,
-        ResolvedModelTarget modelTarget)
+        ResolvedModelTarget modelTarget,
+        out Operator? segmentationOperator,
+        out string error)
     {
+        segmentationOperator = null;
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "ClassNames", string.Empty, out var classNames))
+        {
+            error = "ClassNames must be a valid string.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictIntParam(source, "MaxClassMasks", DeepLearningCore.DefaultMaxClassMasks, out var maxClassMasks))
+        {
+            error = "MaxClassMasks must be a valid integer.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictBoolParam(source, "ScaleToUnitRange", DeepLearningCore.DefaultScaleToUnitRange, out var scaleToUnitRange))
+        {
+            error = "ScaleToUnitRange must be a valid boolean.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "ChannelOrder", DeepLearningCore.DefaultChannelOrder, out var channelOrder))
+        {
+            error = "ChannelOrder must be a valid string.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "Mean", DeepLearningCore.DefaultMean, out var mean))
+        {
+            error = "Mean must be a valid string.";
+            return false;
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(source, "Std", DeepLearningCore.DefaultStd, out var std))
+        {
+            error = "Std must be a valid string.";
+            return false;
+        }
+
         var op = new Operator(source.Name, OperatorType.SemanticSegmentation, source.Position.X, source.Position.Y);
         AddParameter(op, "ModelPath", modelTarget.ResolvedPath, "file");
         AddParameter(op, "ModelId", string.Empty, "string");
         AddParameter(op, "ModelCatalogPath", string.Empty, "file");
         AddParameter(op, "InputSize", ResolveSegmentationInputSize(source, session, modelTarget.Entry), "string");
         AddParameter(op, "NumClasses", ResolveSegmentationClassCount(source, session, modelTarget.Entry), "int");
-        AddParameter(op, "ClassNames", GetStringParam(source, "ClassNames", string.Empty), "string");
-        AddParameter(op, "MaxClassMasks", GetIntParam(source, "MaxClassMasks", 32), "int");
+        AddParameter(op, "ClassNames", classNames, "string");
+        AddParameter(op, "MaxClassMasks", maxClassMasks, "int");
         AddParameter(op, "ExecutionProvider", "cpu", "enum");
-        AddParameter(op, "ScaleToUnitRange", GetBoolParam(source, "ScaleToUnitRange", true), "bool");
-        AddParameter(op, "ChannelOrder", GetStringParam(source, "ChannelOrder", "RGB"), "enum");
-        AddParameter(op, "Mean", GetStringParam(source, "Mean", "0,0,0"), "string");
-        AddParameter(op, "Std", GetStringParam(source, "Std", "1,1,1"), "string");
-        return op;
+        AddParameter(op, "ScaleToUnitRange", scaleToUnitRange, "bool");
+        AddParameter(op, "ChannelOrder", channelOrder, "enum");
+        AddParameter(op, "Mean", mean, "string");
+        AddParameter(op, "Std", std, "string");
+        segmentationOperator = op;
+        error = string.Empty;
+        return true;
     }
 
     private ClassificationInputContract ResolveClassificationInputContract(
@@ -901,7 +1020,11 @@ public class DeepLearningOperator : OperatorBase
         var inputMetadata = session.InputMetadata.Single();
         var dimensions = inputMetadata.Value.Dimensions.ToArray();
         var layout = ResolveTensorLayout(dimensions);
-        var configured = GetStringParam(@operator, "ClassificationInputSize", "Auto");
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ClassificationInputSize", DeepLearningCore.DefaultSizeAuto, out var configured))
+        {
+            throw new InvalidOperationException("ClassificationInputSize must be Auto, N or Width,Height.");
+        }
+
         if (!configured.Equals("Auto", StringComparison.OrdinalIgnoreCase))
         {
             if (!TryParseImageSize(configured, out var width, out var height))
@@ -931,7 +1054,11 @@ public class DeepLearningOperator : OperatorBase
         InferenceSession session,
         ModelCatalogEntry? catalogEntry)
     {
-        var configured = GetStringParam(@operator, "SegmentationInputSize", "Auto");
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "SegmentationInputSize", DeepLearningCore.DefaultSizeAuto, out var configured))
+        {
+            throw new InvalidOperationException("SegmentationInputSize must be Auto, N or Width,Height.");
+        }
+
         if (!configured.Equals("Auto", StringComparison.OrdinalIgnoreCase))
         {
             if (!TryParseImageSize(configured, out var width, out var height))
@@ -954,7 +1081,12 @@ public class DeepLearningOperator : OperatorBase
             return $"{modelWidth},{modelHeight}";
         }
 
-        var legacySize = GetIntParam(@operator, "InputSize", DefaultInputSize, min: 1, max: 8192);
+        if (!DeepLearningCore.TryReadStrictIntParam(@operator, "InputSize", DeepLearningCore.DefaultInputSize, out var legacySize))
+        {
+            legacySize = DeepLearningCore.DefaultInputSize;
+        }
+
+        legacySize = Math.Clamp(legacySize, DeepLearningCore.MinLegacyInputSize, DeepLearningCore.MaxLegacyInputSize);
         return $"{legacySize},{legacySize}";
     }
 
@@ -963,8 +1095,13 @@ public class DeepLearningOperator : OperatorBase
         InferenceSession session,
         ModelCatalogEntry? catalogEntry)
     {
-        var configured = GetIntParam(@operator, "NumClasses", 21, min: 2, max: 4096);
-        if (configured != 21)
+        if (!DeepLearningCore.TryReadStrictIntParam(@operator, "NumClasses", DeepLearningCore.DefaultNumClasses, out var configured))
+        {
+            throw new InvalidOperationException("NumClasses must be a valid integer.");
+        }
+
+        configured = Math.Clamp(configured, DeepLearningCore.MinNumClasses, DeepLearningCore.MaxNumClasses);
+        if (configured != DeepLearningCore.DefaultNumClasses)
         {
             return configured;
         }
@@ -974,7 +1111,8 @@ public class DeepLearningOperator : OperatorBase
             return catalogEntry.NumClasses;
         }
 
-        var configuredClassNames = ParseClassNames(GetStringParam(@operator, "ClassNames", string.Empty));
+        DeepLearningCore.TryReadStrictStringParam(@operator, "ClassNames", string.Empty, out var rawClassNames);
+        var configuredClassNames = ParseClassNames(rawClassNames);
         if (configuredClassNames.Length > 1)
         {
             return configuredClassNames.Length;
@@ -1157,7 +1295,8 @@ public class DeepLearningOperator : OperatorBase
             return ValidateLabels(catalogLabels, "ModelCatalog", classCount);
         }
 
-        var configured = ParseClassNames(GetStringParam(@operator, "ClassNames", string.Empty));
+        DeepLearningCore.TryReadStrictStringParam(@operator, "ClassNames", string.Empty, out var rawClassNames);
+        var configured = ParseClassNames(rawClassNames);
         if (configured.Length > 0)
         {
             return ValidateLabels(configured, "ClassNames", classCount);
@@ -1186,44 +1325,24 @@ public class DeepLearningOperator : OperatorBase
         return (labels.ToArray(), source);
     }
 
-    private static string[] ParseClassNames(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return [];
-        }
-
-        try
-        {
-            return raw.TrimStart().StartsWith("[", StringComparison.Ordinal)
-                ? JsonSerializer.Deserialize<string[]>(raw)?.Where(item => !string.IsNullOrWhiteSpace(item)).ToArray() ?? []
-                : raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"ClassNames must be a JSON array or comma-separated list: {ex.Message}", ex);
-        }
-    }
+    private static string[] ParseClassNames(string raw) => DeepLearningCore.ParseClassNames(raw);
 
     private static void DrawClassificationResult(Mat image, ClassificationPrediction prediction)
     {
         var label = $"{prediction.Label}: {prediction.Confidence:P1}";
-        Cv2.Rectangle(image, new Rect(0, 0, image.Width, Math.Min(42, image.Height)), new Scalar(0, 0, 0), -1);
-        Cv2.PutText(image, label, new Point(8, Math.Min(30, image.Height - 4)), HersheyFonts.HersheySimplex, 0.75, new Scalar(0, 255, 0), 2);
+        DrawSafeFilledRect(image, new Rect(0, 0, image.Width, Math.Min(42, image.Height)), new Scalar(0, 0, 0));
+        DrawSafeText(
+            image,
+            label,
+            new Point(8, Math.Min(30, Math.Max(1, image.Height - 4))),
+            HersheyFonts.HersheySimplex,
+            0.75,
+            new Scalar(0, 255, 0),
+            2,
+            LineTypes.Link8);
     }
 
-    private static double[] Softmax(IReadOnlyList<float> logits)
-    {
-        var maximum = logits.Max();
-        var exponentials = logits.Select(value => Math.Exp(value - maximum)).ToArray();
-        var sum = exponentials.Sum();
-        if (!double.IsFinite(sum) || sum <= 0.0)
-        {
-            throw new InvalidOperationException("Classification logits could not be normalized with Softmax.");
-        }
-
-        return exponentials.Select(value => value / sum).ToArray();
-    }
+    private static double[] Softmax(IReadOnlyList<float> logits) => DeepLearningCore.Softmax(logits);
 
     private static TensorLayout ResolveTensorLayout(IReadOnlyList<int> dimensions)
     {
@@ -1255,46 +1374,11 @@ public class DeepLearningOperator : OperatorBase
         return width > 0 && height > 0;
     }
 
-    private static bool TryParseImageSize(string raw, out int width, out int height)
-    {
-        width = 0;
-        height = 0;
-        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 1 && int.TryParse(parts[0], out var square) && square > 0)
-        {
-            width = square;
-            height = square;
-            return true;
-        }
+    private static bool TryParseImageSize(string raw, out int width, out int height) =>
+        DeepLearningCore.TryParseImageSize(raw, out width, out height);
 
-        return parts.Length == 2 &&
-               int.TryParse(parts[0], out width) &&
-               int.TryParse(parts[1], out height) &&
-               width > 0 &&
-               height > 0;
-    }
-
-    private static bool TryParseFloatTriplet(string raw, out float[] values)
-    {
-        values = [];
-        var parts = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length != 3)
-        {
-            return false;
-        }
-
-        values = new float[3];
-        for (var index = 0; index < parts.Length; index++)
-        {
-            if (!float.TryParse(parts[index], out values[index]) || !float.IsFinite(values[index]))
-            {
-                values = [];
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static bool TryParseFloatTriplet(string raw, out float[] values) =>
+        DeepLearningCore.TryParseFloatTriplet(raw, out values);
 
     private static void AddTaskContract(
         IDictionary<string, object> output,
@@ -1779,7 +1863,8 @@ public class DeepLearningOperator : OperatorBase
             throw;
         }
 
-        if (normalizedDepth.Channels() == 3)
+        var channels = normalizedDepth.Channels();
+        if (channels == 3)
         {
             return normalizedDepth;
         }
@@ -1787,16 +1872,27 @@ public class DeepLearningOperator : OperatorBase
         var converted = new Mat();
         try
         {
-            switch (normalizedDepth.Channels())
+            switch (channels)
             {
                 case 1:
-                    Cv2.CvtColor(normalizedDepth, converted, ColorConversionCodes.GRAY2BGR);
+                    Cv2.Merge([normalizedDepth, normalizedDepth, normalizedDepth], converted);
                     return converted;
                 case 4:
-                    Cv2.CvtColor(normalizedDepth, converted, ColorConversionCodes.BGRA2BGR);
-                    return converted;
+                    Cv2.Split(normalizedDepth, out var splitChannels);
+                    try
+                    {
+                        Cv2.Merge([splitChannels[0], splitChannels[1], splitChannels[2]], converted);
+                        return converted;
+                    }
+                    finally
+                    {
+                        foreach (var channel in splitChannels)
+                        {
+                            channel.Dispose();
+                        }
+                    }
                 default:
-                    throw new NotSupportedException($"Unsupported channel count for deep learning preprocessing: {normalizedDepth.Channels()}.");
+                    throw new NotSupportedException($"Unsupported channel count for deep learning preprocessing: {channels}.");
             }
         }
         catch
@@ -1821,9 +1917,17 @@ public class DeepLearningOperator : OperatorBase
             case MatType.CV_16U:
                 src.ConvertTo(dst, targetType, 1.0 / 256.0);
                 return;
+            case MatType.CV_16S:
+                ConvertSigned16ToByteDepth(src, dst, targetType);
+                return;
             case MatType.CV_32F:
             case MatType.CV_64F:
                 var (floatMin, floatMax) = GetGlobalMinMax(src);
+                if (!double.IsFinite(floatMin) || !double.IsFinite(floatMax))
+                {
+                    throw new InvalidOperationException("DeepLearning preprocessing rejected non-finite floating-point pixel values.");
+                }
+
                 if (floatMin >= 0d && floatMax <= 1d)
                 {
                     src.ConvertTo(dst, targetType, 255.0);
@@ -1846,6 +1950,26 @@ public class DeepLearningOperator : OperatorBase
             default:
                 throw new NotSupportedException($"Unsupported image depth for deep learning preprocessing: {src.Depth()}.");
         }
+    }
+
+    private static void ConvertSigned16ToByteDepth(Mat src, Mat dst, MatType targetType)
+    {
+        var (minValue, maxValue) = GetGlobalMinMax(src);
+        var span = maxValue - minValue;
+        if (!double.IsFinite(span) || span <= 0.0)
+        {
+            var constant = (byte)Math.Clamp(Math.Round(minValue), 0.0, 255.0);
+            dst.Create(src.Rows, src.Cols, targetType);
+            dst.SetTo(Scalar.All(constant));
+            return;
+        }
+
+        // Compute scale using double half-span first to guarantee zero overflow even for [-32768, 32767].
+        var halfMin = minValue * 0.5;
+        var halfSpan = (maxValue * 0.5) - halfMin;
+        var alpha = 127.5 / halfSpan;
+        var beta = (-halfMin / halfSpan) * 127.5 * 2.0;
+        src.ConvertTo(dst, targetType, alpha, beta);
     }
 
     private static (double Min, double Max) GetGlobalMinMax(Mat src)
@@ -2089,8 +2213,15 @@ public class DeepLearningOperator : OperatorBase
     /// </summary>
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
-        var modelId = GetStringParam(@operator, "ModelId", string.Empty);
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ModelPath", string.Empty, out var modelPath))
+        {
+            return ValidationResult.Invalid("ModelPath must be a valid string.");
+        }
+
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "ModelId", string.Empty, out var modelId))
+        {
+            return ValidationResult.Invalid("ModelId must be a valid string.");
+        }
 
         if (string.IsNullOrWhiteSpace(modelPath) && string.IsNullOrWhiteSpace(modelId))
         {
@@ -2107,9 +2238,8 @@ public class DeepLearningOperator : OperatorBase
             return ValidationResult.Invalid(ex.Message);
         }
 
-        if (!DeepLearningTaskResolver.TryParse(
-                GetStringParam(@operator, "TaskType", "ObjectDetection"),
-                out var taskType))
+        if (!DeepLearningCore.TryReadStrictStringParam(@operator, "TaskType", DeepLearningCore.DefaultTaskType, out var taskTypeStr) ||
+            !DeepLearningTaskResolver.TryParse(taskTypeStr, out var taskType))
         {
             return ValidationResult.Invalid(
                 "TaskType must be ObjectDetection, ImageClassification, SemanticSegmentation or Auto.");
@@ -2121,102 +2251,14 @@ public class DeepLearningOperator : OperatorBase
             taskType = catalogTask;
         }
 
-        if (!TryResolveSessionGpuMode(
-                @operator,
-                GetStringParam(@operator, "ExecutionProvider", "Auto"),
-                out _,
-                out var providerError))
-        {
-            return ValidationResult.Invalid(providerError);
-        }
-
-        if (taskType is DeepLearningTaskType.ObjectDetection or DeepLearningTaskType.Auto)
-        {
-            var confidence = GetFloatParam(@operator, "Confidence", 0.5f);
-            var nmsIouThreshold = GetFloatParam(@operator, "NmsIouThreshold", 0.45f);
-            if (confidence < 0 || confidence > 1)
-            {
-                return ValidationResult.Invalid("置信度阈值必须在 0-1 之间");
-            }
-
-            if (nmsIouThreshold < 0 || nmsIouThreshold > 1)
-            {
-                return ValidationResult.Invalid("NMS IoU threshold must be between 0 and 1.");
-            }
-
-            try
-            {
-                _ = ParseDetectionOutputFormat(GetStringParam(@operator, "OutputFormat", "Auto"));
-            }
-            catch (Exception ex)
-            {
-                return ValidationResult.Invalid(ex.Message);
-            }
-        }
-
-        if (taskType is DeepLearningTaskType.ImageClassification or DeepLearningTaskType.SemanticSegmentation)
-        {
-            var channelOrder = GetStringParam(@operator, "ChannelOrder", "RGB");
-            if (!channelOrder.Equals("RGB", StringComparison.OrdinalIgnoreCase) &&
-                !channelOrder.Equals("BGR", StringComparison.OrdinalIgnoreCase))
-            {
-                return ValidationResult.Invalid("ChannelOrder must be RGB or BGR.");
-            }
-
-            if (!TryParseFloatTriplet(GetStringParam(@operator, "Mean", "0,0,0"), out _))
-            {
-                return ValidationResult.Invalid("Mean must contain 3 numeric values.");
-            }
-
-            if (!TryParseFloatTriplet(GetStringParam(@operator, "Std", "1,1,1"), out var std) ||
-                std.Any(value => value <= 0f))
-            {
-                return ValidationResult.Invalid("Std must contain 3 positive numeric values.");
-            }
-        }
-
-        if (taskType == DeepLearningTaskType.ImageClassification)
-        {
-            var inputSize = GetStringParam(@operator, "ClassificationInputSize", "Auto");
-            if (!inputSize.Equals("Auto", StringComparison.OrdinalIgnoreCase) &&
-                !TryParseImageSize(inputSize, out _, out _))
-            {
-                return ValidationResult.Invalid(
-                    "ClassificationInputSize must be Auto, N or Width,Height.");
-            }
-
-            var scoreMode = GetStringParam(@operator, "ClassificationScoreMode", "Auto");
-            if (!new[] { "Auto", "Logits", "Probabilities" }.Contains(scoreMode, StringComparer.OrdinalIgnoreCase))
-            {
-                return ValidationResult.Invalid(
-                    "ClassificationScoreMode must be Auto, Logits or Probabilities.");
-            }
-
-            _ = GetIntParam(@operator, "TopK", 5, min: 1, max: 100);
-        }
-
-        if (taskType == DeepLearningTaskType.SemanticSegmentation)
-        {
-            var inputSize = GetStringParam(@operator, "SegmentationInputSize", "Auto");
-            if (!inputSize.Equals("Auto", StringComparison.OrdinalIgnoreCase) &&
-                !TryParseImageSize(inputSize, out _, out _))
-            {
-                return ValidationResult.Invalid(
-                    "SegmentationInputSize must be Auto, N or Width,Height.");
-            }
-
-            _ = GetIntParam(@operator, "NumClasses", 21, min: 2, max: 4096);
-            _ = GetIntParam(@operator, "MaxClassMasks", 32, min: 0, max: 4096);
-        }
-
-        return ValidationResult.Valid();
+        return DeepLearningCore.ValidateTaskParameters(@operator, taskType);
     }
 
     private ResolvedModelTarget ResolveModelTarget(Operator @operator)
     {
-        var modelPath = GetStringParam(@operator, "ModelPath", string.Empty);
-        var modelId = GetStringParam(@operator, "ModelId", string.Empty);
-        var modelCatalogPath = GetStringParam(@operator, "ModelCatalogPath", string.Empty);
+        DeepLearningCore.TryReadStrictStringParam(@operator, "ModelPath", string.Empty, out var modelPath);
+        DeepLearningCore.TryReadStrictStringParam(@operator, "ModelId", string.Empty, out var modelId);
+        DeepLearningCore.TryReadStrictStringParam(@operator, "ModelCatalogPath", string.Empty, out var modelCatalogPath);
 
         return ModelCatalog.ResolveExplicitOrCatalog(
             modelPath,
@@ -2929,28 +2971,9 @@ public class DeepLearningOperator : OperatorBase
         }
     }
 
-    private YoloVersion ParseYoloVersion(string version)
-    {
-        return version?.ToLower() switch
-        {
-            "auto" => YoloVersion.Auto,
-            "v5" or "yolov5" or "5" => YoloVersion.YOLOv5,
-            "v6" or "yolov6" or "6" => YoloVersion.YOLOv6,
-            "v8" or "yolov8" or "8" => YoloVersion.YOLOv8,
-            "v11" or "yolov11" or "11" => YoloVersion.YOLOv11,
-            _ => YoloVersion.Auto
-        };
-    }
+    private YoloVersion ParseYoloVersion(string version) => DeepLearningCore.ParseYoloVersion(version);
 
-    private DetectionOutputFormat ParseDetectionOutputFormat(string format)
-    {
-        return format?.Trim().ToLowerInvariant() switch
-        {
-            "raw" or "rawyolo" or "yolo" => DetectionOutputFormat.RawYolo,
-            "endtoend" or "endtoendnms" or "nms" or "onnxnms" => DetectionOutputFormat.EndToEndNms,
-            _ => DetectionOutputFormat.Auto
-        };
-    }
+    private DetectionOutputFormat ParseDetectionOutputFormat(string format) => DeepLearningCore.ParseDetectionOutputFormat(format);
 
     /// <summary>
     /// 非极大值抑制 (NMS)
@@ -2970,94 +2993,18 @@ public class DeepLearningOperator : OperatorBase
             return (detections, 0);
         }
 
-        var keep = new List<DetectionResult>(detections.Count);
-        var iouComparisons = 0L;
-        var indicesByClass = new Dictionary<int, List<int>>();
-        var nmsBoxes = new NmsBox[detections.Count];
+        var boxes = new DeepLearningDetectionBox[detections.Count];
         for (var i = 0; i < detections.Count; i++)
         {
-            nmsBoxes[i] = ToNmsBox(detections[i]);
-            var classId = detections[i].ClassId;
-            if (!indicesByClass.TryGetValue(classId, out var indices))
-            {
-                indices = new List<int>();
-                indicesByClass[classId] = indices;
-            }
-
-            indices.Add(i);
+            var d = detections[i];
+            boxes[i] = new DeepLearningDetectionBox(d.X, d.Y, d.Width, d.Height, d.Confidence, d.ClassId);
         }
 
-        var cellSize = GetNmsCellSize(detections);
-        foreach (var indices in indicesByClass.Values)
+        var (keptIndices, iouComparisons) = DeepLearningCore.ApplyNmsIndices(boxes, iouThreshold);
+        var keep = new List<DetectionResult>(keptIndices.Count);
+        for (var i = 0; i < keptIndices.Count; i++)
         {
-            indices.Sort((left, right) => detections[right].Confidence.CompareTo(detections[left].Confidence));
-            var keptBySpatialCell = new Dictionary<long, List<int>>();
-            var candidateNeighbors = new HashSet<int>();
-
-            for (var i = 0; i < indices.Count; i++)
-            {
-                var candidateIndex = indices[i];
-                var candidateBox = nmsBoxes[candidateIndex];
-                if (!candidateBox.IsValid)
-                {
-                    continue;
-                }
-
-                candidateNeighbors.Clear();
-                var minCellX = QuantizeToCell(candidateBox.X1, cellSize);
-                var maxCellX = QuantizeToCell(candidateBox.X2, cellSize);
-                var minCellY = QuantizeToCell(candidateBox.Y1, cellSize);
-                var maxCellY = QuantizeToCell(candidateBox.Y2, cellSize);
-
-                for (var cellX = minCellX; cellX <= maxCellX; cellX++)
-                {
-                    for (var cellY = minCellY; cellY <= maxCellY; cellY++)
-                    {
-                        var key = BuildSpatialKey(cellX, cellY);
-                        if (!keptBySpatialCell.TryGetValue(key, out var neighborIndexes))
-                        {
-                            continue;
-                        }
-
-                        for (var idx = 0; idx < neighborIndexes.Count; idx++)
-                        {
-                            candidateNeighbors.Add(neighborIndexes[idx]);
-                        }
-                    }
-                }
-
-                var suppressed = false;
-                foreach (var keptIndex in candidateNeighbors)
-                {
-                    iouComparisons++;
-                    if (CalculateIoU(candidateBox, nmsBoxes[keptIndex]) > iouThreshold)
-                    {
-                        suppressed = true;
-                        break;
-                    }
-                }
-
-                if (suppressed)
-                {
-                    continue;
-                }
-
-                keep.Add(detections[candidateIndex]);
-                for (var cellX = minCellX; cellX <= maxCellX; cellX++)
-                {
-                    for (var cellY = minCellY; cellY <= maxCellY; cellY++)
-                    {
-                        var key = BuildSpatialKey(cellX, cellY);
-                        if (!keptBySpatialCell.TryGetValue(key, out var cellEntries))
-                        {
-                            cellEntries = new List<int>();
-                            keptBySpatialCell[key] = cellEntries;
-                        }
-
-                        cellEntries.Add(candidateIndex);
-                    }
-                }
-            }
+            keep.Add(detections[keptIndices[i]]);
         }
 
         return (keep, iouComparisons);
@@ -3124,162 +3071,17 @@ public class DeepLearningOperator : OperatorBase
         public int ClassIndex => BoxOffset + 5;
     }
 
-    private readonly struct NmsBox
-    {
-        public NmsBox(float x1, float y1, float x2, float y2, float area)
-        {
-            X1 = x1;
-            Y1 = y1;
-            X2 = x2;
-            Y2 = y2;
-            Area = area;
-        }
-
-        public float X1 { get; }
-        public float Y1 { get; }
-        public float X2 { get; }
-        public float Y2 { get; }
-        public float Area { get; }
-        public bool IsValid => Area > 0f;
-    }
-
-    private static NmsBox ToNmsBox(DetectionResult detection)
-    {
-        var x1 = detection.X;
-        var y1 = detection.Y;
-        var x2 = x1 + Math.Max(0f, detection.Width);
-        var y2 = y1 + Math.Max(0f, detection.Height);
-        var width = Math.Max(0f, x2 - x1);
-        var height = Math.Max(0f, y2 - y1);
-        return new NmsBox(x1, y1, x2, y2, width * height);
-    }
-
-    private static int GetNmsCellSize(IReadOnlyList<DetectionResult> detections)
-    {
-        var totalArea = 0f;
-        var validCount = 0;
-        for (var i = 0; i < detections.Count; i++)
-        {
-            var width = Math.Max(0f, detections[i].Width);
-            var height = Math.Max(0f, detections[i].Height);
-            var area = width * height;
-            if (area <= 0f)
-            {
-                continue;
-            }
-
-            totalArea += area;
-            validCount++;
-        }
-
-        if (validCount == 0)
-        {
-            return 32;
-        }
-
-        var meanSideLength = MathF.Sqrt(totalArea / validCount);
-        return Math.Clamp((int)MathF.Round(meanSideLength), 16, 256);
-    }
-
-    private static int QuantizeToCell(float coordinate, int cellSize)
-    {
-        return (int)MathF.Floor(coordinate / cellSize);
-    }
-
-    private static long BuildSpatialKey(int cellX, int cellY)
-    {
-        return ((long)cellX << 32) | (uint)cellY;
-    }
-
-    /// <summary>
-    /// 计算 IoU
-    /// </summary>
-    private float CalculateIoU(DetectionResult a, DetectionResult b)
-    {
-        return CalculateIoU(ToNmsBox(a), ToNmsBox(b));
-    }
-
-    private static float CalculateIoU(in NmsBox a, in NmsBox b)
-    {
-        var intersectionWidth = MathF.Min(a.X2, b.X2) - MathF.Max(a.X1, b.X1);
-        var intersectionHeight = MathF.Min(a.Y2, b.Y2) - MathF.Max(a.Y1, b.Y1);
-        if (intersectionWidth <= 0f || intersectionHeight <= 0f)
-        {
-            return 0f;
-        }
-
-        var intersection = intersectionWidth * intersectionHeight;
-        var union = a.Area + b.Area - intersection;
-        return union > 0f ? intersection / union : 0f;
-    }
-
     /// <summary>
     /// 解析目标类别字符串
     /// </summary>
-    private HashSet<int>? ParseTargetClasses(string targetClassesStr, IReadOnlyList<string>? labels)
-    {
-        if (string.IsNullOrWhiteSpace(targetClassesStr))
-            return null;
+    private HashSet<int>? ParseTargetClasses(string targetClassesStr, IReadOnlyList<string>? labels) =>
+        DeepLearningCore.ParseTargetClasses(targetClassesStr, labels);
 
-        var result = new HashSet<int>();
-        var parts = targetClassesStr.Split(',', StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var part in parts)
-        {
-            var trimmed = part.Trim();
-            // 尝试作为类别ID解析
-            if (int.TryParse(trimmed, out var classId))
-            {
-                result.Add(classId);
-            }
-            else
-            {
-                // 尝试作为类别名称解析，查找对应的classId
-                var index = FindClassIndex(labels, trimmed);
-                if (index >= 0)
-                {
-                    result.Add(index);
-                }
-            }
-        }
-
-        return result.Count > 0 ? result : null;
-    }
-
-    /// <summary>
-    /// 加载标签 - 支持自定义标签文件或自动查找
-    /// </summary>
     /// <summary>
     /// Validates that named target classes exist in the active label set.
     /// </summary>
-    private List<string> FindUnresolvedTargetClasses(string targetClassesStr, IReadOnlyList<string>? labels)
-    {
-        if (string.IsNullOrWhiteSpace(targetClassesStr))
-        {
-            return new List<string>();
-        }
-
-        var unresolved = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var part in targetClassesStr.Split(',', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var trimmed = part.Trim();
-            if (string.IsNullOrWhiteSpace(trimmed) || int.TryParse(trimmed, out _))
-            {
-                continue;
-            }
-
-            if (FindClassIndex(labels, trimmed) >= 0 || !seen.Add(trimmed))
-            {
-                continue;
-            }
-
-            unresolved.Add(trimmed);
-        }
-
-        return unresolved;
-    }
+    private List<string> FindUnresolvedTargetClasses(string targetClassesStr, IReadOnlyList<string>? labels) =>
+        DeepLearningCore.FindUnresolvedTargetClasses(targetClassesStr, labels);
 
     private string? TryResolveBundledLabelsPath(string targetClassesStr)
     {
@@ -3430,25 +3232,8 @@ public class DeepLearningOperator : OperatorBase
             "Provide LabelsPath, place labels.txt next to the model, or export the ONNX model with metadata names.");
     }
 
-    private static string ResolveLabelsPath(Operator @operator)
-    {
-        var labelsPath = @operator.Parameters
-            .FirstOrDefault(parameter => parameter.Name.Equals("LabelsPath", StringComparison.OrdinalIgnoreCase))
-            ?.Value
-            ?.ToString();
-
-        if (!string.IsNullOrWhiteSpace(labelsPath))
-        {
-            return labelsPath;
-        }
-
-        // Backward compatibility for older flows that still persisted LabelFile.
-        return @operator.Parameters
-            .FirstOrDefault(parameter => parameter.Name.Equals("LabelFile", StringComparison.OrdinalIgnoreCase))
-            ?.Value
-            ?.ToString()
-            ?? string.Empty;
-    }
+    private static string ResolveLabelsPath(Operator @operator) =>
+        DeepLearningCore.TryResolveLabelsPath(@operator, out var labelsPath) ? labelsPath : string.Empty;
 
     // 存储当前使用的标签数组
     /// <summary>
@@ -3514,18 +3299,18 @@ public class DeepLearningOperator : OperatorBase
         for (int i = 0; i < detections.Count; i++)
         {
             var det = detections[i];
-            var color = ClassColors[det.ClassId % ClassColors.Length];
+            var color = ClassColors[(int)(Math.Abs((long)det.ClassId) % ClassColors.Length)];
 
-            // 绘制矩形框
+            // 绘制安全矩形框（<= 32767px SubMat/线段二分保护）
             var rect = new Rect((int)det.X, (int)det.Y, (int)det.Width, (int)det.Height);
-            Cv2.Rectangle(result, rect, color, 2);
+            DrawSafeRectangle(result, rect, color, 2);
 
             // 准备标签 - 使用真实类别名称
             var className = GetClassName(det.ClassId, labels);
             var label = $"{className}: {det.Confidence:P0}";
 
             // 计算标签大小
-            var textSize = Cv2.GetTextSize(label, HersheyFonts.HersheySimplex, 0.5, 1, out var baseline);
+            var textSize = Cv2.GetTextSize(label, HersheyFonts.HersheySimplex, 0.5, 1, out _);
 
             // 绘制标签背景
             var labelRect = new Rect(
@@ -3534,13 +3319,13 @@ public class DeepLearningOperator : OperatorBase
                 textSize.Width + 10,
                 textSize.Height + 10
             );
-            Cv2.Rectangle(result, labelRect, color, -1);
+            DrawSafeFilledRect(result, labelRect, color);
 
             // 绘制标签文字
-            Cv2.PutText(
+            DrawSafeText(
                 result,
                 label,
-                new Point(det.X + 5, Math.Max(det.Y - 5, textSize.Height)),
+                new Point((int)det.X + 5, (int)Math.Max(det.Y - 5, textSize.Height)),
                 HersheyFonts.HersheySimplex,
                 0.5,
                 new Scalar(255, 255, 255),
@@ -3551,7 +3336,7 @@ public class DeepLearningOperator : OperatorBase
 
         // 添加统计信息
         var stats = BuildStatisticsLabel(detections.Count, detectionMode);
-        Cv2.PutText(
+        DrawSafeText(
             result,
             stats,
             new Point(10, 30),
@@ -3565,21 +3350,99 @@ public class DeepLearningOperator : OperatorBase
         return result;
     }
 
-    private static int FindClassIndex(IReadOnlyList<string>? labels, string className)
+    private static void DrawSafeRectangle(Mat canvas, Rect rect, Scalar color, int thickness)
     {
-        if (labels != null)
+        if (rect.Width <= 0 || rect.Height <= 0 || canvas.Empty())
         {
-            for (var i = 0; i < labels.Count; i++)
-            {
-                if (string.Equals(labels[i], className, StringComparison.OrdinalIgnoreCase))
-                {
-                    return i;
-                }
-            }
+            return;
         }
 
-        return -1;
+        var x1 = rect.X;
+        var y1 = rect.Y;
+        var x2 = rect.X + Math.Max(0, rect.Width - 1);
+        var y2 = rect.Y + Math.Max(0, rect.Height - 1);
+        DrawSafeLineSegment(canvas, x1, y1, x2, y1, color, thickness);
+        DrawSafeLineSegment(canvas, x2, y1, x2, y2, color, thickness);
+        DrawSafeLineSegment(canvas, x2, y2, x1, y2, color, thickness);
+        DrawSafeLineSegment(canvas, x1, y2, x1, y1, color, thickness);
     }
+
+    private static void DrawSafeFilledRect(Mat canvas, Rect rect, Scalar color)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0 || canvas.Empty())
+        {
+            return;
+        }
+
+        var minX = Math.Max(0, rect.X);
+        var minY = Math.Max(0, rect.Y);
+        var maxX = Math.Min(canvas.Width, rect.X + rect.Width);
+        var maxY = Math.Min(canvas.Height, rect.Y + rect.Height);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        local.SetTo(color);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        foreach (var seg in DeepLearningCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+            {
+                continue;
+            }
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeText(
+        Mat canvas,
+        string text,
+        Point org,
+        HersheyFonts fontFace,
+        double fontScale,
+        Scalar color,
+        int thickness,
+        LineTypes lineType)
+    {
+        if (string.IsNullOrEmpty(text) || canvas.Empty())
+        {
+            return;
+        }
+
+        var size = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, org.X - pad);
+        var minY = Math.Max(0, org.Y - size.Height - pad);
+        var maxX = Math.Min(canvas.Width, org.X + size.Width + pad);
+        var maxY = Math.Min(canvas.Height, org.Y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(org.X - minX, org.Y - minY), fontFace, fontScale, color, thickness, lineType);
+    }
+
+    private static int FindClassIndex(IReadOnlyList<string>? labels, string className) =>
+        DeepLearningCore.FindClassIndex(labels, className);
 
 
 

@@ -7,6 +7,7 @@ using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OpenCvSharp;
 
 namespace ClearVision.Product.Tests.Operators;
 
@@ -345,5 +346,180 @@ public class ResultOutputOperatorTests
 
         result.IsSuccess.Should().BeTrue();
         result.OutputData!["Output"].Should().BeOfType<string>().Subject.Should().Contain(expectedFragment);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SaveToFile_WhenStorageThrows_ShouldSoftDegradeWithSaveError()
+    {
+        var storage = Substitute.For<IResultOutputStorage>();
+        storage.Save(Arg.Any<string>(), Arg.Any<string>()).Returns(_ => throw new IOException("disk full"));
+        var sut = new ResultOutputOperator(Substitute.For<ILogger<ResultOutputOperator>>(), storage);
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Format", "Text", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("SaveToFile", true, "bool"));
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Text"] = "payload" });
+
+        result.IsSuccess.Should().BeTrue();
+        result.OutputData!["Output"].Should().Be("payload");
+        result.OutputData["FilePath"].Should().Be(string.Empty);
+        result.OutputData.Should().ContainKey("SaveError").WhoseValue.Should().BeOfType<string>().Subject.Should().Contain("disk full");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseInsensitiveDeclaredPort_ShouldFail()
+    {
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        var inputs = new Dictionary<string, object>
+        {
+            ["Result"] = "OK",
+            ["result"] = "NG"
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Result");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidFormat_ShouldFail()
+    {
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Format", "XML", "string"));
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Result"] = "OK" });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Format");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithImageOnly_ShouldAddRefForBothImageAndOutputFallback()
+    {
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        var image = TestHelpers.CreateTestImage();
+        var initialRefCount = image.RefCount;
+
+        try
+        {
+            var inputs = new Dictionary<string, object> { ["Image"] = image };
+            var result = await _operator.ExecuteAsync(op, inputs);
+
+            result.IsSuccess.Should().BeTrue();
+            result.OutputData!["Image"].Should().BeSameAs(image);
+            result.OutputData["Output"].Should().BeSameAs(image);
+            image.RefCount.Should().Be(initialRefCount);
+        }
+        finally
+        {
+            while (image.RefCount > 0)
+            {
+                image.Release();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("CV_16UC1")]
+    [InlineData("CV_16SC1")]
+    [InlineData("CV_32FC1")]
+    [InlineData("CV_64FC1")]
+    [InlineData("CV_8UC4")]
+    public async Task ExecuteAsync_WithAdmittedImageDepths_ShouldPassThrough(string matTypeName)
+    {
+        var matType = matTypeName switch
+        {
+            "CV_16UC1" => MatType.CV_16UC1,
+            "CV_16SC1" => MatType.CV_16SC1,
+            "CV_32FC1" => MatType.CV_32FC1,
+            "CV_64FC1" => MatType.CV_64FC1,
+            "CV_8UC4" => MatType.CV_8UC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName))
+        };
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        using var mat = new Mat(8, 8, matType, Scalar.All(1));
+        var wrapper = new ImageWrapper(mat.Clone());
+
+        try
+        {
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+            result.IsSuccess.Should().BeTrue();
+            result.OutputData!["Image"].Should().BeSameAs(wrapper);
+        }
+        finally
+        {
+            while (wrapper.RefCount > 0)
+            {
+                wrapper.Release();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNaNFloatImage_ShouldRejectWithNonFiniteCode()
+    {
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        using var mat = new Mat(4, 4, MatType.CV_32FC1, Scalar.All(0));
+        mat.Set(0, 0, float.NaN);
+        var wrapper = new ImageWrapper(mat.Clone());
+
+        try
+        {
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+        finally
+        {
+            while (wrapper.RefCount > 0)
+            {
+                wrapper.Release();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupported32SImage_ShouldRejectWithDepthCode()
+    {
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        using var mat = new Mat(4, 4, MatType.CV_32SC1, Scalar.All(1));
+        var wrapper = new ImageWrapper(mat.Clone());
+
+        try
+        {
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+        }
+        finally
+        {
+            while (wrapper.RefCount > 0)
+            {
+                wrapper.Release();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupported2ChannelImage_ShouldRejectWithChannelsCode()
+    {
+        var op = new Operator("test", OperatorType.ResultOutput, 0, 0);
+        using var mat = new Mat(4, 4, MatType.CV_8UC2, Scalar.All(1));
+        var wrapper = new ImageWrapper(mat.Clone());
+
+        try
+        {
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { ["Image"] = wrapper });
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+        }
+        finally
+        {
+            while (wrapper.RefCount > 0)
+            {
+                wrapper.Release();
+            }
+        }
     }
 }

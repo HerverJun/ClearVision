@@ -24,7 +24,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.Acquisition,
     IconName = "camera",
     Keywords = new[] { "采集", "相机", "拍照", "取图", "摄像头", "图像输入", "Acquire", "Camera", "Capture" },
-    Version = "1.0.1"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "多源图像采集与帧流解码",
@@ -38,6 +38,16 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "运行时权威采集源与文件路径以算子参数为准，FilePath 输入端口不覆盖静态资源快照", "相机源模式下实际曝光、增益与触发模式优先读取已启用 CameraBindingConfig 中的配置值" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(ImageAcquisitionImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageAcquisitionCore))]
+[OperatorGenerationDependency(typeof(ImageAcquisitionImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICamera.cs")]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Cameras/IIndustrialCamera.cs")]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Cameras/ICameraFrameStreamCoordinator.cs")]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Cameras/ITriggerInputService.cs")]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Cameras/CameraTriggerMode.cs")]
 [OperatorParameterRule("SourceType", RequiredPolicy = OperatorParameterRequiredPolicy.Required, ReasonCode = "IMAGE_SOURCE_TYPE_REQUIRED")]
 [OperatorParameterRule("FilePath", RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
     RequiredWhenAll = new[] { "SourceType==File" }, DisabledWhenAll = new[] { "SourceType==Camera" },
@@ -98,11 +108,22 @@ public class ImageAcquisitionOperator : OperatorBase
         _serialPhotoelectricTriggerInputService = serialPhotoelectricTriggerInputService;
     }
 
+    private static readonly ImageInputContract DefaultImageContract =
+        new ImageAcquisitionImageContractProvider().GetContracts(
+            OperatorType.ImageAcquisition,
+            [ImageAcquisitionCore.ImagePortName],
+            OperatorLifecycle.Stable)[0];
+
     protected override async Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        if (!ImageAcquisitionCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return OperatorExecutionOutput.Failure(portError);
+        }
+
         if (TryGetProvidedFrameEnvelope(inputs, out var envelope) && envelope != null)
         {
             return CreateOutputFromEnvelope(envelope);
@@ -111,25 +132,24 @@ public class ImageAcquisitionOperator : OperatorBase
         // Resource selection is immutable snapshot authority. Runtime inputs may provide bounded
         // image bytes/envelopes, but must never replace SourceType or FilePath after the capability
         // and resource manifests have been validated.
-        var sourceType = GetStringParam(
-            @operator,
-            "SourceType",
-            GetStringParam(@operator, "sourceType", string.Empty));
-        var normalizedSourceType = NormalizeSourceType(sourceType);
+        if (!ImageAcquisitionCore.TryParseParameters(@operator, out var parameters, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
 
-        var filePath = GetStringParam(
-            @operator,
-            "FilePath",
-            GetStringParam(@operator, "filePath", string.Empty));
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return OperatorExecutionOutput.Failure(contractError);
+        }
 
-        var isFileSource = normalizedSourceType.Equals("File", StringComparison.OrdinalIgnoreCase);
-        var isCameraSource = normalizedSourceType.Equals("Camera", StringComparison.OrdinalIgnoreCase);
+        var isFileSource = parameters.SourceType.Equals(ImageAcquisitionCore.SourceTypeFile, StringComparison.OrdinalIgnoreCase);
+        var isCameraSource = parameters.SourceType.Equals(ImageAcquisitionCore.SourceTypeCamera, StringComparison.OrdinalIgnoreCase);
         if (!isFileSource && !isCameraSource)
         {
             return OperatorExecutionOutput.Failure("SourceType must be File or Camera.");
         }
 
-        var hasExplicitFilePath = !string.IsNullOrWhiteSpace(filePath);
+        var hasExplicitFilePath = !string.IsNullOrWhiteSpace(parameters.FilePath);
         if (TryCreateOutputFromProvidedImage(inputs, out var providedImageOutput) &&
             (isCameraSource || !hasExplicitFilePath))
         {
@@ -143,25 +163,24 @@ public class ImageAcquisitionOperator : OperatorBase
                 return OperatorExecutionOutput.Failure("FilePath is required when SourceType is File and no runtime Image input was provided.");
             }
 
-            if (!File.Exists(filePath))
+            if (!File.Exists(parameters.FilePath))
             {
-                return OperatorExecutionOutput.Failure($"图像文件不存在: {filePath}");
+                return OperatorExecutionOutput.Failure($"图像文件不存在: {parameters.FilePath}");
             }
 
-            return await LoadFileImageAsync(filePath, cancellationToken);
+            return await LoadFileImageAsync(parameters.FilePath, cancellationToken);
         }
 
         if (isCameraSource)
         {
-            var cameraId = GetStringParam(@operator, "CameraId", GetStringParam(@operator, "cameraId", string.Empty));
-            if (OperatorParameterValueSemantics.IsMissing(cameraId))
+            if (OperatorParameterValueSemantics.IsMissing(parameters.CameraId))
             {
                 throw new InvalidOperationException("未选择相机");
             }
 
             try
             {
-                var bindingConfig = _cameraManager.RequireEnabledBinding(cameraId);
+                var bindingConfig = _cameraManager.RequireEnabledBinding(parameters.CameraId);
                 var normalizedTriggerMode = CameraTriggerModeExtensions.Normalize(bindingConfig.TriggerMode);
 
                 if (normalizedTriggerMode.IsFrameDriven())
@@ -172,6 +191,12 @@ public class ImageAcquisitionOperator : OperatorBase
                     {
                         sharedMat.Dispose();
                         return OperatorExecutionOutput.Failure("Camera returned invalid image data.");
+                    }
+
+                    if (!TryValidateAcquiredMat(sharedMat, out var sharedValidationError))
+                    {
+                        sharedMat.Dispose();
+                        return OperatorExecutionOutput.Failure(sharedValidationError);
                     }
 
                     return OperatorExecutionOutput.Success(CreateImageOutput(sharedMat, new Dictionary<string, object>
@@ -223,6 +248,12 @@ public class ImageAcquisitionOperator : OperatorBase
                     return OperatorExecutionOutput.Failure("相机返回的图像数据无效");
                 }
 
+                if (!TryValidateAcquiredMat(mat, out var matValidationError))
+                {
+                    mat.Dispose();
+                    return OperatorExecutionOutput.Failure(matValidationError);
+                }
+
                 return OperatorExecutionOutput.Success(CreateImageOutput(mat, new Dictionary<string, object>
                 {
                     { "Channels", mat.Channels() },
@@ -239,58 +270,28 @@ public class ImageAcquisitionOperator : OperatorBase
         return OperatorExecutionOutput.Failure("SourceType must be File or Camera.");
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        ImageAcquisitionCore.ValidateParameters(@operator);
+
+    private static bool TryValidateAcquiredMat(Mat mat, out string error)
     {
-        var sourceType = NormalizeSourceType(
-            GetStringParam(@operator, "SourceType", GetStringParam(@operator, "sourceType", "File")));
-        if (!sourceType.Equals("File", StringComparison.OrdinalIgnoreCase) &&
-            !sourceType.Equals("Camera", StringComparison.OrdinalIgnoreCase))
+        if (mat == null || mat.Empty())
         {
-            return ValidationResult.Invalid("SourceType must be File or Camera.");
+            error = "Image data is empty.";
+            return false;
         }
 
-        if (sourceType.Equals("Camera", StringComparison.OrdinalIgnoreCase))
+        if (!ImageAcquisitionCore.TryValidateDimensions(mat.Width, mat.Height, out error))
         {
-            var cameraId = GetStringParam(@operator, "CameraId", GetStringParam(@operator, "cameraId", string.Empty));
-            if (OperatorParameterValueSemantics.IsMissing(cameraId))
-            {
-                return ValidationResult.Invalid("CameraId is required when SourceType is Camera.");
-            }
+            return false;
         }
 
-        return ValidationResult.Valid();
-    }
-
-    private static string NormalizeSourceType(string? value)
-    {
-        var normalized = string.IsNullOrWhiteSpace(value) ? "File" : value.Trim();
-        var separatorIndex = normalized.IndexOf('|', StringComparison.Ordinal);
-        if (separatorIndex >= 0)
-        {
-            normalized = normalized[..separatorIndex].Trim();
-        }
-
-        var token = normalized.ToLowerInvariant();
-        if (token == "camera" ||
-            token.Contains("cam", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("相机", StringComparison.Ordinal) ||
-            normalized.Contains("摄像", StringComparison.Ordinal))
-        {
-            return "Camera";
-        }
-
-        if (token == "file" ||
-            token.Contains("image", StringComparison.OrdinalIgnoreCase) ||
-            token.Contains("path", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("文件", StringComparison.Ordinal) ||
-            normalized.Contains("图像", StringComparison.Ordinal) ||
-            normalized.Contains("图片", StringComparison.Ordinal) ||
-            normalized.Contains("路径", StringComparison.Ordinal))
-        {
-            return "File";
-        }
-
-        return normalized;
+        return ImageInputRuntimeContractEvaluator.TryValidateResolvedMode(
+            OperatorType.ImageAcquisition,
+            DefaultImageContract,
+            mat,
+            "Default",
+            out error);
     }
 
     private async Task<OperatorExecutionOutput> LoadFileImageAsync(
@@ -320,6 +321,11 @@ public class ImageAcquisitionOperator : OperatorBase
                 return OperatorExecutionOutput.Failure("无法加载图像文件，格式可能不受支持");
             }
 
+            if (!TryValidateAcquiredMat(mat, out var validationError))
+            {
+                return OperatorExecutionOutput.Failure(validationError);
+            }
+
             var output = OperatorExecutionOutput.Success(CreateImageOutput(mat, new Dictionary<string, object>
             {
                 { "Channels", mat.Channels() },
@@ -339,16 +345,6 @@ public class ImageAcquisitionOperator : OperatorBase
         }
     }
 
-    private static string? TryGetStringInput(Dictionary<string, object>? inputs, string key)
-    {
-        if (inputs != null && inputs.TryGetValue(key, out var value))
-        {
-            return value?.ToString();
-        }
-
-        return null;
-    }
-
     private static bool TryCreateOutputFromProvidedImage(
         Dictionary<string, object>? inputs,
         out OperatorExecutionOutput output)
@@ -359,8 +355,7 @@ public class ImageAcquisitionOperator : OperatorBase
             return false;
         }
 
-        if (!inputs.TryGetValue("Image", out var value) &&
-            !inputs.TryGetValue("image", out value))
+        if (!inputs.TryGetValue(ImageAcquisitionCore.ImagePortName, out var value))
         {
             return false;
         }
@@ -371,6 +366,13 @@ public class ImageAcquisitionOperator : OperatorBase
             switch (value)
             {
                 case ImageWrapper wrapper:
+                    var wrapperMat = wrapper.GetMat();
+                    if (!TryValidateAcquiredMat(wrapperMat, out var wrapperError))
+                    {
+                        output = OperatorExecutionOutput.Failure(wrapperError);
+                        return true;
+                    }
+
                     var width = wrapper.Width;
                     var height = wrapper.Height;
                     var channels = wrapper.Channels;
@@ -386,7 +388,22 @@ public class ImageAcquisitionOperator : OperatorBase
                     return true;
 
                 case byte[] bytes:
-                    image = new ImageWrapper(bytes);
+                    var decoded = Cv2.ImDecode(bytes, ImreadModes.Unchanged);
+                    if (decoded == null || decoded.Empty())
+                    {
+                        decoded?.Dispose();
+                        output = OperatorExecutionOutput.Failure("Provided Image input cannot be decoded.");
+                        return true;
+                    }
+
+                    if (!TryValidateAcquiredMat(decoded, out var decodedError))
+                    {
+                        decoded.Dispose();
+                        output = OperatorExecutionOutput.Failure(decodedError);
+                        return true;
+                    }
+
+                    image = new ImageWrapper(decoded);
                     output = OperatorExecutionOutput.Success(new Dictionary<string, object>
                     {
                         ["Image"] = image,
@@ -401,6 +418,12 @@ public class ImageAcquisitionOperator : OperatorBase
                     if (mat.Empty())
                     {
                         output = OperatorExecutionOutput.Failure("Provided Image input is empty.");
+                        return true;
+                    }
+
+                    if (!TryValidateAcquiredMat(mat, out var matError))
+                    {
+                        output = OperatorExecutionOutput.Failure(matError);
                         return true;
                     }
 
@@ -451,7 +474,14 @@ public class ImageAcquisitionOperator : OperatorBase
             var mat = DecodeEnvelope(envelope);
             if (mat.Empty())
             {
+                mat.Dispose();
                 return OperatorExecutionOutput.Failure("Provided frame envelope cannot be decoded.");
+            }
+
+            if (!TryValidateAcquiredMat(mat, out var validationError))
+            {
+                mat.Dispose();
+                return OperatorExecutionOutput.Failure(validationError);
             }
 
             return OperatorExecutionOutput.Success(CreateImageOutput(mat, new Dictionary<string, object>
@@ -486,9 +516,9 @@ public class ImageAcquisitionOperator : OperatorBase
             return Cv2.ImDecode(envelope.Payload.ToArray(), ImreadModes.Unchanged);
         }
 
-        if (envelope.Width <= 0 || envelope.Height <= 0)
+        if (!ImageAcquisitionCore.TryValidateDimensions(envelope.Width, envelope.Height, out var dimError))
         {
-            throw new InvalidDataException($"FrameEnvelope dimensions must be positive (actual: {envelope.Width}x{envelope.Height}).");
+            throw new InvalidDataException(dimError);
         }
 
         var isMono8 = envelope.PixelFormat.Equals("Mono8", StringComparison.OrdinalIgnoreCase);

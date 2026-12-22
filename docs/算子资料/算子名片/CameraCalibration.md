@@ -10,12 +10,12 @@
 | 分类 ID (CategoryId) | `CalibrationAndCoordinates` |
 | 分类 (Category) | 标定与坐标 |
 | 分类顺序 (CategoryOrder) | 8 |
-| 版本 (Version) | `1.2.0` |
+| 版本 (Version) | `1.3.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
-| AI 默认推荐 (Default AI Recommendation) | No |
-| AI 必须披露状态 (Requires Disclosure) | Yes |
+| AI 默认推荐 (Default AI Recommendation) | Yes |
+| AI 必须披露状态 (Requires Disclosure) | No |
 | Execution | `Implemented` |
 | AlgorithmQuality | `Unknown` |
 | ProductionReadiness | `Unknown` |
@@ -31,26 +31,26 @@
 ## 实现策略 / Implementation Strategy
 - 核心实现策略：支持棋盘格（优先 SB 扇区亚像素检测并支持自适应窗口传统回退）、对称与非对称圆点阵；文件夹标定模式要求至少 12 张同分辨率有效样本，结合视场覆盖度与板倾角健康度动态优选畸变模型（防止边缘覆盖不足时 k3 过拟合翘尾），经最多 4 轮迭代 MAD 离群视图剔除与重标定后，按均值<=0.35px、最大<=0.60px 及可选健康度门禁输出 CalibrationBundleV2。
 - 先校验必填输入：`Image`；缺失时通常返回失败结果。
-- 参数解析覆盖 11 个当前元数据字段，默认值、范围和枚举项以参数表为准。
+- 参数解析覆盖 12 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
 - 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 图像类输出通过 `ImageWrapper`/`CreateImageOutput` 封装，通常会合并图像尺寸和业务附加字段。
 
 ## 核心 API 调用链 / Core API Call Chain
 - `Cv2.FindChessboardCornersSB / Cv2.FindCirclesGrid -> Cv2.CornerSubPix -> Cv2.CalibrateCamera`
-- `OperatorBase.Get*Param(...)`
 - `Cv2.FindChessboardCornersSB`
 - `Cv2.FindCirclesGrid`
 - `Cv2.CornerSubPix`
 - `Cv2.CalibrateCamera`
-- `Cv2.CvtColor`
-- `Cv2.DrawChessboardCorners`
-- `Cv2.PutText`
 - `Cv2.ImRead`
 - `Cv2.FindChessboardCorners`
 - `Cv2.ProjectPoints`
-- `Directory.Exists`
-- `Path.GetFileName`
+- `Cv2.CheckRange`
+- `Cv2.MinMaxLoc`
+- `Cv2.CvtColor`
+- `Cv2.Split`
+- `Cv2.Add`
+- `Cv2.Compare`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
@@ -64,8 +64,9 @@
 | `DistortionProfile` | Distortion Profile | `enum` | Auto | Auto/自动防过拟合；Standard4_FixK3/四参数固定K3；Standard5/五参数标准模型；Rational8/八参数有理分式 | Yes | 畸变系数阶数配置：Auto 会根据角点视场边缘覆盖度自动锁定 K3 防止翘尾过拟合；仅文件夹标定生效。 |
 | `OutlierRejectionMode` | Outlier Rejection | `enum` | IterativeMad | IterativeMad/迭代MAD稳健剔除；SinglePassLegacy/单轮均值倍率剔除 | Yes | 高重投影误差离群图像剔除算法：IterativeMad 采用最多 4 轮中位数绝对偏差稳健剔除；仅文件夹标定生效。 |
 | `EnableHealthGate` | Enable Health Gate | `bool` | false | - | Yes | 是否启用几何健康度硬门禁；开启后若视场覆盖率、四角覆盖数或标定板倾斜角多样性不足则将 Accepted 置为 false。 |
-| `ImageFolder` | 图像文件夹 | `string` | "" | - | Yes | FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 12 张同分辨率有效图像）。 |
-| `CalibrationAssetId` | Calibration Asset Id | `string` | "" | - | Yes | 可选的标定资产唯一标识字符串；填写后输出候选资产标记与内容哈希以支持标定资产管理。 |
+| `ImageFolder` | 图像文件夹 | `string` | "" | - | No | FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 MinValidImages 张同分辨率有效图像）。 |
+| `CalibrationAssetId` | Calibration Asset Id | `string` | "" | - | No | 可选的标定资产唯一标识字符串；填写后输出候选资产标记与内容哈希以支持标定资产管理。 |
+| `MinValidImages` | Minimum Valid Images | `int` | 12 | [3, 1000] | Yes | 文件夹标定要求成功检出角点的最少有效图像数量（3~1000，默认 12 张）。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -86,22 +87,26 @@
 ### 参数条件 / Parameter Conditions
 | 参数 (Parameter) | 必填条件 (Required) | 可见条件 (Visible) | 启用/禁用条件 (Enabled/Disabled) | 忽略条件 (Ignored) | 资源 (Resource) | 输入可满足 (Satisfied By Inputs) | 原因码 (Reason) |
 |------|------|------|------|------|------|------|------|
+| `CalibrationAssetId` | optional; - | visible: -; hidden: - | enabled: -; disabled: - | - | - | - | `CAMERA_CALIB_ASSET_ID_OPTIONAL` |
 | `DetectorMode` | metadata; - | visible: -; hidden: ALL(PatternType != Chessboard) | enabled: -; disabled: ALL(PatternType != Chessboard) | ALL(PatternType != Chessboard) | - | - | `CAMERA_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD` |
 | `DistortionProfile` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 | `EnableHealthGate` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
-| `ImageFolder` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE` |
+| `ImageFolder` | optional; ALL(Mode == FolderCalibration) | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE` |
+| `MinValidImages` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 | `OutlierRejectionMode` | metadata; - | visible: -; hidden: ALL(Mode != FolderCalibration) | enabled: -; disabled: ALL(Mode != FolderCalibration) | ALL(Mode != FolderCalibration) | - | - | `CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE` |
 
 ## 图像输入域合同 / Image Input Domain Contracts
 | 输入端口 | 准入摘要 | 验证摘要 | 支持位深（摘要） | 原生位深（摘要） | 支持通道（摘要） | 输入策略 | 隐式转换 | 输出位深 | 动态范围 | 非有限值 | 默认失败码 | 版本 |
 |------|------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Allowed:3, Rejected:0, Unknown:25 | Legacy 8U compatibility allowance — unverified | CV_8U | CV_8U | 1, 3, 4 | Legacy 8U compatibility allowance — unverified. Higher-depth and undeclared combinations remain Unknown and fail closed. | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit native numeric domain; no implicit MinMax conversion. | NotApplicableFor8U | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
+| `Image` | Allowed:15, Rejected:13, Unknown:0 | Verified production support is present. | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | CV_8U, CV_16U, CV_16S, CV_32F, CV_64F | 1, 3, 4 | Admits CV_8U, CV_16U, CV_16S, CV_32F, and CV_64F for 1, 3, and 4 channels via overflow-safe BT.601 grayscale conversion. | ConvertToGray8BT601 | Emit CV_8UC3 annotated visualization preview image. | Normalize admitted non-8U source numeric domains safely to CV_8UC1 with half-range overflow protection for extreme CV_64F values. | RejectNaNAndInfinityForFloatingVariants | `IMAGE_DEPTH_UNSUPPORTED` | `2.1` |
 
 ### 精确运行变体 / Exact Runtime Variants
 | 输入端口 | 实际模式 | 精确输入类型（非笛卡尔积） | 条件 | 准入 | 验证 | 转换 | 输出 | 动态范围 | 输入值策略 | 失败码 | 证据 |
 |------|------|------|------|------|------|------|------|------|------|------|------|
-| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4 | Legacy 8U execution path retained for compatibility; no per-operator E2 evidence. | `Allowed` | `LegacyCompatibilityAllowance` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | 8-bit legacy numeric domain. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E0_SOURCE_AUDIT` |
-| `Image` | Default | CV_8UC2, CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_16UC1, CV_16UC2, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC2, CV_16SC3, CV_16SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4, CV_32FC1, CV_32FC2, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC2, CV_64FC3, CV_64FC4 | No operator-specific executable evidence is registered. | `Unknown` | `Unknown` | None | Operator-specific legacy output policy; no Stage 2 depth widening. | Undefined until verified. | `Any` | `IMAGE_CONTRACT_UNKNOWN` | `Unknown` |
+| `Image` | Default | CV_8UC1, CV_8UC3, CV_8UC4, CV_16UC1, CV_16UC3, CV_16UC4, CV_16SC1, CV_16SC3, CV_16SC4 | Calibration pattern detection converts 1/3/4-channel inputs to overflow-safe BT.601 8-bit grayscale (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4). | `Allowed` | `VerifiedSupport` | ConvertToGray8BT601 | Emit CV_8UC3 annotated visualization preview image. | Normalize admitted non-8U source numeric domains safely to CV_8UC1 with half-range overflow protection for extreme CV_64F values. | `Any` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_32FC1, CV_32FC3, CV_32FC4, CV_64FC1, CV_64FC3, CV_64FC4 | Calibration pattern detection converts 1/3/4-channel inputs to overflow-safe BT.601 8-bit grayscale (avoiding Cv2.CvtColor on CV_16SC3/C4 and CV_64FC3/C4). | `Allowed` | `VerifiedSupport` | ConvertToGray8BT601 | Emit CV_8UC3 annotated visualization preview image. | Normalize admitted non-8U source numeric domains safely to CV_8UC1 with half-range overflow protection for extreme CV_64F values. | `RejectNonFinite` | `IMAGE_NONFINITE_INPUT` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8SC1, CV_8SC2, CV_8SC3, CV_8SC4, CV_32SC1, CV_32SC2, CV_32SC3, CV_32SC4 | Camera calibration does not admit CV_8S or CV_32S depths. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_DEPTH_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
+| `Image` | Default | CV_8UC2, CV_16UC2, CV_16SC2, CV_32FC2, CV_64FC2 | Unsupported 2-channel image layout for camera calibration detection. | `Rejected` | `VerifiedRejection` | None | No output; rejected before the native image call. | Not applicable. | `Any` | `IMAGE_CHANNELS_UNSUPPORTED` | `E2_EXECUTABLE_PROBE` |
 
 ### 输出条件 / Output Conditions
 | 输出 (Output) | 保证可用条件 (Available When) | 原因码 (Reason) |
@@ -109,8 +114,15 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`D4F37131A7ABA2ACBA5242409FF4C42C7A5614700C2310A9C0BB8F357599CB0B`
+- 组合指纹 (Generation Fingerprint)：`1DF033746CA37BC0B4D92E3FD7964A0399D39C54F5001757F4A153023953991E`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
+- `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
 - `type:ClearVision.Product.Infrastructure.Calibration.CameraCalibrationHealthEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.CameraCalibrationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.CameraCalibrationImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorImageDepthHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -149,7 +161,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 12 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：工业面阵针孔相机内参矩阵与 Brown-Conrady 径向/切向畸变系数的高精度离线或产线自动标定。
@@ -168,4 +180,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.2.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.3.0 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

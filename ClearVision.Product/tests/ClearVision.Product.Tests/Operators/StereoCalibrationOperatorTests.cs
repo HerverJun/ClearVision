@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -199,6 +200,176 @@ public class StereoCalibrationOperatorTests
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
 
+    [Fact]
+    public void Metadata_ShouldExposeVersion120ParameterRulesAndDependencies()
+    {
+        var type = typeof(StereoCalibrationOperator);
+        var meta = type.GetCustomAttribute<OperatorMetaAttribute>();
+        meta.Should().NotBeNull();
+        meta!.Version.Should().Be("1.2.0");
+
+        var rules = type.GetCustomAttributes<OperatorParameterRuleAttribute>().ToArray();
+        rules.Select(r => r.Parameter).Should().Contain(new[] { "LeftImageFolder", "RightImageFolder", "MinValidPairs" });
+        rules.Should().OnlyContain(r => r.ReasonCode == StereoCalibrationCore.FolderParamsRuleReasonCode);
+
+        var contractAttr = type.GetCustomAttribute<OperatorImageContractProviderAttribute>();
+        contractAttr.Should().NotBeNull();
+        contractAttr!.ProviderType.Should().Be(typeof(StereoCalibrationImageContractProvider));
+
+        var deps = type.GetCustomAttributes<OperatorGenerationDependencyAttribute>()
+            .Select(d => d.DependencyType)
+            .ToArray();
+        deps.Should().Contain(typeof(StereoCalibrationCore));
+        deps.Should().Contain(typeof(StereoCalibrationImageContractProvider));
+        deps.Should().Contain(typeof(ImageContractVariantFactory));
+        deps.Should().Contain(typeof(ImageInputRuntimeContractEvaluator));
+    }
+
+    [Theory]
+    [InlineData("CV_16UC1")]
+    [InlineData("CV_16SC3")]
+    [InlineData("CV_32FC1")]
+    [InlineData("CV_64FC3")]
+    [InlineData("CV_64FC4")]
+    public async Task ExecuteAsync_WithAdmittedNon8UMultiChannelInputs_ShouldDetectChessboard(string matTypeName)
+    {
+        var targetType = matTypeName switch
+        {
+            "CV_16UC1" => MatType.CV_16UC1,
+            "CV_16SC3" => MatType.CV_16SC3,
+            "CV_32FC1" => MatType.CV_32FC1,
+            "CV_64FC3" => MatType.CV_64FC3,
+            "CV_64FC4" => MatType.CV_64FC4,
+            _ => throw new ArgumentOutOfRangeException(nameof(matTypeName))
+        };
+
+        var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+        using var leftImage = CreateChessboardImageAsType(9, 6, 40, targetType);
+        using var rightImage = CreateChessboardImageAsType(9, 6, 40, targetType);
+        leftImage.AddRef();
+        rightImage.AddRef();
+
+        var inputs = new Dictionary<string, object>
+        {
+            { "LeftImage", leftImage },
+            { "RightImage", rightImage }
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData.Should().NotBeNull();
+        result.OutputData!["Found"].Should().Be(true);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNaNOnRightFloatImage_ShouldReject()
+    {
+        var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+        using var leftImage = CreateChessboardImageAsType(9, 6, 40, MatType.CV_32FC1);
+        using var rightImage = CreateChessboardImageAsType(9, 6, 40, MatType.CV_32FC1);
+        rightImage.GetMat().Set(0, 0, float.NaN);
+        leftImage.AddRef();
+        rightImage.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "LeftImage", leftImage },
+            { "RightImage", rightImage }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupportedDepthCv32S_ShouldReject()
+    {
+        var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+        using var leftImage = new ImageWrapper(new Mat(64, 64, MatType.CV_32SC1, Scalar.All(0)));
+        using var rightImage = new ImageWrapper(new Mat(64, 64, MatType.CV_32SC1, Scalar.All(0)));
+        leftImage.AddRef();
+        rightImage.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "LeftImage", leftImage },
+            { "RightImage", rightImage }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_DEPTH_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithUnsupported2ChannelImage_ShouldReject()
+    {
+        var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+        using var leftImage = new ImageWrapper(new Mat(64, 64, MatType.CV_8UC2, Scalar.All(0)));
+        using var rightImage = new ImageWrapper(new Mat(64, 64, MatType.CV_8UC2, Scalar.All(0)));
+        leftImage.AddRef();
+        rightImage.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "LeftImage", leftImage },
+            { "RightImage", rightImage }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithMismatchedImageSizes_ShouldFail()
+    {
+        var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+        using var leftImage = new ImageWrapper(new Mat(64, 64, MatType.CV_8UC1, Scalar.All(0)));
+        using var rightImage = new ImageWrapper(new Mat(64, 80, MatType.CV_8UC1, Scalar.All(0)));
+        leftImage.AddRef();
+        rightImage.AddRef();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "LeftImage", leftImage },
+            { "RightImage", rightImage }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("same size");
+    }
+
+    private static ImageWrapper CreateChessboardImageAsType(int boardWidth, int boardHeight, int squareSize, MatType targetType)
+    {
+        using var baseWrapper = CreateChessboardImage(boardWidth, boardHeight, squareSize);
+        var baseMat = baseWrapper.GetMat();
+        var targetDepth = targetType.Depth;
+        var targetChannels = targetType.Channels;
+
+        using var channelSource = new Mat();
+        if (targetChannels == 1)
+        {
+            Cv2.CvtColor(baseMat, channelSource, ColorConversionCodes.BGR2GRAY);
+        }
+        else if (targetChannels == 4)
+        {
+            Cv2.CvtColor(baseMat, channelSource, ColorConversionCodes.BGR2BGRA);
+        }
+        else
+        {
+            baseMat.CopyTo(channelSource);
+        }
+
+        var scale = targetDepth == MatType.CV_16U ? 257.0
+            : targetDepth == MatType.CV_16S ? 100.0
+            : (targetDepth == MatType.CV_32F || targetDepth == MatType.CV_64F) ? 1.0 / 255.0
+            : 1.0;
+
+        var converted = new Mat();
+        channelSource.ConvertTo(converted, targetType, scale);
+        return new ImageWrapper(converted);
+    }
+
     private static Operator CreateFolderCalibrationOperator(string leftFolder, string rightFolder, string outputPath, int minValidPairs)
     {
         var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
@@ -322,5 +493,46 @@ public class StereoCalibrationOperatorTests
         }
 
         return points;
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FolderCalibration_WithNonFiniteFloatTiffPairs_ShouldRejectWithContractCode()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"stereo_nan_folder_{Guid.NewGuid():N}");
+        var leftDir = Path.Combine(tempRoot, "left");
+        var rightDir = Path.Combine(tempRoot, "right");
+        Directory.CreateDirectory(leftDir);
+        Directory.CreateDirectory(rightDir);
+
+        try
+        {
+            for (var i = 1; i <= 3; i++)
+            {
+                using var leftMat = new Mat(64, 64, MatType.CV_32FC1, new Scalar(0.5f));
+                using var rightMat = new Mat(64, 64, MatType.CV_32FC1, new Scalar(0.5f));
+                leftMat.Set(4, 4, float.NaN);
+
+                Cv2.ImWrite(Path.Combine(leftDir, $"pair_{i:D2}_left.tiff"), leftMat).Should().BeTrue();
+                Cv2.ImWrite(Path.Combine(rightDir, $"pair_{i:D2}_right.tiff"), rightMat).Should().BeTrue();
+            }
+
+            var op = new Operator("StereoCalibration", OperatorType.StereoCalibration, 0, 0);
+            op.AddParameter(TestHelpers.CreateParameter("Mode", "FolderCalibration", "enum"));
+            op.AddParameter(TestHelpers.CreateParameter("LeftImageFolder", leftDir, "string"));
+            op.AddParameter(TestHelpers.CreateParameter("RightImageFolder", rightDir, "string"));
+            op.AddParameter(TestHelpers.CreateParameter("MinValidPairs", 3, "int"));
+
+            var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>());
+
+            result.IsSuccess.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("IMAGE_NONFINITE_INPUT");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
     }
 }

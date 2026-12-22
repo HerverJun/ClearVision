@@ -23,7 +23,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "stereo-calibration",
     Keywords = new[] { "Stereo", "Binocular", "Calibration", "Rectification", "Epipolar" },
-    Version = "1.1.0"
+    Version = "1.2.0"
 )]
 [AlgorithmInfo(
     Name = "双目立体相机内外参联合标定与 Bouguet 极线校正",
@@ -37,6 +37,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "SinglePair 模式仅输出预览包（Accepted=false）且不生成立体校正映射表，正式标定须使用 FolderCalibration 模式。", "左右文件夹图像必须满足稳定文件名配对且所有图像对宽高分辨率完全一致。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(StereoCalibrationImageContractProvider))]
+[OperatorGenerationDependency(typeof(StereoCalibrationCore))]
+[OperatorGenerationDependency(typeof(StereoCalibrationImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Helpers))]
 [InputPort("LeftImage", "左目图像", PortDataType.Image, IsRequired = true, Description = "SinglePair 单对预览模式下的左相机输入图像（分辨率须与右目图像完全一致）。")]
 [InputPort("RightImage", "右目图像", PortDataType.Image, IsRequired = true, Description = "SinglePair 单对预览模式下的右相机输入图像（分辨率须与左目图像完全一致）。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "左右相机并排拼接的角点检出预览或叠加了水平极线对齐参考线的立体校正可视化图像。")]
@@ -53,19 +60,36 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("BoardHeight", "Board Height", "int", DefaultValue = 6, Min = 2, Max = 30, Description = "标定板垂直方向的内角点数（棋盘格）或圆点行数（圆点阵），取值范围 2~30。")]
 [OperatorParam("SquareSize", "Square Size(mm)", "double", DefaultValue = 25.0, Min = 0.1, Max = 1000.0, Description = "相邻内角点或圆心之间的实际物理间距（单位：mm，范围 0.1~1000.0），直接决定双目基线平移向量 T 的物理尺度。")]
 [OperatorParam("Mode", "Mode", "enum", DefaultValue = "SinglePair", Options = new[] { "SinglePair|单对预览", "FolderCalibration|文件夹标定" }, Description = "运行模式：SinglePair 仅验证单对左右图像角点同步检出；FolderCalibration 读取左右目录配对图像求解完整双目标定。")]
-[OperatorParam("LeftImageFolder", "Left Image Folder", "string", DefaultValue = "", Description = "FolderCalibration 模式下存放左相机同步采集标定图像的本地文件夹路径。")]
-[OperatorParam("RightImageFolder", "Right Image Folder", "string", DefaultValue = "", Description = "FolderCalibration 模式下存放右相机同步采集标定图像的本地文件夹路径（需与左目录图像一一配对）。")]
-[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", Description = "可选的双目标定资产唯一标识字符串，用于生成候选资产标记与内容哈希。")]
+[OperatorParam("LeftImageFolder", "Left Image Folder", "string", DefaultValue = "", IsRequired = false, Description = "FolderCalibration 模式下存放左相机同步采集标定图像的本地文件夹路径。")]
+[OperatorParam("RightImageFolder", "Right Image Folder", "string", DefaultValue = "", IsRequired = false, Description = "FolderCalibration 模式下存放右相机同步采集标定图像的本地文件夹路径（需与左目录图像一一配对）。")]
+[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", IsRequired = false, Description = "可选的双目标定资产唯一标识字符串，用于生成候选资产标记与内容哈希。")]
 [OperatorParam("MinValidPairs", "Minimum Valid Pairs", "int", DefaultValue = 12, Min = 3, Max = 100, Description = "文件夹双目标定要求左右同时成功检出角点的最少有效图像对数（3~100，默认 12 对）。")]
 [OperatorParam("ZeroDisparity", "Zero Disparity", "bool", DefaultValue = false, Description = "极线校正时是否启用 CALIB_ZERO_DISPARITY 使左右校正后图像的主点（cx, cy）处于相同像素坐标。")]
 [OperatorParam("Alpha", "Alpha (0=Crop, 1=Preserve)", "double", DefaultValue = 0.0, Min = -1.0, Max = 1.0, Description = "立体校正自由缩放系数（-1.0~1.0）：0.0 裁剪至仅保留有效像素无黑边，1.0 保留全部原始像素，-1.0 使用默认缩放。")]
+[OperatorParameterRule(
+    "LeftImageFolder",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    RequiredWhenAll = new[] { "Mode==FolderCalibration" },
+    DisabledWhenAll = new[] { "Mode!=FolderCalibration" },
+    HiddenWhenAll = new[] { "Mode!=FolderCalibration" },
+    IgnoredWhenAll = new[] { "Mode!=FolderCalibration" },
+    ReasonCode = StereoCalibrationCore.FolderParamsRuleReasonCode)]
+[OperatorParameterRule(
+    "RightImageFolder",
+    RequiredPolicy = OperatorParameterRequiredPolicy.Optional,
+    RequiredWhenAll = new[] { "Mode==FolderCalibration" },
+    DisabledWhenAll = new[] { "Mode!=FolderCalibration" },
+    HiddenWhenAll = new[] { "Mode!=FolderCalibration" },
+    IgnoredWhenAll = new[] { "Mode!=FolderCalibration" },
+    ReasonCode = StereoCalibrationCore.FolderParamsRuleReasonCode)]
+[OperatorParameterRule(
+    "MinValidPairs",
+    DisabledWhenAll = new[] { "Mode!=FolderCalibration" },
+    HiddenWhenAll = new[] { "Mode!=FolderCalibration" },
+    IgnoredWhenAll = new[] { "Mode!=FolderCalibration" },
+    ReasonCode = StereoCalibrationCore.FolderParamsRuleReasonCode)]
 public class StereoCalibrationOperator : OperatorBase
 {
-    private const double StereoMeanErrorAcceptanceThreshold = 0.35;
-    private const double CameraMeanErrorAcceptanceThreshold = 0.35;
-    private const double PerViewErrorAcceptanceThreshold = 0.60;
-    private const double EpipolarErrorAcceptanceThreshold = 0.75;
-
     public override OperatorType OperatorType => OperatorType.StereoCalibration;
 
     public StereoCalibrationOperator(ILogger<StereoCalibrationOperator> logger) : base(logger)
@@ -77,34 +101,54 @@ public class StereoCalibrationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var patternType = GetStringParam(@operator, "PatternType", "Chessboard");
-        var boardWidth = GetIntParam(@operator, "BoardWidth", 9, 2, 30);
-        var boardHeight = GetIntParam(@operator, "BoardHeight", 6, 2, 30);
-        var squareSize = GetDoubleParam(@operator, "SquareSize", 25.0, 0.1, 1000.0);
-        var mode = GetStringParam(@operator, "Mode", "SinglePair");
-        var leftFolder = GetStringParam(@operator, "LeftImageFolder", "");
-        var rightFolder = GetStringParam(@operator, "RightImageFolder", "");
-        var calibrationAssetId = GetStringParam(@operator, "CalibrationAssetId", string.Empty);
-        var minValidPairs = GetIntParam(@operator, "MinValidPairs", 12, 3, 100);
-        var zeroDisparity = GetBoolParam(@operator, "ZeroDisparity", false);
-        var alpha = GetDoubleParam(@operator, "Alpha", 0.0, -1.0, 1.0);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var patternSize = new Size(boardWidth, boardHeight);
-
-        if (mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
+        if (!StereoCalibrationCore.TryParseParameters(@operator, out var parameters, out var paramError))
         {
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!StereoCalibrationCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
+
+        var patternSize = new Size(parameters.BoardWidth, parameters.BoardHeight);
+
+        if (parameters.Mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
+        {
+            if (HasAnyStereoImageInput(inputs) &&
+                !ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var folderContractError))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure(folderContractError));
+            }
+
             return ExecuteFolderCalibration(
-                patternType, patternSize, squareSize,
-                leftFolder, rightFolder, calibrationAssetId,
-                minValidPairs, zeroDisparity, alpha, cancellationToken);
+                parameters.PatternType,
+                patternSize,
+                parameters.SquareSize,
+                parameters.LeftImageFolder,
+                parameters.RightImageFolder,
+                parameters.CalibrationAssetId,
+                parameters.MinValidPairs,
+                parameters.ZeroDisparity,
+                parameters.Alpha,
+                cancellationToken);
         }
 
         return ExecuteSinglePairCalibration(
-            inputs, patternType, patternSize, squareSize,
-            zeroDisparity, alpha, calibrationAssetId);
+            @operator,
+            inputs,
+            parameters.PatternType,
+            patternSize,
+            parameters.SquareSize,
+            parameters.ZeroDisparity,
+            parameters.Alpha,
+            parameters.CalibrationAssetId);
     }
 
     private Task<OperatorExecutionOutput> ExecuteSinglePairCalibration(
+        Operator @operator,
         Dictionary<string, object>? inputs,
         string patternType,
         Size patternSize,
@@ -113,14 +157,19 @@ public class StereoCalibrationOperator : OperatorBase
         double alpha,
         string calibrationAssetId)
     {
-        if (!TryGetInputImage(inputs, "LeftImage", out var leftWrapper) || leftWrapper == null)
+        if (!TryGetInputImage(inputs, StereoCalibrationCore.LeftImagePortName, out var leftWrapper) || leftWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Left image is required."));
         }
 
-        if (!TryGetInputImage(inputs, "RightImage", out var rightWrapper) || rightWrapper == null)
+        if (!TryGetInputImage(inputs, StereoCalibrationCore.RightImagePortName, out var rightWrapper) || rightWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Right image is required."));
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
         }
 
         var leftMat = leftWrapper.GetMat();
@@ -136,28 +185,18 @@ public class StereoCalibrationOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Left and right images must have the same size."));
         }
 
-        using var leftGray = new Mat();
-        using var rightGray = new Mat();
-
-        if (leftMat.Channels() == 1)
-            leftMat.CopyTo(leftGray);
-        else
-            Cv2.CvtColor(leftMat, leftGray, ColorConversionCodes.BGR2GRAY);
-
-        if (rightMat.Channels() == 1)
-            rightMat.CopyTo(rightGray);
-        else
-            Cv2.CvtColor(rightMat, rightGray, ColorConversionCodes.BGR2GRAY);
+        using var leftGray = ConvertToGray8U(leftMat);
+        using var rightGray = ConvertToGray8U(rightMat);
 
         // 检测标定板角点
         if (!TryFindCalibrationCorners(leftGray, patternType, patternSize, out var leftCorners) || leftCorners.Length == 0)
         {
-            return Task.FromResult(CreateFailureOutput(leftMat, "Calibration pattern not found in left image."));
+            return Task.FromResult(CreateFailureOutput(leftGray, "Calibration pattern not found in left image."));
         }
 
         if (!TryFindCalibrationCorners(rightGray, patternType, patternSize, out var rightCorners) || rightCorners.Length == 0)
         {
-            return Task.FromResult(CreateFailureOutput(leftMat, "Calibration pattern not found in right image."));
+            return Task.FromResult(CreateFailureOutput(leftGray, "Calibration pattern not found in right image."));
         }
 
         // 亚像素优化
@@ -173,45 +212,54 @@ public class StereoCalibrationOperator : OperatorBase
 
         // 单个图像对无法进行完整双目标定，只能验证角点检测
         var resultImage = CreateStereoVisualization(leftMat, rightMat, leftCorners, rightCorners, patternSize);
-
-        var bundle = new CalibrationBundleV2
+        try
         {
-            CalibrationKind = CalibrationKindV2.StereoRig,
-            TransformModel = TransformModelV2.Preview,
-            SourceFrame = "left_camera",
-            TargetFrame = "right_camera",
-            Unit = "mm",
-            ImageSize = new CalibrationImageSizeV2
+            var bundle = new CalibrationBundleV2
             {
-                Width = imageSize.Width,
-                Height = imageSize.Height
-            },
-            Quality = CalibrationBundleV2Helpers.CreatePreviewQuality(
-                new[]
+                CalibrationKind = CalibrationKindV2.StereoRig,
+                TransformModel = TransformModelV2.Preview,
+                SourceFrame = "left_camera",
+                TargetFrame = "right_camera",
+                Unit = "mm",
+                ImageSize = new CalibrationImageSizeV2
                 {
-                    "SinglePair mode is preview-only.",
-                    $"PatternType={patternType}",
-                    $"CornersLeft={leftCorners.Length}",
-                    $"CornersRight={rightCorners.Length}"
+                    Width = imageSize.Width,
+                    Height = imageSize.Height
                 },
-                sampleCount: 1),
-            ProducerOperator = nameof(StereoCalibrationOperator)
-        };
+                Quality = CalibrationBundleV2Helpers.CreatePreviewQuality(
+                    new[]
+                    {
+                        "SinglePair mode is preview-only.",
+                        $"PatternType={patternType}",
+                        $"CornersLeft={leftCorners.Length}",
+                        $"CornersRight={rightCorners.Length}",
+                        $"AlphaPolicy={StereoCalibrationCore.DescribeAlphaPolicy(alpha)}",
+                        $"ZeroDisparity={zeroDisparity}"
+                    },
+                    sampleCount: 1),
+                ProducerOperator = nameof(StereoCalibrationOperator)
+            };
 
-        var json = CalibrationBundleV2Json.Serialize(bundle);
+            var json = CalibrationBundleV2Json.Serialize(bundle);
 
-        var output = new Dictionary<string, object>
+            var output = new Dictionary<string, object>
+            {
+                { "CalibrationData", json },
+                { "Found", true },
+                { "LeftCornerCount", leftCorners.Length },
+                { "RightCornerCount", rightCorners.Length },
+                { "Accepted", false },
+                { "Message", "Single pair mode: preview only. Use FolderCalibration for accepted stereo bundle." }
+            };
+            CalibrationAssetCandidateOutput.AddTo(output, calibrationAssetId, json);
+
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, output)));
+        }
+        catch
         {
-            { "CalibrationData", json },
-            { "Found", true },
-            { "LeftCornerCount", leftCorners.Length },
-            { "RightCornerCount", rightCorners.Length },
-            { "Accepted", false },
-            { "Message", "Single pair mode: preview only. Use FolderCalibration for accepted stereo bundle." }
-        };
-        CalibrationAssetCandidateOutput.AddTo(output, calibrationAssetId, json);
-
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, output)));
+            resultImage.Dispose();
+            throw;
+        }
     }
 
     private Task<OperatorExecutionOutput> ExecuteFolderCalibration(
@@ -268,22 +316,39 @@ public class StereoCalibrationOperator : OperatorBase
 
             try
             {
-                using var leftImg = Cv2.ImRead(pair.LeftFile, ImreadModes.Grayscale);
-                using var rightImg = Cv2.ImRead(pair.RightFile, ImreadModes.Grayscale);
+                using var leftRaw = Cv2.ImRead(pair.LeftFile, ImreadModes.Unchanged);
+                using var rightRaw = Cv2.ImRead(pair.RightFile, ImreadModes.Unchanged);
 
-                if (leftImg.Empty() || rightImg.Empty())
+                if (leftRaw.Empty() || rightRaw.Empty())
                 {
                     failedPairKeys.Add(pair.StableKey);
                     Logger.LogWarning("Failed to load image pair {Index}: {Left}, {Right}", i, pair.LeftFile, pair.RightFile);
                     continue;
                 }
 
-                if (leftImg.Size() != rightImg.Size())
+                if (leftRaw.Size() != rightRaw.Size())
                 {
                     failedPairKeys.Add(pair.StableKey);
-                    Logger.LogWarning("Image sizes do not match for stereo pair {Key}: {LeftSize} vs {RightSize}", pair.StableKey, leftImg.Size(), rightImg.Size());
+                    Logger.LogWarning("Image sizes do not match for stereo pair {Key}: {LeftSize} vs {RightSize}", pair.StableKey, leftRaw.Size(), rightRaw.Size());
                     continue;
                 }
+
+                if (!TryValidateImageMatForCalibration(leftRaw, Path.GetFileName(pair.LeftFile), out var leftMatError))
+                {
+                    failedPairKeys.Add($"{pair.StableKey} ({leftMatError})");
+                    Logger.LogWarning("Rejected left calibration image for stereo pair {Key}: {Error}", pair.StableKey, leftMatError);
+                    continue;
+                }
+
+                if (!TryValidateImageMatForCalibration(rightRaw, Path.GetFileName(pair.RightFile), out var rightMatError))
+                {
+                    failedPairKeys.Add($"{pair.StableKey} ({rightMatError})");
+                    Logger.LogWarning("Rejected right calibration image for stereo pair {Key}: {Error}", pair.StableKey, rightMatError);
+                    continue;
+                }
+
+                using var leftImg = ConvertToGray8U(leftRaw);
+                using var rightImg = ConvertToGray8U(rightRaw);
 
                 if (imageSize == default)
                 {
@@ -386,47 +451,63 @@ public class StereoCalibrationOperator : OperatorBase
         var resultImage = CreateCalibrationResultVisualization(
             successfulPairs[0].LeftFile, successfulPairs[0].RightFile, calibrationResult, rectificationResult);
 
-        // 将标定矩阵转换为纯托管数组，重映射表包装为引用计数托管的 ImageWrapper，彻底清零裸 Mat 泄漏
-        var leftMap1Wrapper = new ImageWrapper(rectificationResult.DetachLeftMap1());
-        var leftMap2Wrapper = new ImageWrapper(rectificationResult.DetachLeftMap2());
-        var rightMap1Wrapper = new ImageWrapper(rectificationResult.DetachRightMap1());
-        var rightMap2Wrapper = new ImageWrapper(rectificationResult.DetachRightMap2());
-
-        var outputData = new Dictionary<string, object>
+        ImageWrapper? leftMap1Wrapper = null;
+        ImageWrapper? leftMap2Wrapper = null;
+        ImageWrapper? rightMap1Wrapper = null;
+        ImageWrapper? rightMap2Wrapper = null;
+        try
         {
-            { "CalibrationData", json },
-            { "Accepted", quality.Accepted },
-            { "CameraMatrixLeft", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.CameraMatrixLeft) },
-            { "DistCoeffsLeft", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.DistCoeffsLeft) },
-            { "CameraMatrixRight", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.CameraMatrixRight) },
-            { "DistCoeffsRight", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.DistCoeffsRight) },
-            { "RotationMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.RotationMatrix) },
-            { "TranslationVector", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.TranslationVector) },
-            { "EssentialMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.EssentialMatrix) },
-            { "FundamentalMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.FundamentalMatrix) },
-            { "LeftMap1", leftMap1Wrapper },
-            { "LeftMap2", leftMap2Wrapper },
-            { "RightMap1", rightMap1Wrapper },
-            { "RightMap2", rightMap2Wrapper },
-            { "LeftRectifiedRoi", rectificationResult.LeftValidRoi },
-            { "RightRectifiedRoi", rectificationResult.RightValidRoi },
-            { "ReprojectionErrorLeft", calibrationResult.ReprojectionErrorLeft },
-            { "ReprojectionErrorRight", calibrationResult.ReprojectionErrorRight },
-            { "ReprojectionErrorStereo", calibrationResult.ReprojectionErrorStereo },
-            { "MaxPerViewErrorLeft", calibrationResult.MaxPerViewErrorLeft },
-            { "MaxPerViewErrorRight", calibrationResult.MaxPerViewErrorRight },
-            { "MaxPerViewError", quality.MaxError },
-            { "EpipolarError", calibrationResult.EpipolarError },
-            { "ValidPairs", objectPointsList.Count },
-            { "TotalPairs", filePairs.Length },
-            { "FailedPairs", failedPairKeys.Count },
-            { "Message", quality.Accepted
-                ? $"Stereo calibration accepted. Valid pairs: {objectPointsList.Count}/{filePairs.Length}, Stereo RMS: {calibrationResult.ReprojectionErrorStereo:F4}"
-                : $"Stereo calibration completed but did not pass quality acceptance. Valid pairs: {objectPointsList.Count}/{filePairs.Length}, Stereo RMS: {calibrationResult.ReprojectionErrorStereo:F4}, Max per-view: {quality.MaxError:F4}" }
-        };
-        CalibrationAssetCandidateOutput.AddTo(outputData, calibrationAssetId, json);
+            // 将标定矩阵转换为纯托管数组，重映射表包装为引用计数托管的 ImageWrapper，彻底清零裸 Mat 泄漏
+            leftMap1Wrapper = new ImageWrapper(rectificationResult.DetachLeftMap1());
+            leftMap2Wrapper = new ImageWrapper(rectificationResult.DetachLeftMap2());
+            rightMap1Wrapper = new ImageWrapper(rectificationResult.DetachRightMap1());
+            rightMap2Wrapper = new ImageWrapper(rectificationResult.DetachRightMap2());
 
-        return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData)));
+            var outputData = new Dictionary<string, object>
+            {
+                { "CalibrationData", json },
+                { "Accepted", quality.Accepted },
+                { "CameraMatrixLeft", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.CameraMatrixLeft) },
+                { "DistCoeffsLeft", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.DistCoeffsLeft) },
+                { "CameraMatrixRight", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.CameraMatrixRight) },
+                { "DistCoeffsRight", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.DistCoeffsRight) },
+                { "RotationMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.RotationMatrix) },
+                { "TranslationVector", CalibrationBundleV2Helpers.ToFlatVector(calibrationResult.TranslationVector) },
+                { "EssentialMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.EssentialMatrix) },
+                { "FundamentalMatrix", CalibrationBundleV2Helpers.ToJaggedMatrix(calibrationResult.FundamentalMatrix) },
+                { "LeftMap1", leftMap1Wrapper },
+                { "LeftMap2", leftMap2Wrapper },
+                { "RightMap1", rightMap1Wrapper },
+                { "RightMap2", rightMap2Wrapper },
+                { "LeftRectifiedRoi", rectificationResult.LeftValidRoi },
+                { "RightRectifiedRoi", rectificationResult.RightValidRoi },
+                { "ReprojectionErrorLeft", calibrationResult.ReprojectionErrorLeft },
+                { "ReprojectionErrorRight", calibrationResult.ReprojectionErrorRight },
+                { "ReprojectionErrorStereo", calibrationResult.ReprojectionErrorStereo },
+                { "MaxPerViewErrorLeft", calibrationResult.MaxPerViewErrorLeft },
+                { "MaxPerViewErrorRight", calibrationResult.MaxPerViewErrorRight },
+                { "MaxPerViewError", quality.MaxError },
+                { "EpipolarError", calibrationResult.EpipolarError },
+                { "ValidPairs", objectPointsList.Count },
+                { "TotalPairs", filePairs.Length },
+                { "FailedPairs", failedPairKeys.Count },
+                { "Message", quality.Accepted
+                    ? $"Stereo calibration accepted. Valid pairs: {objectPointsList.Count}/{filePairs.Length}, Stereo RMS: {calibrationResult.ReprojectionErrorStereo:F4}"
+                    : $"Stereo calibration completed but did not pass quality acceptance. Valid pairs: {objectPointsList.Count}/{filePairs.Length}, Stereo RMS: {calibrationResult.ReprojectionErrorStereo:F4}, Max per-view: {quality.MaxError:F4}" }
+            };
+            CalibrationAssetCandidateOutput.AddTo(outputData, calibrationAssetId, json);
+
+            return Task.FromResult(OperatorExecutionOutput.Success(CreateImageOutput(resultImage, outputData)));
+        }
+        catch
+        {
+            leftMap1Wrapper?.Dispose();
+            leftMap2Wrapper?.Dispose();
+            rightMap1Wrapper?.Dispose();
+            rightMap2Wrapper?.Dispose();
+            resultImage.Dispose();
+            throw;
+        }
     }
 
     private StereoCalibrationResult PerformStereoCalibration(
@@ -489,7 +570,6 @@ public class StereoCalibrationOperator : OperatorBase
                 new TermCriteria(CriteriaTypes.Eps | CriteriaTypes.MaxIter, 100, 1e-5));
 
             result.ReprojectionErrorStereo = stereoRms;
-            result.Success = true;
             result.CameraMatrixLeft.Dispose();
             result.DistCoeffsLeft.Dispose();
             result.CameraMatrixRight.Dispose();
@@ -498,6 +578,19 @@ public class StereoCalibrationOperator : OperatorBase
             result.DistCoeffsLeft = CreateDoubleVector(distCoeffsLeft);
             result.CameraMatrixRight = CreateDoubleMatrix(cameraMatrixRight);
             result.DistCoeffsRight = CreateDoubleVector(distCoeffsRight);
+
+            if (!double.IsFinite(stereoRms) || stereoRms < 0.0 ||
+                !IsFiniteDoubleMat(result.CameraMatrixLeft) ||
+                !IsFiniteDoubleMat(result.DistCoeffsLeft) ||
+                !IsFiniteDoubleMat(result.CameraMatrixRight) ||
+                !IsFiniteDoubleMat(result.DistCoeffsRight) ||
+                !IsFiniteDoubleMat(result.RotationMatrix) ||
+                !IsFiniteDoubleMat(result.TranslationVector) ||
+                !IsFiniteDoubleMat(result.EssentialMatrix) ||
+                !IsFiniteDoubleMat(result.FundamentalMatrix))
+            {
+                throw new InvalidOperationException("Stereo calibration produced non-finite matrices or RMS error.");
+            }
 
             // 计算单独的重投影误差
             var leftStats = CalculateReprojectionStats(
@@ -515,6 +608,17 @@ public class StereoCalibrationOperator : OperatorBase
             // 计算极线误差
             result.EpipolarError = CalculateEpipolarError(
                 leftImagePoints, rightImagePoints, result.FundamentalMatrix);
+
+            if (!double.IsFinite(result.ReprojectionErrorLeft) || result.ReprojectionErrorLeft < 0.0 ||
+                !double.IsFinite(result.ReprojectionErrorRight) || result.ReprojectionErrorRight < 0.0 ||
+                !double.IsFinite(result.MaxPerViewErrorLeft) || result.MaxPerViewErrorLeft < 0.0 ||
+                !double.IsFinite(result.MaxPerViewErrorRight) || result.MaxPerViewErrorRight < 0.0 ||
+                !double.IsFinite(result.EpipolarError) || result.EpipolarError < 0.0)
+            {
+                throw new InvalidOperationException("Stereo calibration produced non-finite reprojection or epipolar error metrics.");
+            }
+
+            result.Success = true;
         }
         catch (Exception ex)
         {
@@ -723,6 +827,15 @@ public class StereoCalibrationOperator : OperatorBase
                 result.RightMap1,
                 result.RightMap2);
 
+            if (!IsFiniteDoubleMat(result.LeftRotation) ||
+                !IsFiniteDoubleMat(result.RightRotation) ||
+                !IsFiniteDoubleMat(result.LeftProjection) ||
+                !IsFiniteDoubleMat(result.RightProjection) ||
+                !IsFiniteDoubleMat(result.DisparityToDepth))
+            {
+                throw new InvalidOperationException("Stereo rectification produced non-finite projection or disparity-to-depth matrices.");
+            }
+
             result.Success = true;
         }
         catch (Exception ex)
@@ -785,27 +898,39 @@ public class StereoCalibrationOperator : OperatorBase
                 }
 
                 var viewError = 0.0;
+                var viewNonFinite = false;
                 for (var j = 0; j < projected.Length; j++)
                 {
                     var error = Math.Sqrt(
                         Math.Pow(projected[j].X - original[j].X, 2) +
                         Math.Pow(projected[j].Y - original[j].Y, 2));
+                    if (!double.IsFinite(error) || error < 0.0)
+                    {
+                        viewNonFinite = true;
+                        break;
+                    }
+
                     totalError += error;
                     viewError += error;
                     totalPoints++;
                 }
 
-                perViewErrors.Add(viewError / projected.Length);
+                perViewErrors.Add(viewNonFinite ? double.PositiveInfinity : viewError / projected.Length);
             }
 
-            var finiteErrors = perViewErrors.Where(double.IsFinite).ToArray();
-            var meanError = totalPoints > 0 ? totalError / totalPoints : double.PositiveInfinity;
-            var maxError = finiteErrors.Length > 0 ? finiteErrors.Max() : double.PositiveInfinity;
+            var hasNonFiniteView = perViewErrors.Count == 0 ||
+                                   perViewErrors.Any(e => !double.IsFinite(e) || e < 0.0);
+            var meanError = !hasNonFiniteView && totalPoints > 0 && double.IsFinite(totalError)
+                ? totalError / totalPoints
+                : double.PositiveInfinity;
+            var maxError = hasNonFiniteView
+                ? double.PositiveInfinity
+                : perViewErrors.Max();
             return new ReprojectionErrorStats(meanError, maxError, perViewErrors);
         }
         catch
         {
-            return new ReprojectionErrorStats(-1.0, double.PositiveInfinity, Array.Empty<double>());
+            return new ReprojectionErrorStats(double.PositiveInfinity, double.PositiveInfinity, Array.Empty<double>());
         }
     }
 
@@ -883,20 +1008,31 @@ public class StereoCalibrationOperator : OperatorBase
                         }
                     }
 
-                    // 点到极线的距离
-                    var distance = Math.Abs(line[0] * right[j].X + line[1] * right[j].Y + line[2]) /
-                                   Math.Sqrt(line[0] * line[0] + line[1] * line[1]);
+                    // 点到极线的距离（防退化基础矩阵导致极线法向量分母为 0）
+                    var denom = Math.Sqrt(line[0] * line[0] + line[1] * line[1]);
+                    if (!double.IsFinite(denom) || denom <= 1e-12)
+                    {
+                        return double.PositiveInfinity;
+                    }
+
+                    var distance = Math.Abs(line[0] * right[j].X + line[1] * right[j].Y + line[2]) / denom;
+                    if (!double.IsFinite(distance) || distance < 0.0)
+                    {
+                        return double.PositiveInfinity;
+                    }
 
                     totalError += distance;
                     totalPoints++;
                 }
             }
 
-            return totalPoints > 0 ? totalError / totalPoints : 0.0;
+            return totalPoints > 0 && double.IsFinite(totalError)
+                ? totalError / totalPoints
+                : double.PositiveInfinity;
         }
         catch
         {
-            return -1.0;
+            return double.PositiveInfinity;
         }
     }
 
@@ -905,52 +1041,68 @@ public class StereoCalibrationOperator : OperatorBase
         Point2f[] leftCorners, Point2f[] rightCorners,
         Size patternSize)
     {
-        // 创建并排显示
+        // 创建并排显示（确保非 8U / 4 通道输入安全转换为 CV_8UC3）
         var result = new Mat(Math.Max(leftMat.Height, rightMat.Height),
-            leftMat.Width + rightMat.Width, MatType.CV_8UC3);
-
-        using var leftColor = leftMat.Channels() == 1
-            ? new Mat()
-            : leftMat.Clone();
-        if (leftMat.Channels() == 1)
-            Cv2.CvtColor(leftMat, leftColor, ColorConversionCodes.GRAY2BGR);
-
-        using var rightColor = rightMat.Channels() == 1
-            ? new Mat()
-            : rightMat.Clone();
-        if (rightMat.Channels() == 1)
-            Cv2.CvtColor(rightMat, rightColor, ColorConversionCodes.GRAY2BGR);
-
-        using (var leftRoi = result[new Rect(0, 0, leftMat.Width, leftMat.Height)])
+            leftMat.Width + rightMat.Width, MatType.CV_8UC3, Scalar.Black);
+        try
         {
-            leftColor.CopyTo(leftRoi);
-        }
+            using var leftColor = ConvertToBgr8U(leftMat);
+            using var rightColor = ConvertToBgr8U(rightMat);
 
-        using (var rightRoi = result[new Rect(leftMat.Width, 0, rightMat.Width, rightMat.Height)])
+            using (var leftRoi = result.SubMat(new Rect(0, 0, leftMat.Width, leftMat.Height)))
+            {
+                leftColor.CopyTo(leftRoi);
+            }
+
+            using (var rightRoi = result.SubMat(new Rect(leftMat.Width, 0, rightMat.Width, rightMat.Height)))
+            {
+                rightColor.CopyTo(rightRoi);
+            }
+
+            // 绘制角点（过滤非有限坐标，并使用局部 SubMat 防止超宽拼接画布触发 XY_SHIFT=16 截断）
+            foreach (var corner in leftCorners)
+            {
+                if (!float.IsFinite(corner.X) || !float.IsFinite(corner.Y))
+                {
+                    continue;
+                }
+
+                DrawSafeCircle(result, (int)Math.Round(corner.X), (int)Math.Round(corner.Y), 3, new Scalar(0, 0, 255), -1);
+            }
+
+            foreach (var corner in rightCorners)
+            {
+                if (!float.IsFinite(corner.X) || !float.IsFinite(corner.Y))
+                {
+                    continue;
+                }
+
+                DrawSafeCircle(result, (int)Math.Round(corner.X) + leftMat.Width, (int)Math.Round(corner.Y), 3, new Scalar(0, 0, 255), -1);
+            }
+
+            // 绘制连接线（验证极线对齐前的匹配，递归二分防 XY_SHIFT=16 溢出回绕）
+            for (int i = 0; i < Math.Min(leftCorners.Length, rightCorners.Length); i += 5)
+            {
+                if (!float.IsFinite(leftCorners[i].X) || !float.IsFinite(leftCorners[i].Y) ||
+                    !float.IsFinite(rightCorners[i].X) || !float.IsFinite(rightCorners[i].Y))
+                {
+                    continue;
+                }
+
+                var x1 = (int)Math.Round(leftCorners[i].X);
+                var y1 = (int)Math.Round(leftCorners[i].Y);
+                var x2 = (int)Math.Round(rightCorners[i].X) + leftMat.Width;
+                var y2 = (int)Math.Round(rightCorners[i].Y);
+                DrawSafeLineSegment(result, x1, y1, x2, y2, new Scalar(0, 255, 0), 1);
+            }
+
+            return result;
+        }
+        catch
         {
-            rightColor.CopyTo(rightRoi);
+            result.Dispose();
+            throw;
         }
-
-        // 绘制角点
-        foreach (var corner in leftCorners)
-        {
-            Cv2.Circle(result, (Point)corner, 3, new Scalar(0, 0, 255), -1);
-        }
-
-        foreach (var corner in rightCorners)
-        {
-            Cv2.Circle(result, new Point((int)corner.X + leftMat.Width, (int)corner.Y), 3, new Scalar(0, 0, 255), -1);
-        }
-
-        // 绘制连接线（验证极线对齐前的匹配）
-        for (int i = 0; i < Math.Min(leftCorners.Length, rightCorners.Length); i += 5)
-        {
-            var pt1 = new Point((int)leftCorners[i].X, (int)leftCorners[i].Y);
-            var pt2 = new Point((int)rightCorners[i].X + leftMat.Width, (int)rightCorners[i].Y);
-            Cv2.Line(result, pt1, pt2, new Scalar(0, 255, 0), 1);
-        }
-
-        return result;
     }
 
     private Mat CreateCalibrationResultVisualization(
@@ -959,13 +1111,18 @@ public class StereoCalibrationOperator : OperatorBase
     {
         try
         {
-            using var leftImg = Cv2.ImRead(leftFirstFile, ImreadModes.Color);
-            using var rightImg = Cv2.ImRead(rightFirstFile, ImreadModes.Color);
+            using var leftRaw = Cv2.ImRead(leftFirstFile, ImreadModes.Unchanged);
+            using var rightRaw = Cv2.ImRead(rightFirstFile, ImreadModes.Unchanged);
 
-            if (leftImg.Empty() || rightImg.Empty())
+            if (leftRaw.Empty() || rightRaw.Empty() ||
+                !TryValidateImageMatForCalibration(leftRaw, Path.GetFileName(leftFirstFile), out _) ||
+                !TryValidateImageMatForCalibration(rightRaw, Path.GetFileName(rightFirstFile), out _))
             {
                 return new Mat(480, 640, MatType.CV_8UC3, Scalar.Black);
             }
+
+            using var leftImg = ConvertToBgr8U(leftRaw);
+            using var rightImg = ConvertToBgr8U(rightRaw);
 
             // 应用校正映射
             using var leftRectified = new Mat();
@@ -975,30 +1132,39 @@ public class StereoCalibrationOperator : OperatorBase
             Cv2.Remap(rightImg, rightRectified, rect.RightMap1!, rect.RightMap2!, InterpolationFlags.Linear);
 
             // 创建并排显示
-            var result = new Mat(leftRectified.Height, leftRectified.Width * 2, MatType.CV_8UC3);
-            using (var leftRoi = result[new Rect(0, 0, leftRectified.Width, leftRectified.Height)])
+            var result = new Mat(leftRectified.Height, leftRectified.Width * 2, MatType.CV_8UC3, Scalar.Black);
+            try
             {
-                leftRectified.CopyTo(leftRoi);
-            }
+                using (var leftRoi = result.SubMat(new Rect(0, 0, leftRectified.Width, leftRectified.Height)))
+                {
+                    leftRectified.CopyTo(leftRoi);
+                }
 
-            using (var rightRoi = result[new Rect(leftRectified.Width, 0, rightRectified.Width, rightRectified.Height)])
+                using (var rightRoi = result.SubMat(new Rect(leftRectified.Width, 0, rightRectified.Width, rightRectified.Height)))
+                {
+                    rightRectified.CopyTo(rightRoi);
+                }
+
+                // 绘制水平线验证极线对齐（线段二分 + 局部 SubMat 防超宽拼接图 XY_SHIFT=16 截断）
+                var maxX = Math.Max(0, result.Width - 1);
+                for (int y = 0; y < result.Height; y += 30)
+                {
+                    DrawSafeLineSegment(result, 0, y, maxX, y, new Scalar(0, 255, 255), 1);
+                }
+
+                // 添加信息文本
+                DrawSafeText(result, $"Stereo RMS: {calib.ReprojectionErrorStereo:F3}",
+                    new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 255, 0), 2);
+                DrawSafeText(result, $"Epi Error: {calib.EpipolarError:F3}px",
+                    new Point(10, 60), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 255, 0), 2);
+
+                return result;
+            }
+            catch
             {
-                rightRectified.CopyTo(rightRoi);
+                result.Dispose();
+                throw;
             }
-
-            // 绘制水平线验证极线对齐
-            for (int y = 0; y < result.Height; y += 30)
-            {
-                Cv2.Line(result, new Point(0, y), new Point(result.Width, y), new Scalar(0, 255, 255), 1);
-            }
-
-            // 添加信息文本
-            Cv2.PutText(result, $"Stereo RMS: {calib.ReprojectionErrorStereo:F3}",
-                new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 255, 0), 2);
-            Cv2.PutText(result, $"Epi Error: {calib.EpipolarError:F3}px",
-                new Point(10, 60), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 255, 0), 2);
-
-            return result;
         }
         catch
         {
@@ -1059,23 +1225,319 @@ public class StereoCalibrationOperator : OperatorBase
 
     private OperatorExecutionOutput CreateFailureOutput(Mat input, string message)
     {
-        var output = input.Clone();
-        Cv2.PutText(output, $"NG: {message}", new Point(10, 30),
-            HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
-
-        return OperatorExecutionOutput.Success(CreateImageOutput(output, new Dictionary<string, object>
+        var output = ConvertToBgr8U(input);
+        try
         {
-            { "Found", false },
-            { "Message", message }
-        }));
+            DrawSafeText(output, $"NG: {message}", new Point(10, 30),
+                HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 0, 255), 2);
+
+            return OperatorExecutionOutput.Success(CreateImageOutput(output, new Dictionary<string, object>
+            {
+                { "Found", false },
+                { "Message", message }
+            }));
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
+
+    private static bool HasAnyStereoImageInput(Dictionary<string, object>? inputs)
+    {
+        if (inputs is null || inputs.Count == 0)
+        {
+            return false;
+        }
+
+        return inputs.ContainsKey(StereoCalibrationCore.LeftImagePortName) ||
+               inputs.ContainsKey(StereoCalibrationCore.RightImagePortName);
+    }
+
+    private static Mat ConvertToGray8U(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+
+        if (depth == MatType.CV_8U && channels == 1)
+        {
+            return src.Clone();
+        }
+
+        using var luma = ExtractLumaMat(src);
+        return QuantizeLumaTo8U(luma);
+    }
+
+    private static Mat ConvertToBgr8U(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+
+        if (depth == MatType.CV_8U)
+        {
+            if (channels == 3)
+                return src.Clone();
+
+            var bgr = new Mat();
+            try
+            {
+                if (channels == 1)
+                    Cv2.CvtColor(src, bgr, ColorConversionCodes.GRAY2BGR);
+                else if (channels == 4)
+                    Cv2.CvtColor(src, bgr, ColorConversionCodes.BGRA2BGR);
+                else
+                    throw new NotSupportedException($"Unsupported channel count: {channels}.");
+                return bgr;
+            }
+            catch
+            {
+                bgr.Dispose();
+                throw;
+            }
+        }
+
+        using var gray8 = ConvertToGray8U(src);
+        var color = new Mat();
+        try
+        {
+            Cv2.CvtColor(gray8, color, ColorConversionCodes.GRAY2BGR);
+            return color;
+        }
+        catch
+        {
+            color.Dispose();
+            throw;
+        }
+    }
+
+    private static bool TryValidateImageMatForCalibration(Mat mat, string label, out string error)
+    {
+        if (mat.Empty())
+        {
+            error = $"[IMAGE_EMPTY] {label} is empty.";
+            return false;
+        }
+
+        var channels = mat.Channels();
+        if (channels != 1 && channels != 3 && channels != 4)
+        {
+            error = $"[IMAGE_CHANNELS_UNSUPPORTED] {label} does not support {channels} channels (only 1, 3, or 4 channels are supported).";
+            return false;
+        }
+
+        var depth = mat.Depth();
+        var supportedDepth = depth == MatType.CV_8U ||
+                             depth == MatType.CV_16U ||
+                             depth == MatType.CV_16S ||
+                             depth == MatType.CV_32F ||
+                             depth == MatType.CV_64F;
+        if (!supportedDepth)
+        {
+            error = $"[IMAGE_DEPTH_UNSUPPORTED] {label} does not support depth {depth}.";
+            return false;
+        }
+
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(mat, quiet: true))
+        {
+            error = $"[IMAGE_NONFINITE_INPUT] {label} contains NaN or Infinity values.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static bool IsFiniteDoubleMat(Mat? mat)
+    {
+        if (mat is null || mat.Empty())
+        {
+            return false;
+        }
+
+        return Cv2.CheckRange(mat, quiet: true);
+    }
+
+    private static Mat ExtractLumaMat(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+
+        if (channels == 1)
+        {
+            return src.Clone();
+        }
+
+        if (channels != 3 && channels != 4)
+        {
+            throw new NotSupportedException($"Unsupported channel count for stereo calibration: {channels}.");
+        }
+
+        // CV_16S and CV_64F are NOT supported by Cv2.CvtColor; use Cv2.Split + BT.601 directly.
+        if (depth == MatType.CV_16S || depth == MatType.CV_64F)
+        {
+            var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+            Mat[]? ch = null;
+            Mat? luma = null;
+            try
+            {
+                Cv2.Split(src, out ch);
+                using var b = new Mat();
+                using var g = new Mat();
+                using var r = new Mat();
+                ch[0].ConvertTo(b, targetType, 0.114);
+                ch[1].ConvertTo(g, targetType, 0.587);
+                ch[2].ConvertTo(r, targetType, 0.299);
+                luma = new Mat();
+                Cv2.Add(b, g, luma);
+                Cv2.Add(luma, r, luma);
+                return luma;
+            }
+            catch
+            {
+                luma?.Dispose();
+                throw;
+            }
+            finally
+            {
+                if (ch is not null)
+                {
+                    for (var i = 0; i < ch.Length; i++)
+                    {
+                        ch[i]?.Dispose();
+                    }
+                }
+            }
+        }
+
+        var gray = new Mat();
+        try
+        {
+            Cv2.CvtColor(
+                src,
+                gray,
+                channels == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
+            return gray;
+        }
+        catch
+        {
+            gray.Dispose();
+            throw;
+        }
+    }
+
+    private static Mat QuantizeLumaTo8U(Mat luma)
+    {
+        if (luma.Type() == MatType.CV_8UC1)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        var gray8 = new Mat();
+        try
+        {
+            if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+                return gray8;
+            }
+
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+                return gray8;
+            }
+
+            // Overflow-safe half-scaling for extreme CV_64F dynamic ranges (e.g. ±1e308).
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsFinite(halfRange) && double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                return gray8;
+            }
+
+            Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            return gray8;
+        }
+        catch
+        {
+            gray8.Dispose();
+            throw;
+        }
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        foreach (var seg in StereoCalibrationCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+                continue;
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeCircle(Mat canvas, int cx, int cy, int radius, Scalar color, int thickness)
+    {
+        var pad = Math.Max(2, radius + Math.Max(1, thickness));
+        var minX = Math.Max(0, cx - pad);
+        var minY = Math.Max(0, cy - pad);
+        var maxX = Math.Min(canvas.Width, cx + pad + 1);
+        var maxY = Math.Min(canvas.Height, cy + pad + 1);
+        if (maxX <= minX || maxY <= minY)
+            return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.Circle(local, new Point(cx - minX, cy - minY), radius, color, thickness);
+    }
+
+    private static void DrawSafeText(Mat canvas, string text, Point org, HersheyFonts fontFace, double fontScale, Scalar color, int thickness)
+    {
+        var size = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, org.X - pad);
+        var minY = Math.Max(0, org.Y - size.Height - pad);
+        var maxX = Math.Min(canvas.Width, org.X + size.Width + pad);
+        var maxY = Math.Min(canvas.Height, org.Y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+            return;
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(org.X - minX, org.Y - minY), fontFace, fontScale, color, thickness);
     }
 
     private static string[] GetImageFiles(string folder)
     {
-        return Directory.GetFiles(folder, "*.png")
-            .Concat(Directory.GetFiles(folder, "*.jpg"))
-            .Concat(Directory.GetFiles(folder, "*.jpeg"))
-            .Concat(Directory.GetFiles(folder, "*.bmp"))
+        return Directory.GetFiles(folder, "*.*")
+            .Where(path =>
+            {
+                var ext = Path.GetExtension(path);
+                return ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".tif", StringComparison.OrdinalIgnoreCase) ||
+                       ext.Equals(".tiff", StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
@@ -1085,87 +1547,7 @@ public class StereoCalibrationOperator : OperatorBase
         out StereoImagePair[] pairs,
         out string error)
     {
-        pairs = Array.Empty<StereoImagePair>();
-        error = string.Empty;
-
-        if (!TryIndexStereoFiles(leftFiles, "Left", out var leftIndex, out error) ||
-            !TryIndexStereoFiles(rightFiles, "Right", out var rightIndex, out error))
-        {
-            return false;
-        }
-
-        var missingOnRight = leftIndex.Keys.Except(rightIndex.Keys, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        var missingOnLeft = rightIndex.Keys.Except(leftIndex.Keys, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (missingOnRight.Length > 0 || missingOnLeft.Length > 0)
-        {
-            error = $"Stereo pair mismatch detected. Missing on right: {JoinKeys(missingOnRight)}. Missing on left: {JoinKeys(missingOnLeft)}.";
-            return false;
-        }
-
-        pairs = leftIndex.Keys
-            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
-            .Select(key => new StereoImagePair(key, leftIndex[key], rightIndex[key]))
-            .ToArray();
-
-        return true;
-    }
-
-    private static bool TryIndexStereoFiles(
-        IReadOnlyList<string> files,
-        string side,
-        out Dictionary<string, string> index,
-        out string error)
-    {
-        index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        error = string.Empty;
-
-        foreach (var file in files)
-        {
-            var stableKey = CreateStablePairKey(Path.GetFileNameWithoutExtension(file));
-            if (index.TryGetValue(stableKey, out var existing))
-            {
-                error = $"{side} folder contains duplicate stereo key '{stableKey}' from '{Path.GetFileName(existing)}' and '{Path.GetFileName(file)}'.";
-                return false;
-            }
-
-            index[stableKey] = file;
-        }
-
-        return true;
-    }
-
-    private static string CreateStablePairKey(string? baseName)
-    {
-        if (string.IsNullOrWhiteSpace(baseName))
-        {
-            return string.Empty;
-        }
-
-        var tokens = baseName
-            .Split(new[] { '_', '-', '.', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(token => !IsStereoSideToken(token))
-            .Select(token => token.ToLowerInvariant())
-            .ToArray();
-
-        return tokens.Length == 0
-            ? baseName.Trim().ToLowerInvariant()
-            : string.Join("_", tokens);
-    }
-
-    private static bool IsStereoSideToken(string token)
-    {
-        return token.Equals("left", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("right", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("l", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("r", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("cam0", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("cam1", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("camera0", StringComparison.OrdinalIgnoreCase) ||
-               token.Equals("camera1", StringComparison.OrdinalIgnoreCase);
+        return StereoCalibrationCore.TryCreateStereoFilePairs(leftFiles, rightFiles, out pairs, out error);
     }
 
     private static void DisposeMatList(IEnumerable<Mat> mats)
@@ -1189,10 +1571,8 @@ public class StereoCalibrationOperator : OperatorBase
         }
     }
 
-    private static string JoinKeys(IReadOnlyList<string> keys)
-    {
-        return keys.Count == 0 ? "none" : string.Join(", ", keys.Take(10));
-    }
+    private static string JoinKeys(IReadOnlyList<string> keys) =>
+        StereoCalibrationCore.JoinKeys(keys);
 
     private static CalibrationQualityV2 EvaluateStereoCalibrationQuality(
         string patternType,
@@ -1210,77 +1590,22 @@ public class StereoCalibrationOperator : OperatorBase
         IReadOnlyList<string> pairKeys,
         IReadOnlyList<string>? failedPairKeys)
     {
-        var diagnostics = new List<string>
-        {
-            $"PatternType={patternType}",
-            $"Board={patternSize.Width}x{patternSize.Height}",
-            $"SquareSize={squareSize.ToString("G17", System.Globalization.CultureInfo.InvariantCulture)}",
-            $"ValidPairs={validPairs}",
-            $"TotalPairs={totalPairs}",
-            $"FailedPairs={failedPairKeys?.Count ?? 0}",
-            $"StereoRms={stereoMeanError:F4}",
-            $"LeftMeanError={leftMeanError:F4}",
-            $"RightMeanError={rightMeanError:F4}",
-            $"EpipolarError={epipolarError:F4}"
-        };
-
-        if (failedPairKeys is { Count: > 0 })
-        {
-            diagnostics.Add($"Rejected samples: {JoinKeys(failedPairKeys)}");
-        }
-
-        var maxPerViewErrorLeft = leftPerViewErrors.Count > 0 ? leftPerViewErrors.Max() : 0.0;
-        var maxPerViewErrorRight = rightPerViewErrors.Count > 0 ? rightPerViewErrors.Max() : 0.0;
-        var maxPerViewError = Math.Max(maxPerViewErrorLeft, maxPerViewErrorRight);
-        diagnostics.Add($"MaxPerViewError={maxPerViewError:F4}");
-
-        var perViewOutliers = pairKeys
-            .Select((key, index) => new
-            {
-                Key = key,
-                Error = Math.Max(
-                    index < leftPerViewErrors.Count ? leftPerViewErrors[index] : double.PositiveInfinity,
-                    index < rightPerViewErrors.Count ? rightPerViewErrors[index] : double.PositiveInfinity)
-            })
-            .Where(item => !double.IsFinite(item.Error) || item.Error > PerViewErrorAcceptanceThreshold)
-            .OrderByDescending(item => item.Error)
-            .Take(10)
-            .Select(item => $"{item.Key}={item.Error:F4}px")
-            .ToArray();
-
-        if (perViewOutliers.Length > 0)
-        {
-            diagnostics.Add($"Per-view outliers: {string.Join(", ", perViewOutliers)}");
-        }
-
-        var metricsAreValid =
-            double.IsFinite(stereoMeanError) && stereoMeanError >= 0 &&
-            double.IsFinite(leftMeanError) && leftMeanError >= 0 &&
-            double.IsFinite(rightMeanError) && rightMeanError >= 0 &&
-            double.IsFinite(maxPerViewError) && maxPerViewError >= 0 &&
-            double.IsFinite(epipolarError) && epipolarError >= 0;
-
-        var accepted =
-            validPairs >= minValidPairs &&
-            metricsAreValid &&
-            stereoMeanError <= StereoMeanErrorAcceptanceThreshold &&
-            Math.Max(leftMeanError, rightMeanError) <= CameraMeanErrorAcceptanceThreshold &&
-            maxPerViewError <= PerViewErrorAcceptanceThreshold &&
-            epipolarError <= EpipolarErrorAcceptanceThreshold;
-
-        diagnostics.Add(accepted
-            ? "Quality gate passed."
-            : $"Quality gate failed. Thresholds: stereoMean<={StereoMeanErrorAcceptanceThreshold:F2}, cameraMean<={CameraMeanErrorAcceptanceThreshold:F2}, perView<={PerViewErrorAcceptanceThreshold:F2}, epipolar<={EpipolarErrorAcceptanceThreshold:F2}, minPairs>={minValidPairs}.");
-
-        return new CalibrationQualityV2
-        {
-            Accepted = accepted,
-            MeanError = stereoMeanError,
-            MaxError = maxPerViewError,
-            InlierCount = validPairs,
-            TotalSampleCount = totalPairs,
-            Diagnostics = diagnostics
-        };
+        return StereoCalibrationCore.EvaluateStereoCalibrationQuality(
+            patternType,
+            patternSize.Width,
+            patternSize.Height,
+            squareSize,
+            validPairs,
+            totalPairs,
+            minValidPairs,
+            stereoMeanError,
+            leftMeanError,
+            rightMeanError,
+            epipolarError,
+            leftPerViewErrors,
+            rightPerViewErrors,
+            pairKeys,
+            failedPairKeys);
     }
 
     private static bool TryFindCalibrationCorners(Mat gray, string patternType, Size patternSize, out Point2f[] corners)
@@ -1305,17 +1630,9 @@ public class StereoCalibrationOperator : OperatorBase
 
     private static Point3f[] CreateObjectPoints(Size patternSize, double squareSize)
     {
-        var points = new Point3f[patternSize.Width * patternSize.Height];
-        var index = 0;
-        for (var y = 0; y < patternSize.Height; y++)
-        {
-            for (var x = 0; x < patternSize.Width; x++)
-            {
-                points[index++] = new Point3f((float)(x * squareSize), (float)(y * squareSize), 0f);
-            }
-        }
-
-        return points;
+        return StereoCalibrationCore.CreateObjectPoints(patternSize.Width, patternSize.Height, squareSize)
+            .Select(static p => new Point3f(p.X, p.Y, p.Z))
+            .ToArray();
     }
 
     private static double[][] ToJaggedMatrix(Mat mat)
@@ -1357,42 +1674,8 @@ public class StereoCalibrationOperator : OperatorBase
         return result;
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var boardWidth = GetIntParam(@operator, "BoardWidth", 9);
-        var boardHeight = GetIntParam(@operator, "BoardHeight", 6);
-        var squareSize = GetDoubleParam(@operator, "SquareSize", 25.0);
-        var mode = GetStringParam(@operator, "Mode", "SinglePair");
-        var minValidPairs = GetIntParam(@operator, "MinValidPairs", 12);
-
-        if (boardWidth < 2 || boardWidth > 30)
-        {
-            return ValidationResult.Invalid("BoardWidth must be between 2 and 30.");
-        }
-
-        if (boardHeight < 2 || boardHeight > 30)
-        {
-            return ValidationResult.Invalid("BoardHeight must be between 2 and 30.");
-        }
-
-        if (squareSize <= 0 || squareSize > 1000)
-        {
-            return ValidationResult.Invalid("SquareSize must be between 0 and 1000 mm.");
-        }
-
-        if (!mode.Equals("SinglePair", StringComparison.OrdinalIgnoreCase) &&
-            !mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Mode must be SinglePair or FolderCalibration.");
-        }
-
-        if (minValidPairs < 3)
-        {
-            return ValidationResult.Invalid("MinValidPairs must be at least 3.");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        StereoCalibrationCore.ValidateParameters(@operator);
 
     private sealed class StereoCalibrationResult : IDisposable
     {
@@ -1512,7 +1795,6 @@ public class StereoCalibrationOperator : OperatorBase
     }
 
     private readonly record struct Point2Payload(double X, double Y);
-    private readonly record struct StereoImagePair(string StableKey, string LeftFile, string RightFile);
     private readonly record struct ReprojectionErrorStats(double MeanError, double MaxError, IReadOnlyList<double> PerViewErrors);
 
     private static Point2f[] ReadPoint2fVector(Mat mat)

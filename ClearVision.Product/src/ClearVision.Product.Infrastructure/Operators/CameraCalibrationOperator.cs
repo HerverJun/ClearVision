@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text.Json;
 using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
@@ -16,7 +14,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.CalibrationAndCoordinates,
     IconName = "calibration",
     Keywords = new[] { "Calibration", "Chessboard", "CircleGrid", "Intrinsic", "Distortion", "SB", "MAD" },
-    Version = "1.2.0"
+    Version = "1.3.0"
 )]
 [AlgorithmInfo(
     Name = "张正友平面标定法（融合 SB 扇区检测、自适应畸变阶数与迭代 MAD 离群剔除）",
@@ -30,7 +28,15 @@ namespace ClearVision.Product.Infrastructure.Operators;
     KnownLimitations = new[] { "SingleImage 模式仅生成 TransformModel=Preview 且 Accepted=false 的诊断预览包，不可直接用于下游去畸变。", "FolderCalibration 严格要求目录内所有可读图像分辨率完全一致且有效检出样本不少于 12 张。" },
     Dependencies = new[] { "OpenCvSharp" }
 )]
+[OperatorImageContractProvider(typeof(CameraCalibrationImageContractProvider))]
+[OperatorGenerationDependency(typeof(CameraCalibrationCore))]
+[OperatorGenerationDependency(typeof(CameraCalibrationImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageContractVariantFactory))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(OperatorImageDepthHelper))]
 [OperatorGenerationDependency(typeof(CameraCalibrationHealthEvaluator))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Json))]
+[OperatorGenerationDependency(typeof(CalibrationBundleV2Helpers))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "SingleImage 单图预览模式下的待检测标定板图像（FolderCalibration 模式下由 ImageFolder 读取样本集）。")]
 [OutputPort("Image", "结果图像", PortDataType.Image, Description = "绘制了检出角点网格、重投影误差或质量验收状态文字的可视化预览图像。")]
 [OutputPort("CalibrationData", "标定数据", PortDataType.String, Description = "序列化后的 CameraIntrinsics 类型 CalibrationBundleV2 JSON 字符串（含相机内参矩阵、畸变系数与质量诊断明细）。")]
@@ -46,49 +52,18 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("DistortionProfile", "Distortion Profile", "enum", DefaultValue = "Auto", Options = new[] { "Auto|自动防过拟合", "Standard4_FixK3|四参数固定K3", "Standard5|五参数标准模型", "Rational8|八参数有理分式" }, Description = "畸变系数阶数配置：Auto 会根据角点视场边缘覆盖度自动锁定 K3 防止翘尾过拟合；仅文件夹标定生效。")]
 [OperatorParam("OutlierRejectionMode", "Outlier Rejection", "enum", DefaultValue = "IterativeMad", Options = new[] { "IterativeMad|迭代MAD稳健剔除", "SinglePassLegacy|单轮均值倍率剔除" }, Description = "高重投影误差离群图像剔除算法：IterativeMad 采用最多 4 轮中位数绝对偏差稳健剔除；仅文件夹标定生效。")]
 [OperatorParam("EnableHealthGate", "Enable Health Gate", "bool", DefaultValue = false, Description = "是否启用几何健康度硬门禁；开启后若视场覆盖率、四角覆盖数或标定板倾斜角多样性不足则将 Accepted 置为 false。")]
-[OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "", Description = "FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 12 张同分辨率有效图像）。")]
-[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", Description = "可选的标定资产唯一标识字符串；填写后输出候选资产标记与内容哈希以支持标定资产管理。")]
+[OperatorParam("ImageFolder", "Image Folder", "string", DefaultValue = "", IsRequired = false, Description = "FolderCalibration 模式下存放多姿态标定图像的本地文件夹路径（需至少包含 MinValidImages 张同分辨率有效图像）。")]
+[OperatorParam("CalibrationAssetId", "Calibration Asset Id", "string", DefaultValue = "", IsRequired = false, Description = "可选的标定资产唯一标识字符串；填写后输出候选资产标记与内容哈希以支持标定资产管理。")]
+[OperatorParam("MinValidImages", "Minimum Valid Images", "int", DefaultValue = 12, Min = 3, Max = 1000, Description = "文件夹标定要求成功检出角点的最少有效图像数量（3~1000，默认 12 张）。")]
 [OperatorParameterRule("DetectorMode", DisabledWhenAll = new[] { "PatternType!=Chessboard" }, HiddenWhenAll = new[] { "PatternType!=Chessboard" }, IgnoredWhenAll = new[] { "PatternType!=Chessboard" }, ReasonCode = "CAMERA_CALIB_DETECTOR_ONLY_FOR_CHESSBOARD")]
 [OperatorParameterRule("DistortionProfile", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("OutlierRejectionMode", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
 [OperatorParameterRule("EnableHealthGate", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
-[OperatorParameterRule("ImageFolder", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("MinValidImages", DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_FOLDER_PARAMS_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("ImageFolder", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, RequiredWhenAll = new[] { "Mode==FolderCalibration" }, DisabledWhenAll = new[] { "Mode!=FolderCalibration" }, HiddenWhenAll = new[] { "Mode!=FolderCalibration" }, IgnoredWhenAll = new[] { "Mode!=FolderCalibration" }, ReasonCode = "CAMERA_CALIB_IMAGE_FOLDER_ONLY_IN_FOLDER_MODE")]
+[OperatorParameterRule("CalibrationAssetId", RequiredPolicy = OperatorParameterRequiredPolicy.Optional, ReasonCode = "CAMERA_CALIB_ASSET_ID_OPTIONAL")]
 public class CameraCalibrationOperator : OperatorBase
 {
-    private const int MinValidFolderSamples = 12;
-    private const int MaxMadOutlierRounds = 4;
-    private const double MeanErrorAcceptanceThreshold = 0.35;
-    private const double MaxErrorAcceptanceThreshold = 0.60;
-    private const double LegacyOutlierThresholdScale = 1.8;
-
-    private static readonly HashSet<string> ValidPatternTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Chessboard",
-        "CircleGrid",
-        "AsymmetricCircleGrid"
-    };
-
-    private static readonly HashSet<string> ValidDetectorModes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Auto",
-        "SectorBasedSB",
-        "Classic"
-    };
-
-    private static readonly HashSet<string> ValidDistortionProfiles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Auto",
-        "Standard4_FixK3",
-        "Standard5",
-        "Rational8"
-    };
-
-    private static readonly HashSet<string> ValidOutlierRejectionModes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "IterativeMad",
-        "SinglePassLegacy"
-    };
-
     public override OperatorType OperatorType => OperatorType.CameraCalibration;
 
     public CameraCalibrationOperator(ILogger<CameraCalibrationOperator> logger) : base(logger)
@@ -100,94 +75,46 @@ public class CameraCalibrationOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var validation = ValidateParameters(@operator);
-        if (!validation.IsValid)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!CameraCalibrationCore.TryParseParameters(@operator, out var p, out var paramError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(validation.Errors.Count > 0 ? string.Join("; ", validation.Errors) : "Invalid calibration parameters."));
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        var patternType = GetStringParam(@operator, "PatternType", "Chessboard");
-        var boardWidth = GetIntParam(@operator, "BoardWidth", 9, 2, 30);
-        var boardHeight = GetIntParam(@operator, "BoardHeight", 6, 2, 30);
-        var squareSize = GetDoubleParam(@operator, "SquareSize", 25.0, 0.1, 1000.0);
-        var mode = GetStringParam(@operator, "Mode", "SingleImage");
-        var detectorMode = GetStringParam(@operator, "DetectorMode", "Auto");
-        var distortionProfile = GetStringParam(@operator, "DistortionProfile", "Auto");
-        var outlierRejectionMode = GetStringParam(@operator, "OutlierRejectionMode", "IterativeMad");
-        var enableHealthGate = GetBoolParam(@operator, "EnableHealthGate", false);
-        var imageFolder = GetStringParam(@operator, "ImageFolder", "");
-        var calibrationAssetId = GetStringParam(@operator, "CalibrationAssetId", string.Empty);
-        var patternSize = new Size(boardWidth, boardHeight);
+        if (!CameraCalibrationCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
+        }
 
-        if (mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var contractError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(contractError));
+        }
+
+        var patternSize = new Size(p.BoardWidth, p.BoardHeight);
+
+        if (p.Mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
         {
             return ExecuteFolderCalibration(
-                patternType,
+                p.PatternType,
                 patternSize,
-                squareSize,
-                detectorMode,
-                distortionProfile,
-                outlierRejectionMode,
-                enableHealthGate,
-                imageFolder,
-                calibrationAssetId,
+                p.SquareSize,
+                p.DetectorMode,
+                p.DistortionProfile,
+                p.OutlierRejectionMode,
+                p.EnableHealthGate,
+                p.ImageFolder,
+                p.CalibrationAssetId,
+                p.MinValidImages,
                 cancellationToken);
         }
 
-        return ExecuteSingleImagePreview(inputs, patternType, patternSize, detectorMode, calibrationAssetId);
+        return ExecuteSingleImagePreview(inputs, p.PatternType, patternSize, p.DetectorMode, p.CalibrationAssetId);
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        var patternType = GetStringParam(@operator, "PatternType", "Chessboard");
-        var mode = GetStringParam(@operator, "Mode", "SingleImage");
-        var detectorMode = GetStringParam(@operator, "DetectorMode", "Auto");
-        var distortionProfile = GetStringParam(@operator, "DistortionProfile", "Auto");
-        var outlierRejectionMode = GetStringParam(@operator, "OutlierRejectionMode", "IterativeMad");
-
-        if (!ValidPatternTypes.Contains(patternType))
-        {
-            return ValidationResult.Invalid("PatternType must be Chessboard, CircleGrid, or AsymmetricCircleGrid.");
-        }
-
-        if (!TryReadIntParam(@operator, "BoardWidth", 9, out var boardWidth) || boardWidth < 2 || boardWidth > 30)
-        {
-            return ValidationResult.Invalid("BoardWidth must be between 2 and 30.");
-        }
-
-        if (!TryReadIntParam(@operator, "BoardHeight", 6, out var boardHeight) || boardHeight < 2 || boardHeight > 30)
-        {
-            return ValidationResult.Invalid("BoardHeight must be between 2 and 30.");
-        }
-
-        if (!TryReadFiniteDoubleParam(@operator, "SquareSize", 25.0, out var squareSize) || squareSize <= 0 || squareSize > 1000)
-        {
-            return ValidationResult.Invalid("SquareSize must be between 0 and 1000 mm.");
-        }
-
-        if (!mode.Equals("SingleImage", StringComparison.OrdinalIgnoreCase) &&
-            !mode.Equals("FolderCalibration", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Mode must be SingleImage or FolderCalibration.");
-        }
-
-        if (!ValidDetectorModes.Contains(detectorMode))
-        {
-            return ValidationResult.Invalid("DetectorMode must be Auto, SectorBasedSB, or Classic.");
-        }
-
-        if (!ValidDistortionProfiles.Contains(distortionProfile))
-        {
-            return ValidationResult.Invalid("DistortionProfile must be Auto, Standard4_FixK3, Standard5, or Rational8.");
-        }
-
-        if (!ValidOutlierRejectionModes.Contains(outlierRejectionMode))
-        {
-            return ValidationResult.Invalid("OutlierRejectionMode must be IterativeMad or SinglePassLegacy.");
-        }
-
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        CameraCalibrationCore.ValidateParameters(@operator);
 
     private Task<OperatorExecutionOutput> ExecuteSingleImagePreview(
         Dictionary<string, object>? inputs,
@@ -196,7 +123,7 @@ public class CameraCalibrationOperator : OperatorBase
         string detectorMode,
         string calibrationAssetId)
     {
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        if (!TryGetInputImage(inputs, CameraCalibrationCore.ImagePortName, out var imageWrapper) || imageWrapper == null)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is required."));
         }
@@ -207,27 +134,16 @@ public class CameraCalibrationOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Input image is invalid."));
         }
 
+        if (!TryValidateImageMatForCalibration(src, "Input image", out var matError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(matError));
+        }
+
         Mat? resultImage = null;
         try
         {
-            using var gray = new Mat();
-            if (src.Channels() == 1)
-            {
-                src.CopyTo(gray);
-                resultImage = new Mat();
-                Cv2.CvtColor(src, resultImage, ColorConversionCodes.GRAY2BGR);
-            }
-            else if (src.Channels() == 4)
-            {
-                Cv2.CvtColor(src, gray, ColorConversionCodes.BGRA2GRAY);
-                resultImage = new Mat();
-                Cv2.CvtColor(src, resultImage, ColorConversionCodes.BGRA2BGR);
-            }
-            else
-            {
-                Cv2.CvtColor(src, gray, ColorConversionCodes.BGR2GRAY);
-                resultImage = src.Clone();
-            }
+            using var gray = ConvertToGray8Safe(src);
+            resultImage = EnsureDepthSafeBgr8Canvas(src, gray);
 
             var diagnostics = new List<string>
             {
@@ -237,14 +153,14 @@ public class CameraCalibrationOperator : OperatorBase
                         corners.Length > 0;
             if (found)
             {
-                Cv2.DrawChessboardCorners(resultImage, patternSize, corners, true);
+                DrawSafeDetectedCorners(resultImage, patternSize, corners);
                 diagnostics.Add($"Pattern detected with {corners.Length} corners via {detectorUsed}.");
-                Cv2.PutText(resultImage, $"Preview corners: {corners.Length} ({detectorUsed})", new Point(10, 30), HersheyFonts.HersheySimplex, 0.65, new Scalar(0, 255, 0), 2);
+                DrawSafeText(resultImage, $"Preview corners: {corners.Length} ({detectorUsed})", new Point(10, 30), HersheyFonts.HersheySimplex, 0.65, new Scalar(0, 255, 0), 2);
             }
             else
             {
                 diagnostics.Add("Calibration pattern was not detected.");
-                Cv2.PutText(resultImage, "Preview only: pattern not found", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 165, 255), 2);
+                DrawSafeText(resultImage, "Preview only: pattern not found", new Point(10, 30), HersheyFonts.HersheySimplex, 0.7, new Scalar(0, 165, 255), 2);
             }
 
             var bundle = new CalibrationBundleV2
@@ -303,6 +219,7 @@ public class CameraCalibrationOperator : OperatorBase
         bool enableHealthGate,
         string imageFolder,
         string calibrationAssetId,
+        int minValidImages,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(imageFolder) || !Directory.Exists(imageFolder))
@@ -328,24 +245,31 @@ public class CameraCalibrationOperator : OperatorBase
 
             try
             {
-                using var img = Cv2.ImRead(file, ImreadModes.Grayscale);
-                if (img.Empty())
+                using var rawImg = Cv2.ImRead(file, ImreadModes.Unchanged);
+                if (rawImg.Empty())
                 {
                     failedFiles.Add($"{Path.GetFileName(file)}: unreadable");
                     continue;
                 }
 
-                if (imageSize == null)
+                if (!TryValidateImageMatForCalibration(rawImg, Path.GetFileName(file), out var imageError))
                 {
-                    imageSize = img.Size();
-                }
-                else if (img.Size() != imageSize.Value)
-                {
-                    return Task.FromResult(OperatorExecutionOutput.Failure(
-                        $"Mixed image resolution detected. Expected {imageSize.Value.Width}x{imageSize.Value.Height}, but {Path.GetFileName(file)} is {img.Width}x{img.Height}."));
+                    failedFiles.Add($"{Path.GetFileName(file)}: {imageError}");
+                    continue;
                 }
 
-                if (!TryFindCalibrationCorners(img, patternType, patternSize, detectorMode, out var corners, out var usedDetector) ||
+                if (imageSize == null)
+                {
+                    imageSize = rawImg.Size();
+                }
+                else if (rawImg.Size() != imageSize.Value)
+                {
+                    return Task.FromResult(OperatorExecutionOutput.Failure(
+                        $"Mixed image resolution detected. Expected {imageSize.Value.Width}x{imageSize.Value.Height}, but {Path.GetFileName(file)} is {rawImg.Width}x{rawImg.Height}."));
+                }
+
+                using var gray = ConvertToGray8Safe(rawImg);
+                if (!TryFindCalibrationCorners(gray, patternType, patternSize, detectorMode, out var corners, out var usedDetector) ||
                     corners.Length == 0)
                 {
                     failedFiles.Add($"{Path.GetFileName(file)}: pattern not found");
@@ -370,10 +294,10 @@ public class CameraCalibrationOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("No readable image was found in folder."));
         }
 
-        if (samples.Count < MinValidFolderSamples)
+        if (samples.Count < minValidImages)
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(
-                $"Need at least {MinValidFolderSamples} valid images. Found {samples.Count}."));
+                $"Need at least {minValidImages} valid images. Found {samples.Count}."));
         }
 
         // 先根据初始角点视场覆盖度解析有效畸变模型，防止边缘覆盖不足时高阶项 k3 过拟合翘尾
@@ -389,11 +313,11 @@ public class CameraCalibrationOperator : OperatorBase
         var outlierFiles = new List<string>();
         if (outlierRejectionMode.Equals("SinglePassLegacy", StringComparison.OrdinalIgnoreCase))
         {
-            RunLegacySinglePassOutlierRejection(ref samples, ref finalResult, imageSize.Value, calibFlags, effectiveProfile, outlierFiles);
+            RunLegacySinglePassOutlierRejection(ref samples, ref finalResult, imageSize.Value, calibFlags, effectiveProfile, minValidImages, outlierFiles);
         }
         else
         {
-            RunIterativeMadOutlierRejection(ref samples, ref finalResult, imageSize.Value, calibFlags, effectiveProfile, outlierFiles);
+            RunIterativeMadOutlierRejection(ref samples, ref finalResult, imageSize.Value, calibFlags, effectiveProfile, minValidImages, outlierFiles);
         }
 
         // 离群视图剔除后重新评估最终有效样本的几何覆盖与倾角健康度
@@ -415,9 +339,9 @@ public class CameraCalibrationOperator : OperatorBase
         }
 
         var reprojectionPassed =
-            samples.Count >= MinValidFolderSamples &&
-            finalResult.MeanError <= MeanErrorAcceptanceThreshold &&
-            finalResult.MaxError <= MaxErrorAcceptanceThreshold;
+            samples.Count >= minValidImages &&
+            finalResult.MeanError <= CameraCalibrationCore.MeanErrorAcceptanceThreshold &&
+            finalResult.MaxError <= CameraCalibrationCore.MaxErrorAcceptanceThreshold;
         var accepted = reprojectionPassed && (!enableHealthGate || health.HealthPassed);
 
         var primaryDetector = detectorHits.Count == 0
@@ -453,7 +377,7 @@ public class CameraCalibrationOperator : OperatorBase
 
         if (!reprojectionPassed)
         {
-            diagnostics.Add($"Quality gate failed. Thresholds: mean<={MeanErrorAcceptanceThreshold:F2}, max<={MaxErrorAcceptanceThreshold:F2}, minSamples>={MinValidFolderSamples}.");
+            diagnostics.Add($"Quality gate failed. Thresholds: mean<={CameraCalibrationCore.MeanErrorAcceptanceThreshold:F2}, max<={CameraCalibrationCore.MaxErrorAcceptanceThreshold:F2}, minSamples>={minValidImages}.");
         }
         else if (enableHealthGate && !health.HealthPassed)
         {
@@ -502,11 +426,18 @@ public class CameraCalibrationOperator : OperatorBase
         Mat? resultImage = null;
         try
         {
-            using var previewBase = Cv2.ImRead(imageFiles[0], ImreadModes.Color);
-            resultImage = previewBase.Empty()
-                ? new Mat(imageSize.Value.Height, imageSize.Value.Width, MatType.CV_8UC3, Scalar.Black)
-                : previewBase.Clone();
-            Cv2.PutText(
+            using var previewBase = Cv2.ImRead(imageFiles[0], ImreadModes.Unchanged);
+            if (previewBase.Empty() || !TryValidateImageMatForCalibration(previewBase, Path.GetFileName(imageFiles[0]), out _))
+            {
+                resultImage = new Mat(imageSize.Value.Height, imageSize.Value.Width, MatType.CV_8UC3, Scalar.Black);
+            }
+            else
+            {
+                using var previewGray8 = ConvertToGray8Safe(previewBase);
+                resultImage = EnsureDepthSafeBgr8Canvas(previewBase, previewGray8);
+            }
+
+            DrawSafeText(
                 resultImage,
                 $"Accepted: {accepted}  Mean: {finalResult.MeanError:F3}px  Max: {finalResult.MaxError:F3}px  Cov: {health.CoverageRatio * 100:F0}%",
                 new Point(10, 30),
@@ -558,24 +489,35 @@ public class CameraCalibrationOperator : OperatorBase
         Size imageSize,
         CalibrationFlags calibFlags,
         string effectiveProfile,
+        int minValidImages,
         List<string> outlierFiles)
     {
-        var outlierThreshold = Math.Max(MaxErrorAcceptanceThreshold, currentResult.MeanError * LegacyOutlierThresholdScale);
-        var inlierSamples = new List<CalibrationSample>(samples.Count);
-        var roundOutliers = new List<string>();
+        var dropIndices = CameraCalibrationCore.SelectLegacyOutlierIndices(
+            currentResult.ViewErrors,
+            minValidImages,
+            CameraCalibrationCore.MaxErrorAcceptanceThreshold,
+            CameraCalibrationCore.LegacyOutlierThresholdScale);
+        if (dropIndices.Count == 0)
+        {
+            return;
+        }
+
+        var dropSet = new HashSet<int>(dropIndices);
+        var inlierSamples = new List<CalibrationSample>(samples.Count - dropSet.Count);
+        var roundOutliers = new List<string>(dropSet.Count);
         for (var i = 0; i < samples.Count; i++)
         {
-            if (currentResult.ViewErrors[i] <= outlierThreshold)
-            {
-                inlierSamples.Add(samples[i]);
-            }
-            else
+            if (dropSet.Contains(i))
             {
                 roundOutliers.Add(samples[i].Source);
             }
+            else
+            {
+                inlierSamples.Add(samples[i]);
+            }
         }
 
-        if (roundOutliers.Count > 0 && inlierSamples.Count >= MinValidFolderSamples)
+        if (roundOutliers.Count > 0 && inlierSamples.Count >= minValidImages)
         {
             if (TrySolveCalibration(inlierSamples, imageSize, calibFlags, effectiveProfile, out var refinedResult, out var refinedError))
             {
@@ -596,13 +538,14 @@ public class CameraCalibrationOperator : OperatorBase
         Size imageSize,
         CalibrationFlags calibFlags,
         string effectiveProfile,
+        int minValidImages,
         List<string> outlierFiles)
     {
-        for (var round = 0; round < MaxMadOutlierRounds; round++)
+        for (var round = 0; round < CameraCalibrationCore.MaxMadOutlierRounds; round++)
         {
-            var dropIndices = CameraCalibrationHealthEvaluator.SelectOutlierIndicesByMad(
+            var dropIndices = CameraCalibrationCore.SelectMadOutlierIndices(
                 currentResult.ViewErrors,
-                MinValidFolderSamples);
+                minValidImages);
             if (dropIndices.Count == 0)
             {
                 break;
@@ -623,7 +566,7 @@ public class CameraCalibrationOperator : OperatorBase
                 }
             }
 
-            if (nextSamples.Count < MinValidFolderSamples)
+            if (nextSamples.Count < minValidImages)
             {
                 break;
             }
@@ -821,21 +764,14 @@ public class CameraCalibrationOperator : OperatorBase
 
     private static Point3f[] CreateObjectPoints(string patternType, Size patternSize, double squareSize)
     {
-        var points = new Point3f[patternSize.Width * patternSize.Height];
-        var isAsymmetricCircle = patternType.Equals("AsymmetricCircleGrid", StringComparison.OrdinalIgnoreCase);
-        var index = 0;
-        for (var y = 0; y < patternSize.Height; y++)
+        var points = CameraCalibrationCore.CreateObjectPoints(patternType, patternSize.Width, patternSize.Height, squareSize);
+        var result = new Point3f[points.Length];
+        for (var i = 0; i < points.Length; i++)
         {
-            for (var x = 0; x < patternSize.Width; x++)
-            {
-                var px = isAsymmetricCircle
-                    ? (2 * x + (y & 1)) * squareSize
-                    : x * squareSize;
-                points[index++] = new Point3f((float)px, (float)(y * squareSize), 0f);
-            }
+            result[i] = new Point3f(points[i].X, points[i].Y, points[i].Z);
         }
 
-        return points;
+        return result;
     }
 
     private static bool TrySolveCalibration(
@@ -1029,95 +965,251 @@ public class CameraCalibrationOperator : OperatorBase
         return points;
     }
 
-    private static bool TryReadIntParam(Operator @operator, string paramName, int defaultValue, out int value)
+    private static bool TryValidateImageMatForCalibration(Mat mat, string label, out string error)
     {
-        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
-        var raw = param?.Value;
-        if (raw == null)
+        var channels = mat.Channels();
+        if (channels != 1 && channels != 3 && channels != 4)
         {
-            value = defaultValue;
-            return true;
+            error = $"[IMAGE_CHANNELS_UNSUPPORTED] {label} does not support {channels} channels (only 1, 3, or 4 channels are supported).";
+            return false;
         }
 
-        switch (raw)
+        var depth = mat.Depth();
+        var supportedDepth = depth == MatType.CV_8U ||
+                             depth == MatType.CV_16U ||
+                             depth == MatType.CV_16S ||
+                             depth == MatType.CV_32F ||
+                             depth == MatType.CV_64F;
+        if (!supportedDepth)
         {
-            case int i:
-                value = i;
-                return true;
-            case long l when l >= int.MinValue && l <= int.MaxValue:
-                value = (int)l;
-                return true;
-            case string s when int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
-                value = parsed;
-                return true;
-            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out var ji):
-                value = ji;
-                return true;
-            case JsonElement je when je.ValueKind == JsonValueKind.String &&
-                                     int.TryParse(je.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var jsi):
-                value = jsi;
-                return true;
-            default:
-                value = default;
-                return false;
+            error = $"[IMAGE_DEPTH_UNSUPPORTED] {label} does not support depth {depth}.";
+            return false;
+        }
+
+        if ((depth == MatType.CV_32F || depth == MatType.CV_64F) && !Cv2.CheckRange(mat, quiet: true))
+        {
+            error = $"[IMAGE_NONFINITE_INPUT] {label} contains NaN or Infinity values.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    private static Mat ConvertToGray8Safe(Mat src)
+    {
+        if (src.Type() == MatType.CV_8UC1)
+        {
+            return src.Clone();
+        }
+
+        using var luma = EnsureDepthSafeSingleChannelGray(src);
+        if (luma.Type() == MatType.CV_8UC1)
+        {
+            return luma.Clone();
+        }
+
+        Cv2.MinMaxLoc(luma, out double minVal, out double maxVal);
+        return QuantizeLumaTo8U(luma, minVal, maxVal);
+    }
+
+    private static Mat EnsureDepthSafeSingleChannelGray(Mat src)
+    {
+        var depth = src.Depth();
+        var channels = src.Channels();
+        if (channels == 1 || (depth != MatType.CV_16S && depth != MatType.CV_64F))
+        {
+            return OperatorImageDepthHelper.EnsureSingleChannelGray(src);
+        }
+
+        // OpenCV Cv2.CvtColor(BGR2GRAY/BGRA2GRAY) rejects CV_16SC3/C4 and CV_64FC3/C4;
+        // synthesize BT.601 luminance via Cv2.Split + weighted floating-point sum.
+        var targetType = depth == MatType.CV_64F ? MatType.CV_64FC1 : MatType.CV_32FC1;
+        Mat[]? ch = null;
+        Mat? luma = null;
+        try
+        {
+            Cv2.Split(src, out ch);
+            using var b = new Mat();
+            using var g = new Mat();
+            using var r = new Mat();
+            ch[0].ConvertTo(b, targetType, 0.114);
+            ch[1].ConvertTo(g, targetType, 0.587);
+            ch[2].ConvertTo(r, targetType, 0.299);
+            luma = new Mat();
+            Cv2.Add(b, g, luma);
+            Cv2.Add(luma, r, luma);
+            return luma;
+        }
+        catch
+        {
+            luma?.Dispose();
+            throw;
+        }
+        finally
+        {
+            if (ch is not null)
+            {
+                for (var i = 0; i < ch.Length; i++)
+                {
+                    ch[i]?.Dispose();
+                }
+            }
         }
     }
 
-    private static bool TryReadFiniteDoubleParam(Operator @operator, string paramName, double defaultValue, out double value)
+    private static Mat QuantizeLumaTo8U(Mat luma, double minVal, double maxVal)
     {
-        var param = @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
-        var raw = param?.Value;
-        if (raw == null)
+        var gray8 = new Mat();
+        try
         {
-            value = defaultValue;
-            return true;
+            if (!double.IsFinite(minVal) || !double.IsFinite(maxVal) || maxVal <= minVal)
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, 0.0, 0.0);
+                return gray8;
+            }
+
+            var range = maxVal - minVal;
+            var scale = 255.0 / range;
+            if (double.IsFinite(range) && double.IsNormal(scale) && double.IsFinite(-minVal * scale))
+            {
+                luma.ConvertTo(gray8, MatType.CV_8UC1, scale, -minVal * scale);
+                return gray8;
+            }
+
+            // Overflow-safe half-scaling for extreme CV_64F dynamic ranges (e.g. ±1e308).
+            using var half = new Mat();
+            luma.ConvertTo(half, MatType.CV_64FC1, 0.5);
+            var halfMin = minVal * 0.5;
+            var halfRange = (maxVal * 0.5) - halfMin;
+            var halfScale = halfRange > 0.0 ? 255.0 / halfRange : 0.0;
+            if (double.IsFinite(halfRange) && double.IsNormal(halfScale) && double.IsFinite(-halfMin * halfScale))
+            {
+                half.ConvertTo(gray8, MatType.CV_8UC1, halfScale, -halfMin * halfScale);
+                return gray8;
+            }
+
+            Cv2.Compare(luma, new Scalar(minVal), gray8, CmpType.GT);
+            return gray8;
+        }
+        catch
+        {
+            gray8.Dispose();
+            throw;
+        }
+    }
+
+    private static Mat EnsureDepthSafeBgr8Canvas(Mat src, Mat gray8)
+    {
+        if (src.Depth() == MatType.CV_8U)
+        {
+            return OperatorImageDepthHelper.EnsureBgr8VisualizationCanvas(src);
         }
 
-        switch (raw)
-        {
-            case double d:
-                value = d;
-                return double.IsFinite(d);
-            case float f:
-                value = f;
-                return float.IsFinite(f);
-            case int i:
-                value = i;
-                return true;
-            case long l:
-                value = l;
-                return true;
-            case decimal dec:
-                value = (double)dec;
-                return true;
-            case string s:
-                if (double.TryParse(s, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed))
-                {
-                    value = parsed;
-                    return double.IsFinite(parsed);
-                }
+        return OperatorImageDepthHelper.EnsureBgrColor(gray8);
+    }
 
-                value = default;
-                return false;
-            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var jd):
-                value = jd;
-                return double.IsFinite(jd);
-            case JsonElement je when je.ValueKind == JsonValueKind.String &&
-                                     double.TryParse(je.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var jsd):
-                value = jsd;
-                return double.IsFinite(jsd);
-            default:
-                try
-                {
-                    value = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
-                    return double.IsFinite(value);
-                }
-                catch
-                {
-                    value = default;
-                    return false;
-                }
+    private static void DrawSafeDetectedCorners(Mat canvas, Size patternSize, Point2f[] corners)
+    {
+        if (corners.Length == 0)
+        {
+            return;
         }
+
+        var withinNativeDrawLimit =
+            canvas.Width <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
+            canvas.Height <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
+            corners.All(static pt =>
+                float.IsFinite(pt.X) &&
+                float.IsFinite(pt.Y) &&
+                pt.X >= 0f && pt.X <= CameraCalibrationCore.LargeCanvasDimensionLimit &&
+                pt.Y >= 0f && pt.Y <= CameraCalibrationCore.LargeCanvasDimensionLimit);
+
+        if (withinNativeDrawLimit)
+        {
+            Cv2.DrawChessboardCorners(canvas, patternSize, corners, true);
+            return;
+        }
+
+        var lineColor = new Scalar(0, 255, 0);
+        for (var i = 0; i < corners.Length; i++)
+        {
+            var curr = corners[i];
+            if (!float.IsFinite(curr.X) || !float.IsFinite(curr.Y))
+            {
+                continue;
+            }
+
+            var pt = new Point((int)Math.Round(curr.X), (int)Math.Round(curr.Y));
+            if (i + 1 < corners.Length)
+            {
+                var nextCorner = corners[i + 1];
+                if (float.IsFinite(nextCorner.X) && float.IsFinite(nextCorner.Y))
+                {
+                    var next = new Point((int)Math.Round(nextCorner.X), (int)Math.Round(nextCorner.Y));
+                    DrawSafeLineSegment(canvas, pt.X, pt.Y, next.X, next.Y, lineColor, 1);
+                }
+            }
+
+            DrawSafeCircle(canvas, pt, 5, lineColor, 2);
+        }
+    }
+
+    private static void DrawSafeCircle(Mat canvas, Point center, int radius, Scalar color, int thickness)
+    {
+        var pad = Math.Max(2, radius + thickness + 1);
+        var minX = Math.Max(0, center.X - pad);
+        var minY = Math.Max(0, center.Y - pad);
+        var maxX = Math.Min(canvas.Width, center.X + pad + 1);
+        var maxY = Math.Min(canvas.Height, center.Y + pad + 1);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.Circle(local, new Point(center.X - minX, center.Y - minY), radius, color, thickness);
+    }
+
+    private static void DrawSafeLineSegment(Mat canvas, int x1, int y1, int x2, int y2, Scalar color, int thickness)
+    {
+        foreach (var seg in CameraCalibrationCore.BisectLineSegment(x1, y1, x2, y2))
+        {
+            var pad = Math.Max(2, thickness);
+            var minX = Math.Max(0, Math.Min(seg.X1, seg.X2) - pad);
+            var minY = Math.Max(0, Math.Min(seg.Y1, seg.Y2) - pad);
+            var maxX = Math.Min(canvas.Width, Math.Max(seg.X1, seg.X2) + pad + 1);
+            var maxY = Math.Min(canvas.Height, Math.Max(seg.Y1, seg.Y2) + pad + 1);
+            if (maxX <= minX || maxY <= minY)
+            {
+                continue;
+            }
+
+            using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+            Cv2.Line(
+                local,
+                new Point(seg.X1 - minX, seg.Y1 - minY),
+                new Point(seg.X2 - minX, seg.Y2 - minY),
+                color,
+                thickness);
+        }
+    }
+
+    private static void DrawSafeText(Mat canvas, string text, Point org, HersheyFonts fontFace, double fontScale, Scalar color, int thickness)
+    {
+        var size = Cv2.GetTextSize(text, fontFace, fontScale, thickness, out var baseline);
+        var pad = Math.Max(4, thickness + 2);
+        var minX = Math.Max(0, org.X - pad);
+        var minY = Math.Max(0, org.Y - size.Height - pad);
+        var maxX = Math.Min(canvas.Width, org.X + size.Width + pad);
+        var maxY = Math.Min(canvas.Height, org.Y + baseline + pad);
+        if (maxX <= minX || maxY <= minY)
+        {
+            return;
+        }
+
+        using var local = canvas.SubMat(new Rect(minX, minY, maxX - minX, maxY - minY));
+        Cv2.PutText(local, text, new Point(org.X - minX, org.Y - minY), fontFace, fontScale, color, thickness);
     }
 
     private static void DisposeMatList(IEnumerable<Mat> mats)
