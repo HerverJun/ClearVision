@@ -1907,7 +1907,8 @@ public class DeepLearningOperator : OperatorBase
                     return;
                 }
 
-                throw new InvalidOperationException("DeepLearning preprocessing only supports float images in [0,1], [0,255], or [0,65535].");
+                ConvertSigned16ToByteDepth(src, dst, targetType);
+                return;
             default:
                 throw new NotSupportedException($"Unsupported image depth for deep learning preprocessing: {src.Depth()}.");
         }
@@ -1926,9 +1927,10 @@ public class DeepLearningOperator : OperatorBase
         }
 
         // Compute scale using double half-span first to guarantee zero overflow even for [-32768, 32767].
-        var halfSpan = (maxValue * 0.5) - (minValue * 0.5);
+        var halfMin = minValue * 0.5;
+        var halfSpan = (maxValue * 0.5) - halfMin;
         var alpha = 127.5 / halfSpan;
-        var beta = -minValue * alpha;
+        var beta = (-halfMin / halfSpan) * 127.5 * 2.0;
         src.ConvertTo(dst, targetType, alpha, beta);
     }
 

@@ -310,6 +310,28 @@ public sealed class SemanticSegmentationOperatorTests
         result.IsValid.Should().BeFalse();
     }
 
+
+    [Fact]
+    public void ConvertToFloat32BgrSafe_WithConstantAndMixedFloatChannels_ShouldNormalizeToUnitRange()
+    {
+        using var constant128 = new Mat(4, 4, MatType.CV_32FC3, new Scalar(128.0, 128.0, 128.0));
+        using var normalizedConst = SemanticSegmentationOperator.ConvertToFloat32BgrSafe(constant128, scaleToUnitRange: true);
+        var constPixel = normalizedConst.At<Vec3f>(0, 0);
+        constPixel.Item0.Should().BeApproximately(128f / 255f, 1e-5f);
+        constPixel.Item1.Should().BeApproximately(128f / 255f, 1e-5f);
+        constPixel.Item2.Should().BeApproximately(128f / 255f, 1e-5f);
+
+        using var mixed = new Mat(4, 4, MatType.CV_32FC3, new Scalar(128.0, 64.0, 0.0));
+        mixed.Set(1, 1, new Vec3f(128.0f, 192.0f, 255.0f));
+        using var normalizedMixed = SemanticSegmentationOperator.ConvertToFloat32BgrSafe(mixed, scaleToUnitRange: true);
+        var p0 = normalizedMixed.At<Vec3f>(0, 0);
+        p0.Item0.Should().BeApproximately(128f / 255f, 1e-5f);
+        p0.Item1.Should().BeApproximately(64f / 255f, 1e-5f);
+        var p1 = normalizedMixed.At<Vec3f>(1, 1);
+        p1.Item0.Should().BeApproximately(128f / 255f, 1e-5f);
+        p1.Item2.Should().BeApproximately(1.0f, 1e-5f);
+    }
+
     private static Operator CreateOperator(string inputSize = "2,2", int? maxClassMasks = null)
     {
         var op = new Operator("segmentation", OperatorType.SemanticSegmentation, 0, 0);

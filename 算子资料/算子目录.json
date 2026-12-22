@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-22T06:10:59.9765974+00:00",
-  "generationFingerprint": "1E004160AB9690EA1CD6FE9C8AD8A8DB0E39976C01138120C95B247959DC1381",
+  "generatedAt": "2026-12-22T08:46:22.2866955+00:00",
+  "generationFingerprint": "196BAC0485BF831FD382A85E5CBBC5EE1892E4C6C8397426750C229D4D4AD031",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -60199,7 +60199,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationOperator",
         "type:ClearVision.Product.Infrastructure.Services.DeepLearningLabelResolver"
       ],
-      "generationFingerprint": "9920D3359F1CC6F490E70260E59D32A0C637C6DEEB57C2A381FF2827DE014897",
+      "generationFingerprint": "5D41F2D0990919B58BF44FFE3753DA702F69742BA1D15AFF39DFE5B31ADBBD2F",
       "docPath": "算子资料/算子名片/DeepLearning.md"
     },
     {
@@ -60875,7 +60875,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.SemanticSegmentationImageContractProvider",
         "type:ClearVision.Product.Infrastructure.Services.GpuAvailabilityChecker"
       ],
-      "generationFingerprint": "D7C288AABAB6AEF74648777EE3766DDF62FBDEB8D9988D91F00BAFE34FF4837D",
+      "generationFingerprint": "E68EA48C79B8A710E8838451EDCA0DC5A4D72A1B259BA6E688F12656334B907C",
       "docPath": "算子资料/算子名片/SemanticSegmentation.md"
     },
     {
@@ -73235,7 +73235,7 @@
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveCore",
         "type:ClearVision.Product.Infrastructure.Operators.ImageSaveImageContractProvider"
       ],
-      "generationFingerprint": "3F54E4BB275F93BAA9357812FA6DF56FCB50BCA783CCB13A6BE56EBED066AF6E",
+      "generationFingerprint": "E8F69A52916257775367C331024FC2B398DF862FE57C010DBCF538D1C6D6502A",
       "docPath": "算子资料/算子名片/ImageSave.md"
     },
     {

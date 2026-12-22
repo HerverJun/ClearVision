@@ -787,107 +787,97 @@ public sealed class SemanticSegmentationOperator : OperatorBase
         throw new InvalidOperationException($"Unsupported image channel count: {channels}. Expected 1, 3, or 4 channels.");
     }
 
-    private static Mat ConvertToFloat32BgrSafe(Mat bgrImage, bool scaleToUnitRange)
+    internal static Mat ConvertToFloat32BgrSafe(Mat bgrImage, bool scaleToUnitRange)
     {
         var depth = bgrImage.Depth();
-        if (depth == MatType.CV_8U)
-        {
-            var floatImage8 = new Mat();
-            bgrImage.ConvertTo(floatImage8, MatType.CV_32FC3, scaleToUnitRange ? 1.0 / 255.0 : 1.0);
-            return floatImage8;
-        }
-
-        Mat[]? srcChannels = null;
-        var dstChannels = new Mat[3];
-        var merged = new Mat();
+        var output = new Mat();
         try
         {
-            Cv2.Split(bgrImage, out srcChannels);
-            for (var i = 0; i < 3; i++)
+            if (depth == MatType.CV_8U)
             {
-                dstChannels[i] = ConvertSingleChannelToFloat32Safe(srcChannels[i], depth, scaleToUnitRange);
+                bgrImage.ConvertTo(output, MatType.CV_32FC3, scaleToUnitRange ? 1.0 / 255.0 : 1.0);
+                return output;
             }
 
-            Cv2.Merge(dstChannels, merged);
-            return merged;
+            if (depth == MatType.CV_16U)
+            {
+                bgrImage.ConvertTo(output, MatType.CV_32FC3, scaleToUnitRange ? 1.0 / ushort.MaxValue : 1.0);
+                return output;
+            }
+
+            if (depth == MatType.CV_16S)
+            {
+                if (scaleToUnitRange)
+                {
+                    const double span = short.MaxValue - (double)short.MinValue;
+                    const double scale = 1.0 / span;
+                    const double shift = -short.MinValue * scale;
+                    bgrImage.ConvertTo(output, MatType.CV_32FC3, scale, shift);
+                }
+                else
+                {
+                    bgrImage.ConvertTo(output, MatType.CV_32FC3, 1.0, 0.0);
+                }
+
+                return output;
+            }
+
+            if (depth == MatType.CV_32F || depth == MatType.CV_64F)
+            {
+                var (globalMin, globalMax) = GetGlobalMinMaxAcrossChannels(bgrImage);
+                var plan = SemanticSegmentationCore.ComputeFloatNormalizationPlan(globalMin, globalMax, scaleToUnitRange);
+                if (plan.UseConstantFill)
+                {
+                    output.Dispose();
+                    return new Mat(bgrImage.Rows, bgrImage.Cols, MatType.CV_32FC3, Scalar.All(plan.ConstantFillValue));
+                }
+
+                bgrImage.ConvertTo(output, MatType.CV_32FC3, plan.Scale, plan.Shift);
+                return output;
+            }
+
+            bgrImage.ConvertTo(output, MatType.CV_32FC3, 1.0, 0.0);
+            return output;
         }
         catch
         {
-            merged.Dispose();
+            output.Dispose();
             throw;
+        }
+    }
+
+    private static (double Min, double Max) GetGlobalMinMaxAcrossChannels(Mat image)
+    {
+        Mat[]? channels = null;
+        try
+        {
+            Cv2.Split(image, out channels);
+            var minVal = double.PositiveInfinity;
+            var maxVal = double.NegativeInfinity;
+            foreach (var ch in channels)
+            {
+                Cv2.MinMaxLoc(ch, out double chMin, out double chMax);
+                if (!double.IsFinite(chMin) || !double.IsFinite(chMax))
+                {
+                    return (double.NaN, double.NaN);
+                }
+
+                if (chMin < minVal) minVal = chMin;
+                if (chMax > maxVal) maxVal = chMax;
+            }
+
+            return (minVal, maxVal);
         }
         finally
         {
-            if (srcChannels != null)
+            if (channels != null)
             {
-                foreach (var ch in srcChannels)
+                foreach (var ch in channels)
                 {
                     ch.Dispose();
                 }
             }
-
-            foreach (var ch in dstChannels)
-            {
-                ch?.Dispose();
-            }
         }
-    }
-
-    private static Mat ConvertSingleChannelToFloat32Safe(Mat channel, MatType depth, bool scaleToUnitRange)
-    {
-        var output = new Mat();
-        if (depth == MatType.CV_16U)
-        {
-            channel.ConvertTo(output, MatType.CV_32FC1, scaleToUnitRange ? 1.0 / ushort.MaxValue : 1.0);
-            return output;
-        }
-
-        if (depth == MatType.CV_16S)
-        {
-            if (scaleToUnitRange)
-            {
-                const double span = short.MaxValue - (double)short.MinValue;
-                const double scale = 1.0 / span;
-                const double shift = -short.MinValue * scale;
-                channel.ConvertTo(output, MatType.CV_32FC1, scale, shift);
-            }
-            else
-            {
-                channel.ConvertTo(output, MatType.CV_32FC1, 1.0, 0.0);
-            }
-
-            return output;
-        }
-
-        if (depth == MatType.CV_32F || depth == MatType.CV_64F)
-        {
-            Cv2.MinMaxLoc(channel, out double minVal, out double maxVal);
-            if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
-            {
-                output.Dispose();
-                throw new InvalidOperationException("Input image contains non-finite values.");
-            }
-
-            if (scaleToUnitRange && (minVal < 0.0 || maxVal > 1.0))
-            {
-                var halfMin = minVal * 0.5;
-                var halfMax = maxVal * 0.5;
-                var halfSpan = halfMax - halfMin;
-                if (double.IsFinite(halfSpan) && halfSpan > 0.0)
-                {
-                    var scale = 0.5 / halfSpan;
-                    var shift = -minVal * scale;
-                    channel.ConvertTo(output, MatType.CV_32FC1, scale, shift);
-                    return output;
-                }
-            }
-
-            channel.ConvertTo(output, MatType.CV_32FC1, 1.0, 0.0);
-            return output;
-        }
-
-        channel.ConvertTo(output, MatType.CV_32FC1, 1.0, 0.0);
-        return output;
     }
 
     private static Mat BuildColoredMap(Mat classMap, int numClasses)

@@ -271,14 +271,14 @@ internal static class ImageSaveCore
             return false;
         }
 
-        var normalizedDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        var candidate = Path.GetFullPath(Path.Combine(normalizedDir, fileName));
-        var dirPrefix = normalizedDir + Path.DirectorySeparatorChar;
+        var fullDir = Path.GetFullPath(directory);
+        var dirPrefix = EnsureSingleTrailingDirectorySeparator(fullDir);
+        var candidate = Path.GetFullPath(Path.Combine(fullDir, fileName));
         var comparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
 
-        if (!candidate.StartsWith(dirPrefix, comparison))
+        if (candidate.Length <= dirPrefix.Length || !candidate.StartsWith(dirPrefix, comparison))
         {
             return Fail("Target file path escapes the configured Directory.", out error);
         }
@@ -286,6 +286,22 @@ internal static class ImageSaveCore
         fullPath = candidate;
         error = string.Empty;
         return true;
+    }
+
+
+    internal static string EnsureSingleTrailingDirectorySeparator(string directoryPath)
+    {
+        var trimmed = Path.TrimEndingDirectorySeparator(directoryPath);
+        if (trimmed.Length == 0)
+        {
+            return Path.DirectorySeparatorChar.ToString();
+        }
+
+        var lastChar = trimmed[^1];
+        return lastChar == '/' || lastChar == '\\' ||
+               lastChar == Path.DirectorySeparatorChar || lastChar == Path.AltDirectorySeparatorChar
+            ? trimmed
+            : trimmed + Path.DirectorySeparatorChar;
     }
 
     internal static string ExpandFileNameTemplate(

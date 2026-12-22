@@ -717,6 +717,63 @@ internal static class SemanticSegmentationCore
                int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
     }
 
+
+    internal readonly record struct FloatNormalizationPlan(
+        bool UseConstantFill,
+        float ConstantFillValue,
+        double Scale,
+        double Shift);
+
+    internal static FloatNormalizationPlan ComputeFloatNormalizationPlan(
+        double globalMin,
+        double globalMax,
+        bool scaleToUnitRange)
+    {
+        if (!double.IsFinite(globalMin) || !double.IsFinite(globalMax) || globalMin > globalMax)
+        {
+            throw new InvalidOperationException("Input image contains non-finite values.");
+        }
+
+        if (!scaleToUnitRange)
+        {
+            if (globalMin < -float.MaxValue || globalMax > float.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    "Finite CV_64F input exceeds float32 representable range when ScaleToUnitRange is false.");
+            }
+
+            return new FloatNormalizationPlan(false, 0f, 1.0, 0.0);
+        }
+
+        if (globalMin >= 0.0 && globalMax <= 1.0)
+        {
+            return new FloatNormalizationPlan(false, 0f, 1.0, 0.0);
+        }
+
+        if (globalMin >= 0.0 && globalMax <= 255.0)
+        {
+            return new FloatNormalizationPlan(false, 0f, 1.0 / 255.0, 0.0);
+        }
+
+        if (globalMin >= 0.0 && globalMax <= ushort.MaxValue)
+        {
+            return new FloatNormalizationPlan(false, 0f, 1.0 / ushort.MaxValue, 0.0);
+        }
+
+        var halfMin = globalMin * 0.5;
+        var halfMax = globalMax * 0.5;
+        var halfSpan = halfMax - halfMin;
+        if (double.IsFinite(halfSpan) && halfSpan > 0.0)
+        {
+            var scale = 0.5 / halfSpan;
+            var shift = -halfMin / halfSpan;
+            return new FloatNormalizationPlan(false, 0f, scale, shift);
+        }
+
+        var clampedConstant = globalMin < 0.0 ? 0.0f : 1.0f;
+        return new FloatNormalizationPlan(true, clampedConstant, 0.0, 0.0);
+    }
+
     private static Parameter? FindParameter(Operator @operator, string paramName) =>
         @operator.Parameters.FirstOrDefault(p => p.Name.Equals(paramName, StringComparison.OrdinalIgnoreCase));
 

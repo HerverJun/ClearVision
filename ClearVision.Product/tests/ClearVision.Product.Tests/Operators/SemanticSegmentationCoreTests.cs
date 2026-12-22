@@ -282,4 +282,36 @@ public sealed class SemanticSegmentationCoreTests
     {
         SemanticSegmentationCore.ValidateInputDimensions(w, h, out _).Should().Be(expected);
     }
+
+    [Fact]
+    public void ComputeFloatNormalizationPlan_Constant128InByteDomain_ShouldScaleBy255InsteadOfIdentity()
+    {
+        var plan = SemanticSegmentationCore.ComputeFloatNormalizationPlan(128.0, 128.0, scaleToUnitRange: true);
+
+        plan.UseConstantFill.Should().BeFalse();
+        plan.Scale.Should().BeApproximately(1.0 / 255.0, 1e-12);
+        plan.Shift.Should().Be(0.0);
+        ((float)(128.0 * plan.Scale + plan.Shift)).Should().BeApproximately(128f / 255f, 1e-6f);
+    }
+
+    [Theory]
+    [InlineData(0.5, 0.5, false, 0f, 1.0, 0.0)]
+    [InlineData(1000.0, 1000.0, false, 0f, 1.0 / 65535.0, 0.0)]
+    [InlineData(-50.0, -50.0, true, 0.0f, 0.0, 0.0)]
+    [InlineData(100000.0, 100000.0, true, 1.0f, 0.0, 0.0)]
+    public void ComputeFloatNormalizationPlan_ConstantFloatDomains_ShouldPreserveUnitScalingContract(
+        double minVal,
+        double maxVal,
+        bool expectedConstantFill,
+        float expectedConstant,
+        double expectedScale,
+        double expectedShift)
+    {
+        var plan = SemanticSegmentationCore.ComputeFloatNormalizationPlan(minVal, maxVal, scaleToUnitRange: true);
+
+        plan.UseConstantFill.Should().Be(expectedConstantFill);
+        plan.ConstantFillValue.Should().Be(expectedConstant);
+        plan.Scale.Should().BeApproximately(expectedScale, 1e-12);
+        plan.Shift.Should().BeApproximately(expectedShift, 1e-12);
+    }
 }

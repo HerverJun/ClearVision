@@ -301,4 +301,25 @@ public class ImageSaveCoreTests
         rendered.Should().Be(
             "NG_20261222_101530_20261222_101530_20261222_0123456789abcdef0123456789abcdef_0123456789abcdef0123456789abcdef.png");
     }
+
+    [Fact]
+    public void TryResolveContainedPath_WithFilesystemRootDirectory_ShouldSucceedWithoutDoublingSeparator()
+    {
+        var rootDir = Path.GetPathRoot(Path.GetTempPath())!;
+        var ok = ImageSaveCore.TryResolveContainedPath(rootDir, "root_capture.png", out var fullPath, out var error);
+
+        ok.Should().BeTrue(error);
+        error.Should().BeEmpty();
+        fullPath.Should().Be(Path.Combine(rootDir, "root_capture.png"));
+    }
+
+    [Theory]
+    [InlineData("/", "/")]
+    [InlineData("D:\\", "D:\\")]
+    [InlineData("C:/", "C:/")]
+    public void EnsureSingleTrailingDirectorySeparator_WithRootPaths_ShouldNotDoubleSeparator(string input, string expectedPrefix)
+    {
+        var result = ImageSaveCore.EnsureSingleTrailingDirectorySeparator(input);
+        result.Should().Be(expectedPrefix);
+    }
 }
