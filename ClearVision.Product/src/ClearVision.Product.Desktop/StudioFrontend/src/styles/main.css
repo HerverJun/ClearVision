@@ -195,10 +195,10 @@
 /* Vue Flow n8n-Inspired Precision Theme Integration */
 @keyframes cv-handle-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 2px var(--cv-surface), 0 0 0 4px color-mix(in srgb, var(--cv-action) 65%, transparent);
+    box-shadow: 0 0 0 2px var(--cv-surface), 0 0 0 4px color-mix(in srgb, var(--cv-port-color, var(--cv-action)) 60%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 2px var(--cv-surface), 0 0 0 6px color-mix(in srgb, var(--cv-action) 35%, transparent);
+    box-shadow: 0 0 0 2px var(--cv-surface), 0 0 0 6.5px color-mix(in srgb, var(--cv-port-color, var(--cv-action)) 24%, transparent);
   }
 }
 
@@ -221,32 +221,48 @@
   border: 1px dashed var(--cv-info);
   border-radius: 6px;
 }
+/* 未连接：骑边居中空心类型色环（无外层灰环，消除漂浮贴纸感） */
 .cv-vf-handle.vue-flow__handle {
   width: 11px;
   height: 11px;
   border-radius: 9999px;
-  border: 2px solid var(--cv-surface);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cv-border-strong) 85%, transparent);
-  transition: transform 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
+  background-color: var(--cv-surface);
+  border: 2px solid var(--cv-port-color, var(--cv-border-strong));
+  transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
 }
+/* 透明热区基于 padding box（7~8px），inset: -8px 保证约 23~24px 点击范围 */
 .cv-vf-handle.vue-flow__handle::after {
   content: "";
   position: absolute;
-  inset: -6px;
+  inset: -8px;
   border-radius: 9999px;
   background: transparent;
 }
-.cv-vf-handle.vue-flow__handle:hover {
-  transform: scale(1.28);
-  box-shadow: 0 0 0 2px var(--cv-action);
-}
+/* 已连接：实心类型色圆点 + 薄卡片底色切边 */
 .cv-vf-handle-connected.vue-flow__handle {
-  box-shadow: 0 0 0 1.5px var(--cv-surface), 0 0 0 2.5px color-mix(in srgb, var(--cv-fg-muted) 35%, transparent);
+  background-color: var(--cv-port-color, var(--cv-border-strong));
+  border: 1.5px solid var(--cv-surface);
+}
+.cv-vf-handle.vue-flow__handle:hover {
+  background-color: var(--cv-port-color, var(--cv-action));
+  border: 1.5px solid var(--cv-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cv-port-color, var(--cv-action)) 28%, transparent);
+  z-index: 15;
 }
 .cv-vf-handle-compatible.vue-flow__handle {
-  transform: scale(1.32);
+  background-color: var(--cv-port-color, var(--cv-action));
+  border: 1.5px solid var(--cv-surface);
   animation: cv-handle-pulse 1.1s ease-in-out infinite;
   z-index: 15;
+}
+/* 显式保留 Vue Flow 的 translate(±50%, -50%)，避免缩放时圆心跳位 */
+.cv-vf-handle.vue-flow__handle-left:hover,
+.cv-vf-handle-compatible.vue-flow__handle-left {
+  transform: translate(-50%, -50%) scale(1.24);
+}
+.cv-vf-handle.vue-flow__handle-right:hover,
+.cv-vf-handle-compatible.vue-flow__handle-right {
+  transform: translate(50%, -50%) scale(1.24);
 }
 .cv-vf-handle-incompatible.vue-flow__handle {
   opacity: 0.25;

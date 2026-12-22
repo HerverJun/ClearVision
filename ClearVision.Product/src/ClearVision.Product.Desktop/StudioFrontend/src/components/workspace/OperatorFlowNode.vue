@@ -355,7 +355,7 @@ const cardStateClass = computed(() => {
       <div
         v-for="row in portRows"
         :key="row.idx"
-        class="relative flex h-6 items-center justify-between gap-1.5 px-2.5 text-xs"
+        class="relative flex h-6 items-center justify-between gap-2 px-3 text-xs"
       >
         <!-- 输入端口 -->
         <div
@@ -376,8 +376,8 @@ const cardStateClass = computed(() => {
                 getPortConnectionState(row.input, 'input') === 'incompatible' && 'cv-vf-handle-incompatible',
               ]"
               :style="{
-                backgroundColor: portColor(row.input),
-                left: '-6px',
+                '--cv-port-color': portColor(row.input),
+                left: '-0.5px',
               }"
               :title="portTitle(row.input, 'input')"
               :data-port-name="row.input.name"
@@ -427,8 +427,8 @@ const cardStateClass = computed(() => {
                 getPortConnectionState(row.output, 'output') === 'incompatible' && 'cv-vf-handle-incompatible',
               ]"
               :style="{
-                backgroundColor: portColor(row.output),
-                right: '-6px',
+                '--cv-port-color': portColor(row.output),
+                right: '-0.5px',
               }"
               :title="portTitle(row.output, 'output')"
               :data-port-name="row.output.name"
