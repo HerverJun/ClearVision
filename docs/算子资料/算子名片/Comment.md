@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `OutputAndAuxiliary` |
 | 分类 (Category) | 输出与辅助 |
 | 分类顺序 (CategoryOrder) | 14 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.0.2` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -38,7 +38,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `可选 Input 读取 -> ImageWrapper.AddRef 引用保持 -> Output + Message 双端口输出`
-- `OperatorBase.Get*Param(...)`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -72,8 +71,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DC1A87C96CAC7DA991DD22534E670BD5F5697F2E88FE16ABBEDDCDE6D6808FF5`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`F7241606956BAF1B3E2D994F16B125E92675F0D3EE5069370854F84D257215C3`
+- `type:ClearVision.Product.Infrastructure.Operators.FlowUtilityCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -89,7 +88,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 1 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 2 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：在工作流画布关键阶段标注工艺设计意图而不改变任何上游数据语义。
@@ -104,4 +103,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.2 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

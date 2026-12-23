@@ -14,9 +14,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "在工作流中添加说明文本，不影响数据流，仅用于标注设计意图",
     CategoryId = OperatorCategoryId.OutputAndAuxiliary,
     IconName = "comment",
-    Version = "1.0.1",
+    Version = "1.0.2",
     Keywords = new[] { "注释", "备注", "说明", "标注", "文本", "Comment", "Note", "Annotation" }
 )]
+[OperatorGenerationDependency(typeof(FlowUtilityCore))]
 [AlgorithmInfo(
     Name = "工作流设计意图注释与零副作用载荷透传",
     CoreApi = "可选 Input 读取 -> ImageWrapper.AddRef 引用保持 -> Output + Message 双端口输出",
@@ -42,19 +43,27 @@ public class CommentOperator : OperatorBase
 
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(Operator @operator, Dictionary<string, object>? inputs, CancellationToken cancellationToken)
     {
-        var validation = ValidateParameters(@operator);
-        if (!validation.IsValid)
+        if (!FlowUtilityCore.TryParseCommentText(@operator, MaxTextLength, out var text, out var paramError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(string.Join("; ", validation.Errors)));
+            return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
+        }
+
+        if (!FlowUtilityCore.TryNormalizeOptionalInputPortInPlace(
+                inputs,
+                "Input",
+                out var hasInput,
+                out var value,
+                out var inputError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(inputError));
         }
 
         object? input = null;
-        if (inputs != null && inputs.TryGetValue("Input", out var value))
+        if (hasInput && value is not null)
         {
             input = PreserveOutputValue(value);
         }
 
-        var text = GetStringParam(@operator, "Text", string.Empty);
         return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
         {
             ["Output"] = input ?? string.Empty,
@@ -71,10 +80,9 @@ public class CommentOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var text = GetStringParam(@operator, "Text", string.Empty);
-        if (text.Length > MaxTextLength)
+        if (!FlowUtilityCore.TryParseCommentText(@operator, MaxTextLength, out _, out var error))
         {
-            return ValidationResult.Invalid($"Text must be {MaxTextLength} characters or fewer.");
+            return ValidationResult.Invalid(error);
         }
 
         return ValidationResult.Valid();

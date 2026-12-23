@@ -11,8 +11,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     DisplayName = "循环计数器",
     Description = "获取当前循环次数和统计信息",
     CategoryId = OperatorCategoryId.FlowControl,
-    IconName = "cycle"
+    IconName = "cycle",
+    Version = "1.0.1"
 )]
+[OperatorGenerationDependency(typeof(FlowTimingCore))]
 [AlgorithmInfo(
     Name = "运行上下文循环计数器读写、上限门控自增与进度核算",
     CoreApi = "IVariableContext.CycleCount / IncrementCycleCount / ResetCycleCount",
@@ -33,10 +35,6 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorParam("MaxCycles", "最大循环次数", "int", Description = "0表示无限制", DefaultValue = 0)]
 public class CycleCounterOperator : OperatorBase
 {
-    private const string ReadAction = "read";
-    private const string ResetAction = "reset";
-    private const string IncrementAction = "increment";
-
     private readonly IVariableContext _variableContext;
 
     public override OperatorType OperatorType => OperatorType.CycleCounter;
@@ -53,33 +51,29 @@ public class CycleCounterOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var action = NormalizeAction(GetStringParam(@operator, "Action", "Read"));
-        if (!IsSupportedAction(action))
+        var action = FlowTimingCore.NormalizeCycleAction(GetStringParam(@operator, "Action", "Read"));
+        if (!FlowTimingCore.IsSupportedCycleAction(action))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure($"Unsupported action: {action}"));
         }
 
-        var maxCycles = GetParam(@operator, "MaxCycles", 0);
-        if (maxCycles < 0)
+        if (!FlowTimingCore.TryValidateMaxCycles(@operator, out var maxCycles, out var maxCyclesError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("MaxCycles must be greater than or equal to 0."));
+            return Task.FromResult(OperatorExecutionOutput.Failure(maxCyclesError));
         }
 
         long currentCount = _variableContext.CycleCount;
-        bool isLimitReached = maxCycles > 0 && currentCount >= maxCycles;
-
         switch (action)
         {
-            case ResetAction:
+            case FlowTimingCore.CycleResetAction:
                 _variableContext.ResetCycleCount();
                 currentCount = 0;
                 Logger.LogInformation("[CycleCounter] 循环计数器已重置");
                 break;
 
-            case IncrementAction:
+            case FlowTimingCore.CycleIncrementAction:
                 if (maxCycles > 0 && currentCount >= maxCycles)
                 {
-                    isLimitReached = true;
                     Logger.LogWarning("[CycleCounter] 循环计数器已达到最大次数 {MaxCycles}", maxCycles);
                     break;
                 }
@@ -96,7 +90,6 @@ public class CycleCounterOperator : OperatorBase
                     return Task.FromResult(OperatorExecutionOutput.Failure("CycleCount overflow detected after increment."));
                 }
 
-                isLimitReached = maxCycles > 0 && currentCount >= maxCycles;
                 Logger.LogInformation("[CycleCounter] 循环计数器递增: {Count}", currentCount);
                 break;
 
@@ -105,40 +98,30 @@ public class CycleCounterOperator : OperatorBase
                 break;
         }
 
+        var (isLimitReached, remainingCycles, progress) = FlowTimingCore.ComputeCycleMetrics(currentCount, maxCycles);
         return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
         {
             { "CycleCount", currentCount },
             { "MaxCycles", maxCycles },
             { "IsLimitReached", isLimitReached },
-            { "RemainingCycles", maxCycles > 0 ? Math.Max(0L, maxCycles - currentCount) : -1L },
-            { "Progress", maxCycles > 0 ? Math.Min(100d, (double)currentCount / maxCycles * 100d) : 0d }
+            { "RemainingCycles", remainingCycles },
+            { "Progress", progress }
         }));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var action = NormalizeAction(GetStringParam(@operator, "Action", "Read"));
-        if (!IsSupportedAction(action))
+        var action = FlowTimingCore.NormalizeCycleAction(GetStringParam(@operator, "Action", "Read"));
+        if (!FlowTimingCore.IsSupportedCycleAction(action))
         {
             return ValidationResult.Invalid($"Unsupported action: {action}");
         }
 
-        var maxCycles = GetParam(@operator, "MaxCycles", 0);
-        if (maxCycles < 0)
+        if (!FlowTimingCore.TryValidateMaxCycles(@operator, out _, out var maxCyclesError))
         {
-            return ValidationResult.Invalid("MaxCycles must be greater than or equal to 0.");
+            return ValidationResult.Invalid(maxCyclesError);
         }
 
         return ValidationResult.Valid();
-    }
-
-    private static string NormalizeAction(string action)
-    {
-        return (action ?? string.Empty).Trim().ToLowerInvariant();
-    }
-
-    private static bool IsSupportedAction(string action)
-    {
-        return action is ReadAction or ResetAction or IncrementAction;
     }
 }

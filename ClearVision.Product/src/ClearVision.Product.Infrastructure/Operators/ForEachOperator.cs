@@ -31,8 +31,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Description = "对集合中的每个元素执行子图",
     CategoryId = OperatorCategoryId.FlowControl,
     IconName = "loop",
-    Version = "1.0.1"
+    Version = "1.0.2"
 )]
+[OperatorGenerationDependency(typeof(ForEachCore))]
 [AlgorithmInfo(
     Name = "受控权限快照绑定的集合迭代子图并行/串行调度",
     CoreApi = "NestedExecutionFlowCatalog + ExecutionAuthorityMatrix + Parallel.ForEachAsync / IFlowExecutionService.ExecuteWithSnapshotAsync",
@@ -68,14 +69,25 @@ public class ForEachOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        // 1. 获取输入集合
+        // 1. 获取输入集合并执行原位端口归一化
         if (inputs == null)
         {
             return OperatorExecutionOutput.Failure("ForEach 算子需要输入数据");
         }
 
+        if (!ForEachCore.TryNormalizeInputPorts(inputs, out var portError))
+        {
+            return OperatorExecutionOutput.Failure(portError);
+        }
+
+        // 2. 在空集合短路之前统一执行严格参数校验（禁止静默钳制）
+        if (!ForEachCore.TryParseParameters(@operator, out var parameters, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
+
         // 尝试获取 Items（支持任何列表类型）
-        if (!inputs.TryGetValue("Items", out var itemsObj) || itemsObj == null)
+        if (!inputs.TryGetValue(ForEachCore.ItemsPortName, out var itemsObj) || itemsObj == null)
         {
             return OperatorExecutionOutput.Failure("未提供 Items 输入");
         }
@@ -99,12 +111,11 @@ public class ForEachOperator : OperatorBase
             });
         }
 
-        // 2. 获取参数
-        var ioMode = GetStringParam(@operator, "IoMode", "Parallel");
-        int maxParallelism = GetIntParam(@operator, "MaxParallelism", Environment.ProcessorCount, 1, 64);
-        bool orderResults = GetBoolParam(@operator, "OrderResults", true);
-        bool failFast = GetBoolParam(@operator, "FailFast", true);
-        int timeoutMs = GetTimeoutMs(@operator, clampToRange: true);
+        var ioMode = parameters.IoMode;
+        var maxParallelism = parameters.MaxParallelism;
+        var orderResults = parameters.OrderResults;
+        var failFast = parameters.FailFast;
+        var timeoutMs = parameters.TimeoutMs;
 
         Logger.LogInformation("[ForEach] 开始执行: 项目数={Count}, IoMode={IoMode}, MaxParallelism={MaxParallelism}, FailFast={FailFast}",
             items.Count, ioMode, maxParallelism, failFast);
@@ -526,38 +537,7 @@ public class ForEachOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var ioMode = GetStringParam(@operator, "IoMode", "Parallel");
-        var maxParallelism = GetIntParam(@operator, "MaxParallelism", Environment.ProcessorCount);
-        var timeoutMs = GetTimeoutMs(@operator, clampToRange: false);
-
-        if (!ioMode.Equals("Parallel", StringComparison.OrdinalIgnoreCase) &&
-            !ioMode.Equals("Sequential", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("IoMode 必须是 'Parallel' 或 'Sequential'");
-        }
-
-        if (maxParallelism < 1 || maxParallelism > 64)
-        {
-            return ValidationResult.Invalid("MaxParallelism 必须在 1-64 之间");
-        }
-
-        if (timeoutMs < 1000 || timeoutMs > 300000)
-        {
-            return ValidationResult.Invalid("TimeoutMs 必须在 1000-300000 之间");
-        }
-
-        return ValidationResult.Valid();
-    }
-
-    private int GetTimeoutMs(Operator @operator, bool clampToRange)
-    {
-        var parameterName = @operator.Parameters.Any(parameter =>
-            string.Equals(parameter.Name, "TimeoutMs", StringComparison.OrdinalIgnoreCase))
-            ? "TimeoutMs"
-            : "Timeout";
-        return clampToRange
-            ? GetIntParam(@operator, parameterName, 30000, 1000, 300000)
-            : GetIntParam(@operator, parameterName, 30000);
+        return ForEachCore.ValidateParameters(@operator);
     }
 
     private sealed class NestedExecutionPlan(

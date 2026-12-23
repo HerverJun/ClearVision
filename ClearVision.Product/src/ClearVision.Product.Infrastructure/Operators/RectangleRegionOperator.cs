@@ -12,12 +12,13 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.SegmentationAndRegion,
     IconName = "rectangle-region",
     Keywords = new[] { "rectangle", "region", "search region", "caliper", "矩形区域" },
-    Version = "1.0.1"
+    Version = "1.0.2"
 )]
+[OperatorGenerationDependency(typeof(FlowUtilityCore))]
 [AlgorithmInfo(
     Name = "参数化轴对齐矩形框构造",
-    CoreApi = "GetIntParam(X, Y, Width, Height) -> Dictionary<string, object>",
-    ImplementationStrategy = "读取并校验非负起点坐标（X、Y）与正整数宽高（Width、Height），直接构造标准 Rectangle 键值字典输出，无图像解码或像素遍历开销。",
+    CoreApi = "FlowUtilityCore.TryParseRectangleRegionParameters(X, Y, Width, Height) -> Dictionary<string, object>",
+    ImplementationStrategy = "严格解析并校验非负起点坐标（X、Y）、正整数宽高（Width、Height）及 X+Width / Y+Height 整型溢出边界，直接构造标准 Rectangle 键值字典输出，无图像解码或像素遍历开销。",
     TimeComplexity = "O(1)",
     TypicalLatency = "< 0.01 ms（纯内存字典构造）",
     SpaceComplexity = "O(1)",
@@ -43,30 +44,28 @@ public sealed class RectangleRegionOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var x = GetIntParam(@operator, "X", 0, min: 0);
-        var y = GetIntParam(@operator, "Y", 0, min: 0);
-        var width = GetIntParam(@operator, "Width", 1, min: 1);
-        var height = GetIntParam(@operator, "Height", 1, min: 1);
+        if (!FlowUtilityCore.TryParseRectangleRegionParameters(@operator, out var rect, out var error))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(error));
+        }
 
         return Task.FromResult(OperatorExecutionOutput.Success(new Dictionary<string, object>
         {
             ["Rectangle"] = new Dictionary<string, object>
             {
-                ["X"] = x,
-                ["Y"] = y,
-                ["Width"] = width,
-                ["Height"] = height
+                ["X"] = rect.X,
+                ["Y"] = rect.Y,
+                ["Width"] = rect.Width,
+                ["Height"] = rect.Height
             }
         }));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var width = GetIntParam(@operator, "Width", 1);
-        var height = GetIntParam(@operator, "Height", 1);
-        if (width < 1 || height < 1)
+        if (!FlowUtilityCore.TryParseRectangleRegionParameters(@operator, out _, out var error))
         {
-            return ValidationResult.Invalid("Width and Height must be greater than zero.");
+            return ValidationResult.Invalid(error);
         }
 
         return ValidationResult.Valid();

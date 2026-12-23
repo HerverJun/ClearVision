@@ -12,7 +12,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     DisplayName = "变量递增",
     Description = "递增单次运行变量或项目全局 Int64 变量",
     CategoryId = OperatorCategoryId.DataProcessing,
-    IconName = "counter")]
+    IconName = "counter",
+    Version = "1.1.0")]
+[OperatorGenerationDependency(typeof(VariableOperatorCore))]
 [AlgorithmInfo(
     Name = "单次运行与项目全局 Int64 计数器原子递增及阈值重置",
     CoreApi = "IVariableContext.Increment / IProjectVariableSession.IncrementAtomic",
@@ -57,15 +59,22 @@ public class VariableIncrementOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var scope = GetStringParam(@operator, "Scope", "Run");
-        var variableIdText = GetStringParam(@operator, "VariableId", "");
-        var variableName = GetStringParam(@operator, "VariableName", "");
-        var delta = GetIntParam(@operator, "Delta", 1);
-        var resetCondition = GetStringParam(@operator, "ResetCondition", "None");
-        var resetThreshold = GetIntParam(@operator, "ResetThreshold", 100);
-        var resetValue = GetIntParam(@operator, "ResetValue", 0);
+        if (!VariableOperatorCore.TryValidateIncrementParameters(
+                @operator,
+                out var scope,
+                out var variableIdText,
+                out var variableName,
+                out var delta,
+                out var resetCondition,
+                out _,
+                out var resetThreshold,
+                out var resetValue,
+                out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
 
-        if (scope.Equals("Project", StringComparison.OrdinalIgnoreCase))
+        if (scope == VariableOperatorCore.ScopeProject)
         {
             return Task.FromResult(IncrementProjectVariable(
                 @operator.Id,
@@ -77,47 +86,40 @@ public class VariableIncrementOperator : OperatorBase
                 resetValue));
         }
 
-        if (string.IsNullOrWhiteSpace(variableName))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("变量名不能为空"));
-        }
-
         var currentValue = _variableContext.GetValue<long>(variableName, 0L);
-        var (newValue, wasReset) = ApplyIncrement(
-            currentValue,
-            delta,
-            resetCondition,
-            resetThreshold,
-            resetValue,
-            value => _variableContext.SetValue(variableName, value),
-            () => _variableContext.Increment(variableName, delta));
+        if (!TryApplyIncrement(
+                currentValue,
+                delta,
+                resetCondition,
+                resetThreshold,
+                resetValue,
+                value => _variableContext.SetValue(variableName, value),
+                () => _variableContext.Increment(variableName, delta),
+                out var newValue,
+                out var wasReset,
+                out var incrementError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(incrementError));
+        }
 
         return Task.FromResult(BuildSuccess(variableName, currentValue, newValue, delta, wasReset));
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var scope = GetStringParam(@operator, "Scope", "Run");
-        var variableName = GetStringParam(@operator, "VariableName", "");
-        var variableIdText = GetStringParam(@operator, "VariableId", "");
-
-        if (scope.Equals("Project", StringComparison.OrdinalIgnoreCase))
+        if (!VariableOperatorCore.TryValidateIncrementParameters(
+                @operator,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out var error))
         {
-            if (string.IsNullOrWhiteSpace(variableIdText) && string.IsNullOrWhiteSpace(variableName))
-            {
-                return ValidationResult.Invalid("Project 作用域必须配置 VariableId 或 VariableName");
-            }
-        }
-        else if (string.IsNullOrWhiteSpace(variableName))
-        {
-            return ValidationResult.Invalid("变量名不能为空");
-        }
-
-        var validConditions = new[] { "none", "greaterthan", "lessthan", "equal" };
-        var condition = GetStringParam(@operator, "ResetCondition", "None").ToLowerInvariant();
-        if (!validConditions.Contains(condition))
-        {
-            return ValidationResult.Invalid($"不支持的重置条件: {condition}");
+            return ValidationResult.Invalid(error);
         }
 
         return ValidationResult.Valid();
@@ -187,24 +189,46 @@ public class VariableIncrementOperator : OperatorBase
         }
     }
 
-    private static (long NewValue, bool WasReset) ApplyIncrement(
+    private static bool TryApplyIncrement(
         long currentValue,
         long delta,
         string resetCondition,
         long resetThreshold,
         long resetValue,
         Action<long> setValue,
-        Func<long> increment)
+        Func<long> increment,
+        out long newValue,
+        out bool wasReset,
+        out string error)
     {
+        newValue = 0L;
+        wasReset = false;
+        error = string.Empty;
+
         var shouldReset = ShouldReset(currentValue, resetCondition, resetThreshold);
         if (shouldReset)
         {
-            var newValue = resetValue + delta;
+            if (!VariableOperatorCore.TryAddInt64Checked(resetValue, delta, out newValue))
+            {
+                error = $"ResetValue ({resetValue}) + Delta ({delta}) overflows Int64 range.";
+                return false;
+            }
+
             setValue(newValue);
-            return (newValue, true);
+            wasReset = true;
+            return true;
         }
 
-        return (increment(), false);
+        try
+        {
+            newValue = increment();
+            return true;
+        }
+        catch (OverflowException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     private static bool ShouldReset(long currentValue, string resetCondition, long resetThreshold)

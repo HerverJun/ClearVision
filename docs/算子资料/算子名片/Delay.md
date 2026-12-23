@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `FlowControl` |
 | 分类 (Category) | 流程控制 |
 | 分类顺序 (CategoryOrder) | 12 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.0.1` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 该类算子主要对上游值、集合或流程状态做判断、转换、聚合或路由，不直接改写图像像素。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：校验延时毫秒数在 [0, 60000] 合法区间后，使用绑定取消令牌的异步计时器挂起当前分支而不阻塞线程池工作线程，唤醒后测算实际经过毫秒数并安全透传可选上游输入。
+- 核心实现策略：校验延时毫秒数在 [0, 60000] 合法区间并归一化 Input 端口后，使用绑定取消令牌的异步计时器挂起当前分支而不阻塞线程池工作线程，唤醒后以单调时钟 Stopwatch 测算实际经过毫秒数并安全透传可选上游输入。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Input`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,7 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `System.Threading.Tasks.Task.Delay(ms, cancellationToken) + PreserveFlowValue`
+- `System.Threading.Tasks.Task.Delay(ms, cancellationToken) + Stopwatch + PreserveFlowValue`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -56,7 +56,7 @@
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 说明 (Description) |
 |------|------|------|------|
 | `Output` | 透传输出 | `Any` | 延时结束后原样透传的 Input 数据；未连线或输入为 null 时输出空字符串。 |
-| `ElapsedMs` | 实际耗时(ms) | `Integer` | 本次异步等待从开始到唤醒的实际墙钟耗时（毫秒）。 |
+| `ElapsedMs` | 实际耗时(ms) | `Integer` | 本次异步等待从开始到唤醒的实际单调耗时（毫秒）。 |
 
 ## 模式与资源契约 / Mode & Resource Contracts
 ### 参数条件 / Parameter Conditions
@@ -70,8 +70,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`0E94EC02F79673CCC04BC3C21E706A16387FDAEC4D03BE26768C5E8AB3CA5403`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`88632A7FE381BEB4D4A58407FF3B485FF92FBC108F8C0F9461628ED78EDF2DEE`
+- `type:ClearVision.Product.Infrastructure.Operators.FlowTimingCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -103,4 +103,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.1 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -819,4 +819,112 @@ public class ConditionalBranchOperatorTests
 
         _operator.ValidateParameters(op).IsValid.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaseInsensitivePortsAndExtraKey_ShouldNormalizeInPlaceAndSucceed()
+    {
+        var op = new Operator("branch", OperatorType.ConditionalBranch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Condition", "GreaterThan", "string"));
+        var inputs = new Dictionary<string, object>
+        {
+            ["value"] = 10.5,
+            ["compare"] = 10.0,
+            ["_FrameworkMeta"] = "preserve"
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Result"].Should().Be(true);
+        inputs.Should().ContainKey("Value");
+        inputs.Should().ContainKey("Compare");
+        inputs["_FrameworkMeta"].Should().Be("preserve");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDuplicateCaseConflictPorts_ShouldFailClosed()
+    {
+        var op = new Operator("branch", OperatorType.ConditionalBranch, 0, 0);
+        var inputs = new Dictionary<string, object>
+        {
+            ["Value"] = 10.0,
+            ["value"] = 20.0
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("-0.1")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("1,000")]
+    public async Task ExecuteAsync_WithInvalidNumericTolerance_ShouldFailWithoutClamping(string rawTolerance)
+    {
+        var op = new Operator("branch", OperatorType.ConditionalBranch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("NumericTolerance", rawTolerance, "string"));
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Value"] = 10.0
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithNonFiniteRangeBounds_ShouldFailExecutionAndValidation()
+    {
+        var op = new Operator("branch", OperatorType.ConditionalBranch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Condition", "InRange", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("RangeMin", "NaN", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("RangeMax", "Infinity", "string"));
+
+        _operator.ValidateParameters(op).IsValid.Should().BeFalse();
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Value"] = 0.5
+        });
+
+        result.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithJsonValueNaN_ShouldHandleWithoutException()
+    {
+        var op = new Operator("branch", OperatorType.ConditionalBranch, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("Condition", "GreaterThan", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("CompareValue", "1.0", "string"));
+        var nanInput = System.Text.Json.Nodes.JsonValue.Create(double.NaN)!;
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Value"] = nanInput
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Result"].Should().Be(false);
+        result.OutputData["EvaluationSuccess"].Should().Be(false);
+    }
+
+    [Fact]
+    public void OperatorMetadata_ShouldDeclareVersionAndGenerationDependency()
+    {
+        var meta = (ClearVision.Product.Core.Attributes.OperatorMetaAttribute?)Attribute.GetCustomAttribute(
+            typeof(ConditionalBranchOperator),
+            typeof(ClearVision.Product.Core.Attributes.OperatorMetaAttribute));
+        meta.Should().NotBeNull();
+        meta!.Version.Should().Be("1.1.0");
+
+        var deps = Attribute.GetCustomAttributes(
+            typeof(ConditionalBranchOperator),
+            typeof(ClearVision.Product.Core.Attributes.OperatorGenerationDependencyAttribute))
+            .Cast<ClearVision.Product.Core.Attributes.OperatorGenerationDependencyAttribute>()
+            .ToArray();
+        deps.Should().Contain(d => d.DependencyType == typeof(ConditionalBranchCore));
+    }
 }

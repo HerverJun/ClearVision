@@ -15,7 +15,9 @@ namespace ClearVision.Product.Infrastructure.Operators;
     DisplayName = "变量读取",
     Description = "从单次运行变量或项目全局变量读取值",
     CategoryId = OperatorCategoryId.DataProcessing,
-    IconName = "variable-read")]
+    IconName = "variable-read",
+    Version = "1.1.0")]
+[OperatorGenerationDependency(typeof(VariableOperatorCore))]
 [AlgorithmInfo(
     Name = "多作用域变量快照读取、嵌套字段寻址与受控类型转换",
     CoreApi = "IVariableContext / IProjectVariableSession.TryGetSnapshot + ProjectVariableValueTransform",
@@ -70,34 +72,37 @@ public class VariableReadOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var scope = GetStringParam(@operator, "Scope", "Run");
-        var variableIdText = GetStringParam(@operator, "VariableId", "");
-        var variableName = GetStringParam(@operator, "VariableName", "");
+        if (!VariableOperatorCore.TryValidateReadOrWriteParameters(
+                @operator,
+                out var scope,
+                out var variableIdText,
+                out var variableName,
+                out var normalizedDataType,
+                out var conversionMode,
+                out var validationError))
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
+
         var defaultValue = GetStringParam(@operator, "DefaultValue", "0");
         var dataType = GetStringParam(@operator, "DataType", "String");
         var outputFieldName = GetStringParam(@operator, "OutputFieldName", "");
         var failOnMissingOutputField = GetBoolParam(@operator, "FailOnMissingOutputField", true);
-        var conversionMode = GetConversionMode(@operator);
         var expression = GetStringParam(@operator, "Expression", "");
         var failOnMissingVariable = GetBoolParam(@operator, "FailOnMissingVariable", false);
 
-        if (scope.Equals("Project", StringComparison.OrdinalIgnoreCase))
+        if (scope == VariableOperatorCore.ScopeProject)
         {
             return Task.FromResult(ReadProjectVariable(
                 variableIdText,
                 variableName,
                 defaultValue,
-                dataType,
+                normalizedDataType,
                 outputFieldName,
                 failOnMissingOutputField,
                 conversionMode,
                 expression,
                 failOnMissingVariable));
-        }
-
-        if (string.IsNullOrWhiteSpace(variableName))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure("变量名不能为空"));
         }
 
         var exists = _variableContext.Contains(variableName);
@@ -137,33 +142,16 @@ public class VariableReadOperator : OperatorBase
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var scope = GetStringParam(@operator, "Scope", "Run");
-        var variableName = GetStringParam(@operator, "VariableName", "");
-        var variableIdText = GetStringParam(@operator, "VariableId", "");
-
-        if (scope.Equals("Project", StringComparison.OrdinalIgnoreCase))
+        if (!VariableOperatorCore.TryValidateReadOrWriteParameters(
+                @operator,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out var error))
         {
-            if (string.IsNullOrWhiteSpace(variableIdText) && string.IsNullOrWhiteSpace(variableName))
-            {
-                return ValidationResult.Invalid("Project 作用域必须配置 VariableId 或 VariableName");
-            }
-        }
-        else if (string.IsNullOrWhiteSpace(variableName))
-        {
-            return ValidationResult.Invalid("变量名不能为空");
-        }
-
-        var validTypes = new[] { "string", "int", "integer", "double", "float", "bool", "boolean", "object", "any" };
-        var dataType = GetStringParam(@operator, "DataType", "String").ToLowerInvariant();
-        if (!validTypes.Contains(dataType))
-        {
-            return ValidationResult.Invalid($"不支持的数据类型: {dataType}");
-        }
-
-        if (scope.Equals("Project", StringComparison.OrdinalIgnoreCase) &&
-            dataType is "object" or "any")
-        {
-            return ValidationResult.Invalid("Object/Any DataType is only supported for Run scope variables.");
+            return ValidationResult.Invalid(error);
         }
 
         return ValidationResult.Valid();
@@ -246,8 +234,7 @@ public class VariableReadOperator : OperatorBase
                         return false;
                     }
 
-                    if (TryConvertToInt64(raw, null, out var intValue, out var intError) ||
-                        TryConvertToInt64(defaultValue, null, out intValue, out _))
+                    if (TryConvertToInt64(raw, null, out var intValue, out var intError))
                     {
                         value = intValue;
                         return true;
@@ -259,8 +246,7 @@ public class VariableReadOperator : OperatorBase
                     return false;
                 case "double":
                 case "float":
-                    if (TryConvertToDouble(raw, out var doubleValue) ||
-                        TryConvertToDouble(defaultValue, out doubleValue))
+                    if (TryConvertToDouble(raw, out var doubleValue))
                     {
                         value = doubleValue;
                         return true;
@@ -270,8 +256,7 @@ public class VariableReadOperator : OperatorBase
                     return false;
                 case "bool":
                 case "boolean":
-                    if (TryConvertToBool(raw, out var boolValue) ||
-                        TryConvertToBool(defaultValue, out boolValue))
+                    if (TryConvertToBool(raw, out var boolValue))
                     {
                         value = boolValue;
                         return true;
@@ -342,127 +327,22 @@ public class VariableReadOperator : OperatorBase
 
     private static bool TryConvertToInt64(object? raw, out long value)
     {
-        value = 0L;
-        return raw switch
-        {
-            null => false,
-            long longValue => Set(out value, longValue),
-            int intValue => Set(out value, intValue),
-            short shortValue => Set(out value, shortValue),
-            byte byteValue => Set(out value, byteValue),
-            double doubleValue when double.IsFinite(doubleValue) => Set(out value, Convert.ToInt64(doubleValue)),
-            float floatValue when float.IsFinite(floatValue) => Set(out value, Convert.ToInt64(floatValue)),
-            decimal decimalValue => Set(out value, Convert.ToInt64(decimalValue, CultureInfo.InvariantCulture)),
-            JsonElement jsonElement => TryConvertToInt64(OperatorValueConverter.ConvertJsonElement(jsonElement), out value),
-            _ => long.TryParse(FormatScalar(raw), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
-        };
+        return VariableOperatorCore.TryConvertToInt64WithoutRounding(raw, out value);
     }
 
     private static bool TryReadDecimal(object? raw, out decimal number)
     {
-        number = 0m;
-        try
-        {
-            switch (raw)
-            {
-                case null:
-                    return false;
-                case decimal decimalValue:
-                    number = decimalValue;
-                    return true;
-                case JsonElement jsonElement:
-                    return TryReadDecimal(OperatorValueConverter.ConvertJsonElement(jsonElement), out number);
-                case byte byteValue:
-                    number = byteValue;
-                    return true;
-                case short shortValue:
-                    number = shortValue;
-                    return true;
-                case int intValue:
-                    number = intValue;
-                    return true;
-                case long longValue:
-                    number = longValue;
-                    return true;
-                case float floatValue when float.IsFinite(floatValue):
-                    number = Convert.ToDecimal(floatValue);
-                    return true;
-                case double doubleValue when double.IsFinite(doubleValue):
-                    number = Convert.ToDecimal(doubleValue);
-                    return true;
-            }
-        }
-        catch (OverflowException)
-        {
-            return false;
-        }
-
-        return decimal.TryParse(
-            FormatScalar(raw),
-            NumberStyles.Float | NumberStyles.AllowThousands,
-            CultureInfo.InvariantCulture,
-            out number);
+        return VariableOperatorCore.TryConvertToDecimalStrict(raw, out number);
     }
 
     private static bool TryConvertToDouble(object? raw, out double value)
     {
-        value = 0.0;
-        return raw switch
-        {
-            null => false,
-            double doubleValue when double.IsFinite(doubleValue) => Set(out value, doubleValue),
-            float floatValue when float.IsFinite(floatValue) => Set(out value, floatValue),
-            decimal decimalValue => Set(out value, (double)decimalValue),
-            long longValue => Set(out value, longValue),
-            int intValue => Set(out value, intValue),
-            short shortValue => Set(out value, shortValue),
-            byte byteValue => Set(out value, byteValue),
-            JsonElement jsonElement => TryConvertToDouble(OperatorValueConverter.ConvertJsonElement(jsonElement), out value),
-            _ => double.TryParse(FormatScalar(raw), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value) &&
-                 double.IsFinite(value)
-        };
+        return VariableOperatorCore.TryConvertToDoubleStrict(raw, out value);
     }
 
     private static bool TryConvertToBool(object? raw, out bool value)
     {
-        value = false;
-        switch (raw)
-        {
-            case bool boolean:
-                value = boolean;
-                return true;
-            case JsonElement jsonElement:
-                return TryConvertToBool(OperatorValueConverter.ConvertJsonElement(jsonElement), out value);
-        }
-
-        var text = FormatScalar(raw).Trim();
-        if (bool.TryParse(text, out value))
-        {
-            return true;
-        }
-
-        if (double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var number) &&
-            double.IsFinite(number))
-        {
-            value = Math.Abs(number) > double.Epsilon;
-            return true;
-        }
-
-        switch (text.ToUpperInvariant())
-        {
-            case "OK":
-            case "PASS":
-            case "TRUE":
-                value = true;
-                return true;
-            case "NG":
-            case "FAIL":
-            case "FALSE":
-                value = false;
-                return true;
-            default:
-                return false;
-        }
+        return VariableOperatorCore.TryConvertToBoolStrict(raw, out value);
     }
 
     private static object NormalizeObjectValue(object? value)
@@ -472,9 +352,9 @@ public class VariableReadOperator : OperatorBase
             return string.Empty;
         }
 
-        if (value is JsonElement jsonElement)
+        if (value is JsonElement or System.Text.Json.Nodes.JsonValue)
         {
-            return OperatorValueConverter.ConvertJsonElement(jsonElement) ?? string.Empty;
+            return VariableOperatorCore.UnwrapJsonScalar(value) ?? string.Empty;
         }
 
         if (value is string text && TryParseJsonValue(text, out var parsed))
@@ -483,12 +363,6 @@ public class VariableReadOperator : OperatorBase
         }
 
         return value;
-    }
-
-    private static bool Set<T>(out T target, T value)
-    {
-        target = value;
-        return true;
     }
 
     private static bool TryResolveValuePath(object? source, string path, out object? value)
@@ -661,40 +535,7 @@ public class VariableReadOperator : OperatorBase
 
     private static string FormatScalar(object? value)
     {
-        if (value == null)
-        {
-            return string.Empty;
-        }
-
-        if (value is JsonElement jsonElement)
-        {
-            return jsonElement.ValueKind switch
-            {
-                JsonValueKind.String => jsonElement.GetString() ?? string.Empty,
-                JsonValueKind.Null => string.Empty,
-                JsonValueKind.Undefined => string.Empty,
-                _ => jsonElement.GetRawText()
-            };
-        }
-
-        if (value is IFormattable formattable && value is not string)
-        {
-            return formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty;
-        }
-
-        if (value is System.Collections.IEnumerable and not string)
-        {
-            try
-            {
-                return JsonSerializer.Serialize(value);
-            }
-            catch
-            {
-                return value.ToString() ?? string.Empty;
-            }
-        }
-
-        return value.ToString() ?? string.Empty;
+        return VariableOperatorCore.FormatScalar(value);
     }
 
     private OperatorExecutionOutput ReadProjectVariable(
@@ -795,13 +636,5 @@ public class VariableReadOperator : OperatorBase
             "double" or "float" => "double",
             _ => "string"
         };
-    }
-
-    private ProjectVariableConversionMode GetConversionMode(Operator @operator)
-    {
-        var text = GetStringParam(@operator, "ConversionMode", "Exact");
-        return Enum.TryParse<ProjectVariableConversionMode>(text, ignoreCase: true, out var mode)
-            ? mode
-            : ProjectVariableConversionMode.Exact;
     }
 }
