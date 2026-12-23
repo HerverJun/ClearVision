@@ -176,9 +176,23 @@ public sealed class AgentV2SessionManager
         return (true, targetPath, "persisted_upload", artifact, null);
     }
 
-    public void MarkFlowApplied(ManagedAgentSession managed, string? projectId, string? canvasFlowHash)
+    public void MarkFlowApplied(
+        ManagedAgentSession managed,
+        string? projectId,
+        string? canvasFlowHash,
+        JsonElement? appliedFlow = null)
     {
-        managed.State.MarkFlowApplied(projectId, canvasFlowHash);
+        var flowSynchronized = false;
+        string? resolvedHash = canvasFlowHash;
+
+        if (appliedFlow is { ValueKind: JsonValueKind.Object })
+        {
+            AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(appliedFlow, _operatorFactory, managed.State);
+            resolvedHash = ResolveCanvasHash(canvasFlowHash, appliedFlow);
+            flowSynchronized = true;
+        }
+
+        managed.State.MarkFlowApplied(projectId, resolvedHash, flowSynchronized);
         managed.Touch();
     }
 

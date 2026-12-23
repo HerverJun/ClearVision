@@ -308,7 +308,7 @@ public static class VisionAgentV2Endpoints
                 return Results.NotFound(new { error = "会话不存在或已过期。" });
             }
 
-            manager.MarkFlowApplied(managed, req?.ProjectId, req?.CanvasFlowHash);
+            manager.MarkFlowApplied(managed, req?.ProjectId, req?.CanvasFlowHash, req?.AppliedFlow);
             return Results.Ok(new
             {
                 ok = true,
@@ -464,5 +464,6 @@ public static class VisionAgentV2Endpoints
     {
         public string? ProjectId { get; set; }
         public string? CanvasFlowHash { get; set; }
+        public JsonElement? AppliedFlow { get; set; }
     }
 }

@@ -689,14 +689,38 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
             File.Exists(boundPath).Should().BeTrue();
             persistedPathToClean = boundPath;
 
+            var appliedFlowPayload = new
+            {
+                id = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+                name = "应用后同步流程",
+                operators = new[]
+                {
+                    new
+                    {
+                        id = Guid.Parse("22222222-2222-2222-2222-222222222222"),
+                        name = "图像采集",
+                        type = "ImageAcquisition",
+                        parameters = new object[]
+                        {
+                            new { name = "SourceType", dataType = "enum", value = "File" },
+                            new { name = "FilePath", dataType = "file", value = boundPath }
+                        }
+                    }
+                },
+                connections = Array.Empty<object>()
+            };
+
             using var appliedResp = await host.Client.PostAsync(
                 $"/api/ai-v2/sessions/{sessionId}/applied",
-                JsonContent(new { projectId = "proj-created-1", canvasFlowHash = "hash-synced-1" }));
+                JsonContent(new { projectId = "proj-created-1", canvasFlowHash = "hash-synced-1", appliedFlow = appliedFlowPayload }));
             appliedResp.StatusCode.Should().Be(HttpStatusCode.OK);
             using var appliedDoc = JsonDocument.Parse(await appliedResp.Content.ReadAsStringAsync());
             appliedDoc.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
             appliedDoc.RootElement.GetProperty("projectId").GetString().Should().Be("proj-created-1");
             appliedDoc.RootElement.GetProperty("hasUnappliedDraft").GetBoolean().Should().BeFalse();
+            var syncedManaged = host.SessionManager.GetSession(sessionId, "test-engineer")!;
+            syncedManaged.State.LastSyncedCanvasFlowHash.Should().Be("hash-synced-1");
+            syncedManaged.State.CurrentFlow!.Operators.First().Parameters.First(p => p.Name == "FilePath").GetValue().Should().Be(boundPath);
         }
         finally
         {

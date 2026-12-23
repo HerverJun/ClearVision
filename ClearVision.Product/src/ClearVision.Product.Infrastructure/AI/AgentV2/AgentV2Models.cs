@@ -276,7 +276,7 @@ public sealed class AgentV2SessionState
         Interlocked.Exchange(ref _lastSandboxRunMutationRevision, FlowMutationRevision);
     }
 
-    public void MarkFlowApplied(string? projectId, string? canvasFlowHash)
+    public void MarkFlowApplied(string? projectId, string? canvasFlowHash, bool flowSynchronized = false)
     {
         lock (_sync)
         {
@@ -285,9 +285,14 @@ public sealed class AgentV2SessionState
                 BoundProjectId = projectId.Trim();
             }
 
-            if (!string.IsNullOrWhiteSpace(canvasFlowHash))
+            if (flowSynchronized && !string.IsNullOrWhiteSpace(canvasFlowHash))
             {
                 LastSyncedCanvasFlowHash = canvasFlowHash.Trim();
+            }
+            else if (!flowSynchronized)
+            {
+                // 未同步应用后的实际画布快照时，主动失效同步哈希，确保下一轮请求从权威画布重新载入
+                LastSyncedCanvasFlowHash = null;
             }
 
             _hasUnappliedDraft = false;

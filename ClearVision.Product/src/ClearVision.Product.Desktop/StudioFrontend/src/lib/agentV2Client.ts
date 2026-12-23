@@ -18,6 +18,7 @@ import type {
   CreateAgentV2SessionPayload,
   DeleteAgentV2AttachmentResponse,
 } from '@/types/agentV2';
+import type { ProjectFlowData } from '@/types/studio';
 
 function linkSignals(signals: Array<AbortSignal | undefined>): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
@@ -172,13 +173,14 @@ export async function bindAgentV2SampleImage(
 
 export async function notifyAgentV2FlowApplied(
   sessionId: string,
-  payload: { projectId?: string | null; canvasFlowHash?: string | null } = {}
+  payload: { projectId?: string | null; canvasFlowHash?: string | null; appliedFlow?: ProjectFlowData | null } = {}
 ): Promise<{ ok: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }> {
   return await apiClient.post<{ ok: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }>(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/applied`,
     {
       projectId: payload.projectId ?? null,
       canvasFlowHash: payload.canvasFlowHash ?? null,
+      appliedFlow: payload.appliedFlow ?? null,
     }
   );
 }

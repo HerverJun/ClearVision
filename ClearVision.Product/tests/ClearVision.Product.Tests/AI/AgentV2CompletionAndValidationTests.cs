@@ -422,11 +422,43 @@ public sealed class AgentV2CompletionAndValidationTests
             ReferenceEquals(sessionBeforeSwitch, managed.AgentSession).Should().BeFalse();
             events2.Should().Contain(e => e.Kind == "canvas_synced" && e.Message.Contains("已切换模型"));
 
-            // 4. 验证 MarkFlowApplied 标记后无未应用草稿并保持绑定工程一致
-            manager.MarkFlowApplied(managed, "proj-iter", "hash-applied-1");
+            // 4. 验证 MarkFlowApplied 不传 appliedFlow 时失效哈希（避免 CurrentFlow 滞后误判），传 appliedFlow 时同步实际落盘画布（含注入后的 FilePath）
+            manager.MarkFlowApplied(managed, "proj-iter", "hash-without-flow");
             managed.State.BoundProjectId.Should().Be("proj-iter");
-            managed.State.LastSyncedCanvasFlowHash.Should().Be("hash-applied-1");
+            managed.State.LastSyncedCanvasFlowHash.Should().BeNull();
             managed.State.HasUnappliedDraft.Should().BeFalse();
+
+            // 模拟先构建草稿 v1，再构建不同草稿 v2，但用户回点应用了注入 FilePath 后的 v1：CurrentFlow 必须同步为 v1
+            var draftBuilder = new AgentV2FlowDraftBuilder(factory);
+            draftBuilder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition"), new DraftNodeInput("blob", "BlobAnalysis")],
+                [new DraftConnectionInput("acq", "Image", "blob", "Image")],
+                managed.State,
+                "草稿v2").Success.Should().BeTrue();
+            using var appliedV1Doc = JsonDocument.Parse("""
+                {
+                  "id": "11111111-1111-1111-1111-111111111111",
+                  "name": "已应用草稿v1",
+                  "operators": [
+                    {
+                      "id": "22222222-2222-2222-2222-222222222222",
+                      "name": "图像采集",
+                      "type": "ImageAcquisition",
+                      "parameters": [
+                        { "name": "SourceType", "dataType": "enum", "value": "File" },
+                        { "name": "FilePath", "dataType": "file", "value": "C:/App_Data/ProjectSamples/proj-iter/sample.png" }
+                      ]
+                    }
+                  ],
+                  "connections": []
+                }
+                """);
+            manager.MarkFlowApplied(managed, "proj-iter", "hash-applied-v1", appliedV1Doc.RootElement.Clone());
+            managed.State.LastSyncedCanvasFlowHash.Should().Be("hash-applied-v1");
+            managed.State.CurrentFlow!.Name.Should().Be("已应用草稿v1");
+            managed.State.CurrentFlow.Operators.Should().ContainSingle(o => o.Type == OperatorType.ImageAcquisition);
+            managed.State.CurrentFlow.Operators[0].Parameters.First(p => p.Name == "FilePath").GetValue()
+                .Should().Be("C:/App_Data/ProjectSamples/proj-iter/sample.png");
         }
         finally
         {

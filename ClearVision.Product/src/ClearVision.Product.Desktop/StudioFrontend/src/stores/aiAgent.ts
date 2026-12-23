@@ -438,9 +438,12 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     const projectsStore = useProjectsStore();
     applyingTurnId.value = turnId;
     try {
+      // 在任何异步绑定前捕获目标工程与持久化版本，防止等待期间切工程导致静默误覆盖另一工程
+      const targetProject = workspace.currentProject;
+      const targetProjectId = targetProject?.id ?? null;
+      const targetRevision = workspace.persistenceRevision;
       let flowToApply = cloneAgentFlowData(turn.flow);
       let boundSamplePath: string | null = null;
-      const targetProjectId = workspace.currentProject?.id ?? null;
 
       if (sessionId.value && needsSampleImageBinding(flowToApply)) {
         const preferredImageId = turn.imageId ?? activeAttachmentId.value ?? null;
@@ -460,25 +463,29 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         }
       }
 
-      if (workspace.currentProject) {
-        const baseProject = workspace.currentProject;
-        const previousFlow = cloneAgentFlowData(baseProject.flow);
-        const appliedRevision = await putProjectFlowAndSync(baseProject, flowToApply, workspace.persistenceRevision);
+      if ((workspace.currentProject?.id ?? null) !== targetProjectId) {
+        throw new ApiError('应用过程中当前工程已切换，已取消写入以防误覆盖，请重新确认后再应用。');
+      }
+
+      if (targetProject) {
+        const previousFlow = cloneAgentFlowData(targetProject.flow);
+        const appliedRevision = await putProjectFlowAndSync(targetProject, flowToApply, targetRevision);
         const record: AppliedAiTurnRecord = {
           turnId,
-          projectId: baseProject.id,
+          projectId: targetProject.id,
           previousFlow,
-          appliedRevision: appliedRevision ?? workspace.persistenceRevision,
+          appliedRevision: appliedRevision ?? targetRevision,
           boundSamplePath,
         };
         lastApplied.value = record;
-        turn.appliedProjectId = baseProject.id;
-        boundProjectId.value = baseProject.id;
+        turn.appliedProjectId = targetProject.id;
+        boundProjectId.value = targetProject.id;
         if (sessionId.value) {
-          const syncedFlow = workspace.currentProject?.flow ?? flowToApply;
+          const syncedFlow = (workspace.currentProject?.id === targetProject.id ? workspace.currentProject.flow : null) ?? flowToApply;
           void notifyAgentV2FlowApplied(sessionId.value, {
-            projectId: baseProject.id,
+            projectId: targetProject.id,
             canvasFlowHash: computeCanvasFlowHash(syncedFlow),
+            appliedFlow: syncedFlow,
           }).catch(() => {});
         }
         return record;
@@ -505,6 +512,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         void notifyAgentV2FlowApplied(sessionId.value, {
           projectId: created.id,
           canvasFlowHash: computeCanvasFlowHash(syncedFlow),
+          appliedFlow: syncedFlow,
         }).catch(() => {});
       }
       return record;

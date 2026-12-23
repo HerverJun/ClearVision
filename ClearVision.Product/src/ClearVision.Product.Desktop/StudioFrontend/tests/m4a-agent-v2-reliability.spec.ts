@@ -62,7 +62,7 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     expect(injectSampleImagePathIntoFlow(existingPathFlow, 'D:/samples/holes.png').updated).toBe(false);
   });
 
-  it('binds sample image before PUT flow and notifies /applied after saving', async () => {
+  it('binds sample image before PUT, sends appliedFlow to /applied, and aborts if workspace switches mid-bind', async () => {
     const store = useAiAgentStore();
     const workspace = useWorkspaceStore();
     workspace.currentProject = makeProject('p-1', 3, { operators: [], connections: [] });
@@ -71,6 +71,7 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
 
     const calls: string[] = [];
     let savedFilePath = '';
+    let appliedPayload: Record<string, unknown> | null = null;
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
@@ -83,26 +84,45 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
         savedFilePath = body.operators[0]?.parameters.find((p) => p.name === 'FilePath')?.value ?? '';
         return Promise.resolve(json({ projectId: 'p-1', persistenceRevision: 4, flow: { operators: body.operators, connections: [] } }));
       }
-      if (url.endsWith('/applied')) return Promise.resolve(json({ ok: true, projectId: 'p-1', hasUnappliedDraft: false }));
+      if (url.endsWith('/applied')) {
+        appliedPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Promise.resolve(json({ ok: true, projectId: 'p-1', hasUnappliedDraft: false }));
+      }
       return Promise.resolve(json({}, 404));
     }));
 
+    const flowWithEmptyAcq: ProjectFlowData = {
+      operators: [{ id: 'acq', type: 'ImageAcquisition', parameters: [{ name: 'SourceType', value: 'File' }, { name: 'FilePath', value: '' }] }],
+      connections: [],
+    };
     store.turns = [{
       id: 'a-bind', role: 'assistant', status: 'done', text: 'ok', imageId: 'img-1',
       steps: [], parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false,
-      modelName: 'gpt-5', commitId: 'c-1', appliedProjectId: null,
-      flow: { operators: [{ id: 'acq', type: 'ImageAcquisition', parameters: [{ name: 'SourceType', value: 'File' }, { name: 'FilePath', value: '' }] }], connections: [] },
+      modelName: 'gpt-5', commitId: 'c-1', appliedProjectId: null, flow: flowWithEmptyAcq,
     }];
 
     const rec = await store.applyTurnFlow('a-bind');
     await flushPromises();
-    expect(savedFilePath).toBe('C:/App_Data/ProjectSamples/p-1/u1.png');
-    expect(rec.boundSamplePath).toBe('C:/App_Data/ProjectSamples/p-1/u1.png');
-    expect(calls).toEqual([
-      'POST /ai-v2/sessions/sess-bind/bind-sample-image',
-      'PUT /projects/p-1/flow',
-      'POST /ai-v2/sessions/sess-bind/applied',
+    expect([savedFilePath, rec.boundSamplePath, Boolean(appliedPayload && (appliedPayload as Record<string, unknown>).appliedFlow)]).toEqual([
+      'C:/App_Data/ProjectSamples/p-1/u1.png', 'C:/App_Data/ProjectSamples/p-1/u1.png', true,
     ]);
+    expect(calls).toEqual(['POST /ai-v2/sessions/sess-bind/bind-sample-image', 'PUT /projects/p-1/flow', 'POST /ai-v2/sessions/sess-bind/applied']);
+
+    // 等待 bind-sample-image 期间从工程 p-1 切换至 p-2：必须中止写入，绝不向 p-2 发 PUT
+    let releaseBind!: (r: Response) => void;
+    const putUrls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/bind-sample-image')) return new Promise<Response>((res) => { releaseBind = res; });
+      if (init?.method === 'PUT') putUrls.push(url);
+      return Promise.resolve(json({}, 200));
+    }));
+    const applyPromise = store.applyTurnFlow('a-bind');
+    workspace.currentProject = makeProject('p-2', 9, { operators: [], connections: [] });
+    workspace.persistenceRevision = 9;
+    releaseBind(json({ bound: true, filePath: 'C:/App_Data/ProjectSamples/p-1/u1.png', source: 'persisted_upload' }));
+    await expect(applyPromise).rejects.toThrow('当前工程已切换');
+    expect(putUrls).toEqual([]);
   });
 
   it('renders overflow-safe sandbox summary, incomplete continue button, superseded params and cross-project guard', async () => {
