@@ -370,14 +370,24 @@ public sealed class AgentV2SessionManager
             yield break;
         }
 
-        if (!await managed.TurnLock.WaitAsync(0, requestAborted))
+        // 短等 2 秒，允许刚因断流触发取消收尾的上一轮优雅释放锁；若确实仍在运行中则返回忙提示
+        if (!await managed.TurnLock.WaitAsync(TimeSpan.FromSeconds(2), requestAborted))
         {
             yield return new AgentV2ProgressEvent("error", "当前会话正在运行中，请等待完成或先点击停止。");
             yield break;
         }
 
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
-        managed.SetActiveCts(linkedCts);
+        CancellationTokenSource linkedCts;
+        try
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+            managed.SetActiveCts(linkedCts);
+        }
+        catch
+        {
+            managed.TurnLock.Release();
+            throw;
+        }
 
         var channel = Channel.CreateUnbounded<AgentV2ProgressEvent>(new UnboundedChannelOptions
         {
@@ -387,26 +397,26 @@ public sealed class AgentV2SessionManager
 
         var runTask = Task.Run(async () =>
         {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
-            var executors = scope.ServiceProvider.GetServices<IOperatorExecutor>();
-            var flowLinter = scope.ServiceProvider.GetService<FlowLinter>();
-
             var textBuilder = new StringBuilder();
             var hadNonTextEventSinceLastDelta = false;
             AgentV2FlowRollbackSnapshot? rollbackSnapshot = null;
 
-            managed.State.ActiveProgressSink = ev =>
-            {
-                if (!string.Equals(ev.Kind, "text_delta", StringComparison.Ordinal) && textBuilder.Length > 0)
-                {
-                    hadNonTextEventSinceLastDelta = true;
-                }
-                channel.Writer.TryWrite(ev);
-            };
-
             try
             {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var executionService = scope.ServiceProvider.GetRequiredService<IFlowExecutionService>();
+                var executors = scope.ServiceProvider.GetServices<IOperatorExecutor>();
+                var flowLinter = scope.ServiceProvider.GetService<FlowLinter>();
+
+                managed.State.ActiveProgressSink = ev =>
+                {
+                    if (!string.Equals(ev.Kind, "text_delta", StringComparison.Ordinal) && textBuilder.Length > 0)
+                    {
+                        hadNonTextEventSinceLastDelta = true;
+                    }
+                    channel.Writer.TryWrite(ev);
+                };
+
                 // 1. 权威同步工程上下文与最新画布流程（区分切工程、手改画布与未改动连续追问）
                 var syncNotice = SynchronizeCanvasAndProject(
                     managed,
@@ -597,18 +607,57 @@ public sealed class AgentV2SessionManager
             finally
             {
                 managed.State.ActiveProgressSink = null;
+                // 先在 _ctsLock 保护下清空活动 CTS 引用，再 Dispose，确保并发 CancelActiveTurn 绝不撞上已释放 CTS
                 managed.ClearActiveCts(linkedCts);
                 managed.TurnLock.Release();
                 channel.Writer.TryComplete();
+                linkedCts.Dispose();
             }
         }, CancellationToken.None);
 
-        await foreach (var ev in channel.Reader.ReadAllAsync(requestAborted))
+        try
         {
-            yield return ev;
-        }
+            while (true)
+            {
+                while (channel.Reader.TryRead(out var readyEv))
+                {
+                    yield return readyEv;
+                }
 
-        await runTask;
+                var waitTask = channel.Reader.WaitToReadAsync(requestAborted).AsTask();
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+                var delayTask = Task.Delay(TimeSpan.FromSeconds(15), heartbeatCts.Token);
+                var completed = await Task.WhenAny(waitTask, delayTask);
+                if (completed == delayTask)
+                {
+                    await delayTask;
+                    yield return new AgentV2ProgressEvent("heartbeat", string.Empty);
+                    continue;
+                }
+
+                heartbeatCts.Cancel();
+                if (!await waitTask)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            // 无论消费端因序列化异常、HTTP 写入异常还是客户端断开提前退出，都立刻取消后台任务并短暂等待释放 TurnLock
+            if (!runTask.IsCompleted)
+            {
+                managed.CancelActiveTurn();
+                try
+                {
+                    await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch
+                {
+                    // 已发出取消信号，后台任务结束时由其 finally 负责释放锁与 CTS
+                }
+            }
+        }
     }
 
     private static void AppendTextDeltaWithBreak(

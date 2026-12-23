@@ -70,7 +70,7 @@ const progressSummary = computed(() => {
   if (props.turn.runs.length > 0) parts.push(`试跑 ${props.turn.runs.length} 次`);
   if (props.turn.parameterChanges.length > 0) parts.push(`调参 ${props.turn.parameterChanges.length} 项`);
   if (props.turn.images.length > 0) parts.push(`图像 ${props.turn.images.length} 张`);
-  return parts.join(' · ') || '准备中';
+  return parts.join(' · ') || (isStreamingTurn.value ? '准备中' : '');
 });
 
 const renderedMarkdown = computed(() => renderSafeMarkdown(props.turn.text));
@@ -189,7 +189,7 @@ function openUserAttachment(): void {
         <span class="size-2 shrink-0 rounded-full" :class="statusDotClass" />
         <span class="truncate font-medium text-fg">{{ statusLabel }}</span>
       </div>
-      <span class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">{{ progressSummary }}</span>
+      <span v-if="progressSummary" class="shrink-0 font-mono text-xs text-fg-subtle tabular-nums">{{ progressSummary }}</span>
     </div>
 
     <!-- Collapsible Execution Steps -->

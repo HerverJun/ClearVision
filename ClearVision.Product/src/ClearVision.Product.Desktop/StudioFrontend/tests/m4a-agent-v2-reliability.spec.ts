@@ -171,6 +171,12 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     expect(wrapper.get('[data-testid="agent-flow-action-bar"]').text()).toContain('生成于另一工程');
     wrapper.unmount();
 
+    const plainDone = mount(AgentMessageCard, {
+      props: { turn: { ...turn, steps: [], runs: [], parameterChanges: [], images: [], flow: null, completionStatus: 'completed', completionNotice: null, text: '纯文本回复' }, canEditProject: true, canUndo: false, applying: false, undoing: false, streaming: false, hasActiveProject: false },
+    });
+    expect(plainDone.text()).not.toContain('准备中');
+    plainDone.unmount();
+
     // 跨工程应用取消确认时不发起 PUT
     const workspace = useWorkspaceStore();
     workspace.currentProject = makeProject('proj-cur', 1, { operators: [], connections: [] });
@@ -211,5 +217,48 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     expect(ws.text()).toContain('暂不支持 AI 助手');
     expect(ws.text()).not.toContain('流程生成可用');
     ws.unmount();
+  });
+
+  it('preserves stream interruption reason (not offline error) and sends /cancel fallback to avoid busy deadlock', async () => {
+    const store = useAiAgentStore();
+    store.models = [{ id: 'm1', name: 'M1', model: 'm1', protocol: 'openai_compatible', wireApi: 'chat_completions', isActive: true, supportedByV2: true }];
+    store.selectedModelId = 'm1';
+    store.sessionId = 'sess-drop';
+    let cancelCalls = 0;
+    let streamCalls = 0;
+    let releaseFirstCancel = (): void => {};
+    let releaseSecondCancel = (): void => {};
+    const enc = new TextEncoder();
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/cancel')) {
+        cancelCalls += 1;
+        if (cancelCalls === 1) return new Promise<Response>((resolve) => { releaseFirstCancel = () => resolve(json({ cancelled: true })); });
+        if (cancelCalls === 2) return new Promise<Response>((resolve) => { releaseSecondCancel = () => resolve(json({ cancelled: true })); });
+        return Promise.resolve(json({ cancelled: true }));
+      }
+      if (url.endsWith('/chat/stream')) {
+        streamCalls += 1;
+        if (streamCalls === 1) {
+          return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(': stream-open\n\n')); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+        }
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(`event: done\ndata: ${JSON.stringify({ kind: 'done', message: '完成', data: { sessionId: 'sess-drop', projectId: null, model: 'm1', commitId: null, flow: null, parameterChanges: [], runCount: 0, assistantText: '重试成功' } })}\n\n`)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+
+    const sendPromise = store.sendMessage('测试断流');
+    await flushPromises();
+    expect([cancelCalls, store.streaming]).toEqual([1, true]);
+    releaseFirstCancel();
+    const t = await sendPromise;
+    expect([t?.status, store.streaming, t?.errorMessage.includes('流式响应意外中断'), t?.errorMessage.includes('无法连接本地服务')]).toEqual(['error', false, true, false]);
+    t!.errorMessage = '当前会话正在运行中，请等待完成或先点击停止。';
+    const firstRetry = store.retryTurn(t!.id);
+    const secondRetry = store.retryTurn(t!.id);
+    expect(store.streaming).toBe(true);
+    releaseSecondCancel();
+    const [retried, ignored] = await Promise.all([firstRetry, secondRetry]);
+    expect([cancelCalls, streamCalls, ignored, retried?.status, retried?.text]).toEqual([2, 2, null, 'done', '重试成功']);
   });
 });

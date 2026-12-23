@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClearVision.Product.Infrastructure.AI.AgentV2;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,7 +18,8 @@ public static class VisionAgentV2Endpoints
     private static readonly JsonSerializerOptions SseJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = false
+        WriteIndented = false,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
     public static IEndpointRouteBuilder MapVisionAgentV2Endpoints(this IEndpointRouteBuilder app)
@@ -236,21 +238,54 @@ public static class VisionAgentV2Endpoints
             httpContext.Response.Headers.CacheControl = "no-cache, no-store";
             httpContext.Response.Headers["X-Accel-Buffering"] = "no";
 
-            await foreach (var ev in manager.StreamTurnAsync(
-                managed,
-                req.Message.Trim(),
-                req.ImageId,
-                req.CurrentFlow,
-                req.ProjectId,
-                req.CanvasFlowHash,
-                req.ModelId,
-                maxToolIterations: AgentV2ChatClientFactory.DefaultMaxToolIterations,
-                requestAborted: ct))
+            // 立即刷出初始 SSE 注释帧，确保慢模型首字思考前即完成响应头握手，防止代理/浏览器连接超时
+            await httpContext.Response.WriteAsync(": stream-open\n\n", ct);
+            await httpContext.Response.Body.FlushAsync(ct);
+
+            try
             {
-                var payload = BuildSseEventPayload(sessionId, ev);
-                var json = JsonSerializer.Serialize(payload, SseJsonOptions);
-                await httpContext.Response.WriteAsync($"event: {ev.Kind}\ndata: {json}\n\n", ct);
-                await httpContext.Response.Body.FlushAsync(ct);
+                await foreach (var ev in manager.StreamTurnAsync(
+                    managed,
+                    req.Message.Trim(),
+                    req.ImageId,
+                    req.CurrentFlow,
+                    req.ProjectId,
+                    req.CanvasFlowHash,
+                    req.ModelId,
+                    maxToolIterations: AgentV2ChatClientFactory.DefaultMaxToolIterations,
+                    requestAborted: ct))
+                {
+                    if (string.Equals(ev.Kind, "heartbeat", StringComparison.Ordinal))
+                    {
+                        await httpContext.Response.WriteAsync(": ping\n\n", ct);
+                        await httpContext.Response.Body.FlushAsync(ct);
+                        continue;
+                    }
+
+                    var payload = BuildSseEventPayload(sessionId, ev);
+                    var json = JsonSerializer.Serialize(payload, SseJsonOptions);
+                    await httpContext.Response.WriteAsync($"event: {ev.Kind}\ndata: {json}\n\n", ct);
+                    await httpContext.Response.Body.FlushAsync(ct);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 客户端断开或主动取消，StreamTurnAsync 的 finally 已负责取消并回收后台任务
+            }
+            catch (Exception ex)
+            {
+                var logger = httpContext.RequestServices
+                    .GetService<ILoggerFactory>()
+                    ?.CreateLogger("ClearVision.Product.Desktop.VisionAgentV2Endpoints");
+                logger?.LogError(ex, "[VisionAgentV2] SSE stream write/serialization failed. SessionId={SessionId}", sessionId);
+                if (!ct.IsCancellationRequested)
+                {
+                    var errJson = JsonSerializer.Serialize(
+                        new { kind = "error", message = $"服务端流式推送异常: {ex.Message}" },
+                        SseJsonOptions);
+                    await httpContext.Response.WriteAsync($"event: error\ndata: {errJson}\n\n", CancellationToken.None);
+                    await httpContext.Response.Body.FlushAsync(CancellationToken.None);
+                }
             }
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);

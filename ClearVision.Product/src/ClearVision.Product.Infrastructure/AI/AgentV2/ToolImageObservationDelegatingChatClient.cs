@@ -33,7 +33,11 @@ public sealed class AgentV2TurnExecutionTracker
     internal void BeginModelCall(bool hasTools)
     {
         ModelCallCount++;
-        // 若进入新一次模型调用，说明上一轮工具调用已经执行完毕
+        // 若进入新一次模型调用且上一轮发出了工具调用，说明上一轮工具调用已真实执行完毕
+        if (HasUnexecutedFunctionCalls)
+        {
+            ToolRoundCount++;
+        }
         HasUnexecutedFunctionCalls = false;
         LastFinishReason = null;
         LastPassText = string.Empty;
@@ -49,7 +53,6 @@ public sealed class AgentV2TurnExecutionTracker
         LastPassText = passText;
         if (emittedFunctionCalls)
         {
-            ToolRoundCount++;
             HasUnexecutedFunctionCalls = true;
         }
     }
@@ -166,7 +169,17 @@ public sealed class ToolImageObservationDelegatingChatClient : DelegatingChatCli
 
         if (observationContents.Count > 0)
         {
-            list.Add(new AiChatMessage(ChatRole.User, observationContents));
+            // 若末条消息已是 User（如无工具收口总结），将观察内容合并至其副本，避免连续两条 User 消息被严格网关拒绝
+            if (list.Count > 0 && list[^1].Role == ChatRole.User)
+            {
+                var merged = new List<AIContent>(list[^1].Contents);
+                merged.AddRange(observationContents);
+                list[^1] = new AiChatMessage(ChatRole.User, merged);
+            }
+            else
+            {
+                list.Add(new AiChatMessage(ChatRole.User, observationContents));
+            }
         }
 
         return list;

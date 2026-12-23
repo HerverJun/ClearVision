@@ -341,6 +341,10 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (turn.status === 'streaming') { turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, 'cancelled', '已主动停止当前生成。'); }
       } else {
+        // 读流中途异常退出时先等待后端中止残留轮次再释放 streaming，避免延迟 /cancel 误杀紧随其后的重试
+        if (turn.status === 'streaming' && sessionId.value) {
+          await cancelAgentV2Turn(sessionId.value).catch(() => {});
+        }
         markTurnError(turn, describeApiError(error, '流式生成中断'));
       }
     } finally {
@@ -397,12 +401,17 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (activeAttachment.value) turn.imageId = activeAttachment.value.imageId;
       else { markTurnError(turn, EXPIRED_IMAGE_RETRY_HINT); return turn; }
     }
+    const wasBusyConflict = /正在运行中/.test(turn.errorMessage || '');
     Object.assign(turn, {
       status: 'streaming', errorMessage: '', retryable: false, text: '', steps: [],
       parameterChanges: [], runs: [], images: [], flow: null, commitId: null,
       draftRevision: 0, effectiveParameters: [], lintWarnings: [],
       completionStatus: undefined, completionNotice: null, toolIterationsUsed: 0, maxToolIterations: 0,
     });
+    if (wasBusyConflict && sessionId.value) {
+      streaming.value = true;
+      try { await cancelAgentV2Turn(sessionId.value).catch(() => {}); } finally { streaming.value = false; }
+    }
     await executeTurnStream(turn, true);
     return turn;
   }

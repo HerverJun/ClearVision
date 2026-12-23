@@ -184,18 +184,21 @@ public static class AgentV2ChatClientFactory
                 return;
             }
 
+            var originalBytes = buffer.ToArray();
             JsonObject? root;
             try
             {
-                root = JsonNode.Parse(Encoding.UTF8.GetString(buffer.ToArray())) as JsonObject;
+                root = JsonNode.Parse(Encoding.UTF8.GetString(originalBytes)) as JsonObject;
             }
             catch
             {
+                request.Content = BinaryContent.Create(BinaryData.FromBytes(originalBytes));
                 return;
             }
 
             if (root == null)
             {
+                request.Content = BinaryContent.Create(BinaryData.FromBytes(originalBytes));
                 return;
             }
 
@@ -220,11 +223,8 @@ public static class AgentV2ChatClientFactory
                 modified |= ApplyReasoningFields(root);
             }
 
-            if (modified)
-            {
-                var bytes = Encoding.UTF8.GetBytes(root.ToJsonString());
-                request.Content = BinaryContent.Create(BinaryData.FromBytes(bytes));
-            }
+            var finalBytes = modified ? Encoding.UTF8.GetBytes(root.ToJsonString()) : originalBytes;
+            request.Content = BinaryContent.Create(BinaryData.FromBytes(finalBytes));
         }
 
         private bool ApplyReasoningFields(JsonObject root)
