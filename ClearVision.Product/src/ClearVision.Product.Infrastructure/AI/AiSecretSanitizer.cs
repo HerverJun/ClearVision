@@ -29,7 +29,7 @@ public static class AiSecretSanitizer
         RegexOptions.Compiled);
 
     private static readonly Regex TokenPathRegex = new(
-        @"(?i)/(sk-[A-Za-z0-9_-]{8,}|key-[A-Za-z0-9_-]{8,}|token-[A-Za-z0-9_-]{8,}|pat-[A-Za-z0-9_-]{8,})(?=/|$)",
+        @"(?i)/(sk-[A-Za-z0-9_-]{8,}|key-[A-Za-z0-9_-]{8,}|token-[A-Za-z0-9_-]{8,}|pat-[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{24,})(?=/|$)",
         RegexOptions.Compiled);
 
     public static string Redact(string? value)
