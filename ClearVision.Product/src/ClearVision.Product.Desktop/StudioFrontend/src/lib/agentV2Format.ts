@@ -45,12 +45,18 @@ export function renderSafeMarkdown(rawText: string | null | undefined): string {
   if (!source) return '';
 
   const codeBlocks: string[] = [];
+  // 动态构造源文本中不存在的唯一哨兵，避免正文含字面 @@CODEBLOCK_0@@ 时碰撞替换
+  let sentinel = 'CV_CODEBLOCK_TOKEN_';
+  while (source.includes(sentinel)) {
+    sentinel += 'X';
+  }
+  const placeholderRegex = new RegExp(`^${sentinel}(\\d+)__$`);
   const withPlaceholders = source.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang: string, code: string) => {
     const idx = codeBlocks.length;
     const safeLang = lang ? `<span class="cv-aiv2-code-lang">${escapeHtml(lang)}</span>` : '';
     const trimmedCode = code.replace(/\n$/, '');
     codeBlocks.push(`<pre class="cv-aiv2-code-block">${safeLang}<code>${escapeHtml(trimmedCode)}</code></pre>`);
-    return `@@CODEBLOCK_${idx}@@`;
+    return `${sentinel}${idx}__`;
   });
 
   const lines = withPlaceholders.split(/\r?\n/);
@@ -71,7 +77,7 @@ export function renderSafeMarkdown(rawText: string | null | undefined): string {
 
   for (const line of lines) {
     const trimmed = line.trim();
-    const codeMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+    const codeMatch = trimmed.match(placeholderRegex);
     if (codeMatch) {
       closeLists();
       htmlParts.push(codeBlocks[Number(codeMatch[1])] ?? '');
@@ -219,6 +225,20 @@ export function needsSampleImageBinding(flow: ProjectFlowData | null | undefined
   const operators = readFlowOperators(flow as LooseRecord | null | undefined);
   if (!operators) return false;
   return operators.some((op) => isUnboundFileAcquisition(op));
+}
+
+/** 判断流程是否包含使用 Camera 实时采集源的 ImageAcquisition 节点（用于跨工程覆盖警示）。 */
+export function flowHasCameraSource(flow: ProjectFlowData | null | undefined): boolean {
+  const operators = readFlowOperators(flow as LooseRecord | null | undefined);
+  if (!operators) return false;
+  return operators.some((op) => {
+    const typeName = String(op.type ?? op.Type ?? '').trim().toLowerCase();
+    if (typeName !== 'imageacquisition') return false;
+    const rawParams = op.parameters ?? op.Parameters;
+    if (!Array.isArray(rawParams)) return false;
+    const sourceParam = (rawParams as LooseRecord[]).find((p) => getParamName(p) === 'sourcetype');
+    return Boolean(sourceParam) && getParamValue(sourceParam!).toLowerCase() === 'camera';
+  });
 }
 
 /** 仅向 File 模式且 FilePath 为空的 ImageAcquisition 节点回填样本路径，绝不覆盖 Camera 或已有路径。 */

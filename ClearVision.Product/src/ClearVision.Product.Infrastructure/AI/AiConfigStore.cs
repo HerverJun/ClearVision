@@ -305,6 +305,10 @@ public partial class AiConfigStore
                         string.Equals(p.Id, candidateModel.ProviderId, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"服务商 {candidateModel.ProviderId} 不存在。");
                 EnsureProviderConnectionNotConflicting(candidateModel.BaseUrl, target.BaseUrl);
+                if (candidateModel.ModelExtraBody == null && candidateModel.ExtraBody is { Count: > 0 })
+                {
+                    candidateModel.ModelExtraBody = CloneJsonDictionary(candidateModel.ExtraBody);
+                }
                 target.ApplyTo(candidateModel);
             }
 
@@ -373,7 +377,7 @@ public partial class AiConfigStore
     /// 更新模型自身属性（不再把连接字段或 API Key 写穿回所属服务商）。
     /// 连接字段变更必须通过 <see cref="UpdateProvider"/> 进行。
     /// </summary>
-    public AiModelConfig? Update(string id, AiModelConfig updated, bool updateIsEnabled = true)
+    public AiModelConfig? Update(string id, AiModelConfig updated, bool updateIsEnabled = true, bool updateExtraBody = false)
     {
         AiModelConfig? committed;
         lock (_lock)
@@ -385,7 +389,16 @@ public partial class AiConfigStore
                 return null;
 
             var candidate = CloneModel(candidateModels[index]);
+            var existingModelExtraBody = candidate.ModelExtraBody;
+            var existingEffectiveExtraBody = candidate.ExtraBody;
             ApplyModelOwnValues(candidate, updated, updateIsEnabled);
+            if (updateExtraBody)
+            {
+                candidate.ModelExtraBody = MergeRedactedJsonDictionary(
+                    updated.ExtraBody,
+                    existingModelExtraBody ?? existingEffectiveExtraBody);
+            }
+
             var candidateProviders = _providers.Select(x => x.Clone()).ToList();
             var explicitProviderId = string.IsNullOrWhiteSpace(updated.ProviderId) ? null : updated.ProviderId.Trim();
             var targetProviderId = explicitProviderId ?? candidate.ProviderId;
@@ -398,6 +411,10 @@ public partial class AiConfigStore
                 if (explicitProviderId != null)
                     EnsureProviderConnectionNotConflicting(updated.BaseUrl, owner.BaseUrl);
                 owner.ApplyTo(candidate);
+            }
+            else if (updateExtraBody)
+            {
+                candidate.ExtraBody = CloneJsonDictionary(candidate.ModelExtraBody);
             }
 
             candidate.UpdatedAt = DateTimeOffset.UtcNow;
@@ -600,19 +617,59 @@ public partial class AiConfigStore
         var merged = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in incoming)
         {
-            if (value.ValueKind == JsonValueKind.String &&
-                string.Equals(value.GetString()?.Trim(), "<redacted>", StringComparison.OrdinalIgnoreCase) &&
-                existing != null && existing.TryGetValue(key, out var stored))
-            {
-                merged[key] = stored.Clone();
-            }
-            else
-            {
-                merged[key] = value.Clone();
-            }
+            JsonElement stored = default;
+            var hasExisting = existing != null && existing.TryGetValue(key, out stored);
+            merged[key] = MergeRedactedJsonElement(value, hasExisting ? stored : null);
         }
 
         return merged;
+    }
+
+    private static JsonElement MergeRedactedJsonElement(JsonElement incoming, JsonElement? existing)
+    {
+        if (incoming.ValueKind == JsonValueKind.String &&
+            string.Equals(incoming.GetString()?.Trim(), "<redacted>", StringComparison.OrdinalIgnoreCase) &&
+            existing.HasValue)
+        {
+            return existing.Value.Clone();
+        }
+
+        if (incoming.ValueKind == JsonValueKind.Object &&
+            existing is { ValueKind: JsonValueKind.Object } existingObj)
+        {
+            var existingProps = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in existingObj.EnumerateObject())
+            {
+                existingProps[prop.Name] = prop.Value;
+            }
+
+            var mergedObj = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var prop in incoming.EnumerateObject())
+            {
+                var hasExisting = existingProps.TryGetValue(prop.Name, out var storedProp);
+                mergedObj[prop.Name] = MergeRedactedJsonElement(prop.Value, hasExisting ? storedProp : null);
+            }
+
+            return JsonSerializer.SerializeToElement(mergedObj);
+        }
+
+        if (incoming.ValueKind == JsonValueKind.Array &&
+            existing is { ValueKind: JsonValueKind.Array } existingArr)
+        {
+            var existingItems = existingArr.EnumerateArray().ToList();
+            var mergedItems = new List<JsonElement>();
+            var index = 0;
+            foreach (var item in incoming.EnumerateArray())
+            {
+                JsonElement? storedItem = index < existingItems.Count ? existingItems[index] : null;
+                mergedItems.Add(MergeRedactedJsonElement(item, storedItem));
+                index++;
+            }
+
+            return JsonSerializer.SerializeToElement(mergedItems);
+        }
+
+        return incoming.Clone();
     }
 
     private static bool IsUnchangedRedactedBaseUrl(string? incomingBaseUrl, string? storedBaseUrl)

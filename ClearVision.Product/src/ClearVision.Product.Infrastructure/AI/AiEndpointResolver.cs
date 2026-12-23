@@ -62,20 +62,45 @@ public static class AiEndpointResolver
         if (extraQuery == null || extraQuery.Count == 0)
             return url;
 
-        var parts = extraQuery
+        var overrides = extraQuery
             .Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
-            .Select(kv => $"{WebUtility.UrlEncode(kv.Key.Trim())}={WebUtility.UrlEncode((kv.Value ?? string.Empty).Trim())}")
+            .Select(kv => (Key: kv.Key.Trim(), Value: (kv.Value ?? string.Empty).Trim()))
             .ToList();
-        if (parts.Count == 0)
+        if (overrides.Count == 0)
             return url;
 
-        return $"{url}{(url.Contains('?') ? "&" : "?")}{string.Join("&", parts)}";
+        var hashIndex = url.IndexOf('#', StringComparison.Ordinal);
+        var withoutFragment = hashIndex < 0 ? url : url[..hashIndex];
+        var queryIndex = withoutFragment.IndexOf('?', StringComparison.Ordinal);
+        var basePath = queryIndex < 0 ? withoutFragment : withoutFragment[..queryIndex];
+        var existingQuery = queryIndex < 0 ? string.Empty : withoutFragment[(queryIndex + 1)..];
+
+        var overrideKeys = new HashSet<string>(overrides.Select(o => o.Key), StringComparer.OrdinalIgnoreCase);
+        var keptExisting = existingQuery
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part =>
+            {
+                var eq = part.IndexOf('=');
+                var rawKey = eq >= 0 ? part[..eq] : part;
+                var decodedKey = WebUtility.UrlDecode(rawKey);
+                return !overrideKeys.Contains(rawKey) && !overrideKeys.Contains(decodedKey);
+            });
+
+        var added = overrides.Select(o => $"{WebUtility.UrlEncode(o.Key)}={WebUtility.UrlEncode(o.Value)}");
+        var merged = string.Join("&", keptExisting.Concat(added));
+        return string.IsNullOrEmpty(merged) ? basePath : $"{basePath}?{merged}";
     }
 
-    /// <summary>返回「路径部分 + 原始 query」，其中路径已剥离已知接口后缀。</summary>
+    /// <summary>返回「路径部分 + 原始 query」，其中已剥离 #fragment 与已知接口后缀。</summary>
     private static (string Path, string Query) StripSuffix(string? baseUrl, string fallback)
     {
         var url = string.IsNullOrWhiteSpace(baseUrl) ? fallback : baseUrl.Trim();
+        var hashIndex = url.IndexOf('#', StringComparison.Ordinal);
+        if (hashIndex >= 0)
+        {
+            url = url[..hashIndex];
+        }
+
         var queryIndex = url.IndexOf('?', StringComparison.Ordinal);
         var path = (queryIndex < 0 ? url : url[..queryIndex]).TrimEnd('/');
         var query = queryIndex < 0 ? string.Empty : url[queryIndex..];

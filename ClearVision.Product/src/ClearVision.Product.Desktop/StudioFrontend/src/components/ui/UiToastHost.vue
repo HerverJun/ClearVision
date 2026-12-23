@@ -9,7 +9,7 @@ const { items, dismissToast } = useToasts();
   <TransitionGroup
     tag="div"
     name="cv-toast"
-    class="pointer-events-none fixed top-16 right-4 z-[200] flex flex-col gap-2 max-w-md"
+    class="pointer-events-none fixed bottom-5 right-4 z-[200] flex flex-col-reverse gap-2 max-w-md"
     aria-live="polite"
   >
     <div

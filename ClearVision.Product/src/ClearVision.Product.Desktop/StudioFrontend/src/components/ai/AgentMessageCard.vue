@@ -355,7 +355,7 @@ function openUserAttachment(): void {
     <!-- Safe Markdown Body -->
     <div
       v-if="turn.text"
-      class="cv-aiv2-markdown text-[13px] leading-relaxed text-fg"
+      class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
       data-testid="agent-markdown-body"
       v-html="renderedMarkdown"
     />
@@ -489,8 +489,13 @@ function openUserAttachment(): void {
 </template>
 
 <style scoped>
+.cv-aiv2-markdown {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .cv-aiv2-markdown :deep(.cv-aiv2-md-p) {
   margin: 0 0 0.45rem;
+  overflow-wrap: anywhere;
 }
 .cv-aiv2-markdown :deep(.cv-aiv2-md-p:last-child) {
   margin-bottom: 0;
@@ -499,10 +504,12 @@ function openUserAttachment(): void {
   margin: 0.6rem 0 0.3rem;
   font-weight: 600;
   color: var(--cv-fg);
+  overflow-wrap: anywhere;
 }
 .cv-aiv2-markdown :deep(.cv-aiv2-md-list) {
   margin: 0.25rem 0 0.5rem;
   padding-left: 1.25rem;
+  overflow-wrap: anywhere;
 }
 .cv-aiv2-markdown :deep(.cv-aiv2-inline-code) {
   border-radius: 4px;
@@ -510,9 +517,12 @@ function openUserAttachment(): void {
   padding: 0.08rem 0.35rem;
   font-family: var(--cv-font-mono);
   font-size: 0.9em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .cv-aiv2-markdown :deep(.cv-aiv2-code-block) {
   margin: 0.45rem 0;
+  max-width: 100%;
   overflow-x: auto;
   border-radius: 6px;
   border: 1px solid var(--cv-border);

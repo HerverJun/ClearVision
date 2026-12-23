@@ -116,6 +116,8 @@ export interface AiModelItem extends AiModelSafeItem {
   lastTestAt?: string | null;
   lastTestLatencyMs?: number | null;
   reasoning?: AiReasoningSettings | null;
+  extraBody?: Record<string, unknown> | null;
+  modelExtraBody?: Record<string, unknown> | null;
   supportsAgentV2?: boolean;
 }
 
@@ -124,8 +126,10 @@ export interface AiModelUpdateRequest {
   displayName?: string;
   model?: string;
   timeoutMs?: number;
+  wireApi?: AiWireApi | string | null;
   isEnabled?: boolean;
   reasoning?: AiReasoningSettings;
+  extraBody?: Record<string, unknown> | null;
 }
 
 export interface AiRoleRouting {

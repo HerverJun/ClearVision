@@ -83,8 +83,11 @@ public class AiModelConfig
     /// <summary>Additional query parameters to append.</summary>
     public Dictionary<string, string>? ExtraQuery { get; set; }
 
-    /// <summary>Additional JSON body fields.</summary>
+    /// <summary>Additional JSON body fields (effective runtime value merged from provider + model overrides).</summary>
     public Dictionary<string, JsonElement>? ExtraBody { get; set; }
+
+    /// <summary>Model-specific ExtraBody overrides persisted separately from inherited provider defaults.</summary>
+    public Dictionary<string, JsonElement>? ModelExtraBody { get; set; }
 
     /// <summary>Explicit reasoning / thinking settings.</summary>
     public AiReasoningSettings? Reasoning { get; set; }

@@ -43,6 +43,7 @@ public partial class AiConfigStore
         clone.ExtraHeaders = null;
         clone.ExtraQuery = null;
         clone.ExtraBody = null;
+        // 仅持久化单模型显式覆写项 ModelExtraBody，避免将服务商继承的 ExtraBody 固化到模型中
         return clone;
     }
 
@@ -64,6 +65,7 @@ public partial class AiConfigStore
         ExtraHeaders = CloneStringDictionary(model.ExtraHeaders),
         ExtraQuery = CloneStringDictionary(model.ExtraQuery),
         ExtraBody = CloneJsonDictionary(model.ExtraBody),
+        ModelExtraBody = CloneJsonDictionary(model.ModelExtraBody),
         RoleBindings = model.RoleBindings == null ? null : new List<string>(model.RoleBindings),
         ModelRole = model.ModelRole,
         Priority = model.Priority,

@@ -89,7 +89,36 @@ public class AiProviderConfig
         model.ApiKey = ApiKey;
         model.ExtraHeaders = ExtraHeaders == null ? null : new Dictionary<string, string>(ExtraHeaders, StringComparer.OrdinalIgnoreCase);
         model.ExtraQuery = ExtraQuery == null ? null : new Dictionary<string, string>(ExtraQuery, StringComparer.OrdinalIgnoreCase);
-        model.ExtraBody = ExtraBody?.ToDictionary(kv => kv.Key, kv => kv.Value.Clone(), StringComparer.OrdinalIgnoreCase);
+        model.ExtraBody = MergeEffectiveExtraBody(ExtraBody, model.ModelExtraBody);
+    }
+
+    private static Dictionary<string, JsonElement>? MergeEffectiveExtraBody(
+        Dictionary<string, JsonElement>? providerExtraBody,
+        Dictionary<string, JsonElement>? modelOverrides)
+    {
+        if (providerExtraBody is not { Count: > 0 } && modelOverrides is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var merged = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        if (providerExtraBody != null)
+        {
+            foreach (var kv in providerExtraBody)
+            {
+                merged[kv.Key] = kv.Value.Clone();
+            }
+        }
+
+        if (modelOverrides != null)
+        {
+            foreach (var kv in modelOverrides)
+            {
+                merged[kv.Key] = kv.Value.Clone();
+            }
+        }
+
+        return merged;
     }
 
     /// <summary>从旧版模型配置抽取连接字段（迁移 / 兼容无 providerId 的模型创建）。</summary>

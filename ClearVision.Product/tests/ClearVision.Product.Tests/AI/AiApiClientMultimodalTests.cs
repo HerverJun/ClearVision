@@ -1244,6 +1244,134 @@ public class AiApiClientMultimodalTests : IDisposable
         dsReasoner.AllowsTemperature(AiReasoningModes.On).Should().BeFalse();
     }
 
+    [Fact(DisplayName = "AiApiClient & AiConfigStore Wave 3 should concatenate Anthropic text blocks, ignore ExtraHeaders Content-Type, and persist model ExtraBody")]
+    public async Task Wave3_AnthropicMultiTextBlock_ContentTypeGuard_AndModelExtraBodyUpdate()
+    {
+        string? capturedContentType = null;
+        var handler = new CaptureHandler((req, _) =>
+        {
+            capturedContentType = req.Content?.Headers.ContentType?.MediaType;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                {
+                  "content": [
+                    { "unknown": true },
+                    { "type": "thinking", "thinking": "part1-" },
+                    { "type": "thinking", "thinking": "part2" },
+                    { "type": "text", "text": "hello " },
+                    { "type": "text", "text": "wafer" }
+                  ]
+                }
+                """, Encoding.UTF8, "application/json")
+            });
+        });
+
+        using (var http = new HttpClient(handler))
+        {
+            var client = CreateApiClient(http);
+            var res = await client.CompleteAsync("sys", [new ChatMessage("user", "hi")], new AiGenerationOptions
+            {
+                Provider = "Anthropic",
+                Protocol = AiModelConfig.ProtocolAnthropic,
+                ApiKey = "k",
+                Model = "claude-sonnet-4-5",
+                TimeoutSeconds = 10,
+                ExtraHeaders = new Dictionary<string, string> { ["Content-Type"] = "text/plain" }
+            });
+            capturedContentType.Should().Be("application/json");
+            res.Content.Should().Be("hello wafer");
+            res.Reasoning.Should().Be("part1-part2");
+        }
+
+        // 单模型 Update 支持保存与保留 <redacted> ModelExtraBody，且服务商 ExtraBody 更新/清空对未覆写子模型实时生效
+        var store = CreateIsolatedConfigStore();
+        var provider = store.AddProvider(new AiProviderConfig
+        {
+            Name = "FabLocal",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            DefaultWireApi = AiModelConfig.WireApiChatCompletions,
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            AuthMode = AiModelConfig.AuthModeNone,
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.9").RootElement.Clone()
+            }
+        });
+        var inheritedModel = store.Add(new AiModelConfig
+        {
+            Name = "qwen-inherit",
+            ProviderId = provider.Id,
+            Model = "qwen3-inherit",
+            WireApi = AiModelConfig.WireApiChatCompletions
+        });
+        inheritedModel.ExtraBody!["top_p"].GetDouble().Should().Be(0.9);
+        inheritedModel.ModelExtraBody.Should().BeNull();
+
+        // 更新服务商 ExtraBody 后，未覆写该键的子模型必须实时同步为 0.8；清空服务商 ExtraBody 后子模型也同步清空
+        store.UpdateProvider(provider.Id, new AiProviderConfig
+        {
+            Name = "FabLocal",
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.8").RootElement.Clone()
+            }
+        }, AiApiKeyUpdateMode.Keep);
+        store.GetById(inheritedModel.Id)!.ExtraBody!["top_p"].GetDouble().Should().Be(0.8);
+
+        store.UpdateProvider(provider.Id, new AiProviderConfig
+        {
+            Name = "FabLocal",
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            ExtraBody = new Dictionary<string, JsonElement>()
+        }, AiApiKeyUpdateMode.Keep);
+        store.GetById(inheritedModel.Id)!.ExtraBody.Should().BeNull();
+
+        // 单模型显式覆写与顶层/嵌套 <redacted> 保留，且与后续服务商默认 ExtraBody 合并生效
+        var updated1 = store.Update(inheritedModel.Id, new AiModelConfig
+        {
+            WireApi = AiModelConfig.WireApiResponses,
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["custom_flag"] = JsonDocument.Parse("true").RootElement.Clone(),
+                ["api_secret"] = JsonDocument.Parse("\"real-secret\"").RootElement.Clone(),
+                ["metadata"] = JsonDocument.Parse("""{"token":"nested-secret","env":"fab"}""").RootElement.Clone()
+            }
+        }, updateIsEnabled: false, updateExtraBody: true);
+        updated1!.WireApi.Should().Be(AiModelConfig.WireApiResponses);
+        updated1.ModelExtraBody.Should().ContainKey("custom_flag");
+
+        store.UpdateProvider(provider.Id, new AiProviderConfig
+        {
+            Name = "FabLocal",
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.7").RootElement.Clone()
+            }
+        }, AiApiKeyUpdateMode.Keep);
+        var mergedAfterProviderUpdate = store.GetById(inheritedModel.Id)!;
+        mergedAfterProviderUpdate.ExtraBody!["top_p"].GetDouble().Should().Be(0.7);
+        mergedAfterProviderUpdate.ExtraBody["custom_flag"].GetBoolean().Should().BeTrue();
+
+        var updated2 = store.Update(inheritedModel.Id, new AiModelConfig
+        {
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["custom_flag"] = JsonDocument.Parse("false").RootElement.Clone(),
+                ["api_secret"] = JsonDocument.Parse("\"<redacted>\"").RootElement.Clone(),
+                ["metadata"] = JsonDocument.Parse("""{"token":"<redacted>","env":"fab-2"}""").RootElement.Clone()
+            }
+        }, updateIsEnabled: false, updateExtraBody: true);
+        updated2!.ModelExtraBody!["custom_flag"].GetBoolean().Should().BeFalse();
+        updated2.ModelExtraBody["api_secret"].GetString().Should().Be("real-secret");
+        updated2.ModelExtraBody["metadata"].GetProperty("token").GetString().Should().Be("nested-secret");
+        updated2.ModelExtraBody["metadata"].GetProperty("env").GetString().Should().Be("fab-2");
+        updated2.ExtraBody!["top_p"].GetDouble().Should().Be(0.7);
+    }
+
     private AiApiClient CreateApiClient(HttpClient httpClient)
     {
         var configStore = CreateIsolatedConfigStore();

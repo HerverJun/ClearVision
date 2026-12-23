@@ -212,6 +212,37 @@ public class Sprint4_FlowLinterTests
     }
 
     [Fact]
+    public void FlowLinter_PARAM_002_And_003_ShouldParseDecimalsWithInvariantCultureUnderGermanLocale()
+    {
+        var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            var validFlow = new OperatorFlow("LocaleValidFlow");
+            var dlValid = new Operator(Guid.NewGuid(), "DL", OperatorType.DeepLearning, 0, 0);
+            dlValid.AddParameter(new Parameter(Guid.NewGuid(), "Confidence", "Confidence", "", "double", "0.45", minValue: 0.0, maxValue: 1.0));
+            validFlow.AddOperator(dlValid);
+
+            var validResult = _linter.Lint(validFlow);
+            Assert.DoesNotContain(validResult.Issues, i => i.Code is "PARAM_002" or "PARAM_003");
+
+            // CLR 数值类型（如反序列化后的 double 1.5）在逗号小数区域下不得绕过 PARAM_002 与 PARAM_003
+            var invalidFlow = new OperatorFlow("LocaleInvalidFlow");
+            var dlInvalid = new Operator(Guid.NewGuid(), "DLBad", OperatorType.DeepLearning, 0, 0);
+            dlInvalid.AddParameter(new Parameter(Guid.NewGuid(), "Confidence", "Confidence", "", "double", 1.5d, minValue: 0.0d, maxValue: 1.0d));
+            invalidFlow.AddOperator(dlInvalid);
+
+            var invalidResult = _linter.Lint(invalidFlow);
+            Assert.Contains(invalidResult.Issues, i => i.Code == "PARAM_002");
+            Assert.Contains(invalidResult.Issues, i => i.Code == "PARAM_003");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
     public void FlowLinter_SAFETY_003_CoordTransformMissingCalibrationData_ReturnsError()
     {
         var flow = new OperatorFlow("TestFlow");
