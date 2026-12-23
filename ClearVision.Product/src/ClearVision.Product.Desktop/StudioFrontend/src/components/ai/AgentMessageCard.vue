@@ -5,7 +5,6 @@ import {
   ArrowRight,
   CheckCircle2,
   ExternalLink,
-  Eye,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -98,6 +97,7 @@ const statusLabel = computed(() => {
 const statusDotClass = computed(() => {
   if (props.turn.status === 'error') return 'bg-ng';
   if (props.turn.status === 'cancelled' || isIncompleteDone.value) return 'bg-warn';
+  if (props.turn.status === 'streaming') return 'bg-fg-subtle';
   return 'bg-ok';
 });
 
@@ -155,13 +155,6 @@ const skippedSideEffectSummary = computed(() => {
   return Array.from(names);
 });
 
-function roleBadgeClass(role?: string | null): string {
-  const tone = roleLabel(role).tone;
-  if (tone === 'overlay') return 'border-action/30 bg-action-soft text-action-soft-fg';
-  if (tone === 'output') return 'border-info/30 bg-info-soft text-info-soft-fg';
-  return 'border-border bg-toolbar text-fg-muted';
-}
-
 function openTurnImage(img: AgentV2TurnImage): void {
   if (!img.objectUrl) return;
   const badge = roleLabel(img.role);
@@ -214,19 +207,15 @@ function openUserAttachment(): void {
     class="cv-ai-step-enter min-w-0 overflow-hidden rounded-xl border border-border bg-surface p-4 cv-shadow-card space-y-3"
     :data-testid="`turn-assistant-${turn.id}`"
   >
-    <!-- 1. 头部状态栏 -->
-    <div class="flex items-center justify-between gap-2 text-xs">
-      <div class="flex min-w-0 items-center gap-2">
-        <span v-if="isStreamingTurn && !presentation.hasProcess" class="cv-ai-aperture shrink-0" aria-hidden="true">
-          <span class="cv-ai-aperture-ring" />
-          <span class="cv-ai-aperture-core" />
-        </span>
-        <span v-else class="size-2 shrink-0 rounded-full" :class="isStreamingTurn ? 'bg-info' : statusDotClass" />
-        <span class="truncate font-medium text-fg">{{ statusLabel }}</span>
+    <!-- 1. 极简元信息栏 -->
+    <div class="flex items-center justify-between gap-2 text-[11px] text-fg-subtle">
+      <div class="flex min-w-0 items-center gap-1.5">
+        <span class="size-1.5 shrink-0 rounded-full" :class="statusDotClass" />
+        <span class="truncate font-medium text-fg-muted">{{ statusLabel }}</span>
       </div>
       <span
         v-if="progressSummary && !presentation.hasProcess"
-        class="shrink-0 font-mono text-[11px] text-fg-subtle tabular-nums"
+        class="shrink-0 font-mono tabular-nums"
       >
         {{ progressSummary }}
       </span>
@@ -260,36 +249,35 @@ function openUserAttachment(): void {
       </span>
     </div>
 
-    <!-- 3. 最终正式回复（仅呈现收口结论，不混入过程过渡碎语） -->
+    <!-- 3. 最终正式回复 -->
     <div v-if="presentation.finalAnswerText" class="min-w-0">
       <div
         class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
         data-testid="agent-markdown-body"
         v-html="renderedFinalMarkdown"
       />
-      <span v-if="isStreamingTurn" class="cv-ai-cursor" aria-hidden="true" />
     </div>
     <div
       v-else-if="isStreamingTurn && !presentation.hasProcess"
-      class="inline-flex items-center gap-2 text-xs"
+      class="text-xs"
     >
       <span class="cv-ai-shimmer-text font-medium">{{ presentation.activeStatusHint || '正在分析样本图并调用视觉算子工具…' }}</span>
     </div>
 
-    <!-- 方案 A 配套：时间线折叠后在最终回复下方保留最新一轮关键标注图快捷预览 -->
+    <!-- 方案 A 配套：折叠态最新试跑标注图快捷预览（素净中性排版，无红配绿药丸） -->
     <div
       v-if="showCollapsedImagePreview"
-      class="cv-ai-step-enter space-y-1.5 rounded-lg border border-border/85 bg-toolbar/35 p-2.5"
+      class="cv-ai-step-enter space-y-1.5 pt-1"
       data-testid="agent-latest-result-images"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span class="font-medium text-fg-muted">
-          最终试跑标注效果（#{{ presentation.latestKeyImages[0]?.runIndex }} · 点击放大）
+          最终试跑标注图（#{{ presentation.latestKeyImages[0]?.runIndex }}）
         </span>
         <button
           v-if="presentation.hasProcess && turn.images.length > presentation.latestKeyImages.length"
           type="button"
-          class="cursor-pointer text-[11px] font-medium text-info-soft-fg transition-colors hover:text-fg"
+          class="cursor-pointer text-[11px] text-fg-subtle transition-colors hover:text-fg"
           @click="handleTimelineToggle(true)"
         >
           展开过程查看全部 {{ turn.images.length }} 张
@@ -300,7 +288,7 @@ function openUserAttachment(): void {
           v-for="img in presentation.latestKeyImages"
           :key="img.imageId"
           type="button"
-          class="group flex items-center gap-2.5 overflow-hidden rounded-md border border-border bg-surface p-1.5 text-left transition-colors hover:border-action/50 cursor-pointer"
+          class="group flex items-center gap-3 overflow-hidden rounded-lg border border-border/85 bg-toolbar/35 p-1.5 text-left transition-colors hover:border-border-strong cursor-pointer"
           :data-testid="`agent-latest-image-${img.imageId}`"
           @click="openTurnImage(img)"
         >
@@ -309,43 +297,34 @@ function openUserAttachment(): void {
               v-if="img.objectUrl"
               :src="img.objectUrl"
               :alt="img.nodeName || img.nodeAlias"
-              class="h-full w-full object-contain transition-transform duration-200 ease-out group-hover:scale-[1.04]"
+              class="h-full w-full object-contain transition-transform duration-200 ease-out group-hover:scale-[1.03]"
             />
             <div v-else-if="img.loading" class="cv-skeleton h-full w-full" />
             <span v-else class="text-[11px] text-fg-subtle">{{ img.loadError ? '加载失败' : '等待预览' }}</span>
           </div>
           <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex flex-wrap items-center gap-1">
-              <span class="rounded border px-1.5 py-0.5 text-[10px] leading-none" :class="roleBadgeClass(img.role)">
-                {{ roleLabel(img.role).text }}
-              </span>
-              <span
-                v-if="img.sentToModel"
-                class="inline-flex items-center gap-0.5 rounded border border-ok/30 bg-ok-soft px-1.5 py-0.5 text-[10px] leading-none text-ok-soft-fg"
-              >
-                <Eye class="size-2.5" />
-                模型已看
-              </span>
-            </div>
             <div class="truncate text-xs font-medium text-fg">#{{ img.runIndex }} {{ img.nodeName || img.nodeAlias }}</div>
-            <div class="font-mono text-[11px] text-fg-subtle tabular-nums">{{ img.width }}×{{ img.height }}</div>
+            <div class="truncate text-[11px] text-fg-muted">
+              {{ roleLabel(img.role).text }}{{ img.sentToModel ? ' · 模型已审阅' : '' }}
+            </div>
+            <div class="font-mono text-[11px] text-fg-subtle tabular-nums">{{ img.width }}×{{ img.height }} · 点击放大</div>
           </div>
         </button>
       </div>
     </div>
 
-    <!-- 4. 保留：参数调整汇总明细（当前版本 + 历史被重建覆盖项） -->
+    <!-- 4. 保留：参数调整汇总明细（中性克制排版） -->
     <div v-if="turn.parameterChanges.length > 0" class="min-w-0 space-y-1.5" data-testid="agent-param-changes">
-      <div class="text-xs font-semibold text-fg-muted">
+      <div class="text-xs font-medium text-fg-muted">
         {{ supersededParamChanges.length > 0 ? `当前版本参数调整汇总（v${turn.draftRevision}）` : '参数调整汇总明细' }}
       </div>
-      <div v-if="activeParamChanges.length > 0" class="overflow-x-auto rounded-md border border-border">
+      <div v-if="activeParamChanges.length > 0" class="overflow-x-auto rounded-md border border-border/85">
         <table class="w-full border-collapse text-left text-xs">
-          <thead class="border-b border-border bg-toolbar/60 text-fg-subtle">
+          <thead class="border-b border-border bg-toolbar/55 text-fg-subtle">
             <tr>
-              <th class="px-2.5 py-1.5">节点</th>
-              <th class="px-2.5 py-1.5">参数</th>
-              <th class="px-2.5 py-1.5">变更前后</th>
+              <th class="px-2.5 py-1.5 font-medium">节点</th>
+              <th class="px-2.5 py-1.5 font-medium">参数</th>
+              <th class="px-2.5 py-1.5 font-medium">变更前后</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border/60">
@@ -355,7 +334,7 @@ function openUserAttachment(): void {
               <td class="px-2.5 py-1.5 font-mono break-all">
                 <span class="text-fg-subtle line-through">{{ ch.oldValue ?? '--' }}</span>
                 <ArrowRight class="mx-1 inline size-3 text-fg-subtle" />
-                <span class="font-semibold text-action-soft-fg">{{ ch.newValue ?? '--' }}</span>
+                <span class="font-semibold text-fg">{{ ch.newValue ?? '--' }}</span>
               </td>
             </tr>
           </tbody>
@@ -432,15 +411,15 @@ function openUserAttachment(): void {
       </UiButton>
     </div>
 
-    <!-- Apply / Undo / Go To Canvas Action Bar -->
+    <!-- Apply / Undo / Go To Canvas Action Bar（仅主按钮保留 ClearVision 朱砂品牌色） -->
     <div
       v-if="hasApplicableFlow"
-      class="space-y-2 rounded-lg border border-action/25 bg-toolbar/60 px-3 py-2.5"
+      class="space-y-2 rounded-lg border border-border bg-toolbar/50 px-3 py-2.5"
       data-testid="agent-flow-action-bar"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div class="flex min-w-0 items-center gap-2">
-          <Layers class="size-4 shrink-0 text-action" />
+          <Layers class="size-4 shrink-0 text-fg-muted" />
           <div class="min-w-0">
             <div class="text-xs font-semibold text-fg">可应用视觉流程草稿</div>
             <div class="text-xs text-fg-muted tabular-nums">
