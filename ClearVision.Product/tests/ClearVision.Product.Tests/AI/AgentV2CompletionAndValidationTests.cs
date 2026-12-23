@@ -1065,25 +1065,43 @@ public sealed class AgentV2CompletionAndValidationTests
             aliasBuild.Flow!.Operators.First(o => o.Id == blurId).Type.Should().Be(OperatorType.Filtering);
             aliasBuild.Warnings.Should().NotContain(w => w.Contains("已弃用，请改用 SourceType", StringComparison.OrdinalIgnoreCase));
 
-            // 3. 重建草稿保留 DecisionConfiguration 与同别名节点的 Metadata
-            state.CurrentFlow!.DecisionConfiguration = new ClearVision.Product.Core.Decisions.DecisionConfiguration
+            // 3. 重建草稿保留 DecisionConfiguration（且将 SourceOperatorId / SourceOutputPortId 正确重映射到新建节点与端口）及同别名节点 Metadata
+            var oldBlurOp = state.CurrentFlow!.Operators.First(o => o.Id == blurId);
+            var oldBlurOutPort = oldBlurOp.OutputPorts.First();
+            state.CurrentFlow.DecisionConfiguration = new ClearVision.Product.Core.Decisions.DecisionConfiguration
             {
                 FinalDecisionBinding = new ClearVision.Product.Core.Decisions.FinalDecisionBinding
                 {
-                    SourceOutputName = "OkFlag"
+                    SourceOperatorId = oldBlurOp.Id,
+                    SourceOutputPortId = oldBlurOutPort.Id,
+                    SourceOutputName = oldBlurOutPort.Name
                 }
             };
-            state.CurrentFlow.Operators.First(o => o.Id == blurId).Metadata =
-                new Dictionary<string, object?> { ["dieZone"] = "edge-ring" };
+            oldBlurOp.Metadata = new Dictionary<string, object?> { ["dieZone"] = "edge-ring" };
             var rebuild = builder.BuildDraft(
                 [new DraftNodeInput("acq", "ImageAcquisition"), new DraftNodeInput("blur", "Filtering")],
                 [new DraftConnectionInput("acq", "Image", "blur", "Image")],
                 state);
             rebuild.Success.Should().BeTrue();
-            rebuild.Flow!.DecisionConfiguration.Should().NotBeNull();
-            rebuild.Flow.DecisionConfiguration!.FinalDecisionBinding!.SourceOutputName.Should().Be("OkFlag");
             var rebuiltBlurId = state.AliasToNodeId["blur"];
-            rebuild.Flow.Operators.First(o => o.Id == rebuiltBlurId).Metadata.Should().ContainKey("dieZone");
+            var rebuiltBlurOp = rebuild.Flow!.Operators.First(o => o.Id == rebuiltBlurId);
+            rebuiltBlurId.Should().NotBe(oldBlurOp.Id);
+            rebuild.Flow.DecisionConfiguration.Should().NotBeNull();
+            rebuild.Flow.DecisionConfiguration!.FinalDecisionBinding.Should().NotBeNull();
+            rebuild.Flow.DecisionConfiguration.FinalDecisionBinding!.SourceOperatorId.Should().Be(rebuiltBlurOp.Id);
+            rebuild.Flow.DecisionConfiguration.FinalDecisionBinding.SourceOutputPortId.Should().Be(rebuiltBlurOp.OutputPorts.First(p => p.Name == oldBlurOutPort.Name).Id);
+            rebuild.Flow.DecisionConfiguration.FinalDecisionBinding.SourceOutputName.Should().Be(oldBlurOutPort.Name);
+            rebuiltBlurOp.Metadata.Should().ContainKey("dieZone");
+
+            // 3b. 重建时若删除了最终判定源节点，必须清除失效绑定并发出显式告警，避免导出悬空 ID
+            var rebuildWithoutBlur = builder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition")],
+                [],
+                state);
+            rebuildWithoutBlur.Success.Should().BeTrue();
+            rebuildWithoutBlur.Flow!.DecisionConfiguration.Should().NotBeNull();
+            rebuildWithoutBlur.Flow.DecisionConfiguration!.FinalDecisionBinding.Should().BeNull();
+            rebuildWithoutBlur.Warnings.Should().Contain(w => w.Contains("已清除失效绑定"));
 
             // 4. PatchNodeParameters 修改导致已连线输出不可用（STRUCT_006）必须原子阻断且不污染原参数
             var dlState = new AgentV2SessionState(tempDir);

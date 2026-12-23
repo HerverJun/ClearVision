@@ -86,12 +86,7 @@ public sealed class AgentV2FlowDraftBuilder
             }
         }
 
-        var flow = new OperatorFlow(flowName)
-        {
-            DecisionConfiguration = priorFlow != null
-                ? ExecutionFlowIdentity.CloneFlow(priorFlow).DecisionConfiguration
-                : null
-        };
+        var flow = new OperatorFlow(flowName);
         var aliasToOp = new Dictionary<string, Operator>(StringComparer.OrdinalIgnoreCase);
         var explicitParamsByOpId = new Dictionary<Guid, HashSet<string>>();
 
@@ -159,6 +154,8 @@ public sealed class AgentV2FlowDraftBuilder
         {
             return new DraftBuildResult(false, null, errors, warnings);
         }
+
+        flow.DecisionConfiguration = RemapDecisionConfiguration(priorFlow, sessionState, aliasToOp, warnings);
 
         if (connections != null)
         {
@@ -914,5 +911,81 @@ public sealed class AgentV2FlowDraftBuilder
                 row++;
             }
         }
+    }
+
+    private static ClearVision.Product.Core.Decisions.DecisionConfiguration? RemapDecisionConfiguration(
+        OperatorFlow? priorFlow,
+        AgentV2SessionState sessionState,
+        IReadOnlyDictionary<string, Operator> aliasToOp,
+        List<string> warnings)
+    {
+        if (priorFlow?.DecisionConfiguration == null)
+        {
+            return null;
+        }
+
+        var cloned = ExecutionFlowIdentity.CloneFlow(priorFlow).DecisionConfiguration;
+        if (cloned?.FinalDecisionBinding == null)
+        {
+            return cloned;
+        }
+
+        var binding = cloned.FinalDecisionBinding;
+        var oldSourceOp = priorFlow.Operators.FirstOrDefault(o => o.Id == binding.SourceOperatorId);
+        Operator? rebuiltSourceOp = null;
+        if (sessionState.NodeIdToAlias.TryGetValue(binding.SourceOperatorId, out var oldAlias) &&
+            aliasToOp.TryGetValue(oldAlias, out var matchedByAlias))
+        {
+            rebuiltSourceOp = matchedByAlias;
+        }
+        else if (oldSourceOp != null)
+        {
+            var sameTypeAndName = aliasToOp.Values
+                .Where(op => op.Type == oldSourceOp.Type &&
+                             string.Equals(op.Name, oldSourceOp.Name, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (sameTypeAndName.Count == 1)
+            {
+                rebuiltSourceOp = sameTypeAndName[0];
+            }
+        }
+
+        if (rebuiltSourceOp == null)
+        {
+            cloned.FinalDecisionBinding = null;
+            warnings.Add("原最终判定绑定节点在重建后已移除，已清除失效绑定，请在应用到画布后重新配置最终判定绑定。");
+            return cloned;
+        }
+
+        var oldPortName = binding.SourceOutputPortId.HasValue
+            ? oldSourceOp?.OutputPorts.FirstOrDefault(p => p.Id == binding.SourceOutputPortId.Value)?.Name ?? binding.SourceOutputName
+            : binding.SourceOutputName;
+
+        if (!string.IsNullOrWhiteSpace(oldPortName))
+        {
+            var rebuiltPort = rebuiltSourceOp.OutputPorts.FirstOrDefault(
+                p => string.Equals(p.Name, oldPortName.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (rebuiltPort == null)
+            {
+                cloned.FinalDecisionBinding = null;
+                warnings.Add($"原最终判定绑定输出端口 '{oldPortName}' 在重建后不可用，已清除失效绑定，请在应用到画布后重新配置。");
+                return cloned;
+            }
+
+            binding.SourceOperatorId = rebuiltSourceOp.Id;
+            binding.SourceOutputPortId = rebuiltPort.Id;
+            binding.SourceOutputName = rebuiltPort.Name;
+            return cloned;
+        }
+
+        if (binding.SourceOutputPortId.HasValue)
+        {
+            cloned.FinalDecisionBinding = null;
+            warnings.Add("原最终判定绑定端口在重建后无法映射到新节点端口，已清除失效绑定，请在应用到画布后重新配置。");
+            return cloned;
+        }
+
+        binding.SourceOperatorId = rebuiltSourceOp.Id;
+        return cloned;
     }
 }
