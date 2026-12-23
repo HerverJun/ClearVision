@@ -212,6 +212,27 @@ public class Sprint4_FlowLinterTests
     }
 
     [Fact]
+    public void FlowLinter_PARAM_002_And_003_ShouldParseDecimalsWithInvariantCultureUnderGermanLocale()
+    {
+        var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            var flow = new OperatorFlow("LocaleFlow");
+            var dl = new Operator(Guid.NewGuid(), "DL", OperatorType.DeepLearning, 0, 0);
+            dl.AddParameter(new Parameter(Guid.NewGuid(), "Confidence", "Confidence", "", "double", "0.45", minValue: 0.0, maxValue: 1.0));
+            flow.AddOperator(dl);
+
+            var result = _linter.Lint(flow);
+            Assert.DoesNotContain(result.Issues, i => i.Code is "PARAM_002" or "PARAM_003");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
     public void FlowLinter_SAFETY_003_CoordTransformMissingCalibrationData_ReturnsError()
     {
         var flow = new OperatorFlow("TestFlow");

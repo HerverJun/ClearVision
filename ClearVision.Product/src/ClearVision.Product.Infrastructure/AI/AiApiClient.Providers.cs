@@ -40,22 +40,35 @@ public partial class AiApiClient
         var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(responseJson);
 
-        // 提取思维链（Anthropic thinking block）
-        string? reasoning = null;
-        string? content = null;
-        var contentArray = doc.RootElement.GetProperty("content");
-        foreach (var block in contentArray.EnumerateArray())
+        // 提取思维链（Anthropic thinking block）与多段 text block 拼接
+        var reasoningBuilder = new StringBuilder();
+        var contentBuilder = new StringBuilder();
+        if (doc.RootElement.TryGetProperty("content", out var contentArray) &&
+            contentArray.ValueKind == JsonValueKind.Array)
         {
-            var blockType = block.GetProperty("type").GetString();
-            if (blockType == "thinking" && block.TryGetProperty("thinking", out var thinkingEl))
+            foreach (var block in contentArray.EnumerateArray())
             {
-                reasoning = thinkingEl.GetString();
-            }
-            else if (blockType == "text" && block.TryGetProperty("text", out var textEl))
-            {
-                content = textEl.GetString();
+                if (block.ValueKind != JsonValueKind.Object ||
+                    !block.TryGetProperty("type", out var typeEl) ||
+                    typeEl.ValueKind != JsonValueKind.String)
+                {
+                    continue;
+                }
+
+                var blockType = typeEl.GetString();
+                if (blockType == "thinking" && block.TryGetProperty("thinking", out var thinkingEl) && thinkingEl.ValueKind == JsonValueKind.String)
+                {
+                    reasoningBuilder.Append(thinkingEl.GetString());
+                }
+                else if (blockType == "text" && block.TryGetProperty("text", out var textEl) && textEl.ValueKind == JsonValueKind.String)
+                {
+                    contentBuilder.Append(textEl.GetString());
+                }
             }
         }
+
+        var reasoning = reasoningBuilder.Length > 0 ? reasoningBuilder.ToString() : null;
+        var content = contentBuilder.Length > 0 ? contentBuilder.ToString() : null;
 
         AiTokenUsage? tokenUsage = null;
         if (doc.RootElement.TryGetProperty("usage", out var anthropicUsage) &&

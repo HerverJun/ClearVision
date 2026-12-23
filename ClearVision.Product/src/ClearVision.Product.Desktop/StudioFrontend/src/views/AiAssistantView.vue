@@ -9,7 +9,7 @@ import webMessageBridge from '@/engine/core/messaging/webMessageBridge.js';
 import AgentLightbox from '@/components/ai/AgentLightbox.vue';
 import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
 import UiButton from '@/components/ui/UiButton.vue';
-import { QUICK_PROMPTS } from '@/lib/agentV2Format';
+import { QUICK_PROMPTS, flowHasCameraSource } from '@/lib/agentV2Format';
 import { describeApiError, isPersistenceConflictError } from '@/lib/apiClient';
 import {
   FILE_PICKED_EVENT, IMAGE_FILE_FILTER, PICK_FILE_COMMAND,
@@ -46,31 +46,48 @@ const projectBadgeText = computed(() => {
   return rev !== null ? `当前工程：${project.name} · Rev ${rev}` : `当前工程：${project.name}`;
 });
 
-const unavailabilityBanner = computed<{ title: string; detail: string } | null>(() => {
+const isForbidden = computed(() => aiStore.availabilityState === 'forbidden');
+
+const unavailabilityBanner = computed<{ title: string; detail: string; showSettingsAction?: boolean; showRetryAction?: boolean } | null>(() => {
+  if (isForbidden.value) {
+    return {
+      title: '当前账号无权使用 AI 视觉助手',
+      detail: '当前角色仅支持只读查看，无权创建 AI 会话或上传样本图，如需使用请联系管理员。',
+      showSettingsAction: false,
+      showRetryAction: false,
+    };
+  }
   if (aiStore.availabilityState === 'offline') {
     return {
       title: '无法连接 AI 模型服务',
       detail: aiStore.modelsError || '加载模型列表失败，请确认本地服务在线或前往 AI 模型设置检查配置。',
+      showSettingsAction: true,
+      showRetryAction: true,
     };
   }
   if (aiStore.availabilityState === 'no-models') {
     return {
       title: '尚未配置可用 AI 模型',
       detail: '请先前往「设置 → AI 模型」添加并启用支持 OpenAI 兼容协议的视觉模型。',
+      showSettingsAction: true,
     };
   }
   if (aiStore.availabilityState === 'no-v2-models') {
     return {
       title: '当前没有兼容 Agent V2 的模型',
       detail: 'Agent V2 需要 OpenAI 兼容协议模型（Responses 或 Chat Completions），请前往 AI 模型设置启用兼容模型。',
+      showSettingsAction: true,
     };
   }
   return null;
 });
 
 const canSend = computed(
-  () => Boolean(inputText.value.trim()) && !aiStore.streaming && !attachmentBusy.value && Boolean(aiStore.selectedModelId)
+  () => !isForbidden.value && Boolean(inputText.value.trim()) && !aiStore.streaming && !attachmentBusy.value && Boolean(aiStore.selectedModelId)
 );
+
+const isSupportedImageFile = (file: File): boolean =>
+  file.type.startsWith('image/') || /\.(png|jpe?g|bmp|webp|tiff?)$/i.test(file.name);
 
 function scrollToBottom(force = false): void {
   void nextTick(() => {
@@ -141,7 +158,7 @@ async function runAttachmentTask(
 }
 
 function handlePickImageClick(): void {
-  if (aiStore.streaming || attachmentBusy.value) return;
+  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
   if (isWebView2HostAvailable(webMessageBridge.mockMode) && authStore.canEditProject) {
     pendingPickParamName = `aiV2SampleImage-${++pickCounter}`;
     void webMessageBridge.sendMessage(PICK_FILE_COMMAND, {
@@ -157,13 +174,18 @@ function handlePickImageClick(): void {
 }
 
 function handleFileInputChange(event: Event): void {
-  if (aiStore.streaming || attachmentBusy.value) return;
+  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
   const file = (event.target as HTMLInputElement | null)?.files?.[0];
-  if (file) void runAttachmentTask(() => aiStore.uploadAttachmentFile(file), '上传样本图失败');
+  if (!file) return;
+  if (!isSupportedImageFile(file)) {
+    pushToast('仅支持 PNG/JPG/BMP/WEBP 图片文件作为样本图', 'warning');
+    return;
+  }
+  void runAttachmentTask(() => aiStore.uploadAttachmentFile(file), '上传样本图失败');
 }
 
 async function handlePaste(event: ClipboardEvent): Promise<void> {
-  if (aiStore.streaming || attachmentBusy.value) return;
+  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
   const imageItem = Array.from(event.clipboardData?.items ?? []).find((item) => item.type.startsWith('image/'));
   const file = imageItem?.getAsFile();
   if (!file) return;
@@ -173,11 +195,15 @@ async function handlePaste(event: ClipboardEvent): Promise<void> {
 
 function handleDrop(event: DragEvent): void {
   dragActive.value = false;
-  if (aiStore.streaming || attachmentBusy.value) return;
-  const imageFile = Array.from(event.dataTransfer?.files ?? []).find(
-    (f) => f.type.startsWith('image/') || /\.(png|jpe?g|bmp|webp)$/i.test(f.name)
-  );
-  if (imageFile) void runAttachmentTask(() => aiStore.uploadAttachmentFile(imageFile), '上传样本图失败');
+  if (isForbidden.value || aiStore.streaming || attachmentBusy.value) return;
+  const files = Array.from(event.dataTransfer?.files ?? []);
+  if (files.length === 0) return;
+  const imageFile = files.find(isSupportedImageFile);
+  if (!imageFile) {
+    pushToast('仅支持拖入 PNG/JPG/BMP/WEBP 图片文件作为样本图', 'warning');
+    return;
+  }
+  void runAttachmentTask(() => aiStore.uploadAttachmentFile(imageFile), '上传样本图失败');
 }
 
 async function handleRemoveAttachment(imageId: string): Promise<void> {
@@ -245,8 +271,11 @@ async function handleApplyFlow(turnId: string): Promise<void> {
   const turn = aiStore.turns.find((item) => item.id === turnId);
   const currentProject = workspaceStore.currentProject;
   if (turn?.sourceProjectId && currentProject && turn.sourceProjectId !== currentProject.id) {
+    const cameraWarning = flowHasCameraSource(currentProject.flow)
+      ? '\n注意：目标工程当前使用相机采集源（Camera），应用此草稿可能覆盖原相机绑定配置。'
+      : '';
     const confirmed = window.confirm(
-      `该 AI 草稿生成于另一工程，继续应用将覆盖当前打开的工程「${currentProject.name}」的流程，是否继续？`
+      `该 AI 草稿生成于另一工程，继续应用将覆盖当前打开的工程「${currentProject.name}」的流程，是否继续？${cameraWarning}`
     );
     if (!confirmed) return;
   }
@@ -258,7 +287,8 @@ async function handleApplyFlow(turnId: string): Promise<void> {
     pushToast(`流程已应用到工程${revText}${sampleHint}，支持一次撤销`, 'success');
   } catch (error) {
     const msg = describeApiError(error, '应用流程失败');
-    pushToast(isPersistenceConflictError(error) ? `${msg}，草稿已保留` : msg, isPersistenceConflictError(error) ? 'warning' : 'error');
+    const cleanMsg = msg.replace(/[。！!，,]+$/, '');
+    pushToast(isPersistenceConflictError(error) ? `${cleanMsg}，草稿已保留` : msg, isPersistenceConflictError(error) ? 'warning' : 'error');
   }
 }
 
@@ -277,7 +307,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
   <div
     class="relative flex h-full flex-col overflow-hidden bg-bg"
     data-testid="ai-assistant-view"
-    @dragover.prevent="dragActive = true"
+    @dragover.prevent="!isForbidden && (dragActive = true)"
     @dragleave.self="dragActive = false"
     @drop.prevent="handleDrop"
   >
@@ -319,7 +349,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
         <UiButton variant="ghost" size="sm" :disabled="aiStore.modelsLoading" title="刷新模型列表" data-testid="btn-refresh-models" @click="handleRefreshModels">
           <RefreshCw class="size-3.5" :class="{ 'animate-spin': aiStore.modelsLoading }" />
         </UiButton>
-        <UiButton variant="secondary" size="sm" :disabled="attachmentBusy" data-testid="btn-new-session" @click="handleNewSession">
+        <UiButton variant="secondary" size="sm" :disabled="isForbidden || attachmentBusy" data-testid="btn-new-session" @click="handleNewSession">
           <Plus class="size-3.5" />
           <span>新建会话</span>
         </UiButton>
@@ -340,12 +370,12 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           <div class="text-xs opacity-90">{{ unavailabilityBanner.detail }}</div>
         </div>
       </div>
-      <div class="flex shrink-0 items-center gap-2">
-        <UiButton v-if="aiStore.availabilityState === 'offline'" variant="secondary" size="xs" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
+      <div v-if="unavailabilityBanner.showRetryAction || unavailabilityBanner.showSettingsAction" class="flex shrink-0 items-center gap-2">
+        <UiButton v-if="unavailabilityBanner.showRetryAction" variant="secondary" size="xs" :disabled="aiStore.modelsLoading" @click="handleRefreshModels">
           <RefreshCw class="size-3" />
           <span>重试连接</span>
         </UiButton>
-        <UiButton variant="primary" size="xs" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
+        <UiButton v-if="unavailabilityBanner.showSettingsAction" variant="primary" size="xs" data-testid="btn-goto-ai-settings" @click="gotoAiSettings">
           <Settings class="size-3" />
           <span>前往 AI 模型设置</span>
         </UiButton>
@@ -384,7 +414,8 @@ async function handleUndoFlow(turnId: string): Promise<void> {
             v-for="prompt in QUICK_PROMPTS"
             :key="prompt.label"
             type="button"
-            class="cursor-pointer rounded-full border border-border bg-toolbar px-3.5 py-1.5 text-[13px] text-fg-muted transition-colors hover:border-action/40 hover:bg-action-soft/40 hover:text-fg"
+            :disabled="isForbidden"
+            class="cursor-pointer rounded-full border border-border bg-toolbar px-3.5 py-1.5 text-[13px] text-fg-muted transition-colors hover:border-action/40 hover:bg-action-soft/40 hover:text-fg disabled:cursor-not-allowed disabled:opacity-45"
             @click="inputText = prompt.text"
           >
             {{ prompt.label }}
@@ -419,27 +450,45 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     <!-- Composer Footer -->
     <footer class="shrink-0 border-t border-border bg-surface px-5 py-3.5">
       <div class="mx-auto max-w-[1200px] space-y-2.5">
-        <div v-if="aiStore.activeAttachment" class="flex items-center justify-between gap-2.5 rounded-md border border-border bg-toolbar/70 px-2.5 py-1.5" data-testid="ai-active-attachment-bar">
-          <button
-            type="button"
-            class="flex min-w-0 cursor-pointer items-center gap-2.5 text-left"
-            @click="aiStore.activeAttachment.previewUrl && openLightbox({ src: aiStore.activeAttachment.previewUrl, title: aiStore.activeAttachment.fileName, meta: `样本原图 · ${aiStore.activeAttachment.width}×${aiStore.activeAttachment.height}` })"
-          >
-            <img v-if="aiStore.activeAttachment.previewUrl" :src="aiStore.activeAttachment.previewUrl" :alt="aiStore.activeAttachment.fileName" class="size-10 shrink-0 rounded border border-border object-cover" />
-            <div class="min-w-0">
-              <div class="truncate text-xs font-medium text-fg">{{ aiStore.activeAttachment.fileName }}</div>
-              <div class="font-mono text-xs text-fg-subtle tabular-nums">{{ aiStore.activeAttachment.width }}×{{ aiStore.activeAttachment.height }} · 本轮及后续试跑默认使用此样本图</div>
-            </div>
-          </button>
-          <UiButton variant="ghost" size="xs" :disabled="aiStore.streaming || attachmentBusy" data-testid="btn-remove-attachment" @click="handleRemoveAttachment(aiStore.activeAttachment.imageId)">
-            <Trash2 class="size-3" />
-            <span>移除</span>
-          </UiButton>
+        <div v-if="aiStore.activeAttachment" class="space-y-1.5" data-testid="ai-active-attachment-bar">
+          <div class="flex items-center justify-between gap-2.5 rounded-md border border-border bg-toolbar/70 px-2.5 py-1.5">
+            <button
+              type="button"
+              class="flex min-w-0 cursor-pointer items-center gap-2.5 text-left"
+              @click="aiStore.activeAttachment.previewUrl && openLightbox({ src: aiStore.activeAttachment.previewUrl, title: aiStore.activeAttachment.fileName, meta: `样本原图 · ${aiStore.activeAttachment.width}×${aiStore.activeAttachment.height}` })"
+            >
+              <img v-if="aiStore.activeAttachment.previewUrl" :src="aiStore.activeAttachment.previewUrl" :alt="aiStore.activeAttachment.fileName" class="size-10 shrink-0 rounded border border-border object-cover" />
+              <div class="min-w-0">
+                <div class="truncate text-xs font-medium text-fg">{{ aiStore.activeAttachment.fileName }}</div>
+                <div class="font-mono text-xs text-fg-subtle tabular-nums">{{ aiStore.activeAttachment.width }}×{{ aiStore.activeAttachment.height }} · 本轮及后续试跑默认使用此样本图</div>
+              </div>
+            </button>
+            <UiButton variant="ghost" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-remove-attachment" @click="handleRemoveAttachment(aiStore.activeAttachment.imageId)">
+              <Trash2 class="size-3" />
+              <span>移除</span>
+            </UiButton>
+          </div>
+          <div v-if="aiStore.attachments.length > 1" class="flex flex-wrap items-center gap-1.5" data-testid="ai-attachment-switcher">
+            <span class="text-[11px] text-fg-subtle">已上传样本（{{ aiStore.attachments.length }}）：</span>
+            <button
+              v-for="att in aiStore.attachments"
+              :key="att.imageId"
+              type="button"
+              :disabled="aiStore.streaming || attachmentBusy"
+              :data-testid="`ai-attachment-chip-${att.imageId}`"
+              class="inline-flex max-w-[180px] cursor-pointer items-center gap-1.5 rounded border px-2 py-0.5 text-xs transition-colors disabled:opacity-50"
+              :class="att.imageId === aiStore.activeAttachment.imageId ? 'border-action bg-action-soft text-action-soft-fg font-medium' : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'"
+              @click="aiStore.activeAttachmentId = att.imageId"
+            >
+              <img v-if="att.previewUrl" :src="att.previewUrl" :alt="att.fileName" class="size-4 shrink-0 rounded-sm object-cover" />
+              <span class="truncate">{{ att.fileName }}</span>
+            </button>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <UiButton variant="secondary" size="xs" :disabled="aiStore.streaming || attachmentBusy" data-testid="btn-pick-sample-image" @click="handlePickImageClick">
+            <UiButton variant="secondary" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-pick-sample-image" @click="handlePickImageClick">
               <Loader2 v-if="attachmentBusy" class="size-3 animate-spin" />
               <Upload v-else class="size-3" />
               <span>选择样本图</span>
@@ -450,7 +499,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
                 v-for="prompt in QUICK_PROMPTS"
                 :key="prompt.label"
                 type="button"
-                :disabled="aiStore.streaming"
+                :disabled="isForbidden || aiStore.streaming"
                 class="cursor-pointer rounded border border-border bg-toolbar px-2 py-1 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
                 @click="inputText = prompt.text"
               >
@@ -465,8 +514,8 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           <textarea
             v-model="inputText"
             rows="2"
-            :disabled="aiStore.streaming"
-            placeholder="例如：统计图中所有零件数量并滤除噪点，试跑后把标注图发给我看..."
+            :disabled="isForbidden || aiStore.streaming"
+            :placeholder="isForbidden ? '当前角色无权使用 AI 视觉助手' : '例如：统计图中所有零件数量并滤除噪点，试跑后把标注图发给我看...'"
             data-testid="ai-prompt-input"
             class="min-h-[60px] max-h-44 flex-1 resize-y rounded-md border border-border bg-surface px-3.5 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none disabled:opacity-55"
             @keydown="handleInputKeydown"

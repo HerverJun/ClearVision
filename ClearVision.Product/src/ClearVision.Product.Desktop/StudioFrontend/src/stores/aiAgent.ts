@@ -2,9 +2,10 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
   attachAgentV2FilePath, bindAgentV2SampleImage, cancelAgentV2Turn,
-  createAgentV2Session, deleteAgentV2Attachment, fetchAgentV2ImageBlobUrl, listAgentV2Models,
+  createAgentV2Session, deleteAgentV2Attachment, listAgentV2Models,
   notifyAgentV2FlowApplied, streamAgentV2Chat, uploadAgentV2AttachmentFile,
 } from '@/lib/agentV2Client';
+import { createAgentV2ImagePool } from '@/lib/agentV2ImagePool';
 import {
   cloneAgentFlowData, computeCanvasFlowHash, createAgentV2Turn,
   injectSampleImagePathIntoFlow, needsSampleImageBinding,
@@ -19,20 +20,21 @@ import type {
 } from '@/types/agentV2';
 import type { ProjectDetail, ProjectFlowData } from '@/types/studio';
 
-export type AgentV2AvailabilityState = 'loading' | 'offline' | 'no-models' | 'no-v2-models' | 'ready';
+export type AgentV2AvailabilityState = 'loading' | 'forbidden' | 'offline' | 'no-models' | 'no-v2-models' | 'ready';
 
 const SESSION_EXPIRED_HINT = 'AI 会话已过期，请点击重试重新建立会话；若包含样本图请重新选择。';
 const EXPIRED_IMAGE_RETRY_HINT = '原样本图已随旧会话失效，请重新选择样本图后再重试。';
+const REMOVED_IMAGE_RETRY_HINT = '原样本图已被手动移除，请重新选择样本图后再重试。';
 const MODEL_INVALIDATED_HINT = '此前选择的 AI 模型已停用、删除或不兼容，请重新选择可用模型后再发送。';
 const RETRY_MODEL_INVALIDATED_HINT = '原轮次使用的模型已失效，请重新选择可用模型后再重试。';
 const isModelInvalidatedError = (msg: string): boolean => /模型.*(不存在|删除|停用|不兼容|不可用|失效)/.test(msg);
-const safeRevoke = (url: string): void => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } };
 
 export const useAiAgentStore = defineStore('aiAgent', () => {
   const models = ref<AgentV2ModelItem[]>([]);
   const modelsLoaded = ref(false);
   const modelsLoading = ref(false);
   const modelsError = ref<string | null>(null);
+  const modelsForbidden = ref(false);
   const selectedModelId = ref('');
   const modelInvalidatedNotice = ref('');
   const sessionId = ref<string | null>(null);
@@ -49,10 +51,8 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   const latestTurnSequence = ref(0);
 
   let sessionPromise: Promise<string> | null = null;
-  let poolGeneration = 0;
-  const objectUrlCache = new Map<string, string>();
-  const localObjectUrls = new Set<string>();
-  const inFlightImageLoads = new Map<string, Promise<string>>();
+  const imagePool = createAgentV2ImagePool();
+  const removedAttachmentIds = new Set<string>();
 
   const supportedModels = computed(() => models.value.filter((m) => m.supportedByV2));
   const isSupportedModel = (id: string): boolean => Boolean(id) && supportedModels.value.some((m) => m.id === id);
@@ -65,38 +65,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   );
   const availabilityState = computed<AgentV2AvailabilityState>(() => {
     if (modelsLoading.value && !modelsLoaded.value) return 'loading';
+    if (modelsForbidden.value) return 'forbidden';
     if (modelsError.value) return 'offline';
     if (modelsLoaded.value && models.value.length === 0) return 'no-models';
     if (modelsLoaded.value && supportedModels.value.length === 0) return 'no-v2-models';
     return 'ready';
   });
 
-  function revokeAllObjectUrls(): void {
-    poolGeneration += 1;
-    objectUrlCache.forEach(safeRevoke);
-    localObjectUrls.forEach(safeRevoke);
-    objectUrlCache.clear();
-    localObjectUrls.clear();
-    inFlightImageLoads.clear();
-  }
-
-  async function loadAuthenticatedImage(imageUrl: string): Promise<string> {
-    const key = String(imageUrl ?? '').trim();
-    if (!key) return '';
-    if (objectUrlCache.has(key)) return objectUrlCache.get(key)!;
-    if (inFlightImageLoads.has(key)) return await inFlightImageLoads.get(key)!;
-    const gen = poolGeneration;
-    const flight = fetchAgentV2ImageBlobUrl(key)
-      .then((url) => {
-        if (!url) return '';
-        if (gen !== poolGeneration) { safeRevoke(url); return ''; }
-        objectUrlCache.set(key, url);
-        return url;
-      })
-      .finally(() => { if (inFlightImageLoads.get(key) === flight) inFlightImageLoads.delete(key); });
-    inFlightImageLoads.set(key, flight);
-    return await flight;
-  }
+  const revokeAllObjectUrls = (): void => imagePool.revokeAll();
+  const loadAuthenticatedImage = (imageUrl: string): Promise<string> => imagePool.loadAuthenticatedImage(imageUrl);
 
   function getFlowContext() {
     const project = useWorkspaceStore().currentProject;
@@ -107,7 +84,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   async function loadModels(): Promise<AgentV2ModelItem[]> {
     modelsLoading.value = true;
     modelsError.value = null;
+    modelsForbidden.value = false;
     const hadLoadedBefore = modelsLoaded.value;
+    const hadSupportedBefore = supportedModels.value.length > 0;
     const prevSelectedId = selectedModelId.value;
     try {
       const list = await listAgentV2Models();
@@ -121,7 +100,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
           selectedModelId.value = '';
           modelInvalidatedNotice.value = MODEL_INVALIDATED_HINT;
         }
-      } else if (!hadLoadedBefore) {
+      } else if (!hadLoadedBefore || !hadSupportedBefore) {
         const initial = supported.find((m) => m.isActive) ?? supported[0];
         selectedModelId.value = initial ? initial.id : '';
         modelInvalidatedNotice.value = '';
@@ -129,6 +108,11 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       return list;
     } catch (error) {
       if (isStaleSessionError(error)) return models.value;
+      if (error instanceof ApiError && error.status === 403) {
+        modelsForbidden.value = true;
+        modelsError.value = describeApiError(error, '当前账号没有执行该操作的权限。');
+        return models.value;
+      }
       modelsError.value = describeApiError(error, '无法加载 AI 模型列表');
       return models.value;
     } finally {
@@ -155,11 +139,8 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   const isPreviewReferencedByTurns = (url: string): boolean =>
     turns.value.some((t) => t.attachment?.previewUrl === url);
 
-  function releaseUnreferencedLocalPreview(url?: string): void {
-    if (!url || !localObjectUrls.has(url) || isPreviewReferencedByTurns(url)) return;
-    localObjectUrls.delete(url);
-    safeRevoke(url);
-  }
+  const releaseUnreferencedLocalPreview = (url?: string): void =>
+    imagePool.releaseUnreferencedLocal(url, isPreviewReferencedByTurns);
 
   function invalidateExpiredSession(): void {
     sessionId.value = null;
@@ -196,11 +177,11 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
   async function uploadAttachmentFile(file: File): Promise<AgentV2Attachment> {
     const localUrl = URL.createObjectURL(file);
-    localObjectUrls.add(localUrl);
+    imagePool.trackLocalUrl(localUrl);
     try {
       return await registerAttachment((sid, projectId) => uploadAgentV2AttachmentFile(sid, file, { projectId }), localUrl);
     } catch (error) {
-      localObjectUrls.delete(localUrl); safeRevoke(localUrl);
+      imagePool.revokeLocalUrl(localUrl);
       throw error;
     }
   }
@@ -221,6 +202,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       }
     }
     const target = attachments.value.find((item) => item.imageId === imageId);
+    removedAttachmentIds.add(imageId);
     releaseUnreferencedLocalPreview(target?.previewUrl);
     let remaining = attachments.value.filter((item) => item.imageId !== imageId);
     if (serverAvailableIds) {
@@ -385,7 +367,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     if (streaming.value) return null;
     syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
     const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
-    const targetImageId = turn?.imageId && attachments.value.some((a) => a.imageId === turn.imageId) ? turn.imageId : activeAttachment.value?.imageId ?? null;
+    const targetImageId = turn?.imageId
+      ? (attachments.value.some((a) => a.imageId === turn.imageId) ? turn.imageId : null)
+      : (activeAttachment.value?.imageId ?? null);
     return await sendMessage('请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。', { imageId: targetImageId });
   }
 
@@ -405,8 +389,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       return turn;
     }
     if (turn.imageId && !attachments.value.some((a) => a.imageId === turn.imageId)) {
-      if (activeAttachment.value) turn.imageId = activeAttachment.value.imageId;
-      else { markTurnError(turn, EXPIRED_IMAGE_RETRY_HINT); return turn; }
+      // 严禁静默替换为另一张不相关样本图，防止看图与实际运行样本错位
+      markTurnError(turn, removedAttachmentIds.has(turn.imageId) ? REMOVED_IMAGE_RETRY_HINT : EXPIRED_IMAGE_RETRY_HINT);
+      return turn;
     }
     const wasBusyConflict = /正在运行中/.test(turn.errorMessage || '');
     Object.assign(turn, {
@@ -572,7 +557,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
 
   function clearConversationState(nextProjectId: string | null): void {
     sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId; latestTurnSequence.value = 0;
-    attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null; revokeAllObjectUrls();
+    attachments.value = []; activeAttachmentId.value = null; removedAttachmentIds.clear(); turns.value = []; lastApplied.value = null; revokeAllObjectUrls();
   }
   async function startNewSession(): Promise<void> {
     if (streaming.value) await cancelStream();
@@ -580,7 +565,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
   function reset(): void {
     activeAbortController.value?.abort(); activeAbortController.value = null; activeClientTurnId = null; streaming.value = false;
-    models.value = []; modelsLoaded.value = false; modelsLoading.value = false; modelsError.value = null;
+    models.value = []; modelsLoaded.value = false; modelsLoading.value = false; modelsError.value = null; modelsForbidden.value = false;
     selectedModelId.value = ''; modelInvalidatedNotice.value = ''; applyingTurnId.value = null; undoingTurnId.value = null;
     clearConversationState(null);
   }

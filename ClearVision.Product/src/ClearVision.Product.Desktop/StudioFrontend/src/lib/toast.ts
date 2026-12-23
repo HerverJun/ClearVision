@@ -14,7 +14,7 @@ const items = reactive<ToastItem[]>([]);
 export function pushToast(message: string, tone: ToastTone = 'info', durationMs = 3600): void {
   const id = nextId++;
   items.push({ id, message, tone });
-  if (items.length > 5) {
+  if (items.length > 3) {
     items.shift();
   }
   if (durationMs > 0) {

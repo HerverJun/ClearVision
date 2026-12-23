@@ -42,7 +42,7 @@ public partial class AiConfigStore
         clone.AuthHeaderName = null;
         clone.ExtraHeaders = null;
         clone.ExtraQuery = null;
-        clone.ExtraBody = null;
+        // 保留单模型级 ExtraBody 持久化（供单模型自定义推理/采样覆盖，如 thinking / top_p）
         return clone;
     }
 

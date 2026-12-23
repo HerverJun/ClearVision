@@ -85,4 +85,16 @@ public class AiEndpointResolverTests
 
         Assert.Equal("https://host/v1/models?a=1&api+version=x+y", url);
     }
+
+    [Fact]
+    public void Wave3_StripFragment_AndDeduplicateAppendQueryKeys()
+    {
+        var chatUrl = AiEndpointResolver.ResolveOpenAiChatUrl("https://fab-gw.local/v1/chat/completions?tenant=cn#section");
+        Assert.Equal("https://fab-gw.local/v1/chat/completions?tenant=cn", chatUrl);
+
+        var dedupUrl = AiEndpointResolver.AppendQuery(
+            "https://fab-gw.local/v1/models?limit=10&tenant=cn#frag",
+            new Dictionary<string, string> { ["limit"] = "50" });
+        Assert.Equal("https://fab-gw.local/v1/models?tenant=cn&limit=50", dedupUrl);
+    }
 }

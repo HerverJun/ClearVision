@@ -3,6 +3,7 @@
 // 三层检查规则：结构合法性、语义安全、参数值合理性
 // 作者：蘅芜君
 
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using ClearVision.Product.Core.Entities;
@@ -819,7 +820,7 @@ public class FlowLinter
                 }
 
                 if (IsNumericParameter(param) &&
-                    double.TryParse(GetParamStringValue(param), out var value))
+                    double.TryParse(GetParamStringValue(param), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
                 {
                     var minValue = GetMinValue(param);
                     var maxValue = GetMaxValue(param);
@@ -859,7 +860,7 @@ public class FlowLinter
                     p.Name.Equals("Confidence", StringComparison.OrdinalIgnoreCase));
 
                 if (confidenceParam != null &&
-                    float.TryParse(GetParamStringValue(confidenceParam), out var confidence))
+                    float.TryParse(GetParamStringValue(confidenceParam), NumberStyles.Float, CultureInfo.InvariantCulture, out var confidence))
                 {
                     if (confidence <= 0 || confidence > 1)
                     {

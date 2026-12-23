@@ -373,7 +373,7 @@ public partial class AiConfigStore
     /// 更新模型自身属性（不再把连接字段或 API Key 写穿回所属服务商）。
     /// 连接字段变更必须通过 <see cref="UpdateProvider"/> 进行。
     /// </summary>
-    public AiModelConfig? Update(string id, AiModelConfig updated, bool updateIsEnabled = true)
+    public AiModelConfig? Update(string id, AiModelConfig updated, bool updateIsEnabled = true, bool updateExtraBody = false)
     {
         AiModelConfig? committed;
         lock (_lock)
@@ -385,6 +385,7 @@ public partial class AiConfigStore
                 return null;
 
             var candidate = CloneModel(candidateModels[index]);
+            var existingExtraBody = candidate.ExtraBody;
             ApplyModelOwnValues(candidate, updated, updateIsEnabled);
             var candidateProviders = _providers.Select(x => x.Clone()).ToList();
             var explicitProviderId = string.IsNullOrWhiteSpace(updated.ProviderId) ? null : updated.ProviderId.Trim();
@@ -398,6 +399,11 @@ public partial class AiConfigStore
                 if (explicitProviderId != null)
                     EnsureProviderConnectionNotConflicting(updated.BaseUrl, owner.BaseUrl);
                 owner.ApplyTo(candidate);
+            }
+
+            if (updateExtraBody)
+            {
+                candidate.ExtraBody = MergeRedactedJsonDictionary(updated.ExtraBody, existingExtraBody);
             }
 
             candidate.UpdatedAt = DateTimeOffset.UtcNow;

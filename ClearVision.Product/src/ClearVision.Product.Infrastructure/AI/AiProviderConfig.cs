@@ -89,7 +89,18 @@ public class AiProviderConfig
         model.ApiKey = ApiKey;
         model.ExtraHeaders = ExtraHeaders == null ? null : new Dictionary<string, string>(ExtraHeaders, StringComparer.OrdinalIgnoreCase);
         model.ExtraQuery = ExtraQuery == null ? null : new Dictionary<string, string>(ExtraQuery, StringComparer.OrdinalIgnoreCase);
-        model.ExtraBody = ExtraBody?.ToDictionary(kv => kv.Key, kv => kv.Value.Clone(), StringComparer.OrdinalIgnoreCase);
+        if (ExtraBody is { Count: > 0 })
+        {
+            var mergedExtraBody = ExtraBody.ToDictionary(kv => kv.Key, kv => kv.Value.Clone(), StringComparer.OrdinalIgnoreCase);
+            if (model.ExtraBody != null)
+            {
+                foreach (var kv in model.ExtraBody)
+                {
+                    mergedExtraBody[kv.Key] = kv.Value.Clone();
+                }
+            }
+            model.ExtraBody = mergedExtraBody;
+        }
     }
 
     /// <summary>从旧版模型配置抽取连接字段（迁移 / 兼容无 providerId 的模型创建）。</summary>

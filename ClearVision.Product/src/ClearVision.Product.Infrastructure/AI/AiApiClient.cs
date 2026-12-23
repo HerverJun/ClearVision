@@ -303,6 +303,9 @@ public partial class AiApiClient
                 continue;
 
             var key = kv.Key.Trim();
+            if (string.Equals(key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var value = kv.Value ?? string.Empty;
             request.Headers.Remove(key);
             if (!request.Headers.TryAddWithoutValidation(key, value))

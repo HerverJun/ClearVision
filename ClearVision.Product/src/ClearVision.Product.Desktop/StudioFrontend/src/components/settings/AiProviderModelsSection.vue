@@ -29,6 +29,7 @@ import type {
   AiReasoningEffort,
   AiReasoningMode,
   AiTestConnectionResult,
+  AiWireApi,
 } from '@/types/aiModels';
 
 const INPUT_CLS =
@@ -66,8 +67,15 @@ const selectedDiscovered = ref<string[]>([]);
 const expandedModelId = ref<string | null>(null);
 const modelDisplayNameDraft = ref('');
 const modelTimeoutDraft = ref(120000);
+const modelWireApiDraft = ref<AiWireApi>('chat_completions');
 const modelReasoningModeDraft = ref<AiReasoningMode>('auto');
 const modelReasoningEffortDraft = ref<AiReasoningEffort>('medium');
+const modelExtraBodyDraft = ref('');
+const modelExtraBodyError = ref('');
+
+const isOpenAiCompatibleProvider = computed(
+  () => String(props.provider.protocol ?? '').toLowerCase() === 'openai_compatible'
+);
 
 const existingModelIds = computed(() => new Set(props.models.map((m) => (m.model ?? '').toLowerCase())));
 const availableSuggestions = computed(() =>
@@ -129,26 +137,51 @@ function handleAddManualModel(): void {
 function toggleExpandModel(model: AiModelItem): void {
   if (expandedModelId.value === model.id) {
     expandedModelId.value = null;
+    modelExtraBodyError.value = '';
     return;
   }
   expandedModelId.value = model.id;
   modelDisplayNameDraft.value = model.displayName ?? model.name ?? model.model;
   modelTimeoutDraft.value = Number(model.timeoutMs) || 120000;
+  const effectiveWire = String(model.wireApi ?? props.provider.defaultWireApi ?? 'chat_completions').toLowerCase();
+  modelWireApiDraft.value = effectiveWire === 'responses' ? 'responses' : 'chat_completions';
   const r = normalizeReasoning(model.reasoning);
   modelReasoningModeDraft.value = r.mode;
   modelReasoningEffortDraft.value = r.effort;
+  modelExtraBodyDraft.value = model.extraBody && Object.keys(model.extraBody).length > 0
+    ? JSON.stringify(model.extraBody, null, 2)
+    : '';
+  modelExtraBodyError.value = '';
 }
 
 function handleSaveModelOptions(model: AiModelItem): void {
   const timeout = Math.min(600000, Math.max(1000, Math.round(Number(modelTimeoutDraft.value) || 120000)));
-  emit('update-model', {
-    id: model.id,
-    data: {
-      displayName: modelDisplayNameDraft.value.trim() || model.model,
-      timeoutMs: timeout,
-      reasoning: { mode: modelReasoningModeDraft.value, effort: modelReasoningEffortDraft.value },
-    },
-  });
+  let parsedExtraBody: Record<string, unknown> = {};
+  const rawExtra = modelExtraBodyDraft.value.trim();
+  if (rawExtra) {
+    try {
+      const parsed = JSON.parse(rawExtra) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        modelExtraBodyError.value = '附加请求体必须是 JSON 对象（如 {"top_p": 0.9}）。';
+        return;
+      }
+      parsedExtraBody = parsed as Record<string, unknown>;
+    } catch {
+      modelExtraBodyError.value = '附加请求体 JSON 语法无效，请检查括号与引号。';
+      return;
+    }
+  }
+  modelExtraBodyError.value = '';
+  const data: AiModelUpdateRequest = {
+    displayName: modelDisplayNameDraft.value.trim() || model.model,
+    timeoutMs: timeout,
+    reasoning: { mode: modelReasoningModeDraft.value, effort: modelReasoningEffortDraft.value },
+    extraBody: parsedExtraBody,
+  };
+  if (isOpenAiCompatibleProvider.value) {
+    data.wireApi = modelWireApiDraft.value;
+  }
+  emit('update-model', { id: model.id, data });
   expandedModelId.value = null;
 }
 </script>
@@ -332,6 +365,24 @@ function handleSaveModelOptions(model: AiModelItem): void {
             <select v-model="modelReasoningEffortDraft" :disabled="modelReasoningModeDraft === 'off'" data-testid="ai-model-opt-reasoning-effort" class="cv-native-select" :class="INPUT_CLS">
               <option v-for="opt in REASONING_EFFORT_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
+          </label>
+          <label v-if="isOpenAiCompatibleProvider" class="grid gap-1 sm:col-span-2">
+            <span class="text-xs text-fg-muted">接口协议 (WireApi)</span>
+            <select v-model="modelWireApiDraft" data-testid="ai-model-opt-wire-api" class="cv-native-select" :class="INPUT_CLS">
+              <option value="chat_completions">Chat Completions (/v1/chat/completions)</option>
+              <option value="responses">Responses API (/v1/responses)</option>
+            </select>
+          </label>
+          <label class="grid gap-1 sm:col-span-2">
+            <span class="text-xs text-fg-muted">附加请求体 (ExtraBody JSON，留空清空)</span>
+            <textarea
+              v-model="modelExtraBodyDraft"
+              rows="2"
+              placeholder='例如：{"top_p": 0.9, "thinking": {"type": "enabled"}}'
+              data-testid="ai-model-opt-extra-body"
+              class="min-h-[60px] w-full resize-y rounded-md border border-border bg-surface px-3 py-2 font-mono text-xs text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
+            />
+            <span v-if="modelExtraBodyError" class="text-[11px] text-ng-soft-fg" data-testid="ai-model-opt-extra-body-error">{{ modelExtraBodyError }}</span>
           </label>
           <div class="flex justify-end gap-2 sm:col-span-2">
             <UiButton variant="ghost" size="xs" @click="expandedModelId = null">取消</UiButton>

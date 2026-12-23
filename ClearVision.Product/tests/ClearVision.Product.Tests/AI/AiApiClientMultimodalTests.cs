@@ -1244,6 +1244,88 @@ public class AiApiClientMultimodalTests : IDisposable
         dsReasoner.AllowsTemperature(AiReasoningModes.On).Should().BeFalse();
     }
 
+    [Fact(DisplayName = "AiApiClient & AiConfigStore Wave 3 should concatenate Anthropic text blocks, ignore ExtraHeaders Content-Type, and persist model ExtraBody")]
+    public async Task Wave3_AnthropicMultiTextBlock_ContentTypeGuard_AndModelExtraBodyUpdate()
+    {
+        string? capturedContentType = null;
+        var handler = new CaptureHandler((req, _) =>
+        {
+            capturedContentType = req.Content?.Headers.ContentType?.MediaType;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                {
+                  "content": [
+                    { "unknown": true },
+                    { "type": "thinking", "thinking": "part1-" },
+                    { "type": "thinking", "thinking": "part2" },
+                    { "type": "text", "text": "hello " },
+                    { "type": "text", "text": "wafer" }
+                  ]
+                }
+                """, Encoding.UTF8, "application/json")
+            });
+        });
+
+        using (var http = new HttpClient(handler))
+        {
+            var client = CreateApiClient(http);
+            var res = await client.CompleteAsync("sys", [new ChatMessage("user", "hi")], new AiGenerationOptions
+            {
+                Provider = "Anthropic",
+                Protocol = AiModelConfig.ProtocolAnthropic,
+                ApiKey = "k",
+                Model = "claude-sonnet-4-5",
+                TimeoutSeconds = 10,
+                ExtraHeaders = new Dictionary<string, string> { ["Content-Type"] = "text/plain" }
+            });
+            capturedContentType.Should().Be("application/json");
+            res.Content.Should().Be("hello wafer");
+            res.Reasoning.Should().Be("part1-part2");
+        }
+
+        // 单模型 Update 支持保存与保留 <redacted> ExtraBody，且不被无 ExtraBody 的所属服务商抹掉
+        var store = CreateIsolatedConfigStore();
+        var provider = store.AddProvider(new AiProviderConfig
+        {
+            Name = "FabLocal",
+            Provider = "OpenAI Compatible",
+            Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+            DefaultWireApi = AiModelConfig.WireApiChatCompletions,
+            BaseUrl = "http://127.0.0.1:18080/v1",
+            AuthMode = AiModelConfig.AuthModeNone
+        });
+        var model = store.Add(new AiModelConfig
+        {
+            Name = "qwen3",
+            ProviderId = provider.Id,
+            Model = "qwen3-32b",
+            WireApi = AiModelConfig.WireApiChatCompletions
+        });
+        var updated1 = store.Update(model.Id, new AiModelConfig
+        {
+            WireApi = AiModelConfig.WireApiResponses,
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.9").RootElement.Clone(),
+                ["api_secret"] = JsonDocument.Parse("\"real-secret\"").RootElement.Clone()
+            }
+        }, updateIsEnabled: false, updateExtraBody: true);
+        updated1!.WireApi.Should().Be(AiModelConfig.WireApiResponses);
+        updated1.ExtraBody.Should().ContainKey("top_p");
+
+        var updated2 = store.Update(model.Id, new AiModelConfig
+        {
+            ExtraBody = new Dictionary<string, JsonElement>
+            {
+                ["top_p"] = JsonDocument.Parse("0.8").RootElement.Clone(),
+                ["api_secret"] = JsonDocument.Parse("\"<redacted>\"").RootElement.Clone()
+            }
+        }, updateIsEnabled: false, updateExtraBody: true);
+        updated2!.ExtraBody!["top_p"].GetDouble().Should().Be(0.8);
+        updated2.ExtraBody["api_secret"].GetString().Should().Be("real-secret");
+    }
+
     private AiApiClient CreateApiClient(HttpClient httpClient)
     {
         var configStore = CreateIsolatedConfigStore();

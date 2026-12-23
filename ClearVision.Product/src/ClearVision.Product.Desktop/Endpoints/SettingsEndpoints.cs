@@ -474,6 +474,7 @@ public static class SettingsEndpoints
                     Model = request.Model ?? string.Empty,
                     TimeoutMs = request.TimeoutMs,
                     WireApi = request.WireApi,
+                    ExtraBody = CloneJsonMap(request.ExtraBody),
                     RoleBindings = CloneStringList(request.RoleBindings),
                     ModelRole = request.ModelRole,
                     Priority = request.Priority,
@@ -485,7 +486,8 @@ public static class SettingsEndpoints
                 var result = configStore.Update(
                     id,
                     updated,
-                    updateIsEnabled: request.IsEnabled.HasValue);
+                    updateIsEnabled: request.IsEnabled.HasValue,
+                    updateExtraBody: request.ExtraBody != null);
                 if (result == null)
                     return Results.NotFound(new { Error = $"模型 {id} 不存在" });
 
@@ -1469,14 +1471,15 @@ public static class SettingsEndpoints
             metadataOnly = true
         }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
-    private static bool IsSuccessfulAiHealthCheck(string? content)
+    internal static bool IsSuccessfulAiHealthCheck(string? content)
     {
         if (string.IsNullOrWhiteSpace(content))
             return false;
 
+        var trimmed = StripMarkdownJsonFence(content.Trim());
         try
         {
-            using var document = JsonDocument.Parse(content);
+            using var document = JsonDocument.Parse(trimmed);
             var root = document.RootElement;
             return root.ValueKind == JsonValueKind.Object &&
                 root.TryGetProperty("ok", out var ok) &&
@@ -1486,6 +1489,22 @@ public static class SettingsEndpoints
         {
             return false;
         }
+    }
+
+    private static string StripMarkdownJsonFence(string text)
+    {
+        if (!text.StartsWith("```", StringComparison.Ordinal))
+            return text;
+
+        var firstNewLine = text.IndexOf('\n');
+        if (firstNewLine < 0)
+            return text;
+
+        var closingFence = text.LastIndexOf("```", StringComparison.Ordinal);
+        if (closingFence <= firstNewLine)
+            return text;
+
+        return text[(firstNewLine + 1)..closingFence].Trim();
     }
 
     private static async Task<AiModelTestConnectionResult> TestAiModelConnectionAsync(
@@ -2476,6 +2495,7 @@ public class AiModelUpdateRequest
     public string? BaseUrl { get; set; }
     public int TimeoutMs { get; set; }
     public string? WireApi { get; set; }
+    public Dictionary<string, JsonElement>? ExtraBody { get; set; }
     public AiReasoningSettings? Reasoning { get; set; }
     public List<string>? RoleBindings { get; set; }
     public string? ModelRole { get; set; }

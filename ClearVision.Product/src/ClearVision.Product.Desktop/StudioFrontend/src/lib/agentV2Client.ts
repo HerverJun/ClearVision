@@ -3,6 +3,7 @@ import {
   StaleSessionError,
   apiClient,
   getApiAuthToken,
+  getApiSessionEpoch,
   getApiSessionSignal,
   resolveApiBaseUrl,
 } from '@/lib/apiClient';
@@ -61,6 +62,7 @@ async function fetchWithSession(
   networkFallback = '网络请求失败，请检查本地服务状态'
 ): Promise<{ response: Response; sessionSignal: AbortSignal; cleanup: () => void }> {
   const sessionSignal = getApiSessionSignal();
+  const requestEpoch = getApiSessionEpoch();
   const linked = linkSignals([callerSignal, sessionSignal]);
   const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
   const token = getApiAuthToken();
@@ -86,7 +88,7 @@ async function fetchWithSession(
     linked.cleanup();
     if (response.status === 401) {
       try {
-        useAuthStore().handleUnauthorized({ status: 401, path });
+        useAuthStore().handleUnauthorized({ status: 401, path, sessionEpoch: requestEpoch });
       } catch {
         // ignore if store is unavailable outside Pinia
       }
