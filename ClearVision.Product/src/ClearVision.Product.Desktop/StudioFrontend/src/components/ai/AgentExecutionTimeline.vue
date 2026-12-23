@@ -135,8 +135,14 @@ function nodeDotClass(item: AgentV2TimelineItem, idx: number): string {
       </span>
     </button>
 
-    <!-- 平滑 grid-template-rows 手风琴内容区 -->
-    <div class="cv-ai-collapse" :data-open="open" data-testid="agent-timeline-body">
+    <!-- 平滑 grid-template-rows 手风琴内容区（收起时设为 inert 与 aria-hidden，移出键盘 Tab 序与辅助技术树） -->
+    <div
+      class="cv-ai-collapse"
+      :data-open="open"
+      :aria-hidden="!open"
+      :inert="!open ? true : undefined"
+      data-testid="agent-timeline-body"
+    >
       <div class="cv-ai-collapse-inner">
         <div
           class="border-t border-border/80 px-3.5 py-3"

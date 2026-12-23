@@ -133,13 +133,17 @@ describe('Agent V2 embedded timeline, Plan A auto-collapse & ClearVision precisi
     await flushPromises();
 
     expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('data-open')).toBe('false');
+    expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('aria-hidden')).toBe('true');
+    expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('inert')).toBeDefined();
     expect(wrapper.find('.cv-ai-scan-bar').exists()).toBe(false);
     expect(wrapper.find('[data-testid="agent-latest-image-img_2"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="agent-param-changes"]').text()).toContain('MinArea');
 
-    // 点击摘要条平滑展开后，不再重复显示底部快捷图
+    // 点击摘要条平滑展开后，恢复交互可聚焦并隐藏底部重复快捷图
     await wrapper.get('[data-testid="agent-timeline-toggle"]').trigger('click');
     expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('data-open')).toBe('true');
+    expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('aria-hidden')).toBe('false');
+    expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('inert')).toBeUndefined();
     expect(wrapper.find('[data-testid="agent-latest-result-images"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="agent-image-thumb-img_1"]').exists()).toBe(true);
     wrapper.unmount();
