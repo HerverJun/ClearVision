@@ -44,8 +44,8 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `NormalRadius` | 法线半径 | `double` | 0.03 | >= 1E-06 | Yes | 表面法线局部邻域拟合的搜索半径（单位与点云坐标一致，如 m，默认 0.03，须大于 0）。 |
-| `FeatureRadius` | 特征半径 | `double` | 0.05 | >= 1E-06 | Yes | 构建参考点与邻域点对特征（PPF）的最大配对搜索半径（单位同点云坐标，默认 0.05，须大于 0）。 |
+| `NormalRadius` | 法线半径 | `double` | 0.03 | [1E-06, 1000] | Yes | 表面法线局部邻域拟合的搜索半径（单位与点云坐标一致，如 m，默认 0.03，须大于 0）。 |
+| `FeatureRadius` | 特征半径 | `double` | 0.05 | [1E-06, 1000] | Yes | 构建参考点与邻域点对特征（PPF）的最大配对搜索半径（单位同点云坐标，默认 0.05，须大于 0）。 |
 | `UseExistingNormals` | 使用已有法线 | `bool` | true | - | Yes | 当输入点云已包含 Normals 法线矩阵时是否直接复用；设为 false 时强制按 NormalRadius 重新计算法线。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -73,7 +73,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`81FFCC7450ECB1D02543C5C672CCE2E86F97312FCBED7621A008DACD2C838154`
+- 组合指纹 (Generation Fingerprint)：`F55F425106FBEF9E8010DE1D7ABF4E1ED1DA776AA25280D775FF5E109EDD515C`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation`

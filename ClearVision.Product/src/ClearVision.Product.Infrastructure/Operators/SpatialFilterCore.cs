@@ -232,7 +232,7 @@ internal static class SpatialFilterCore
             }
         }
 
-        if (mode != SpatialFilterMode.Median)
+        if (mode != SpatialFilterMode.Median && fixedMode != SpatialFilterMode.Bilateral)
         {
             if (!TryReadStrictIntParam(@operator, "BorderType", DefaultBorderType, out borderType, out error))
             {
@@ -456,7 +456,7 @@ internal static class SpatialFilterCore
             }
 
             if (je.ValueKind == JsonValueKind.String &&
-                double.TryParse(je.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out result))
+                double.TryParse(je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out result))
             {
                 return true;
             }
@@ -494,10 +494,13 @@ internal static class SpatialFilterCore
             case uint ui:
                 result = ui;
                 return true;
+            case ulong ul:
+                result = ul;
+                return true;
             case decimal dec:
                 result = (double)dec;
                 return true;
-            case string str when double.TryParse(str.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsed):
+            case string str when double.TryParse(str.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed):
                 result = parsed;
                 return true;
             default:

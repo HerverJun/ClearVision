@@ -70,7 +70,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`BBBCFA5EC1CF1E32AE0B57A15DE0BA35A8E68B2FF35B057A02CC8D441A0C37D9`
+- 组合指纹 (Generation Fingerprint)：`62FAA91F79DD4159B7D17C6D640BACCDCC00D059143C288A0465265DD0A6D71F`
 - `type:ClearVision.Product.Infrastructure.Operators.VoxelDownsampleCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Filters.VoxelGridFilter`
 

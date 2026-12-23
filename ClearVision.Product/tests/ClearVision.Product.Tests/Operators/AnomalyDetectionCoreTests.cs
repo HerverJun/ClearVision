@@ -1,3 +1,6 @@
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using FluentAssertions;
 
@@ -256,6 +259,40 @@ public sealed class AnomalyDetectionCoreTests
 
         var nanRatioIndices = AnomalyDetectionCore.SelectCoresetIndices(features, ratio: double.NaN);
         nanRatioIndices.Should().NotBeEmpty();
+
+        var fullRatioIndices = AnomalyDetectionCore.SelectCoresetIndices(features, ratio: 1.0);
+        fullRatioIndices.Should().Equal(0, 2, 3);
+
+        var allNonFinite = new List<float[]>
+        {
+            new[] { float.NaN, 0f },
+            new[] { float.PositiveInfinity, 1f }
+        };
+        Action selectAllBad = () => AnomalyDetectionCore.SelectCoresetIndices(allNonFinite, ratio: 0.5);
+        selectAllBad.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void StrictScalarReaders_ShouldRejectMalformedStringsFractionalIntsBooleansAndCommaDecimals()
+    {
+        var op = new Operator("anomaly_strict", OperatorType.AnomalyDetection, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Threshold", "Threshold", string.Empty, "double", "abc"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "CoresetRatio", "CoresetRatio", string.Empty, "double", "0,5"));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "PatchSize", "PatchSize", string.Empty, "int", 16.8));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "PatchStride", "PatchStride", string.Empty, "int", true));
+
+        AnomalyDetectionCore.TryReadStrictDoubleParam(op, "Threshold", 0.35, out _, out var err1).Should().BeFalse();
+        err1.Should().Contain("Threshold");
+        AnomalyDetectionCore.TryReadStrictDoubleParam(op, "CoresetRatio", 0.2, out _, out _).Should().BeFalse();
+        AnomalyDetectionCore.TryReadStrictIntParam(op, "PatchSize", 32, out _, out _).Should().BeFalse();
+        AnomalyDetectionCore.TryReadStrictIntParam(op, "PatchStride", 16, out _, out _).Should().BeFalse();
+
+        var opNan = new Operator("anomaly_nan", OperatorType.AnomalyDetection, 0, 0);
+        opNan.AddParameter(new Parameter(Guid.NewGuid(), "Threshold", "Threshold", string.Empty, "double", "NaN"));
+        AnomalyDetectionCore.TryReadStrictDoubleParam(opNan, "Threshold", 0.35, out var parsedNan, out _).Should().BeTrue();
+        double.IsNaN(parsedNan).Should().BeTrue();
+        AnomalyDetectionCore.TryValidateThreshold(parsedNan, out _, out var nanErr).Should().BeFalse();
+        nanErr.Should().Contain("Threshold");
     }
 
     [Fact]

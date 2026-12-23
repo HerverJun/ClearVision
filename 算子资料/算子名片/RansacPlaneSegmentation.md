@@ -44,7 +44,7 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `DistanceThreshold` | 距离阈值 | `double` | 0.01 | >= 1E-06 | Yes | 判定三维点属于候选平面的最大点到平面垂直距离阈值（单位与点云坐标一致，如 m，默认 0.01）。 |
+| `DistanceThreshold` | 距离阈值 | `double` | 0.01 | [1E-06, 1000] | Yes | 判定三维点属于候选平面的最大点到平面垂直距离阈值（单位与点云坐标一致，如 m，默认 0.01）。 |
 | `MaxIterations` | 最大迭代次数 | `int` | 1000 | [1, 200000] | Yes | RANSAC 随机三点采样拟合候选平面的最大迭代次数（1~200000，默认 1000）。 |
 | `MinInliers` | 最小内点数 | `int` | 100 | [1, 10000000] | Yes | 判定成功检出有效平面所需的最少平面内点数量（1~10000000，默认 100）；未达到时返回失败。 |
 | `RandomSeed` | Random Seed (0=DeterministicFromInput) | `int` | 0 | [0, 2147483647] | Yes | 随机采样种子（0 表示根据输入点云特征哈希自动派生确定性种子，>0 表示使用指定固定随机种子）。 |
@@ -79,7 +79,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F9AADD001BB38E7D723B5538853D91AFBD366981EB44BD3CC405D60EC6D6531E`
+- 组合指纹 (Generation Fingerprint)：`5DF815B96E52F19A0A41B03B06A1DF9CDD422F906EA237EE2D653DA3C2FB3170`
 - `type:ClearVision.Product.Infrastructure.Operators.RansacPlaneSegmentationCore`
 - `type:ClearVision.Product.Infrastructure.PointCloud.Segmentation.RansacPlaneSegmentation`
 

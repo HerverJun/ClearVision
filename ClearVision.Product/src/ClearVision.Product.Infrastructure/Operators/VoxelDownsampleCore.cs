@@ -376,18 +376,22 @@ public static class VoxelDownsampleCore
             case byte b:
                 result = b;
                 return true;
+            case sbyte sb:
+                result = sb;
+                return true;
+            case ushort us:
+                result = us;
+                return true;
+            case uint ui:
+                result = ui;
+                return true;
+            case ulong ul:
+                result = ul;
+                return true;
             case string str:
-                return double.TryParse(str, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out result);
+                return double.TryParse(str.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out result);
             default:
-                try
-                {
-                    result = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
-                    return true;
-                }
-                catch
-                {
-                    return false;
-                }
+                return false;
         }
     }
 

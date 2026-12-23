@@ -255,4 +255,43 @@ public sealed class RansacPlaneSegmentationCoreTests
 
         sut.ValidateParameters(op).IsValid.Should().BeFalse();
     }
+
+    [Fact]
+    public void Segment_ExactlyThreePointsWithSingleIteration_ShouldAlwaysSampleWithoutCollision()
+    {
+        var pts = new[]
+        {
+            new Vector3(0f, 0f, 0f),
+            new Vector3(1f, 0f, 0f),
+            new Vector3(0f, 1f, 0f)
+        };
+
+        for (int seed = 1; seed <= 100; seed++)
+        {
+            var result = RansacPlaneSegmentationCore.Segment(pts, distanceThreshold: 0.01f, maxIterations: 1, minInliers: 3, seed: seed);
+            result.InlierCount.Should().Be(3, $"seed {seed} should deterministically sample all 3 distinct points");
+            MathF.Abs(result.Normal.Z).Should().BeGreaterThan(0.999f);
+        }
+    }
+
+    [Fact]
+    public void Segment_LargeCloudWithHighMinInliers_ShouldNotEarlyStopOnCoarseSampleBelowTarget()
+    {
+        const int total = 200_000;
+        var pts = new Vector3[total];
+        for (int i = 0; i < 196_000; i++)
+        {
+            pts[i] = new Vector3((i % 1000) * 0.01f, (i / 1000) * 0.01f, 0f);
+        }
+
+        for (int i = 196_000; i < total; i++)
+        {
+            pts[i] = new Vector3((i % 1000) * 0.01f, (i / 1000) * 0.01f, 0.009f);
+        }
+
+        var result = RansacPlaneSegmentationCore.Segment(pts, distanceThreshold: 0.01f, maxIterations: 40, minInliers: 196_000, seed: 42);
+
+        result.InlierCount.Should().BeGreaterThanOrEqualTo(196_000);
+        MathF.Abs(result.Normal.Z).Should().BeGreaterThan(0.999f);
+    }
 }

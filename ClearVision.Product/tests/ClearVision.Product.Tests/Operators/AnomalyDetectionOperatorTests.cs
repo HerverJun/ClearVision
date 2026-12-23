@@ -440,7 +440,7 @@ public sealed class AnomalyDetectionOperatorTests
         op.AddParameter(TestHelpers.CreateParameter("PatchSize", 24, "int"));
         op.AddParameter(TestHelpers.CreateParameter("PatchStride", 12, "int"));
         op.AddParameter(TestHelpers.CreateParameter("CoresetRatio", 1.0, "double"));
-        op.AddParameter(TestHelpers.CreateParameter("Threshold", double.NaN, "double"));
+        op.AddParameter(TestHelpers.CreateParameter("Threshold", "NaN", "double"));
 
         using var normalA = CreateUniformImage(new Scalar(90, 90, 90));
         normalA.AddRef();
@@ -452,6 +452,27 @@ public sealed class AnomalyDetectionOperatorTests
 
         result.IsSuccess.Should().BeFalse();
         result.ErrorMessage.Should().Contain("Threshold");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LowercaseImagePortWithUnsupportedChannels_ShouldFailWithContractCode()
+    {
+        var sut = new AnomalyDetectionOperator(Substitute.For<ILogger<AnomalyDetectionOperator>>());
+        var op = CreateTrainOperator(Path.Combine(Path.GetTempPath(), $"anomaly-bank-contract-{Guid.NewGuid():N}.json"));
+
+        using var normalA = CreateUniformImage(new Scalar(90, 90, 90));
+        using var bgraPreview = new ImageWrapper(new Mat(64, 64, MatType.CV_8UC4, new Scalar(90, 90, 90, 255)));
+        normalA.AddRef();
+        bgraPreview.AddRef();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["image"] = bgraPreview,
+            ["normalimages"] = new[] { normalA }
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("IMAGE_CHANNELS_UNSUPPORTED");
     }
 
     private static Operator CreateTrainOperator(string featureBankPath)

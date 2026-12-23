@@ -485,7 +485,7 @@ public static class PPFMatchCore
         {
             var p1 = modelPoints[i];
             var n1 = modelNormals[i];
-            if (!PPFEstimationCore.IsFinite(p1) || n1.LengthSquared() <= MinLengthSquared)
+            if (!PPFEstimationCore.IsFinite(p1) || !PPFEstimationCore.IsFinite(n1) || n1.LengthSquared() <= MinLengthSquared)
             {
                 continue;
             }
@@ -530,7 +530,7 @@ public static class PPFMatchCore
             var i = sampleIndices[s];
             var p1 = scenePoints[i];
             var n1 = sceneNormals[i];
-            if (!PPFEstimationCore.IsFinite(p1) || n1.LengthSquared() <= MinLengthSquared)
+            if (!PPFEstimationCore.IsFinite(p1) || !PPFEstimationCore.IsFinite(n1) || n1.LengthSquared() <= MinLengthSquared)
             {
                 continue;
             }

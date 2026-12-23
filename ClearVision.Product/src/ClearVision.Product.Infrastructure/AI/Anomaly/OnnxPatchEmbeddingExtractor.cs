@@ -502,6 +502,10 @@ internal static class OnnxPatchEmbeddingExtractor
 
     private static void NormalizeInPlace(float[] values)
     {
-        AnomalyDetectionCore.NormalizeL2InPlace(values);
+        if (!AnomalyDetectionCore.NormalizeL2InPlace(values) &&
+            AnomalyDetectionCore.HasNonFiniteValues(values))
+        {
+            throw new InvalidOperationException("Embedding model returned non-finite feature values (NaN or Infinity).");
+        }
     }
 }

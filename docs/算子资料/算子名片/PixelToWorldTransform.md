@@ -108,7 +108,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`664149041146BF4535D6FF5E7BD3DD3E6F798AF1B4988BAEABA54FDF3C892E01`
+- 组合指纹 (Generation Fingerprint)：`257CB7AC780954632E6B4C27904AD6932916EE771AB8F60243550540FFA11268`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/Calibration/SpatialContextV1.cs`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Helpers`
 - `type:ClearVision.Product.Infrastructure.Calibration.CalibrationBundleV2Json`
@@ -158,4 +158,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-22 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -230,4 +230,16 @@ public sealed class VoxelDownsampleCoreTests
         result.Points.Should().BeEmpty();
         result.SkippedInvalidCount.Should().Be(2);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData("0,05")]
+    public void ValidateParameters_ShouldRejectBooleanAndCommaDecimalLeafSize(object invalidValue)
+    {
+        var op = new Operator("voxel", OperatorType.VoxelDownsample, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "LeafSize", "LeafSize", string.Empty, "double", invalidValue));
+
+        VoxelDownsampleCore.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
 }

@@ -109,7 +109,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`65D84CA637026DCC3D0EFBD40318804E3CF2B25D0754998007E06612DA3D7F5D`
+- 组合指纹 (Generation Fingerprint)：`ADEB24D4583B20FF333AAC45AC701532CDE0BABEEE46D10FDDAC9AD3B92A7D78`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageComposeCore`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageComposeExactImageContractProvider`
 - `type:ClearVision.Product.Infrastructure.Operators.ImageContractVariantFactory`
@@ -152,4 +152,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-20 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.0.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

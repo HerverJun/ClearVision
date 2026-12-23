@@ -39,7 +39,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("InlierRatio", "内点比例", PortDataType.Float, Description = "平面内点数量占输入点云总点数的比例（0.0~1.0）。")]
 [OutputPort("Inliers", "内点索引", PortDataType.Any, Description = "所有属于主平面的内点在输入点云中的零基行索引数组（int[]）。")]
 [OutputPort("InlierPointCloud", "平面内点云", PortDataType.Any, Description = "由全部主平面内点（同步保留原有颜色与法线属性）组成的新建无序 PointCloud 实例。")]
-[OperatorParam("DistanceThreshold", "Distance Threshold", "double", DefaultValue = 0.01, Min = 1e-6, Description = "判定三维点属于候选平面的最大点到平面垂直距离阈值（单位与点云坐标一致，如 m，默认 0.01）。")]
+[OperatorParam("DistanceThreshold", "Distance Threshold", "double", DefaultValue = 0.01, Min = 1e-6, Max = 1000.0, Description = "判定三维点属于候选平面的最大点到平面垂直距离阈值（单位与点云坐标一致，如 m，默认 0.01）。")]
 [OperatorParam("MaxIterations", "Max Iterations", "int", DefaultValue = 1000, Min = 1, Max = 200000, Description = "RANSAC 随机三点采样拟合候选平面的最大迭代次数（1~200000，默认 1000）。")]
 [OperatorParam("MinInliers", "Min Inliers", "int", DefaultValue = 100, Min = 1, Max = 10000000, Description = "判定成功检出有效平面所需的最少平面内点数量（1~10000000，默认 100）；未达到时返回失败。")]
 [OperatorParam("RandomSeed", "Random Seed (0=DeterministicFromInput)", "int", DefaultValue = 0, Min = 0, Max = 2147483647, Description = "随机采样种子（0 表示根据输入点云特征哈希自动派生确定性种子，>0 表示使用指定固定随机种子）。")]

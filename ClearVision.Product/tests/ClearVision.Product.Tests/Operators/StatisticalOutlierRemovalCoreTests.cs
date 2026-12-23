@@ -188,4 +188,16 @@ public sealed class StatisticalOutlierRemovalCoreTests
         result.KeepIndices.Should().HaveCount(16);
         result.RemovedCount.Should().Be(3);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData("0,5")]
+    public void ValidateParameters_ShouldRejectBooleanAndCommaDecimalStddevMul(object invalidValue)
+    {
+        var op = new Operator("sor", OperatorType.StatisticalOutlierRemoval, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "StddevMul", "StddevMul", string.Empty, "double", invalidValue));
+
+        StatisticalOutlierRemovalCore.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
 }

@@ -27,8 +27,10 @@ public static class EuclideanClusterExtractionCore
     public const int MinMaxClusterSize = 1;
     public const int MaxMaxClusterSize = 10_000_000;
 
-    // Keep cell indices well within exact IEEE-754 double integer range (2^53) and long bounds.
-    private const double MaxSafeGridSpan = 4_000_000_000_000_000.0;
+    // Keep grid span well inside double precision safety bounds and inflate cell width slightly
+    // so subtraction/division rounding can never separate neighbors within tol by >= 2 cells.
+    private const double MaxSafeGridSpan = 1_000_000_000.0;
+    private const double GridCellMarginFactor = 1.0 + 1e-5;
 
     /// <summary>
     /// Normalizes the declared <c>PointCloud</c> input port key in place using case-insensitive matching.
@@ -280,17 +282,19 @@ public static class EuclideanClusterExtractionCore
             return new List<int[]>(capacity: 0);
         }
 
-        double spanX = (maxX - minX) / tol;
-        double spanY = (maxY - minY) / tol;
-        double spanZ = (maxZ - minZ) / tol;
+        double cellSize = tol * GridCellMarginFactor;
+        double spanX = (maxX - minX) / cellSize;
+        double spanY = (maxY - minY) / cellSize;
+        double spanZ = (maxZ - minZ) / cellSize;
 
         bool canUseSpatialHash =
+            double.IsFinite(cellSize) && cellSize > 0.0 &&
             double.IsFinite(spanX) && spanX <= MaxSafeGridSpan &&
             double.IsFinite(spanY) && spanY <= MaxSafeGridSpan &&
             double.IsFinite(spanZ) && spanZ <= MaxSafeGridSpan;
 
         var clusters = canUseSpatialHash
-            ? ExtractWithSpatialHash(points, n, minX, minY, minZ, tol, tol2, minClusterSize, maxClusterSize, cancellationToken)
+            ? ExtractWithSpatialHash(points, n, minX, minY, minZ, cellSize, tol2, minClusterSize, maxClusterSize, cancellationToken)
             : ExtractWithExactPairwiseBfs(points, n, tol2, minClusterSize, maxClusterSize, cancellationToken);
 
         // Sort deterministically: largest cluster first, tie-break by smallest original point index.

@@ -219,6 +219,7 @@ public static class RansacPlaneSegmentationCore
         bool useCoarseEvaluation = validCount >= CoarseEvaluationThreshold && maxIterations > 16;
         int[] coarseSamplePositions = useCoarseEvaluation ? BuildCoarseSamplePositions(validCount) : Array.Empty<int>();
         var candidatePlanes = useCoarseEvaluation ? new List<CandidatePlane>(MaxCandidatePlanes) : null;
+        double coarseEarlyStopRatio = Math.Max(0.94, ((double)minInliers / validCount) + 0.02);
 
         for (int iter = 0; iter < maxIterations; iter++)
         {
@@ -246,7 +247,7 @@ public static class RansacPlaneSegmentationCore
                 int coarseCount = CountInliers(points, validIndices, coarseSamplePositions, normal, d, threshold);
                 AddCandidate(candidatePlanes!, new CandidatePlane(normal, d, coarseCount));
 
-                if (coarseCount >= coarseSamplePositions.Length * 0.94)
+                if (coarseEarlyStopRatio <= 1.0 && coarseCount >= coarseSamplePositions.Length * coarseEarlyStopRatio)
                 {
                     break;
                 }
@@ -408,8 +409,8 @@ public static class RansacPlaneSegmentationCore
         double nz = v1x * v2y - v1y * v2x;
 
         double len2 = nx * nx + ny * ny + nz * nz;
-        // Reject both tiny absolute cross products and nearly collinear triples at large scale.
-        if (!double.IsFinite(len2) || len2 <= 1e-18 || len2 <= 1e-12 * v1Len2 * v2Len2)
+        // Reject both tiny absolute cross products and nearly collinear triples (float32 quantization can produce sin(theta) ~ 1e-6).
+        if (!double.IsFinite(len2) || len2 <= 1e-18 || len2 <= 1e-8 * v1Len2 * v2Len2)
         {
             normal = default;
             d = 0.0;
@@ -519,19 +520,33 @@ public static class RansacPlaneSegmentationCore
 
     private static bool TrySample3Distinct(Random rng, int n, out int i1, out int i2, out int i3)
     {
-        for (int attempt = 0; attempt < 16; attempt++)
+        if (n < 3)
         {
-            i1 = rng.Next(n);
-            i2 = rng.Next(n);
-            i3 = rng.Next(n);
-            if (i1 != i2 && i1 != i3 && i2 != i3)
-            {
-                return true;
-            }
+            i1 = i2 = i3 = 0;
+            return false;
         }
 
-        i1 = i2 = i3 = 0;
-        return false;
+        i1 = rng.Next(n);
+        i2 = rng.Next(n - 1);
+        if (i2 >= i1)
+        {
+            i2++;
+        }
+
+        i3 = rng.Next(n - 2);
+        int lo = Math.Min(i1, i2);
+        int hi = Math.Max(i1, i2);
+        if (i3 >= lo)
+        {
+            i3++;
+        }
+
+        if (i3 >= hi)
+        {
+            i3++;
+        }
+
+        return true;
     }
 
     private static (Vector3d Normal, double D) RefinePlanePca(

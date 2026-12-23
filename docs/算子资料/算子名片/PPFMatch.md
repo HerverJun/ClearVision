@@ -47,15 +47,15 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `NormalRadius` | 法线半径 | `double` | 0.03 | >= 1E-06 | Yes | 当模型或场景点云缺失法线时，执行局部表面法线估计的邻域搜索半径（单位同点云坐标，默认 0.03）。 |
-| `FeatureRadius` | 特征半径 | `double` | 0.08 | >= 1E-06 | Yes | 计算模型与场景四维点对特征（PPF）的邻域配对半径（单位同点云坐标，默认 0.08，通常取目标尺寸的 15%~30%）。 |
+| `NormalRadius` | 法线半径 | `double` | 0.03 | [1E-06, 1000] | Yes | 当模型或场景点云缺失法线时，执行局部表面法线估计的邻域搜索半径（单位同点云坐标，默认 0.03）。 |
+| `FeatureRadius` | 特征半径 | `double` | 0.08 | [1E-06, 1000] | Yes | 计算模型与场景四维点对特征（PPF）的邻域配对半径（单位同点云坐标，默认 0.08，通常取目标尺寸的 15%~30%）。 |
 | `NumSamples` | 采样数量 | `int` | 120 | [10, 5000] | Yes | 在场景点云中随机抽取用于 PPF 哈希查表投票的参考点采样数量（10~5000，默认 120）。 |
 | `ModelRefStride` | 模型参考步长 | `int` | 3 | [1, 50] | Yes | 构建模型 PPF 哈希表时的参考点跳跃采样步长（1~50，默认 3；为 1 时使用全部模型点，增大步长可加速建表）。 |
 | `Seed` | 随机种子 | `int` | 123 | [-1, 2147483647] | Yes | 场景采样与 RANSAC 的随机数种子（-1 表示非确定性随机采样，>=0 表示固定种子以保证结果可复现）。 |
 | `RansacIterations` | RANSAC迭代次数 | `int` | 800 | [50, 100000] | Yes | 从候选点对中鲁棒估计三维刚体变换矩阵的 RANSAC 最大迭代次数（50~100000，默认 800）。 |
-| `InlierThreshold` | 内点阈值 | `double` | 0.005 | >= 1E-06 | Yes | RANSAC 位姿验证判定模型变换点与场景点重合的最大三维距离阈值（单位同点云坐标，默认 0.005）。 |
+| `InlierThreshold` | 内点阈值 | `double` | 0.005 | [1E-06, 1000] | Yes | RANSAC 位姿验证判定模型变换点与场景点重合的最大三维距离阈值（单位同点云坐标，默认 0.005）。 |
 | `MinInliers` | 最小内点数 | `int` | 80 | [3, 1000000] | Yes | 判定粗配准命中所需达到的最少匹配内点数量（3~1000000，默认 80）。 |
-| `DistanceStep` | 距离步长 | `double` | 0.01 | >= 1E-06 | Yes | 四维点对特征哈希表的两点间距量化步长（单位同点云坐标，默认 0.01）。 |
+| `DistanceStep` | 距离步长 | `double` | 0.01 | [1E-06, 1000] | Yes | 四维点对特征哈希表的两点间距量化步长（单位同点云坐标，默认 0.01）。 |
 | `AngleStepDeg` | 角度步长（度） | `double` | 5 | [0.1, 90] | Yes | 四维点对特征哈希表的法线与连线夹角量化步长（单位：度 deg，范围 0.1~90.0，默认 5.0°）。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -97,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`11AC7A1EA6CE1BC5197D47D02238EF0E28DFCCBCCDDD553F76D65FE2EC201AA9`
+- 组合指纹 (Generation Fingerprint)：`9C61DE6CF91B9D91291A9A406F99DCBC9E168C219BC1C5C9CAB59C554CBA8D43`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFMatchCore`

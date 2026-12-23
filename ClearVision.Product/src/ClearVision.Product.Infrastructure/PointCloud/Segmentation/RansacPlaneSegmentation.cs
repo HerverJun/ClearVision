@@ -57,6 +57,8 @@ public sealed class RansacPlaneSegmentation
             throw new ArgumentOutOfRangeException(nameof(minInliers), "minInliers must be > 0.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         int n = cloud.Count;
         if (n < 3 || minInliers > n)
         {
@@ -70,6 +72,11 @@ public sealed class RansacPlaneSegmentation
             int pointStep = (int)cloud.Points.Step() / sizeof(float);
             for (int i = 0; i < n; i++)
             {
+                if ((i & 1023) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
                 var row = points + i * pointStep;
                 buffer[i] = new Vector3(row[0], row[1], row[2]);
             }

@@ -296,52 +296,18 @@ internal static class ImageInputRuntimeContractEvaluator
         out string mode,
         out string error)
     {
-        SpatialFilterMode filterMode;
-        if (operatorType == OperatorType.Filtering)
+        SpatialFilterMode? fixedMode = operatorType switch
         {
-            if (!SpatialFilterKernel.TryParseMode(GetString(@operator, "FilterMode", "Gaussian"), out filterMode))
-            {
-                mode = string.Empty;
-                error = "FilterMode must be Gaussian, Mean, Box, Median or Bilateral.";
-                return false;
-            }
-        }
-        else
-        {
-            filterMode = operatorType switch
-            {
-                OperatorType.MeanFilter => SpatialFilterMode.Mean,
-                OperatorType.MedianBlur => SpatialFilterMode.Median,
-                OperatorType.BilateralFilter => SpatialFilterMode.Bilateral,
-                _ => SpatialFilterMode.Gaussian
-            };
-        }
+            OperatorType.Filtering => null,
+            OperatorType.MeanFilter => SpatialFilterMode.Mean,
+            OperatorType.MedianBlur => SpatialFilterMode.Median,
+            OperatorType.BilateralFilter => SpatialFilterMode.Bilateral,
+            _ => SpatialFilterMode.Gaussian
+        };
 
-        if (!TryGetInt(@operator, "KernelSize", 5, out var kernelSize) ||
-            !TryGetDouble(@operator, "SigmaX", 1.0, out var sigmaX) ||
-            !TryGetDouble(@operator, "SigmaY", 0.0, out var sigmaY) ||
-            !TryGetInt(@operator, "BorderType", 4, out var borderType) ||
-            !TryGetInt(@operator, "Diameter", 9, out var diameter) ||
-            !TryGetDouble(@operator, "SigmaColor", 75.0, out var sigmaColor) ||
-            !TryGetDouble(@operator, "SigmaSpace", 75.0, out var sigmaSpace))
+        if (!SpatialFilterCore.TryBuildAndValidateSettings(@operator, fixedMode, out var settings, out error))
         {
-            mode = filterMode.ToString();
-            error = "One or more spatial-filter parameters could not be parsed.";
-            return false;
-        }
-
-        var settings = new SpatialFilterSettings(
-            filterMode,
-            KernelSize: kernelSize,
-            SigmaX: sigmaX,
-            SigmaY: sigmaY,
-            BorderType: borderType,
-            Diameter: diameter,
-            SigmaColor: sigmaColor,
-            SigmaSpace: sigmaSpace);
-        if (!SpatialFilterKernel.TryValidate(settings, out error))
-        {
-            mode = filterMode.ToString();
+            mode = fixedMode?.ToString() ?? string.Empty;
             return false;
         }
 

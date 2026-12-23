@@ -21,6 +21,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Tags = new[] { "experimental", "industrial-remediation", "anomaly-detection" }
 )]
 [OperatorImageContractProvider(typeof(AnomalyDetectionImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
 [OperatorGenerationDependency(typeof(AnomalyDetectionCore))]
 [OperatorGenerationDependency(typeof(SimplePatchCoreDetector))]
 [OperatorGenerationDependency(typeof(OnnxPatchEmbeddingExtractor))]
@@ -122,12 +123,21 @@ public sealed class AnomalyDetectionOperator : OperatorBase
             return OperatorExecutionOutput.Failure(normalizeError);
         }
 
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var imageContractError))
+        {
+            return OperatorExecutionOutput.Failure(imageContractError);
+        }
+
         var mode = AnomalyDetectionCore.NormalizeMode(GetStringParam(@operator, "Mode", AnomalyDetectionCore.ModeInference));
         var candidateProfile = ResolveCandidateProfile(@operator);
-        var baseThreshold = GetDoubleParam(@operator, "Threshold", 0.35);
-        var patchSize = GetIntParam(@operator, "PatchSize", 32);
-        var patchStride = GetIntParam(@operator, "PatchStride", 16);
-        var coresetRatio = GetDoubleParam(@operator, "CoresetRatio", 0.2);
+        if (!AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "Threshold", 0.35, out var baseThreshold, out var parseError) ||
+            !AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchSize", 32, out var patchSize, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchStride", 16, out var patchStride, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "CoresetRatio", 0.2, out var coresetRatio, out parseError))
+        {
+            return OperatorExecutionOutput.Failure(parseError);
+        }
+
         var backbone = GetStringParam(@operator, "Backbone", AnomalyDetectionCore.BackboneSimplePatchCore);
         var featureExtractorId = GetStringParam(@operator, "FeatureExtractorId", AnomalyDetectionCore.FeatureExtractorLabGradientStats);
 
@@ -219,6 +229,8 @@ public sealed class AnomalyDetectionOperator : OperatorBase
                     Logger.LogError(ex, "Anomaly feature-bank training failed.");
                     return OperatorExecutionOutput.Failure($"Anomaly training failed: {ex.Message}");
                 }
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 var saveTarget = ResolveFeatureBankSaveTarget(@operator);
                 if (!string.IsNullOrWhiteSpace(saveTarget.Path))
@@ -385,10 +397,13 @@ public sealed class AnomalyDetectionOperator : OperatorBase
         var candidateProfile = ResolveCandidateProfile(@operator);
         var backbone = GetStringParam(@operator, "Backbone", AnomalyDetectionCore.BackboneSimplePatchCore).Trim();
         var featureExtractorId = GetStringParam(@operator, "FeatureExtractorId", AnomalyDetectionCore.FeatureExtractorLabGradientStats).Trim();
-        var patchSize = GetIntParam(@operator, "PatchSize", 32);
-        var patchStride = GetIntParam(@operator, "PatchStride", 16);
-        var coresetRatio = GetDoubleParam(@operator, "CoresetRatio", 0.2);
-        var threshold = GetDoubleParam(@operator, "Threshold", 0.35);
+        if (!AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchSize", 32, out var patchSize, out var parseError) ||
+            !AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchStride", 16, out var patchStride, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "CoresetRatio", 0.2, out var coresetRatio, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "Threshold", 0.35, out var threshold, out parseError))
+        {
+            return ValidationResult.Invalid(parseError);
+        }
 
         if (!AnomalyDetectionCore.TryValidateScalarParameters(
                 mode,

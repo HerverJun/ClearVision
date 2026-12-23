@@ -316,6 +316,30 @@ public sealed class SpatialFilterCoreTests
 
         var nonNumericSigma = CreateOperator(OperatorType.Filtering, ("SigmaX", "not_a_double"));
         SpatialFilterCore.ValidateParameters(nonNumericSigma).IsValid.Should().BeFalse();
+
+        var commaDecimalSigma = CreateOperator(OperatorType.Filtering, ("SigmaX", "0,5"));
+        SpatialFilterCore.ValidateParameters(commaDecimalSigma).IsValid.Should().BeFalse();
+
+        // Dedicated BilateralFilterOperator does not declare BorderType and must ignore legacy/residual BorderType values.
+        var bilateralWithResidualBorder = CreateOperator(
+            OperatorType.BilateralFilter,
+            ("Diameter", 9),
+            ("SigmaColor", 75.0),
+            ("SigmaSpace", 75.0),
+            ("BorderType", 3));
+        SpatialFilterCore.TryBuildAndValidateSettings(
+            bilateralWithResidualBorder,
+            SpatialFilterMode.Bilateral,
+            out var bilateralSettings,
+            out var bilateralErr).Should().BeTrue(bilateralErr);
+        bilateralSettings.BorderType.Should().Be(SpatialFilterCore.DefaultBorderType);
+
+        // Unified Filtering operator with FilterMode=Bilateral does declare BorderType and validates it strictly.
+        var unifiedBilateralInvalidBorder = CreateOperator(
+            OperatorType.Filtering,
+            ("FilterMode", "Bilateral"),
+            ("BorderType", 3));
+        SpatialFilterCore.ValidateParameters(unifiedBilateralInvalidBorder).IsValid.Should().BeFalse();
     }
 
     private static Operator CreateOperator(OperatorType type, params (string Name, object Value)[] parameters)

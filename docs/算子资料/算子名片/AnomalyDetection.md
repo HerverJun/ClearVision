@@ -122,11 +122,12 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`B3CE0634C635F41FF624A445B6597DF796851BD5506655997E1784C7353624B9`
+- 组合指纹 (Generation Fingerprint)：`94B786A6170577413F1658FAF2AEC043617D0235256E468931C680DF4E07D644`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.OnnxPatchEmbeddingExtractor`
 - `type:ClearVision.Product.Infrastructure.AI.Anomaly.SimplePatchCoreDetector`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.AnomalyDetectionImageContractProvider`
+- `type:ClearVision.Product.Infrastructure.Operators.ImageInputRuntimeContractEvaluator`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -142,7 +143,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 16 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 18 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：仅拥有合格品（OK）样本、缺乏缺陷标注样本时的工业表面划痕、污渍、异物等无监督异常初筛。

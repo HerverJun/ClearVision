@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text.Json;
+using ClearVision.Product.Core.Entities;
+
 namespace ClearVision.Product.Infrastructure.Operators;
 
 internal readonly record struct AnomalyPatchRect(int X, int Y, int Width, int Height);
@@ -238,6 +242,183 @@ internal static class AnomalyDetectionCore
         validated = threshold;
         error = string.Empty;
         return true;
+    }
+
+    internal static bool TryReadStrictIntParam(
+        Operator @operator,
+        string paramName,
+        int defaultValue,
+        out int result,
+        out string error)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        result = defaultValue;
+        error = string.Empty;
+
+        var param = @operator.Parameters.FirstOrDefault(p =>
+            string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase));
+        if (param is null)
+        {
+            return true;
+        }
+
+        var value = param.GetValue();
+        if (value is null)
+        {
+            return true;
+        }
+
+        if (value is JsonElement je)
+        {
+            if (je.ValueKind == JsonValueKind.Null)
+            {
+                return true;
+            }
+
+            if (je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out result))
+            {
+                return true;
+            }
+
+            if (je.ValueKind == JsonValueKind.String &&
+                int.TryParse(je.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+            {
+                return true;
+            }
+
+            error = $"{paramName} must be a valid integer.";
+            return false;
+        }
+
+        switch (value)
+        {
+            case int i:
+                result = i;
+                return true;
+            case short s:
+                result = s;
+                return true;
+            case byte b:
+                result = b;
+                return true;
+            case sbyte sb:
+                result = sb;
+                return true;
+            case ushort us:
+                result = us;
+                return true;
+            case uint ui when ui <= int.MaxValue:
+                result = (int)ui;
+                return true;
+            case long l when l >= int.MinValue && l <= int.MaxValue:
+                result = (int)l;
+                return true;
+            case float f when float.IsFinite(f) && f >= int.MinValue && f <= int.MaxValue && MathF.Truncate(f) == f:
+                result = (int)f;
+                return true;
+            case double d when double.IsFinite(d) && d >= int.MinValue && d <= int.MaxValue && Math.Truncate(d) == d:
+                result = (int)d;
+                return true;
+            case decimal dec when dec >= int.MinValue && dec <= int.MaxValue && decimal.Truncate(dec) == dec:
+                result = (int)dec;
+                return true;
+            case string str when int.TryParse(str.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed):
+                result = parsed;
+                return true;
+            default:
+                error = $"{paramName} must be a valid integer.";
+                return false;
+        }
+    }
+
+    internal static bool TryReadStrictDoubleParam(
+        Operator @operator,
+        string paramName,
+        double defaultValue,
+        out double result,
+        out string error)
+    {
+        ArgumentNullException.ThrowIfNull(@operator);
+        result = defaultValue;
+        error = string.Empty;
+
+        var param = @operator.Parameters.FirstOrDefault(p =>
+            string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase));
+        if (param is null)
+        {
+            return true;
+        }
+
+        var value = param.GetValue();
+        if (value is null)
+        {
+            return true;
+        }
+
+        if (value is JsonElement je)
+        {
+            if (je.ValueKind == JsonValueKind.Null)
+            {
+                return true;
+            }
+
+            if (je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out result))
+            {
+                return true;
+            }
+
+            if (je.ValueKind == JsonValueKind.String &&
+                double.TryParse(je.GetString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out result))
+            {
+                return true;
+            }
+
+            error = $"{paramName} must be a finite number.";
+            return false;
+        }
+
+        switch (value)
+        {
+            case double d:
+                result = d;
+                return true;
+            case float f:
+                result = f;
+                return true;
+            case int i:
+                result = i;
+                return true;
+            case long l:
+                result = l;
+                return true;
+            case short s:
+                result = s;
+                return true;
+            case byte b:
+                result = b;
+                return true;
+            case sbyte sb:
+                result = sb;
+                return true;
+            case ushort us:
+                result = us;
+                return true;
+            case uint ui:
+                result = ui;
+                return true;
+            case ulong ul:
+                result = ul;
+                return true;
+            case decimal dec:
+                result = (double)dec;
+                return true;
+            case string str when double.TryParse(str.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed):
+                result = parsed;
+                return true;
+            default:
+                error = $"{paramName} must be a finite number.";
+                return false;
+        }
     }
 
     internal static bool TryValidateScalarParameters(
@@ -677,33 +858,53 @@ internal static class AnomalyDetectionCore
             throw new InvalidOperationException("Feature collection is empty.");
         }
 
-        var safeRatio = double.IsFinite(ratio) ? ratio : MinCoresetRatio;
-        var sampleCount = Math.Clamp(
-            (int)Math.Round(features.Count * Math.Clamp(safeRatio, 1d / features.Count, 1d)),
-            1,
-            features.Count);
-
-        if (sampleCount >= features.Count)
-        {
-            return Enumerable.Range(0, features.Count).ToList();
-        }
-
-        var selected = new List<int>(sampleCount);
-        var selectedFlags = new bool[features.Count];
-        var minDistancesToSelected = new double[features.Count];
-        Array.Fill(minDistancesToSelected, double.PositiveInfinity);
-
-        var seedIndex = 0;
+        var finiteIndices = new List<int>(features.Count);
+        var seedIndex = -1;
         var bestNorm = double.NegativeInfinity;
         for (var i = 0; i < features.Count; i++)
         {
             var norm = SquaredNorm(features[i]);
-            if (double.IsFinite(norm) && norm > bestNorm)
+            if (!double.IsFinite(norm))
+            {
+                continue;
+            }
+
+            finiteIndices.Add(i);
+            if (norm > bestNorm)
             {
                 bestNorm = norm;
                 seedIndex = i;
             }
         }
+
+        if (finiteIndices.Count == 0)
+        {
+            throw new InvalidOperationException("Feature collection contains no finite feature vectors.");
+        }
+
+        var safeRatio = double.IsFinite(ratio) ? ratio : MinCoresetRatio;
+        var sampleCount = Math.Clamp(
+            (int)Math.Round(finiteIndices.Count * Math.Clamp(safeRatio, 1d / finiteIndices.Count, 1d)),
+            1,
+            finiteIndices.Count);
+
+        if (sampleCount >= finiteIndices.Count)
+        {
+            return finiteIndices;
+        }
+
+        var selected = new List<int>(sampleCount);
+        var selectedFlags = new bool[features.Count];
+        for (var i = 0; i < features.Count; i++)
+        {
+            if (!double.IsFinite(SquaredNorm(features[i])))
+            {
+                selectedFlags[i] = true;
+            }
+        }
+
+        var minDistancesToSelected = new double[features.Count];
+        Array.Fill(minDistancesToSelected, double.PositiveInfinity);
 
         selectedFlags[seedIndex] = true;
         selected.Add(seedIndex);

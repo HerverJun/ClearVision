@@ -191,6 +191,43 @@ public sealed class EuclideanClusterExtractionCoreTests
     }
 
     [Fact]
+    public void Extract_FarOutlierCausingLargeSpan_ShouldNotSplitCloseNeighborsDueToGridRounding()
+    {
+        // Case A: span ~ 3.66e15 (previously inside 4e15 hash bound, rounded 2 cells apart)
+        var ptsA = new[]
+        {
+            new Vector3(-4_398_046_511_104f, 0f, 0f),
+            new Vector3(0.00039f, 0f, 0f),
+            new Vector3(0.00147f, 0f, 0f)
+        };
+        var clustersA = EuclideanClusterExtractionCore.Extract(ptsA, clusterTolerance: 0.0012f, minClusterSize: 2, maxClusterSize: 10);
+        clustersA.Should().HaveCount(1);
+        clustersA[0].Should().BeEquivalentTo(new[] { 1, 2 });
+
+        // Case B: span ~ 1e10 (far outlier at -10000 with tol = 1e-6)
+        var ptsB = new[]
+        {
+            new Vector3(-10_000f, 0f, 0f),
+            new Vector3(1.3752426e-5f, 0f, 0f),
+            new Vector3(1.4752425e-5f, 0f, 0f)
+        };
+        var clustersB = EuclideanClusterExtractionCore.Extract(ptsB, clusterTolerance: 1e-6f, minClusterSize: 2, maxClusterSize: 10);
+        clustersB.Should().HaveCount(1);
+        clustersB[0].Should().BeEquivalentTo(new[] { 1, 2 });
+
+        // Case C: span ~ 5e8 (still inside MaxSafeGridSpan = 1e9, verified by cell margin factor)
+        var ptsC = new[]
+        {
+            new Vector3(-500_000f, 0f, 0f),
+            new Vector3(0.0001f, 0f, 0f),
+            new Vector3(0.001099f, 0f, 0f)
+        };
+        var clustersC = EuclideanClusterExtractionCore.Extract(ptsC, clusterTolerance: 0.001f, minClusterSize: 2, maxClusterSize: 10);
+        clustersC.Should().HaveCount(1);
+        clustersC[0].Should().BeEquivalentTo(new[] { 1, 2 });
+    }
+
+    [Fact]
     public void Extract_PreCanceled_ShouldThrow()
     {
         var pts = new[] { Vector3.Zero, Vector3.UnitX };
