@@ -62,7 +62,10 @@ public sealed class AgentV2VisionTools
     [Description("查看当前流程草稿（或用户画布上已有流程）的算子列表、连线、当前参数以及本会话已选样本图 ID 列表，便于在现有流程上诊断或局部修改。")]
     public string GetCurrentFlow()
     {
-        Notify(new AgentV2ProgressEvent("tool_call", "get_current_flow()"));
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            "get_current_flow()",
+            new { tool = "GetCurrentFlow", label = "读取当前画布流程", detail = "" }));
 
         var sampleImages = _sessionState.ListSampleImages().Select(img => new
         {
@@ -127,7 +130,15 @@ public sealed class AgentV2VisionTools
         [Description("返回最大条数，默认 20")]
         int limit = 20)
     {
-        Notify(new AgentV2ProgressEvent("tool_call", $"search_operators(query={query}, category={category})"));
+        var searchDetail = string.Join(" · ", new[]
+        {
+            string.IsNullOrWhiteSpace(query) ? null : $"关键词：{query.Trim()}",
+            string.IsNullOrWhiteSpace(category) ? null : $"分类：{category.Trim()}"
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"search_operators(query={query}, category={category})",
+            new { tool = "SearchOperators", label = "检索可用视觉算子", detail = searchDetail }));
 
         var all = _operatorFactory.GetAllMetadata()
             .Where(m => !m.DefaultHidden)
@@ -173,7 +184,10 @@ public sealed class AgentV2VisionTools
         [Description("算子枚举类型名，支持单个（如 BlobAnalysis）或逗号分隔多个（如 'ImageAcquisition, Filtering, Thresholding, MorphologicalOperation, BlobAnalysis'）")]
         string operatorType)
     {
-        Notify(new AgentV2ProgressEvent("tool_call", $"get_operator_spec({operatorType})"));
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"get_operator_spec({operatorType})",
+            new { tool = "GetOperatorSpec", label = "查询算子端口与参数规格", detail = (operatorType ?? string.Empty).Trim() }));
 
         var allRequested = (operatorType ?? string.Empty)
             .Split([',', '，', ';', '；', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -315,7 +329,10 @@ public sealed class AgentV2VisionTools
         [Description("可选流程名称")]
         string? flowName = null)
     {
-        Notify(new AgentV2ProgressEvent("tool_call", "set_flow_draft(...)"));
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            "set_flow_draft(...)",
+            new { tool = "SetFlowDraft", label = "构建视觉流程草稿", detail = string.IsNullOrWhiteSpace(flowName) ? "" : flowName.Trim() }));
 
         List<DraftNodeInput>? nodes;
         List<DraftConnectionInput>? connections;
@@ -373,6 +390,8 @@ public sealed class AgentV2VisionTools
             new
             {
                 draftRevision = _sessionState.DraftBuildRevision,
+                operatorCount = result.Flow.Operators.Count,
+                connectionCount = result.Flow.Connections.Count,
                 nodes = summary,
                 effectiveParameters = effectiveParams,
                 warnings = result.Warnings
@@ -397,7 +416,10 @@ public sealed class AgentV2VisionTools
         [Description("要修改的参数键值 JSON 对象，例如 {\"MinArea\": 600, \"MinCircularity\": 0.5}")]
         string parametersJson)
     {
-        Notify(new AgentV2ProgressEvent("tool_call", $"patch_node_parameters({nodeRef}, {parametersJson})"));
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"patch_node_parameters({nodeRef}, {parametersJson})",
+            new { tool = "PatchNodeParameters", label = $"调整节点参数 · {nodeRef}", detail = nodeRef }));
 
         Dictionary<string, JsonElement>? parameters;
         try
@@ -457,7 +479,13 @@ public sealed class AgentV2VisionTools
             ? (_sessionState.DefaultSampleImageId ?? "default")
             : sampleImageId.Trim();
 
-        Notify(new AgentV2ProgressEvent("tool_call", $"run_flow_on_image(imageId={requestedIdLabel}, stopAt={stopAtNodeRef})"));
+        var runDetail = string.IsNullOrWhiteSpace(stopAtNodeRef)
+            ? $"样本 {requestedIdLabel}"
+            : $"样本 {requestedIdLabel} · 截断至 {stopAtNodeRef.Trim()}";
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"run_flow_on_image(imageId={requestedIdLabel}, stopAt={stopAtNodeRef})",
+            new { tool = "RunFlowOnImage", label = "沙盒试跑当前流程", detail = runDetail }));
 
         if (_sessionState.CurrentFlow == null)
         {
@@ -532,7 +560,11 @@ public sealed class AgentV2VisionTools
         [Description("可选图像角色：RenderedOverlay、ActualOutput 或 Input，默认优先返回 ActualOutput/RenderedOverlay")]
         string? role = null)
     {
-        Notify(new AgentV2ProgressEvent("tool_call", $"inspect_node_image({nodeRef}, role={role})"));
+        var inspectDetail = string.IsNullOrWhiteSpace(role) ? nodeRef : $"{nodeRef} ({role.Trim()})";
+        Notify(new AgentV2ProgressEvent(
+            "tool_call",
+            $"inspect_node_image({nodeRef}, role={role})",
+            new { tool = "InspectNodeImage", label = $"查看中间节点图像 · {nodeRef}", detail = inspectDetail }));
 
         var lastRun = _sessionState.RunHistory.LastOrDefault();
         if (lastRun == null)

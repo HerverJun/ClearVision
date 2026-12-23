@@ -94,8 +94,12 @@ function scrollToBottom(force = false): void {
     const el = messagesContainerRef.value;
     if (!el) return;
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (force || distanceToBottom <= 140) {
-      el.scrollTop = el.scrollHeight;
+    if (force || distanceToBottom <= 160) {
+      if (typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: el.scrollHeight, behavior: force ? 'auto' : 'smooth' });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
     }
   });
 }
@@ -104,7 +108,10 @@ watch(() => aiStore.turns.length, () => scrollToBottom(true));
 watch(
   () => {
     const last = aiStore.turns.at(-1);
-    return last ? `${last.id}:${last.text.length}:${last.steps.length}:${last.runs.length}:${last.images.length}:${last.status}` : '';
+    const tlLen = last?.timeline?.length ?? 0;
+    const lastTl = last?.timeline?.[tlLen - 1];
+    const lastTlLen = lastTl && 'text' in lastTl ? lastTl.text.length : 0;
+    return last ? `${last.id}:${last.text.length}:${tlLen}:${lastTlLen}:${last.runs.length}:${last.images.length}:${last.status}` : '';
   },
   () => scrollToBottom(false)
 );
@@ -413,8 +420,16 @@ async function handleUndoFlow(turnId: string): Promise<void> {
 
     <!-- Messages Timeline -->
     <section ref="messagesContainerRef" aria-label="视觉助手对话记录" class="flex-1 overflow-y-auto px-5 py-5">
-      <div v-if="aiStore.turns.length === 0" class="mx-auto mt-12 max-w-3xl rounded-xl border border-border bg-surface p-8 text-center cv-shadow-card">
-        <div class="mx-auto grid size-12 place-items-center rounded-lg border border-action/30 bg-action-soft text-action">
+      <div
+        v-if="aiStore.turns.length === 0"
+        class="cv-ai-step-enter relative mx-auto mt-12 max-w-3xl overflow-hidden rounded-xl border border-border bg-surface p-8 text-center cv-shadow-card"
+      >
+        <div
+          class="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
+          style="background: linear-gradient(90deg, transparent, var(--cv-info), var(--cv-brand), var(--cv-info), transparent); opacity: 0.7;"
+          aria-hidden="true"
+        />
+        <div class="mx-auto grid size-12 place-items-center rounded-xl border border-action/30 bg-action-soft text-action">
           <ImagePlus class="size-6" />
         </div>
         <h2 class="mt-3.5 text-lg font-semibold text-fg">给一张样本图，描述你的视觉检测目标</h2>
@@ -459,88 +474,95 @@ async function handleUndoFlow(turnId: string): Promise<void> {
       </div>
     </section>
 
-    <!-- Composer Footer -->
-    <footer class="shrink-0 border-t border-border bg-surface px-5 py-3.5">
-      <div class="mx-auto max-w-[1200px] space-y-2.5">
-        <div v-if="aiStore.activeAttachment" class="space-y-1.5" data-testid="ai-active-attachment-bar">
-          <div class="flex items-center justify-between gap-2.5 rounded-md border border-border bg-toolbar/70 px-2.5 py-1.5">
-            <button
-              type="button"
-              class="flex min-w-0 cursor-pointer items-center gap-2.5 text-left"
-              @click="aiStore.activeAttachment.previewUrl && openLightbox({ src: aiStore.activeAttachment.previewUrl, title: aiStore.activeAttachment.fileName, meta: `样本原图 · ${aiStore.activeAttachment.width}×${aiStore.activeAttachment.height}` })"
-            >
-              <img v-if="aiStore.activeAttachment.previewUrl" :src="aiStore.activeAttachment.previewUrl" :alt="aiStore.activeAttachment.fileName" class="size-10 shrink-0 rounded border border-border object-cover" />
-              <div class="min-w-0">
-                <div class="truncate text-xs font-medium text-fg">{{ aiStore.activeAttachment.fileName }}</div>
-                <div class="font-mono text-xs text-fg-subtle tabular-nums">{{ aiStore.activeAttachment.width }}×{{ aiStore.activeAttachment.height }} · 本轮及后续试跑默认使用此样本图</div>
-              </div>
-            </button>
-            <UiButton variant="ghost" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-remove-attachment" @click="handleRemoveAttachment(aiStore.activeAttachment.imageId)">
-              <Trash2 class="size-3" />
-              <span>移除</span>
-            </UiButton>
-          </div>
-          <div v-if="aiStore.attachments.length > 1" class="flex flex-wrap items-center gap-1.5" data-testid="ai-attachment-switcher">
-            <span class="text-[11px] text-fg-subtle">已上传样本（{{ aiStore.attachments.length }}）：</span>
-            <button
-              v-for="att in aiStore.attachments"
-              :key="att.imageId"
-              type="button"
-              :disabled="aiStore.streaming || attachmentBusy"
-              :data-testid="`ai-attachment-chip-${att.imageId}`"
-              class="inline-flex max-w-[180px] cursor-pointer items-center gap-1.5 rounded border px-2 py-0.5 text-xs transition-colors disabled:opacity-50"
-              :class="att.imageId === aiStore.activeAttachment.imageId ? 'border-action bg-action-soft text-action-soft-fg font-medium' : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'"
-              @click="aiStore.activeAttachmentId = att.imageId"
-            >
-              <img v-if="att.previewUrl" :src="att.previewUrl" :alt="att.fileName" class="size-4 shrink-0 rounded-sm object-cover" />
-              <span class="truncate">{{ att.fileName }}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <UiButton variant="secondary" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-pick-sample-image" @click="handlePickImageClick">
-              <Loader2 v-if="attachmentBusy" class="size-3 animate-spin" />
-              <Upload v-else class="size-3" />
-              <span>选择样本图</span>
-            </UiButton>
-            <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/bmp,image/webp,image/*" class="hidden" data-testid="ai-sample-file-input" @change="handleFileInputChange" />
-            <template v-if="aiStore.turns.length > 0">
+    <!-- Composer Footer (ClearVision Quiet Precision Elevated Container) -->
+    <footer class="shrink-0 border-t border-border/80 bg-bg/90 px-5 py-3">
+      <div
+        class="cv-ai-composer mx-auto max-w-[1200px] overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card"
+        :data-streaming="aiStore.streaming"
+      >
+        <div v-if="aiStore.streaming" class="cv-ai-scan-bar" aria-hidden="true" />
+        <div class="space-y-2 p-2.5">
+          <div v-if="aiStore.activeAttachment" class="space-y-1.5" data-testid="ai-active-attachment-bar">
+            <div class="flex items-center justify-between gap-2.5 rounded-lg border border-border/80 bg-toolbar/70 px-2.5 py-1.5">
               <button
-                v-for="prompt in QUICK_PROMPTS"
-                :key="prompt.label"
                 type="button"
-                :disabled="isForbidden || aiStore.streaming"
-                class="cursor-pointer rounded border border-border bg-toolbar px-2 py-1 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
-                @click="inputText = prompt.text"
+                class="flex min-w-0 cursor-pointer items-center gap-2.5 text-left"
+                @click="aiStore.activeAttachment.previewUrl && openLightbox({ src: aiStore.activeAttachment.previewUrl, title: aiStore.activeAttachment.fileName, meta: `样本原图 · ${aiStore.activeAttachment.width}×${aiStore.activeAttachment.height}` })"
               >
-                {{ prompt.label }}
+                <img v-if="aiStore.activeAttachment.previewUrl" :src="aiStore.activeAttachment.previewUrl" :alt="aiStore.activeAttachment.fileName" class="size-9 shrink-0 rounded border border-border object-cover" />
+                <div class="min-w-0">
+                  <div class="truncate text-xs font-medium text-fg">{{ aiStore.activeAttachment.fileName }}</div>
+                  <div class="font-mono text-[11px] text-fg-subtle tabular-nums">{{ aiStore.activeAttachment.width }}×{{ aiStore.activeAttachment.height }} · 本轮及后续试跑默认使用此样本图</div>
+                </div>
               </button>
-            </template>
+              <UiButton variant="ghost" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-remove-attachment" @click="handleRemoveAttachment(aiStore.activeAttachment.imageId)">
+                <Trash2 class="size-3" />
+                <span>移除</span>
+              </UiButton>
+            </div>
+            <div v-if="aiStore.attachments.length > 1" class="flex flex-wrap items-center gap-1.5 px-0.5" data-testid="ai-attachment-switcher">
+              <span class="text-[11px] text-fg-subtle">已上传样本（{{ aiStore.attachments.length }}）：</span>
+              <button
+                v-for="att in aiStore.attachments"
+                :key="att.imageId"
+                type="button"
+                :disabled="aiStore.streaming || attachmentBusy"
+                :data-testid="`ai-attachment-chip-${att.imageId}`"
+                class="inline-flex max-w-[180px] cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs transition-colors disabled:opacity-50"
+                :class="att.imageId === aiStore.activeAttachment.imageId ? 'border-action bg-action-soft text-action-soft-fg font-medium' : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg'"
+                @click="aiStore.activeAttachmentId = att.imageId"
+              >
+                <img v-if="att.previewUrl" :src="att.previewUrl" :alt="att.fileName" class="size-4 shrink-0 rounded-full object-cover" />
+                <span class="truncate">{{ att.fileName }}</span>
+              </button>
+            </div>
           </div>
-          <span class="text-xs text-fg-subtle">Enter 发送 · Shift+Enter 换行 · 支持拖拽或 Ctrl+V 贴图</span>
-        </div>
 
-        <div class="flex items-end gap-2.5">
           <textarea
             v-model="inputText"
             rows="2"
             :disabled="isForbidden || aiStore.streaming"
             :placeholder="isForbidden ? '当前角色无权使用 AI 视觉助手' : '例如：统计图中所有零件数量并滤除噪点，试跑后把标注图发给我看...'"
             data-testid="ai-prompt-input"
-            class="min-h-[60px] max-h-44 flex-1 resize-y rounded-md border border-border bg-surface px-3.5 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-action focus:outline-none disabled:opacity-55"
+            class="min-h-[54px] max-h-44 w-full resize-y bg-transparent px-1.5 py-1 text-sm text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-55"
             @keydown="handleInputKeydown"
             @paste="handlePaste"
           />
-          <UiButton v-if="aiStore.streaming" variant="danger" size="md" class="h-[60px] px-5" data-testid="btn-cancel-stream" @click="aiStore.cancelStream()">
-            <Square class="size-4 fill-current" />
-            <span>停止</span>
-          </UiButton>
-          <UiButton v-else variant="primary" size="md" class="h-[60px] px-5" :disabled="!canSend" data-testid="btn-send-message" @click="handleSend">
-            <Send class="size-4" />
-            <span>发送</span>
-          </UiButton>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <UiButton variant="secondary" size="xs" :disabled="isForbidden || aiStore.streaming || attachmentBusy" data-testid="btn-pick-sample-image" @click="handlePickImageClick">
+                <Loader2 v-if="attachmentBusy" class="size-3 animate-spin" />
+                <Upload v-else class="size-3" />
+                <span>选择样本图</span>
+              </UiButton>
+              <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/bmp,image/webp,image/*" class="hidden" data-testid="ai-sample-file-input" @change="handleFileInputChange" />
+              <template v-if="aiStore.turns.length > 0">
+                <button
+                  v-for="prompt in QUICK_PROMPTS"
+                  :key="prompt.label"
+                  type="button"
+                  :disabled="isForbidden || aiStore.streaming"
+                  class="cursor-pointer rounded-full border border-border bg-toolbar px-2.5 py-0.5 text-xs text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-45"
+                  @click="inputText = prompt.text"
+                >
+                  {{ prompt.label }}
+                </button>
+              </template>
+            </div>
+
+            <div class="flex items-center gap-2.5">
+              <span class="hidden text-[11px] text-fg-subtle md:inline">Enter 发送 · Shift+Enter 换行 · 支持拖拽或 Ctrl+V 贴图</span>
+              <UiButton v-if="aiStore.streaming" variant="danger" size="sm" class="rounded-lg px-3.5" data-testid="btn-cancel-stream" @click="aiStore.cancelStream()">
+                <Square class="size-3.5 fill-current" />
+                <span>停止</span>
+              </UiButton>
+              <UiButton v-else variant="primary" size="sm" class="rounded-lg px-4" :disabled="!canSend" data-testid="btn-send-message" @click="handleSend">
+                <Send class="size-3.5" />
+                <span>发送</span>
+              </UiButton>
+            </div>
+          </div>
         </div>
       </div>
     </footer>
