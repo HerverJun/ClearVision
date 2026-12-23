@@ -1,12 +1,41 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { TrendingUp, BarChart3 } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { use } from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
+import { BarChart, LineChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import VChart from 'vue-echarts';
+import 'vue-echarts/style.css';
+import { BarChart3, TrendingUp } from 'lucide-vue-next';
+import {
+  buildDefectChartOption,
+  buildTrendChartOption,
+  readChartThemePalette,
+  type ChartThemePalette,
+} from '@/lib/resultsChartOptions';
 import type {
   DefectDistributionItem,
   ResultsDataSource,
   ResultsStatisticsSummary,
   TrendPointItem,
 } from '@/types/results';
+
+use([
+  CanvasRenderer,
+  LineChart,
+  BarChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  DataZoomComponent,
+  MarkLineComponent,
+]);
 
 const props = defineProps<{
   source: ResultsDataSource;
@@ -16,16 +45,26 @@ const props = defineProps<{
   loading: boolean;
 }>();
 
-const hoveredTrendIdx = ref<number | null>(null);
-const hoveredDefectIdx = ref<number | null>(null);
-
-const CHART_W = 720;
-const CHART_H = 250;
-const PAD = { top: 20, right: 24, bottom: 38, left: 48 };
-const PLOT_W = CHART_W - PAD.left - PAD.right;
-const PLOT_H = CHART_H - PAD.top - PAD.bottom;
-
 const GAUGE_ARC_LEN = 125.66; // 半圆弧 r=40, π*r ≈ 125.66
+
+const themePalette = ref<ChartThemePalette>(readChartThemePalette());
+const prefersReducedMotion = ref(false);
+
+function refreshThemePalette(): void {
+  themePalette.value = readChartThemePalette();
+}
+
+onMounted(() => {
+  refreshThemePalette();
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    prefersReducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  window.addEventListener('cv:theme-changed', refreshThemePalette);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:theme-changed', refreshThemePalette);
+});
 
 const gaugeState = computed(() => {
   const valid = props.statistics.validDecisions;
@@ -44,125 +83,25 @@ const gaugeState = computed(() => {
   return { text: pct, grade, color, offset: GAUGE_ARC_LEN * (1 - rate) };
 });
 
-function formatShortTime(iso: string): string {
-  if (!iso) return '--';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-const maxVolume = computed(() => Math.max(1, ...props.trendPoints.map((p) => p.totalCount)));
-
-const plottedPoints = computed(() => {
-  const pts = props.trendPoints;
-  if (!pts.length) return [];
-  const stepX = pts.length > 1 ? PLOT_W / (pts.length - 1) : 0;
-  const barW = Math.min(28, Math.max(6, (PLOT_W / Math.max(pts.length, 1)) * 0.56));
-  return pts.map((p, i) => {
-    const x = pts.length > 1 ? PAD.left + i * stepX : PAD.left + PLOT_W / 2;
-    const hasValidYield = p.totalCount > 0 && (p.okCount + p.ngCount > 0 || p.yieldRate > 0);
-    const rate = hasValidYield ? Math.max(0, Math.min(1, p.yieldRate || 0)) : 0;
-    const y = PAD.top + PLOT_H * (1 - rate);
-    const barH = (p.totalCount / maxVolume.value) * (PLOT_H * 0.75);
-    const dotColor = rate >= 0.95 ? 'var(--cv-ok)' : rate >= 0.8 ? 'var(--cv-warn)' : 'var(--cv-ng)';
-    return {
-      ...p,
-      idx: i,
-      x,
-      y,
-      barW,
-      barH,
-      barY: PAD.top + PLOT_H - barH,
-      hasValidYield,
-      dotColor,
-      shortTime: formatShortTime(p.timestamp),
-    };
-  });
-});
-
-const validSegments = computed(() => {
-  const segments: Array<typeof plottedPoints.value> = [];
-  let current: typeof plottedPoints.value = [];
-  for (const pt of plottedPoints.value) {
-    if (pt.hasValidYield) {
-      current.push(pt);
-    } else if (current.length > 0) {
-      segments.push(current);
-      current = [];
-    }
-  }
-  if (current.length > 0) segments.push(current);
-  return segments;
-});
-
-const trendLinePath = computed(() =>
-  validSegments.value
-    .filter((seg) => seg.length >= 2)
-    .map((seg) =>
-      seg.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
-    )
-    .join(' ')
+const trendOption = computed(() =>
+  buildTrendChartOption(props.trendPoints, themePalette.value, prefersReducedMotion.value)
 );
 
-const trendAreaPath = computed(() => {
-  const baseY = (PAD.top + PLOT_H).toFixed(1);
-  return validSegments.value
-    .filter((seg) => seg.length >= 2)
-    .map((seg) => {
-      const line = seg
-        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-        .join(' ');
-      return `${line} L ${seg[seg.length - 1]!.x.toFixed(1)} ${baseY} L ${seg[0]!.x.toFixed(1)} ${baseY} Z`;
-    })
-    .join(' ');
-});
-
-const xTicks = computed(() => {
-  const pts = plottedPoints.value;
-  if (pts.length <= 6) return pts;
-  const step = Math.ceil((pts.length - 1) / 5);
-  return pts.filter((_, idx) => idx === 0 || idx === pts.length - 1 || idx % step === 0);
-});
-
-const activeTrendPoint = computed(() =>
-  hoveredTrendIdx.value !== null ? plottedPoints.value[hoveredTrendIdx.value] ?? null : null
+const defectOption = computed(() =>
+  buildDefectChartOption(
+    props.defectDistribution,
+    props.source,
+    themePalette.value,
+    prefersReducedMotion.value
+  )
 );
 
-const tooltipStyle = computed(() => {
-  const p = activeTrendPoint.value;
-  if (!p) return {};
-  const leftPct = Math.min(78, Math.max(4, (p.x / CHART_W) * 100));
-  return { left: `${leftPct}%` };
-});
-
-const BAR_PALETTE = [
-  'var(--cv-ng)',
-  'var(--cv-warn)',
-  'var(--cv-brand)',
-  'var(--cv-info)',
-  'var(--cv-ok)',
-];
-
-const topDefects = computed(() => {
-  const items = props.defectDistribution.slice(0, 8);
-  const maxCount = Math.max(1, ...items.map((i) => i.count));
-  return items.map((item, idx) => ({
-    ...item,
-    idx,
-    ratio: Math.max(0.03, item.count / maxCount),
-    color: BAR_PALETTE[idx % BAR_PALETTE.length]!,
-  }));
-});
-
-const activeDefect = computed(() =>
-  hoveredDefectIdx.value !== null ? topDefects.value[hoveredDefectIdx.value] ?? null : null
-);
+const topDefectCount = computed(() => Math.min(8, props.defectDistribution.length));
 </script>
 
 <template>
   <section class="grid grid-cols-1 gap-3 xl:grid-cols-12" data-testid="results-trend-charts">
-    <!-- 左：纯 SVG 响应式良率趋势与检测量组合图 -->
+    <!-- 左：ECharts 良率趋势与检测量双轴组合图 -->
     <div class="xl:col-span-7 rounded-lg border border-border bg-surface p-3.5 cv-shadow-card flex flex-col">
       <div class="flex items-center justify-between gap-3 mb-2">
         <div class="flex items-center gap-2 min-w-0">
@@ -170,12 +109,12 @@ const activeDefect = computed(() =>
           <div>
             <h2 class="text-sm font-semibold text-fg">良率趋势与检测量</h2>
             <p class="text-xs text-fg-subtle">
-              折线：有效判定良率（%） · 柱体：时间桶检测总数
+              折线：有效判定良率（%，虚线为 95% 基准） · 柱体：时间桶检测总数
             </p>
           </div>
         </div>
 
-        <!-- 半圆弧良率指示器（参照旧版 renderYieldChart） -->
+        <!-- 轻量半圆弧良率指示器 -->
         <div class="flex items-center gap-2.5 shrink-0 rounded-md border border-border bg-toolbar px-3 py-1.5">
           <svg viewBox="0 0 100 56" class="h-10 w-18 overflow-visible" aria-hidden="true">
             <path
@@ -203,13 +142,10 @@ const activeDefect = computed(() =>
         </div>
       </div>
 
-      <div
-        class="relative flex-1 min-h-[250px] rounded-md border border-border/70 bg-toolbar/40 p-2"
-        @mouseleave="hoveredTrendIdx = null"
-      >
+      <div class="relative flex-1 min-h-[256px] rounded-md border border-border/70 bg-toolbar/40 p-2">
         <div
           v-if="loading && trendPoints.length === 0"
-          class="flex h-[250px] flex-col justify-end gap-3 p-4"
+          class="flex h-[252px] flex-col justify-end gap-3 p-4"
         >
           <div class="h-36 w-full rounded-md cv-skeleton" />
           <div class="flex justify-between gap-4">
@@ -219,160 +155,23 @@ const activeDefect = computed(() =>
 
         <div
           v-else-if="trendPoints.length === 0"
-          class="grid h-[250px] place-items-center text-[13px] text-fg-subtle"
+          class="grid h-[252px] place-items-center text-[13px] text-fg-subtle"
           data-testid="trend-chart-empty"
         >
           当前时间窗暂无趋势数据点
         </div>
 
-        <template v-else>
-          <svg
-            :viewBox="`0 0 ${CHART_W} ${CHART_H}`"
-            class="h-[250px] w-full select-none"
-            role="img"
+        <div v-else class="h-[252px] w-full" data-testid="trend-chart-canvas">
+          <VChart
+            :option="trendOption"
+            autoresize
             aria-label="良率趋势与检测量图"
-            data-testid="trend-chart-svg"
-          >
-            <defs>
-              <linearGradient id="cv-yield-area-grad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="var(--cv-ok)" stop-opacity="0.22" />
-                <stop offset="100%" stop-color="var(--cv-ok)" stop-opacity="0.01" />
-              </linearGradient>
-            </defs>
-
-            <!-- Y 轴网格与百分比刻度 -->
-            <g v-for="pct in [0, 25, 50, 75, 100]" :key="pct">
-              <line
-                :x1="PAD.left"
-                :x2="CHART_W - PAD.right"
-                :y1="PAD.top + PLOT_H * (1 - pct / 100)"
-                :y2="PAD.top + PLOT_H * (1 - pct / 100)"
-                stroke="var(--cv-border)"
-                stroke-dasharray="3 3"
-                stroke-width="1"
-              />
-              <text
-                :x="PAD.left - 6"
-                :y="PAD.top + PLOT_H * (1 - pct / 100) + 4"
-                text-anchor="end"
-                fill="var(--cv-fg-subtle)"
-                font-size="12"
-              >
-                {{ pct }}%
-              </text>
-            </g>
-
-            <!-- 检测量柱体 -->
-            <rect
-              v-for="p in plottedPoints"
-              :key="`bar-${p.idx}`"
-              :x="p.x - p.barW / 2"
-              :y="p.barY"
-              :width="p.barW"
-              :height="Math.max(0, p.barH)"
-              rx="2"
-              fill="var(--cv-info-soft)"
-              stroke="var(--cv-info)"
-              stroke-opacity="0.45"
-              stroke-width="1"
-            />
-
-            <!-- 良率面积与折线 -->
-            <path v-if="trendAreaPath" :d="trendAreaPath" fill="url(#cv-yield-area-grad)" />
-            <path
-              v-if="trendLinePath"
-              :d="trendLinePath"
-              fill="none"
-              stroke="var(--cv-ok)"
-              stroke-width="2"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-            />
-
-            <!-- 悬浮参考线 -->
-            <line
-              v-if="activeTrendPoint"
-              :x1="activeTrendPoint.x"
-              :x2="activeTrendPoint.x"
-              :y1="PAD.top"
-              :y2="PAD.top + PLOT_H"
-              stroke="var(--cv-border-strong)"
-              stroke-dasharray="2 2"
-              stroke-width="1"
-            />
-
-            <!-- 数据节点与交互热区（空时间桶不画误导性 0% 红点） -->
-            <g v-for="p in plottedPoints" :key="`pt-${p.idx}`">
-              <circle
-                v-if="p.hasValidYield"
-                :cx="p.x"
-                :cy="p.y"
-                :r="hoveredTrendIdx === p.idx ? 5 : 3.4"
-                :fill="p.dotColor"
-                stroke="var(--cv-surface)"
-                stroke-width="1.5"
-                data-testid="trend-valid-dot"
-              />
-              <rect
-                :x="p.x - Math.max(12, p.barW / 2 + 4)"
-                :y="PAD.top"
-                :width="Math.max(24, p.barW + 8)"
-                :height="PLOT_H"
-                fill="transparent"
-                class="cursor-pointer"
-                tabindex="0"
-                @mouseenter="hoveredTrendIdx = p.idx"
-                @focus="hoveredTrendIdx = p.idx"
-                @blur="hoveredTrendIdx = null"
-              />
-            </g>
-
-            <!-- X 轴刻度 -->
-            <text
-              v-for="tick in xTicks"
-              :key="`x-${tick.idx}`"
-              :x="tick.x"
-              :y="CHART_H - 12"
-              text-anchor="middle"
-              fill="var(--cv-fg-subtle)"
-              font-size="12"
-            >
-              {{ tick.shortTime }}
-            </text>
-          </svg>
-
-          <!-- 悬浮 Tooltip -->
-          <div
-            v-if="activeTrendPoint"
-            :style="tooltipStyle"
-            class="pointer-events-none absolute top-2 z-20 w-52 rounded-md border border-border-strong bg-surface/95 px-3 py-2.5 text-xs cv-shadow-float tabular-nums"
-          >
-            <div class="font-semibold text-fg mb-1">{{ activeTrendPoint.shortTime }}</div>
-            <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-fg-muted">
-              <span>总检测数</span>
-              <span class="text-right font-medium text-fg">{{ activeTrendPoint.totalCount }}</span>
-              <span>良率</span>
-              <span
-                class="text-right font-semibold"
-                :class="activeTrendPoint.hasValidYield ? 'text-ok-soft-fg' : 'text-fg-subtle'"
-              >
-                {{ activeTrendPoint.hasValidYield ? `${(activeTrendPoint.yieldRate * 100).toFixed(1)}%` : '--' }}
-              </span>
-              <span>OK / NG</span>
-              <span class="text-right">
-                <span class="text-ok-soft-fg">{{ activeTrendPoint.okCount }}</span>
-                /
-                <span class="text-ng-soft-fg">{{ activeTrendPoint.ngCount }}</span>
-              </span>
-              <span>失败 / 缺陷</span>
-              <span class="text-right text-fg">{{ activeTrendPoint.failureCount }} / {{ activeTrendPoint.defectCount }}</span>
-            </div>
-          </div>
-        </template>
+          />
+        </div>
       </div>
     </div>
 
-    <!-- 右：纯 SVG 缺陷类型 / 诊断码分布水平条图 -->
+    <!-- 右：ECharts 缺陷类型 / 诊断码 Top 8 水平分布图 -->
     <div class="xl:col-span-5 rounded-lg border border-border bg-surface p-3.5 cv-shadow-card flex flex-col">
       <div class="flex items-center justify-between gap-2 mb-2">
         <div class="flex items-center gap-2">
@@ -382,62 +181,34 @@ const activeDefect = computed(() =>
               {{ source === 'project' ? '缺陷类型分布' : '诊断码分布' }}
             </h2>
             <p class="text-xs text-fg-subtle">
-              Top {{ Math.min(8, defectDistribution.length) }} 分布占比（纯 SVG）
+              Top {{ topDefectCount }} 分布统计（悬停查看完整名称与占比）
             </p>
           </div>
         </div>
-        <span
-          v-if="activeDefect"
-          class="rounded border border-border bg-toolbar px-2 py-0.5 text-xs text-fg tabular-nums truncate max-w-[220px]"
-        >
-          {{ activeDefect.label }}：{{ activeDefect.count }} ({{ activeDefect.percentage.toFixed(1) }}%)
-        </span>
       </div>
 
-      <div
-        class="flex-1 min-h-[250px] rounded-md border border-border/70 bg-toolbar/40 p-3 flex flex-col justify-center"
-        @mouseleave="hoveredDefectIdx = null"
-      >
+      <div class="flex-1 min-h-[256px] rounded-md border border-border/70 bg-toolbar/40 p-2 flex flex-col justify-center">
         <div
-          v-if="loading && topDefects.length === 0"
-          class="space-y-3 px-2"
+          v-if="loading && defectDistribution.length === 0"
+          class="space-y-3 px-3 py-2"
         >
           <div v-for="i in 5" :key="i" class="h-4 w-full rounded cv-skeleton" />
         </div>
 
         <div
-          v-else-if="topDefects.length === 0"
-          class="text-center text-[13px] text-fg-subtle"
+          v-else-if="defectDistribution.length === 0"
+          class="grid h-[252px] place-items-center text-[13px] text-fg-subtle"
           data-testid="defect-chart-empty"
         >
           {{ source === 'project' ? '当前窗口内无缺陷记录' : '当前窗口内无诊断码记录' }}
         </div>
 
-        <div v-else class="grid gap-2.5" data-testid="defect-chart-bars">
-          <div
-            v-for="item in topDefects"
-            :key="item.label"
-            class="grid grid-cols-[minmax(90px,130px)_1fr_88px] items-center gap-2.5 rounded px-1.5 py-1 transition-colors cursor-default"
-            :class="hoveredDefectIdx === item.idx ? 'bg-surface-hover' : ''"
-            @mouseenter="hoveredDefectIdx = item.idx"
-          >
-            <span class="truncate text-[13px] text-fg" :title="item.label">{{ item.label }}</span>
-            <svg viewBox="0 0 200 12" class="h-3.5 w-full" preserveAspectRatio="none" aria-hidden="true">
-              <rect x="0" y="1" width="200" height="10" rx="3" fill="var(--cv-surface-2)" />
-              <rect
-                x="0"
-                y="1"
-                :width="Math.max(4, item.ratio * 200)"
-                height="10"
-                rx="3"
-                :fill="item.color"
-              />
-            </svg>
-            <span class="text-right text-xs text-fg-muted tabular-nums">
-              <strong class="font-semibold text-fg">{{ item.count }}</strong>
-              ({{ item.percentage.toFixed(0) }}%)
-            </span>
-          </div>
+        <div v-else class="h-[252px] w-full" data-testid="defect-chart-bars">
+          <VChart
+            :option="defectOption"
+            autoresize
+            :aria-label="source === 'project' ? '缺陷类型分布图' : '诊断码分布图'"
+          />
         </div>
       </div>
     </div>
