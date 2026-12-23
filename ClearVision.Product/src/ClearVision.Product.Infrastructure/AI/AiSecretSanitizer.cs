@@ -25,7 +25,7 @@ public static class AiSecretSanitizer
         RegexOptions.Compiled);
 
     private static readonly Regex QuerySecretRegex = new(
-        @"(?i)([?&](api_key|api-key|apikey|apiKey|key|token|access_token|client_secret|secret|password|signature|sig)=)[^&#\s]+",
+        @"(?i)([?&](authorization|x-api-key|ocp-apim-subscription-key|x-auth-token|x-custom-auth|api_key|api-key|apikey|apiKey|key|token|access_token|refresh_token|client_secret|client-secret|secret|password|signature|sig)=)[^&#\s]+",
         RegexOptions.Compiled);
 
     private static readonly Regex TokenPathRegex = new(
