@@ -89,16 +89,27 @@ describe('Wave 3 AI UI, permissions, markdown safety & settings polish', () => {
     await wrapper.get('[data-testid="ai-attachment-chip-img-a"]').trigger('click');
     expect(store.activeAttachmentId).toBe('img-a');
 
-    store.turns = [{
-      id: 't-fail', role: 'assistant', status: 'error', text: '', promptText: '检测B', imageId: 'img-b',
-      modelId: 'm1', modelName: 'M1', steps: [], parameterChanges: [], runs: [], images: [],
-      flow: null, commitId: null, appliedProjectId: null, errorMessage: '上游失败', retryable: true,
-    }];
+    store.turns = [
+      {
+        id: 'u-fail', role: 'user', status: 'done', text: '检测B', modelName: '',
+        attachment: { imageId: 'img-b', fileName: 'wafer_b.png', filePath: 'D:/b.png', width: 240, height: 180, role: 'Input', imageUrl: '' },
+        steps: [], parameterChanges: [], runs: [], images: [], flow: null, commitId: null, appliedProjectId: null, errorMessage: '', retryable: false,
+      },
+      {
+        id: 't-fail', role: 'assistant', status: 'error', text: '', promptText: '检测B', imageId: 'img-b',
+        modelId: 'm1', modelName: 'M1', steps: [], parameterChanges: [], runs: [], images: [],
+        flow: null, commitId: null, appliedProjectId: null, errorMessage: '上游失败', retryable: true,
+      },
+    ];
     await store.removeAttachment('img-b');
     const retried = await store.retryTurn('t-fail');
     expect(streamCalls).toBe(0);
     expect(retried?.errorMessage).toContain('原样本图已被手动移除');
     expect(retried?.errorMessage).not.toContain('旧会话失效');
+
+    // 用户显式确认后可改用当前选中的新样本图重跑，并同步更新用户气泡附件名避免错位
+    await store.retryTurn('t-fail', { useActiveAttachment: true });
+    expect([streamCalls, store.turns[0]?.attachment?.imageId, store.turns[1]?.imageId]).toEqual([1, 'img-a', 'img-a']);
     wrapper.unmount();
   });
 

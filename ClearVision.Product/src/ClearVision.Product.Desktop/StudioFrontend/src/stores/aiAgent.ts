@@ -373,10 +373,11 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     return await sendMessage('请基于当前流程草稿继续完成尚未执行的调整与沙盒试跑验证，并输出最终实测结果与生效参数总结。', { imageId: targetImageId });
   }
 
-  async function retryTurn(turnId: string): Promise<AgentV2Turn | null> {
+  async function retryTurn(turnId: string, options: { useActiveAttachment?: boolean } = {}): Promise<AgentV2Turn | null> {
     if (streaming.value) return null;
     syncProjectAttachmentScope(useWorkspaceStore().currentProject?.id ?? null);
-    const turn = turns.value.find((item) => item.id === turnId && item.role === 'assistant');
+    const turnIndex = turns.value.findIndex((item) => item.id === turnId && item.role === 'assistant');
+    const turn = turnIndex >= 0 ? turns.value[turnIndex] : undefined;
     if (!turn?.promptText) return null;
     const origModelId = (turn.modelId ?? '').trim();
     const currentSelected = selectedModelId.value.trim();
@@ -389,9 +390,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       return turn;
     }
     if (turn.imageId && !attachments.value.some((a) => a.imageId === turn.imageId)) {
-      // 严禁静默替换为另一张不相关样本图，防止看图与实际运行样本错位
-      markTurnError(turn, removedAttachmentIds.has(turn.imageId) ? REMOVED_IMAGE_RETRY_HINT : EXPIRED_IMAGE_RETRY_HINT);
-      return turn;
+      if (options.useActiveAttachment && activeAttachment.value) {
+        // 仅在用户显式确认后才绑定新样本图，并同步更新关联的用户气泡，杜绝看图与运行样本错位
+        turn.imageId = activeAttachment.value.imageId;
+        const prevTurn = turnIndex > 0 ? turns.value[turnIndex - 1] : undefined;
+        if (prevTurn?.role === 'user') prevTurn.attachment = { ...activeAttachment.value };
+      } else {
+        markTurnError(turn, removedAttachmentIds.has(turn.imageId) ? REMOVED_IMAGE_RETRY_HINT : EXPIRED_IMAGE_RETRY_HINT);
+        return turn;
+      }
     }
     const wasBusyConflict = /正在运行中/.test(turn.errorMessage || '');
     Object.assign(turn, {

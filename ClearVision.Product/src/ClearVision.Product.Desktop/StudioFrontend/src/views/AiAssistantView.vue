@@ -220,6 +220,18 @@ async function handleRemoveAttachment(imageId: string): Promise<void> {
 
 async function handleRetryTurn(turnId: string): Promise<void> {
   if (aiStore.streaming || attachmentBusy.value) return;
+  const turn = aiStore.turns.find((item) => item.id === turnId && item.role === 'assistant');
+  const needsRebind = Boolean(
+    turn?.imageId && !aiStore.attachments.some((a) => a.imageId === turn.imageId)
+  );
+  if (needsRebind && aiStore.activeAttachment) {
+    const confirmed = window.confirm(
+      `原样本图已失效或被移除，是否改用当前选中的样本图「${aiStore.activeAttachment.fileName}」重试本轮？`
+    );
+    if (!confirmed) return;
+    await aiStore.retryTurn(turnId, { useActiveAttachment: true });
+    return;
+  }
   await aiStore.retryTurn(turnId);
 }
 
