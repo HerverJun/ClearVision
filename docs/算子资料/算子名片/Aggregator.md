@@ -76,7 +76,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CEA5DE9E67FBDBDA0B0C162D9732CBF71B4BEFB764ADF7CB8641F757D3ED32A5`
+- 组合指纹 (Generation Fingerprint)：`C2EE8200D6B9D247F851D92F9821E996D8BB90E5B2211C006A45A72FA86EA4C3`
 - `type:ClearVision.Product.Infrastructure.Operators.AggregatorCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs

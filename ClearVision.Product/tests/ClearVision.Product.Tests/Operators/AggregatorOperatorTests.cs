@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -190,6 +192,51 @@ public class AggregatorOperatorTests
         Assert.True(result.IsSuccess);
         Assert.Equal(1, Convert.ToInt32(result.OutputData!["NumericCount"]));
         Assert.Equal(5d, Convert.ToDouble(result.OutputData["MaxValue"]));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithJsonExtractorAnyScalarOutput_ShouldPreserveNumericStatisticsAndRejectJsonBoolOrComma()
+    {
+        var extractor = new JsonExtractorOperator(Substitute.For<ILogger<JsonExtractorOperator>>());
+        var extractNumOp = new Operator("extract-num", OperatorType.JsonExtractor, 0, 0);
+        extractNumOp.AddParameter(new Parameter(Guid.NewGuid(), "JsonPath", "JsonPath", "", "string", "$.data"));
+        extractNumOp.AddParameter(new Parameter(Guid.NewGuid(), "OutputType", "OutputType", "", "string", "Any"));
+
+        var extracted1 = await extractor.ExecuteAsync(extractNumOp, new Dictionary<string, object> { ["Json"] = """{"data": 12.5}""" });
+        var extracted2 = await extractor.ExecuteAsync(extractNumOp, new Dictionary<string, object> { ["Json"] = """{"data": 7.5}""" });
+        Assert.True(extracted1.IsSuccess);
+        Assert.True(extracted2.IsSuccess);
+
+        var avgOp = CreateOperator("Average");
+        var avgResult = await _operator.ExecuteAsync(avgOp, new Dictionary<string, object>
+        {
+            ["Value1"] = extracted1.OutputData!["Value"],
+            ["Value2"] = extracted2.OutputData!["Value"]
+        });
+
+        Assert.True(avgResult.IsSuccess, avgResult.ErrorMessage);
+        Assert.Equal(2, Convert.ToInt32(avgResult.OutputData!["NumericCount"]));
+        Assert.Equal(10.0, Convert.ToDouble(avgResult.OutputData["Result"]), 6);
+        Assert.Equal(12.5, Convert.ToDouble(avgResult.OutputData["MaxValue"]), 6);
+        Assert.Equal(7.5, Convert.ToDouble(avgResult.OutputData["MinValue"]), 6);
+
+        var mergeOp = CreateOperator("Merge");
+        var mergeResult = await _operator.ExecuteAsync(mergeOp, new Dictionary<string, object>
+        {
+            ["Value1"] = JsonNode.Parse("""{"flag": true}""")!["flag"]!,
+            ["Value2"] = JsonNode.Parse("""{"raw": "1,5"}""")!["raw"]!,
+            ["Value3"] = JsonValue.Create(20.0)!
+        });
+
+        Assert.True(mergeResult.IsSuccess, mergeResult.ErrorMessage);
+        Assert.Equal(1, Convert.ToInt32(mergeResult.OutputData!["NumericCount"]));
+        Assert.Equal(20.0, Convert.ToDouble(mergeResult.OutputData["MaxValue"]), 6);
+
+        var nanResult = await _operator.ExecuteAsync(CreateOperator("Merge"), new Dictionary<string, object>
+        {
+            ["Value1"] = JsonValue.Create(double.NaN)!
+        });
+        Assert.False(nanResult.IsSuccess);
     }
 
     private static Operator CreateOperator(string mode)

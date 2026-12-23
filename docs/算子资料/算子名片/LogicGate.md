@@ -70,7 +70,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`325C2DB6148049C0E87D14B29EE9608FADC60D294618FEE83C1F90A6780D8BD1`
+- 组合指纹 (Generation Fingerprint)：`AF77BC65D1ABDC593D1B8A06433021FDDBD3DAF0418C3944FF288010D952E67F`
 - `type:ClearVision.Product.Infrastructure.Operators.LogicGateCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs

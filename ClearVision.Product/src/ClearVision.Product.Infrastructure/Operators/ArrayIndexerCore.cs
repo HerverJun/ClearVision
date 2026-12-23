@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Globalization;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Operators;
@@ -72,11 +74,96 @@ public static class ArrayIndexerCore
     /// 严格解析整数（InvariantCulture，NumberStyles.Integer）；
     /// 拒绝 null、空串、浮点数、千分位逗号、bool、非有限数及超出 int 范围的值。
     /// </summary>
+    private static object? UnwrapJsonScalar(object? raw)
+    {
+        if (raw is JsonValue jsonValue)
+        {
+            if (jsonValue.TryGetValue<JsonElement>(out var wrappedElement))
+            {
+                raw = wrappedElement;
+            }
+            else if (jsonValue.TryGetValue<bool>(out var jb))
+            {
+                return jb;
+            }
+            else if (jsonValue.TryGetValue<double>(out var jd))
+            {
+                return jd;
+            }
+            else if (jsonValue.TryGetValue<float>(out var jf))
+            {
+                return jf;
+            }
+            else if (jsonValue.TryGetValue<decimal>(out var jm))
+            {
+                return jm;
+            }
+            else if (jsonValue.TryGetValue<int>(out var ji))
+            {
+                return ji;
+            }
+            else if (jsonValue.TryGetValue<long>(out var jl))
+            {
+                return jl;
+            }
+            else if (jsonValue.TryGetValue<uint>(out var jui))
+            {
+                return jui;
+            }
+            else if (jsonValue.TryGetValue<ulong>(out var jul))
+            {
+                return jul;
+            }
+            else if (jsonValue.TryGetValue<short>(out var jsh))
+            {
+                return jsh;
+            }
+            else if (jsonValue.TryGetValue<ushort>(out var jush))
+            {
+                return jush;
+            }
+            else if (jsonValue.TryGetValue<byte>(out var jby))
+            {
+                return jby;
+            }
+            else if (jsonValue.TryGetValue<sbyte>(out var jsb))
+            {
+                return jsb;
+            }
+            else if (jsonValue.TryGetValue<string>(out var js))
+            {
+                return js;
+            }
+            else
+            {
+                return raw;
+            }
+        }
+
+        if (raw is JsonElement je)
+        {
+            return je.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.String => je.GetString(),
+                JsonValueKind.Number when je.TryGetInt64(out var l) => l is >= int.MinValue and <= int.MaxValue ? (int)l : l,
+                JsonValueKind.Number when je.TryGetDouble(out var d) => d,
+                JsonValueKind.Number => je.GetRawText(),
+                _ => raw
+            };
+        }
+
+        return raw;
+    }
+
     public static bool TryParseStrictInt(object? raw, out int value, out string error)
     {
         value = 0;
         error = string.Empty;
 
+        raw = UnwrapJsonScalar(raw);
         if (raw is null)
         {
             error = "值不能为空。";

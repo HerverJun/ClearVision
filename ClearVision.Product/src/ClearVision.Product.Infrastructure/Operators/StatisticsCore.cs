@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Services;
 
@@ -291,12 +292,103 @@ internal static class StatisticsCore
         return true;
     }
 
+    private static object? UnwrapJsonScalar(object? raw)
+    {
+        if (raw is JsonValue jsonValue)
+        {
+            if (jsonValue.TryGetValue<JsonElement>(out var wrappedElement))
+            {
+                raw = wrappedElement;
+            }
+            else if (jsonValue.TryGetValue<bool>(out var jb))
+            {
+                return jb;
+            }
+            else if (jsonValue.TryGetValue<double>(out var jd))
+            {
+                return jd;
+            }
+            else if (jsonValue.TryGetValue<float>(out var jf))
+            {
+                return jf;
+            }
+            else if (jsonValue.TryGetValue<decimal>(out var jm))
+            {
+                return jm;
+            }
+            else if (jsonValue.TryGetValue<int>(out var ji))
+            {
+                return ji;
+            }
+            else if (jsonValue.TryGetValue<long>(out var jl))
+            {
+                return jl;
+            }
+            else if (jsonValue.TryGetValue<uint>(out var jui))
+            {
+                return jui;
+            }
+            else if (jsonValue.TryGetValue<ulong>(out var jul))
+            {
+                return jul;
+            }
+            else if (jsonValue.TryGetValue<short>(out var jsh))
+            {
+                return jsh;
+            }
+            else if (jsonValue.TryGetValue<ushort>(out var jush))
+            {
+                return jush;
+            }
+            else if (jsonValue.TryGetValue<byte>(out var jby))
+            {
+                return jby;
+            }
+            else if (jsonValue.TryGetValue<sbyte>(out var jsb))
+            {
+                return jsb;
+            }
+            else if (jsonValue.TryGetValue<string>(out var js))
+            {
+                return js;
+            }
+            else
+            {
+                return raw;
+            }
+        }
+
+        if (raw is JsonElement je)
+        {
+            return je.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.String => je.GetString(),
+                JsonValueKind.Number when je.TryGetInt64(out var l) => l is >= int.MinValue and <= int.MaxValue ? (int)l : l,
+                JsonValueKind.Number when je.TryGetDouble(out var d) => d,
+                JsonValueKind.Number => je.GetRawText(),
+                _ => raw
+            };
+        }
+
+        return raw;
+    }
+
     internal static bool TryParseFiniteDouble(object raw, out double value, out string error)
     {
         value = 0.0;
         error = string.Empty;
 
-        switch (raw)
+        var unwrapped = UnwrapJsonScalar(raw);
+        if (unwrapped is null)
+        {
+            error = "null value is not a valid number.";
+            return false;
+        }
+
+        switch (unwrapped)
         {
             case bool:
                 error = "boolean values are not accepted.";
@@ -465,7 +557,14 @@ internal static class StatisticsCore
         value = 0;
         error = string.Empty;
 
-        switch (raw)
+        var unwrapped = UnwrapJsonScalar(raw);
+        if (unwrapped is null)
+        {
+            error = "null value is not a valid integer.";
+            return false;
+        }
+
+        switch (unwrapped)
         {
             case bool:
                 error = "boolean values are not accepted.";
