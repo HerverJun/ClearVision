@@ -11,6 +11,7 @@ import { useWorkspaceStore } from '@/stores/workspace';
 import { describeApiError, isStaleSessionError } from '@/lib/apiClient';
 import { pushToast } from '@/lib/toast';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiDataTable, { type UiDataTableColumn } from '@/components/ui/UiDataTable.vue';
 import UiSelect, { type UiSelectOption } from '@/components/ui/UiSelect.vue';
 import UiTooltip from '@/components/ui/UiTooltip.vue';
 import CreateProjectDialog from '@/components/projects/CreateProjectDialog.vue';
@@ -39,6 +40,44 @@ const SORT_OPTIONS: readonly UiSelectOption[] = [
   { value: 'modifiedAt', label: '最近修改' },
   { value: 'createdAt', label: '创建时间' },
   { value: 'name', label: '名称排序' },
+];
+
+const projectTableColumns: readonly UiDataTableColumn<ProjectSummary>[] = [
+  {
+    id: 'name',
+    header: '工程名称',
+    sortable: true,
+    accessor: (p) => p.name,
+    cellClass: 'font-medium text-fg',
+  },
+  {
+    id: 'description',
+    header: '描述',
+    accessor: (p) => p.description || '',
+    cellClass: 'max-w-lg truncate text-fg-muted',
+  },
+  {
+    id: 'revision',
+    header: '版本',
+    sortable: true,
+    accessor: (p) => p.persistenceRevision ?? 0,
+    headerClass: 'w-28',
+    cellClass: 'font-mono tabular-nums text-fg-subtle',
+  },
+  {
+    id: 'modifiedAt',
+    header: '最近修改',
+    sortable: true,
+    accessor: (p) => parseTimestamp(p.modifiedAt || p.createdAt),
+    headerClass: 'w-48',
+    cellClass: 'font-mono text-xs tabular-nums text-fg-subtle',
+  },
+  {
+    id: 'actions',
+    header: '操作',
+    align: 'right',
+    headerClass: 'w-52',
+  },
 ];
 
 const createDialogOpen = ref(false);
@@ -420,72 +459,66 @@ onMounted(() => {
           </article>
         </div>
 
-        <!-- Compact Table View -->
-        <div v-else class="overflow-x-auto rounded-lg border border-border">
-          <table class="w-full min-w-[760px] border-collapse text-left text-[13px]">
-            <thead>
-              <tr class="border-b border-border bg-toolbar text-xs text-fg-muted">
-                <th class="px-4 py-3 font-semibold">工程名称</th>
-                <th class="px-4 py-3 font-semibold">描述</th>
-                <th class="w-28 px-4 py-3 font-semibold">版本</th>
-                <th class="w-48 px-4 py-3 font-semibold">最近修改</th>
-                <th class="w-52 px-4 py-3 text-right font-semibold">操作</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-border/70">
-              <tr
-                v-for="project in filteredProjects"
-                :key="project.id"
-                class="hover:bg-toolbar/80 transition-colors"
-                :data-project-id="project.id"
+        <!-- Compact Table View (TanStack Table v9) -->
+        <UiDataTable
+          v-else
+          :key="sortBy"
+          :rows="filteredProjects"
+          :columns="projectTableColumns"
+          :row-key="(project) => project.id"
+          :row-attrs="(project) => ({ 'data-project-id': project.id })"
+          :active-row-key="workspace.currentProject?.id ?? null"
+          table-class="min-w-[760px]"
+          test-id="projects-table"
+        >
+          <template #cell-name="{ row: project }">
+            <div class="flex items-center gap-2">
+              <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
+              <span
+                v-if="workspace.currentProject?.id === project.id"
+                class="rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs font-medium text-action-soft-fg"
+                :data-testid="`project-current-badge-${project.id}`"
               >
-                <td class="px-4 py-3 font-medium text-fg">
-                  <div class="flex items-center gap-2">
-                    <span :data-testid="`project-name-${project.id}`">{{ project.name }}</span>
-                    <span
-                      v-if="workspace.currentProject?.id === project.id"
-                      class="rounded border border-action/30 bg-action-soft px-1.5 py-0.5 text-xs font-medium text-action-soft-fg"
-                      :data-testid="`project-current-badge-${project.id}`"
-                    >
-                      当前
-                    </span>
-                  </div>
-                </td>
-                <td class="max-w-lg truncate px-4 py-3 text-fg-muted">
-                  {{ project.description || '—' }}
-                </td>
-                <td class="px-4 py-3 font-mono tabular-nums text-fg-subtle">
-                  <span
-                    class="rounded border border-border bg-toolbar px-2 py-0.5 text-xs"
-                    :data-testid="`project-rev-${project.id}`"
-                  >
-                    {{ revisionLabel(project) }}
-                  </span>
-                </td>
-                <td class="px-4 py-3 font-mono text-xs tabular-nums text-fg-subtle">
-                  <span class="inline-flex items-center gap-1.5">
-                    <Clock class="size-3.5" />
-                    {{ formatDate(project.modifiedAt || project.createdAt) }}
-                  </span>
-                </td>
-                <td class="px-4 py-3 text-right">
-                  <ProjectRowActions
-                    :project="project"
-                    :can-edit="canEdit"
-                    :can-export-runtime="canExportRuntime"
-                    :exporting-json="exportingProjectId === project.id"
-                    variant="table"
-                    @export-json="handleExportSaved"
-                    @export-runtime="openRuntimeExportDialog"
-                    @rename="openRenameDialog"
-                    @delete="openDeleteDialog"
-                    @open="handleOpen"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                当前
+              </span>
+            </div>
+          </template>
+
+          <template #cell-description="{ row: project }">
+            {{ project.description || '—' }}
+          </template>
+
+          <template #cell-revision="{ row: project }">
+            <span
+              class="rounded border border-border bg-toolbar px-2 py-0.5 text-xs"
+              :data-testid="`project-rev-${project.id}`"
+            >
+              {{ revisionLabel(project) }}
+            </span>
+          </template>
+
+          <template #cell-modifiedAt="{ row: project }">
+            <span class="inline-flex items-center gap-1.5">
+              <Clock class="size-3.5" />
+              {{ formatDate(project.modifiedAt || project.createdAt) }}
+            </span>
+          </template>
+
+          <template #cell-actions="{ row: project }">
+            <ProjectRowActions
+              :project="project"
+              :can-edit="canEdit"
+              :can-export-runtime="canExportRuntime"
+              :exporting-json="exportingProjectId === project.id"
+              variant="table"
+              @export-json="handleExportSaved"
+              @export-runtime="openRuntimeExportDialog"
+              @rename="openRenameDialog"
+              @delete="openDeleteDialog"
+              @open="handleOpen"
+            />
+          </template>
+        </UiDataTable>
       </div>
     </div>
 
