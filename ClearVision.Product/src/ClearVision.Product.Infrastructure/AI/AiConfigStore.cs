@@ -211,11 +211,11 @@ public partial class AiConfigStore
             target.AuthHeaderName = updatedAuthHeaderName ??
                 (protocolChanged || updatedAuthMode != null ? null : target.AuthHeaderName);
             if (updated.ExtraHeaders != null)
-                target.ExtraHeaders = CloneStringDictionary(updated.ExtraHeaders);
+                target.ExtraHeaders = MergeRedactedStringDictionary(updated.ExtraHeaders, target.ExtraHeaders);
             if (updated.ExtraQuery != null)
-                target.ExtraQuery = CloneStringDictionary(updated.ExtraQuery);
+                target.ExtraQuery = MergeRedactedStringDictionary(updated.ExtraQuery, target.ExtraQuery);
             if (updated.ExtraBody != null)
-                target.ExtraBody = CloneJsonDictionary(updated.ExtraBody);
+                target.ExtraBody = MergeRedactedJsonDictionary(updated.ExtraBody, target.ExtraBody);
 
             switch (apiKeyUpdateMode)
             {
@@ -557,6 +557,62 @@ public partial class AiConfigStore
             candidate.Capabilities = updated.Capabilities.Clone().Normalize();
         if (updated.Reasoning != null)
             candidate.Reasoning = updated.Reasoning.Clone().Normalize();
+    }
+
+    private static Dictionary<string, string>? MergeRedactedStringDictionary(
+        Dictionary<string, string>? incoming,
+        Dictionary<string, string>? existing)
+    {
+        if (incoming == null || incoming.Count == 0)
+            return null;
+
+        var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in incoming)
+        {
+            if (string.Equals(value?.Trim(), "<redacted>", StringComparison.OrdinalIgnoreCase) &&
+                existing != null && existing.TryGetValue(key, out var stored))
+            {
+                merged[key] = stored;
+            }
+            else if (existing != null && existing.TryGetValue(key, out var storedVal) &&
+                     !string.IsNullOrEmpty(storedVal) &&
+                     string.Equals(value, AiSecretSanitizer.Redact(storedVal), StringComparison.Ordinal) &&
+                     !string.Equals(storedVal, value, StringComparison.Ordinal))
+            {
+                merged[key] = storedVal;
+            }
+            else
+            {
+                merged[key] = value ?? string.Empty;
+            }
+        }
+
+        return merged;
+    }
+
+    private static Dictionary<string, JsonElement>? MergeRedactedJsonDictionary(
+        Dictionary<string, JsonElement>? incoming,
+        Dictionary<string, JsonElement>? existing)
+    {
+        if (incoming == null || incoming.Count == 0)
+            return null;
+
+        var merged = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in incoming)
+        {
+            if (value.ValueKind == JsonValueKind.String &&
+                string.Equals(value.GetString()?.Trim(), "<redacted>", StringComparison.OrdinalIgnoreCase) &&
+                existing != null && existing.TryGetValue(key, out var stored))
+            {
+                merged[key] = stored.Clone();
+            }
+            else
+            {
+                merged[key] = value.Clone();
+            }
+        }
+
+        return merged;
     }
 
     private static bool IsUnchangedRedactedBaseUrl(string? incomingBaseUrl, string? storedBaseUrl)

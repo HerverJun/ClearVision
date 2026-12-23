@@ -38,6 +38,8 @@ public static class AiProviderEndpoints
         {
             if (TryValidateApiKeyFormat(request.ApiKey, out var keyError))
                 return Results.BadRequest(new { Error = keyError });
+            if (!AiEndpointResolver.TryValidateHttpBaseUrl(request.BaseUrl, allowEmpty: true, out var urlError))
+                return Results.BadRequest(new { Error = urlError });
 
             try
             {
@@ -66,6 +68,13 @@ public static class AiProviderEndpoints
             var keyMode = SettingsEndpoints.ResolveApiKeyUpdateMode(request.ApiKeyOperation, request.ApiKey);
             if (keyMode == AiApiKeyUpdateMode.Replace && TryValidateApiKeyFormat(request.ApiKey, out var keyError))
                 return Results.BadRequest(new { Error = keyError });
+            var existingForUrl = store.GetProviderById(id);
+            var isUnchangedRedactedUrl = existingForUrl != null &&
+                !string.IsNullOrWhiteSpace(request.BaseUrl) &&
+                !string.IsNullOrWhiteSpace(existingForUrl.BaseUrl) &&
+                string.Equals(request.BaseUrl.Trim(), AiSecretSanitizer.Redact(existingForUrl.BaseUrl), StringComparison.Ordinal);
+            if (!isUnchangedRedactedUrl && !AiEndpointResolver.TryValidateHttpBaseUrl(request.BaseUrl, allowEmpty: true, out var urlError))
+                return Results.BadRequest(new { Error = urlError });
 
             try
             {
@@ -147,6 +156,8 @@ public static class AiProviderEndpoints
             }
 
             draft.Normalize();
+            if (!AiEndpointResolver.TryValidateHttpBaseUrl(draft.BaseUrl, allowEmpty: true, out var discoverUrlError))
+                return Results.BadRequest(new { errorCode = "base_url_error", error = discoverUrlError });
 
             var result = await catalog.ListAsync(draft, context.RequestAborted);
             return Results.Ok(new

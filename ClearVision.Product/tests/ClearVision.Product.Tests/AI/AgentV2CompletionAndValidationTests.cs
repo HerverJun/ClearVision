@@ -629,6 +629,291 @@ public sealed class AgentV2CompletionAndValidationTests
         }
     }
 
+    [Fact]
+    public async Task Wave1_ChatClientFactory_ShouldEnforceBaseUrl_AndHonorNoneHeaderKeyAndCustomAuthorizationHeaders()
+    {
+        var tempDir = CreateTempDir();
+        await using var fakeUpstream = FakeOpenAiServer.Start();
+        try
+        {
+            var state = new AgentV2SessionState(tempDir);
+
+            // 1. 私有/托管模型空 BaseUrl 必须拦截，严禁回退公网 api.openai.com 外发 ApiKey
+            var blankBaseModel = new AiModelConfig
+            {
+                Id = "m-blank",
+                ProviderId = "prov-fab",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                Model = "qwen-vl",
+                BaseUrl = "   ",
+                ApiKey = "sk-fab-secret-123456"
+            };
+            var actBlank = () => AgentV2ChatClientFactory.CreateChatClient(blankBaseModel, state);
+            actBlank.Should().Throw<InvalidOperationException>().WithMessage("*BaseUrl*");
+
+            // 2. AuthMode=none 绝不能发送 Authorization: Bearer no-key
+            fakeUpstream.EnqueueSseText("ok-none");
+            var noneClient = AgentV2ChatClientFactory.CreateChatClient(new AiModelConfig
+            {
+                Id = "m-none",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                Model = "vllm-local",
+                BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
+                AuthMode = AiModelConfig.AuthModeNone,
+                ApiKey = ""
+            }, state, enableFunctionInvocation: false);
+            await foreach (var _ in noneClient.GetStreamingResponseAsync([new AiChatMessage(ChatRole.User, "hi")])) { }
+            fakeUpstream.CapturedHeaders.Last().ContainsKey("Authorization").Should().BeFalse();
+
+            // 3. AuthMode=header_key 仅发自定义头 X-Fab-Key，且绝不双发 Authorization: Bearer
+            fakeUpstream.EnqueueSseText("ok-hdr");
+            var hdrClient = AgentV2ChatClientFactory.CreateChatClient(new AiModelConfig
+            {
+                Id = "m-hdr",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                Model = "fab-model",
+                BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
+                AuthMode = AiModelConfig.AuthModeHeaderKey,
+                AuthHeaderName = "X-Fab-Key",
+                ApiKey = "fab-secret-999"
+            }, state, enableFunctionInvocation: false);
+            await foreach (var _ in hdrClient.GetStreamingResponseAsync([new AiChatMessage(ChatRole.User, "hi")])) { }
+            var hdrReq = fakeUpstream.CapturedHeaders.Last();
+            hdrReq.ContainsKey("Authorization").Should().BeFalse();
+            hdrReq["X-Fab-Key"].Should().Be("fab-secret-999");
+
+            // 4. ExtraHeaders["Authorization"] 位于 BeforeTransport 生效，且重试时 ExtraQuery 幂等不重复追加
+            fakeUpstream.EnqueueHttpStatus(503, """{"error":{"message":"temporary overload"}}""");
+            fakeUpstream.EnqueueSseText("ok-extra-auth-retry");
+            var customAuthClient = AgentV2ChatClientFactory.CreateChatClient(new AiModelConfig
+            {
+                Id = "m-extra",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                Model = "fab-model",
+                BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
+                AuthMode = AiModelConfig.AuthModeBearer,
+                ApiKey = "ignored-key",
+                ExtraHeaders = new Dictionary<string, string> { ["Authorization"] = "Custom fab-jwt-token" },
+                ExtraQuery = new Dictionary<string, string> { ["api-version"] = "2025-01-01" }
+            }, state, enableFunctionInvocation: false);
+            await foreach (var _ in customAuthClient.GetStreamingResponseAsync([new AiChatMessage(ChatRole.User, "hi")])) { }
+            fakeUpstream.CapturedHeaders.Last()["Authorization"].Should().Be("Custom fab-jwt-token");
+            fakeUpstream.CapturedUrls.Last().Should().EndWith("?api-version=2025-01-01");
+            fakeUpstream.CapturedUrls.Last().Split("api-version=").Should().HaveCount(2, "重试时 ExtraQuery 必须幂等，不得重复拼接");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave1_HangingToolCalls_ShouldUseIsolatedSummary_AndKeepStrictGatewaySessionHealthy()
+    {
+        var tempDir = CreateTempDir();
+        await using var fakeUpstream = FakeOpenAiServer.Start(strictToolPairing: true);
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            var model = configStore.Add(new AiModelConfig
+            {
+                Id = "m-strict-gw",
+                Name = "Strict GW",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                WireApi = AiModelConfig.WireApiChatCompletions,
+                Model = "gpt-5.2",
+                BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
+                ApiKey = "",
+                IsEnabled = true,
+                IsActive = true
+            });
+
+            // Turn 1: 第 1 步执行工具，第 2 步触顶且输出未执行悬空 tool_calls，第 3 步独立无毒化收口总结
+            fakeUpstream.EnqueueSseToolCall("call_1", "GetOperatorSpec", """{"operatorType":"Thresholding"}""");
+            fakeUpstream.EnqueueSseToolCall("call_hanging", "GetOperatorSpec", """{"operatorType":"BlobAnalysis"}""");
+            fakeUpstream.EnqueueSseText("【实测结果】已通过独立干净会话完成无毒化收口。");
+            // Turn 2: 紧接追问必须通过严格网关校验返回 200，绝不能因悬空 tool_calls 报 400
+            fakeUpstream.EnqueueSseText("Turn 2 正常完成，会话未被毒化。");
+
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var managed = manager.CreateSession(projectId: "proj-strict");
+
+            var t1Events = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(managed, "第一轮调试", projectId: "proj-strict", modelId: model.Id, maxToolIterations: 1))
+            {
+                t1Events.Add(ev);
+            }
+
+            var t1Done = t1Events.Last(e => e.Kind == "done");
+            using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(t1Done.Data)))
+            {
+                doc.RootElement.GetProperty("assistantText").GetString().Should().Contain("无毒化收口");
+                doc.RootElement.GetProperty("completionNotice").GetString().Should().NotContain("400");
+            }
+
+            var t2Events = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(managed, "第二轮追问", projectId: "proj-strict", modelId: model.Id, maxToolIterations: 2))
+            {
+                t2Events.Add(ev);
+            }
+
+            t2Events.Should().Contain(e => e.Kind == "done");
+            t2Events.Should().NotContain(e => e.Kind == "error");
+            fakeUpstream.StrictViolationCount.Should().Be(0);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave1_SandboxSideEffects_MetadataClone_AppliedFlow_Paths_AndNumericValidation()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var state = new AgentV2SessionState(tempDir);
+            var builder = new AgentV2FlowDraftBuilder(factory, provider.GetServices<IOperatorExecutor>());
+
+            // 1. CycleCounter 必须标为 StateWrite，OnnxInference 必须归一并标为 FileRead
+            var cycleOp = factory.CreateOperator(OperatorType.CycleCounter, "计数", 0, 0);
+            ExecutionSideEffectCatalog.GetCapabilities(cycleOp).HasFlag(ExecutionSideEffect.StateWrite).Should().BeTrue();
+            var legacyOnnxOp = new Operator(Guid.NewGuid(), "旧推理", OperatorType.OnnxInference, 0, 0);
+            ExecutionSideEffectCatalog.GetCapabilities(legacyOnnxOp).HasFlag(ExecutionSideEffect.FileRead).Should().BeTrue();
+
+            // 2. CloneFlow 必须完整保留 Operator.Metadata（回滚快照不再丢失元数据）
+            var srcFlow = new OperatorFlow("meta-flow");
+            var metaOp = factory.CreateOperator(OperatorType.Thresholding, "二值化", 10, 20);
+            metaOp.Metadata = new Dictionary<string, object?> { ["waferLot"] = "LOT-2026A", ["stage"] = 2 };
+            srcFlow.AddOperator(metaOp);
+            var clonedFlow = ExecutionFlowIdentity.CloneFlow(srcFlow);
+            clonedFlow.Operators[0].Metadata.Should().NotBeNull();
+            clonedFlow.Operators[0].Metadata!["waferLot"].Should().Be("LOT-2026A");
+            clonedFlow.Operators[0].Metadata!["stage"].Should().Be(2);
+
+            // 3. SandboxRunner 必须跳过 CycleCounter、空 ForEach 及含 Modbus 子图的 ForEach
+            var stubExec = Substitute.For<IFlowExecutionService>();
+            stubExec.ClearDebugCacheAsync(Arg.Any<Guid>()).Returns(Task.CompletedTask);
+            OperatorFlow? executedSandboxFlow = null;
+            stubExec.ExecuteDebugWithSnapshotAsync(
+                    Arg.Any<ExecutionSnapshot>(),
+                    Arg.Any<DebugOptions>(),
+                    Arg.Any<Dictionary<string, object>?>(),
+                    Arg.Any<ClearVision.Product.Core.ProjectVariables.ProjectVariableExecutionContext?>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    executedSandboxFlow = call.Arg<ExecutionSnapshot>().CreateExecutionFlow();
+                    return Task.FromResult(new FlowDebugExecutionResult { IsSuccess = true, DebugOperatorResults = [] });
+                });
+            var sandboxFlow = new OperatorFlow("sandbox-side-effects");
+            var acqOp = factory.CreateOperator(OperatorType.ImageAcquisition, "采集", 0, 0);
+            var emptyForEach = factory.CreateOperator(OperatorType.ForEach, "空循环", 100, 0);
+            var nestedForEach = factory.CreateOperator(OperatorType.ForEach, "通信循环", 200, 0);
+            var subGraphJson = """{"Name":"Sub","Operators":[{"Id":"33333333-3333-3333-3333-333333333333","Name":"PLC写","Type":"ModbusCommunication","IsEnabled":true,"Parameters":[]}],"Connections":[]}""";
+            var subGraphParam = nestedForEach.Parameters.FirstOrDefault(p => string.Equals(p.Name, "SubGraph", StringComparison.OrdinalIgnoreCase));
+            if (subGraphParam != null)
+            {
+                subGraphParam.SetValue(subGraphJson);
+            }
+            else
+            {
+                nestedForEach.AddParameter(new ClearVision.Product.Core.ValueObjects.Parameter(Guid.NewGuid(), "SubGraph", "子流程", "嵌套子图", "json", subGraphJson));
+            }
+            sandboxFlow.AddOperator(acqOp);
+            sandboxFlow.AddOperator(cycleOp);
+            sandboxFlow.AddOperator(emptyForEach);
+            sandboxFlow.AddOperator(nestedForEach);
+            var samplePng = Path.Combine(tempDir, "sample.png");
+            await File.WriteAllBytesAsync(samplePng, [137, 80, 78, 71]);
+            var sandboxRunner = new AgentV2SandboxRunner(stubExec);
+            var runRec = await sandboxRunner.RunAsync(state, sandboxFlow, samplePng, enqueueVisualObservation: false);
+            runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("CycleCounter"));
+            runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("EmptyOrInvalidSubGraph"));
+            runRec.SkippedSideEffectNodes.Should().Contain(s => s.Contains("ModbusCommunication"));
+            executedSandboxFlow!.Operators.First(o => o.Id == cycleOp.Id).IsEnabled.Should().BeFalse();
+            executedSandboxFlow.Operators.First(o => o.Id == emptyForEach.Id).IsEnabled.Should().BeFalse();
+            executedSandboxFlow.Operators.First(o => o.Id == nestedForEach.Id).IsEnabled.Should().BeFalse();
+
+            // 4. NaN / Infinity / int 溢出 / int 小数 / UNC FilePath 均必须被硬拒绝而非崩溃或静默篡改
+            var buildRes = builder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition"), new DraftNodeInput("blob", "BlobAnalysis")],
+                [new DraftConnectionInput("acq", "Image", "blob", "Image")],
+                state);
+            buildRes.Success.Should().BeTrue();
+            var badNaN = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"MinCircularity": "NaN"}""")!;
+            builder.PatchNodeParameters(state, "blob", badNaN).Success.Should().BeFalse();
+            var badInf = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"MinCircularity": "Infinity"}""")!;
+            builder.PatchNodeParameters(state, "blob", badInf).Success.Should().BeFalse();
+            var badOverflow = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"MinArea": 1e20}""")!;
+            builder.PatchNodeParameters(state, "blob", badOverflow).Success.Should().BeFalse();
+            var badFraction = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"MinArea": 123.6}""")!;
+            builder.PatchNodeParameters(state, "blob", badFraction).Success.Should().BeFalse();
+            var badUnc = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"FilePath": "\\\\evil\\share\\a.png"}""")!;
+            builder.PatchNodeParameters(state, "acq", badUnc).Success.Should().BeFalse();
+
+            // 5. 本地路径安全：拒绝非图像扩展名与符号链接；DELETE 后不可再绑定
+            var managed = manager.CreateSession(projectId: "proj-sec");
+            var secretTxt = Path.Combine(tempDir, "secret.json");
+            await File.WriteAllTextAsync(secretTxt, "{\"secret\":1}");
+            var actNonImg = () => manager.RegisterImageFile(managed, secretTxt);
+            actNonImg.Should().Throw<ArgumentException>();
+
+            var symPath = Path.Combine(tempDir, "link.png");
+            try
+            {
+                File.CreateSymbolicLink(symPath, secretTxt);
+                var actSym = () => manager.RegisterImageFile(managed, symPath);
+                actSym.Should().Throw<ArgumentException>().WithMessage("*符号链接*");
+            }
+            catch (IOException)
+            {
+                // Windows 无开发者模式/管理员权限时 CreateSymbolicLink 可能抛权限异常，忽略
+            }
+
+            managed.State.RegisterSampleImage(new AgentV2ImageArtifact(
+                "upload_del_test", 0, "user", Guid.Empty, "a.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", samplePng, 10, 10, "test"));
+            manager.RemoveSampleImage(managed, "upload_del_test").Should().BeTrue();
+            var bindAfterDelete = await manager.BindSampleImageForApplyAsync(managed, "proj-sec", "upload_del_test");
+            bindAfterDelete.Bound.Should().BeFalse();
+
+            // 6. POST /applied 传畸形 appliedFlow 必须返回 synced=false 且保留原有 CurrentFlow
+            builder.BuildDraft(
+                [new DraftNodeInput("acq", "ImageAcquisition")],
+                [],
+                managed.State,
+                "保留草稿").Success.Should().BeTrue();
+            using var badAppliedObj = JsonDocument.Parse("""{"foo":"bar"}""");
+            (await manager.MarkFlowAppliedAsync(managed, "proj-sec", "h-bad", badAppliedObj.RootElement.Clone()))
+                .Should().BeFalse();
+            managed.State.CurrentFlow.Should().NotBeNull();
+            managed.State.CurrentFlow!.Operators.Should().HaveCount(1);
+            using var badAppliedArr = JsonDocument.Parse("[]");
+            (await manager.MarkFlowAppliedAsync(managed, "proj-sec", "h-arr", badAppliedArr.RootElement.Clone()))
+                .Should().BeFalse();
+            managed.State.CurrentFlow!.Operators.Should().HaveCount(1);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private sealed class FakeChatClient : IChatClient
     {
         private readonly Func<IEnumerable<AiChatMessage>, ChatResponse> _handler;
@@ -657,18 +942,23 @@ public sealed class AgentV2CompletionAndValidationTests
         private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loopTask;
-        private readonly ConcurrentQueue<(string Payload, int DelayMs)> _responses = new();
+        private readonly ConcurrentQueue<(int StatusCode, string ContentType, string Payload, int DelayMs)> _responses = new();
+        private readonly bool _strictToolPairing;
         public List<string> CapturedBodies { get; } = new();
+        public List<Dictionary<string, string>> CapturedHeaders { get; } = new();
+        public List<string> CapturedUrls { get; } = new();
+        public int StrictViolationCount { get; private set; }
         public string BaseUrl { get; }
 
-        private FakeOpenAiServer(HttpListener listener, string baseUrl)
+        private FakeOpenAiServer(HttpListener listener, string baseUrl, bool strictToolPairing)
         {
             _listener = listener;
             BaseUrl = baseUrl;
+            _strictToolPairing = strictToolPairing;
             _loopTask = Task.Run(ListenLoopAsync);
         }
 
-        public static FakeOpenAiServer Start()
+        public static FakeOpenAiServer Start(bool strictToolPairing = false)
         {
             using var probe = new TcpListener(IPAddress.Loopback, 0);
             probe.Start();
@@ -679,7 +969,7 @@ public sealed class AgentV2CompletionAndValidationTests
             var listener = new HttpListener();
             listener.Prefixes.Add(prefix);
             listener.Start();
-            return new FakeOpenAiServer(listener, prefix.TrimEnd('/'));
+            return new FakeOpenAiServer(listener, prefix.TrimEnd('/'), strictToolPairing);
         }
 
         public void EnqueueSseToolCall(string callId, string functionName, string argumentsJson)
@@ -721,8 +1011,11 @@ public sealed class AgentV2CompletionAndValidationTests
                 model = "gpt-test",
                 choices = new[] { new { index = 0, delta = new { }, finish_reason = "tool_calls" } }
             });
-            _responses.Enqueue(($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", 0));
+            _responses.Enqueue((200, "text/event-stream; charset=utf-8", $"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", 0));
         }
+
+        public void EnqueueHttpStatus(int statusCode, string jsonBody)
+            => _responses.Enqueue((statusCode, "application/json", jsonBody, 0));
 
         public void EnqueueSseText(string text) => EnqueueDelayedSseText(text, 0);
 
@@ -744,7 +1037,7 @@ public sealed class AgentV2CompletionAndValidationTests
                 model = "gpt-test",
                 choices = new[] { new { index = 0, delta = new { }, finish_reason = "stop" } }
             });
-            _responses.Enqueue(($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", delayMs));
+            _responses.Enqueue((200, "text/event-stream; charset=utf-8", $"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", delayMs));
         }
 
         private async Task ListenLoopAsync()
@@ -767,22 +1060,41 @@ public sealed class AgentV2CompletionAndValidationTests
                     {
                         using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
                         var body = await reader.ReadToEndAsync();
+                        var headerMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string? key in ctx.Request.Headers.AllKeys)
+                        {
+                            if (!string.IsNullOrEmpty(key))
+                                headerMap[key] = ctx.Request.Headers[key] ?? string.Empty;
+                        }
                         lock (CapturedBodies)
                         {
                             CapturedBodies.Add(body);
+                            CapturedHeaders.Add(headerMap);
+                            CapturedUrls.Add(ctx.Request.RawUrl ?? string.Empty);
                         }
 
-                        var (payload, delayMs) = _responses.TryDequeue(out var next)
+                        if (_strictToolPairing && HasUnpairedToolCalls(body))
+                        {
+                            StrictViolationCount++;
+                            var errBytes = Encoding.UTF8.GetBytes("""{"error":{"message":"An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'."}}""");
+                            ctx.Response.StatusCode = 400;
+                            ctx.Response.ContentType = "application/json";
+                            await ctx.Response.OutputStream.WriteAsync(errBytes, _cts.Token);
+                            ctx.Response.Close();
+                            return;
+                        }
+
+                        var (statusCode, contentType, payload, delayMs) = _responses.TryDequeue(out var next)
                             ? next
-                            : ("data: {\"id\":\"chatcmpl-fallback\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", 0);
+                            : (200, "text/event-stream; charset=utf-8", "data: {\"id\":\"chatcmpl-fallback\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", 0);
                         if (delayMs > 0)
                         {
                             await Task.Delay(delayMs, _cts.Token);
                         }
 
                         var bytes = Encoding.UTF8.GetBytes(payload);
-                        ctx.Response.StatusCode = 200;
-                        ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                        ctx.Response.StatusCode = statusCode;
+                        ctx.Response.ContentType = contentType;
                         await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token);
                         ctx.Response.Close();
                     }
@@ -791,6 +1103,43 @@ public sealed class AgentV2CompletionAndValidationTests
                         try { ctx.Response.Abort(); } catch { }
                     }
                 });
+            }
+        }
+
+        private static bool HasUnpairedToolCalls(string body)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (!doc.RootElement.TryGetProperty("messages", out var msgs) || msgs.ValueKind != JsonValueKind.Array)
+                    return false;
+                var pending = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var msg in msgs.EnumerateArray())
+                {
+                    var role = msg.TryGetProperty("role", out var r) ? r.GetString() : null;
+                    if (pending.Count > 0)
+                    {
+                        if (role == "tool" && msg.TryGetProperty("tool_call_id", out var tcid) && tcid.GetString() is { } id)
+                        {
+                            pending.Remove(id);
+                            continue;
+                        }
+                        return true;
+                    }
+                    if (role == "assistant" && msg.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var c in calls.EnumerateArray())
+                        {
+                            if (c.TryGetProperty("id", out var cid) && cid.GetString() is { } callId)
+                                pending.Add(callId);
+                        }
+                    }
+                }
+                return pending.Count > 0;
+            }
+            catch
+            {
+                return false;
             }
         }
 

@@ -299,7 +299,14 @@ public static class AiProviderCatalog
         provider.Provider = option.Provider;
         provider.Protocol = option.Protocol;
         provider.DefaultWireApi = option.WireApi;
-        provider.AuthMode = option.AuthMode;
-        provider.AuthHeaderName = null;
+        if (string.IsNullOrWhiteSpace(provider.AuthMode))
+        {
+            provider.AuthMode = option.AuthMode;
+            provider.AuthHeaderName = null;
+        }
+        else if (!string.Equals(provider.AuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase))
+        {
+            provider.AuthHeaderName = null;
+        }
     }
 }

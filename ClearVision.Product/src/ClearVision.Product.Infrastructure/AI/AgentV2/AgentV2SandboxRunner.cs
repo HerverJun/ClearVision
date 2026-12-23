@@ -93,9 +93,17 @@ public sealed class AgentV2SandboxRunner
                 []);
         }
 
-        // 1. 深拷贝流程并净化副作用（不污染原草稿）
+        // 1. 深拷贝流程并净化副作用（不污染原草稿，同时拦截 StateWrite 与 ForEach 嵌套子图中的副作用）
         var clonedFlow = ExecutionFlowIdentity.CloneFlow(flow);
         var skippedSideEffectNodes = new List<string>();
+        const ExecutionSideEffect SandboxBlockedCapabilities =
+            ExecutionSideEffect.FileWrite |
+            ExecutionSideEffect.NetworkWrite |
+            ExecutionSideEffect.DeviceRead |
+            ExecutionSideEffect.DeviceWrite |
+            ExecutionSideEffect.FileRead |
+            ExecutionSideEffect.StateWrite;
+
         foreach (var op in clonedFlow.Operators)
         {
             if (!op.IsEnabled)
@@ -103,25 +111,54 @@ public sealed class AgentV2SandboxRunner
                 continue;
             }
 
-            if (op.Type == OperatorType.ImageAcquisition)
+            var resolvedType = OperatorTypeAliasResolver.Resolve(op.Type);
+            if (resolvedType == OperatorType.ImageAcquisition)
             {
                 SetParamIfExists(op, "SourceType", "File");
                 SetParamIfExists(op, "FilePath", string.Empty);
                 continue;
             }
 
-            if (op.Type == OperatorType.ResultOutput)
+            if (resolvedType == OperatorType.ResultOutput)
             {
                 SetParamIfExists(op, "SaveToFile", false);
                 continue;
             }
 
+            if (resolvedType == OperatorType.ForEach)
+            {
+                if (!NestedExecutionFlowCatalog.TryResolveForEachSubGraph(op, out var subGraph, out _, out _) || subGraph == null)
+                {
+                    op.Disable();
+                    skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}(ForEach:EmptyOrInvalidSubGraph)");
+                    continue;
+                }
+
+                List<(Operator SubOp, ExecutionSideEffect Blocked)> nestedBlocked;
+                try
+                {
+                    nestedBlocked = NestedExecutionFlowCatalog.EnumerateEnabledOperators(subGraph)
+                        .Select(subOp => (SubOp: subOp, Blocked: ExecutionSideEffectCatalog.GetCapabilities(subOp) & SandboxBlockedCapabilities))
+                        .Where(item => item.Blocked != ExecutionSideEffect.None)
+                        .ToList();
+                }
+                catch (InvalidOperationException)
+                {
+                    op.Disable();
+                    skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}(ForEach:InvalidNestedSubGraph)");
+                    continue;
+                }
+                if (nestedBlocked.Count > 0)
+                {
+                    op.Disable();
+                    var detail = string.Join(",", nestedBlocked.Select(item => $"{item.SubOp.Type}:{item.Blocked}").Distinct());
+                    skippedSideEffectNodes.Add($"{sessionState.GetNodeAlias(op.Id)}(ForEach->[{detail}])");
+                }
+                continue;
+            }
+
             var caps = ExecutionSideEffectCatalog.GetCapabilities(op);
-            var blocked = caps & (ExecutionSideEffect.FileWrite |
-                                  ExecutionSideEffect.NetworkWrite |
-                                  ExecutionSideEffect.DeviceRead |
-                                  ExecutionSideEffect.DeviceWrite |
-                                  ExecutionSideEffect.FileRead);
+            var blocked = caps & SandboxBlockedCapabilities;
             if (blocked != ExecutionSideEffect.None)
             {
                 op.Disable();

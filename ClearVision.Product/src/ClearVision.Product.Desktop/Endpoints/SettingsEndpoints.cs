@@ -1532,14 +1532,14 @@ public static class SettingsEndpoints
                     wireApi);
             }
         }
-        else if (!Uri.TryCreate(model.BaseUrl, UriKind.Absolute, out _))
+        else if (!AiEndpointResolver.TryValidateHttpBaseUrl(model.BaseUrl, allowEmpty: false, out var urlError))
         {
             return BuildAiModelConnectionResult(
                 false,
                 null,
                 "base_url_error",
                 0,
-                "BaseUrl is not a valid absolute URL.",
+                urlError,
                 model.Provider,
                 model.Model,
                 protocol,
@@ -1815,6 +1815,7 @@ public static class SettingsEndpoints
             .ToLowerInvariant();
         return normalized is "authorization"
             or "x-api-key"
+            or "ocp-apim-subscription-key"
             or "api-key"
             or "apikey"
             or "api-key-id"
@@ -1826,6 +1827,9 @@ public static class SettingsEndpoints
             or "password"
             or "signature"
             or "sig" ||
+            normalized.Contains("auth", StringComparison.Ordinal) ||
+            normalized.Contains("credential", StringComparison.Ordinal) ||
+            normalized.Contains("subscription-key", StringComparison.Ordinal) ||
             normalized.Contains("token", StringComparison.Ordinal) ||
             normalized.Contains("secret", StringComparison.Ordinal) ||
             normalized.Contains("password", StringComparison.Ordinal) ||

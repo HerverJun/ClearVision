@@ -1,6 +1,7 @@
 // AiEndpointResolver.cs
 // AI 上游地址解析器：Chat / Responses / Models 地址的唯一规范化入口
 using System.Net;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
 namespace ClearVision.Product.Infrastructure.AI;
@@ -98,6 +99,64 @@ public static class AiEndpointResolver
         return VersionSegment.IsMatch(pathOnly) ? root : (path + "/v1", root.Query);
     }
 
-    private static string Join((string Path, string Query) root, string segment) =>
+    public static string Join((string Path, string Query) root, string segment) =>
         $"{root.Path}/{segment}{root.Query}";
+
+    /// <summary>
+    /// 校验用户配置的 BaseUrl：仅允许 http/https 绝对 URL，并阻断云实例元数据链路本地地址（如 169.254.169.254），
+    /// 同时允许半导体/工业产线私有内网地址（10.x / 172.16-31.x / 192.168.x / localhost）。
+    /// </summary>
+    public static bool TryValidateHttpBaseUrl(string? baseUrl, bool allowEmpty, out string error)
+    {
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            if (allowEmpty)
+                return true;
+
+            error = "未配置上游连接地址 (BaseUrl)，请先填写有效的 http:// 或 https:// 地址。";
+            return false;
+        }
+
+        var trimmed = baseUrl.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) ||
+            string.IsNullOrWhiteSpace(uri.Host))
+        {
+            error = "BaseUrl 必须是有效的 http:// 或 https:// 绝对地址。";
+            return false;
+        }
+
+        var host = uri.IdnHost.Trim('[', ']');
+        if (string.Equals(host, "metadata.google.internal", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(host, "metadata.goog", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "禁止将 BaseUrl 指向云实例元数据地址。";
+            return false;
+        }
+
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6)
+                ip = ip.MapToIPv4();
+
+            if (ip.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var bytes = ip.GetAddressBytes();
+                if (bytes[0] == 169 && bytes[1] == 254)
+                {
+                    error = "禁止将 BaseUrl 指向链路本地/云元数据网段 (169.254.0.0/16)。";
+                    return false;
+                }
+            }
+            else if (ip.AddressFamily == AddressFamily.InterNetworkV6 && ip.IsIPv6LinkLocal)
+            {
+                error = "禁止将 BaseUrl 指向 IPv6 链路本地地址 (fe80::/10)。";
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
