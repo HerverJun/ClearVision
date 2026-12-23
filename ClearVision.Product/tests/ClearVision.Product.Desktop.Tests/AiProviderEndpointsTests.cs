@@ -593,4 +593,51 @@ public class AiProviderEndpointsTests
         updatedModel.Remark.Should().Be("keep-remark");
         updatedModel.IsEnabled.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task Wave1_ProviderEndpoints_ShouldRejectInvalidOrMetadataUrls_PreserveAuthMode_AndSanitizeSseNaN()
+    {
+        await using var host = await AiModelEndpointTestHost.CreateAsync();
+
+        // 1. 拒绝非 http/https 与云元数据地址
+        foreach (var badUrl in new[] { "file:///etc/passwd", "javascript:alert(1)", "not-a-url", "http://169.254.169.254/latest/meta-data" })
+        {
+            using var bad = await host.Client.PostAsync("/api/ai/providers", Json(new
+            {
+                name = "Bad URL",
+                apiFormat = "openai_chat",
+                baseUrl = badUrl
+            }));
+            bad.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"url={badUrl}");
+        }
+
+        // 2. 携带 apiFormat 时保留显式 authMode 与 authHeaderName
+        using var created = await host.Client.PostAsync("/api/ai/providers", Json(new
+        {
+            name = "Fab HeaderKey",
+            apiFormat = "openai_responses",
+            baseUrl = "http://10.10.10.10:8000/v1",
+            authMode = "header_key",
+            authHeaderName = "X-Fab-Key",
+            apiKey = "fab-secret-123"
+        }));
+        var createdJson = await created.Content.ReadAsStringAsync();
+        created.StatusCode.Should().Be(HttpStatusCode.OK, createdJson);
+        using (var doc = JsonDocument.Parse(createdJson))
+        {
+            doc.RootElement.GetProperty("authMode").GetString().Should().Be("header_key");
+            doc.RootElement.GetProperty("authHeaderName").GetString().Should().Be("X-Fab-Key");
+        }
+
+        // 3. VisionAgentV2Endpoints.SseJsonOptions 必须把 double.NaN/Infinity 序列化为合法 JSON 字符串（浏览器 JSON.parse 兼容）
+        var sseField = typeof(ClearVision.Product.Desktop.Endpoints.VisionAgentV2Endpoints)
+            .GetField("SseJsonOptions", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        sseField.Should().NotBeNull();
+        var sseOptions = (JsonSerializerOptions)sseField!.GetValue(null)!;
+        var serialized = JsonSerializer.Serialize(new { a = double.NaN, b = double.PositiveInfinity, c = float.NegativeInfinity, d = 0.91 }, sseOptions);
+        serialized.Should().Contain("\"a\":\"NaN\"").And.Contain("\"b\":\"Infinity\"").And.Contain("\"c\":\"-Infinity\"");
+        using var strictDoc = JsonDocument.Parse(serialized);
+        strictDoc.RootElement.GetProperty("a").GetString().Should().Be("NaN");
+        strictDoc.RootElement.GetProperty("d").GetDouble().Should().BeApproximately(0.91, 1e-6);
+    }
 }

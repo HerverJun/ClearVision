@@ -15,12 +15,49 @@ namespace ClearVision.Product.Desktop.Endpoints;
 /// </summary>
 public static class VisionAgentV2Endpoints
 {
-    private static readonly JsonSerializerOptions SseJsonOptions = new()
+    private static readonly JsonSerializerOptions SseJsonOptions = CreateSseJsonOptions();
+
+    private static JsonSerializerOptions CreateSseJsonOptions()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = false,
-        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
-    };
+        var options = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = false
+        };
+        // 严禁输出非 RFC 8259 的裸 NaN/Infinity（会导致浏览器 JSON.parse 失败丢弃整条 done 事件），
+        // 改为统一序列化为合法 JSON 字符串（"NaN"/"Infinity"/"-Infinity"）以兼顾零崩溃与前端兼容。
+        options.Converters.Add(new SanitizingDoubleJsonConverter());
+        options.Converters.Add(new SanitizingSingleJsonConverter());
+        return options;
+    }
+
+    private sealed class SanitizingDoubleJsonConverter : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        {
+            if (double.IsFinite(value))
+                writer.WriteNumberValue(value);
+            else
+                writer.WriteStringValue(double.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity");
+        }
+    }
+
+    private sealed class SanitizingSingleJsonConverter : JsonConverter<float>
+    {
+        public override float Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.GetSingle();
+
+        public override void Write(Utf8JsonWriter writer, float value, JsonSerializerOptions options)
+        {
+            if (float.IsFinite(value))
+                writer.WriteNumberValue(value);
+            else
+                writer.WriteStringValue(float.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity");
+        }
+    }
 
     public static IEndpointRouteBuilder MapVisionAgentV2Endpoints(this IEndpointRouteBuilder app)
     {
@@ -52,7 +89,7 @@ public static class VisionAgentV2Endpoints
                     operatorCount = managed.State.CurrentFlow?.Operators.Count ?? 0
                 });
             }
-            catch (ArgumentException ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException)
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
@@ -150,18 +187,13 @@ public static class VisionAgentV2Endpoints
                 {
                     imageId = artifact.ImageId,
                     fileName = artifact.NodeName,
-                    filePath = artifact.FilePath,
                     width = artifact.Width,
                     height = artifact.Height,
                     role = artifact.Role.ToString(),
                     imageUrl = $"/api/ai-v2/sessions/{sessionId}/images/{artifact.ImageId}"
                 });
             }
-            catch (ArgumentException ex)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-            catch (InvalidOperationException ex)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FileNotFoundException or DirectoryNotFoundException or JsonException)
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
@@ -379,9 +411,13 @@ public static class VisionAgentV2Endpoints
                 ".jpg" or ".jpeg" => "image/jpeg",
                 ".bmp" => "image/bmp",
                 ".webp" => "image/webp",
-                _ => "image/png"
+                ".tif" or ".tiff" => "image/tiff",
+                ".gif" => "image/gif",
+                ".png" => "image/png",
+                _ => "application/octet-stream"
             };
 
+            httpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
             return Results.File(artifact.FilePath, contentType);
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);

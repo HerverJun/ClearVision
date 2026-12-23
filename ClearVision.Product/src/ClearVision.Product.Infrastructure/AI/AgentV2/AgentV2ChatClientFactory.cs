@@ -39,7 +39,24 @@ public static class AgentV2ChatClientFactory
                 $"Agent V2 当前仅启用 openai_compatible 协议（支持 responses 与 chat_completions），当前模型协议为 '{protocol}'。");
         }
 
-        var apiKey = string.IsNullOrWhiteSpace(config.ApiKey) ? "no-key" : config.ApiKey.Trim();
+        if (string.IsNullOrWhiteSpace(config.BaseUrl))
+        {
+            var requiresExplicitBaseUrl =
+                !string.IsNullOrWhiteSpace(config.ProviderId) ||
+                !string.Equals((config.Provider ?? string.Empty).Trim(), "OpenAI", StringComparison.OrdinalIgnoreCase);
+            if (requiresExplicitBaseUrl)
+            {
+                throw new InvalidOperationException(
+                    "未配置上游连接地址 (BaseUrl)，已阻止向公网默认地址外发请求，请先在 AI 设置中填写有效的 BaseUrl。");
+            }
+        }
+        else if (!AiEndpointResolver.TryValidateHttpBaseUrl(config.BaseUrl, allowEmpty: false, out var urlError))
+        {
+            throw new InvalidOperationException(urlError);
+        }
+
+        var rawApiKey = config.ApiKey?.Trim() ?? string.Empty;
+        var apiKey = string.IsNullOrEmpty(rawApiKey) ? "no-key" : rawApiKey;
         var endpoint = NormalizeOpenAiBaseEndpoint(config.BaseUrl);
         var wireApi = AiModelConfig.NormalizeWireApi(config.WireApi);
         var clientOptions = new OpenAIClientOptions
@@ -53,12 +70,16 @@ public static class AgentV2ChatClientFactory
             config.ExtraHeaders is { Count: > 0 } ||
             config.ExtraQuery is { Count: > 0 } ||
             config.ExtraBody is { Count: > 0 } ||
+            string.IsNullOrEmpty(rawApiKey) ||
+            string.Equals(config.AuthMode, AiModelConfig.AuthModeNone, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(config.AuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase) ||
             HasExplicitReasoningOverride(config);
 
         if (needsPipelinePolicy)
         {
-            clientOptions.AddPolicy(new ModelConfigPipelinePolicy(config, wireApi), PipelinePosition.PerCall);
+            // 必须挂载在 BeforeTransport（位于 OpenAI SDK 内部 ApiKeyAuthenticationPolicy 之后），
+            // 否则自定义 Authorization / header_key / none 模式会被 SDK 后置鉴权覆写回 Bearer 头。
+            clientOptions.AddPolicy(new ModelConfigPipelinePolicy(config, wireApi), PipelinePosition.BeforeTransport);
         }
 
         var openAiClient = new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
@@ -130,12 +151,23 @@ public static class AgentV2ChatClientFactory
 
         private void ApplyOverrides(PipelineRequest request)
         {
-            if (string.Equals(_config.AuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase) &&
-                !string.IsNullOrWhiteSpace(_config.AuthHeaderName) &&
-                !string.IsNullOrWhiteSpace(_config.ApiKey))
+            var rawKey = _config.ApiKey?.Trim() ?? string.Empty;
+            if (string.Equals(_config.AuthMode, AiModelConfig.AuthModeNone, StringComparison.OrdinalIgnoreCase))
             {
                 request.Headers.Remove("Authorization");
-                request.Headers.Set(_config.AuthHeaderName.Trim(), _config.ApiKey.Trim());
+            }
+            else if (string.Equals(_config.AuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase))
+            {
+                request.Headers.Remove("Authorization");
+                if (!string.IsNullOrWhiteSpace(_config.AuthHeaderName) && !string.IsNullOrEmpty(rawKey))
+                {
+                    request.Headers.Set(_config.AuthHeaderName.Trim(), rawKey);
+                }
+            }
+            else if (string.IsNullOrEmpty(rawKey))
+            {
+                // 内网免密模型（如 vLLM/Ollama）未填写 ApiKey 时清除 SDK 占位 Authorization: Bearer no-key
+                request.Headers.Remove("Authorization");
             }
 
             if (_config.ExtraHeaders != null)

@@ -3373,6 +3373,13 @@ public class FlowExecutionService : IFlowExecutionEngine, IFlowDefinitionValidat
             DebugSessionId = options.DebugSessionId
         };
 
+        // 调试与沙盒执行必须在隔离的 VariableContextScope 中运行，严禁篡改全局产线 CycleCount 与运行态变量
+        using var variableScope = _variableContext.BeginScope(new VariableContextScope(
+            flow.Id,
+            _projectVariableContextAccessor.Current?.RunId ?? options.DebugSessionId,
+            "debug-flow-run",
+            SessionId: options.DebugSessionId));
+
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         ConcurrentDictionary<Guid, Dictionary<string, object>>? operatorOutputs = null;
         var replayedBareMats = new List<Mat>();

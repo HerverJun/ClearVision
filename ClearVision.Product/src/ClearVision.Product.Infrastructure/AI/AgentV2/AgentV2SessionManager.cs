@@ -120,15 +120,10 @@ public sealed class AgentV2SessionManager
         if (!string.IsNullOrWhiteSpace(imageId))
         {
             var trimmed = imageId.Trim();
+            // 仅允许绑定当前会话仍保留的未删除样本图（禁止回退 ImageIndex 绕过 DELETE）
             if (managed.State.SessionSampleImages.TryGetValue(trimmed, out var sessionImg) && File.Exists(sessionImg.FilePath))
             {
                 artifact = sessionImg;
-            }
-            else if (managed.State.ImageIndex.TryGetValue(trimmed, out var histImg) &&
-                     histImg.Role == AgentV2ImageRole.Input &&
-                     File.Exists(histImg.FilePath))
-            {
-                artifact = histImg;
             }
         }
         else if (managed.State.TryResolveSessionSampleImage(null, out var defaultImg, out _))
@@ -143,7 +138,15 @@ public sealed class AgentV2SessionManager
 
         if (!string.IsNullOrWhiteSpace(artifact.OriginalSourcePath) && File.Exists(artifact.OriginalSourcePath))
         {
-            return (true, Path.GetFullPath(artifact.OriginalSourcePath), "original_file", artifact, null);
+            try
+            {
+                ValidateLocalImagePath(artifact.OriginalSourcePath);
+                return (true, Path.GetFullPath(artifact.OriginalSourcePath), "original_file", artifact, null);
+            }
+            catch (ArgumentException)
+            {
+                // 原始路径已不满足本地图像安全约束（如被替换为非图片或符号链接），不直接回填，降级使用受管缓存图
+            }
         }
 
         if (!File.Exists(artifact.FilePath))
@@ -200,8 +203,13 @@ public sealed class AgentV2SessionManager
             var flowSynchronized = false;
             string? resolvedHash = canvasFlowHash;
 
-            if (appliedFlow is { ValueKind: JsonValueKind.Object })
+            if (appliedFlow.HasValue && appliedFlow.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
+                if (!HasValidFlowOperatorsArray(appliedFlow.Value))
+                {
+                    return false;
+                }
+
                 AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(appliedFlow, _operatorFactory, managed.State);
                 resolvedHash = ResolveCanvasHash(canvasFlowHash, appliedFlow);
                 flowSynchronized = true;
@@ -240,6 +248,31 @@ public sealed class AgentV2SessionManager
         return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
     }
 
+    private static readonly HashSet<string> AllowedLocalImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"
+    };
+
+    private static bool HasValidFlowOperatorsArray(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        foreach (var prop in element.EnumerateObject())
+        {
+            if ((string.Equals(prop.Name, "operators", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(prop.Name, "nodes", StringComparison.OrdinalIgnoreCase)) &&
+                prop.Value.ValueKind == JsonValueKind.Array)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void ValidateLocalImagePath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -252,6 +285,37 @@ public sealed class AgentV2SessionManager
             trimmed.StartsWith("//", StringComparison.Ordinal))
         {
             throw new ArgumentException("不允许使用 UNC 网络路径作为本地样本图。", nameof(path));
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(trimmed);
+        }
+        catch (Exception ex)
+        {
+            throw new ArgumentException($"本地样本图路径无效: {ex.Message}", nameof(path));
+        }
+
+        var ext = Path.GetExtension(fullPath);
+        if (string.IsNullOrWhiteSpace(ext) || !AllowedLocalImageExtensions.Contains(ext))
+        {
+            throw new ArgumentException("仅支持本地图像文件（PNG/JPG/JPEG/BMP/WEBP/TIF/TIFF）。", nameof(path));
+        }
+
+        if (Directory.Exists(fullPath))
+        {
+            throw new ArgumentException("样本图路径不能是目录。", nameof(path));
+        }
+
+        if (File.Exists(fullPath))
+        {
+            var attrs = File.GetAttributes(fullPath);
+            var info = new FileInfo(fullPath);
+            if ((attrs & FileAttributes.ReparsePoint) != 0 || !string.IsNullOrEmpty(info.LinkTarget))
+            {
+                throw new ArgumentException("不允许使用符号链接或重解析点作为本地样本图。", nameof(path));
+            }
         }
     }
 
@@ -528,9 +592,18 @@ public sealed class AgentV2SessionManager
                     summaryFallbackError = await RunFinalSummaryFallbackAsync(
                         managed,
                         selectedModel,
+                        userMessageText,
+                        useIsolatedSession: endedWithUnexecutedTool,
                         textBuilder,
                         channel.Writer,
                         linkedCts.Token);
+                }
+
+                // 若主循环因未执行悬空 tool_calls 结束，底层 AgentSession 末尾残留未配对 assistant(tool_calls)；
+                // 必须清理底层对话会话（保留当前流程草稿、参数变更与试跑记录），避免下一轮发往严格 OpenAI 网关必报 HTTP 400。
+                if (endedWithUnexecutedTool)
+                {
+                    managed.ResetConversationSession();
                 }
 
                 var newParamChanges = managed.State.ParameterChanges.Skip(beforeParamCount).ToList();
@@ -686,6 +759,8 @@ public sealed class AgentV2SessionManager
     private static async Task<string?> RunFinalSummaryFallbackAsync(
         ManagedAgentSession managed,
         AiModelConfig selectedModel,
+        string userMessageText,
+        bool useIsolatedSession,
         StringBuilder textBuilder,
         ChannelWriter<AgentV2ProgressEvent> writer,
         CancellationToken cancellationToken)
@@ -710,7 +785,7 @@ public sealed class AgentV2SessionManager
                     }
                 });
 
-            var summaryPrompt = BuildFinalSummaryPrompt(managed.State);
+            var summaryPrompt = BuildFinalSummaryPrompt(managed.State, userMessageText, useIsolatedSession);
             if (textBuilder.Length > 0 && textBuilder[^1] != '\n')
             {
                 const string sep = "\n\n";
@@ -718,8 +793,13 @@ public sealed class AgentV2SessionManager
                 writer.TryWrite(new AgentV2ProgressEvent("text_delta", sep));
             }
 
+            // 若主会话末尾残留未执行的悬空 tool_calls，严禁向该毒化会话追加 User 消息（严格网关必返 400），
+            // 改用一次性干净会话基于权威草稿与真实试跑摘要收口。
+            var targetSession = useIsolatedSession || managed.AgentSession == null
+                ? await summaryAgent.CreateSessionAsync(cancellationToken)
+                : managed.AgentSession;
             var promptMsg = new AiChatMessage(ChatRole.User, [new TextContent(summaryPrompt)]);
-            await foreach (var update in summaryAgent.RunStreamingAsync(promptMsg, managed.AgentSession!, cancellationToken: cancellationToken))
+            await foreach (var update in summaryAgent.RunStreamingAsync(promptMsg, targetSession, cancellationToken: cancellationToken))
             {
                 if (!string.IsNullOrEmpty(update.Text))
                 {
@@ -740,10 +820,14 @@ public sealed class AgentV2SessionManager
         }
     }
 
-    private static string BuildFinalSummaryPrompt(AgentV2SessionState state)
+    private static string BuildFinalSummaryPrompt(AgentV2SessionState state, string userMessageText, bool includeUserPromptContext)
     {
         var sb = new StringBuilder();
         sb.AppendLine("[系统收口指令：本轮工具调用已结束，禁止再调用或宣布后续工具操作。请基于下方当前实际生效的流程与最近一次真实试跑结果，立即向用户输出完整、诚实的最终三段式总结（【实测结果】【最终流程与生效参数】【验证状态与说明】）：]");
+        if (includeUserPromptContext && !string.IsNullOrWhiteSpace(userMessageText))
+        {
+            sb.AppendLine($"- 用户本轮目标：{userMessageText.Trim()}");
+        }
 
         if (state.CurrentFlow != null)
         {

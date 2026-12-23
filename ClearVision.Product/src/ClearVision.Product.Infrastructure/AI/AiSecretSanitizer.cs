@@ -4,24 +4,32 @@ namespace ClearVision.Product.Infrastructure.AI;
 
 public static class AiSecretSanitizer
 {
+    private static readonly Regex UrlBasicAuthRegex = new(
+        @"(?i)(https?://)([^:@/\s]+):([^@/\s]+)@",
+        RegexOptions.Compiled);
+
     private static readonly Regex BearerRegex = new(
-        @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
+        @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{4,}",
+        RegexOptions.Compiled);
+
+    private static readonly Regex BareApiKeyRegex = new(
+        @"(?<![A-Za-z0-9_-])(sk-proj-[A-Za-z0-9_-]{8,}|sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,})(?![A-Za-z0-9_-])",
         RegexOptions.Compiled);
 
     private static readonly Regex HeaderSecretRegex = new(
-        @"(?i)\b(authorization|x-api-key|api-key|apikey|api_key|token|access_token|refresh_token)\b\s*[:=]\s*[""']?[^""'\s,;{}]+",
+        @"(?i)\b(authorization|x-api-key|ocp-apim-subscription-key|x-auth-token|x-custom-auth|api-key|apikey|api_key|token|access_token|refresh_token|client_secret|client-secret|secret|password)\b\s*[:=]\s*[""']?[^""'\s,;{}&#]+",
         RegexOptions.Compiled);
 
     private static readonly Regex JsonSecretRegex = new(
-        @"(?i)(""?(apiKey|api_key|apikey|authorization|x-api-key|api-key|token|accessToken|refreshToken)""?\s*:\s*)""[^""]*""",
+        @"(?i)(""?(apiKey|api_key|apikey|authorization|x-api-key|ocp-apim-subscription-key|api-key|token|accessToken|refreshToken|client_secret|clientSecret|secret|password)""?\s*:\s*)""[^""]*""",
         RegexOptions.Compiled);
 
     private static readonly Regex QuerySecretRegex = new(
-        @"(?i)([?&](api_key|apikey|apiKey|key|token|access_token|signature|sig)=)[^&#\s]+",
+        @"(?i)([?&](api_key|api-key|apikey|apiKey|key|token|access_token|client_secret|secret|password|signature|sig)=)[^&#\s]+",
         RegexOptions.Compiled);
 
     private static readonly Regex TokenPathRegex = new(
-        @"(?i)/(sk-[A-Za-z0-9_-]{8,}|key-[A-Za-z0-9_-]{8,}|token-[A-Za-z0-9_-]{8,}|[A-Za-z0-9_-]{24,})(?=/|$)",
+        @"(?i)/(sk-[A-Za-z0-9_-]{8,}|key-[A-Za-z0-9_-]{8,}|token-[A-Za-z0-9_-]{8,}|pat-[A-Za-z0-9_-]{8,})(?=/|$)",
         RegexOptions.Compiled);
 
     public static string Redact(string? value)
@@ -30,16 +38,18 @@ public static class AiSecretSanitizer
             return string.Empty;
 
         var sanitized = value;
+        sanitized = UrlBasicAuthRegex.Replace(sanitized, "$1$2:<redacted>@");
+        sanitized = QuerySecretRegex.Replace(sanitized, "$1<redacted>");
         sanitized = BearerRegex.Replace(sanitized, "Bearer <redacted>");
+        sanitized = JsonSecretRegex.Replace(sanitized, "$1\"<redacted>\"");
         sanitized = HeaderSecretRegex.Replace(sanitized, match =>
         {
             var separator = match.Value.Contains('=') ? "=" : ":";
             var name = match.Value.Split(separator[0], 2)[0].Trim();
             return $"{name}{separator}<redacted>";
         });
-        sanitized = JsonSecretRegex.Replace(sanitized, "$1\"<redacted>\"");
-        sanitized = QuerySecretRegex.Replace(sanitized, "$1<redacted>");
         sanitized = TokenPathRegex.Replace(sanitized, "/<redacted-token>");
+        sanitized = BareApiKeyRegex.Replace(sanitized, "<redacted>");
         return sanitized;
     }
 

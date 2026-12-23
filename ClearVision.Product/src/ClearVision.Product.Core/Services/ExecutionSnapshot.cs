@@ -112,30 +112,31 @@ public static class ExecutionSideEffectCatalog
 
     public static ExecutionSideEffect GetCapabilities(Operator @operator)
     {
+        var resolvedType = OperatorTypeAliasResolver.Resolve(@operator.Type);
         var capabilities = ExecutionSideEffect.None;
-        if (FileReadOperators.Contains(@operator.Type) || RequiresOptionalFileRead(@operator))
+        if (FileReadOperators.Contains(resolvedType) || RequiresOptionalFileRead(@operator, resolvedType))
         {
             capabilities |= ExecutionSideEffect.FileRead;
         }
 
-        if (NetworkWriteOperators.Contains(@operator.Type))
+        if (NetworkWriteOperators.Contains(resolvedType))
         {
             capabilities |= ExecutionSideEffect.NetworkWrite;
         }
 
-        if (DeviceWriteOperators.Contains(@operator.Type))
+        if (DeviceWriteOperators.Contains(resolvedType))
         {
             capabilities |= ExecutionSideEffect.DeviceWrite;
         }
 
-        if (@operator.Type == OperatorType.ImageSave || @operator.Type == OperatorType.TextSave ||
-            (@operator.Type == OperatorType.ResultOutput && ReadBool(@operator, "SaveToFile")) ||
-            RequiresAnomalyDetectionFileWrite(@operator))
+        if (resolvedType == OperatorType.ImageSave || resolvedType == OperatorType.TextSave ||
+            (resolvedType == OperatorType.ResultOutput && ReadBool(@operator, "SaveToFile")) ||
+            RequiresAnomalyDetectionFileWrite(@operator, resolvedType))
         {
             capabilities |= ExecutionSideEffect.FileWrite;
         }
 
-        if (@operator.Type == OperatorType.ImageAcquisition)
+        if (resolvedType == OperatorType.ImageAcquisition)
         {
             var sourceType = ReadString(@operator, "SourceType", "sourceType");
             if (string.Equals(NormalizeOption(sourceType), "Camera", StringComparison.OrdinalIgnoreCase))
@@ -148,7 +149,7 @@ public static class ExecutionSideEffectCatalog
             }
         }
 
-        if (@operator.Type is OperatorType.VariableWrite or OperatorType.VariableIncrement)
+        if (resolvedType is OperatorType.VariableWrite or OperatorType.VariableIncrement or OperatorType.CycleCounter)
         {
             capabilities |= ExecutionSideEffect.StateWrite;
         }
@@ -156,9 +157,9 @@ public static class ExecutionSideEffectCatalog
         return capabilities;
     }
 
-    private static bool RequiresAnomalyDetectionFileWrite(Operator @operator)
+    private static bool RequiresAnomalyDetectionFileWrite(Operator @operator, OperatorType resolvedType)
     {
-        if (@operator.Type != OperatorType.AnomalyDetection)
+        if (resolvedType != OperatorType.AnomalyDetection)
         {
             return false;
         }
@@ -173,9 +174,9 @@ public static class ExecutionSideEffectCatalog
                HasValue(@operator, "SaveFeatureBankPath", "FeatureBankPath", "ModelId");
     }
 
-    private static bool RequiresOptionalFileRead(Operator @operator)
+    private static bool RequiresOptionalFileRead(Operator @operator, OperatorType resolvedType)
     {
-        if (@operator.Type == OperatorType.EdgeDetection)
+        if (resolvedType == OperatorType.EdgeDetection)
         {
             return string.Equals(
                        NormalizeOption(ReadString(@operator, "Method")),
@@ -184,7 +185,7 @@ public static class ExecutionSideEffectCatalog
                    HasValue(@operator, "EdgeModelPath", "EdgeModelId", "ModelCatalogPath");
         }
 
-        if (@operator.Type == OperatorType.OcrRecognition)
+        if (resolvedType == OperatorType.OcrRecognition)
         {
             return HasValue(@operator, "ModelPath");
         }
@@ -584,6 +585,15 @@ public static class ExecutionFlowIdentity
                     parameter.Options?.Select(option => new ParameterOption { Label = option.Label, Value = option.Value }).ToList());
                 cloneParameter.SetValue(CloneParameterValue(parameter.Value));
                 cloneOperator.AddParameter(cloneParameter);
+            }
+
+            if (sourceOperator.Metadata is { Count: > 0 })
+            {
+                cloneOperator.Metadata = new Dictionary<string, object?>(sourceOperator.Metadata.Count);
+                foreach (var (metaKey, metaValue) in sourceOperator.Metadata)
+                {
+                    cloneOperator.Metadata[metaKey] = CloneParameterValue(metaValue);
+                }
             }
 
             clone.AddOperator(cloneOperator);

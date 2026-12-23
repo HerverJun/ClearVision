@@ -394,6 +394,20 @@ public sealed class AgentV2FlowDraftBuilder
                 continue;
             }
 
+            if (converted is string pathStr &&
+                !string.IsNullOrWhiteSpace(pathStr) &&
+                (string.Equals(param.DataType, "file", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(param.Name, "FilePath", StringComparison.OrdinalIgnoreCase)))
+            {
+                var trimmedPath = pathStr.Trim();
+                if (trimmedPath.StartsWith(@"\\", StringComparison.Ordinal) ||
+                    trimmedPath.StartsWith("//", StringComparison.Ordinal))
+                {
+                    errors.Add($"节点 '{alias}' 参数 '{param.Name}' 不允许使用 UNC 网络路径。");
+                    continue;
+                }
+            }
+
             validated.Add((param, converted!));
         }
 
@@ -411,6 +425,12 @@ public sealed class AgentV2FlowDraftBuilder
         if (!TryToDouble(converted, out var actual))
         {
             return true;
+        }
+
+        if (!double.IsFinite(actual))
+        {
+            error = $"节点 '{alias}' 参数 '{param.Name}' 不允许非有限数值 (NaN/Infinity)。";
+            return false;
         }
 
         var minObj = metaParam?.MinValue ?? param.MinValue;
@@ -705,20 +725,38 @@ public sealed class AgentV2FlowDraftBuilder
             {
                 case "int":
                 case "integer":
-                    if (raw.ValueKind == JsonValueKind.Number && raw.TryGetInt32(out var i32))
+                    if (raw.ValueKind == JsonValueKind.Number)
                     {
-                        converted = i32;
-                        return true;
+                        if (raw.TryGetInt32(out var i32))
+                        {
+                            converted = i32;
+                            return true;
+                        }
+
+                        if (raw.TryGetDouble(out var dInt) &&
+                            double.IsFinite(dInt) &&
+                            dInt >= int.MinValue &&
+                            dInt <= int.MaxValue &&
+                            Math.Truncate(dInt) == dInt)
+                        {
+                            converted = (int)dInt;
+                            return true;
+                        }
+
+                        error = $"期望 32 位精确整数 (int)，不接受小数、溢出或非有限值，实际收到 {raw}。";
+                        return false;
                     }
-                    if (raw.ValueKind == JsonValueKind.Number && raw.TryGetDouble(out var dInt))
+                    if (raw.ValueKind == JsonValueKind.String)
                     {
-                        converted = (int)Math.Round(dInt);
-                        return true;
-                    }
-                    if (raw.ValueKind == JsonValueKind.String && int.TryParse(raw.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedInt))
-                    {
-                        converted = parsedInt;
-                        return true;
+                        var str = raw.GetString()?.Trim();
+                        if (int.TryParse(str, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedInt))
+                        {
+                            converted = parsedInt;
+                            return true;
+                        }
+
+                        error = $"期望 32 位精确整数 (int)，不接受小数、溢出或非有限值，实际收到 {raw}。";
+                        return false;
                     }
                     error = $"期望整数 (int)，实际收到 {raw}。";
                     return false;
@@ -728,15 +766,28 @@ public sealed class AgentV2FlowDraftBuilder
                 case "number":
                     if (raw.ValueKind == JsonValueKind.Number && raw.TryGetDouble(out var dbl))
                     {
+                        if (!double.IsFinite(dbl))
+                        {
+                            error = $"期望有限数值 (double)，不允许 NaN 或 Infinity，实际收到 {raw}。";
+                            return false;
+                        }
+
                         converted = dbl;
                         return true;
                     }
-                    if (raw.ValueKind == JsonValueKind.String && double.TryParse(raw.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsedDbl))
+                    if (raw.ValueKind == JsonValueKind.String &&
+                        double.TryParse(raw.GetString(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var parsedDbl))
                     {
+                        if (!double.IsFinite(parsedDbl))
+                        {
+                            error = $"期望有限数值 (double)，不允许 NaN 或 Infinity，实际收到 {raw}。";
+                            return false;
+                        }
+
                         converted = parsedDbl;
                         return true;
                     }
-                    error = $"期望数值 (double)，实际收到 {raw}。";
+                    error = $"期望有限数值 (double)，实际收到 {raw}。";
                     return false;
 
                 case "bool":
