@@ -3,7 +3,6 @@ export type TcpEncoding = 'UTF8' | 'ASCII' | 'GBK' | 'HEX';
 export type TcpFrameMode = 'Raw' | 'Line' | 'FixedLength' | 'Hex';
 export type TcpLineEnding = 'None' | 'CR' | 'LF' | 'CRLF';
 
-export const TCP_PROFILE_MODES: readonly TcpProfileMode[] = ['Client', 'Server'];
 export const TCP_ENCODINGS: readonly TcpEncoding[] = ['UTF8', 'ASCII', 'GBK', 'HEX'];
 export const TCP_FRAME_MODES: readonly TcpFrameMode[] = ['Raw', 'Line', 'FixedLength', 'Hex'];
 export const TCP_LINE_ENDINGS: readonly TcpLineEnding[] = ['None', 'CR', 'LF', 'CRLF'];

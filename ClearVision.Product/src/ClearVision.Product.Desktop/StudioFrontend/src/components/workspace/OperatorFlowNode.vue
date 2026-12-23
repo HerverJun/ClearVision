@@ -187,6 +187,7 @@ const cardStateClass = computed(() => {
 </script>
 
 <template>
+  <!-- Keep cv-vf-node class as mainline E2E smoke selector hook -->
   <div
     class="cv-vf-node group relative w-[212px] rounded-[10px] border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
     :class="[

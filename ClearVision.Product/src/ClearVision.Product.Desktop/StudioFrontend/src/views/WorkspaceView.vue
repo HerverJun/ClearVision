@@ -276,7 +276,6 @@ const handleStructureChange = (nextFlowRev: number): void => { if (!isReadOnly.v
 const handleOperatorDropped = (operator: OperatorMetadata): void => {
   if (!isReadOnly.value) pushToast(`已拖入算子：${operator.displayName || operator.type}`, 'info', 2000);
 };
-const handleSplitterLayout = (): void => { window.requestAnimationFrame(() => canvasHostRef.value?.resizeCanvas()); };
 
 const {
   inspectorCollapsed,
@@ -295,7 +294,6 @@ const {
   inspectorPanelRef,
   previewPanelRef,
   baseStorage: safePanelStorage,
-  onLayoutChanged: handleSplitterLayout,
 });
 
 function handleAddOperator(operator: OperatorMetadata): void {
@@ -484,7 +482,6 @@ onUnmounted(() => {
           :storage="workspacePanelStorage"
           direction="horizontal"
           class="h-full w-full"
-          @layout="handleSplitterLayout"
         >
           <!-- Island 2: Collapsible Full-Height Property Inspector -->
           <SplitterPanel

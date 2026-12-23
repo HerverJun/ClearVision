@@ -9,7 +9,6 @@
   --cv-surface-hover: #e9ebee;
   --cv-border: #dfe2e6;
   --cv-border-strong: #cbd0d6;
-  --cv-canvas-dot: rgba(75, 87, 101, 0.24);
 
   --cv-fg: #202226;
   --cv-fg-muted: #5c6068;
@@ -17,9 +16,7 @@
 
   /* ClearVision signature Cinnabar brand accent */
   --cv-brand: #b6453c;
-  --cv-brand-hover: #9f3932;
   --cv-brand-soft: rgba(182, 69, 60, 0.1);
-  --cv-brand-border: rgba(182, 69, 60, 0.3);
 
   /* Primary interactive accent inherits ClearVision Cinnabar */
   --cv-action: #b6453c;
@@ -92,28 +89,10 @@
   --cv-font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --cv-font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
 
-  /* FlowCanvas cool engineering surface & minimap tokens */
+  /* FlowCanvas cool engineering surface tokens */
   --flow-canvas-background: #eef0f3;
   --flow-canvas-border: #d5dae0;
-  --flow-canvas-minimap-background: rgba(247, 248, 250, 0.96);
-  --flow-canvas-minimap-border: rgba(75, 87, 101, 0.24);
   --flow-canvas-grid: rgba(75, 87, 101, 0.22);
-  --flow-canvas-node-background-start: #ffffff;
-  --flow-canvas-node-background-end: #edf0f3;
-  --flow-canvas-node-selected-start: #f7fbfd;
-  --flow-canvas-node-selected-end: #e2edf2;
-  --flow-canvas-node-border: rgba(63, 72, 83, 0.34);
-  --flow-canvas-node-text: #252b32;
-  --flow-canvas-node-muted-text: #5f6975;
-  --flow-canvas-node-shadow: rgba(37, 43, 50, 0.18);
-  --flow-canvas-node-badge-background: rgba(247, 248, 250, 0.94);
-  --flow-canvas-port-outline: #f8f9fa;
-  --flow-canvas-connection: #3f718e;
-  --flow-canvas-connection-selected: #20262d;
-  --flow-canvas-guide: #47738f;
-  --flow-canvas-minimap-viewport: rgba(182, 69, 60, 0.9);
-  --flow-canvas-minimap-selected: #20262d;
-  --flow-canvas-minimap-disabled: #8b929a;
 }
 
 :root[data-theme="dark"],
@@ -127,16 +106,13 @@
   --cv-surface-hover: #2a2e35;
   --cv-border: #2a2d33;
   --cv-border-strong: #3a3e47;
-  --cv-canvas-dot: rgba(143, 158, 174, 0.2);
 
   --cv-fg: #eceef1;
   --cv-fg-muted: #9da3ae;
   --cv-fg-subtle: #6f7580;
 
   --cv-brand: #e06a5f;
-  --cv-brand-hover: #eb7a70;
   --cv-brand-soft: rgba(224, 106, 95, 0.14);
-  --cv-brand-border: rgba(224, 106, 95, 0.36);
 
   --cv-action: #e06a5f;
   --cv-action-hover: #eb7a70;
@@ -188,23 +164,5 @@
 
   --flow-canvas-background: #111318;
   --flow-canvas-border: #2a2d33;
-  --flow-canvas-minimap-background: rgba(23, 24, 27, 0.94);
-  --flow-canvas-minimap-border: rgba(143, 158, 174, 0.26);
   --flow-canvas-grid: rgba(143, 158, 174, 0.16);
-  --flow-canvas-node-background-start: rgba(31, 35, 42, 0.95);
-  --flow-canvas-node-background-end: rgba(22, 24, 29, 0.98);
-  --flow-canvas-node-selected-start: rgba(45, 58, 72, 0.96);
-  --flow-canvas-node-selected-end: rgba(29, 39, 50, 0.99);
-  --flow-canvas-node-border: rgba(255, 255, 255, 0.15);
-  --flow-canvas-node-text: #f1f3f5;
-  --flow-canvas-node-muted-text: rgba(236, 238, 241, 0.65);
-  --flow-canvas-node-shadow: rgba(0, 0, 0, 0.42);
-  --flow-canvas-node-badge-background: rgba(20, 22, 26, 0.92);
-  --flow-canvas-port-outline: #e5e7eb;
-  --flow-canvas-connection: #75a4bf;
-  --flow-canvas-connection-selected: #ffffff;
-  --flow-canvas-guide: #75a4bf;
-  --flow-canvas-minimap-viewport: rgba(224, 106, 95, 0.9);
-  --flow-canvas-minimap-selected: #ffffff;
-  --flow-canvas-minimap-disabled: #666b72;
 }

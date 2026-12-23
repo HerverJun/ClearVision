@@ -80,46 +80,10 @@ const DEFAULT_FEATURE = Object.freeze({
     description: ''
 });
 
-export { FEATURE_STATES };
-
 export function getFeatureMeta(featureId) {
     return FEATURE_REGISTRY[featureId] || DEFAULT_FEATURE;
 }
 
 export function isFeatureEnabled(featureId) {
     return getFeatureMeta(featureId).enabled !== false;
-}
-
-export function getFeatureBadge(featureId, fallback = '') {
-    return getFeatureMeta(featureId).badge || fallback;
-}
-
-export function getFeatureDescription(featureId, fallback = '') {
-    return getFeatureMeta(featureId).description || fallback;
-}
-
-export function getFeatureButtonLabel(featureId, fallback = '') {
-    return getFeatureMeta(featureId).buttonLabel || fallback;
-}
-
-export function applyFeatureToButton(button, featureId, { fallbackLabel = '' } = {}) {
-    if (!button) {
-        return null;
-    }
-
-    const meta = getFeatureMeta(featureId);
-    const label = meta.buttonLabel || fallbackLabel;
-    if (label) {
-        button.textContent = label;
-    }
-
-    button.title = meta.title || button.title || '';
-    button.dataset.featureId = meta.id;
-    button.dataset.featureState = meta.state;
-    if (!meta.enabled) {
-        button.disabled = true;
-        button.setAttribute('aria-disabled', 'true');
-    }
-
-    return meta;
 }

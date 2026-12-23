@@ -45,8 +45,6 @@
     translateCircle,
     translatePointSequence,
     translatePolygon,
-    validatePointSequenceGeometry,
-    validatePolygonGeometry,
 } from '../../features/flow-editor/roiGeometry.mjs';
 
 function createLegacyOverlayId() {

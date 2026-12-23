@@ -30,7 +30,6 @@ const emit = defineEmits<{
 }>();
 
 const canvasId = `roi-modal-canvas-${Math.random().toString(36).slice(2, 10)}`;
-const stageRef = ref<HTMLDivElement | null>(null);
 const modalOpen = ref(false);
 const loadingImage = ref(false);
 const imageError = ref('');
@@ -39,7 +38,6 @@ const draftGeometry = ref<RoiGeometry | null>(null);
 const zoomPercent = ref<number>(100);
 
 let imageCanvas: ImageCanvas | null = null;
-let stageResizeObserver: ResizeObserver | null = null;
 let mountRafId: number | null = null;
 let canvasSessionGen = 0;
 
@@ -60,8 +58,6 @@ function disposeCanvas(): void {
     cancelAnimationFrame(mountRafId);
     mountRafId = null;
   }
-  stageResizeObserver?.disconnect();
-  stageResizeObserver = null;
   imageCanvas?.destroy();
   imageCanvas = null;
   loadingImage.value = false;
@@ -114,11 +110,6 @@ async function mountCanvasSession(): Promise<void> {
       zoomPercent.value = Math.max(1, Math.round((state.scale || 1) * 100));
     },
   });
-
-  if (typeof ResizeObserver !== 'undefined' && stageRef.value) {
-    stageResizeObserver = new ResizeObserver(() => imageCanvas?.resize());
-    stageResizeObserver.observe(stageRef.value);
-  }
 
   loadingImage.value = true;
   try {
@@ -316,7 +307,7 @@ onBeforeUnmount(() => disposeCanvas());
             </div>
           </div>
 
-          <div ref="stageRef" class="relative flex-1 min-h-0 w-full overflow-hidden bg-stage-bg" data-testid="roi-modal-stage">
+          <div class="relative flex-1 min-h-0 w-full overflow-hidden bg-stage-bg" data-testid="roi-modal-stage">
             <canvas v-if="modalOpen && imageSrc" :id="canvasId" class="block h-full w-full" data-testid="roi-editor-canvas" />
 
             <div

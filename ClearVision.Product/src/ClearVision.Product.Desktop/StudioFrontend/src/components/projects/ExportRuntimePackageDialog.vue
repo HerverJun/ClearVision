@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import {
   DialogRoot,
   DialogPortal,
@@ -48,10 +48,19 @@ const errorMessage = ref('');
 const validationIssues = ref<RuntimePackageValidationIssueDto[]>([]);
 const exportResult = ref<ExportRuntimePackageResponse | null>(null);
 const copiedField = ref<string | null>(null);
+let copiedResetTimer: number | null = null;
+
+function clearCopiedResetTimer(): void {
+  if (copiedResetTimer !== null) {
+    window.clearTimeout(copiedResetTimer);
+    copiedResetTimer = null;
+  }
+}
 
 watch(
   () => props.open,
   (isOpen) => {
+    clearCopiedResetTimer();
     if (!isOpen) return;
     targetRootDirectory.value = '';
     registerForStationDeployment.value = true;
@@ -62,6 +71,10 @@ watch(
     copiedField.value = null;
   }
 );
+
+onBeforeUnmount(() => {
+  clearCopiedResetTimer();
+});
 
 function handleOpenChange(nextOpen: boolean): void {
   if (submitting.value && !nextOpen) return;
@@ -74,7 +87,9 @@ async function copyText(field: string, value: string | null | undefined): Promis
     await navigator.clipboard.writeText(value);
     copiedField.value = field;
     pushToast('已复制到剪贴板', 'success');
-    window.setTimeout(() => {
+    clearCopiedResetTimer();
+    copiedResetTimer = window.setTimeout(() => {
+      copiedResetTimer = null;
       if (copiedField.value === field) copiedField.value = null;
     }, 1500);
   } catch {
