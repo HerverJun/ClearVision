@@ -295,11 +295,12 @@ public static class VisionAgentV2Endpoints
         })
         .RequireClearVisionPermission(ClearVisionPermissionPolicies.CanEditProject);
 
-        group.MapPost("/sessions/{sessionId}/applied", (
+        group.MapPost("/sessions/{sessionId}/applied", async (
             string sessionId,
             MarkAppliedRequest? req,
             HttpContext httpContext,
-            AgentV2SessionManager manager) =>
+            AgentV2SessionManager manager,
+            CancellationToken ct) =>
         {
             var ownerUserId = ResolveCurrentOwnerUserId(httpContext);
             var managed = manager.GetSession(sessionId, ownerUserId);
@@ -308,10 +309,17 @@ public static class VisionAgentV2Endpoints
                 return Results.NotFound(new { error = "会话不存在或已过期。" });
             }
 
-            manager.MarkFlowApplied(managed, req?.ProjectId, req?.CanvasFlowHash, req?.AppliedFlow);
+            var synced = await manager.MarkFlowAppliedAsync(
+                managed,
+                req?.ProjectId,
+                req?.CanvasFlowHash,
+                req?.AppliedFlow,
+                req?.ExpectedTurnSequence,
+                ct);
             return Results.Ok(new
             {
                 ok = true,
+                synced,
                 projectId = managed.State.BoundProjectId,
                 hasUnappliedDraft = managed.State.HasUnappliedDraft
             });
@@ -465,5 +473,6 @@ public static class VisionAgentV2Endpoints
         public string? ProjectId { get; set; }
         public string? CanvasFlowHash { get; set; }
         public JsonElement? AppliedFlow { get; set; }
+        public int? ExpectedTurnSequence { get; set; }
     }
 }

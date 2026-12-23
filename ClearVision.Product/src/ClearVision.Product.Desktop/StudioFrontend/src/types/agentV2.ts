@@ -123,6 +123,7 @@ export interface AgentV2DonePayload {
   assistantText: string;
   completionStatus?: AgentV2CompletionStatus;
   completionNotice?: string | null;
+  turnSequence?: number;
   toolIterationsUsed?: number;
   maxToolIterations?: number;
 }

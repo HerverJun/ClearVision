@@ -140,10 +140,13 @@ public sealed class ToolImageObservationDelegatingChatClient : DelegatingChatCli
         // 始终复制新列表，严禁原地篡改 FunctionInvokingChatClient 内部消息集合
         var list = new List<AiChatMessage>(messages);
 
-        // 先对历史工具观察图应用滑动窗口，保留原样本图和最近 N 条沙盒结果图
+        // 先对历史上已存在对话中的工具观察图应用滑动窗口，保留原样本图和最近 N 条沙盒结果图
         PruneOlderToolObservationImages(list);
 
-        var observationContents = BuildPendingVisualObservationContents();
+        // 先将新产出的沙盒图出队编码并加入本轮保留观察缓存（仅首次出队时 emit vision_image_sent），
+        // 再把保留缓存按最近 2 张滑动窗口合并进本次请求（不原地篡改上游 messages 列表，且跨非图像工具调用不丢失）
+        DrainPendingObservationsIntoCache();
+        var observationContents = BuildRetainedVisualObservationContents();
 
         // 若已触发迭代上限导致框架剥离 Tools，附带明确收口指令，防止模型继续输出“我再去改参试跑”后截断
         if (_tracker != null && !hasTools && _tracker.HitToolsStrippedFinalPass)
@@ -169,33 +172,20 @@ public sealed class ToolImageObservationDelegatingChatClient : DelegatingChatCli
         return list;
     }
 
-    private List<AIContent> BuildPendingVisualObservationContents()
+    private void DrainPendingObservationsIntoCache()
     {
-        var contents = new List<AIContent>();
         if (_sessionState.PendingVisualObservations.IsEmpty)
         {
-            return contents;
+            return;
         }
 
-        var pending = new List<AgentV2ImageArtifact>();
         while (_sessionState.PendingVisualObservations.TryDequeue(out var artifact))
         {
-            if (File.Exists(artifact.FilePath))
+            if (!File.Exists(artifact.FilePath))
             {
-                pending.Add(artifact);
+                continue;
             }
-        }
 
-        if (pending.Count == 0)
-        {
-            return contents;
-        }
-
-        contents.Add(new TextContent(
-            $"{ToolObservationPrefix}，请仔细观察图中的目标、标注框/轮廓及可能存在的误检或漏检，再决定下一步是修改参数重跑还是结束回答："));
-
-        foreach (var artifact in pending)
-        {
             var jpegBytes = EncodeForVisionModel(artifact.FilePath, out var encodedWidth, out var encodedHeight);
             if (jpegBytes == null || jpegBytes.Length == 0)
             {
@@ -210,9 +200,12 @@ public sealed class ToolImageObservationDelegatingChatClient : DelegatingChatCli
                 _ => artifact.Role.ToString()
             };
 
-            contents.Add(new TextContent(
-                $"[图像 role={roleText} | run=#{artifact.RunIndex} | node={artifact.NodeName}({artifact.NodeAlias}, {artifact.OperatorType}) | key={artifact.SourceKey} | size={artifact.Width}x{artifact.Height} -> sent={encodedWidth}x{encodedHeight} | 说明={artifact.Note}]"));
-            contents.Add(new DataContent(jpegBytes, "image/jpeg"));
+            _sessionState.AddRetainedTurnObservation(new AgentV2RetainedVisualObservation(
+                artifact,
+                roleText,
+                jpegBytes,
+                encodedWidth,
+                encodedHeight));
 
             _sessionState.RecordDeliveredImage(artifact);
             var ev = new AgentV2ProgressEvent(
@@ -222,10 +215,35 @@ public sealed class ToolImageObservationDelegatingChatClient : DelegatingChatCli
             _onProgress?.Invoke(ev);
             _sessionState.EmitProgress(ev);
         }
+    }
 
-        if (contents.Count <= 1)
+    private List<AIContent> BuildRetainedVisualObservationContents()
+    {
+        var contents = new List<AIContent>();
+        var retained = _sessionState.GetRetainedTurnObservationsSnapshot();
+        if (retained.Count == 0)
         {
-            contents.Clear();
+            return contents;
+        }
+
+        contents.Add(new TextContent(
+            $"{ToolObservationPrefix}，请仔细观察图中的目标、标注框/轮廓及可能存在的误检或漏检，再决定下一步是修改参数重跑还是结束回答："));
+
+        var keepStart = Math.Max(0, retained.Count - MaxRetainedToolObservationImages);
+        for (var i = 0; i < retained.Count; i++)
+        {
+            var entry = retained[i];
+            var artifact = entry.Artifact;
+            var metaLine = $"[图像 role={entry.RoleText} | run=#{artifact.RunIndex} | node={artifact.NodeName}({artifact.NodeAlias}, {artifact.OperatorType}) | key={artifact.SourceKey} | size={artifact.Width}x{artifact.Height} -> sent={entry.EncodedWidth}x{entry.EncodedHeight} | 说明={artifact.Note}]";
+            contents.Add(new TextContent(metaLine));
+            if (i < keepStart)
+            {
+                contents.Add(new TextContent(ArchivedImagePlaceholder));
+            }
+            else
+            {
+                contents.Add(new DataContent(entry.JpegBytes, "image/jpeg"));
+            }
         }
 
         return contents;

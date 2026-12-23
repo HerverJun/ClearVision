@@ -108,7 +108,7 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     ]);
     expect(calls).toEqual(['POST /ai-v2/sessions/sess-bind/bind-sample-image', 'PUT /projects/p-1/flow', 'POST /ai-v2/sessions/sess-bind/applied']);
 
-    // 等待 bind-sample-image 期间从工程 p-1 切换至 p-2：必须中止写入，绝不向 p-2 发 PUT
+    // 1) 等待 bind-sample-image 期间从工程 p-1 切换至 p-2：必须中止写入，绝不向 p-2 发 PUT
     let releaseBind!: (r: Response) => void;
     const putUrls: string[] = [];
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -122,6 +122,15 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     workspace.persistenceRevision = 9;
     releaseBind(json({ bound: true, filePath: 'C:/App_Data/ProjectSamples/p-1/u1.png', source: 'persisted_upload' }));
     await expect(applyPromise).rejects.toThrow('当前工程已切换');
+    expect(putUrls).toEqual([]);
+
+    // 2) /bind-sample-image 失败或返回 bound=false 时必须抛出 ApiError，严禁静默落盘无参考图流程
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/bind-sample-image')) return Promise.resolve(json({ error: '磁盘空间不足' }, 500));
+      if (init?.method === 'PUT') putUrls.push(String(input));
+      return Promise.resolve(json({}, 200));
+    }));
+    await expect(store.applyTurnFlow('a-bind')).rejects.toThrow('磁盘空间不足');
     expect(putUrls).toEqual([]);
   });
 

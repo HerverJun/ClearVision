@@ -260,6 +260,25 @@ public sealed class AgentV2CompletionAndValidationTests
             sent[2].Contents.OfType<DataContent>().Should().HaveCount(1);
             sent[3].Contents.OfType<DataContent>().Should().HaveCount(1);
             sent[^1].Text.Should().Contain("系统收口指令");
+
+            // 3. 模拟后续非图像工具调用：retained 观察缓存在不修改输入列表的前提下持续保留最近 2 张结果图，更早的自动降级为文字占位
+            state.AddRetainedTurnObservation(new AgentV2RetainedVisualObservation(
+                new AgentV2ImageArtifact("r1_blob", 1, "blob", Guid.NewGuid(), "Blob", OperatorType.BlobAnalysis, AgentV2ImageRole.RenderedOverlay, "Image", Path.Combine(tempDir, "r1.png"), 100, 100, "run1"),
+                "rendered_overlay", [10, 11], 100, 100));
+            state.AddRetainedTurnObservation(new AgentV2RetainedVisualObservation(
+                new AgentV2ImageArtifact("r2_blob", 2, "blob", Guid.NewGuid(), "Blob", OperatorType.BlobAnalysis, AgentV2ImageRole.RenderedOverlay, "Image", Path.Combine(tempDir, "r2.png"), 100, 100, "run2"),
+                "rendered_overlay", [12, 13], 100, 100));
+            state.AddRetainedTurnObservation(new AgentV2RetainedVisualObservation(
+                new AgentV2ImageArtifact("r3_blob", 3, "blob", Guid.NewGuid(), "Blob", OperatorType.BlobAnalysis, AgentV2ImageRole.RenderedOverlay, "Image", Path.Combine(tempDir, "r3.png"), 100, 100, "run3"),
+                "rendered_overlay", [14, 15], 100, 100));
+
+            var plainFollowUp = new List<AiChatMessage> { new(ChatRole.User, "继续检查参数") };
+            await client.GetResponseAsync(plainFollowUp, new ChatOptions { Tools = null });
+            plainFollowUp.Should().HaveCount(1);
+            var followUpSent = capturedMessages.Last();
+            var injectedObs = followUpSent[^1];
+            injectedObs.Contents.OfType<DataContent>().Should().HaveCount(2);
+            injectedObs.Text.Should().Contain("run=#1").And.Contain("早期试跑结果图已归档");
         }
         finally
         {
@@ -453,12 +472,32 @@ public sealed class AgentV2CompletionAndValidationTests
                   "connections": []
                 }
                 """);
-            manager.MarkFlowApplied(managed, "proj-iter", "hash-applied-v1", appliedV1Doc.RootElement.Clone());
+            manager.MarkFlowApplied(managed, "proj-iter", "hash-applied-v1", appliedV1Doc.RootElement.Clone(), expectedTurnSequence: managed.State.TurnSequence)
+                .Should().BeTrue();
             managed.State.LastSyncedCanvasFlowHash.Should().Be("hash-applied-v1");
             managed.State.CurrentFlow!.Name.Should().Be("已应用草稿v1");
             managed.State.CurrentFlow.Operators.Should().ContainSingle(o => o.Type == OperatorType.ImageAcquisition);
             managed.State.CurrentFlow.Operators[0].Parameters.First(p => p.Name == "FilePath").GetValue()
                 .Should().Be("C:/App_Data/ProjectSamples/proj-iter/sample.png");
+
+            // 5. 并发保护：当 TurnLock 被运行中轮次占用，或 expectedTurnSequence 落后于当前 TurnSequence 时，拒绝覆盖 CurrentFlow
+            await managed.TurnLock.WaitAsync();
+            try
+            {
+                (await manager.MarkFlowAppliedAsync(managed, "proj-other", "hash-stale"))
+                    .Should().BeFalse();
+                managed.State.BoundProjectId.Should().Be("proj-iter");
+            }
+            finally
+            {
+                managed.TurnLock.Release();
+            }
+
+            managed.State.NextTurnSequence();
+            (await manager.MarkFlowAppliedAsync(managed, "proj-stale", "hash-stale-seq", expectedTurnSequence: managed.State.TurnSequence - 1))
+                .Should().BeFalse();
+            managed.State.BoundProjectId.Should().Be("proj-iter");
+            managed.State.CurrentFlow!.Name.Should().Be("已应用草稿v1");
         }
         finally
         {

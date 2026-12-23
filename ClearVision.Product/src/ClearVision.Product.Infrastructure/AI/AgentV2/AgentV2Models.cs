@@ -104,7 +104,9 @@ public sealed class AgentV2SessionState
     private int _draftBuildRevision;
     private int _flowMutationRevision;
     private int _lastSandboxRunMutationRevision;
+    private int _turnSequence;
     private bool _hasUnappliedDraft;
+    private readonly List<AgentV2RetainedVisualObservation> _retainedTurnObservations = new();
 
     public string SessionId { get; } = Guid.NewGuid().ToString("N");
 
@@ -165,6 +167,37 @@ public sealed class AgentV2SessionState
         CurrentFlow != null &&
         FlowMutationRevision > 0 &&
         FlowMutationRevision > LastSandboxRunMutationRevision;
+
+    /// <summary>
+    /// 会话已启动的对话轮次单调序号，用于拒绝飞行延迟的过时 /applied 同步通知。
+    /// </summary>
+    public int TurnSequence => Volatile.Read(ref _turnSequence);
+
+    public int NextTurnSequence() => Interlocked.Increment(ref _turnSequence);
+
+    public void AddRetainedTurnObservation(AgentV2RetainedVisualObservation observation)
+    {
+        lock (_sync)
+        {
+            _retainedTurnObservations.Add(observation);
+        }
+    }
+
+    public IReadOnlyList<AgentV2RetainedVisualObservation> GetRetainedTurnObservationsSnapshot()
+    {
+        lock (_sync)
+        {
+            return _retainedTurnObservations.ToList();
+        }
+    }
+
+    public void ClearRetainedTurnObservations()
+    {
+        lock (_sync)
+        {
+            _retainedTurnObservations.Clear();
+        }
+    }
 
     /// <summary>
     /// 是否存在尚未应用到工程的有效草稿。
@@ -355,6 +388,7 @@ public sealed class AgentV2SessionState
             while (PendingVisualObservations.TryDequeue(out _))
             {
             }
+            _retainedTurnObservations.Clear();
         }
     }
 
@@ -625,6 +659,13 @@ public sealed class AgentV2SessionState
             : nodeId.ToString("N")[..8];
     }
 }
+
+public sealed record AgentV2RetainedVisualObservation(
+    AgentV2ImageArtifact Artifact,
+    string RoleText,
+    byte[] JpegBytes,
+    int EncodedWidth,
+    int EncodedHeight);
 
 public sealed record AgentV2FlowRollbackSnapshot(
     OperatorFlow? Flow,

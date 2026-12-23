@@ -45,6 +45,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   const lastApplied = ref<AppliedAiTurnRecord | null>(null);
   const applyingTurnId = ref<string | null>(null);
   const undoingTurnId = ref<string | null>(null);
+  const latestTurnSequence = ref(0);
 
   let sessionPromise: Promise<string> | null = null;
   let poolGeneration = 0;
@@ -283,6 +284,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
           turn.lintWarnings = Array.isArray(event.data.lintWarnings) ? event.data.lintWarnings : [];
           turn.completionStatus = event.data.completionStatus ?? 'completed';
           turn.completionNotice = event.data.completionNotice ?? null;
+          if (typeof event.data.turnSequence === 'number' && event.data.turnSequence > latestTurnSequence.value) {
+            latestTurnSequence.value = event.data.turnSequence;
+          }
           turn.toolIterationsUsed = event.data.toolIterationsUsed ?? 0;
           turn.maxToolIterations = event.data.maxToolIterations ?? 0;
           turn.sourceProjectId = event.data.projectId ?? turn.sourceProjectId ?? null;
@@ -438,29 +442,27 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     const projectsStore = useProjectsStore();
     applyingTurnId.value = turnId;
     try {
-      // 在任何异步绑定前捕获目标工程与持久化版本，防止等待期间切工程导致静默误覆盖另一工程
+      // 在任何异步绑定前捕获目标工程、持久化版本与会话轮次序号，防止等待期间切工程误覆写或乱序同步
       const targetProject = workspace.currentProject;
       const targetProjectId = targetProject?.id ?? null;
       const targetRevision = workspace.persistenceRevision;
+      const syncSessionId = sessionId.value;
+      const expectedTurnSequence = latestTurnSequence.value > 0 ? latestTurnSequence.value : null;
       let flowToApply = cloneAgentFlowData(turn.flow);
       let boundSamplePath: string | null = null;
+      const preferredImageId = turn.imageId ?? activeAttachmentId.value ?? null;
 
-      if (sessionId.value && needsSampleImageBinding(flowToApply)) {
-        const preferredImageId = turn.imageId ?? activeAttachmentId.value ?? null;
-        try {
-          const bound = await bindAgentV2SampleImage(sessionId.value, {
-            projectId: targetProjectId,
-            imageId: preferredImageId,
-          });
-          if (bound?.bound && bound.filePath) {
-            const injected = injectSampleImagePathIntoFlow(flowToApply, bound.filePath);
-            flowToApply = injected.flow;
-            if (injected.updated) boundSamplePath = bound.filePath;
-          }
-        } catch (err) {
-          if (isStaleSessionError(err)) throw err;
-          // 会话过期等情况不阻断用户应用现有草稿
+      if (syncSessionId && preferredImageId && needsSampleImageBinding(flowToApply)) {
+        const bound = await bindAgentV2SampleImage(syncSessionId, {
+          projectId: targetProjectId,
+          imageId: preferredImageId,
+        });
+        if (!bound?.bound || !bound.filePath) {
+          throw new ApiError(bound?.error || '参考样本图绑定失败，请重新选择样本图后再应用。');
         }
+        const injected = injectSampleImagePathIntoFlow(flowToApply, bound.filePath);
+        flowToApply = injected.flow;
+        if (injected.updated) boundSamplePath = bound.filePath;
       }
 
       if ((workspace.currentProject?.id ?? null) !== targetProjectId) {
@@ -480,12 +482,13 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
         lastApplied.value = record;
         turn.appliedProjectId = targetProject.id;
         boundProjectId.value = targetProject.id;
-        if (sessionId.value) {
+        if (syncSessionId && sessionId.value === syncSessionId) {
           const syncedFlow = (workspace.currentProject?.id === targetProject.id ? workspace.currentProject.flow : null) ?? flowToApply;
-          void notifyAgentV2FlowApplied(sessionId.value, {
+          await notifyAgentV2FlowApplied(syncSessionId, {
             projectId: targetProject.id,
             canvasFlowHash: computeCanvasFlowHash(syncedFlow),
             appliedFlow: syncedFlow,
+            expectedTurnSequence,
           }).catch(() => {});
         }
         return record;
@@ -506,13 +509,14 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       lastApplied.value = record;
       turn.appliedProjectId = created.id;
       boundProjectId.value = created.id;
-      if (sessionId.value) {
+      if (syncSessionId && sessionId.value === syncSessionId) {
         const openedProject = useWorkspaceStore().currentProject as ProjectDetail | null;
         const syncedFlow = openedProject?.flow ?? flowToApply;
-        void notifyAgentV2FlowApplied(sessionId.value, {
+        await notifyAgentV2FlowApplied(syncSessionId, {
           projectId: created.id,
           canvasFlowHash: computeCanvasFlowHash(syncedFlow),
           appliedFlow: syncedFlow,
+          expectedTurnSequence,
         }).catch(() => {});
       }
       return record;
@@ -550,6 +554,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
 
   function clearConversationState(nextProjectId: string | null): void {
     sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId;
+    latestTurnSequence.value = 0;
     attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null;
     revokeAllObjectUrls();
   }

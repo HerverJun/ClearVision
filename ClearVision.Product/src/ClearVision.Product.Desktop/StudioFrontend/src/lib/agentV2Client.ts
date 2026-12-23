@@ -173,14 +173,20 @@ export async function bindAgentV2SampleImage(
 
 export async function notifyAgentV2FlowApplied(
   sessionId: string,
-  payload: { projectId?: string | null; canvasFlowHash?: string | null; appliedFlow?: ProjectFlowData | null } = {}
-): Promise<{ ok: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }> {
-  return await apiClient.post<{ ok: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }>(
+  payload: {
+    projectId?: string | null;
+    canvasFlowHash?: string | null;
+    appliedFlow?: ProjectFlowData | null;
+    expectedTurnSequence?: number | null;
+  } = {}
+): Promise<{ ok: boolean; synced?: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }> {
+  return await apiClient.post<{ ok: boolean; synced?: boolean; projectId?: string | null; hasUnappliedDraft?: boolean }>(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/applied`,
     {
       projectId: payload.projectId ?? null,
       canvasFlowHash: payload.canvasFlowHash ?? null,
       appliedFlow: payload.appliedFlow ?? null,
+      expectedTurnSequence: payload.expectedTurnSequence ?? null,
     }
   );
 }

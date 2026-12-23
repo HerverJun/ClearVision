@@ -176,25 +176,55 @@ public sealed class AgentV2SessionManager
         return (true, targetPath, "persisted_upload", artifact, null);
     }
 
-    public void MarkFlowApplied(
+    public async Task<bool> MarkFlowAppliedAsync(
         ManagedAgentSession managed,
         string? projectId,
         string? canvasFlowHash,
-        JsonElement? appliedFlow = null)
+        JsonElement? appliedFlow = null,
+        int? expectedTurnSequence = null,
+        CancellationToken cancellationToken = default)
     {
-        var flowSynchronized = false;
-        string? resolvedHash = canvasFlowHash;
-
-        if (appliedFlow is { ValueKind: JsonValueKind.Object })
+        // 与正在运行的对话轮次串行化：若已有新轮次运行中（锁忙）或通知序号已过时，直接忽略避免冲毁新轮次草稿
+        if (!await managed.TurnLock.WaitAsync(0, cancellationToken))
         {
-            AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(appliedFlow, _operatorFactory, managed.State);
-            resolvedHash = ResolveCanvasHash(canvasFlowHash, appliedFlow);
-            flowSynchronized = true;
+            return false;
         }
 
-        managed.State.MarkFlowApplied(projectId, resolvedHash, flowSynchronized);
-        managed.Touch();
+        try
+        {
+            if (expectedTurnSequence.HasValue && managed.State.TurnSequence > expectedTurnSequence.Value)
+            {
+                return false;
+            }
+
+            var flowSynchronized = false;
+            string? resolvedHash = canvasFlowHash;
+
+            if (appliedFlow is { ValueKind: JsonValueKind.Object })
+            {
+                AgentV2FlowDtoMapper.TryLoadCanvasFlowIntoSession(appliedFlow, _operatorFactory, managed.State);
+                resolvedHash = ResolveCanvasHash(canvasFlowHash, appliedFlow);
+                flowSynchronized = true;
+            }
+
+            managed.State.MarkFlowApplied(projectId, resolvedHash, flowSynchronized);
+            managed.Touch();
+            return true;
+        }
+        finally
+        {
+            managed.TurnLock.Release();
+        }
     }
+
+    public bool MarkFlowApplied(
+        ManagedAgentSession managed,
+        string? projectId,
+        string? canvasFlowHash,
+        JsonElement? appliedFlow = null,
+        int? expectedTurnSequence = null)
+        => MarkFlowAppliedAsync(managed, projectId, canvasFlowHash, appliedFlow, expectedTurnSequence, CancellationToken.None)
+            .GetAwaiter().GetResult();
 
     private static string SanitizePathSegment(string? raw, string fallback)
     {
@@ -399,7 +429,9 @@ public sealed class AgentV2SessionManager
                     managed.State.DefaultSampleImagePath = resolvedSampleArtifact.FilePath;
                 }
 
-                // 3. 在同步完成后、执行本轮工具前拍摄回滚快照，确保取消/异常时不残留半拉子流程改动
+                // 3. 在同步完成后、执行本轮工具前递增轮次号、清空上轮观察缓存并拍摄回滚快照
+                var turnSequence = managed.State.NextTurnSequence();
+                managed.State.ClearRetainedTurnObservations();
                 rollbackSnapshot = managed.State.CaptureFlowRollbackSnapshot();
                 var beforeParamCount = managed.State.ParameterChanges.Count;
                 var beforeRunCount = managed.State.RunHistory.Count;
@@ -539,6 +571,7 @@ public sealed class AgentV2SessionManager
                     assistantText = textBuilder.ToString(),
                     completionStatus,
                     completionNotice,
+                    turnSequence,
                     toolIterationsUsed = tracker.ToolRoundCount,
                     maxToolIterations = tracker.MaxToolIterations
                 }));
@@ -952,6 +985,7 @@ public sealed class AgentV2SessionManager
         public void ResetConversationSession()
         {
             AgentSession = null;
+            State.ClearRetainedTurnObservations();
             while (State.PendingVisualObservations.TryDequeue(out _))
             {
             }
