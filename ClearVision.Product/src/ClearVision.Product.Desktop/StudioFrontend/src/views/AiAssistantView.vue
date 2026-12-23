@@ -422,14 +422,9 @@ async function handleUndoFlow(turnId: string): Promise<void> {
     <section ref="messagesContainerRef" aria-label="视觉助手对话记录" class="flex-1 overflow-y-auto px-5 py-5">
       <div
         v-if="aiStore.turns.length === 0"
-        class="cv-ai-step-enter relative mx-auto mt-12 max-w-3xl overflow-hidden rounded-xl border border-border bg-surface p-8 text-center cv-shadow-card"
+        class="cv-ai-step-enter mx-auto mt-12 max-w-3xl rounded-xl border border-border bg-surface p-8 text-center cv-shadow-card"
       >
-        <div
-          class="pointer-events-none absolute inset-x-0 top-0 h-[2px]"
-          style="background: linear-gradient(90deg, transparent, var(--cv-info), var(--cv-brand), var(--cv-info), transparent); opacity: 0.7;"
-          aria-hidden="true"
-        />
-        <div class="mx-auto grid size-12 place-items-center rounded-xl border border-action/30 bg-action-soft text-action">
+        <div class="mx-auto grid size-12 place-items-center rounded-xl border border-border bg-toolbar text-fg-muted">
           <ImagePlus class="size-6" />
         </div>
         <h2 class="mt-3.5 text-lg font-semibold text-fg">给一张样本图，描述你的视觉检测目标</h2>
@@ -476,11 +471,7 @@ async function handleUndoFlow(turnId: string): Promise<void> {
 
     <!-- Composer Footer (ClearVision Quiet Precision Elevated Container) -->
     <footer class="shrink-0 border-t border-border/80 bg-bg/90 px-5 py-3">
-      <div
-        class="cv-ai-composer mx-auto max-w-[1200px] overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card"
-        :data-streaming="aiStore.streaming"
-      >
-        <div v-if="aiStore.streaming" class="cv-ai-scan-bar" aria-hidden="true" />
+      <div class="cv-ai-composer mx-auto max-w-[1200px] overflow-hidden rounded-xl border border-border bg-surface cv-shadow-card">
         <div class="space-y-2 p-2.5">
           <div v-if="aiStore.activeAttachment" class="space-y-1.5" data-testid="ai-active-attachment-bar">
             <div class="flex items-center justify-between gap-2.5 rounded-lg border border-border/80 bg-toolbar/70 px-2.5 py-1.5">

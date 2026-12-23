@@ -121,13 +121,14 @@ describe('Agent V2 embedded timeline, Plan A auto-collapse & ClearVision precisi
       props: { turn, canEditProject: true, canUndo: false, applying: false, undoing: false, streaming: true, hasActiveProject: true },
     });
 
-    // 流式运行态：时间线默认展开、顶部线扫光轨激活、不重复显示底部折叠态快捷图
+    // 流式运行态：时间线默认展开、仅单处单色标题柔光激活（无跑马灯条/双环）、不重复显示底部快捷图
     expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('data-open')).toBe('true');
-    expect(wrapper.find('.cv-ai-scan-bar').exists()).toBe(true);
+    expect(wrapper.findAll('.cv-ai-shimmer-text')).toHaveLength(1);
+    expect(wrapper.find('.cv-ai-scan-bar').exists()).toBe(false);
     expect(wrapper.find('[data-testid="agent-latest-result-images"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="agent-markdown-body"]').text()).toContain('检测到 5 个目标');
 
-    // 完成态（方案 A）：自动平滑折叠，卸载线扫光轨（0 驻留动画），显示最新试跑标注预览与参数汇总表
+    // 完成态（方案 A）：自动平滑折叠，单色柔光立即卸载（0 驻留动画），显示最新试跑标注预览与参数汇总表
     emitEvent(turn, { kind: 'done', message: '完成', data: { sessionId: 's1', projectId: null, model: 'gpt-5', commitId: null, flow: null, parameterChanges: turn.parameterChanges, runCount: 2, assistantText: turn.text } });
     await wrapper.setProps({ streaming: false });
     await flushPromises();
@@ -135,7 +136,7 @@ describe('Agent V2 embedded timeline, Plan A auto-collapse & ClearVision precisi
     expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('data-open')).toBe('false');
     expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('aria-hidden')).toBe('true');
     expect(wrapper.get('[data-testid="agent-timeline-body"]').attributes('inert')).toBeDefined();
-    expect(wrapper.find('.cv-ai-scan-bar').exists()).toBe(false);
+    expect(wrapper.findAll('.cv-ai-shimmer-text')).toHaveLength(0);
     expect(wrapper.find('[data-testid="agent-latest-image-img_2"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="agent-param-changes"]').text()).toContain('MinArea');
 
