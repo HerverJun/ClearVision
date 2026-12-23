@@ -78,7 +78,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`177371256E17B1A66545ED7807997A0431A06804E76EC5CC3B8DDA082AA56135`
+- 组合指纹 (Generation Fingerprint)：`17D18CE543DB7DEB034242541D251A315F6073F6E02E6C8FDB1AFF4492F43782`
 - `source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.StatisticsCore`

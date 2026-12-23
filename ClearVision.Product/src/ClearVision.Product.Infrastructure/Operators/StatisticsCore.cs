@@ -854,19 +854,18 @@ internal static class StatisticsCore
             {
                 if (reset)
                 {
-                    return ComputeSnapshot([value]);
+                    Span<double> single = [value];
+                    return ComputeSnapshot(single);
                 }
 
                 var existingCount = _values.Count;
-                var candidateCount = Math.Min(existingCount + 1, windowSize);
-                if (_scratch.Length < existingCount + 1)
-                {
-                    _scratch = new double[existingCount + 1];
-                }
+                var required = existingCount + 1;
+                var candidateCount = Math.Min(required, windowSize);
+                EnsureScratchCapacity(required, Math.Max(required, windowSize + 1));
 
                 _values.CopyTo(_scratch, 0);
                 _scratch[existingCount] = value;
-                var startIndex = (existingCount + 1) - candidateCount;
+                var startIndex = required - candidateCount;
                 return ComputeSnapshot(_scratch.AsSpan(startIndex, candidateCount));
             }
 
@@ -878,13 +877,24 @@ internal static class StatisticsCore
                     return new RollingStatisticsSnapshot(0, 0.0, 0.0, 0.0, 0.0, 0.0);
                 }
 
-                if (_scratch.Length < count)
-                {
-                    _scratch = new double[count];
-                }
+                EnsureScratchCapacity(count, count);
 
                 _values.CopyTo(_scratch, 0);
                 return ComputeSnapshot(_scratch.AsSpan(0, count));
+            }
+
+            private void EnsureScratchCapacity(int required, int maxCapacity)
+            {
+                if (_scratch.Length >= required)
+                {
+                    return;
+                }
+
+                // 几何倍增扩容并受目标上限约束，避免大窗口预热期每样本重分配触发 LOH 抖动
+                var grown = _scratch.Length == 0
+                    ? Math.Max(required, 16)
+                    : Math.Max(required, _scratch.Length * 2);
+                _scratch = new double[Math.Min(grown, Math.Max(required, maxCapacity))];
             }
         }
     }
