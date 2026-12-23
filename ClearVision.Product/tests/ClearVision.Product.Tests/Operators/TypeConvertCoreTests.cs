@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -155,5 +157,43 @@ public class TypeConvertCoreTests
         var badFormat = new Operator(Guid.NewGuid(), "tc", OperatorType.TypeConvert, 0, 0);
         badFormat.AddParameter(new Parameter(Guid.NewGuid(), "Format", "Format", "", "string", "Q", isRequired: false));
         Assert.False(TypeConvertCore.ValidateParameters(badFormat).IsValid);
+    }
+
+    [Fact]
+    public void TryConvertAll_LargeLongAndDigitsInStringMode_SucceedWithoutUnrelatedOverflow()
+    {
+        var okTs = TypeConvertCore.TryConvertAll(1734950400000L, "", "String", out var tsResult, out var tsError);
+        Assert.True(okTs, tsError);
+        Assert.Equal("1734950400000", tsResult.AsString);
+        Assert.Equal(0, tsResult.AsInteger);
+        Assert.True(tsResult.AsBoolean);
+
+        var okBig = TypeConvertCore.TryConvertAll(new string('9', 40), "", "String", out var bigResult, out var bigError);
+        Assert.True(okBig, bigError);
+        Assert.Equal(new string('9', 40), bigResult.AsString);
+        Assert.Equal(0f, bigResult.AsFloat);
+        Assert.Equal(0, bigResult.AsInteger);
+
+        Assert.False(TypeConvertCore.TryConvertToInteger("3000000000", out _, out var intStrErr));
+        Assert.Contains("overflow", intStrErr, StringComparison.OrdinalIgnoreCase);
+
+        Assert.False(TypeConvertCore.TryConvertToFloat("3.5e38", out _, out var fltOverflowErr));
+        Assert.Contains("overflow", fltOverflowErr, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TryConvertAll_JsonUInt64GuidFormatAndBooleanCommaString_HandledCorrectly()
+    {
+        using var uintDoc = JsonDocument.Parse("12345678901234567890");
+        Assert.True(TypeConvertCore.TryConvertAll(uintDoc.RootElement, "", "String", out var uintRes, out var uintErr), uintErr);
+        Assert.Equal("12345678901234567890", uintRes.AsString);
+
+        var guidOp = new Operator(Guid.NewGuid(), "tc", OperatorType.TypeConvert, 0, 0);
+        guidOp.AddParameter(new Parameter(Guid.NewGuid(), "Format", "Format", "", "string", "B"));
+        Assert.True(TypeConvertCore.ValidateParameters(guidOp).IsValid);
+
+        Assert.True(TypeConvertCore.ConvertToBoolean("0,0"));
+        Assert.True(TypeConvertCore.ConvertToBoolean(double.Epsilon));
+        Assert.True(TypeConvertCore.ConvertToBoolean(float.Epsilon));
     }
 }

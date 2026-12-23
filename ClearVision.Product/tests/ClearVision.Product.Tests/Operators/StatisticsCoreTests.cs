@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
@@ -104,6 +105,46 @@ public class StatisticsCoreTests
 
         Assert.False(ok);
         Assert.Contains("USL", error);
+    }
+
+    [Fact]
+    public void TryParseParameters_JsonValueBoolAndEmptyOptionalLimit_HandledCorrectly()
+    {
+        var op = new Operator(Guid.NewGuid(), "Stats", OperatorType.Statistics, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "USL", "USL", "", "string", JsonValue.Create("")!));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Reset", "Reset", "", "bool", JsonValue.Create(true)!));
+
+        var ok = StatisticsCore.TryParseParameters(op, out var parameters, out var error);
+
+        Assert.True(ok, error);
+        Assert.Null(parameters.Usl);
+        Assert.True(parameters.Reset);
+    }
+
+    [Fact]
+    public void ComputeSnapshot_ExtremeMagnitudeVariance_UsesScaledComputation()
+    {
+        var snapshot = StatisticsCore.ComputeSnapshot(new[] { 1e200, -1e200 });
+
+        Assert.True(double.IsFinite(snapshot.Mean));
+        Assert.True(double.IsFinite(snapshot.StdDev));
+        Assert.Equal(Math.Sqrt(2.0) * 1e200, snapshot.StdDev, 1e186);
+    }
+
+    [Fact]
+    public void RollingStatisticsStore_FailedSampleDoesNotPoisonWindow()
+    {
+        var store = new StatisticsCore.RollingStatisticsStore();
+        var key = new ExecutionStateKey(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ExecutionSnapshotSource.PersistedProject);
+        var parameters = new StatisticsParameters(null, null, WindowSize: 10, StateTtlMinutes: 60, Reset: false);
+        var now = new DateTime(2026, 12, 23, 0, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(store.TryRecordAndSnapshot(key, double.MaxValue, in parameters, now, out _, out _, out _));
+        Assert.False(store.TryRecordAndSnapshot(key, -double.MaxValue, in parameters, now.AddSeconds(1), out _, out _, out _));
+        Assert.True(store.TryRecordAndSnapshot(key, double.MaxValue, in parameters, now.AddSeconds(2), out var recovery, out _, out var err), err);
+        Assert.Equal(2, recovery.Count);
+        Assert.Equal(double.MaxValue, recovery.Mean);
+        Assert.Equal(0.0, recovery.StdDev);
     }
 
     [Fact]

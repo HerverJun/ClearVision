@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于在字符串、浮点、整数、布尔等类型之间转换输入数据。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -74,7 +74,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`7360654551D2A0A1B6CB7130BF499E574395E9458F2501C1A611AE96FA6D917F`
+- 组合指纹 (Generation Fingerprint)：`F275682DCB726FF0F98054F31B3DEACEA2AC1E2005050784B80F2C6F3BC364A3`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.OperatorValueConverter`
 - `type:ClearVision.Product.Infrastructure.Operators.TypeConvertCore`
 
@@ -102,9 +103,10 @@
 
 ## 已知限制 / Known Limitations
 1. 无法解析为数值且非 NaN/Infinity 的普通文本在 AsFloat 与 AsInteger 上会静默回退为 0，不会触发算子执行失败。
-2. 非空且不属于标准工业假值（false/0/NG/FAIL/NO/OFF）的普通未知字符串在 AsBoolean 上会被判定为 true。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+2. 当 TargetType 不是 Float/Integer 时，无关派生数值端口若仅因超出 float/Int32 范围溢出（非 NaN/Infinity）会安全回退为 0；非有限数（NaN/Infinity）在任意模式下均会返回失败。
+3. 非空且不属于标准工业假值（false/0/NG/FAIL/NO/OFF）的普通未知字符串在 AsBoolean 上会被判定为 true。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |

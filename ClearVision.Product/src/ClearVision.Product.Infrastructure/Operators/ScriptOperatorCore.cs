@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Operators;
@@ -78,42 +76,7 @@ public static class ScriptOperatorCore
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
     {
-        error = string.Empty;
-        if (inputs is null)
-        {
-            return true;
-        }
-
-        foreach (var canonicalName in DeclaredInputPorts)
-        {
-            string? matchedKey = null;
-            object? matchedValue = null;
-
-            foreach (var kvp in inputs)
-            {
-                if (!string.Equals(kvp.Key, canonicalName, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (matchedKey is not null)
-                {
-                    error = $"输入字典中存在大小写重复冲突的端口键 '{canonicalName}'（'{matchedKey}' 与 '{kvp.Key}'）。";
-                    return false;
-                }
-
-                matchedKey = kvp.Key;
-                matchedValue = kvp.Value;
-            }
-
-            if (matchedKey is not null && !string.Equals(matchedKey, canonicalName, StringComparison.Ordinal))
-            {
-                inputs.Remove(matchedKey);
-                inputs[canonicalName] = matchedValue!;
-            }
-        }
-
-        return true;
+        return OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, DeclaredInputPorts, out error);
     }
 
     /// <summary>
@@ -345,7 +308,7 @@ public static class ScriptOperatorCore
             return true;
         }
 
-        var raw = UnwrapJsonElement(param.GetValue());
+        var raw = OperatorScalarInputHelper.UnwrapJsonScalar(param.GetValue());
         if (raw is null || raw is bool)
         {
             error = $"参数 '{TimeoutParamName}' 必须是 [{MinTimeoutMs}, {MaxTimeoutMs}] 范围内的整数。";
@@ -395,91 +358,11 @@ public static class ScriptOperatorCore
         return true;
     }
 
-    /// <summary>
-    /// 仅读取已声明的 Input1~Input4 端口构建隔离上下文，禁止脚本访问框架注入的参数键。
-    /// </summary>
-    private static object? UnwrapJsonElement(object? raw)
-    {
-        if (raw is JsonValue jsonValue)
-        {
-            if (jsonValue.TryGetValue<JsonElement>(out var wrappedElement))
-            {
-                raw = wrappedElement;
-            }
-            else if (jsonValue.TryGetValue<bool>(out var jb))
-            {
-                return jb;
-            }
-            else if (jsonValue.TryGetValue<double>(out var jd))
-            {
-                return jd;
-            }
-            else if (jsonValue.TryGetValue<float>(out var jf))
-            {
-                return jf;
-            }
-            else if (jsonValue.TryGetValue<decimal>(out var jm))
-            {
-                return jm;
-            }
-            else if (jsonValue.TryGetValue<int>(out var ji))
-            {
-                return ji;
-            }
-            else if (jsonValue.TryGetValue<long>(out var jl))
-            {
-                return jl;
-            }
-            else if (jsonValue.TryGetValue<uint>(out var jui))
-            {
-                return jui;
-            }
-            else if (jsonValue.TryGetValue<ulong>(out var jul))
-            {
-                return jul;
-            }
-            else if (jsonValue.TryGetValue<short>(out var jsh))
-            {
-                return jsh;
-            }
-            else if (jsonValue.TryGetValue<ushort>(out var jush))
-            {
-                return jush;
-            }
-            else if (jsonValue.TryGetValue<byte>(out var jby))
-            {
-                return jby;
-            }
-            else if (jsonValue.TryGetValue<sbyte>(out var jsb))
-            {
-                return jsb;
-            }
-            else if (jsonValue.TryGetValue<string>(out var js))
-            {
-                return js;
-            }
-            else
-            {
-                return raw;
-            }
-        }
+    private static readonly HashSet<string> ReservedKeywords = new(
+        ["true", "false", "null", "and", "or", "not"],
+        StringComparer.OrdinalIgnoreCase);
 
-        if (raw is not JsonElement je)
-        {
-            return raw;
-        }
-
-        return je.ValueKind switch
-        {
-            JsonValueKind.Null or JsonValueKind.Undefined => null,
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.String => je.GetString(),
-            JsonValueKind.Number when je.TryGetInt64(out var l) => l is >= int.MinValue and <= int.MaxValue ? (int)l : l,
-            JsonValueKind.Number when je.TryGetDouble(out var d) => d,
-            _ => raw
-        };
-    }
+    private static object? UnwrapJsonElement(object? raw) => OperatorScalarInputHelper.UnwrapJsonScalar(raw);
 
     private sealed class ValidationAnyValue
     {
@@ -628,7 +511,9 @@ public static class ScriptOperatorCore
 
         var target = statement[..assignmentIndex].Trim();
         var expression = statement[(assignmentIndex + 1)..].Trim();
-        var isValid = AssignmentTargetPattern.IsMatch(target) && !string.IsNullOrWhiteSpace(expression);
+        var isValid = AssignmentTargetPattern.IsMatch(target) &&
+                      !ReservedKeywords.Contains(target) &&
+                      !string.IsNullOrWhiteSpace(expression);
         return new AssignmentParseResult(true, isValid, target, expression);
     }
 

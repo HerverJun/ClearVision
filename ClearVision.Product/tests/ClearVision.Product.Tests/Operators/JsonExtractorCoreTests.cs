@@ -1,4 +1,8 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
+using ClearVision.Product.Core.Entities;
+using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.ValueObjects;
 using ClearVision.Product.Infrastructure.Operators;
 using Xunit;
 
@@ -35,6 +39,10 @@ public class JsonExtractorCoreTests
     [InlineData("$['unclosed]")]
     [InlineData("$.a]")]
     [InlineData("$foo")]
+    [InlineData("$.items[0]bar")]
+    [InlineData("$['a']bar")]
+    [InlineData("$.items[01]")]
+    [InlineData("$.items[00]")]
     public void TryParseJsonPath_MalformedPaths_ReturnFalse(string path)
     {
         Assert.False(JsonExtractorCore.TryParseJsonPath(path, out _, out _));
@@ -72,5 +80,35 @@ public class JsonExtractorCoreTests
         Assert.False(JsonExtractorCore.TryConvertToOutputType(node, "Integer", out _));
         Assert.False(JsonExtractorCore.TryConvertToOutputType(node, "Double", out _));
         Assert.False(JsonExtractorCore.TryConvertToOutputType(node, "Float", out _));
+    }
+
+    [Theory]
+    [InlineData(1L, true)]
+    [InlineData(0L, false)]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    public void TryParseOptionalOptions_RequiredAcceptsIntegerAndStringFlags(object requiredRaw, bool expected)
+    {
+        var op = new Operator("json", OperatorType.JsonExtractor, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Required", "Required", "", "bool", requiredRaw));
+
+        Assert.True(JsonExtractorCore.TryParseOptionalOptions(op, out _, out var required, out var err), err);
+        Assert.Equal(expected, required);
+    }
+
+    [Fact]
+    public void TryConvertToOutputType_ClrDoubleUnderDeDeCulture_UsesInvariantCulture()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            Assert.True(JsonExtractorCore.TryConvertToOutputType(1.5d, "Double", out var converted));
+            Assert.Equal(1.5d, converted);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }

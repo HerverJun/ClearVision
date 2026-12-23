@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -221,6 +223,37 @@ public class ScriptOperatorCoreTests
         var act = () => ScriptOperatorCore.TryExecute(parameters, inputs: null, out _, out _, cts.Token);
 
         act.Should().Throw<OperationCanceledException>();
+    }
+
+    [Theory]
+    [InlineData("true = 1")]
+    [InlineData("false = 0")]
+    [InlineData("null = 1")]
+    public void TryExecute_AssignToReservedKeyword_ShouldFail(string code)
+    {
+        var parameters = new ScriptOperatorCore.ScriptParameters("CSharpExpression", code, 1000);
+
+        var ok = ScriptOperatorCore.TryExecute(parameters, inputs: null, out _, out var error, CancellationToken.None);
+
+        ok.Should().BeFalse();
+        error.Should().StartWith(ScriptOperatorCore.InvalidAssignmentCode + ":");
+    }
+
+    [Fact]
+    public void TryExecute_WithJsonScalarInputs_ShouldUnwrapAndEvaluate()
+    {
+        using var doc = JsonDocument.Parse("2.5");
+        var parameters = new ScriptOperatorCore.ScriptParameters("CSharpExpression", "Output1 = Input1 + Input2", 1000);
+        var inputs = new Dictionary<string, object>
+        {
+            ["Input1"] = doc.RootElement,
+            ["Input2"] = JsonValue.Create(7.5)!
+        };
+
+        var ok = ScriptOperatorCore.TryExecute(parameters, inputs, out var outputs, out var error, CancellationToken.None);
+
+        ok.Should().BeTrue(error);
+        Convert.ToDouble(outputs["Output1"]).Should().BeApproximately(10.0, 1e-9);
     }
 
     private static Operator CreateOperator(string code, object timeout)

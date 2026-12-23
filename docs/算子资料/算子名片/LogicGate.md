@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于布尔逻辑运算 (AND, OR, NOT, XOR, NAND, NOR)。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -70,8 +70,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`AF77BC65D1ABDC593D1B8A06433021FDDBD3DAF0418C3944FF288010D952E67F`
+- 组合指纹 (Generation Fingerprint)：`298EB27FE6079C52F78474EE023B4231A80E26C216E6278B271514AA9FBCFABC`
 - `type:ClearVision.Product.Infrastructure.Operators.LogicGateCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。

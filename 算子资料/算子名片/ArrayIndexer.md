@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于从列表中按索引或条件提取元素。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -73,8 +73,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F06A15499A7163C30B106450CCA82A6404B3BA778EDDF71D62A8A9D6AF1D3DC7`
+- 组合指纹 (Generation Fingerprint)：`283E78732DC2B3982211E8694B6296AD9A8834C5CF51A96F7207A6253BB7E3EE`
 - `type:ClearVision.Product.Infrastructure.Operators.ArrayIndexerCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |

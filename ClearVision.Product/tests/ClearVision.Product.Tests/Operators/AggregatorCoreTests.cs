@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -100,6 +102,33 @@ public class AggregatorCoreTests
 
         Assert.False(ok);
         Assert.Contains("overflow", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TryComputeStatistics_NonAverageModeIgnoresSumOverflowAndCancelingAverageSucceeds()
+    {
+        var maxValues = new[] { double.MaxValue, double.MaxValue };
+        Assert.True(AggregatorCore.TryComputeStatistics(maxValues, requireFiniteAverage: false, out var max, out var min, out var avg, out var err), err);
+        Assert.Equal(double.MaxValue, max);
+        Assert.Equal(double.MaxValue, min);
+        Assert.Equal(0.0, avg);
+
+        var canceling = new[] { 1e308, 1e308, -1e308 };
+        Assert.True(AggregatorCore.TryComputeStatistics(canceling, requireFiniteAverage: true, out var cMax, out var cMin, out var cAvg, out var cErr), cErr);
+        Assert.Equal(1e308, cMax);
+        Assert.Equal(-1e308, cMin);
+        Assert.Equal(1e308 / 3.0, cAvg, 1e295);
+    }
+
+    [Fact]
+    public void TryConvertToFiniteDouble_JsonElementNullAndUInt64_HandledSafely()
+    {
+        using var nullDoc = JsonDocument.Parse("null");
+        Assert.False(AggregatorCore.TryConvertToFiniteDouble(nullDoc.RootElement, out _, out var isNonFinite));
+        Assert.False(isNonFinite);
+
+        Assert.True(AggregatorCore.TryConvertToFiniteDouble(JsonValue.Create(12345678901234567890UL)!, out var ulVal, out _));
+        Assert.Equal(12345678901234567890.0, ulVal);
     }
 
     [Fact]

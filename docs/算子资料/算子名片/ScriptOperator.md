@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于运行用户自定义 C# 表达式。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -76,7 +76,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`2062292BFBF7B3649FF0A51FCFA3F4623925E23868B31287BD0A005488EA9996`
+- 组合指纹 (Generation Fingerprint)：`B48437F8873D1A55FFCA171435C46E68AFB13570C789FADE7EE6F8E9A7CC22D6`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.ScriptOperatorCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs

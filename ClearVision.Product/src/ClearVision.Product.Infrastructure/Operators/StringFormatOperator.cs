@@ -39,10 +39,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(L)",
     SuitableUseCases = new[] { "拼装通信发送报文、条码比对文本、日志摘要或带时间戳的归档文件名。", "将两路检测结果按指定分隔符或可读模板合成为单条结果文本。" },
     UnsuitableUseCases = new[] { "超过两路动态参数或需要对数值指定小数位数格式符（如 {0:F3}）的复杂格式化。", "需要 UTC 标准时间而非本机时区时间（DateTime.Now）的跨时区审计时间戳。" },
-    KnownLimitations = new[] { "Template 模式采用字面量替换而非 string.Format，不支持 {0:0.00} 等标准 .NET 格式说明符；未连线端口对应的占位符会保留原样。", "当 inputs 字典本身为 null 时（无任何上游输入上下文）算子将返回执行失败。" },
-    Dependencies = new[] { "StringFormatCore" }
+    KnownLimitations = new[] { "Template 模式采用字面量替换而非 string.Format，不支持 {0:0.00} 等标准 .NET 格式说明符；未连线端口对应的占位符会保留原样。", "当 inputs 字典本身为 null 时（无任何上游输入上下文）算子将返回执行失败。" }
 )]
 [OperatorGenerationDependency(typeof(StringFormatCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("Arg1", "参数 1", PortDataType.Any, IsRequired = false, Description = "第一路可选输入参数，在模板模式中映射至 {0} 与 {Arg1}，在拼接模式中作为首项。")]
 [InputPort("Arg2", "参数 2", PortDataType.Any, IsRequired = false, Description = "第二路可选输入参数，在模板模式中映射至 {1} 与 {Arg2}，在拼接模式中作为次项。")]
 [OutputPort("Result", "结果", PortDataType.String, Description = "格式化或拼接生成的目标字符串。")]

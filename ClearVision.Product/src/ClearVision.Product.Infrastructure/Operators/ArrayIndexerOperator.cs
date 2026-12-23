@@ -23,10 +23,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(N)",
     SuitableUseCases = new[] { "从深度学习或几何检测列表中提取最高置信度或最大面积目标。", "按固定下标或首尾位置从通用可枚举集合中取出单个元素并保留其在原列表中的索引。" },
     UnsuitableUseCases = new[] { "对非 DetectionResult 列表执行按标签过滤或置信度/面积择优。", "一次性切片提取多个子集元素（应使用候选框筛选算子）。" },
-    KnownLimitations = new[] { "字符串类型不被视为可枚举集合输入，传入 string 会直接报错。", "Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。", "MaxConfidence/MaxArea/MinArea 模式下遇到 NaN/Infinity 度量或负面积时将直接返回失败。" },
-    Dependencies = new[] { "ArrayIndexerCore" }
+    KnownLimitations = new[] { "字符串类型不被视为可枚举集合输入，传入 string 会直接报错。", "Index 模式在非空过滤后若下标越界将返回执行失败，而空列表或标签未命中时返回 Found=false 且 Index=-1。", "MaxConfidence/MaxArea/MinArea 模式下遇到 NaN/Infinity 度量或负面积时将直接返回失败。" }
 )]
 [OperatorGenerationDependency(typeof(ArrayIndexerCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("List", "列表", PortDataType.Any, IsRequired = true, Description = "待提取元素的输入集合，支持 DetectionList 或除 string 外的任意 IEnumerable。")]
 [OutputPort("Item", "元素", PortDataType.Any, Description = "提取出的单个元素对象（若为图像包装对象会自动增加引用计数）；未命中时为 null。")]
 [OutputPort("Found", "是否找到", PortDataType.Boolean, Description = "是否成功从集合中定位并提取到非空目标元素。")]
@@ -178,7 +178,7 @@ public class ArrayIndexerOperator : OperatorBase
         {
             { "Item", result != null ? PreserveFlowValue(result) : null! },
             { "Found", result != null },
-            { "Index", resultIndex },
+            { "Index", result != null ? resultIndex : -1 },
             { "TotalCount", candidates.Count },
             { "Message", message }
         }));

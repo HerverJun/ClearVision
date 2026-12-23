@@ -250,6 +250,23 @@ public class Sprint2_ArrayIndexerTests
         Assert.Contains("Area", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task ArrayIndexer_IndexHitsNullElement_ReturnsNotFoundWithNegativeOneIndex()
+    {
+        var items = new List<object?> { null, "A" };
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "Mode", "Index" },
+            { "Index", 0 }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "List", items } });
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.False((bool)result.OutputData!["Found"]);
+        Assert.Equal(-1, result.OutputData["Index"]);
+    }
+
     private static List<DetectionResult> BuildSampleItems()
     {
         return

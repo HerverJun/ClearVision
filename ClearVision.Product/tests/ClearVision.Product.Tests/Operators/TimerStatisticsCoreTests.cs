@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Services;
@@ -81,6 +83,20 @@ public class TimerStatisticsCoreTests
         Assert.True(TimerStatisticsCore.TryValidateTriggerInput(
             new Dictionary<string, object> { ["Trigger"] = 42.0 },
             out _));
+        Assert.False(TimerStatisticsCore.TryValidateTriggerInput(
+            new Dictionary<string, object> { ["Trigger"] = JsonValue.Create(double.NaN)! },
+            out _));
+
+        using var modeDoc = JsonDocument.Parse("\"Cumulative\"");
+        var opElem = new Operator(Guid.NewGuid(), "Timer", OperatorType.TimerStatistics, 0, 0);
+        opElem.AddParameter(new Parameter(Guid.NewGuid(), "Mode", "Mode", "", "string", modeDoc.RootElement));
+        Assert.True(TimerStatisticsCore.TryParseParameters(opElem, out var elemParams, out var elemErr), elemErr);
+        Assert.Equal(TimerStatisticsMode.Cumulative, elemParams.Mode);
+
+        var opNode = new Operator(Guid.NewGuid(), "Timer", OperatorType.TimerStatistics, 0, 0);
+        opNode.AddParameter(new Parameter(Guid.NewGuid(), "Mode", "Mode", "", "string", JsonValue.Create("Cumulative")!));
+        Assert.True(TimerStatisticsCore.TryParseParameters(opNode, out var nodeParams, out var nodeErr), nodeErr);
+        Assert.Equal(TimerStatisticsMode.Cumulative, nodeParams.Mode);
     }
 
     [Fact]

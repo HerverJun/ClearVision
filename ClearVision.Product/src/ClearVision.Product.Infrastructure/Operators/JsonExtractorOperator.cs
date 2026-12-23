@@ -24,10 +24,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(L)",
     SuitableUseCases = new[] { "从 HTTP 接口响应、MES 报文或 TCP JSON 负载中提取指定业务字段。", "将提取出的 JSON 节点直接强类型化为 Float/Double/Integer/Boolean 供下游判定。" },
     UnsuitableUseCases = new[] { "包含通配符（*）、递归下降（..）或谓词过滤表达式（?[...]）的复杂标准 JSONPath 查询。", "超大流式 JSON 文件的零拷贝增量解析。" },
-    KnownLimitations = new[] { "不支持通配符、递归下降及过滤表达式。", "当路径未命中且 Required=false 时，DefaultValue 也必须能合法转换为所配置的 OutputType，否则仍会返回失败。" },
-    Dependencies = new[] { "JsonExtractorCore" }
+    KnownLimitations = new[] { "不支持通配符、递归下降及过滤表达式。", "当路径未命中且 Required=false 时，DefaultValue 也必须能合法转换为所配置的 OutputType，否则仍会返回失败。" }
 )]
 [OperatorGenerationDependency(typeof(JsonExtractorCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("Json", "JSON字符串", PortDataType.String, IsRequired = true, Description = "待解析的合法 JSON 格式文本输入，不能为空或纯空白字符串。")]
 [OutputPort("Value", "提取值", PortDataType.Any, Description = "按 OutputType 转换后的提取结果；路径未命中且非必需时输出转换后的默认值。")]
 [OutputPort("IsSuccess", "是否命中路径", PortDataType.Boolean, Description = "JSONPath 对应节点存在且非 null 时为 true；未命中回退默认值时为 false。")]
@@ -69,14 +69,16 @@ public class JsonExtractorOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure("Json 输入为空"));
         }
 
-        if (!JsonExtractorCore.TryParseParameters(@operator, out var jsonPath, out var segments, out var outputType, out var paramError))
+        if (!JsonExtractorCore.TryParseParameters(
+                @operator,
+                out var jsonPath,
+                out var segments,
+                out var outputType,
+                out var defaultValue,
+                out var required,
+                out var paramError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
-        }
-
-        if (!JsonExtractorCore.TryParseOptionalOptions(@operator, out var defaultValue, out var required, out var optError))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(optError));
         }
 
         try

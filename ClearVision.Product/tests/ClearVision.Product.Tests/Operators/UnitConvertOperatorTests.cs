@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -272,6 +274,34 @@ public class UnitConvertOperatorTests
 
         Assert.False(result.IsSuccess);
         Assert.Contains("finite", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_UseCalibrationFalse_IgnoresEmptyOrJsonNullPixelSizeAndUnwrapsJsonValue()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "FromUnit", "mm" },
+            { "ToUnit", "um" },
+            { "UseCalibration", false }
+        });
+
+        using var nullDoc = JsonDocument.Parse("null");
+        var resEmpty = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", JsonValue.Create(2.5)! },
+            { "PixelSize", "" }
+        });
+        Assert.True(resEmpty.IsSuccess, resEmpty.ErrorMessage);
+        Assert.Equal(2500.0, Convert.ToDouble(resEmpty.OutputData!["Result"]), 6);
+
+        var resJsonNull = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            { "Value", 3.0 },
+            { "PixelSize", nullDoc.RootElement }
+        });
+        Assert.True(resJsonNull.IsSuccess, resJsonNull.ErrorMessage);
+        Assert.Equal(3000.0, Convert.ToDouble(resJsonNull.OutputData!["Result"]), 6);
     }
 
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)

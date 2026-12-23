@@ -23,10 +23,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(K)",
     SuitableUseCases = new[] { "汇总多分支测量标量并提取极值或均值。", "将最多三路异构输出打包为单列表供下游算子统一消费。" },
     UnsuitableUseCases = new[] { "超过三路的大规模动态集合聚合（应使用数组或脚本算子）。", "嵌套集合的递归展平统计。" },
-    KnownLimitations = new[] { "仅遍历顶层 Value1~Value3 标量或对象，不自动展开传入的数组元素。", "当 Mode 为 Max/Min/Average 且无任何有限数值输入时将返回失败。", "显式传入非有限浮点值（double/float 的 NaN 或 Infinity）或统计溢出时将返回失败。" },
-    Dependencies = new[] { "AggregatorCore" }
+    KnownLimitations = new[] { "仅遍历顶层 Value1~Value3 标量或对象，不自动展开传入的数组元素。", "当 Mode 为 Max/Min/Average 且无任何有限数值输入时将返回失败。", "显式传入非有限浮点值（double/float 的 NaN 或 Infinity）或 Average 模式求和溢出时将返回失败。" }
 )]
 [OperatorGenerationDependency(typeof(AggregatorCore))]
+[OperatorGenerationDependency(typeof(StatisticsCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("Value1", "值 1", PortDataType.Any, IsRequired = false, Description = "第一路待聚合输入数据，为空或未连线时自动跳过。")]
 [InputPort("Value2", "值 2", PortDataType.Any, IsRequired = false, Description = "第二路待聚合输入数据，为空或未连线时自动跳过。")]
 [InputPort("Value3", "值 3", PortDataType.Any, IsRequired = false, Description = "第三路待聚合输入数据，为空或未连线时自动跳过。")]
@@ -65,7 +66,7 @@ public class AggregatorOperator : OperatorBase
         {
             if (inputs != null && inputs.TryGetValue(key, out var value) && value != null)
             {
-                mergedList.Add(value);
+                mergedList.Add(PreserveFlowValue(value));
             }
         }
 
@@ -91,7 +92,13 @@ public class AggregatorOperator : OperatorBase
             }
         }
 
-        if (!AggregatorCore.TryComputeStatistics(numericValues, out var max, out var min, out var average, out var statsError))
+        if (!AggregatorCore.TryComputeStatistics(
+                numericValues,
+                requireFiniteAverage: modeKey == "average",
+                out var max,
+                out var min,
+                out var average,
+                out var statsError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(statsError));
         }
@@ -110,7 +117,7 @@ public class AggregatorOperator : OperatorBase
             "max" => max,
             "min" => min,
             "average" => average,
-            _ => mergedList
+            _ => new List<object>(mergedList)
         };
 
         return Task.FromResult(OperatorExecutionOutput.Success(output));

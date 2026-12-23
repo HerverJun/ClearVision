@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于将多路输入数据合并为列表，并提取极值与均值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -76,8 +76,10 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C2EE8200D6B9D247F851D92F9821E996D8BB90E5B2211C006A45A72FA86EA4C3`
+- 组合指纹 (Generation Fingerprint)：`1352987795608707CA72761F763CD896B324F0871208802E83FA5DD9AEE707FB`
 - `type:ClearVision.Product.Infrastructure.Operators.AggregatorCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.StatisticsCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -104,7 +106,7 @@
 ## 已知限制 / Known Limitations
 1. 仅遍历顶层 Value1~Value3 标量或对象，不自动展开传入的数组元素。
 2. 当 Mode 为 Max/Min/Average 且无任何有限数值输入时将返回失败。
-3. 显式传入非有限浮点值（double/float 的 NaN 或 Infinity）或统计溢出时将返回失败。
+3. 显式传入非有限浮点值（double/float 的 NaN 或 Infinity）或 Average 模式求和溢出时将返回失败。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog

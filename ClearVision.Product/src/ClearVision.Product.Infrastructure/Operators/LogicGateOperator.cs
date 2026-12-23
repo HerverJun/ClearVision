@@ -22,10 +22,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(1)",
     SuitableUseCases = new[] { "组合多路 OK/NG 判定输出以形成工位综合放行或报警信号。", "对触发信号或状态标志执行取反（NOT）或互斥（XOR）控制。" },
     UnsuitableUseCases = new[] { "超过两路输入的批量布尔归约（需级联多个逻辑门或使用脚本算子）。", "整数按位掩码（Bitwise）运算。" },
-    KnownLimitations = new[] { "除 NOT 运算外，其余五种二元逻辑操作均强制要求提供可转换为布尔值的 InputB，缺失时直接返回失败。", "非有限浮点数（NaN/Infinity）及普通非布尔语义字符串将触发类型校验失败。" },
-    Dependencies = new[] { "LogicGateCore" }
+    KnownLimitations = new[] { "除 NOT 运算外，其余五种二元逻辑操作均强制要求提供可转换为布尔值的 InputB，缺失时直接返回失败。", "非有限浮点数（NaN/Infinity）及普通非布尔语义字符串将触发类型校验失败。" }
 )]
 [OperatorGenerationDependency(typeof(LogicGateCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("InputA", "输入 A", PortDataType.Boolean, IsRequired = true, Description = "第一路必填逻辑输入，支持布尔、有限数值（非0为true）及 true/false/yes/no/on/off/1/0 文本。")]
 [InputPort("InputB", "输入 B", PortDataType.Boolean, IsRequired = false, Description = "第二路逻辑输入；NOT 模式下忽略，AND/OR/XOR/NAND/NOR 二元运算模式下必须提供有效值。")]
 [OutputPort("Result", "输出", PortDataType.Boolean, Description = "按所选逻辑门真值表计算得到的布尔结果。")]

@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于按模板生成字符串。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -77,7 +77,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`68F42D158F5808E3504CF94359D87EFCB3259EF642C9DA53B3BF313365AAE05F`
+- 组合指纹 (Generation Fingerprint)：`C08AF68BE7A80DCE8F5FD605A2446F9D0E3C84EB0681874A8032AD9798A42BE3`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.StringFormatCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs

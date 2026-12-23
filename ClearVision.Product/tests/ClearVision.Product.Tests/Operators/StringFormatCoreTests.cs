@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -100,5 +102,29 @@ public class StringFormatCoreTests
 
         Assert.False(ok);
         Assert.Contains("DateFormat", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryFormat_JsonScalarsAndTemplateInjectionGuard_HandledCorrectly()
+    {
+        using var nullDoc = JsonDocument.Parse("null");
+        var jsonBool = JsonNode.Parse("""{"flag": true}""")!["flag"]!;
+        var inputs = new Dictionary<string, object>
+        {
+            ["Arg1"] = jsonBool,
+            ["Arg2"] = nullDoc.RootElement
+        };
+        var joinParams = new StringFormatParameters("join", "", "|", StringFormatCore.DefaultDateFormat);
+        Assert.True(StringFormatCore.TryFormat(joinParams, inputs, DateTime.UnixEpoch, out var joined, out var err), err);
+        Assert.Equal("True|", joined);
+
+        var injectionInputs = new Dictionary<string, object>
+        {
+            ["Arg1"] = "{1}",
+            ["Arg2"] = "SECRET"
+        };
+        var tplParams = new StringFormatParameters("template", "{0}-{1}", "", StringFormatCore.DefaultDateFormat);
+        Assert.True(StringFormatCore.TryFormat(tplParams, injectionInputs, DateTime.UnixEpoch, out var formatted, out _));
+        Assert.Equal("{1}-SECRET", formatted);
     }
 }

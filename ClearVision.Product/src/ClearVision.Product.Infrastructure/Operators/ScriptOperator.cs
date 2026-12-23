@@ -27,10 +27,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(S + T + D)，D 为最大嵌套深度（上限 64）",
     SuitableUseCases = new[] { "多路测量数值的线性组合、公差换算公式及布尔条件组合求值。", "通过中间变量分步赋值同时计算并产出 Output1 与 Output2 两路标量结果。" },
     UnsuitableUseCases = new[] { "调用 Math.Sin 等任意方法、访问对象属性成员、循环控制流或完整 Roslyn C# 脚本。", "字符串插值拼接或复杂集合/图像对象操作。" },
-    KnownLimitations = new[] { "严格仅支持 CSharpExpression 模式，显式禁止任何带括号的函数调用（触发 SCRIPT_FUNCTION_UNSUPPORTED）。", "参与算术与关系比较的操作数必须为有限数值（禁止 bool 隐式转数值、千分位/欧式逗号数字及 NaN/Infinity）；最大嵌套深度 64。" },
-    Dependencies = new[] { "ScriptOperatorCore" }
+    KnownLimitations = new[] { "严格仅支持 CSharpExpression 模式，显式禁止任何带括号的函数调用（触发 SCRIPT_FUNCTION_UNSUPPORTED）。", "参与算术与关系比较的操作数必须为有限数值（禁止 bool 隐式转数值、千分位/欧式逗号数字及 NaN/Infinity）；最大嵌套深度 64。" }
 )]
 [OperatorGenerationDependency(typeof(ScriptOperatorCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("Input1", "输入 1", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input1；未连线时在求值上下文中默认初始化为数值 0。")]
 [InputPort("Input2", "输入 2", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input2；未连线时在求值上下文中默认初始化为数值 0。")]
 [InputPort("Input3", "输入 3", PortDataType.Any, IsRequired = false, Description = "表达式变量 Input3；未连线时在求值上下文中默认初始化为数值 0。")]

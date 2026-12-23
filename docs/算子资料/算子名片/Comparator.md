@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于比较两个数值的大小关系，输出布尔判定结果与差值。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -75,8 +75,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`F85CF492EC1251FD8783E737E6E67C06EFE8B24EDA30644A0CFF74E927C6B6DB`
+- 组合指纹 (Generation Fingerprint)：`3FC2A6979272FA0298D882BEFC568A9B09E479293749DE6EE9EA54ABFE2BFC12`
 - `type:ClearVision.Product.Infrastructure.Operators.ComparatorCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。

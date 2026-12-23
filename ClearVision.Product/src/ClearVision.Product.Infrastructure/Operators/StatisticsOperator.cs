@@ -19,6 +19,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     Version = "1.1.0"
 )]
 [OperatorGenerationDependency(typeof(StatisticsCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs")]
 [AlgorithmInfo(
     Name = "基于平移双遍 Neumaier 补偿求和的滚动窗口 SPC 过程能力统计",
@@ -76,32 +77,16 @@ public class StatisticsOperator : OperatorBase
 
         var nowUtc = DateTime.UtcNow;
         var stateKey = ExecutionStateKey.ForOperator(@operator.Id);
-        var snapshot = Store.RecordAndSnapshot(
-            stateKey,
-            value,
-            parameters.WindowSize,
-            parameters.StateTtlMinutes,
-            parameters.Reset,
-            nowUtc);
-
-        if (!double.IsFinite(snapshot.Mean) ||
-            !double.IsFinite(snapshot.StdDev) ||
-            !double.IsFinite(snapshot.Min) ||
-            !double.IsFinite(snapshot.Max) ||
-            !double.IsFinite(snapshot.Range))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(
-                "Statistics computation produced non-finite values (NaN or Infinity)."));
-        }
-
-        if (!StatisticsCore.TryComputeCapability(
-                parameters.Usl,
-                parameters.Lsl,
-                in snapshot,
+        if (!Store.TryRecordAndSnapshot(
+                stateKey,
+                value,
+                parameters,
+                nowUtc,
+                out var snapshot,
                 out var capability,
-                out var capabilityError))
+                out var computeError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure(capabilityError));
+            return Task.FromResult(OperatorExecutionOutput.Failure(computeError));
         }
 
         var output = new Dictionary<string, object>

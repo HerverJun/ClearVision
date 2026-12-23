@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -114,5 +116,30 @@ public class ComparatorCoreTests
         Assert.False(ok);
         Assert.False(validation.IsValid);
         Assert.Contains("CompareValue", error);
+    }
+
+    [Fact]
+    public void JsonScalarsAndToleranceBoundaries_EvaluatedCorrectly()
+    {
+        using var numDoc = JsonDocument.Parse("10.0");
+        Assert.True(ComparatorCore.TryConvertToFiniteDouble(numDoc.RootElement, out var elemVal, out _));
+        Assert.Equal(10.0, elemVal);
+        Assert.True(ComparatorCore.TryConvertToFiniteDouble(JsonValue.Create(10.05)!, out var nodeVal, out _));
+        Assert.False(ComparatorCore.TryConvertToFiniteDouble(JsonValue.Create(true)!, out _, out _));
+
+        var eqParams = new ComparatorParameters("Equal", 10.0, Tolerance: 0.1, RangeMin: 0.0, RangeMax: 20.0);
+        var neqParams = new ComparatorParameters("NotEqual", 10.0, Tolerance: 0.1, RangeMin: 0.0, RangeMax: 20.0);
+        var rangeParams = new ComparatorParameters("InRange", 0.0, Tolerance: 0.0, RangeMin: 5.0, RangeMax: 10.0);
+
+        Assert.True(ComparatorCore.Evaluate(eqParams, nodeVal, 10.0, out var eqResult, out _, out var eqErr), eqErr);
+        Assert.True(eqResult);
+        Assert.True(ComparatorCore.Evaluate(neqParams, nodeVal, 10.0, out var neqResult, out _, out var neqErr), neqErr);
+        Assert.False(neqResult);
+        Assert.True(ComparatorCore.Evaluate(rangeParams, 5.0, 0.0, out var r1, out _, out var r1Err), r1Err);
+        Assert.True(r1);
+        Assert.True(ComparatorCore.Evaluate(rangeParams, 10.0, 0.0, out var r2, out _, out var r2Err), r2Err);
+        Assert.True(r2);
+        Assert.True(ComparatorCore.Evaluate(rangeParams, 10.1, 0.0, out var r3, out _, out var r3Err), r3Err);
+        Assert.False(r3);
     }
 }

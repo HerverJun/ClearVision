@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于支持加减乘除、取绝对值、开方等常用运算。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -71,8 +71,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`CBF7112ED00640548A734B9D13AFA30D1DEE60C6B5D6A93E8149944FF4DF9E08`
+- 组合指纹 (Generation Fingerprint)：`9A62E657440C01F276BE5220620CC5D1C97517C67C402648098C3578A38A6E5F`
 - `type:ClearVision.Product.Infrastructure.Operators.MathOperationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -106,9 +107,10 @@
 ## 已知限制 / Known Limitations
 1. 二元运算（加减乘除、取大取小、幂运算、取余）强制要求连接并提供有限数值 ValueB。
 2. Round 采用 .NET 默认银行家舍入（MidpointRounding.ToEven）取整为浮点数。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+3. 输出派生字段 ResultFloat 与 ResultInt 在超出目标类型范围时会按上下界饱和钳位，而主输出 Result 始终保留有限双精度值。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |

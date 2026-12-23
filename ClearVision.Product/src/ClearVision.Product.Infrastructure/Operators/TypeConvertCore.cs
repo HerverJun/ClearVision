@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Globalization;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Operators;
@@ -26,39 +24,7 @@ public static class TypeConvertCore
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
     {
-        error = string.Empty;
-        if (inputs is null)
-        {
-            return true;
-        }
-
-        string? matchedKey = null;
-        object? matchedValue = null;
-
-        foreach (var kvp in inputs)
-        {
-            if (!string.Equals(kvp.Key, InputPortName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (matchedKey is not null)
-            {
-                error = $"输入字典中存在大小写重复冲突的端口键 '{InputPortName}'（'{matchedKey}' 与 '{kvp.Key}'）。";
-                return false;
-            }
-
-            matchedKey = kvp.Key;
-            matchedValue = kvp.Value;
-        }
-
-        if (matchedKey is not null && !string.Equals(matchedKey, InputPortName, StringComparison.Ordinal))
-        {
-            inputs.Remove(matchedKey);
-            inputs[InputPortName] = matchedValue!;
-        }
-
-        return true;
+        return OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, [InputPortName], out error);
     }
 
     public static bool TryParseParameters(Operator? @operator, out TypeConvertParameters parameters, out string error)
@@ -97,114 +63,60 @@ public static class TypeConvertCore
             : ValidationResult.Invalid(error);
     }
 
-    private static object? UnwrapJsonScalar(object? raw)
-    {
-        if (raw is JsonValue jsonValue)
-        {
-            if (jsonValue.TryGetValue<JsonElement>(out var wrappedElement))
-            {
-                raw = wrappedElement;
-            }
-            else if (jsonValue.TryGetValue<bool>(out var jb))
-            {
-                return jb;
-            }
-            else if (jsonValue.TryGetValue<double>(out var jd))
-            {
-                return jd;
-            }
-            else if (jsonValue.TryGetValue<float>(out var jf))
-            {
-                return jf;
-            }
-            else if (jsonValue.TryGetValue<decimal>(out var jm))
-            {
-                return jm;
-            }
-            else if (jsonValue.TryGetValue<int>(out var ji))
-            {
-                return ji;
-            }
-            else if (jsonValue.TryGetValue<long>(out var jl))
-            {
-                return jl;
-            }
-            else if (jsonValue.TryGetValue<uint>(out var jui))
-            {
-                return jui;
-            }
-            else if (jsonValue.TryGetValue<ulong>(out var jul))
-            {
-                return jul;
-            }
-            else if (jsonValue.TryGetValue<short>(out var jsh))
-            {
-                return jsh;
-            }
-            else if (jsonValue.TryGetValue<ushort>(out var jush))
-            {
-                return jush;
-            }
-            else if (jsonValue.TryGetValue<byte>(out var jby))
-            {
-                return jby;
-            }
-            else if (jsonValue.TryGetValue<sbyte>(out var jsb))
-            {
-                return jsb;
-            }
-            else if (jsonValue.TryGetValue<string>(out var js))
-            {
-                return js;
-            }
-            else
-            {
-                return raw;
-            }
-        }
-
-        if (raw is JsonElement je)
-        {
-            return je.ValueKind switch
-            {
-                JsonValueKind.Null or JsonValueKind.Undefined => null,
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.String => je.GetString(),
-                JsonValueKind.Number when je.TryGetInt64(out var l) => l is >= int.MinValue and <= int.MaxValue ? (int)l : l,
-                JsonValueKind.Number when je.TryGetDouble(out var d) => d,
-                JsonValueKind.Number => je.GetRawText(),
-                _ => raw
-            };
-        }
-
-        return raw;
-    }
-
     public static bool TryConvertAll(
         object value,
         string format,
         out TypeConvertResult result,
         out string error)
     {
+        return TryConvertAll(value, format, DefaultTargetType, out result, out error);
+    }
+
+    public static bool TryConvertAll(
+        object value,
+        string format,
+        string targetType,
+        out TypeConvertResult result,
+        out string error)
+    {
         result = default;
         error = string.Empty;
         var originalType = value.GetType().Name;
-        var effectiveValue = UnwrapJsonScalar(value) ?? string.Empty;
+        var effectiveValue = OperatorScalarInputHelper.UnwrapJsonScalar(value) ?? string.Empty;
+        var normalizedTarget = targetType.Trim().ToLowerInvariant();
+
+        var isNonFiniteInput = IsNonFiniteScalar(effectiveValue);
+        if (isNonFiniteInput)
+        {
+            error = $"Input numeric value must be finite (non-finite value '{effectiveValue}' is not allowed).";
+            return false;
+        }
 
         if (!TryConvertToString(effectiveValue, format, out var asString, out error))
         {
             return false;
         }
 
-        if (!TryConvertToFloat(effectiveValue, out var asFloat, out error))
+        if (!TryConvertToFloat(effectiveValue, out var asFloat, out var floatError))
         {
-            return false;
+            if (normalizedTarget == "float")
+            {
+                error = floatError;
+                return false;
+            }
+
+            asFloat = 0f;
         }
 
-        if (!TryConvertToInteger(effectiveValue, out var asInteger, out error))
+        if (!TryConvertToInteger(effectiveValue, out var asInteger, out var intError))
         {
-            return false;
+            if (normalizedTarget == "integer")
+            {
+                error = intError;
+                return false;
+            }
+
+            asInteger = 0;
         }
 
         var asBoolean = ConvertToBoolean(effectiveValue);
@@ -327,25 +239,14 @@ public static class TypeConvertCore
                 {
                     if (!float.IsFinite(parsed))
                     {
-                        error = $"Input string represents a non-finite float value ('{text}').";
+                        error = IsNonFiniteToken(text)
+                            ? $"Input string represents a non-finite float value ('{text}')."
+                            : $"Input string overflows float range ('{text}').";
                         return false;
                     }
 
                     result = parsed;
                     return true;
-                }
-
-                // 检查是否因超出 float 范围而 TryParse 失败但本身是合法有限/非有限 double
-                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble))
-                {
-                    if (!double.IsFinite(parsedDouble))
-                    {
-                        error = $"Input string represents a non-finite numeric value ('{text}').";
-                        return false;
-                    }
-
-                    error = $"Input string overflows float range ('{text}').";
-                    return false;
                 }
 
                 result = 0f;
@@ -440,16 +341,24 @@ public static class TypeConvertCore
                 }
 
                 // 严禁使用 NumberStyles.Any，仅允许 Integer + InvariantCulture
-                if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedLong))
                 {
-                    result = parsed;
+                    if (parsedLong < int.MinValue || parsedLong > int.MaxValue)
+                    {
+                        error = $"Input integer string overflows Int32 range ('{text}').";
+                        return false;
+                    }
+
+                    result = (int)parsedLong;
                     return true;
                 }
 
                 if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedDouble) &&
                     !double.IsFinite(parsedDouble))
                 {
-                    error = $"Input string represents a non-finite numeric value ('{text}').";
+                    error = IsNonFiniteToken(text)
+                        ? $"Input string represents a non-finite numeric value ('{text}')."
+                        : $"Input string overflows Int32 range ('{text}').";
                     return false;
                 }
 
@@ -472,8 +381,8 @@ public static class TypeConvertCore
             long l => l != 0,
             ulong ul => ul != 0,
             decimal m => m != 0m,
-            float f => Math.Abs(f) > float.Epsilon,
-            double d => Math.Abs(d) > double.Epsilon,
+            float f => f != 0f,
+            double d => d != 0d,
             _ => TryParseBoolean(value.ToString())
         };
     }
@@ -527,6 +436,21 @@ public static class TypeConvertCore
         return true;
     }
 
+    private static bool IsNonFiniteScalar(object value) =>
+        value switch
+        {
+            double d => !double.IsFinite(d),
+            float f => !float.IsFinite(f),
+            string s => IsNonFiniteToken(s.Trim()),
+            _ => false
+        };
+
+    private static bool IsNonFiniteToken(string text) =>
+        text.Equals("NaN", StringComparison.OrdinalIgnoreCase) ||
+        text.Equals("Infinity", StringComparison.OrdinalIgnoreCase) ||
+        text.Equals("+Infinity", StringComparison.OrdinalIgnoreCase) ||
+        text.Equals("-Infinity", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsFormatValidForAnyScalar(string format)
     {
         if (CanFormat(() => 0.0.ToString(format, CultureInfo.InvariantCulture)))
@@ -540,6 +464,16 @@ public static class TypeConvertCore
         }
 
         if (CanFormat(() => DateTime.UnixEpoch.ToString(format, CultureInfo.InvariantCulture)))
+        {
+            return true;
+        }
+
+        if (CanFormat(() => Guid.Empty.ToString(format, CultureInfo.InvariantCulture)))
+        {
+            return true;
+        }
+
+        if (CanFormat(() => TimeSpan.Zero.ToString(format, CultureInfo.InvariantCulture)))
         {
             return true;
         }

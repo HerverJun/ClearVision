@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Operators;
 
@@ -25,55 +26,17 @@ public static class StringFormatCore
     public static readonly string[] DeclaredInputNames = [Arg1PortName, Arg2PortName];
     private static readonly string[] ValidModes = ["Template", "Join", "Date"];
 
+    private static readonly Regex TemplatePlaceholderPattern = new(
+        @"\{(?:0|1|Arg1|Arg2)\}",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     /// <summary>
     /// 仅对声明的输入端口（Arg1、Arg2）执行大小写不敏感原位归一化与重复键冲突拦截；
     /// 保留全部未声明扩展键（如 FlowExecutionService 注入的 Template/Mode/Separator 等参数），绝不误拒或混入输出。
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
     {
-        error = string.Empty;
-        if (inputs is null)
-        {
-            return true;
-        }
-
-        var renames = new List<(string OldKey, string CanonicalKey, object Value)>();
-
-        foreach (var canonical in DeclaredInputNames)
-        {
-            string? matchedKey = null;
-            object? matchedValue = null;
-
-            foreach (var kvp in inputs)
-            {
-                if (!string.Equals(kvp.Key, canonical, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (matchedKey is not null)
-                {
-                    error = $"输入字典中存在大小写重复冲突的端口键 '{canonical}'（'{matchedKey}' 与 '{kvp.Key}'）。";
-                    return false;
-                }
-
-                matchedKey = kvp.Key;
-                matchedValue = kvp.Value;
-            }
-
-            if (matchedKey is not null && !string.Equals(matchedKey, canonical, StringComparison.Ordinal))
-            {
-                renames.Add((matchedKey, canonical, matchedValue!));
-            }
-        }
-
-        foreach (var (oldKey, canonicalKey, value) in renames)
-        {
-            inputs.Remove(oldKey);
-            inputs[canonicalKey] = value;
-        }
-
-        return true;
+        return OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, DeclaredInputNames, out error);
     }
 
     public static bool TryParseParameters(Operator? @operator, out StringFormatParameters parameters, out string error)
@@ -167,21 +130,20 @@ public static class StringFormatCore
             return string.Concat(GetDeclaredInputValues(inputs));
         }
 
-        var result = template;
-        for (var index = 0; index < DeclaredInputNames.Length; index += 1)
+        // 单次扫描替换，防止输入值自身包含 "{1}"/"{Arg2}" 时发生二次替换注入
+        return TemplatePlaceholderPattern.Replace(template, match =>
         {
-            var inputName = DeclaredInputNames[index];
-            if (!inputs.TryGetValue(inputName, out var value))
+            var portName = match.Value switch
             {
-                continue;
-            }
+                "{0}" or "{Arg1}" => Arg1PortName,
+                "{1}" or "{Arg2}" => Arg2PortName,
+                _ => string.Empty
+            };
 
-            var text = FormatValueInvariant(value);
-            result = result.Replace($"{{{index}}}", text, StringComparison.Ordinal);
-            result = result.Replace($"{{{inputName}}}", text, StringComparison.Ordinal);
-        }
-
-        return result;
+            return portName.Length > 0 && inputs.TryGetValue(portName, out var value)
+                ? FormatValueInvariant(value)
+                : match.Value;
+        });
     }
 
     public static IEnumerable<string> GetDeclaredInputValues(IReadOnlyDictionary<string, object> inputs)
@@ -196,11 +158,11 @@ public static class StringFormatCore
     }
 
     public static string FormatValueInvariant(object? value) =>
-        value switch
+        OperatorScalarInputHelper.UnwrapJsonScalar(value) switch
         {
             null => string.Empty,
             IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
-            _ => value.ToString() ?? string.Empty
+            var unwrapped => unwrapped.ToString() ?? string.Empty
         };
 
     private static string GetStringParameter(Operator @operator, string name, string defaultValue)

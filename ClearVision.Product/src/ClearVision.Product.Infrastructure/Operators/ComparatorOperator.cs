@@ -26,10 +26,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(1)",
     SuitableUseCases = new[] { "尺寸测量值与标准公差上下限或基准值的超限判定。", "结合下游逻辑门或条件分支构建轻量级数值门控逻辑。" },
     UnsuitableUseCases = new[] { "字符串、枚举或复杂结构字段的多类型条件路由（应使用条件分支或结果判定算子）。", "数组或批量测量序列的逐元素向量化比较。" },
-    KnownLimitations = new[] { "InRange 模式仅检查 ValueA 是否落在 [RangeMin, RangeMax] 闭区间内，但 Difference 仍按 ValueA - ValueB 计算。", "当 ValueB 显式传入非空但无法解析为有限数值的对象时会直接返回失败而非回退到 CompareValue。" },
-    Dependencies = new[] { "ComparatorCore" }
+    KnownLimitations = new[] { "InRange 模式仅检查 ValueA 是否落在 [RangeMin, RangeMax] 闭区间内，但 Difference 仍按 ValueA - ValueB 计算。", "当 ValueB 显式传入非空但无法解析为有限数值的对象时会直接返回失败而非回退到 CompareValue。" }
 )]
 [OperatorGenerationDependency(typeof(ComparatorCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("ValueA", "数值 A", PortDataType.Float, IsRequired = true, Description = "参与比较的主数值输入（被减数），支持浮点、整数、十进制或可解析为有限数值的 Invariant 字符串。")]
 [InputPort("ValueB", "数值 B", PortDataType.Float, IsRequired = false, Description = "可选的参考比较数值（减数）；未连线或为 null 时自动使用参数 CompareValue。")]
 [OutputPort("Result", "判定结果", PortDataType.Boolean, Description = "当前比较条件成立时输出 true，否则输出 false。")]

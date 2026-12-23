@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -112,5 +114,35 @@ public class ArrayIndexerCoreTests
         Assert.False(ArrayIndexerCore.TryValidateMetric(-1f, true, "Area", out _));
         Assert.True(ArrayIndexerCore.TryValidateMetric(0f, true, "Area", out _));
         Assert.True(ArrayIndexerCore.TryValidateMetric(0.95f, false, "Confidence", out _));
+    }
+
+    [Theory]
+    [InlineData("MaxConfidence")]
+    [InlineData("First")]
+    [InlineData("Last")]
+    [InlineData("MaxArea")]
+    [InlineData("MinArea")]
+    public void ValidateParameters_NonIndexModeWithEmptyOrNullIndex_ReturnsValid(string mode)
+    {
+        var opEmpty = new Operator("idx", OperatorType.ArrayIndexer, 0, 0);
+        opEmpty.AddParameter(new Parameter(Guid.NewGuid(), "Mode", "Mode", "Mode", "string", mode, true));
+        opEmpty.AddParameter(new Parameter(Guid.NewGuid(), "Index", "Index", "Index", "string", "", false));
+        Assert.True(ArrayIndexerCore.ValidateParameters(opEmpty).IsValid);
+
+        var opNull = new Operator("idx", OperatorType.ArrayIndexer, 0, 0);
+        opNull.AddParameter(new Parameter(Guid.NewGuid(), "Mode", "Mode", "Mode", "string", mode, true));
+        opNull.AddParameter(new Parameter(Guid.NewGuid(), "Index", "Index", "Index", "string", null!, false));
+        Assert.True(ArrayIndexerCore.ValidateParameters(opNull).IsValid);
+    }
+
+    [Fact]
+    public void TryParseStrictInt_JsonScalarValues_HandledCorrectly()
+    {
+        using var doc = JsonDocument.Parse("3");
+        Assert.True(ArrayIndexerCore.TryParseStrictInt(doc.RootElement, out var elemVal, out _));
+        Assert.Equal(3, elemVal);
+        Assert.True(ArrayIndexerCore.TryParseStrictInt(JsonValue.Create(7)!, out var nodeVal, out _));
+        Assert.Equal(7, nodeVal);
+        Assert.False(ArrayIndexerCore.TryParseStrictInt(JsonValue.Create(true)!, out _, out _));
     }
 }

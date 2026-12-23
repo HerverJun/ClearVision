@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -103,5 +105,25 @@ public class LogicGateCoreTests
         Assert.False(ok);
         Assert.False(validation.IsValid);
         Assert.Contains("Operation", error);
+    }
+
+    [Fact]
+    public void TryConvertToBool_TinyFiniteFloatLongStringAndJsonScalars_HandledCorrectly()
+    {
+        Assert.True(LogicGateCore.TryConvertToBool(double.Epsilon, out var posTinyDouble) && posTinyDouble);
+        Assert.True(LogicGateCore.TryConvertToBool(-double.Epsilon, out var negTinyDouble) && negTinyDouble);
+        Assert.True(LogicGateCore.TryConvertToBool(float.Epsilon, out var posTinyFloat) && posTinyFloat);
+        Assert.True(LogicGateCore.TryConvertToBool(-float.Epsilon, out var negTinyFloat) && negTinyFloat);
+        Assert.True(LogicGateCore.TryConvertToBool("4294967296", out var largeIntText) && largeIntText);
+
+        using var trueDoc = JsonDocument.Parse("true");
+        Assert.True(LogicGateCore.TryConvertToBool(trueDoc.RootElement, out var elemTrue) && elemTrue);
+        Assert.True(LogicGateCore.TryConvertToBool(JsonValue.Create(0.5)!, out var nodeNum) && nodeNum);
+        Assert.False(LogicGateCore.TryConvertToBool(JsonValue.Create(double.NaN)!, out _));
+
+        Assert.True(LogicGateCore.Evaluate("NOR", false, false));
+        Assert.False(LogicGateCore.Evaluate("NOR", true, false));
+        Assert.False(LogicGateCore.Evaluate("NOR", false, true));
+        Assert.False(LogicGateCore.Evaluate("NOR", true, true));
     }
 }

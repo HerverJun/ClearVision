@@ -239,6 +239,28 @@ public class AggregatorOperatorTests
         Assert.False(nanResult.IsSuccess);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_MaxWithDoubleMaxValues_ShouldSucceedAndMergeReturnsIndependentList()
+    {
+        var maxResult = await _operator.ExecuteAsync(CreateOperator("Max"), new Dictionary<string, object>
+        {
+            ["Value1"] = double.MaxValue,
+            ["Value2"] = double.MaxValue
+        });
+        Assert.True(maxResult.IsSuccess, maxResult.ErrorMessage);
+        Assert.Equal(double.MaxValue, Convert.ToDouble(maxResult.OutputData!["Result"]));
+
+        var mergeResult = await _operator.ExecuteAsync(CreateOperator("Merge"), new Dictionary<string, object>
+        {
+            ["Value1"] = 1,
+            ["Value2"] = 2
+        });
+        Assert.True(mergeResult.IsSuccess, mergeResult.ErrorMessage);
+        var resultList = Assert.IsType<List<object>>(mergeResult.OutputData!["Result"]);
+        var mergedList = Assert.IsType<List<object>>(mergeResult.OutputData["MergedList"]);
+        Assert.NotSame(resultList, mergedList);
+    }
+
     private static Operator CreateOperator(string mode)
     {
         var op = new Operator("agg", OperatorType.Aggregator, 0, 0);

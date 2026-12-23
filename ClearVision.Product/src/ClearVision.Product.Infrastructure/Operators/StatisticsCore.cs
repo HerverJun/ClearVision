@@ -5,7 +5,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Services;
 
@@ -53,37 +52,7 @@ internal static class StatisticsCore
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
     {
-        error = string.Empty;
-        if (inputs == null || inputs.Count == 0)
-        {
-            return true;
-        }
-
-        string? matchedKey = null;
-        foreach (var key in inputs.Keys)
-        {
-            if (!string.Equals(key, ValuePortName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (matchedKey != null)
-            {
-                error = $"输入端口冲突：检测到多个大小写不同的 {ValuePortName} 键（'{matchedKey}' 与 '{key}'）。";
-                return false;
-            }
-
-            matchedKey = key;
-        }
-
-        if (matchedKey != null && !string.Equals(matchedKey, ValuePortName, StringComparison.Ordinal))
-        {
-            var value = inputs[matchedKey];
-            inputs.Remove(matchedKey);
-            inputs[ValuePortName] = value;
-        }
-
-        return true;
+        return OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, [ValuePortName], out error);
     }
 
     /// <summary>
@@ -226,14 +195,41 @@ internal static class StatisticsCore
         {
             double m2 = 0.0;
             double m2Comp = 0.0;
+            double maxAbsDiff = 0.0;
             for (var i = 0; i < count; i++)
             {
                 var diff = samples[i] - mean;
+                var absDiff = Math.Abs(diff);
+                if (absDiff > maxAbsDiff)
+                {
+                    maxAbsDiff = absDiff;
+                }
+
                 KahanAdd(ref m2, ref m2Comp, diff * diff);
             }
 
-            var variance = Math.Max(0.0, (m2 + m2Comp) / (count - 1));
-            stdDev = Math.Sqrt(variance);
+            var variance = (m2 + m2Comp) / (count - 1);
+            if (double.IsFinite(variance))
+            {
+                stdDev = Math.Sqrt(Math.Max(0.0, variance));
+            }
+            else if (maxAbsDiff > 0.0 && double.IsFinite(maxAbsDiff))
+            {
+                // 极端量级（如 [1e200, -1e200]）下 diff*diff 会假溢出，按 maxAbsDiff 归一化计算标准差
+                double scaledM2 = 0.0;
+                double scaledM2Comp = 0.0;
+                for (var i = 0; i < count; i++)
+                {
+                    var scaledDiff = (samples[i] - mean) / maxAbsDiff;
+                    KahanAdd(ref scaledM2, ref scaledM2Comp, scaledDiff * scaledDiff);
+                }
+
+                stdDev = maxAbsDiff * Math.Sqrt(Math.Max(0.0, (scaledM2 + scaledM2Comp) / (count - 1)));
+            }
+            else
+            {
+                stdDev = double.PositiveInfinity;
+            }
         }
 
         var range = Math.Max(0.0, max - min);
@@ -292,96 +288,12 @@ internal static class StatisticsCore
         return true;
     }
 
-    private static object? UnwrapJsonScalar(object? raw)
-    {
-        if (raw is JsonValue jsonValue)
-        {
-            if (jsonValue.TryGetValue<JsonElement>(out var wrappedElement))
-            {
-                raw = wrappedElement;
-            }
-            else if (jsonValue.TryGetValue<bool>(out var jb))
-            {
-                return jb;
-            }
-            else if (jsonValue.TryGetValue<double>(out var jd))
-            {
-                return jd;
-            }
-            else if (jsonValue.TryGetValue<float>(out var jf))
-            {
-                return jf;
-            }
-            else if (jsonValue.TryGetValue<decimal>(out var jm))
-            {
-                return jm;
-            }
-            else if (jsonValue.TryGetValue<int>(out var ji))
-            {
-                return ji;
-            }
-            else if (jsonValue.TryGetValue<long>(out var jl))
-            {
-                return jl;
-            }
-            else if (jsonValue.TryGetValue<uint>(out var jui))
-            {
-                return jui;
-            }
-            else if (jsonValue.TryGetValue<ulong>(out var jul))
-            {
-                return jul;
-            }
-            else if (jsonValue.TryGetValue<short>(out var jsh))
-            {
-                return jsh;
-            }
-            else if (jsonValue.TryGetValue<ushort>(out var jush))
-            {
-                return jush;
-            }
-            else if (jsonValue.TryGetValue<byte>(out var jby))
-            {
-                return jby;
-            }
-            else if (jsonValue.TryGetValue<sbyte>(out var jsb))
-            {
-                return jsb;
-            }
-            else if (jsonValue.TryGetValue<string>(out var js))
-            {
-                return js;
-            }
-            else
-            {
-                return raw;
-            }
-        }
-
-        if (raw is JsonElement je)
-        {
-            return je.ValueKind switch
-            {
-                JsonValueKind.Null or JsonValueKind.Undefined => null,
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                JsonValueKind.String => je.GetString(),
-                JsonValueKind.Number when je.TryGetInt64(out var l) => l is >= int.MinValue and <= int.MaxValue ? (int)l : l,
-                JsonValueKind.Number when je.TryGetDouble(out var d) => d,
-                JsonValueKind.Number => je.GetRawText(),
-                _ => raw
-            };
-        }
-
-        return raw;
-    }
-
     internal static bool TryParseFiniteDouble(object raw, out double value, out string error)
     {
         value = 0.0;
         error = string.Empty;
 
-        var unwrapped = UnwrapJsonScalar(raw);
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(raw);
         if (unwrapped is null)
         {
             error = "null value is not a valid number.";
@@ -496,19 +408,18 @@ internal static class StatisticsCore
             return true;
         }
 
-        if (param.Value is string s && string.IsNullOrWhiteSpace(s))
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        if (unwrapped is null)
         {
             return true;
         }
 
-        if (param.Value is JsonElement je &&
-            (je.ValueKind == JsonValueKind.Null ||
-             (je.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(je.GetString()))))
+        if (unwrapped is string s && string.IsNullOrWhiteSpace(s))
         {
             return true;
         }
 
-        if (!TryParseFiniteDouble(param.Value, out var parsed, out var detail))
+        if (!TryParseFiniteDouble(unwrapped, out var parsed, out var detail))
         {
             error = $"{name} must be a valid finite number: {detail}";
             return false;
@@ -557,7 +468,7 @@ internal static class StatisticsCore
         value = 0;
         error = string.Empty;
 
-        var unwrapped = UnwrapJsonScalar(raw);
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(raw);
         if (unwrapped is null)
         {
             error = "null value is not a valid integer.";
@@ -671,16 +582,17 @@ internal static class StatisticsCore
             return true;
         }
 
-        switch (param.Value)
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        if (unwrapped is null)
+        {
+            return true;
+        }
+
+        switch (unwrapped)
         {
             case bool b:
                 value = b;
                 return true;
-            case JsonElement je when je.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                value = je.GetBoolean();
-                return true;
-            case JsonElement je when je.ValueKind == JsonValueKind.String:
-                return TryParseStrictBoolString(name, je.GetString(), out value, out error);
             case string text:
                 return TryParseStrictBoolString(name, text, out value, out error);
             default:
@@ -760,6 +672,70 @@ internal static class StatisticsCore
         }
 
         public int ActiveStateCount => _states.Count;
+
+        public bool TryRecordAndSnapshot(
+            ExecutionStateKey stateKey,
+            double value,
+            in StatisticsParameters parameters,
+            DateTime nowUtc,
+            out RollingStatisticsSnapshot snapshot,
+            out ProcessCapabilityMetrics? capability,
+            out string error)
+        {
+            snapshot = default;
+            capability = null;
+            error = string.Empty;
+
+            var nowTicks = nowUtc.Ticks;
+            var ttlTicks = TimeSpan.FromMinutes(parameters.StateTtlMinutes).Ticks;
+
+            while (true)
+            {
+                var state = _states.GetOrAdd(stateKey, static _ => new RollingHistoryState());
+                lock (state.SyncRoot)
+                {
+                    if (state.IsRemoved)
+                    {
+                        continue;
+                    }
+
+                    // 先在候选快照上校验有限性与能力指标，失败时不写入队列，杜绝窗口毒化
+                    snapshot = state.PreviewSnapshot(value, parameters.WindowSize, parameters.Reset);
+                    if (!double.IsFinite(snapshot.Mean) ||
+                        !double.IsFinite(snapshot.StdDev) ||
+                        !double.IsFinite(snapshot.Min) ||
+                        !double.IsFinite(snapshot.Max) ||
+                        !double.IsFinite(snapshot.Range))
+                    {
+                        error = "Statistics computation produced non-finite values (NaN or Infinity).";
+                        return false;
+                    }
+
+                    if (!TryComputeCapability(
+                            parameters.Usl,
+                            parameters.Lsl,
+                            in snapshot,
+                            out capability,
+                            out error))
+                    {
+                        return false;
+                    }
+
+                    if (parameters.Reset)
+                    {
+                        state.Clear();
+                    }
+
+                    state.Add(value, parameters.WindowSize);
+                    Volatile.Write(ref state.LastTouchedUtcTicks, nowTicks);
+                    Volatile.Write(ref state.TtlTicks, ttlTicks);
+                    break;
+                }
+            }
+
+            TryCleanupStaleStates(nowUtc, force: false);
+            return true;
+        }
 
         public RollingStatisticsSnapshot RecordAndSnapshot(
             ExecutionStateKey stateKey,
@@ -872,6 +848,26 @@ internal static class StatisticsCore
             public void Clear()
             {
                 _values.Clear();
+            }
+
+            public RollingStatisticsSnapshot PreviewSnapshot(double value, int windowSize, bool reset)
+            {
+                if (reset)
+                {
+                    return ComputeSnapshot([value]);
+                }
+
+                var existingCount = _values.Count;
+                var candidateCount = Math.Min(existingCount + 1, windowSize);
+                if (_scratch.Length < existingCount + 1)
+                {
+                    _scratch = new double[existingCount + 1];
+                }
+
+                _values.CopyTo(_scratch, 0);
+                _scratch[existingCount] = value;
+                var startIndex = (existingCount + 1) - candidateCount;
+                return ComputeSnapshot(_scratch.AsSpan(startIndex, candidateCount));
             }
 
             public RollingStatisticsSnapshot Snapshot()

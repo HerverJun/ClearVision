@@ -26,10 +26,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(1)",
     SuitableUseCases = new[] { "利用相机单像素物理当量（mm/px）将图像像素距离或直径转换为毫米/微米/英寸物理尺寸。", "在公制（mm、um）与英制（inch，1 inch = 25.4 mm）长度标量之间做标准单位换算。" },
     UnsuitableUseCases = new[] { "存在透视倾斜或镜头严重畸变但未去畸变场景下的非线性二维空间坐标转换（应使用像素到世界坐标转换算子）。", "面积（平方单位）或角度（弧度/度）换算（本算子仅按一维线性比例换算）。" },
-    KnownLimitations = new[] { "当 UseCalibration=true 时，即使源单位与目标单位均为物理单位（如 mm 转 um），也强制要求上游提供大于 0 的有限 PixelSize 输入。", "仅适用于一维长度量纲；若直接输入像素面积，仅会乘以一次像素尺寸而非平方。" },
-    Dependencies = new[] { "UnitConvertCore" }
+    KnownLimitations = new[] { "当 UseCalibration=true 时，即使源单位与目标单位均为物理单位（如 mm 转 um），也强制要求上游提供大于 0 的有限 PixelSize 输入。", "仅适用于一维长度量纲；若直接输入像素面积，仅会乘以一次像素尺寸而非平方。" }
 )]
 [OperatorGenerationDependency(typeof(UnitConvertCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("Value", "输入数值", PortDataType.Float, IsRequired = true, Description = "待换算的一维有限长度测量数值（量纲对应 FromUnit，拒绝布尔值与非有限数）。")]
 [InputPort("PixelSize", "Pixel Size", PortDataType.Float, IsRequired = false, Description = "动态标定单像素物理尺寸（单位 mm/px，需 > 0）；当启用 UseCalibration 时为必填输入。")]
 [OutputPort("Result", "换算结果", PortDataType.Float, Description = "转换到目标单位 ToUnit 后的有限双精度长度数值。")]
@@ -71,13 +71,15 @@ public class UnitConvertOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        var hasExplicitPixelSize = inputs != null &&
-            inputs.TryGetValue(UnitConvertCore.PixelSizePortName, out var rawPixelSize) &&
-            rawPixelSize != null;
-        var hasPixelSize = UnitConvertCore.TryGetInputDouble(inputs, UnitConvertCore.PixelSizePortName, out var pixelSize);
-        if (hasExplicitPixelSize && (!hasPixelSize || !double.IsFinite(pixelSize)))
+        var hasPixelSize = false;
+        var pixelSize = 0.0;
+        if (parameters.UseCalibration)
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("Input 'PixelSize' must be a finite number."));
+            hasPixelSize = UnitConvertCore.TryGetInputDouble(inputs, UnitConvertCore.PixelSizePortName, out pixelSize);
+            if (!hasPixelSize || !double.IsFinite(pixelSize))
+            {
+                return Task.FromResult(OperatorExecutionOutput.Failure("UseCalibration=true requires finite 'PixelSize' input greater than 0."));
+            }
         }
 
         if (!UnitConvertCore.TryConvert(value, parameters, hasPixelSize, pixelSize, out var converted, out var convertError))

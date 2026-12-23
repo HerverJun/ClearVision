@@ -46,37 +46,7 @@ internal static class TimerStatisticsCore
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
     {
-        error = string.Empty;
-        if (inputs == null || inputs.Count == 0)
-        {
-            return true;
-        }
-
-        string? matchedKey = null;
-        foreach (var key in inputs.Keys)
-        {
-            if (!string.Equals(key, TriggerPortName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (matchedKey != null)
-            {
-                error = $"输入端口冲突：检测到多个大小写不同的 {TriggerPortName} 键（'{matchedKey}' 与 '{key}'）。";
-                return false;
-            }
-
-            matchedKey = key;
-        }
-
-        if (matchedKey != null && !string.Equals(matchedKey, TriggerPortName, StringComparison.Ordinal))
-        {
-            var value = inputs[matchedKey];
-            inputs.Remove(matchedKey);
-            inputs[TriggerPortName] = value;
-        }
-
-        return true;
+        return OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, [TriggerPortName], out error);
     }
 
     /// <summary>
@@ -85,11 +55,12 @@ internal static class TimerStatisticsCore
     public static bool TryValidateTriggerInput(Dictionary<string, object>? inputs, out string error)
     {
         error = string.Empty;
-        if (inputs == null || !inputs.TryGetValue(TriggerPortName, out var trigger) || trigger == null)
+        if (inputs == null || !inputs.TryGetValue(TriggerPortName, out var rawTrigger) || rawTrigger == null)
         {
             return true;
         }
 
+        var trigger = OperatorScalarInputHelper.UnwrapJsonScalar(rawTrigger);
         if (trigger is double d && !double.IsFinite(d))
         {
             error = "Input Trigger cannot be NaN or Infinity.";
@@ -169,7 +140,13 @@ internal static class TimerStatisticsCore
             return true;
         }
 
-        if (param.Value is not string rawMode)
+        var unwrapped = OperatorScalarInputHelper.UnwrapJsonScalar(param.Value);
+        if (unwrapped is null)
+        {
+            return true;
+        }
+
+        if (unwrapped is not string rawMode)
         {
             error = "Mode must be SingleShot or Cumulative";
             return false;

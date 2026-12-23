@@ -21,7 +21,7 @@
 | ProductionReadiness | `Unknown` |
 | FieldValidation | `NotValidated` |
 | Quality Evidence Refs |  |
-| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:第三方SDK` |
+| 标签 (Tags) | `AlgorithmQuality:Unknown`, `Execution:Implemented`, `FieldValidation:NotValidated`, `ProductionReadiness:Unknown`, `分类:DataProcessing`, `分类显示:数据处理`, `生命周期:Stable`, `算法类型:自研` |
 
 ## 算法原理 / Algorithm Principle
 该算子用于在像素、mm、um 和英寸之间进行数值换算。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
@@ -74,7 +74,8 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`018EED3E9F5BCF7F626AA1902C43A95A9CBDB52335DD1EC9CE89F8977CE5EF55`
+- 组合指纹 (Generation Fingerprint)：`3D9B2C45810DEB684DA5479F19BCF73A23D360AE2A90330D5263305C9ED82E04`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 - `type:ClearVision.Product.Infrastructure.Operators.UnitConvertCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs

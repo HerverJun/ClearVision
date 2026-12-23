@@ -44,43 +44,11 @@ public static class JsonExtractorCore
     /// </summary>
     public static bool TryNormalizeInputPorts(Dictionary<string, object>? inputs, out string error)
     {
-        error = string.Empty;
-        if (inputs is null)
-        {
-            return true;
-        }
-
-        string? matchedKey = null;
-        object? matchedValue = null;
-
-        foreach (var kvp in inputs)
-        {
-            if (!string.Equals(kvp.Key, JsonPortName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (matchedKey is not null)
-            {
-                error = $"输入字典中存在大小写重复冲突的端口键 '{JsonPortName}'（'{matchedKey}' 与 '{kvp.Key}'）。";
-                return false;
-            }
-
-            matchedKey = kvp.Key;
-            matchedValue = kvp.Value;
-        }
-
-        if (matchedKey is not null && !string.Equals(matchedKey, JsonPortName, StringComparison.Ordinal))
-        {
-            inputs.Remove(matchedKey);
-            inputs[JsonPortName] = matchedValue!;
-        }
-
-        return true;
+        return OperatorScalarInputHelper.TryNormalizeInputPorts(inputs, [JsonPortName], out error);
     }
 
     /// <summary>
-    /// 校验并解析 JsonPath 与 OutputType 参数（供 ValidateParameters 与 ExecuteCoreAsync 共用）。
+    /// 校验并解析 JsonPath、OutputType 与可选参数（供 ValidateParameters 与 ExecuteCoreAsync 共用）。
     /// </summary>
     public static bool TryParseParameters(
         Operator? @operator,
@@ -89,9 +57,23 @@ public static class JsonExtractorCore
         out string outputType,
         out string error)
     {
+        return TryParseParameters(@operator, out jsonPath, out segments, out outputType, out _, out _, out error);
+    }
+
+    public static bool TryParseParameters(
+        Operator? @operator,
+        out string jsonPath,
+        out List<PathSegment> segments,
+        out string outputType,
+        out string defaultValue,
+        out bool required,
+        out string error)
+    {
         jsonPath = DefaultJsonPath;
         segments = [];
         outputType = DefaultOutputType;
+        defaultValue = string.Empty;
+        required = false;
         error = string.Empty;
 
         if (@operator is null)
@@ -137,7 +119,7 @@ public static class JsonExtractorCore
             return false;
         }
 
-        if (!TryParseOptionalOptions(@operator, out _, out _, out error))
+        if (!TryParseOptionalOptions(@operator, out defaultValue, out required, out error))
         {
             return false;
         }
@@ -171,10 +153,40 @@ public static class JsonExtractorCore
             p => string.Equals(p.Name, RequiredParamName, StringComparison.OrdinalIgnoreCase));
         if (reqParam?.GetValue() is { } rawReq)
         {
-            switch (rawReq)
+            var unwrappedReq = OperatorScalarInputHelper.UnwrapJsonScalar(rawReq);
+            if (unwrappedReq is null)
+            {
+                return true;
+            }
+
+            switch (unwrappedReq)
             {
                 case bool b:
                     required = b;
+                    break;
+                case int i when i is 0 or 1:
+                    required = i == 1;
+                    break;
+                case long l when l is 0 or 1:
+                    required = l == 1;
+                    break;
+                case uint ui when ui is 0 or 1:
+                    required = ui == 1;
+                    break;
+                case ulong ul when ul is 0 or 1:
+                    required = ul == 1;
+                    break;
+                case short s when s is 0 or 1:
+                    required = s == 1;
+                    break;
+                case ushort us when us is 0 or 1:
+                    required = us == 1;
+                    break;
+                case byte bt when bt is 0 or 1:
+                    required = bt == 1;
+                    break;
+                case sbyte sb when sb is 0 or 1:
+                    required = sb == 1;
                     break;
                 case string s when bool.TryParse(s.Trim(), out var parsed):
                     required = parsed;
@@ -184,9 +196,6 @@ public static class JsonExtractorCore
                     break;
                 case string s when s.Trim() == "0":
                     required = false;
-                    break;
-                case JsonElement je when je.ValueKind is JsonValueKind.True or JsonValueKind.False:
-                    required = je.GetBoolean();
                     break;
                 default:
                     error = "Required 参数必须是有效的布尔值。";
@@ -324,6 +333,12 @@ public static class JsonExtractorCore
                     }
 
                     pos++;
+                    if (pos < length && trimmed[pos] is not ('.' or '['))
+                    {
+                        error = $"JsonPath 语法无效：']' 后必须紧跟 '.' 或 '['（路径：{path}）。";
+                        return false;
+                    }
+
                     segments.Add(new PathSegment(sb.ToString(), null));
                     continue;
                 }
@@ -337,15 +352,22 @@ public static class JsonExtractorCore
 
                 var indexStr = trimmed[pos..closeBracket];
                 if (indexStr.Length == 0 ||
+                    (indexStr.Length > 1 && indexStr[0] == '0') ||
                     !indexStr.All(char.IsAsciiDigit) ||
                     !int.TryParse(indexStr, NumberStyles.None, CultureInfo.InvariantCulture, out var arrayIndex) ||
                     arrayIndex < 0)
                 {
-                    error = $"JsonPath 语法无效：数组下标必须为非负整数（实际：{indexStr}，路径：{path}）。";
+                    error = $"JsonPath 语法无效：数组下标必须为不含前导零的非负整数（实际：{indexStr}，路径：{path}）。";
                     return false;
                 }
 
                 pos = closeBracket + 1;
+                if (pos < length && trimmed[pos] is not ('.' or '['))
+                {
+                    error = $"JsonPath 语法无效：']' 后必须紧跟 '.' 或 '['（路径：{path}）。";
+                    return false;
+                }
+
                 segments.Add(new PathSegment(null, arrayIndex));
                 continue;
             }
@@ -452,7 +474,9 @@ public static class JsonExtractorCore
             return false;
         }
 
-        var valueStr = value.ToString() ?? string.Empty;
+        var valueStr = value is IFormattable formattable
+            ? formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty
+            : value.ToString() ?? string.Empty;
         switch (normalizedType)
         {
             case "string":

@@ -23,10 +23,10 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(1)",
     SuitableUseCases = new[] { "对上游几何测量值执行补偿偏移、比例缩放、差值绝对值或平方根换算。", "在无需编写表达式脚本的场景下快速完成两路标量四则与极值运算。" },
     UnsuitableUseCases = new[] { "含三个以上变量或带括号优先级的复合代数公式（应使用脚本算子 CSharpExpression）。", "矩阵、向量或图像像素级的批量代数运算。" },
-    KnownLimitations = new[] { "二元运算（加减乘除、取大取小、幂运算、取余）强制要求连接并提供有限数值 ValueB。", "Round 采用 .NET 默认银行家舍入（MidpointRounding.ToEven）取整为浮点数。" },
-    Dependencies = new[] { "MathOperationCore" }
+    KnownLimitations = new[] { "二元运算（加减乘除、取大取小、幂运算、取余）强制要求连接并提供有限数值 ValueB。", "Round 采用 .NET 默认银行家舍入（MidpointRounding.ToEven）取整为浮点数。", "输出派生字段 ResultFloat 与 ResultInt 在超出目标类型范围时会按上下界饱和钳位，而主输出 Result 始终保留有限双精度值。" }
 )]
 [OperatorGenerationDependency(typeof(MathOperationCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("ValueA", "数值 A", PortDataType.Float, IsRequired = true, Description = "第一操作数（必填有限数值），在减法/除法/幂运算/取余中作为左操作数，也是单目运算的唯一输入。")]
 [InputPort("ValueB", "数值 B", PortDataType.Float, IsRequired = false, Description = "第二操作数（右操作数/指数/除数）；单目运算（Abs/Sqrt/Round）无需提供，二元运算时必填。")]
 [OutputPort("Result", "结果", PortDataType.Float, Description = "算术运算得到的有限双精度浮点结果。")]

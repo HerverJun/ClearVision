@@ -26,11 +26,11 @@ namespace ClearVision.Product.Infrastructure.Operators;
     SpaceComplexity = "O(1)",
     SuitableUseCases = new[] { "在弱类型通信报文、JSON 提取值与下游强类型数值或布尔端口之间做桥接转换。", "一次性获取同一输入值的字符串、浮点、整型与布尔表示以及原始 CLR 类型名。" },
     UnsuitableUseCases = new[] { "要求普通非数值文本在转换数值时也严格报错中断的高精度计量门控（应使用变量读取/写入的 Exact 模式）。", "数组、字典或图像等复合结构对象的序列化反序列化。" },
-    KnownLimitations = new[] { "无法解析为数值且非 NaN/Infinity 的普通文本在 AsFloat 与 AsInteger 上会静默回退为 0，不会触发算子执行失败。", "非空且不属于标准工业假值（false/0/NG/FAIL/NO/OFF）的普通未知字符串在 AsBoolean 上会被判定为 true。" },
-    Dependencies = new[] { "TypeConvertCore" }
+    KnownLimitations = new[] { "无法解析为数值且非 NaN/Infinity 的普通文本在 AsFloat 与 AsInteger 上会静默回退为 0，不会触发算子执行失败。", "当 TargetType 不是 Float/Integer 时，无关派生数值端口若仅因超出 float/Int32 范围溢出（非 NaN/Infinity）会安全回退为 0；非有限数（NaN/Infinity）在任意模式下均会返回失败。", "非空且不属于标准工业假值（false/0/NG/FAIL/NO/OFF）的普通未知字符串在 AsBoolean 上会被判定为 true。" }
 )]
 [OperatorGenerationDependency(typeof(TypeConvertCore))]
 [OperatorGenerationDependency(typeof(OperatorValueConverter))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [InputPort("Input", "输入值", PortDataType.Any, IsRequired = true, Description = "待转换的任意非 null 输入值（支持数值、布尔、字符串或实现 IFormattable 的对象）。")]
 [OutputPort("Output", "转换输出", PortDataType.Any, Description = "按 TargetType 参数选定的目标类型主转换结果。")]
 [OutputPort("AsString", "字符串值", PortDataType.String, Description = "输入值转换后的字符串结果；配置了有效 Format 且输入实现 IFormattable 时按不变文化格式化，非法格式串返回失败。")]
@@ -68,7 +68,7 @@ public class TypeConvertOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(paramError));
         }
 
-        if (!TypeConvertCore.TryConvertAll(value, parameters.Format, out var converted, out var convertError))
+        if (!TypeConvertCore.TryConvertAll(value, parameters.Format, parameters.TargetType, out var converted, out var convertError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(convertError));
         }

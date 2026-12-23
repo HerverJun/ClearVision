@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.ValueObjects;
@@ -129,5 +131,17 @@ public class MathOperationCoreTests
 
         Assert.False(MathOperationCore.TryCompute("Power", 1e308, 2, out _, out var ovfErr));
         Assert.Contains("finite", ovfErr, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TryConvertToFiniteDouble_JsonScalars_UnwrapsAndValidates()
+    {
+        using var numDoc = JsonDocument.Parse("12.5");
+        Assert.True(MathOperationCore.TryConvertToFiniteDouble(numDoc.RootElement, out var elemVal, out _));
+        Assert.Equal(12.5, elemVal);
+        Assert.True(MathOperationCore.TryConvertToFiniteDouble(JsonValue.Create(3.5)!, out var nodeVal, out _));
+        Assert.Equal(3.5, nodeVal);
+        Assert.False(MathOperationCore.TryConvertToFiniteDouble(JsonValue.Create(true)!, out _, out _));
+        Assert.False(MathOperationCore.TryConvertToFiniteDouble(JsonValue.Create(double.NaN)!, out _, out _));
     }
 }

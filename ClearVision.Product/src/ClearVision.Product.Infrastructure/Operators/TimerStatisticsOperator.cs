@@ -20,6 +20,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 [OperatorGenerationDependency(typeof(TimerStatisticsCore))]
 [OperatorGenerationDependency(typeof(StatisticsCore))]
+[OperatorGenerationDependency(typeof(OperatorScalarInputHelper))]
 [OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs")]
 [AlgorithmInfo(
     Name = "基于 Stopwatch、Neumaier 补偿累加与实例状态隔离的触发周期计时统计",

@@ -181,11 +181,18 @@ public class Sprint3_TypeConvertTests
     [Fact]
     public async Task TypeConvert_DoubleNaNAndOverflow_ReturnsFailure()
     {
-        var op = CreateOperator();
+        var stringOp = CreateOperator();
+        var floatOp = CreateOperator(new Dictionary<string, object> { { "TargetType", "Float" } });
+        var intOp = CreateOperator(new Dictionary<string, object> { { "TargetType", "Integer" } });
 
-        Assert.False((await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Input", double.NaN } })).IsSuccess);
-        Assert.False((await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Input", double.MaxValue } })).IsSuccess);
-        Assert.False((await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Input", 1e20 } })).IsSuccess);
+        Assert.False((await _operator.ExecuteAsync(stringOp, new Dictionary<string, object> { { "Input", double.NaN } })).IsSuccess);
+        Assert.False((await _operator.ExecuteAsync(floatOp, new Dictionary<string, object> { { "Input", double.MaxValue } })).IsSuccess);
+        Assert.False((await _operator.ExecuteAsync(intOp, new Dictionary<string, object> { { "Input", 1e20 } })).IsSuccess);
+
+        var tsResult = await _operator.ExecuteAsync(stringOp, new Dictionary<string, object> { { "Input", 1734950400000L } });
+        Assert.True(tsResult.IsSuccess, tsResult.ErrorMessage);
+        Assert.Equal("1734950400000", tsResult.OutputData!["Output"]);
+        Assert.Equal(0, tsResult.OutputData["AsInteger"]);
     }
 
     [Theory]
