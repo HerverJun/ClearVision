@@ -55,9 +55,9 @@
   --cv-stage-ng: #ff8592;
   --cv-stage-warn: #f0c784;
 
-  /* 100% offline local typography stack */
-  --cv-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-  --cv-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  /* 100% offline local typography stack (bundled Latin variable fonts + OS CJK fallback) */
+  --cv-font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --cv-font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
 
   /* FlowCanvas cool engineering surface & minimap tokens */
   --flow-canvas-background: #eef0f3;

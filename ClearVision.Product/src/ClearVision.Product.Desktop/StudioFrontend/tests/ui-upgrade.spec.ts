@@ -2,12 +2,28 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
+
+vi.mock('vue-echarts', () => ({
+  default: defineComponent({
+    name: 'VChart',
+    props: ['option', 'autoresize'],
+    setup() {
+      return () => h('div', { class: 'vchart-stub' });
+    },
+  }),
+}));
 import UiSelect from '@/components/ui/UiSelect.vue';
 import UiTabs from '@/components/ui/UiTabs.vue';
 import ParameterPanel from '@/components/workspace/ParameterPanel.vue';
 import CommandPalette from '@/components/shell/CommandPalette.vue';
 import ResultsTrendCharts from '@/components/results/ResultsTrendCharts.vue';
+import {
+  buildDefectChartOption,
+  buildTrendChartOption,
+  DEFAULT_DARK_CHART_PALETTE,
+  DEFAULT_LIGHT_CHART_PALETTE,
+} from '@/lib/resultsChartOptions';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { useAuthStore } from '@/stores/auth';
 import { Capabilities } from '@/lib/permissions';
@@ -151,7 +167,51 @@ describe('StudioFrontend UI Upgrade (Phase 1-3 contracts)', () => {
     wrapper.unmount();
   });
 
-  it('ResultsTrendCharts omits false 0% red dots on empty time buckets', () => {
+  it('ResultsTrendCharts omits empty buckets as null, enables dataZoom on >12 pts, escapes defect tooltips, and syncs theme', async () => {
+    const samplePoints = [
+      { timestamp: '2026-12-08T01:00:00Z', totalCount: 0, okCount: 0, ngCount: 0, failureCount: 0, yieldRate: 0, defectCount: 0, avgTimeMs: 0 },
+      { timestamp: '2026-12-08T02:00:00Z', totalCount: 3, okCount: 3, ngCount: 0, failureCount: 0, yieldRate: 1, defectCount: 0, avgTimeMs: 12 },
+      { timestamp: '2026-12-08T03:00:00Z', totalCount: 0, okCount: 0, ngCount: 0, failureCount: 0, yieldRate: 0, defectCount: 0, avgTimeMs: 0 },
+      { timestamp: '2026-12-08T04:00:00Z', totalCount: 2, okCount: 2, ngCount: 0, failureCount: 0, yieldRate: 1, defectCount: 0, avgTimeMs: 10 },
+    ];
+
+    const option = buildTrendChartOption(samplePoints, DEFAULT_LIGHT_CHART_PALETTE);
+    const series = Array.isArray(option.series) ? option.series : [];
+    const lineSeries = series.find((s) => s.type === 'line') as { connectNulls?: boolean; data?: unknown[] };
+    expect(lineSeries.connectNulls).toBe(false);
+    expect(lineSeries.data?.[0]).toBeNull();
+    expect(lineSeries.data?.[2]).toBeNull();
+    expect(lineSeries.data?.filter((item) => item !== null).length).toBe(2);
+    expect(option.dataZoom).toBeUndefined();
+
+    const longPoints = Array.from({ length: 15 }, (_, idx) => ({
+      timestamp: `2026-12-08T${String(idx).padStart(2, '0')}:00:00Z`,
+      totalCount: 5, okCount: 5, ngCount: 0, failureCount: 0, yieldRate: 1, defectCount: 0, avgTimeMs: 10,
+    }));
+    const zoomOption = buildTrendChartOption(longPoints, DEFAULT_LIGHT_CHART_PALETTE);
+    expect(Array.isArray(zoomOption.dataZoom) && zoomOption.dataZoom.length).toBe(2);
+
+    const defects = Array.from({ length: 10 }, (_, idx) => ({
+      label: idx === 0 ? '<img onerror=1>' : `Defect-${idx}`,
+      count: 20 - idx,
+      percentage: (20 - idx) * 2,
+    }));
+    const defectOpt = buildDefectChartOption(defects, 'project', DEFAULT_LIGHT_CHART_PALETTE);
+    const yAxisData = (defectOpt.yAxis as { data?: string[] }).data ?? [];
+    expect(yAxisData).toHaveLength(8);
+    expect(yAxisData[7]).toBe('<img onerror=1>');
+    const trendFormatter = (option.tooltip as { formatter?: (p: unknown) => string }).formatter;
+    const trendHtml = trendFormatter?.([{ dataIndex: 1 }]) ?? '';
+    expect(trendHtml).not.toContain('style="font-family:"');
+    expect(trendHtml).toContain('&quot;JetBrains Mono Variable&quot;');
+    expect(trendHtml).toContain(`color:${DEFAULT_LIGHT_CHART_PALETTE.ok}`);
+
+    const defectFormatter = (defectOpt.tooltip as { formatter?: (p: unknown) => string }).formatter;
+    const defectHtml = defectFormatter?.([{ dataIndex: 7 }]) ?? '';
+    expect(defectHtml).toContain('&lt;img onerror=1&gt;');
+    expect(defectHtml).not.toContain('style="font-family:"');
+
+    document.documentElement.dataset.theme = 'light';
     const wrapper = mount(ResultsTrendCharts, {
       props: {
         source: 'project',
@@ -175,15 +235,24 @@ describe('StudioFrontend UI Upgrade (Phase 1-3 contracts)', () => {
           avgTime: 11,
           totalDefects: 0,
         },
-        trendPoints: [
-          { timestamp: '2026-12-08T01:00:00Z', totalCount: 0, okCount: 0, ngCount: 0, failureCount: 0, yieldRate: 0, defectCount: 0, avgTimeMs: 0 },
-          { timestamp: '2026-12-08T02:00:00Z', totalCount: 3, okCount: 3, ngCount: 0, failureCount: 0, yieldRate: 1, defectCount: 0, avgTimeMs: 12 },
-          { timestamp: '2026-12-08T03:00:00Z', totalCount: 0, okCount: 0, ngCount: 0, failureCount: 0, yieldRate: 0, defectCount: 0, avgTimeMs: 0 },
-          { timestamp: '2026-12-08T04:00:00Z', totalCount: 2, okCount: 2, ngCount: 0, failureCount: 0, yieldRate: 1, defectCount: 0, avgTimeMs: 10 },
-        ],
+        trendPoints: samplePoints,
         defectDistribution: [],
       },
     });
-    expect(wrapper.findAll('[data-testid="trend-valid-dot"]').length).toBe(2);
+
+    expect(wrapper.get('[data-testid="chart-yield-rate"]').text()).toBe('100.0%');
+    expect(wrapper.find('[data-testid="trend-chart-canvas"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="defect-chart-empty"]').exists()).toBe(true);
+    const chartBefore = wrapper.findComponent({ name: 'VChart' }).props('option') as { tooltip?: { backgroundColor?: string } };
+    expect(chartBefore.tooltip?.backgroundColor).toBe(DEFAULT_LIGHT_CHART_PALETTE.surface);
+
+    document.documentElement.dataset.theme = 'dark';
+    window.dispatchEvent(new CustomEvent('cv:theme-changed'));
+    await nextTick();
+    const chartAfter = wrapper.findComponent({ name: 'VChart' }).props('option') as { tooltip?: { backgroundColor?: string } };
+    expect(chartAfter.tooltip?.backgroundColor).toBe(DEFAULT_DARK_CHART_PALETTE.surface);
+
+    document.documentElement.dataset.theme = 'light';
+    wrapper.unmount();
   });
 });
