@@ -591,6 +591,16 @@ public static class PPFMatchCore
             }
         }
 
+        if (bestCount == 0)
+        {
+            return new PPFMatchCoreResult(false, Matrix4x4.Identity, 0, pairCorrs.Count, double.PositiveInfinity, 0.0);
+        }
+
+        if (evalStep > 1)
+        {
+            (bestCount, bestRms) = EvaluateTransform(modelPoints, scenePoints, nnGrid, bestT, threshold2, step: 1);
+        }
+
         if (bestCount < parameters.MinInliers)
         {
             return new PPFMatchCoreResult(false, Matrix4x4.Identity, bestCount, pairCorrs.Count, bestRms, 0.0);

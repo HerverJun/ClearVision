@@ -237,14 +237,43 @@ public sealed class PPFMatchCoreTests
         match.InlierCount.Should().Be(modelPts.Length);
     }
 
-    private static (Vector3[] Points, Vector3[] Normals) BuildAsymmetricHemispherePlusArm(int seed)
+    [Fact]
+    public void Match_LargeModelCloudWithMinInliersAboveSubsampleCap_ShouldEvaluateFullCloudBeforeRejecting()
+    {
+        var (modelPts, modelNrm) = BuildAsymmetricHemispherePlusArm(seed: 99, hemisphereCount: 1800, armCount: 1200);
+        modelPts.Length.Should().Be(3000); // evalStep == 3 (subsample cap = 1000 < MinInliers = 2000)
+
+        var gt = Matrix4x4.CreateFromYawPitchRoll(0.30f, -0.20f, 0.25f) * Matrix4x4.CreateTranslation(0.12f, -0.07f, 0.05f);
+        var scenePts = modelPts.Select(p => Vector3.Transform(p, gt)).ToArray();
+        var sceneNrm = modelNrm.Select(n => Vector3.TransformNormal(n, gt)).ToArray();
+
+        var parameters = new PPFMatchParameters(
+            NormalRadius: 0.05f,
+            FeatureRadius: 0.12f,
+            NumSamples: 120,
+            ModelRefStride: 8,
+            Seed: 123,
+            RansacIterations: 600,
+            InlierThreshold: 0.01f,
+            MinInliers: 2000,
+            DistanceStep: 0.01f,
+            AngleStepDeg: 5.0f);
+
+        var result = PPFMatchCore.Match(modelPts, modelNrm, scenePts, sceneNrm, parameters);
+
+        result.IsMatched.Should().BeTrue();
+        result.InlierCount.Should().BeGreaterThanOrEqualTo(2000);
+        result.RmsError.Should().BeLessThan(0.01);
+    }
+
+    private static (Vector3[] Points, Vector3[] Normals) BuildAsymmetricHemispherePlusArm(int seed, int hemisphereCount = 180, int armCount = 120)
     {
         var rng = new Random(seed);
-        var pts = new List<Vector3>(300);
-        var nrm = new List<Vector3>(300);
+        var pts = new List<Vector3>(hemisphereCount + armCount);
+        var nrm = new List<Vector3>(hemisphereCount + armCount);
 
         // Hemisphere centered at origin
-        for (int i = 0; i < 180; i++)
+        for (int i = 0; i < hemisphereCount; i++)
         {
             var u = rng.NextDouble();
             var v = rng.NextDouble();
@@ -259,7 +288,7 @@ public sealed class PPFMatchCoreTests
         }
 
         // Asymmetric flat plate arm along +X
-        for (int i = 0; i < 120; i++)
+        for (int i = 0; i < armCount; i++)
         {
             var x = 0.16f + (float)(rng.NextDouble() * 0.18);
             var y = -0.04f + (float)(rng.NextDouble() * 0.08);

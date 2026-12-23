@@ -97,7 +97,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`DFE66076DD65B5F28CB92387821AB6A496D62097F04BF0F744C4A18FE8320EED`
+- 组合指纹 (Generation Fingerprint)：`11AC7A1EA6CE1BC5197D47D02238EF0E28DFCCBCCDDD553F76D65FE2EC201AA9`
 - `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
 - `type:ClearVision.Product.Infrastructure.Operators.PPFMatchCore`
