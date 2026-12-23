@@ -92,6 +92,24 @@ public sealed class ImageInputRuntimeContractEvaluatorTests
             new Mat(3, 3, MatType.CV_64FC3, Scalar.All(0.5)),
             ("Method", "ZScore"),
             ("ColorMode", "PerChannel"));
+        AssertAllowed(
+            typeof(GaussianBlurOperator),
+            OperatorType.Filtering,
+            new Mat(9, 9, MatType.CV_8UC3, Scalar.All(10)),
+            ("FilterMode", "Bilateral"),
+            ("Diameter", 9),
+            ("SigmaColor", 75.0),
+            ("SigmaSpace", 75.0),
+            ("SigmaX", ""),
+            ("KernelSize", ""));
+        AssertAllowed(
+            typeof(BilateralFilterOperator),
+            OperatorType.BilateralFilter,
+            new Mat(9, 9, MatType.CV_8UC3, Scalar.All(10)),
+            ("Diameter", 9),
+            ("SigmaColor", 75.0),
+            ("SigmaSpace", 75.0),
+            ("BorderType", "invalid"));
     }
 
     [Fact]

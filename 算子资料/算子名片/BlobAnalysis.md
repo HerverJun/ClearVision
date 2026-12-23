@@ -164,7 +164,7 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`499A96AAE0EAAC34032D1EA56DF60EDCD22DA3F5A9B4AE3BBE02ECD9606B4D56`
+- 组合指纹 (Generation Fingerprint)：`897128F8F175DB9BAF98624EB1BF0443BEB057D28C034AA26B399EB47C05C93B`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobAnalysisEngine`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobDetectionCore`
 - `type:ClearVision.Product.Infrastructure.Operators.BlobDetectionImageContractProvider`
@@ -208,4 +208,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.4.0 | 2026-12-21 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.4.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -3,6 +3,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Infrastructure.PointCloud.Features;
 using ClearVision.Product.Infrastructure.PointCloud.Matching;
 using Microsoft.Extensions.Logging;
 using PointCloudModel = ClearVision.Product.Infrastructure.PointCloud.PointCloud;
@@ -15,7 +16,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.PointCloud3D,
     IconName = "match3d",
     Keywords = new[] { "PointCloud", "PPF", "Match", "Pose", "3D", "PPF表面匹配" },
-    Version = "1.0.5"
+    Version = "1.1.0"
 )]
 [AlgorithmInfo(
     Name = "基于量化四维 PPF 哈希检索与 RANSAC 刚体校验的三维点云粗匹配",
@@ -47,16 +48,21 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OutputPort("InlierRatio", "内点比例", PortDataType.Float, Description = "匹配内点数量占输入模型点云总点数的比例（0.0~1.0）。")]
 [OutputPort("CorrespondenceCount", "候选对应数", PortDataType.Integer, Description = "通过量化四维 PPF 哈希查表生成的模型-场景候选对应点对数量。")]
 [OutputPort("RmsError", "均方根误差", PortDataType.Float, Description = "所有匹配内点对之间的三维欧氏距离均方根配准残差（单位与点云坐标一致）。")]
-[OperatorParam("NormalRadius", "Normal Radius", "double", DefaultValue = 0.03, Min = 1e-6, Description = "当模型或场景点云缺失法线时，执行局部表面法线估计的邻域搜索半径（单位同点云坐标，默认 0.03）。")]
-[OperatorParam("FeatureRadius", "Feature Radius", "double", DefaultValue = 0.08, Min = 1e-6, Description = "计算模型与场景四维点对特征（PPF）的邻域配对半径（单位同点云坐标，默认 0.08，通常取目标尺寸的 15%~30%）。")]
+[OperatorParam("NormalRadius", "Normal Radius", "double", DefaultValue = 0.03, Min = 1e-6, Max = 1000.0, Description = "当模型或场景点云缺失法线时，执行局部表面法线估计的邻域搜索半径（单位同点云坐标，默认 0.03）。")]
+[OperatorParam("FeatureRadius", "Feature Radius", "double", DefaultValue = 0.08, Min = 1e-6, Max = 1000.0, Description = "计算模型与场景四维点对特征（PPF）的邻域配对半径（单位同点云坐标，默认 0.08，通常取目标尺寸的 15%~30%）。")]
 [OperatorParam("NumSamples", "Num Samples", "int", DefaultValue = 120, Min = 10, Max = 5000, Description = "在场景点云中随机抽取用于 PPF 哈希查表投票的参考点采样数量（10~5000，默认 120）。")]
 [OperatorParam("ModelRefStride", "Model Ref Stride", "int", DefaultValue = 3, Min = 1, Max = 50, Description = "构建模型 PPF 哈希表时的参考点跳跃采样步长（1~50，默认 3；为 1 时使用全部模型点，增大步长可加速建表）。")]
 [OperatorParam("Seed", "Seed", "int", DefaultValue = 123, Min = -1, Max = 2147483647, Description = "场景采样与 RANSAC 的随机数种子（-1 表示非确定性随机采样，>=0 表示固定种子以保证结果可复现）。")]
 [OperatorParam("RansacIterations", "RANSAC Iterations", "int", DefaultValue = 800, Min = 50, Max = 100000, Description = "从候选点对中鲁棒估计三维刚体变换矩阵的 RANSAC 最大迭代次数（50~100000，默认 800）。")]
-[OperatorParam("InlierThreshold", "Inlier Threshold", "double", DefaultValue = 0.005, Min = 1e-6, Description = "RANSAC 位姿验证判定模型变换点与场景点重合的最大三维距离阈值（单位同点云坐标，默认 0.005）。")]
+[OperatorParam("InlierThreshold", "Inlier Threshold", "double", DefaultValue = 0.005, Min = 1e-6, Max = 1000.0, Description = "RANSAC 位姿验证判定模型变换点与场景点重合的最大三维距离阈值（单位同点云坐标，默认 0.005）。")]
 [OperatorParam("MinInliers", "Min Inliers", "int", DefaultValue = 80, Min = 3, Max = 1000000, Description = "判定粗配准命中所需达到的最少匹配内点数量（3~1000000，默认 80）。")]
-[OperatorParam("DistanceStep", "Distance Step", "double", DefaultValue = 0.01, Min = 1e-6, Description = "四维点对特征哈希表的两点间距量化步长（单位同点云坐标，默认 0.01）。")]
+[OperatorParam("DistanceStep", "Distance Step", "double", DefaultValue = 0.01, Min = 1e-6, Max = 1000.0, Description = "四维点对特征哈希表的两点间距量化步长（单位同点云坐标，默认 0.01）。")]
 [OperatorParam("AngleStepDeg", "Angle Step (deg)", "double", DefaultValue = 5.0, Min = 0.1, Max = 90.0, Description = "四维点对特征哈希表的法线与连线夹角量化步长（单位：度 deg，范围 0.1~90.0，默认 5.0°）。")]
+[OperatorGenerationDependency(typeof(PPFMatchCore))]
+[OperatorGenerationDependency(typeof(PPFEstimationCore))]
+[OperatorGenerationDependency(typeof(PPFMatcher))]
+[OperatorGenerationDependency(typeof(SpatialHashGrid))]
+[OperatorGenerationDependency("ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs")]
 public sealed class PPFMatchOperator : OperatorBase
 {
     public override OperatorType OperatorType => OperatorType.PPFMatch;
@@ -70,42 +76,50 @@ public sealed class PPFMatchOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
+        if (!PPFMatchCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+        {
+            return OperatorExecutionOutput.Failure(normalizeError);
+        }
+
         if (inputs == null ||
-            !inputs.TryGetValue("ModelPointCloud", out var modelObj) ||
-            !inputs.TryGetValue("ScenePointCloud", out var sceneObj) ||
+            !inputs.TryGetValue(PPFMatchCore.ModelPointCloudPortName, out var modelObj) ||
+            !inputs.TryGetValue(PPFMatchCore.ScenePointCloudPortName, out var sceneObj) ||
             modelObj is null || sceneObj is null)
         {
-            return OperatorExecutionOutput.Failure("ModelPointCloud and ScenePointCloud inputs are required.");
+            return OperatorExecutionOutput.Failure("缺少必需输入端口 'ModelPointCloud' 或 'ScenePointCloud'。");
         }
 
         if (modelObj is not PointCloudModel model)
         {
-            return OperatorExecutionOutput.Failure($"ModelPointCloud must be {nameof(PointCloudModel)}.");
+            return OperatorExecutionOutput.Failure($"输入端口 'ModelPointCloud' 必须为 {nameof(PointCloudModel)} 类型。");
         }
 
         if (sceneObj is not PointCloudModel scene)
         {
-            return OperatorExecutionOutput.Failure($"ScenePointCloud must be {nameof(PointCloudModel)}.");
+            return OperatorExecutionOutput.Failure($"输入端口 'ScenePointCloud' 必须为 {nameof(PointCloudModel)} 类型。");
+        }
+
+        if (model.IsDisposed)
+        {
+            return OperatorExecutionOutput.Failure("输入模型点云 'ModelPointCloud' 已释放，无法执行 PPF 匹配。");
+        }
+
+        if (scene.IsDisposed)
+        {
+            return OperatorExecutionOutput.Failure("输入场景点云 'ScenePointCloud' 已释放，无法执行 PPF 匹配。");
         }
 
         if (model.Count == 0 || scene.Count == 0)
         {
-            return OperatorExecutionOutput.Failure("EmptyPointCloud: model or scene point cloud is empty.");
+            return OperatorExecutionOutput.Failure("EmptyPointCloud: 模型点云或场景点云为空。");
         }
 
-        var normalRadius = (float)GetDoubleParam(@operator, "NormalRadius", 0.03, min: 1e-6, max: 1000);
-        var featureRadius = (float)GetDoubleParam(@operator, "FeatureRadius", 0.08, min: 1e-6, max: 1000);
-        var numSamples = GetIntParam(@operator, "NumSamples", 120, min: 10, max: 5000);
-        var modelRefStride = GetIntParam(@operator, "ModelRefStride", 3, min: 1, max: 50);
-        var seed = GetIntParam(@operator, "Seed", 123, min: -1, max: int.MaxValue);
-        var ransacIterations = GetIntParam(@operator, "RansacIterations", 800, min: 50, max: 100000);
-        var inlierThreshold = (float)GetDoubleParam(@operator, "InlierThreshold", 0.005, min: 1e-6, max: 1000);
-        var minInliers = GetIntParam(@operator, "MinInliers", 80, min: 3, max: 1_000_000);
-        var distanceStep = (float)GetDoubleParam(@operator, "DistanceStep", 0.01, min: 1e-6, max: 1000);
-        var angleStepDeg = (float)GetDoubleParam(@operator, "AngleStepDeg", 5.0, min: 0.1, max: 90.0);
-        var angleStepRad = angleStepDeg * (MathF.PI / 180f);
+        if (!PPFMatchCore.TryParseParameters(@operator, out var parameters, out var paramError))
+        {
+            return OperatorExecutionOutput.Failure(paramError);
+        }
 
-        var matcher = seed >= 0 ? new PPFMatcher(seed) : new PPFMatcher();
+        var matcher = parameters.Seed >= 0 ? new PPFMatcher(parameters.Seed) : new PPFMatcher();
         PPFMatchResult result;
 
         try
@@ -114,29 +128,33 @@ public sealed class PPFMatchOperator : OperatorBase
                 () => matcher.Match(
                     model,
                     scene,
-                    normalRadius: normalRadius,
-                    featureRadius: featureRadius,
-                    distanceStep: distanceStep,
-                    angleStepRad: angleStepRad,
-                    numSamples: numSamples,
-                    modelRefStride: modelRefStride,
-                    ransacIterations: ransacIterations,
-                    inlierThreshold: inlierThreshold,
-                    minInliers: minInliers),
+                    normalRadius: parameters.NormalRadius,
+                    featureRadius: parameters.FeatureRadius,
+                    distanceStep: parameters.DistanceStep,
+                    angleStepRad: parameters.AngleStepRad,
+                    numSamples: parameters.NumSamples,
+                    modelRefStride: parameters.ModelRefStride,
+                    ransacIterations: parameters.RansacIterations,
+                    inlierThreshold: parameters.InlierThreshold,
+                    minInliers: parameters.MinInliers),
                 cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "PPF match failed.");
-            return OperatorExecutionOutput.Failure($"PPF match failed: {ex.Message}");
+            Logger.LogWarning(ex, "PPF 点云粗匹配失败。");
+            return OperatorExecutionOutput.Failure($"PPF 点云粗匹配失败：{ex.Message}");
         }
 
         var ratio = (double)result.InlierCount / Math.Max(1, model.Count);
         var failureReason = result.IsAmbiguous
             ? "Ambiguous coarse pose solution."
-            : result.InlierCount >= minInliers && result.StabilityScore < PPFMatcher.MinimumRecommendedStabilityScore
+            : result.InlierCount >= parameters.MinInliers && result.StabilityScore < PPFMatcher.MinimumRecommendedStabilityScore
                 ? "PPF coarse pose stability verification failed."
-            : result.InlierCount >= minInliers && result.NormalConsistency < PPFMatcher.MinimumRecommendedNormalConsistency
+            : result.InlierCount >= parameters.MinInliers && result.NormalConsistency < PPFMatcher.MinimumRecommendedNormalConsistency
                 ? "PPF coarse pose normal-consistency verification failed."
             : result.IsMatched
                 ? string.Empty
@@ -163,23 +181,11 @@ public sealed class PPFMatchOperator : OperatorBase
             ["InlierRatio"] = ratio,
             ["CorrespondenceCount"] = result.CorrespondenceCount,
             ["RmsError"] = result.RmsError,
-            ["NormalRadius"] = normalRadius,
-            ["FeatureRadius"] = featureRadius
+            ["NormalRadius"] = parameters.NormalRadius,
+            ["FeatureRadius"] = parameters.FeatureRadius
         });
     }
 
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        _ = GetDoubleParam(@operator, "NormalRadius", 0.03, min: 1e-6, max: 1000);
-        _ = GetDoubleParam(@operator, "FeatureRadius", 0.08, min: 1e-6, max: 1000);
-        _ = GetIntParam(@operator, "NumSamples", 120, min: 10, max: 5000);
-        _ = GetIntParam(@operator, "ModelRefStride", 3, min: 1, max: 50);
-        _ = GetIntParam(@operator, "Seed", 123, min: -1, max: int.MaxValue);
-        _ = GetIntParam(@operator, "RansacIterations", 800, min: 50, max: 100000);
-        _ = GetDoubleParam(@operator, "InlierThreshold", 0.005, min: 1e-6, max: 1000);
-        _ = GetIntParam(@operator, "MinInliers", 80, min: 3, max: 1_000_000);
-        _ = GetDoubleParam(@operator, "DistanceStep", 0.01, min: 1e-6, max: 1000);
-        _ = GetDoubleParam(@operator, "AngleStepDeg", 5.0, min: 0.1, max: 90.0);
-        return ValidationResult.Valid();
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        PPFMatchCore.ValidateParameters(@operator);
 }

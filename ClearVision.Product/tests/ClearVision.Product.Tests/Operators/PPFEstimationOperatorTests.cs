@@ -49,4 +49,64 @@ public sealed class PPFEstimationOperatorTests
         cloudWithNormals.Colors.Should().NotBeNull();
         cloudWithNormals.Count.Should().Be(cloud.Count);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_LowercasePointCloudPort_ShouldSucceed()
+    {
+        var sut = new PPFEstimationOperator(Substitute.For<ILogger<PPFEstimationOperator>>());
+        var op = new Operator("ppf_lower", OperatorType.PPFEstimation, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NormalRadius", "NormalRadius", string.Empty, "double", 0.03));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "FeatureRadius", "FeatureRadius", string.Empty, "double", 0.06));
+
+        var gen = new SyntheticPointCloudGenerator(seed: 142);
+        using var cloud = gen.GenerateSphere(Vector3.Zero, 0.2f, 200, 0.0002f, includeColors: false, includeNormals: true, outlierRatio: 0.0f);
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["pointcloud"] = cloud });
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outputCloud = result.OutputData!["PointCloudWithNormals"].Should().BeOfType<ClearVision.Product.Infrastructure.PointCloud.PointCloud>().Subject;
+        outputCloud.Count.Should().Be(cloud.Count);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCasePorts_ShouldFail()
+    {
+        var sut = new PPFEstimationOperator(Substitute.For<ILogger<PPFEstimationOperator>>());
+        var op = new Operator("ppf_dup", OperatorType.PPFEstimation, 0, 0);
+        var gen = new SyntheticPointCloudGenerator(seed: 143);
+        using var cloud = gen.GenerateSphere(Vector3.Zero, 0.2f, 60, 0.0f, includeColors: false, includeNormals: true, outlierRatio: 0.0f);
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["PointCloud"] = cloud,
+            ["pointcloud"] = cloud
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DisposedPointCloud_ShouldFail()
+    {
+        var sut = new PPFEstimationOperator(Substitute.For<ILogger<PPFEstimationOperator>>());
+        var op = new Operator("ppf_disposed", OperatorType.PPFEstimation, 0, 0);
+        var gen = new SyntheticPointCloudGenerator(seed: 144);
+        var cloud = gen.GenerateSphere(Vector3.Zero, 0.2f, 60, 0.0f, includeColors: false, includeNormals: true, outlierRatio: 0.0f);
+        cloud.Dispose();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void ValidateParameters_InvalidFeatureRadius_ShouldBeInvalid()
+    {
+        var sut = new PPFEstimationOperator(Substitute.For<ILogger<PPFEstimationOperator>>());
+        var op = new Operator("ppf_invalid", OperatorType.PPFEstimation, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "FeatureRadius", "FeatureRadius", string.Empty, "double", "NaN"));
+
+        sut.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
 }

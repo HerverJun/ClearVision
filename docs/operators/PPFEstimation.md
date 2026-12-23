@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -38,15 +38,14 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `PPFEstimation.ComputePointCloudWithNormals -> SpatialHashGrid -> PPFEstimation.ComputeModel`
-- `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `NormalRadius` | 法线半径 | `double` | 0.03 | >= 1E-06 | Yes | 表面法线局部邻域拟合的搜索半径（单位与点云坐标一致，如 m，默认 0.03，须大于 0）。 |
-| `FeatureRadius` | 特征半径 | `double` | 0.05 | >= 1E-06 | Yes | 构建参考点与邻域点对特征（PPF）的最大配对搜索半径（单位同点云坐标，默认 0.05，须大于 0）。 |
+| `NormalRadius` | 法线半径 | `double` | 0.03 | [1E-06, 1000] | Yes | 表面法线局部邻域拟合的搜索半径（单位与点云坐标一致，如 m，默认 0.03，须大于 0）。 |
+| `FeatureRadius` | 特征半径 | `double` | 0.05 | [1E-06, 1000] | Yes | 构建参考点与邻域点对特征（PPF）的最大配对搜索半径（单位同点云坐标，默认 0.05，须大于 0）。 |
 | `UseExistingNormals` | 使用已有法线 | `bool` | true | - | Yes | 当输入点云已包含 Normals 法线矩阵时是否直接复用；设为 false 时强制按 NormalRadius 重新计算法线。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -74,8 +73,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C25615900A1E4C0FE42ACD7AE6E639105319EB99823BB8005542B9F6E6DC568A`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`F55F425106FBEF9E8010DE1D7ABF4E1ED1DA776AA25280D775FF5E109EDD515C`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Features.PPFEstimation`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -91,7 +93,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：在三维刚体表面匹配或局部几何描述前，预计算目标点云的表面法线与逐点四维点对特征字典。
@@ -107,4 +109,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

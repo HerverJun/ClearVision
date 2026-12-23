@@ -6,6 +6,7 @@ using ClearVision.Product.Core.Attributes;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
+using ClearVision.Product.Infrastructure.Memory;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -20,7 +21,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
     CategoryId = OperatorCategoryId.ImagePreprocessing,
     IconName = "filter",
     Keywords = new[] { "gaussian", "mean", "box", "median", "bilateral", "blur", "filter", "denoise", "滤波" },
-    Version = "1.2.0"
+    Version = "1.3.0"
 )]
 [OperatorImageContractProvider(typeof(SpatialFilterImageContractProvider))]
 [OperatorParameterRule("FilterMode", ReasonCode = "FILTERING_MODE")]
@@ -34,6 +35,7 @@ namespace ClearVision.Product.Infrastructure.Operators;
 [OperatorOutputRule("Image", ReasonCode = "FILTERING_OUTPUT")]
 [OperatorOutputRule("FilterMode", ReasonCode = "FILTERING_OUTPUT")]
 [OperatorOutputRule("FilterDiagnostics", ReasonCode = "FILTERING_OUTPUT")]
+[OperatorGenerationDependency(typeof(SpatialFilterCore))]
 [OperatorGenerationDependency(typeof(SpatialFilterKernel))]
 [InputPort("Image", "输入图像", PortDataType.Image, IsRequired = true, Description = "待平滑去噪的输入图像；Gaussian/Mean 支持 8U/16U/16S/32F/64F（1/3/4 通道），Median/Bilateral 按共享空间滤波契约限制位深与通道（拒绝 NaN/Infinity）。")]
 [OutputPort("Image", "输出图像", PortDataType.Image, Description = "空间平滑滤波后的输出图像，完整保留输入图像的分辨率、通道数与数值位深。")]
@@ -68,60 +70,30 @@ namespace ClearVision.Product.Infrastructure.Operators;
 )]
 public class GaussianBlurOperator : OperatorBase
 {
-    /// <summary>
-    /// 算子类型
-    /// </summary>
     public override OperatorType OperatorType => OperatorType.Filtering;
 
-    /// <summary>
-    /// 构造函数
-    /// </summary>
-    /// <param name="logger">日志记录器</param>
     public GaussianBlurOperator(ILogger<GaussianBlurOperator> logger) : base(logger)
     {
     }
 
-    /// <summary>
-    /// 执行核心逻辑
-    /// </summary>
     protected override Task<OperatorExecutionOutput> ExecuteCoreAsync(
         Operator @operator,
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        // 获取输入图像
-        if (!TryGetInputImage(inputs, "Image", out var imageWrapper) || imageWrapper == null)
+        if (!SpatialFilterCore.TryNormalizeInputPorts(inputs, out var portError))
         {
-            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
+            return Task.FromResult(OperatorExecutionOutput.Failure(portError));
         }
 
-        var modeRaw = GetStringParam(@operator, "FilterMode", "Gaussian");
-        if (!SpatialFilterKernel.TryParseMode(modeRaw, out var mode))
-        {
-            return Task.FromResult(OperatorExecutionOutput.Failure(
-                "FilterMode must be Gaussian, Mean, Box, Median or Bilateral."));
-        }
-
-        var kernelSize = GetIntParam(@operator, "KernelSize", 5, min: 1, max: 63);
-        var sigmaX = GetDoubleParam(@operator, "SigmaX", 1.0);
-        var sigmaY = GetDoubleParam(@operator, "SigmaY", 0.0);
-        var borderType = GetIntParam(@operator, "BorderType", 4, min: 0, max: 7);
-        var diameter = GetIntParam(@operator, "Diameter", 9, min: 1, max: 25);
-        var sigmaColor = GetDoubleParam(@operator, "SigmaColor", 75.0, min: 1, max: 255);
-        var sigmaSpace = GetDoubleParam(@operator, "SigmaSpace", 75.0, min: 1, max: 255);
-
-        var settings = new SpatialFilterSettings(
-            mode,
-            kernelSize,
-            sigmaX,
-            sigmaY,
-            borderType,
-            diameter,
-            sigmaColor,
-            sigmaSpace);
-        if (!SpatialFilterKernel.TryValidate(settings, out var validationError))
+        if (!SpatialFilterCore.TryBuildAndValidateSettings(@operator, fixedMode: null, out var settings, out var validationError))
         {
             return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
+        }
+
+        if (!TryGetInputImage(inputs, SpatialFilterCore.ImagePortName, out var imageWrapper) || imageWrapper == null)
+        {
+            return Task.FromResult(OperatorExecutionOutput.Failure("未提供输入图像"));
         }
 
         var src = imageWrapper.GetMat();
@@ -135,7 +107,7 @@ public class GaussianBlurOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(validationError));
         }
 
-        var dst = new Mat();
+        var dst = MatPool.Shared.Rent(src.Width, src.Height, src.Type());
         SpatialFilterAppliedSettings applied;
         try
         {
@@ -143,7 +115,7 @@ public class GaussianBlurOperator : OperatorBase
         }
         catch
         {
-            dst.Dispose();
+            MatPool.Shared.Return(dst);
             throw;
         }
 
@@ -167,34 +139,6 @@ public class GaussianBlurOperator : OperatorBase
         })));
     }
 
-    /// <summary>
-    /// 验证参数
-    /// </summary>
-    public override ValidationResult ValidateParameters(Operator @operator)
-    {
-        if (!SpatialFilterKernel.TryParseMode(GetStringParam(@operator, "FilterMode", "Gaussian"), out var mode))
-        {
-            return ValidationResult.Invalid("FilterMode must be Gaussian, Mean, Box, Median or Bilateral.");
-        }
-
-        var kernelSize = GetIntParam(@operator, "KernelSize", 5);
-        if (mode == SpatialFilterMode.Gaussian && kernelSize is < 1 or > 31)
-        {
-            return ValidationResult.Invalid("核大小必须在 1-31 之间");
-        }
-
-        var settings = new SpatialFilterSettings(
-            mode,
-            kernelSize,
-            GetDoubleParam(@operator, "SigmaX", 1.0),
-            GetDoubleParam(@operator, "SigmaY", 0.0),
-            GetIntParam(@operator, "BorderType", 4),
-            GetIntParam(@operator, "Diameter", 9),
-            GetDoubleParam(@operator, "SigmaColor", 75.0),
-            GetDoubleParam(@operator, "SigmaSpace", 75.0));
-
-        return SpatialFilterKernel.TryValidate(settings, out var error)
-            ? ValidationResult.Valid()
-            : ValidationResult.Invalid(error);
-    }
+    public override ValidationResult ValidateParameters(Operator @operator) =>
+        SpatialFilterCore.ValidateParameters(@operator);
 }

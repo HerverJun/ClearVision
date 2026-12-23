@@ -17,10 +17,14 @@ namespace ClearVision.Product.Infrastructure.Operators;
     LifecycleNote = "简化 PatchCore 风格实现，部署前必须使用现场数据验证特征库、阈值和稳定性。",
     IconName = "anomaly-detection",
     Keywords = new[] { "anomaly", "patchcore", "feature bank", "异常检测" },
-    Version = "1.2.0",
+    Version = "1.3.0",
     Tags = new[] { "experimental", "industrial-remediation", "anomaly-detection" }
 )]
 [OperatorImageContractProvider(typeof(AnomalyDetectionImageContractProvider))]
+[OperatorGenerationDependency(typeof(ImageInputRuntimeContractEvaluator))]
+[OperatorGenerationDependency(typeof(AnomalyDetectionCore))]
+[OperatorGenerationDependency(typeof(SimplePatchCoreDetector))]
+[OperatorGenerationDependency(typeof(OnnxPatchEmbeddingExtractor))]
 [OperatorParameterRule("FeatureBankPath", RequiredWhenAll = new[] { "Mode==inference" },
     AtLeastOneGroup = "anomaly-feature-bank-source", MutuallyExclusiveGroup = "anomaly-feature-bank-source",
     ResourceKind = OperatorResourceKind.FeatureBank, ReasonCode = "ANOMALY_FEATURE_BANK_SOURCE_REQUIRED")]
@@ -101,16 +105,6 @@ public sealed class AnomalyDetectionOperator : OperatorBase
     internal static void ClearFeatureBankCacheForTests() => FeatureBankCache.Clear();
     private static readonly string[] SupportedCatalogTypes = ["anomaly_detection", "anomaly_feature_bank", "feature_bank"];
     private static readonly string[] SupportedEmbeddingCatalogTypes = ["anomaly_embedding", "embedding"];
-    private const string CandidateProfileDefault = "default";
-    private const string CandidateProfileMvtecLiteV2 = "mvtec_lite_v2";
-    private const string CandidateFallbackUseDefault = "UseDefault";
-    private const string CandidateFallbackFail = "Fail";
-    private const int MvtecLiteV2PatchSize = 16;
-    private const int MvtecLiteV2PatchStride = 8;
-    private const double MvtecLiteV2CoresetRatio = 0.02;
-    private const double MvtecLiteV2Threshold = 0.10;
-    private const string MvtecLiteV2Backbone = "simple_patchcore";
-    private const string MvtecLiteV2FeatureExtractorId = "lab_gradient_stats";
 
     public AnomalyDetectionOperator(ILogger<AnomalyDetectionOperator> logger)
         : base(logger)
@@ -124,117 +118,160 @@ public sealed class AnomalyDetectionOperator : OperatorBase
         Dictionary<string, object>? inputs,
         CancellationToken cancellationToken)
     {
-        var mode = NormalizeMode(GetStringParam(@operator, "Mode", "inference"));
+        if (!AnomalyDetectionCore.TryNormalizeInputPorts(inputs, out var normalizeError))
+        {
+            return OperatorExecutionOutput.Failure(normalizeError);
+        }
+
+        if (!ImageInputRuntimeContractEvaluator.TryValidate(GetType(), OperatorType, @operator, inputs, out var imageContractError))
+        {
+            return OperatorExecutionOutput.Failure(imageContractError);
+        }
+
+        var mode = AnomalyDetectionCore.NormalizeMode(GetStringParam(@operator, "Mode", AnomalyDetectionCore.ModeInference));
         var candidateProfile = ResolveCandidateProfile(@operator);
-        if (!IsSupportedCandidateProfile(candidateProfile.Profile))
+        if (!AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "Threshold", 0.35, out var baseThreshold, out var parseError) ||
+            !AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchSize", 32, out var patchSize, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchStride", 16, out var patchStride, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "CoresetRatio", 0.2, out var coresetRatio, out parseError))
         {
-            return OperatorExecutionOutput.Failure("CandidateProfile must be 'default' or 'mvtec_lite_v2'.");
+            return OperatorExecutionOutput.Failure(parseError);
         }
 
-        if (!IsSupportedCandidateFallbackMode(candidateProfile.FallbackMode))
+        var backbone = GetStringParam(@operator, "Backbone", AnomalyDetectionCore.BackboneSimplePatchCore);
+        var featureExtractorId = GetStringParam(@operator, "FeatureExtractorId", AnomalyDetectionCore.FeatureExtractorLabGradientStats);
+
+        if (!AnomalyDetectionCore.TryValidateScalarParameters(
+                mode,
+                candidateProfile.Profile,
+                candidateProfile.FallbackMode,
+                backbone,
+                featureExtractorId,
+                patchSize,
+                patchStride,
+                coresetRatio,
+                baseThreshold,
+                out var paramError))
         {
-            return OperatorExecutionOutput.Failure("CandidateFallbackMode must be 'UseDefault' or 'Fail'.");
+            return OperatorExecutionOutput.Failure(paramError);
         }
 
-        var baseThreshold = GetDoubleParam(@operator, "Threshold", 0.35, 0.0, 1.0);
         var baseOptions = new SimplePatchCoreOptions
         {
-            PatchSize = GetIntParam(@operator, "PatchSize", 32, 4, 256),
-            PatchStride = GetIntParam(@operator, "PatchStride", 16, 1, 256),
-            CoresetRatio = GetDoubleParam(@operator, "CoresetRatio", 0.2, 0.01, 1.0),
-            Backbone = GetStringParam(@operator, "Backbone", "simple_patchcore"),
-            FeatureExtractorId = GetStringParam(@operator, "FeatureExtractorId", "lab_gradient_stats"),
+            PatchSize = patchSize,
+            PatchStride = patchStride,
+            CoresetRatio = coresetRatio,
+            Backbone = backbone,
+            FeatureExtractorId = featureExtractorId,
             EmbeddingModelId = GetStringParam(@operator, "EmbeddingModelId", string.Empty),
             EmbeddingModelPath = GetStringParam(@operator, "EmbeddingModelPath", string.Empty)
         };
         var threshold = baseThreshold;
         var options = baseOptions;
-        if (mode == "train")
+        if (mode == AnomalyDetectionCore.ModeTrain)
         {
-            if (candidateProfile.Enabled && candidateProfile.Profile == CandidateProfileMvtecLiteV2)
+            if (candidateProfile.Enabled && candidateProfile.Profile == AnomalyDetectionCore.CandidateProfileMvtecLiteV2)
             {
-                threshold = MvtecLiteV2Threshold;
+                threshold = AnomalyDetectionCore.MvtecLiteV2Threshold;
                 options = ApplyMvtecLiteV2Profile(baseOptions);
                 candidateProfile = candidateProfile with { Applied = true };
             }
 
-            if (!TryGetNormalImages(inputs, out var normalImages, out var normalImagesError))
+            if (!TryGetNormalImages(inputs, out var normalImages, out var ownedWrappers, out var normalImagesError))
             {
+                DisposeWrappers(ownedWrappers);
                 return OperatorExecutionOutput.Failure(normalImagesError);
             }
 
-            var embeddingTarget = ResolveEmbeddingModelTarget(@operator, null, options.FeatureExtractorId);
-            if (RequiresOnnxEmbedding(options.FeatureExtractorId) && string.IsNullOrWhiteSpace(embeddingTarget.Path))
+            try
             {
-                return OperatorExecutionOutput.Failure("Embedding model is required when FeatureExtractorId is 'onnx_embedding'.");
-            }
+                var embeddingTarget = ResolveEmbeddingModelTarget(@operator, null, options.FeatureExtractorId);
+                if (AnomalyDetectionCore.RequiresOnnxEmbedding(options.FeatureExtractorId) && string.IsNullOrWhiteSpace(embeddingTarget.Path))
+                {
+                    return OperatorExecutionOutput.Failure("Embedding model is required when FeatureExtractorId is 'onnx_embedding'.");
+                }
 
-            if (!string.IsNullOrWhiteSpace(embeddingTarget.Path))
-            {
-                AnomalyEmbeddingManifestIdentity embeddingIdentity;
+                if (!string.IsNullOrWhiteSpace(embeddingTarget.Path))
+                {
+                    AnomalyEmbeddingManifestIdentity embeddingIdentity;
+                    try
+                    {
+                        embeddingIdentity = ResolveEmbeddingIdentity(@operator, null, embeddingTarget.Path);
+                    }
+                    catch (Exception ex)
+                    {
+                        return OperatorExecutionOutput.Failure($"Embedding manifest validation failed: {ex.Message}");
+                    }
+                    options = CloneOptions(
+                        options,
+                        featureExtractorId: AnomalyDetectionCore.FeatureExtractorOnnxEmbedding,
+                        embeddingModelId: embeddingTarget.ModelId,
+                        embeddingModelPath: embeddingTarget.Path,
+                        embeddingManifestPath: embeddingIdentity.ManifestPath,
+                        embeddingModelSha256: embeddingIdentity.ModelSha256,
+                        preprocessFingerprint: embeddingIdentity.PreprocessFingerprint,
+                        embeddingPreprocess: embeddingIdentity.Preprocess);
+                }
+
+                SimplePatchCoreFeatureBank bank;
                 try
                 {
-                    embeddingIdentity = ResolveEmbeddingIdentity(@operator, null, embeddingTarget.Path);
+                    bank = await RunCpuBoundWork(
+                        () => SimplePatchCoreDetector.BuildFeatureBank(normalImages.Select(x => x.GetMat()), options),
+                        cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
-                    return OperatorExecutionOutput.Failure($"Embedding manifest validation failed: {ex.Message}");
+                    Logger.LogError(ex, "Anomaly feature-bank training failed.");
+                    return OperatorExecutionOutput.Failure($"Anomaly training failed: {ex.Message}");
                 }
-                options = CloneOptions(
-                    options,
-                    featureExtractorId: "onnx_embedding",
-                    embeddingModelId: embeddingTarget.ModelId,
-                    embeddingModelPath: embeddingTarget.Path,
-                    embeddingManifestPath: embeddingIdentity.ManifestPath,
-                    embeddingModelSha256: embeddingIdentity.ModelSha256,
-                    preprocessFingerprint: embeddingIdentity.PreprocessFingerprint,
-                    embeddingPreprocess: embeddingIdentity.Preprocess);
-            }
 
-            SimplePatchCoreFeatureBank bank;
-            try
-            {
-                bank = await RunCpuBoundWork(
-                    () => SimplePatchCoreDetector.BuildFeatureBank(normalImages.Select(x => x.GetMat()), options),
-                    cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Anomaly feature-bank training failed.");
-                return OperatorExecutionOutput.Failure($"Anomaly training failed: {ex.Message}");
-            }
+                cancellationToken.ThrowIfCancellationRequested();
 
-            var saveTarget = ResolveFeatureBankSaveTarget(@operator);
-            if (!string.IsNullOrWhiteSpace(saveTarget.Path))
-            {
+                var saveTarget = ResolveFeatureBankSaveTarget(@operator);
+                if (!string.IsNullOrWhiteSpace(saveTarget.Path))
+                {
+                    try
+                    {
+                        SimplePatchCoreDetector.Save(saveTarget.Path, bank);
+                        var savedPrefix = $"file:{Path.GetFullPath(saveTarget.Path)}|";
+                        FeatureBankCache.RetireWhere(k => k.StartsWith(savedPrefix, StringComparison.OrdinalIgnoreCase));
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError(ex, "Failed to save anomaly feature bank.");
+                        return OperatorExecutionOutput.Failure($"Failed to save feature bank: {ex.Message}");
+                    }
+                }
+
+                var previewImage = ResolvePreviewImage(inputs, normalImages);
+                SimplePatchCoreAnalysisResult analysisResult;
                 try
                 {
-                    SimplePatchCoreDetector.Save(saveTarget.Path, bank);
-                    var savedPrefix = $"file:{Path.GetFullPath(saveTarget.Path)}|";
-                    FeatureBankCache.RetireWhere(k => k.StartsWith(savedPrefix, StringComparison.OrdinalIgnoreCase));
+                    analysisResult = await RunCpuBoundWork(
+                        () => SimplePatchCoreDetector.Analyze(previewImage.GetMat(), bank, threshold, options),
+                        cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError(ex, "Failed to save anomaly feature bank.");
-                    return OperatorExecutionOutput.Failure($"Failed to save feature bank: {ex.Message}");
+                    Logger.LogError(ex, "Anomaly preview inference failed after training.");
+                    return OperatorExecutionOutput.Failure($"Anomaly preview failed: {ex.Message}");
                 }
-            }
 
-            var previewImage = ResolvePreviewImage(inputs, normalImages);
-            SimplePatchCoreAnalysisResult analysisResult;
-            try
-            {
-                analysisResult = await RunCpuBoundWork(
-                    () => SimplePatchCoreDetector.Analyze(previewImage.GetMat(), bank, threshold, options),
-                    cancellationToken);
+                return OperatorExecutionOutput.Success(CreateOutputs(analysisResult, bank, saveTarget, embeddingTarget, AnomalyDetectionCore.ModeTrain, options, threshold, candidateProfile));
             }
-            catch (Exception ex)
+            finally
             {
-                Logger.LogError(ex, "Anomaly preview inference failed after training.");
-                return OperatorExecutionOutput.Failure($"Anomaly preview failed: {ex.Message}");
+                DisposeWrappers(ownedWrappers);
             }
-
-            return OperatorExecutionOutput.Success(CreateOutputs(analysisResult, bank, saveTarget, embeddingTarget, "train", options, threshold, candidateProfile));
         }
 
         if (!TryGetInputImage(inputs, out var imageWrapper) || imageWrapper == null)
@@ -252,14 +289,13 @@ public sealed class AnomalyDetectionOperator : OperatorBase
             return OperatorExecutionOutput.Failure(ex.Message);
         }
 
-        SimplePatchCoreFeatureBank loadedBank;
+        RefCountedResourceCache<string, SimplePatchCoreFeatureBank>.Lease bankLease;
         try
         {
             var bankCacheKey = ResourceFingerprint.BuildFileMetadataKey(featureBankTarget.Path);
-            using var bankLease = FeatureBankCache.GetOrAdd(
+            bankLease = FeatureBankCache.GetOrAdd(
                 bankCacheKey,
                 _ => SimplePatchCoreDetector.Load(featureBankTarget.Path));
-            loadedBank = bankLease.Resource;
         }
         catch (Exception ex)
         {
@@ -267,122 +303,124 @@ public sealed class AnomalyDetectionOperator : OperatorBase
             return OperatorExecutionOutput.Failure($"Failed to load feature bank: {ex.Message}");
         }
 
-        var inferenceOptions = CloneOptions(
-            baseOptions,
-            patchSize: loadedBank.PatchSize,
-            patchStride: loadedBank.PatchStride,
-            backbone: loadedBank.Backbone,
-            featureExtractorId: loadedBank.FeatureExtractorId,
-            embeddingModelId: loadedBank.EmbeddingModelId,
-            embeddingModelPath: loadedBank.EmbeddingModelPath);
-        if (candidateProfile.Enabled && candidateProfile.Profile == CandidateProfileMvtecLiteV2)
+        using (bankLease)
         {
-            if (!IsMvtecLiteV2FeatureBankCompatible(loadedBank, out var fallbackReason))
+            var loadedBank = bankLease.Resource;
+            var inferenceOptions = CloneOptions(
+                baseOptions,
+                patchSize: loadedBank.PatchSize,
+                patchStride: loadedBank.PatchStride,
+                backbone: loadedBank.Backbone,
+                featureExtractorId: loadedBank.FeatureExtractorId,
+                embeddingModelId: loadedBank.EmbeddingModelId,
+                embeddingModelPath: loadedBank.EmbeddingModelPath);
+            if (candidateProfile.Enabled && candidateProfile.Profile == AnomalyDetectionCore.CandidateProfileMvtecLiteV2)
             {
-                if (candidateProfile.FallbackMode == CandidateFallbackFail)
+                if (!AnomalyDetectionCore.IsMvtecLiteV2Compatible(
+                        loadedBank.PatchSize,
+                        loadedBank.PatchStride,
+                        loadedBank.Backbone,
+                        loadedBank.FeatureExtractorId,
+                        out var fallbackReason))
                 {
-                    return OperatorExecutionOutput.Failure($"Candidate profile mvtec_lite_v2 is incompatible with the loaded feature bank: {fallbackReason}");
+                    if (candidateProfile.FallbackMode == AnomalyDetectionCore.CandidateFallbackFail)
+                    {
+                        return OperatorExecutionOutput.Failure($"Candidate profile mvtec_lite_v2 is incompatible with the loaded feature bank: {fallbackReason}");
+                    }
+
+                    threshold = baseThreshold;
+                    candidateProfile = candidateProfile with { Applied = false, FallbackReason = fallbackReason };
+                }
+                else
+                {
+                    threshold = AnomalyDetectionCore.MvtecLiteV2Threshold;
+                    inferenceOptions = ApplyMvtecLiteV2Profile(inferenceOptions);
+                    candidateProfile = candidateProfile with { Applied = true };
+                }
+            }
+
+            var resolvedEmbeddingTarget = ResolveInferenceEmbeddingModelTarget(@operator, loadedBank);
+            if (AnomalyDetectionCore.RequiresOnnxEmbedding(inferenceOptions.FeatureExtractorId) && string.IsNullOrWhiteSpace(resolvedEmbeddingTarget.Path))
+            {
+                return OperatorExecutionOutput.Failure("Embedding model is required for ONNX anomaly inference.");
+            }
+
+            if (AnomalyDetectionCore.RequiresOnnxEmbedding(inferenceOptions.FeatureExtractorId))
+            {
+                AnomalyEmbeddingManifestIdentity embeddingIdentity;
+                try
+                {
+                    embeddingIdentity = ResolveEmbeddingIdentity(@operator, loadedBank, resolvedEmbeddingTarget.Path);
+                }
+                catch (Exception ex)
+                {
+                    return OperatorExecutionOutput.Failure($"Embedding manifest validation failed: {ex.Message}");
                 }
 
-                threshold = baseThreshold;
-                candidateProfile = candidateProfile with { Applied = false, FallbackReason = fallbackReason };
-            }
-            else
-            {
-                threshold = MvtecLiteV2Threshold;
-                inferenceOptions = ApplyMvtecLiteV2Profile(inferenceOptions);
-                candidateProfile = candidateProfile with { Applied = true };
-            }
-        }
+                if (!string.Equals(loadedBank.EmbeddingModelSha256, embeddingIdentity.ModelSha256, StringComparison.Ordinal) ||
+                    !string.Equals(loadedBank.PreprocessFingerprint, embeddingIdentity.PreprocessFingerprint, StringComparison.Ordinal))
+                {
+                    return OperatorExecutionOutput.Failure("Feature bank model/preprocessing identity mismatch; inference failed closed.");
+                }
 
-        var resolvedEmbeddingTarget = ResolveInferenceEmbeddingModelTarget(@operator, loadedBank);
-        if (RequiresOnnxEmbedding(inferenceOptions.FeatureExtractorId) && string.IsNullOrWhiteSpace(resolvedEmbeddingTarget.Path))
-        {
-            return OperatorExecutionOutput.Failure("Embedding model is required for ONNX anomaly inference.");
-        }
+                inferenceOptions = CloneOptions(
+                    inferenceOptions,
+                    embeddingModelPath: resolvedEmbeddingTarget.Path,
+                    embeddingManifestPath: embeddingIdentity.ManifestPath,
+                    embeddingModelSha256: embeddingIdentity.ModelSha256,
+                    preprocessFingerprint: embeddingIdentity.PreprocessFingerprint,
+                    embeddingPreprocess: embeddingIdentity.Preprocess);
+            }
 
-        if (RequiresOnnxEmbedding(inferenceOptions.FeatureExtractorId))
-        {
-            AnomalyEmbeddingManifestIdentity embeddingIdentity;
             try
             {
-                embeddingIdentity = ResolveEmbeddingIdentity(@operator, loadedBank, resolvedEmbeddingTarget.Path);
+                var result = await RunCpuBoundWork(
+                    () => SimplePatchCoreDetector.Analyze(imageWrapper.GetMat(), loadedBank, threshold, inferenceOptions),
+                    cancellationToken);
+                return OperatorExecutionOutput.Success(CreateOutputs(result, loadedBank, featureBankTarget, resolvedEmbeddingTarget, AnomalyDetectionCore.ModeInference, inferenceOptions, threshold, candidateProfile));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
-                return OperatorExecutionOutput.Failure($"Embedding manifest validation failed: {ex.Message}");
+                Logger.LogError(ex, "Anomaly inference failed.");
+                return OperatorExecutionOutput.Failure($"Anomaly inference failed: {ex.Message}");
             }
-
-            if (!string.Equals(loadedBank.EmbeddingModelSha256, embeddingIdentity.ModelSha256, StringComparison.Ordinal) ||
-                !string.Equals(loadedBank.PreprocessFingerprint, embeddingIdentity.PreprocessFingerprint, StringComparison.Ordinal))
-            {
-                return OperatorExecutionOutput.Failure("Feature bank model/preprocessing identity mismatch; inference failed closed.");
-            }
-
-            inferenceOptions = CloneOptions(
-                inferenceOptions,
-                embeddingModelPath: resolvedEmbeddingTarget.Path,
-                embeddingManifestPath: embeddingIdentity.ManifestPath,
-                embeddingModelSha256: embeddingIdentity.ModelSha256,
-                preprocessFingerprint: embeddingIdentity.PreprocessFingerprint,
-                embeddingPreprocess: embeddingIdentity.Preprocess);
-        }
-
-        try
-        {
-            var result = await RunCpuBoundWork(
-                () => SimplePatchCoreDetector.Analyze(imageWrapper.GetMat(), loadedBank, threshold, inferenceOptions),
-                cancellationToken);
-            return OperatorExecutionOutput.Success(CreateOutputs(result, loadedBank, featureBankTarget, resolvedEmbeddingTarget, "inference", inferenceOptions, threshold, candidateProfile));
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Anomaly inference failed.");
-            return OperatorExecutionOutput.Failure($"Anomaly inference failed: {ex.Message}");
         }
     }
 
     public override ValidationResult ValidateParameters(Operator @operator)
     {
-        var mode = NormalizeMode(GetStringParam(@operator, "Mode", "inference"));
-        if (mode is not ("inference" or "train"))
-        {
-            return ValidationResult.Invalid("Mode must be 'inference' or 'train'.");
-        }
-
+        var mode = AnomalyDetectionCore.NormalizeMode(GetStringParam(@operator, "Mode", AnomalyDetectionCore.ModeInference));
         var candidateProfile = ResolveCandidateProfile(@operator);
-        if (!IsSupportedCandidateProfile(candidateProfile.Profile))
+        var backbone = GetStringParam(@operator, "Backbone", AnomalyDetectionCore.BackboneSimplePatchCore).Trim();
+        var featureExtractorId = GetStringParam(@operator, "FeatureExtractorId", AnomalyDetectionCore.FeatureExtractorLabGradientStats).Trim();
+        if (!AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchSize", 32, out var patchSize, out var parseError) ||
+            !AnomalyDetectionCore.TryReadStrictIntParam(@operator, "PatchStride", 16, out var patchStride, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "CoresetRatio", 0.2, out var coresetRatio, out parseError) ||
+            !AnomalyDetectionCore.TryReadStrictDoubleParam(@operator, "Threshold", 0.35, out var threshold, out parseError))
         {
-            return ValidationResult.Invalid("CandidateProfile must be 'default' or 'mvtec_lite_v2'.");
+            return ValidationResult.Invalid(parseError);
         }
 
-        if (!IsSupportedCandidateFallbackMode(candidateProfile.FallbackMode))
+        if (!AnomalyDetectionCore.TryValidateScalarParameters(
+                mode,
+                candidateProfile.Profile,
+                candidateProfile.FallbackMode,
+                backbone,
+                featureExtractorId,
+                patchSize,
+                patchStride,
+                coresetRatio,
+                threshold,
+                out var paramError))
         {
-            return ValidationResult.Invalid("CandidateFallbackMode must be 'UseDefault' or 'Fail'.");
+            return ValidationResult.Invalid(paramError);
         }
 
-        var backbone = GetStringParam(@operator, "Backbone", "simple_patchcore").Trim();
-        if (!string.IsNullOrWhiteSpace(backbone) &&
-            !string.Equals(backbone, "simple_patchcore", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(backbone, "patchcore", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("Backbone currently supports 'simple_patchcore' only.");
-        }
-
-        var featureExtractorId = GetStringParam(@operator, "FeatureExtractorId", "lab_gradient_stats").Trim();
-        if (!string.IsNullOrWhiteSpace(featureExtractorId) &&
-            !string.Equals(featureExtractorId, "lab_gradient_stats", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(featureExtractorId, "onnx_embedding", StringComparison.OrdinalIgnoreCase))
-        {
-            return ValidationResult.Invalid("FeatureExtractorId currently supports 'lab_gradient_stats' or 'onnx_embedding' only.");
-        }
-
-        _ = GetIntParam(@operator, "PatchSize", 32, 4, 256);
-        _ = GetIntParam(@operator, "PatchStride", 16, 1, 256);
-        _ = GetDoubleParam(@operator, "CoresetRatio", 0.2, 0.01, 1.0);
-        _ = GetDoubleParam(@operator, "Threshold", 0.35, 0.0, 1.0);
-
-        if (mode == "inference")
+        if (mode == AnomalyDetectionCore.ModeInference)
         {
             try
             {
@@ -394,7 +432,7 @@ public sealed class AnomalyDetectionOperator : OperatorBase
             }
         }
 
-        if (mode == "train" && RequiresOnnxEmbedding(featureExtractorId))
+        if (mode == AnomalyDetectionCore.ModeTrain && AnomalyDetectionCore.RequiresOnnxEmbedding(featureExtractorId))
         {
             try
             {
@@ -407,7 +445,7 @@ public sealed class AnomalyDetectionOperator : OperatorBase
             }
         }
 
-        if (mode == "inference" && RequiresOnnxEmbedding(featureExtractorId))
+        if (mode == AnomalyDetectionCore.ModeInference && AnomalyDetectionCore.RequiresOnnxEmbedding(featureExtractorId))
         {
             var hasExplicitEmbedding =
                 !string.IsNullOrWhiteSpace(GetStringParam(@operator, "EmbeddingModelPath", string.Empty)) ||
@@ -488,7 +526,7 @@ public sealed class AnomalyDetectionOperator : OperatorBase
 
     private EmbeddingModelResolution ResolveEmbeddingModelTarget(Operator @operator, SimplePatchCoreFeatureBank? bank, string featureExtractorId)
     {
-        if (!RequiresOnnxEmbedding(featureExtractorId))
+        if (!AnomalyDetectionCore.RequiresOnnxEmbedding(featureExtractorId))
         {
             return EmbeddingModelResolution.Empty;
         }
@@ -627,19 +665,24 @@ public sealed class AnomalyDetectionOperator : OperatorBase
         return new FeatureBankResolution(Path.GetFullPath(resolved), "ModelCatalog", modelId, GetStringParam(@operator, "ModelCatalogPath", string.Empty));
     }
 
-    private static ImageWrapper ResolvePreviewImage(Dictionary<string, object>? inputs, IReadOnlyList<ImageWrapper> normalImages)
+    private ImageWrapper ResolvePreviewImage(Dictionary<string, object>? inputs, IReadOnlyList<ImageWrapper> normalImages)
     {
-        return ImageWrapper.TryGetFromInputs(inputs, "Image", out var preview) && preview != null
+        return TryGetInputImage(inputs, AnomalyDetectionCore.ImagePortName, out var preview) && preview != null
             ? preview
             : normalImages[0];
     }
 
-    private static bool TryGetNormalImages(Dictionary<string, object>? inputs, out List<ImageWrapper> images, out string error)
+    private static bool TryGetNormalImages(
+        Dictionary<string, object>? inputs,
+        out List<ImageWrapper> images,
+        out List<ImageWrapper> ownedWrappers,
+        out string error)
     {
         images = [];
+        ownedWrappers = [];
         error = string.Empty;
 
-        if (inputs == null || !inputs.TryGetValue("NormalImages", out var normalImagesObj) || normalImagesObj == null)
+        if (inputs == null || !inputs.TryGetValue(AnomalyDetectionCore.NormalImagesPortName, out var normalImagesObj) || normalImagesObj == null)
         {
             error = "NormalImages is required in train mode.";
             return false;
@@ -661,9 +704,13 @@ public sealed class AnomalyDetectionOperator : OperatorBase
         {
             foreach (var value in values)
             {
-                if (ImageWrapper.TryGetFromObject(value, out var image) && image != null)
+                if (ImageWrapper.TryGetFromObject(value, out var image, out var ownsCreatedWrapper) && image != null)
                 {
                     images.Add(image);
+                    if (ownsCreatedWrapper)
+                    {
+                        ownedWrappers.Add(image);
+                    }
                 }
             }
         }
@@ -677,11 +724,12 @@ public sealed class AnomalyDetectionOperator : OperatorBase
         return true;
     }
 
-    private static string NormalizeMode(string raw)
+    private static void DisposeWrappers(IReadOnlyList<ImageWrapper> wrappers)
     {
-        return string.IsNullOrWhiteSpace(raw)
-            ? "inference"
-            : raw.Trim().ToLowerInvariant();
+        for (var i = 0; i < wrappers.Count; i++)
+        {
+            wrappers[i].Dispose();
+        }
     }
 
     private sealed record FeatureBankResolution(string Path, string Source, string ModelId, string CatalogPath);
@@ -701,93 +749,26 @@ public sealed class AnomalyDetectionOperator : OperatorBase
     {
         return new CandidateProfileState(
             GetBoolParam(@operator, "EnableCandidateProfile", false),
-            NormalizeCandidateProfile(GetStringParam(@operator, "CandidateProfile", CandidateProfileDefault)),
-            NormalizeCandidateFallbackMode(GetStringParam(@operator, "CandidateFallbackMode", CandidateFallbackUseDefault)));
-    }
-
-    private static string NormalizeCandidateProfile(string raw)
-    {
-        return string.IsNullOrWhiteSpace(raw)
-            ? CandidateProfileDefault
-            : raw.Trim().ToLowerInvariant();
-    }
-
-    private static string NormalizeCandidateFallbackMode(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return CandidateFallbackUseDefault;
-        }
-
-        return raw.Trim().ToLowerInvariant() switch
-        {
-            "usedefault" or "use_default" or "use-default" => CandidateFallbackUseDefault,
-            "fail" => CandidateFallbackFail,
-            _ => raw.Trim()
-        };
-    }
-
-    private static bool IsSupportedCandidateProfile(string profile)
-    {
-        return profile is CandidateProfileDefault or CandidateProfileMvtecLiteV2;
-    }
-
-    private static bool IsSupportedCandidateFallbackMode(string fallbackMode)
-    {
-        return fallbackMode is CandidateFallbackUseDefault or CandidateFallbackFail;
+            AnomalyDetectionCore.NormalizeCandidateProfile(GetStringParam(@operator, "CandidateProfile", AnomalyDetectionCore.CandidateProfileDefault)),
+            AnomalyDetectionCore.NormalizeCandidateFallbackMode(GetStringParam(@operator, "CandidateFallbackMode", AnomalyDetectionCore.CandidateFallbackUseDefault)));
     }
 
     private static SimplePatchCoreOptions ApplyMvtecLiteV2Profile(SimplePatchCoreOptions source)
     {
         return CloneOptions(
             source,
-            patchSize: MvtecLiteV2PatchSize,
-            patchStride: MvtecLiteV2PatchStride,
-            coresetRatio: MvtecLiteV2CoresetRatio,
-            backbone: MvtecLiteV2Backbone,
-            featureExtractorId: MvtecLiteV2FeatureExtractorId,
+            patchSize: AnomalyDetectionCore.MvtecLiteV2PatchSize,
+            patchStride: AnomalyDetectionCore.MvtecLiteV2PatchStride,
+            coresetRatio: AnomalyDetectionCore.MvtecLiteV2CoresetRatio,
+            backbone: AnomalyDetectionCore.BackboneSimplePatchCore,
+            featureExtractorId: AnomalyDetectionCore.FeatureExtractorLabGradientStats,
             embeddingModelId: string.Empty,
             embeddingModelPath: string.Empty);
     }
 
-    private static bool IsMvtecLiteV2FeatureBankCompatible(SimplePatchCoreFeatureBank bank, out string fallbackReason)
-    {
-        if (bank.PatchSize != MvtecLiteV2PatchSize)
-        {
-            fallbackReason = $"Feature bank patch size {bank.PatchSize} does not match mvtec_lite_v2 patch size {MvtecLiteV2PatchSize}.";
-            return false;
-        }
-
-        if (bank.PatchStride != MvtecLiteV2PatchStride)
-        {
-            fallbackReason = $"Feature bank patch stride {bank.PatchStride} does not match mvtec_lite_v2 patch stride {MvtecLiteV2PatchStride}.";
-            return false;
-        }
-
-        if (!string.Equals(bank.Backbone, MvtecLiteV2Backbone, StringComparison.OrdinalIgnoreCase))
-        {
-            fallbackReason = $"Feature bank backbone '{bank.Backbone}' does not match mvtec_lite_v2 backbone '{MvtecLiteV2Backbone}'.";
-            return false;
-        }
-
-        if (!string.Equals(bank.FeatureExtractorId, MvtecLiteV2FeatureExtractorId, StringComparison.OrdinalIgnoreCase))
-        {
-            fallbackReason = $"Feature bank extractor '{bank.FeatureExtractorId}' does not match mvtec_lite_v2 extractor '{MvtecLiteV2FeatureExtractorId}'.";
-            return false;
-        }
-
-        fallbackReason = string.Empty;
-        return true;
-    }
-
-    private static bool RequiresOnnxEmbedding(string featureExtractorId)
-    {
-        return string.Equals(featureExtractorId?.Trim(), "onnx_embedding", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static string? TryGetConfiguredStringParam(Operator @operator, string name)
     {
-        var parameter = @operator.Parameters.FirstOrDefault(p => p.Name == name);
+        var parameter = @operator.Parameters.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         if (parameter?.Value == null)
         {
             return null;

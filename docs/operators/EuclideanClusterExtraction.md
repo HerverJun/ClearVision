@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.1.0` |
+| 版本 (Version) | `1.2.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：以 ClusterTolerance 为网格步长构建三维空间哈希桶，对未访问点在 27 个相邻网格单元内执行精确欧氏距离平方比较与广度优先搜索（BFS）提取连通簇；按 [MinClusterSize, MaxClusterSize] 过滤簇规模，并支持通过 MaterializePointClouds 按需分配独立子点云对象。
+- 核心实现策略：以最小有限坐标为原点偏移并采用 64 位整数三维空间哈希桶（自动排除 NaN/Infinity 点且防跨度溢出回绕；极小容差超大跨度自动回退精确成对 BFS），对未访问点在 27 个相邻网格单元内执行精确欧氏距离平方比较与广度优先搜索（BFS）提取连通簇；按 [MinClusterSize, MaxClusterSize] 过滤簇规模并按簇大小降序确定性排列，支持通过 MaterializePointClouds 按需分配独立子点云对象。
 - 先校验必填输入：`PointCloud`；缺失时通常返回失败结果。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -38,7 +38,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `EuclideanClusterExtraction.Extract (3D Spatial Grid 27-cell BFS) -> MaterializePointClouds`
-- `OperatorBase.Get*Param(...)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -75,8 +74,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`769249768C89B72CCE06C2144B1FC268BC4F9B7B6B3BFDCF6546D94A71ABAAB0`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`100407DD4EF7E22026DF6E495C7F6F30B40799CEA6693B821B1283C22C9D2CD2`
+- `type:ClearVision.Product.Infrastructure.Operators.EuclideanClusterExtractionCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Segmentation.EuclideanClusterExtraction`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -87,7 +87,7 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | 平均 O(N * K_cell)（N 为点云总点数，K_cell 为单个容差网格邻域平均点数；极端高密度聚集退化上限 O(N^2)） |
+| 时间复杂度 (Time Complexity) | 平均 O(N * K_cell)（N 为点云总点数，K_cell 为单个容差网格邻域平均点数；极端高密度聚集或超大跨度回退上限 O(N^2)） |
 | 典型耗时 (Typical Latency) | 约 3~25 ms（1万~10万点常规密度点云分割） |
 | 内存特征 (Memory Profile) | O(N)（仅输出索引时）或 O(N + M_kept)（实例化子点云输出时） |
 
@@ -95,7 +95,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 7 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：经过 RANSAC 平面分割剔除桌面/托盘背景后，将场景中彼此分离的多个三维工件点云拆分为独立个体。
@@ -113,4 +113,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.1.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.2.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

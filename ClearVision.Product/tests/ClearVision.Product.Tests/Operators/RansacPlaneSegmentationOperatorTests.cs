@@ -113,6 +113,77 @@ public sealed class RansacPlaneSegmentationOperatorTests
         hasExplainableDifference.Should().BeTrue("different seeds should allow different but deterministic hypotheses on boundary data");
     }
 
+    [Fact]
+    public async Task ExecuteAsync_LowercasePort_ShouldNormalizeAndSucceed()
+    {
+        var sut = new RansacPlaneSegmentationOperator(Substitute.For<ILogger<RansacPlaneSegmentationOperator>>());
+        var op = CreateOperator(distanceThreshold: 0.002, maxIterations: 250, minInliers: 500, randomSeed: 101);
+        var gen = new SyntheticPointCloudGenerator(seed: 102);
+        using var cloud = gen.GeneratePlane(Vector3.Zero, Vector3.UnitZ, (1.0f, 1.0f), 1_500, 0.0003f, false, false, 0f);
+
+        var inputs = new Dictionary<string, object> { ["pointcloud"] = cloud };
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        if (result.OutputData!.TryGetValue("InlierPointCloud", out var outObj) && outObj is PointCloudModel outCloud)
+        {
+            outCloud.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCaseConflictPorts_ShouldFail()
+    {
+        var sut = new RansacPlaneSegmentationOperator(Substitute.For<ILogger<RansacPlaneSegmentationOperator>>());
+        var op = CreateOperator(distanceThreshold: 0.01, maxIterations: 100, minInliers: 10, randomSeed: 1);
+        var inputs = new Dictionary<string, object>
+        {
+            ["PointCloud"] = new object(),
+            ["pointcloud"] = new object()
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("冲突");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DisposedPointCloud_ShouldFail()
+    {
+        var sut = new RansacPlaneSegmentationOperator(Substitute.For<ILogger<RansacPlaneSegmentationOperator>>());
+        var op = CreateOperator(distanceThreshold: 0.01, maxIterations: 100, minInliers: 10, randomSeed: 1);
+        var gen = new SyntheticPointCloudGenerator(seed: 103);
+        var cloud = gen.GeneratePlane(Vector3.Zero, Vector3.UnitZ, (1.0f, 1.0f), 200, 0.0002f, false, false, 0f);
+        cloud.Dispose();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("Disposed");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CollinearPointCloud_ShouldReturnNoPlaneFound()
+    {
+        var sut = new RansacPlaneSegmentationOperator(Substitute.For<ILogger<RansacPlaneSegmentationOperator>>());
+        var op = CreateOperator(distanceThreshold: 0.01, maxIterations: 100, minInliers: 3, randomSeed: 7);
+        var mat = new Mat(20, 3, MatType.CV_32FC1);
+        var idx = mat.GetGenericIndexer<float>();
+        for (int i = 0; i < 20; i++)
+        {
+            idx[i, 0] = i * 0.1f;
+            idx[i, 1] = i * 0.2f;
+            idx[i, 2] = i * 0.3f;
+        }
+
+        using var cloud = new PointCloudModel(mat, pool: MatPool.Shared);
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("NoPlaneFound");
+    }
+
     private static Operator CreateOperator(double distanceThreshold, int maxIterations, int minInliers, int? randomSeed)
     {
         var op = new Operator("ransac_plane", OperatorType.RansacPlaneSegmentation, 0, 0);

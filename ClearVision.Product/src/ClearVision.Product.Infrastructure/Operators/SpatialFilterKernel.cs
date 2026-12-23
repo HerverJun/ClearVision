@@ -4,34 +4,6 @@ using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.Operators;
 
-internal enum SpatialFilterMode
-{
-    Gaussian = 0,
-    Mean = 1,
-    Median = 2,
-    Bilateral = 3
-}
-
-internal sealed record SpatialFilterSettings(
-    SpatialFilterMode Mode,
-    int KernelSize = 5,
-    double SigmaX = 1.0,
-    double SigmaY = 0.0,
-    int BorderType = 4,
-    int Diameter = 9,
-    double SigmaColor = 75.0,
-    double SigmaSpace = 75.0);
-
-internal sealed record SpatialFilterAppliedSettings(
-    SpatialFilterMode Mode,
-    int KernelSize,
-    double SigmaX,
-    double SigmaY,
-    int BorderType,
-    int Diameter,
-    double SigmaColor,
-    double SigmaSpace);
-
 internal static class SpatialFilterKernel
 {
     private static readonly string[] AllDepths = ["CV_8U", "CV_16U", "CV_16S", "CV_32F", "CV_64F"];
@@ -76,100 +48,11 @@ internal static class SpatialFilterKernel
             OperatorImageContractResolver.ContractVersion);
     }
 
-    public static bool TryParseMode(string? raw, out SpatialFilterMode mode)
-    {
-        mode = SpatialFilterMode.Gaussian;
-        if (string.IsNullOrWhiteSpace(raw) ||
-            raw.Equals("Gaussian", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
+    public static bool TryParseMode(string? raw, out SpatialFilterMode mode) =>
+        SpatialFilterCore.TryParseMode(raw, out mode);
 
-        if (raw.Equals("Mean", StringComparison.OrdinalIgnoreCase) ||
-            raw.Equals("Box", StringComparison.OrdinalIgnoreCase))
-        {
-            mode = SpatialFilterMode.Mean;
-            return true;
-        }
-
-        if (raw.Equals("Median", StringComparison.OrdinalIgnoreCase))
-        {
-            mode = SpatialFilterMode.Median;
-            return true;
-        }
-
-        if (raw.Equals("Bilateral", StringComparison.OrdinalIgnoreCase))
-        {
-            mode = SpatialFilterMode.Bilateral;
-            return true;
-        }
-
-        return false;
-    }
-
-    public static bool TryValidate(SpatialFilterSettings settings, out string error)
-    {
-        error = string.Empty;
-
-        if (settings.Mode != SpatialFilterMode.Median &&
-            settings.BorderType is not 0 and not 1 and not 2 and not 4)
-        {
-            error = "BorderType must be Constant(0), Replicate(1), Reflect(2), or Default/Reflect101(4).";
-            return false;
-        }
-
-        if (settings.Mode is SpatialFilterMode.Gaussian or SpatialFilterMode.Median)
-        {
-            if (settings.KernelSize is < 1 or > 31)
-            {
-                error = $"KernelSize must be in [1, 31] for {settings.Mode} filtering.";
-                return false;
-            }
-        }
-        else if (settings.Mode == SpatialFilterMode.Mean && settings.KernelSize is < 1 or > 63)
-        {
-            error = $"KernelSize must be in [1, 63] for {settings.Mode} filtering.";
-            return false;
-        }
-
-        if (settings.Mode == SpatialFilterMode.Gaussian)
-        {
-            if (!double.IsFinite(settings.SigmaX) || settings.SigmaX < 0.1 || settings.SigmaX > 10.0)
-            {
-                error = "SigmaX must be in [0.1, 10].";
-                return false;
-            }
-
-            if (!double.IsFinite(settings.SigmaY) || settings.SigmaY < 0.0 || settings.SigmaY > 10.0)
-            {
-                error = "SigmaY must be in [0, 10].";
-                return false;
-            }
-        }
-
-        if (settings.Mode == SpatialFilterMode.Bilateral)
-        {
-            if (settings.Diameter is < 1 or > 25)
-            {
-                error = "Diameter must be in [1, 25].";
-                return false;
-            }
-
-            if (!double.IsFinite(settings.SigmaColor) || settings.SigmaColor < 1.0 || settings.SigmaColor > 255.0)
-            {
-                error = "SigmaColor must be in [1, 255].";
-                return false;
-            }
-
-            if (!double.IsFinite(settings.SigmaSpace) || settings.SigmaSpace < 1.0 || settings.SigmaSpace > 255.0)
-            {
-                error = "SigmaSpace must be in [1, 255].";
-                return false;
-            }
-        }
-
-        return true;
-    }
+    public static bool TryValidate(SpatialFilterSettings settings, out string error) =>
+        SpatialFilterCore.TryValidate(settings, out error);
 
     public static bool TryValidateInput(
         Mat source,
@@ -265,31 +148,14 @@ internal static class SpatialFilterKernel
             settings.SigmaSpace);
     }
 
-    internal static int NormalizeOddKernelSize(int value)
-    {
-        return value % 2 == 0 ? value + 1 : value;
-    }
+    internal static int NormalizeOddKernelSize(int value) =>
+        SpatialFilterCore.NormalizeOddKernelSize(value);
 
-    internal static int NormalizeBilateralDiameter(int value)
-    {
-        return Math.Max(3, ((value / 2) * 2) + 1);
-    }
+    internal static int NormalizeBilateralDiameter(int value) =>
+        SpatialFilterCore.NormalizeBilateralDiameter(value);
 
-    internal static string ResolveContractMode(SpatialFilterSettings settings)
-    {
-        if (settings.Mode != SpatialFilterMode.Median)
-        {
-            return settings.Mode.ToString();
-        }
-
-        var effectiveKernel = NormalizeOddKernelSize(settings.KernelSize);
-        if (effectiveKernel <= 1)
-        {
-            return "Median:Identity";
-        }
-
-        return effectiveKernel <= 5 ? "Median:Kernel3Or5" : "Median:Kernel7Plus";
-    }
+    internal static string ResolveContractMode(SpatialFilterSettings settings) =>
+        SpatialFilterCore.ResolveContractMode(settings);
 
     private static List<ImageContractVariant> BuildVariants()
     {

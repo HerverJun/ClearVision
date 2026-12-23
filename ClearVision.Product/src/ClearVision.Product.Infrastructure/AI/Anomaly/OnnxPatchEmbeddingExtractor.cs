@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.AI.Anomaly;
@@ -501,22 +502,10 @@ internal static class OnnxPatchEmbeddingExtractor
 
     private static void NormalizeInPlace(float[] values)
     {
-        double sum = 0;
-        for (var i = 0; i < values.Length; i++)
+        if (!AnomalyDetectionCore.NormalizeL2InPlace(values) &&
+            AnomalyDetectionCore.HasNonFiniteValues(values))
         {
-            sum += values[i] * values[i];
-        }
-
-        var norm = Math.Sqrt(sum);
-        if (norm <= 1e-12)
-        {
-            return;
-        }
-
-        var inv = (float)(1.0 / norm);
-        for (var i = 0; i < values.Length; i++)
-        {
-            values[i] *= inv;
+            throw new InvalidOperationException("Embedding model returned non-finite feature values (NaN or Infinity).");
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using ClearVision.Product.Infrastructure.Memory;
+using ClearVision.Product.Infrastructure.Operators;
 using ClearVision.Product.Infrastructure.PointCloud.Features;
 using OpenCvSharp;
 
@@ -61,7 +62,11 @@ public sealed class PPFMatcher
             throw new ArgumentNullException(nameof(model));
         if (scene == null)
             throw new ArgumentNullException(nameof(scene));
-        if (model.Count == 0 || scene.Count == 0)
+        if (model.IsDisposed)
+            throw new ObjectDisposedException(nameof(model), "模型点云已释放，无法执行 PPF 匹配。");
+        if (scene.IsDisposed)
+            throw new ObjectDisposedException(nameof(scene), "场景点云已释放，无法执行 PPF 匹配。");
+        if (model.Count < 2 || scene.Count < 2)
         {
             return new PPFMatchResult(false, Matrix4x4.Identity, 0, 0, double.PositiveInfinity);
         }
@@ -456,38 +461,62 @@ public sealed class PPFMatcher
         if (input.Normals != null)
         {
             // Deep copy to keep ownership simple.
-            var p = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_32FC1);
-            input.Points.CopyTo(p);
-
+            Mat? p = null;
             Mat? c = null;
-            if (input.Colors != null)
+            Mat? n = null;
+            try
             {
-                c = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_8UC1);
-                input.Colors.CopyTo(c);
+                p = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_32FC1);
+                input.Points.CopyTo(p);
+
+                if (input.Colors != null)
+                {
+                    c = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_8UC1);
+                    input.Colors.CopyTo(c);
+                }
+
+                n = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_32FC1);
+                input.Normals.CopyTo(n);
+                NormalEstimation.NormalizeAndOrientConsistently(p, n, normalRadius);
+
+                return new PointCloud(p, c, n, isOrganized: false, pool: _pool);
             }
-
-            var n = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_32FC1);
-            input.Normals.CopyTo(n);
-            NormalEstimation.NormalizeAndOrientConsistently(p, n, normalRadius);
-
-            return new PointCloud(p, c, n, isOrganized: false, pool: _pool);
+            catch
+            {
+                if (n != null && !n.IsDisposed) _pool.Return(n);
+                if (c != null && !c.IsDisposed) _pool.Return(c);
+                if (p != null && !p.IsDisposed) _pool.Return(p);
+                throw;
+            }
         }
 
         var estimator = new NormalEstimation(_pool);
-        var normals = estimator.Estimate(input, normalRadius);
-        NormalEstimation.NormalizeAndOrientConsistently(input.Points, normals, normalRadius);
-
-        var outPoints = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_32FC1);
-        input.Points.CopyTo(outPoints);
-
+        Mat? normals = null;
+        Mat? outPoints = null;
         Mat? outColors = null;
-        if (input.Colors != null)
+        try
         {
-            outColors = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_8UC1);
-            input.Colors.CopyTo(outColors);
-        }
+            normals = estimator.Estimate(input, normalRadius);
+            NormalEstimation.NormalizeAndOrientConsistently(input.Points, normals, normalRadius);
 
-        return new PointCloud(outPoints, outColors, normals, isOrganized: false, pool: _pool);
+            outPoints = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_32FC1);
+            input.Points.CopyTo(outPoints);
+
+            if (input.Colors != null)
+            {
+                outColors = _pool.Rent(width: 3, height: input.Count, type: MatType.CV_8UC1);
+                input.Colors.CopyTo(outColors);
+            }
+
+            return new PointCloud(outPoints, outColors, normals, isOrganized: false, pool: _pool);
+        }
+        catch
+        {
+            if (outColors != null && !outColors.IsDisposed) _pool.Return(outColors);
+            if (outPoints != null && !outPoints.IsDisposed) _pool.Return(outPoints);
+            if (normals != null && !normals.IsDisposed) _pool.Return(normals);
+            throw;
+        }
     }
 
     private sealed class ModelHash
@@ -822,55 +851,11 @@ public sealed class PPFMatcher
         return indices;
     }
 
-    private static int QuantizeKey(PPFFeature f, float distStep, float angleStep)
-    {
-        int qd = (int)MathF.Round(f.Distance / distStep);
-        int qa1 = (int)MathF.Round(f.Angle1 / angleStep);
-        int qa2 = (int)MathF.Round(f.Angle2 / angleStep);
-        int qan = (int)MathF.Round(f.AngleNormals / angleStep);
+    private static int QuantizeKey(PPFFeature f, float distStep, float angleStep) =>
+        PPFMatchCore.QuantizeKey(f, distStep, angleStep);
 
-        qd = Math.Clamp(qd, 0, 1023);
-        qa1 = Math.Clamp(qa1, 0, 63);
-        qa2 = Math.Clamp(qa2, 0, 63);
-        qan = Math.Clamp(qan, 0, 63);
-
-        return (qd) | (qa1 << 10) | (qa2 << 16) | (qan << 22);
-    }
-
-    private static PPFFeature ComputeCanonicalFeature(Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2)
-    {
-        var primary = PPFFeature.Compute(p1, n1, p2, n2);
-        if (primary.Distance <= 0)
-        {
-            return primary;
-        }
-
-        var flipped = PPFFeature.Compute(p1, -n1, p2, -n2);
-        return CompareCanonicalFeature(primary, flipped) <= 0 ? primary : flipped;
-    }
-
-    private static int CompareCanonicalFeature(PPFFeature left, PPFFeature right)
-    {
-        var cmp = left.Distance.CompareTo(right.Distance);
-        if (cmp != 0)
-        {
-            return cmp;
-        }
-
-        cmp = left.Angle1.CompareTo(right.Angle1);
-        if (cmp != 0)
-        {
-            return cmp;
-        }
-
-        cmp = left.Angle2.CompareTo(right.Angle2);
-        if (cmp != 0)
-        {
-            return cmp;
-        }
-
-        return left.AngleNormals.CompareTo(right.AngleNormals);
-    }
+    private static PPFFeature ComputeCanonicalFeature(Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2) =>
+        PPFEstimationCore.ComputeCanonicalFeature(p1, n1, p2, n2);
 
     private (Matrix4x4 Transform, Correspondence[] Inliers, double BestRms) RansacRigidTransformFromPairs(
         List<PairCorrespondence> pool,
@@ -1009,44 +994,11 @@ public sealed class PPFMatcher
         return true;
     }
 
-    private static Matrix4x4 RotationFromTo(Vector3 from, Vector3 to)
-    {
-        // Assumes both vectors are normalized.
-        var v = Vector3.Cross(from, to);
-        var c = Vector3.Dot(from, to);
+    private static Matrix4x4 RotationFromTo(Vector3 from, Vector3 to) =>
+        PPFMatchCore.RotationFromTo(from, to);
 
-        if (v.LengthSquared() <= 1e-12f)
-        {
-            // Parallel or anti-parallel.
-            if (c > 0.9999f)
-            {
-                return Matrix4x4.Identity;
-            }
-
-            // 180-degree rotation around an arbitrary axis orthogonal to from.
-            var axis = Vector3.Cross(from, MathF.Abs(from.X) < 0.9f ? Vector3.UnitX : Vector3.UnitY);
-            _ = TryNormalize(axis, out axis);
-            return Matrix4x4.CreateFromAxisAngle(axis, MathF.PI);
-        }
-
-        var s = MathF.Sqrt(v.LengthSquared());
-        var axisN = v / s;
-        var angle = MathF.Atan2(s, c);
-        return Matrix4x4.CreateFromAxisAngle(axisN, angle);
-    }
-
-    private static bool TryNormalize(Vector3 v, out Vector3 normalized)
-    {
-        var len2 = v.LengthSquared();
-        if (!float.IsFinite(len2) || len2 <= 1e-20f)
-        {
-            normalized = default;
-            return false;
-        }
-
-        normalized = v / MathF.Sqrt(len2);
-        return true;
-    }
+    private static bool TryNormalize(Vector3 v, out Vector3 normalized) =>
+        PPFEstimationCore.TryNormalize(v, out normalized);
 
     private (Matrix4x4 Transform, Correspondence[] Inliers, double BestRms, int BestSupport, Matrix4x4 SecondaryTransform, int SecondarySupport, double SecondaryRms, HypothesisLandscape Landscape) RansacRigidTransform(
         List<Correspondence> pool,
@@ -1920,13 +1872,13 @@ public sealed class PPFMatcher
         out int nearestIndex,
         out double nearestDist2)
     {
-        var inv = grid.InvCellSize;
-        var cx = (int)MathF.Floor(query.X * inv);
-        var cy = (int)MathF.Floor(query.Y * inv);
-        var cz = (int)MathF.Floor(query.Z * inv);
-
         nearestIndex = -1;
         nearestDist2 = threshold2;
+
+        if (!SpatialHashGrid.TryQuantizeCell(query.X, query.Y, query.Z, grid.InvCellSizeDouble, out var centerKey))
+        {
+            return false;
+        }
 
         for (int dz = -1; dz <= 1; dz++)
         {
@@ -1934,7 +1886,7 @@ public sealed class PPFMatcher
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
-                    var key = new SpatialCellKey(cx + dx, cy + dy, cz + dz);
+                    var key = new SpatialCellKey(centerKey.X + dx, centerKey.Y + dy, centerKey.Z + dz);
                     if (!grid.Cells.TryGetValue(key, out var candidates))
                     {
                         continue;
@@ -2097,6 +2049,11 @@ public sealed class PPFMatcher
     {
         public static Matrix4x4 Estimate(MatIndexer<float> modelPoints, MatIndexer<float> scenePoints, ReadOnlySpan<Correspondence> correspondences)
         {
+            if (correspondences.Length == 0)
+            {
+                return Matrix4x4.Identity;
+            }
+
             // Kabsch via SVD on 3x3 covariance.
             // Note: correspondences are model->scene point matches.
             double mx = 0, my = 0, mz = 0;

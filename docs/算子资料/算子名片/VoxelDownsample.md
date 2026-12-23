@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：按体素边长 LeafSize 将每个三维点量化分桶至空间体素键（VoxelKey），在每个非空体素内累加三维坐标及可选的 RGB 颜色与法线分量，最终为每个被占据体素输出一个质心代表点（同步输出平均颜色与重新单位化的平均法线）。
+- 核心实现策略：按体素边长 LeafSize 将有效三维点（自动跳过 NaN/Infinity 坏点）相对包围盒最小点量化分桶至空间体素键（VoxelKey），校验各轴体素跨度防止整数索引溢出回绕；在每个非空体素内以 double 相对偏移累加坐标及可选的 RGB 颜色与有限法线分量，最终输出质心代表点、四舍五入平均颜色与重归一化法线（相反法线抵消时安全置零）。
 - 先校验必填输入：`PointCloud`；缺失时通常返回失败结果。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -37,15 +37,14 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `VoxelGridFilter.Downsample -> VoxelKey 哈希字典分桶 -> 坐标质心/平均颜色/归一化法线累加`
-- `OperatorBase.Get*Param(...)`
+- `VoxelGridFilter.Downsample -> VoxelDownsampleCore.Downsample（包围盒偏移 double 质心聚合 + 溢出与退化法线防护）`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `LeafSize` | 体素尺寸 | `double` | 0.01 | >= 1E-06 | Yes | 三维立方体体素网格的边长尺寸（单位与点云坐标一致，如 m，默认 0.01，须 >= 1e-6）；值越大降采样率越高、输出点数越少。 |
+| `LeafSize` | 体素尺寸 | `double` | 0.01 | [1E-06, 10000] | Yes | 三维立方体体素网格的边长尺寸（单位与点云坐标一致，如 m，默认 0.01，范围 1e-6~10000）；值越大降采样率越高、输出点数越少。 |
 
 ## 输入/输出端口 / Input/Output Ports
 ### 输入 / Inputs
@@ -71,8 +70,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`85A5EC60F1AEF9BFC8E2036EBF92D6403F938FB5C307921440E68E30659C67A8`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`62FAA91F79DD4159B7D17C6D640BACCDCC00D059143C288A0465265DD0A6D71F`
+- `type:ClearVision.Product.Infrastructure.Operators.VoxelDownsampleCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Filters.VoxelGridFilter`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -80,7 +80,7 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(N)（N 为输入点云点数，单遍哈希分桶与 O(V) 体素聚合） |
+| 时间复杂度 (Time Complexity) | O(N)（N 为输入点云点数，包围盒扫描 + 哈希分桶 + O(V) 体素聚合） |
 | 典型耗时 (Typical Latency) | 暂无独立黄金基准；由点云单元测试与流程回归测试覆盖（10万点量级通常约数毫秒） |
 | 内存特征 (Memory Profile) | O(V)（V 为非空占据体素数量，V <= N） |
 
@@ -88,7 +88,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：在三维配准（PPFMatch/ICP）、统计滤波、欧氏聚类或表面检测前均匀压缩高密度点云规模。
@@ -105,4 +105,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 源码中包含 OpenCV 调用，核心处理通常围绕图像矩阵、ROI、阈值、几何计算或可视化结果图展开。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：为输入点云构建三维 KD-Tree，利用容量为 MeanK 的大根堆检索每个点的 K 近邻平均欧氏距离（自动隔离含 NaN/Inf 的非法点），采用 Welford 数值稳定算法统计全局邻域均距的均值 μ 与标准差 σ，滤除平均邻距超过 μ + StddevMul * σ 的稀疏飞点并同步保留有效点的颜色与法线通道。
+- 核心实现策略：先过滤出全部有限坐标点（自动隔离含 NaN/Inf 的非法点），再构建三维 KD-Tree 并利用容量为 actualK=min(MeanK, 有效点数-1) 的大根堆检索每个点的 K 近邻平均欧氏距离；采用 Welford 数值稳定算法统计全局邻域均距的均值 μ 与标准差 σ（含零标准差退化浮点容差防护），滤除均距超过 μ + StddevMul * σ 的稀疏飞点并保留对应颜色与法线。
 - 先校验必填输入：`PointCloud`；缺失时通常返回失败结果。
 - 参数解析覆盖 2 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
@@ -37,8 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `StatisticalOutlierRemoval.Filter (3D KD-Tree + MaxHeap KNN -> Welford Global Mean/Std Filter)`
-- `OperatorBase.Get*Param(...)`
+- `StatisticalOutlierRemoval.Filter -> StatisticalOutlierRemovalCore.Filter（有限点 KD-Tree + MaxHeap KNN -> Welford 全局均值/标准差滤波）`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -73,8 +72,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8DB8B86B7EC1B065213DE136B09FC121A4D28FAAB6AC335C60A8D27C4CA0263C`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`BEC4495563B7AD2958B6461895A4EC9FFB6C03D6F82A75553512C7EA4C96A066`
+- `type:ClearVision.Product.Infrastructure.Operators.StatisticalOutlierRemovalCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Filters.StatisticalOutlierRemoval`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -90,7 +90,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：滤除结构光、激光三角或 ToF 深度相机在物体边缘产生的飞点（Flying Pixels）及空气尘埃离散噪点。
@@ -107,4 +107,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

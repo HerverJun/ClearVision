@@ -1,6 +1,6 @@
 # 算子目录 / Operator Catalog
 
-> 生成时间 / Generated At: `2026-12-22 23:45:50 +08:00`
+> 生成时间 / Generated At: `2026-12-23 15:17:34 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 分类统计 / Category Summary
@@ -39,12 +39,12 @@
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
 | `OperatorType.AffineTransform` | 仿射变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 9 | `1.1.0` | 二维图像仿射几何变换 | [AffineTransform](./operators/AffineTransform.md) |
-| `OperatorType.BilateralFilter` | 双边滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 3 | `1.1.0` | 保边双边平滑滤波 | [BilateralFilter](./operators/BilateralFilter.md) |
+| `OperatorType.BilateralFilter` | 双边滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 3 | `1.2.0` | 保边双边平滑滤波 | [BilateralFilter](./operators/BilateralFilter.md) |
 | `OperatorType.ClaheEnhancement` | CLAHE增强 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 5 | `1.1.0` | 限制对比度自适应直方图均衡化（CLAHE） | [ClaheEnhancement](./operators/ClaheEnhancement.md) |
 | `OperatorType.ColorConversion` | 颜色空间转换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 2 | `1.1.0` | 图像颜色空间映射转换 | [ColorConversion](./operators/ColorConversion.md) |
 | `OperatorType.CopyMakeBorder` | 边界填充 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 6 | `1.0.0` | 图像四周边界扩充填充 | [CopyMakeBorder](./operators/CopyMakeBorder.md) |
 | `OperatorType.FFT1D` | 信号/图像傅里叶变换（FFT） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 0 | `1.1.0` | 一维信号与二维图像离散傅里叶变换（DFT） | [FFT1D](./operators/FFT1D.md) |
-| `OperatorType.Filtering` | 滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 8 | `1.2.0` | 统一空域平滑滤波（高斯/均值/中值/双边） | [Filtering](./operators/Filtering.md) |
+| `OperatorType.Filtering` | 滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 8 | `1.3.0` | 统一空域平滑滤波（高斯/均值/中值/双边） | [Filtering](./operators/Filtering.md) |
 | `OperatorType.FrameAveraging` | 帧平均 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 2 | `1.0.1` | 多帧滑动窗口时域均值与中值融合 | [FrameAveraging](./operators/FrameAveraging.md) |
 | `OperatorType.FrequencyFilter` | 频域滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 5 | 3 | 4 | `1.1.0` | 巴特沃斯（Butterworth）一维与二维频域滤波 | [FrequencyFilter](./operators/FrequencyFilter.md) |
 | `OperatorType.HistogramEqualization` | 直方图均衡化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 4 | `1.1.0` | 全局直方图均衡化与自适应局部直方图均衡化 | [HistogramEqualization](./operators/HistogramEqualization.md) |
@@ -60,8 +60,8 @@
 | `OperatorType.ImageTiling` | 图像切片 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 4 | `1.0.0` | 图像规则网格分块与重叠扩展切分 | [ImageTiling](./operators/ImageTiling.md) |
 | `OperatorType.InverseFFT1D` | 信号/图像逆傅里叶变换（IFFT） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 4 | 0 | `1.1.0` | 一维信号与二维图像逆离散傅里叶变换（IDFT） | [InverseFFT1D](./operators/InverseFFT1D.md) |
 | `OperatorType.LaplacianSharpen` | 拉普拉斯锐化 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 6 | 3 | `1.0.3` | 有符号浮点拉普拉斯二阶导数图像锐化 | [LaplacianSharpen](./operators/LaplacianSharpen.md) |
-| `OperatorType.MeanFilter` | 均值滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 2 | `1.1.0` | 归一化方框均值平滑滤波 | [MeanFilter](./operators/MeanFilter.md) |
-| `OperatorType.MedianBlur` | 中值滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 1 | `1.1.0` | 非线性顺序统计中值平滑滤波 | [MedianBlur](./operators/MedianBlur.md) |
+| `OperatorType.MeanFilter` | 均值滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 2 | `1.2.0` | 归一化方框均值平滑滤波 | [MeanFilter](./operators/MeanFilter.md) |
+| `OperatorType.MedianBlur` | 中值滤波 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 1 | 1 | `1.2.0` | 非线性顺序统计中值平滑滤波 | [MedianBlur](./operators/MedianBlur.md) |
 | `OperatorType.PerspectiveTransform` | 透视变换 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 3 | 2 | 20 | `1.1.0` | 四点单应性平面透视投影校正 | [PerspectiveTransform](./operators/PerspectiveTransform.md) |
 | `OperatorType.PolarUnwrap` | 极坐标展开 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 1 | 8 | `1.1.0` | 圆环区域线性极坐标矩形展开 | [PolarUnwrap](./operators/PolarUnwrap.md) |
 | `OperatorType.RoiManager` | ROI裁剪与掩膜 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 10 | `1.1.0` | 多形状感兴趣区域（ROI）裁剪、二值掩膜与空间坐标系传递 | [RoiManager](./operators/RoiManager.md) |
@@ -174,7 +174,7 @@
 ### AI推理 / `AiInference` (4)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.AnomalyDetection` | 异常检测 | `Implemented` | `PublicDatasetEvidence` | `Experimental` | `NotValidated` | 2 | 8 | 17 | `1.2.0` | 简化版 PatchCore 局部特征记忆库无监督异常检测 | [AnomalyDetection](./operators/AnomalyDetection.md) |
+| `OperatorType.AnomalyDetection` | 异常检测 | `Implemented` | `PublicDatasetEvidence` | `Experimental` | `NotValidated` | 2 | 8 | 17 | `1.3.0` | 简化版 PatchCore 局部特征记忆库无监督异常检测 | [AnomalyDetection](./operators/AnomalyDetection.md) |
 | `OperatorType.DeepLearning` | 深度学习 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 31 | 27 | `1.2.0` | 统一多任务 ONNX 深度学习推理引擎（YOLO 目标检测 / 图像分类 / 语义分割） | [DeepLearning](./operators/DeepLearning.md) |
 | `OperatorType.OcrRecognition` | OCR 识别 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 0 | `1.1.0` | 基于 PaddleOCR 引擎的光学字符检测与文本识别 | [OcrRecognition](./operators/OcrRecognition.md) |
 | `OperatorType.SemanticSegmentation` | 语义分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 12 | 12 | `1.1.0` | ONNX 像素级多类别语义分割推理 | [SemanticSegmentation](./operators/SemanticSegmentation.md) |
@@ -182,12 +182,12 @@
 ### 3D点云 / `PointCloud3D` (6)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |
 |------|------|------|------|------|------|------:|------:|------:|------|------|------|
-| `OperatorType.EuclideanClusterExtraction` | 欧氏聚类分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 4 | `1.1.0` | 基于三维空间哈希网格与 BFS 连通分量的点云欧氏聚类分割 | [EuclideanClusterExtraction](./operators/EuclideanClusterExtraction.md) |
-| `OperatorType.PPFEstimation` | PPF点对特征 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.0.0` | 三维点云法线估计与规范化四维点对特征（PPF）提取 | [PPFEstimation](./operators/PPFEstimation.md) |
-| `OperatorType.PPFMatch` | PPF点云粗匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 16 | 10 | `1.0.5` | 基于量化四维 PPF 哈希检索与 RANSAC 刚体校验的三维点云粗匹配 | [PPFMatch](./operators/PPFMatch.md) |
-| `OperatorType.RansacPlaneSegmentation` | RANSAC平面分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 8 | 4 | `1.0.0` | 基于两阶段分层采样的三维点云 RANSAC 平面分割 | [RansacPlaneSegmentation](./operators/RansacPlaneSegmentation.md) |
-| `OperatorType.StatisticalOutlierRemoval` | 点云统计离群点去除（SOR） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 2 | `1.0.1` | 基于三维 KD-Tree K 近邻距离统计的点云离群噪点滤除（SOR） | [StatisticalOutlierRemoval](./operators/StatisticalOutlierRemoval.md) |
-| `OperatorType.VoxelDownsample` | 体素下采样 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 1 | `1.0.1` | 三维体素网格质心下采样 | [VoxelDownsample](./operators/VoxelDownsample.md) |
+| `OperatorType.EuclideanClusterExtraction` | 欧氏聚类分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 4 | `1.2.0` | 基于三维空间哈希网格与 BFS 连通分量的点云欧氏聚类分割 | [EuclideanClusterExtraction](./operators/EuclideanClusterExtraction.md) |
+| `OperatorType.PPFEstimation` | PPF点对特征 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 3 | `1.1.0` | 三维点云法线估计与规范化四维点对特征（PPF）提取 | [PPFEstimation](./operators/PPFEstimation.md) |
+| `OperatorType.PPFMatch` | PPF点云粗匹配 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 2 | 16 | 10 | `1.1.0` | 基于量化四维 PPF 哈希检索与 RANSAC 刚体校验的三维点云粗匹配 | [PPFMatch](./operators/PPFMatch.md) |
+| `OperatorType.RansacPlaneSegmentation` | RANSAC平面分割 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 8 | 4 | `1.1.0` | 基于两阶段分层采样的三维点云 RANSAC 平面分割 | [RansacPlaneSegmentation](./operators/RansacPlaneSegmentation.md) |
+| `OperatorType.StatisticalOutlierRemoval` | 点云统计离群点去除（SOR） | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 3 | 2 | `1.1.0` | 基于三维 KD-Tree K 近邻距离统计的点云离群噪点滤除（SOR） | [StatisticalOutlierRemoval](./operators/StatisticalOutlierRemoval.md) |
+| `OperatorType.VoxelDownsample` | 体素下采样 | `Implemented` | `Unknown` | `Unknown` | `NotValidated` | 1 | 2 | 1 | `1.1.0` | 三维体素网格质心下采样 | [VoxelDownsample](./operators/VoxelDownsample.md) |
 
 ### 数据处理 / `DataProcessing` (18)
 | 枚举 (Enum) | 显示名 (DisplayName) | Execution | AlgorithmQuality | ProductionReadiness | FieldValidation | 输入 | 输出 | 参数 | 版本 (Version) | 算法 (Algorithm) | 文档 |

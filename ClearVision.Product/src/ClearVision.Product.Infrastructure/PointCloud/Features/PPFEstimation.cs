@@ -1,5 +1,6 @@
 using System.Numerics;
 using ClearVision.Product.Infrastructure.Memory;
+using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.PointCloud.Features;
@@ -26,6 +27,8 @@ public sealed class PPFEstimation
     {
         if (model == null)
             throw new ArgumentNullException(nameof(model));
+        if (model.IsDisposed)
+            throw new ObjectDisposedException(nameof(model), "点云对象已释放，无法计算 PPF 特征。");
         if (normalRadius <= 0 || !float.IsFinite(normalRadius))
         {
             throw new ArgumentOutOfRangeException(nameof(normalRadius), "normalRadius must be positive and finite.");
@@ -36,48 +39,65 @@ public sealed class PPFEstimation
         }
 
         int n = model.Count;
-        if (n == 0)
+        if (n < 2)
         {
-            return new Dictionary<int, List<PPFFeature>>(capacity: 0);
+            var empty = new Dictionary<int, List<PPFFeature>>(capacity: n);
+            for (int i = 0; i < n; i++)
+            {
+                empty[i] = new List<PPFFeature>(capacity: 0);
+            }
+
+            return empty;
         }
 
         var normals = GetOrEstimateNormals(model, normalRadius, useExistingNormals);
-        var nIdx = normals.GetGenericIndexer<float>();
-        var points = model.Points.GetGenericIndexer<float>();
-
-        var grid = SpatialHashGrid.Build(points, n, cellSize: featureRadius);
-        var r2 = (double)featureRadius * featureRadius;
-        var neighbors = new List<int>(capacity: 64);
-
-        var map = new Dictionary<int, List<PPFFeature>>(capacity: n);
-
-        for (int i = 0; i < n; i++)
+        try
         {
-            neighbors.Clear();
-            SpatialHashGrid.CollectRadiusNeighbors(points, i, grid, featureRadius, r2, neighbors);
+            var nIdx = normals.GetGenericIndexer<float>();
+            var points = model.Points.GetGenericIndexer<float>();
 
-            var features = new List<PPFFeature>(capacity: neighbors.Count);
-            var p1 = new Vector3(points[i, 0], points[i, 1], points[i, 2]);
-            var n1 = new Vector3(nIdx[i, 0], nIdx[i, 1], nIdx[i, 2]);
+            var grid = SpatialHashGrid.Build(points, n, cellSize: featureRadius);
+            var r2 = (double)featureRadius * featureRadius;
+            var neighbors = new List<int>(capacity: 64);
 
-            for (int t = 0; t < neighbors.Count; t++)
+            var map = new Dictionary<int, List<PPFFeature>>(capacity: n);
+
+            for (int i = 0; i < n; i++)
             {
-                var j = neighbors[t];
-                var p2 = new Vector3(points[j, 0], points[j, 1], points[j, 2]);
-                var n2 = new Vector3(nIdx[j, 0], nIdx[j, 1], nIdx[j, 2]);
-
-                var ppf = ComputeCanonicalFeature(p1, n1, p2, n2);
-                if (ppf.Distance > 0)
+                var p1 = new Vector3(points[i, 0], points[i, 1], points[i, 2]);
+                var n1 = new Vector3(nIdx[i, 0], nIdx[i, 1], nIdx[i, 2]);
+                if (!PPFEstimationCore.IsFinite(p1) || !PPFEstimationCore.TryNormalize(n1, out n1))
                 {
-                    features.Add(ppf);
+                    map[i] = new List<PPFFeature>(capacity: 0);
+                    continue;
                 }
+
+                neighbors.Clear();
+                SpatialHashGrid.CollectRadiusNeighbors(points, i, grid, featureRadius, r2, neighbors);
+
+                var features = new List<PPFFeature>(capacity: neighbors.Count);
+
+                for (int t = 0; t < neighbors.Count; t++)
+                {
+                    var j = neighbors[t];
+                    var p2 = new Vector3(points[j, 0], points[j, 1], points[j, 2]);
+                    var n2 = new Vector3(nIdx[j, 0], nIdx[j, 1], nIdx[j, 2]);
+
+                    if (PPFEstimationCore.TryComputeCanonicalFeature(p1, n1, p2, n2, out var ppf) && ppf.Distance > 0f)
+                    {
+                        features.Add(ppf);
+                    }
+                }
+
+                map[i] = features;
             }
 
-            map[i] = features;
+            return map;
         }
-
-        ReturnMat(normals);
-        return map;
+        finally
+        {
+            ReturnMat(normals);
+        }
     }
 
     /// <summary>
@@ -87,24 +107,39 @@ public sealed class PPFEstimation
     {
         if (input == null)
             throw new ArgumentNullException(nameof(input));
+        if (input.IsDisposed)
+            throw new ObjectDisposedException(nameof(input), "点云对象已释放，无法估计法线。");
         if (normalRadius <= 0 || !float.IsFinite(normalRadius))
         {
             throw new ArgumentOutOfRangeException(nameof(normalRadius), "normalRadius must be positive and finite.");
         }
 
         var n = input.Count;
-        var outPoints = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
-        input.Points.CopyTo(outPoints);
-
+        Mat? outPoints = null;
         Mat? outColors = null;
-        if (input.Colors != null)
-        {
-            outColors = _pool.Rent(width: 3, height: n, type: MatType.CV_8UC1);
-            input.Colors.CopyTo(outColors);
-        }
+        Mat? normals = null;
 
-        var normals = GetOrEstimateNormals(input, normalRadius, useExistingNormals);
-        return new PointCloud(outPoints, outColors, normals, isOrganized: false, pool: _pool);
+        try
+        {
+            outPoints = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
+            input.Points.CopyTo(outPoints);
+
+            if (input.Colors != null)
+            {
+                outColors = _pool.Rent(width: 3, height: n, type: MatType.CV_8UC1);
+                input.Colors.CopyTo(outColors);
+            }
+
+            normals = GetOrEstimateNormals(input, normalRadius, useExistingNormals);
+            return new PointCloud(outPoints, outColors, normals, isOrganized: false, pool: _pool);
+        }
+        catch
+        {
+            if (normals != null) ReturnMat(normals);
+            if (outColors != null) ReturnMat(outColors);
+            if (outPoints != null) ReturnMat(outPoints);
+            throw;
+        }
     }
 
     private Mat GetOrEstimateNormals(PointCloud cloud, float normalRadius, bool useExistingNormals)
@@ -114,50 +149,31 @@ public sealed class PPFEstimation
             // Deep copy to keep ownership clear.
             var n = cloud.Count;
             var normals = _pool.Rent(width: 3, height: n, type: MatType.CV_32FC1);
-            cloud.Normals.CopyTo(normals);
-            NormalEstimation.NormalizeAndOrientConsistently(cloud.Points, normals, normalRadius);
-            return normals;
+            try
+            {
+                cloud.Normals.CopyTo(normals);
+                NormalEstimation.NormalizeAndOrientConsistently(cloud.Points, normals, normalRadius);
+                return normals;
+            }
+            catch
+            {
+                ReturnMat(normals);
+                throw;
+            }
         }
 
         var estimator = new NormalEstimation(_pool);
         var normalsEstimated = estimator.Estimate(cloud, normalRadius);
-        NormalEstimation.NormalizeAndOrientConsistently(cloud.Points, normalsEstimated, normalRadius);
-        return normalsEstimated;
-    }
-
-    private static PPFFeature ComputeCanonicalFeature(Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2)
-    {
-        var primary = PPFFeature.Compute(p1, n1, p2, n2);
-        if (primary.Distance <= 0)
+        try
         {
-            return primary;
+            NormalEstimation.NormalizeAndOrientConsistently(cloud.Points, normalsEstimated, normalRadius);
+            return normalsEstimated;
         }
-
-        var flipped = PPFFeature.Compute(p1, -n1, p2, -n2);
-        return CompareCanonicalFeature(primary, flipped) <= 0 ? primary : flipped;
-    }
-
-    private static int CompareCanonicalFeature(PPFFeature left, PPFFeature right)
-    {
-        var cmp = left.Distance.CompareTo(right.Distance);
-        if (cmp != 0)
+        catch
         {
-            return cmp;
+            ReturnMat(normalsEstimated);
+            throw;
         }
-
-        cmp = left.Angle1.CompareTo(right.Angle1);
-        if (cmp != 0)
-        {
-            return cmp;
-        }
-
-        cmp = left.Angle2.CompareTo(right.Angle2);
-        if (cmp != 0)
-        {
-            return cmp;
-        }
-
-        return left.AngleNormals.CompareTo(right.AngleNormals);
     }
 
     private void ReturnMat(Mat mat)

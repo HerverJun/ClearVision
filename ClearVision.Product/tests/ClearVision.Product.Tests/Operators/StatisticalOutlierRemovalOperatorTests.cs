@@ -54,4 +54,79 @@ public sealed class StatisticalOutlierRemovalOperatorTests
         Convert.ToInt32(result.OutputData["RemovedCount"]).Should().BeGreaterThan(0);
         outCloud.Count.Should().BeLessThan(cloud.Count);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WithLowercasePortKey_ShouldSucceed()
+    {
+        var sut = new StatisticalOutlierRemovalOperator(Substitute.For<ILogger<StatisticalOutlierRemovalOperator>>());
+        var op = new Operator("sor-lower", OperatorType.StatisticalOutlierRemoval, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MeanK", "MeanK", string.Empty, "int", 2));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "StddevMul", "StddevMul", string.Empty, "double", 1.0));
+
+        using var points = new OpenCvSharp.Mat(4, 3, OpenCvSharp.MatType.CV_32FC1);
+        var idx = points.GetGenericIndexer<float>();
+        idx[0, 0] = 0f; idx[0, 1] = 0f; idx[0, 2] = 0f;
+        idx[1, 0] = 1f; idx[1, 1] = 0f; idx[1, 2] = 0f;
+        idx[2, 0] = 0f; idx[2, 1] = 1f; idx[2, 2] = 0f;
+        idx[3, 0] = 1f; idx[3, 1] = 1f; idx[3, 2] = 0f;
+
+        using var cloud = new PointCloudModel(points.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["pointcloud"] = cloud });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        using var outCloud = result.OutputData!["PointCloud"].Should().BeOfType<PointCloudModel>().Subject;
+        outCloud.Count.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithCaseConflictKeys_ShouldFail()
+    {
+        var sut = new StatisticalOutlierRemovalOperator(Substitute.For<ILogger<StatisticalOutlierRemovalOperator>>());
+        var op = new Operator("sor-conflict", OperatorType.StatisticalOutlierRemoval, 0, 0);
+
+        using var points = new OpenCvSharp.Mat(1, 3, OpenCvSharp.MatType.CV_32FC1);
+        using var cloud = new PointCloudModel(points.Clone());
+        var inputs = new Dictionary<string, object>
+        {
+            ["PointCloud"] = cloud,
+            ["pointcloud"] = cloud
+        };
+
+        var result = await sut.ExecuteAsync(op, inputs);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("冲突");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithDisposedPointCloud_ShouldFail()
+    {
+        var sut = new StatisticalOutlierRemovalOperator(Substitute.For<ILogger<StatisticalOutlierRemovalOperator>>());
+        var op = new Operator("sor-disposed", OperatorType.StatisticalOutlierRemoval, 0, 0);
+
+        var points = new OpenCvSharp.Mat(1, 3, OpenCvSharp.MatType.CV_32FC1);
+        var cloud = new PointCloudModel(points);
+        cloud.Dispose();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("释放");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithInvalidParameters_ShouldFail()
+    {
+        var sut = new StatisticalOutlierRemovalOperator(Substitute.For<ILogger<StatisticalOutlierRemovalOperator>>());
+        var op = new Operator("sor-invalid", OperatorType.StatisticalOutlierRemoval, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MeanK", "MeanK", string.Empty, "int", 0));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "StddevMul", "StddevMul", string.Empty, "double", "NaN"));
+
+        using var points = new OpenCvSharp.Mat(1, 3, OpenCvSharp.MatType.CV_32FC1);
+        using var cloud = new PointCloudModel(points.Clone());
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["PointCloud"] = cloud });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
 }

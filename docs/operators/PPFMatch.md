@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `PointCloud3D` |
 | 分类 (Category) | 3D点云 |
 | 分类顺序 (CategoryOrder) | 10 |
-| 版本 (Version) | `1.0.5` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -38,7 +38,6 @@
 
 ## 核心 API 调用链 / Core API Call Chain
 - `PPFMatcher.Match (Quantized 4D PPF ModelHashCache -> Scene Sampling Hash Lookup -> 3D RANSAC Rigid SVD -> Symmetry/Stability/Normal Verification)`
-- `OperatorBase.Get*Param(...)`
 - `PPFMatcher.Match`
 - `PPFMatcher.MinimumRecommendedStabilityScore`
 - `PPFMatcher.MinimumRecommendedNormalConsistency`
@@ -48,15 +47,15 @@
 ## 参数说明 / Parameters
 | 参数名 (Name) | 显示名 (DisplayName) | 类型 (Type) | 默认值 (Default) | 范围/选项 (Range/Options) | 必填 (Required) | 说明 (Description) |
 |--------|------|------|--------|------|------|------|
-| `NormalRadius` | 法线半径 | `double` | 0.03 | >= 1E-06 | Yes | 当模型或场景点云缺失法线时，执行局部表面法线估计的邻域搜索半径（单位同点云坐标，默认 0.03）。 |
-| `FeatureRadius` | 特征半径 | `double` | 0.08 | >= 1E-06 | Yes | 计算模型与场景四维点对特征（PPF）的邻域配对半径（单位同点云坐标，默认 0.08，通常取目标尺寸的 15%~30%）。 |
+| `NormalRadius` | 法线半径 | `double` | 0.03 | [1E-06, 1000] | Yes | 当模型或场景点云缺失法线时，执行局部表面法线估计的邻域搜索半径（单位同点云坐标，默认 0.03）。 |
+| `FeatureRadius` | 特征半径 | `double` | 0.08 | [1E-06, 1000] | Yes | 计算模型与场景四维点对特征（PPF）的邻域配对半径（单位同点云坐标，默认 0.08，通常取目标尺寸的 15%~30%）。 |
 | `NumSamples` | 采样数量 | `int` | 120 | [10, 5000] | Yes | 在场景点云中随机抽取用于 PPF 哈希查表投票的参考点采样数量（10~5000，默认 120）。 |
 | `ModelRefStride` | 模型参考步长 | `int` | 3 | [1, 50] | Yes | 构建模型 PPF 哈希表时的参考点跳跃采样步长（1~50，默认 3；为 1 时使用全部模型点，增大步长可加速建表）。 |
 | `Seed` | 随机种子 | `int` | 123 | [-1, 2147483647] | Yes | 场景采样与 RANSAC 的随机数种子（-1 表示非确定性随机采样，>=0 表示固定种子以保证结果可复现）。 |
 | `RansacIterations` | RANSAC迭代次数 | `int` | 800 | [50, 100000] | Yes | 从候选点对中鲁棒估计三维刚体变换矩阵的 RANSAC 最大迭代次数（50~100000，默认 800）。 |
-| `InlierThreshold` | 内点阈值 | `double` | 0.005 | >= 1E-06 | Yes | RANSAC 位姿验证判定模型变换点与场景点重合的最大三维距离阈值（单位同点云坐标，默认 0.005）。 |
+| `InlierThreshold` | 内点阈值 | `double` | 0.005 | [1E-06, 1000] | Yes | RANSAC 位姿验证判定模型变换点与场景点重合的最大三维距离阈值（单位同点云坐标，默认 0.005）。 |
 | `MinInliers` | 最小内点数 | `int` | 80 | [3, 1000000] | Yes | 判定粗配准命中所需达到的最少匹配内点数量（3~1000000，默认 80）。 |
-| `DistanceStep` | 距离步长 | `double` | 0.01 | >= 1E-06 | Yes | 四维点对特征哈希表的两点间距量化步长（单位同点云坐标，默认 0.01）。 |
+| `DistanceStep` | 距离步长 | `double` | 0.01 | [1E-06, 1000] | Yes | 四维点对特征哈希表的两点间距量化步长（单位同点云坐标，默认 0.01）。 |
 | `AngleStepDeg` | 角度步长（度） | `double` | 5 | [0.1, 90] | Yes | 四维点对特征哈希表的法线与连线夹角量化步长（单位：度 deg，范围 0.1~90.0，默认 5.0°）。 |
 
 ## 输入/输出端口 / Input/Output Ports
@@ -98,8 +97,12 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`64C1481E58AE01423A270C4BC01CD0E681D05FEC081E9DA27F4A9314920261FB`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`9C61DE6CF91B9D91291A9A406F99DCBC9E168C219BC1C5C9CAB59C554CBA8D43`
+- `source:ClearVision.Product/src/ClearVision.Product.Infrastructure/PointCloud/Features/PPFFeature.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.PPFEstimationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.PPFMatchCore`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Features.SpatialHashGrid`
+- `type:ClearVision.Product.Infrastructure.PointCloud.Matching.PPFMatcher`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -115,7 +118,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 9 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：无初始位姿先验的三维散乱工件抓取引导粗定位（为下游 ICP 精配准提供初始 4x4 刚体变换矩阵）。
@@ -132,4 +135,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.5 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

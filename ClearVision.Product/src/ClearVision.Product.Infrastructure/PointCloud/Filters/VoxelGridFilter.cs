@@ -1,6 +1,6 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using ClearVision.Product.Infrastructure.Memory;
+using ClearVision.Product.Infrastructure.Operators;
 using OpenCvSharp;
 
 namespace ClearVision.Product.Infrastructure.PointCloud.Filters;
@@ -21,138 +21,146 @@ public sealed class VoxelGridFilter
     {
         if (input == null)
             throw new ArgumentNullException(nameof(input));
-        if (leafSize <= 0 || float.IsNaN(leafSize) || float.IsInfinity(leafSize))
+        ObjectDisposedException.ThrowIf(input.IsDisposed, input);
+
+        if (!float.IsFinite(leafSize) || leafSize <= 0f)
         {
-            throw new ArgumentOutOfRangeException(nameof(leafSize), "leafSize must be a positive finite number.");
+            throw new ArgumentOutOfRangeException(nameof(leafSize), $"体素边长 leafSize 必须为正有限数值（当前值：{leafSize}）。");
         }
 
-        if (input.Count == 0)
-        {
-            return new PointCloud(new Mat(0, 3, MatType.CV_32FC1), input.Colors != null ? new Mat(0, 3, MatType.CV_8UC1) : null, input.Normals != null ? new Mat(0, 3, MatType.CV_32FC1) : null, isOrganized: false, pool: _pool);
-        }
-
-        var invLeaf = 1f / leafSize;
         var hasColor = input.Colors != null;
         var hasNormals = input.Normals != null;
+        var count = input.Count;
 
-        var pIdx = input.Points.GetGenericIndexer<float>();
-        var cIdx = input.Colors?.GetGenericIndexer<byte>();
-        var nIdx = input.Normals?.GetGenericIndexer<float>();
-
-        var voxels = new Dictionary<VoxelKey, Accumulator>(capacity: Math.Min(input.Count, 1_000_000));
-
-        for (int i = 0; i < input.Count; i++)
+        if (count == 0)
         {
-            var x = pIdx[i, 0];
-            var y = pIdx[i, 1];
-            var z = pIdx[i, 2];
+            return CreateEmpty(hasColor, hasNormals);
+        }
 
-            var key = new VoxelKey(
-                (int)MathF.Floor(x * invLeaf),
-                (int)MathF.Floor(y * invLeaf),
-                (int)MathF.Floor(z * invLeaf));
+        var points = new Vector3[count];
+        var pIdx = input.Points.GetGenericIndexer<float>();
+        for (int i = 0; i < count; i++)
+        {
+            points[i] = new Vector3(pIdx[i, 0], pIdx[i, 1], pIdx[i, 2]);
+        }
 
-            ref var acc = ref CollectionsMarshal.GetValueRefOrAddDefault(voxels, key, out _);
-            acc.SumX += x;
-            acc.SumY += y;
-            acc.SumZ += z;
-            acc.Count++;
-
-            if (hasColor && cIdx != null)
+        (byte R, byte G, byte B)[]? colors = null;
+        if (hasColor && input.Colors != null)
+        {
+            colors = new (byte R, byte G, byte B)[count];
+            var cIdx = input.Colors.GetGenericIndexer<byte>();
+            for (int i = 0; i < count; i++)
             {
-                acc.SumR += cIdx[i, 0];
-                acc.SumG += cIdx[i, 1];
-                acc.SumB += cIdx[i, 2];
-            }
-
-            if (hasNormals && nIdx != null)
-            {
-                acc.SumNx += nIdx[i, 0];
-                acc.SumNy += nIdx[i, 1];
-                acc.SumNz += nIdx[i, 2];
+                colors[i] = (cIdx[i, 0], cIdx[i, 1], cIdx[i, 2]);
             }
         }
 
-        var outCount = voxels.Count;
+        Vector3[]? normals = null;
+        if (hasNormals && input.Normals != null)
+        {
+            normals = new Vector3[count];
+            var nIdx = input.Normals.GetGenericIndexer<float>();
+            for (int i = 0; i < count; i++)
+            {
+                normals[i] = new Vector3(nIdx[i, 0], nIdx[i, 1], nIdx[i, 2]);
+            }
+        }
+
+        var result = VoxelDownsampleCore.Downsample(
+            points,
+            leafSize,
+            colors is not null ? colors : ReadOnlySpan<(byte R, byte G, byte B)>.Empty,
+            normals is not null ? normals : ReadOnlySpan<Vector3>.Empty);
+
+        var outCount = result.Points.Length;
         if (outCount == 0)
         {
-            return new PointCloud(new Mat(0, 3, MatType.CV_32FC1), hasColor ? new Mat(0, 3, MatType.CV_8UC1) : null, hasNormals ? new Mat(0, 3, MatType.CV_32FC1) : null, isOrganized: false, pool: _pool);
+            return CreateEmpty(hasColor, hasNormals);
         }
 
-        var outPoints = _pool.Rent(width: 3, height: outCount, type: MatType.CV_32FC1);
-        var outColors = hasColor ? _pool.Rent(width: 3, height: outCount, type: MatType.CV_8UC1) : null;
-        var outNormals = hasNormals ? _pool.Rent(width: 3, height: outCount, type: MatType.CV_32FC1) : null;
+        Mat? outPoints = null;
+        Mat? outColors = null;
+        Mat? outNormals = null;
 
-        var outP = outPoints.GetGenericIndexer<float>();
-        var outC = outColors?.GetGenericIndexer<byte>();
-        var outN = outNormals?.GetGenericIndexer<float>();
-
-        int row = 0;
-        foreach (var (_, acc) in voxels)
+        try
         {
-            var inv = 1.0 / Math.Max(1, acc.Count);
+            outPoints = _pool.Rent(width: 3, height: outCount, type: MatType.CV_32FC1);
+            outColors = result.Colors is not null ? _pool.Rent(width: 3, height: outCount, type: MatType.CV_8UC1) : null;
+            outNormals = result.Normals is not null ? _pool.Rent(width: 3, height: outCount, type: MatType.CV_32FC1) : null;
 
-            var cx = (float)(acc.SumX * inv);
-            var cy = (float)(acc.SumY * inv);
-            var cz = (float)(acc.SumZ * inv);
+            var outP = outPoints.GetGenericIndexer<float>();
+            var outC = outColors?.GetGenericIndexer<byte>();
+            var outN = outNormals?.GetGenericIndexer<float>();
 
-            outP[row, 0] = cx;
-            outP[row, 1] = cy;
-            outP[row, 2] = cz;
-
-            if (outC != null)
+            for (int row = 0; row < outCount; row++)
             {
-                outC[row, 0] = (byte)Math.Clamp((int)Math.Round(acc.SumR * inv), 0, 255);
-                outC[row, 1] = (byte)Math.Clamp((int)Math.Round(acc.SumG * inv), 0, 255);
-                outC[row, 2] = (byte)Math.Clamp((int)Math.Round(acc.SumB * inv), 0, 255);
-            }
+                var p = result.Points[row];
+                outP[row, 0] = p.X;
+                outP[row, 1] = p.Y;
+                outP[row, 2] = p.Z;
 
-            if (outN != null)
-            {
-                var nn = new Vector3((float)(acc.SumNx * inv), (float)(acc.SumNy * inv), (float)(acc.SumNz * inv));
-                if (nn.LengthSquared() > 1e-20f)
+                if (outC != null && result.Colors != null)
                 {
-                    nn = Vector3.Normalize(nn);
+                    var c = result.Colors[row];
+                    outC[row, 0] = c.R;
+                    outC[row, 1] = c.G;
+                    outC[row, 2] = c.B;
                 }
-                outN[row, 0] = nn.X;
-                outN[row, 1] = nn.Y;
-                outN[row, 2] = nn.Z;
+
+                if (outN != null && result.Normals != null)
+                {
+                    var n = result.Normals[row];
+                    outN[row, 0] = n.X;
+                    outN[row, 1] = n.Y;
+                    outN[row, 2] = n.Z;
+                }
             }
 
-            row++;
+            return new PointCloud(outPoints, outColors, outNormals, isOrganized: false, pool: _pool);
         }
-
-        return new PointCloud(outPoints, outColors, outNormals, isOrganized: false, pool: _pool);
-    }
-
-    private readonly record struct VoxelKey(int X, int Y, int Z)
-    {
-        public override int GetHashCode()
+        catch
         {
-            unchecked
-            {
-                int h = 17;
-                h = (h * 31) + X;
-                h = (h * 31) + Y;
-                h = (h * 31) + Z;
-                return h;
-            }
+            ReturnMatToPool(outPoints);
+            ReturnMatToPool(outColors);
+            ReturnMatToPool(outNormals);
+            throw;
         }
     }
 
-    private struct Accumulator
+    private PointCloud CreateEmpty(bool hasColor, bool hasNormals)
     {
-        public long Count;
-        public double SumX;
-        public double SumY;
-        public double SumZ;
+        Mat? emptyPoints = null;
+        Mat? emptyColors = null;
+        Mat? emptyNormals = null;
+        try
+        {
+            emptyPoints = new Mat(0, 3, MatType.CV_32FC1);
+            emptyColors = hasColor ? new Mat(0, 3, MatType.CV_8UC1) : null;
+            emptyNormals = hasNormals ? new Mat(0, 3, MatType.CV_32FC1) : null;
+            return new PointCloud(emptyPoints, emptyColors, emptyNormals, isOrganized: false, pool: _pool);
+        }
+        catch
+        {
+            emptyPoints?.Dispose();
+            emptyColors?.Dispose();
+            emptyNormals?.Dispose();
+            throw;
+        }
+    }
 
-        public long SumR;
-        public long SumG;
-        public long SumB;
+    private void ReturnMatToPool(Mat? mat)
+    {
+        if (mat is null || mat.IsDisposed)
+        {
+            return;
+        }
 
-        public double SumNx;
-        public double SumNy;
-        public double SumNz;
+        if (mat.Rows <= 0 || mat.Cols <= 0)
+        {
+            mat.Dispose();
+            return;
+        }
+
+        _pool.Return(mat);
     }
 }

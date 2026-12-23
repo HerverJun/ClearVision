@@ -11,36 +11,70 @@ namespace ClearVision.Product.Infrastructure.PointCloud.Features;
 /// </summary>
 public readonly record struct PPFFeature(float Distance, float Angle1, float Angle2, float AngleNormals)
 {
+    private const float MinValidLengthSquared = 1e-20f;
+
     public static PPFFeature Compute(Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2)
     {
-        var d = p2 - p1;
-        var dist = d.Length();
-        if (dist <= 1e-20f || !float.IsFinite(dist))
+        return TryCompute(p1, n1, p2, n2, out var feature) ? feature : default;
+    }
+
+    public static bool TryCompute(Vector3 p1, Vector3 n1, Vector3 p2, Vector3 n2, out PPFFeature feature)
+    {
+        feature = default;
+
+        if (!IsFinite(p1) || !IsFinite(p2) || !IsFinite(n1) || !IsFinite(n2))
         {
-            return default;
+            return false;
+        }
+
+        var d = p2 - p1;
+        var dist2 = d.LengthSquared();
+        if (dist2 <= MinValidLengthSquared || !float.IsFinite(dist2))
+        {
+            return false;
+        }
+
+        var dist = MathF.Sqrt(dist2);
+        if (dist <= 0f || !float.IsFinite(dist))
+        {
+            return false;
         }
 
         d /= dist;
 
-        n1 = SafeNormalize(n1);
-        n2 = SafeNormalize(n2);
+        if (!TryNormalize(n1, out var unitN1) || !TryNormalize(n2, out var unitN2))
+        {
+            return false;
+        }
 
-        var a1 = AcosSigned(Vector3.Dot(n1, d));
-        var a2 = AcosSigned(Vector3.Dot(n2, d));
-        var an = AcosSigned(Vector3.Dot(n1, n2));
+        var a1 = AcosSigned(Vector3.Dot(unitN1, d));
+        var a2 = AcosSigned(Vector3.Dot(unitN2, d));
+        var an = AcosSigned(Vector3.Dot(unitN1, unitN2));
 
-        return new PPFFeature(dist, a1, a2, an);
+        if (!float.IsFinite(a1) || !float.IsFinite(a2) || !float.IsFinite(an))
+        {
+            return false;
+        }
+
+        feature = new PPFFeature(dist, a1, a2, an);
+        return true;
     }
 
-    private static Vector3 SafeNormalize(Vector3 v)
+    private static bool TryNormalize(Vector3 v, out Vector3 normalized)
     {
         var len2 = v.LengthSquared();
-        if (len2 <= 1e-20f || !float.IsFinite(len2))
+        if (len2 <= MinValidLengthSquared || !float.IsFinite(len2))
         {
-            return Vector3.UnitZ;
+            normalized = default;
+            return false;
         }
-        return Vector3.Normalize(v);
+
+        normalized = v / MathF.Sqrt(len2);
+        return IsFinite(normalized);
     }
+
+    private static bool IsFinite(Vector3 v) =>
+        float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     private static float AcosSigned(float x)
     {

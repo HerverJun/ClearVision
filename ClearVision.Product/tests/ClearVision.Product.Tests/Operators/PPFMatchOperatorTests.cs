@@ -79,6 +79,111 @@ public sealed class PPFMatchOperatorTests
         result.OutputData["TransformMatrix"].Should().BeOfType<Matrix4x4>();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_LowercasePorts_ShouldNormalizeAndRun()
+    {
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_lower", OperatorType.PPFMatch, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Seed", "Seed", string.Empty, "int", 123));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NormalRadius", "NormalRadius", string.Empty, "double", 0.06));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "FeatureRadius", "FeatureRadius", string.Empty, "double", 0.12));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NumSamples", "NumSamples", string.Empty, "int", 120));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ModelRefStride", "ModelRefStride", string.Empty, "int", 3));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "RansacIterations", "RansacIterations", string.Empty, "int", 400));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "InlierThreshold", "InlierThreshold", string.Empty, "double", 0.01));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MinInliers", "MinInliers", string.Empty, "int", 80));
+
+        var gen = new SyntheticPointCloudGenerator(seed: 302);
+        using var model = BuildAsymmetricModel(gen);
+        using var scene = model.Transform(Matrix4x4.CreateTranslation(0.05f, -0.02f, 0.01f));
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["modelpointcloud"] = model,
+            ["scenepointcloud"] = scene
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCasePorts_ShouldFail()
+    {
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_dup", OperatorType.PPFMatch, 0, 0);
+        var gen = new SyntheticPointCloudGenerator(seed: 303);
+        using var model = BuildAsymmetricModel(gen);
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["ModelPointCloud"] = model,
+            ["modelpointcloud"] = model,
+            ["ScenePointCloud"] = model
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DisposedModelOrScene_ShouldFail()
+    {
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_disposed", OperatorType.PPFMatch, 0, 0);
+        var gen = new SyntheticPointCloudGenerator(seed: 304);
+        var model = BuildAsymmetricModel(gen);
+        using var scene = model.Transform(Matrix4x4.Identity);
+        model.Dispose();
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["ModelPointCloud"] = model,
+            ["ScenePointCloud"] = scene
+        });
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void ValidateParameters_InvalidAngleStep_ShouldBeInvalid()
+    {
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_invalid", OperatorType.PPFMatch, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "AngleStepDeg", "AngleStepDeg", string.Empty, "double", 0.0));
+
+        sut.ValidateParameters(op).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_LargeAbsoluteCoordinateScene_ShouldPreserveExactGridInliers()
+    {
+        var sut = new PPFMatchOperator(Substitute.For<ILogger<PPFMatchOperator>>());
+        var op = new Operator("ppf_match_large_coord", OperatorType.PPFMatch, 0, 0);
+        op.AddParameter(new Parameter(Guid.NewGuid(), "Seed", "Seed", string.Empty, "int", 123));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NormalRadius", "NormalRadius", string.Empty, "double", 0.06));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "FeatureRadius", "FeatureRadius", string.Empty, "double", 0.12));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "NumSamples", "NumSamples", string.Empty, "int", 120));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "ModelRefStride", "ModelRefStride", string.Empty, "int", 3));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "RansacIterations", "RansacIterations", string.Empty, "int", 600));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "InlierThreshold", "InlierThreshold", string.Empty, "double", 0.01));
+        op.AddParameter(new Parameter(Guid.NewGuid(), "MinInliers", "MinInliers", string.Empty, "int", 80));
+
+        var gen = new SyntheticPointCloudGenerator(seed: 305);
+        using var model = BuildAsymmetricModel(gen);
+        using var scene = model.Transform(Matrix4x4.CreateTranslation(8_192.03f, -4_096.03f, 2_048.03f));
+
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["ModelPointCloud"] = model,
+            ["ScenePointCloud"] = scene
+        });
+
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        Convert.ToBoolean(result.OutputData!["IsMatched"]).Should().BeTrue();
+        Convert.ToInt32(result.OutputData["InlierCount"]).Should().BeGreaterThanOrEqualTo(80);
+    }
+
     private static PointCloudModel BuildAsymmetricModel(SyntheticPointCloudGenerator gen)
     {
         using var sphere = gen.GenerateSphere(
