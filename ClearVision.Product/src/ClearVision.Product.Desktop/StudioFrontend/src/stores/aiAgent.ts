@@ -341,9 +341,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (turn.status === 'streaming') { turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, 'cancelled', '已主动停止当前生成。'); }
       } else {
-        // 读流中途异常退出时主动通知后端中止残留轮次，避免会话锁未及时释放导致再次点击报“正在运行中”
+        // 读流中途异常退出时先等待后端中止残留轮次再释放 streaming，避免延迟 /cancel 误杀紧随其后的重试
         if (turn.status === 'streaming' && sessionId.value) {
-          void cancelAgentV2Turn(sessionId.value).catch(() => {});
+          await cancelAgentV2Turn(sessionId.value).catch(() => {});
         }
         markTurnError(turn, describeApiError(error, '流式生成中断'));
       }

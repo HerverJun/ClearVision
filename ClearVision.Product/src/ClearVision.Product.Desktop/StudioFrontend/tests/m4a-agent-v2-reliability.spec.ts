@@ -226,12 +226,14 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     store.sessionId = 'sess-drop';
     let cancelCalls = 0;
     let streamCalls = 0;
+    let releaseFirstCancel = (): void => {};
     let releaseSecondCancel = (): void => {};
     const enc = new TextEncoder();
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/cancel')) {
         cancelCalls += 1;
+        if (cancelCalls === 1) return new Promise<Response>((resolve) => { releaseFirstCancel = () => resolve(json({ cancelled: true })); });
         if (cancelCalls === 2) return new Promise<Response>((resolve) => { releaseSecondCancel = () => resolve(json({ cancelled: true })); });
         return Promise.resolve(json({ cancelled: true }));
       }
@@ -245,9 +247,12 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
       return Promise.resolve(json({}, 404));
     }));
 
-    const t = await store.sendMessage('测试断流');
+    const sendPromise = store.sendMessage('测试断流');
     await flushPromises();
-    expect([t?.status, t?.errorMessage.includes('流式响应意外中断'), t?.errorMessage.includes('无法连接本地服务'), cancelCalls]).toEqual(['error', true, false, 1]);
+    expect([cancelCalls, store.streaming]).toEqual([1, true]);
+    releaseFirstCancel();
+    const t = await sendPromise;
+    expect([t?.status, store.streaming, t?.errorMessage.includes('流式响应意外中断'), t?.errorMessage.includes('无法连接本地服务')]).toEqual(['error', false, true, false]);
     t!.errorMessage = '当前会话正在运行中，请等待完成或先点击停止。';
     const firstRetry = store.retryTurn(t!.id);
     const secondRetry = store.retryTurn(t!.id);
