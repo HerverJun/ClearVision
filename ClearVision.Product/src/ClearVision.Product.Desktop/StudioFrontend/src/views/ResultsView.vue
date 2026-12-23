@@ -62,7 +62,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  resultsStore.clearDetailImage();
+  resultsStore.closeDetail();
+  resultsStore.closeCompareDialog();
 });
 
 async function handleSourceChange(source: ResultsDataSource): Promise<void> {

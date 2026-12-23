@@ -156,7 +156,7 @@ function handleManualCompare(): void {
         </div>
 
         <!-- Body -->
-        <div class="flex-1 overflow-y-auto px-5 py-4 grid gap-3.5 content-start">
+        <div class="flex-1 min-h-0 overflow-y-auto px-5 py-4 grid gap-3.5 content-start">
           <div
             v-if="errorMessage"
             class="flex items-start gap-2 rounded-md border border-ng/35 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg"
@@ -271,31 +271,33 @@ function handleManualCompare(): void {
               <div v-if="comparison.fieldDiffs.length === 0" class="px-3 py-4 text-center text-xs text-fg-subtle">
                 两侧关键输出字段未发现显著差异
               </div>
-              <table v-else class="w-full border-collapse text-left text-xs">
-                <thead class="border-b border-border bg-toolbar/30 text-fg-subtle">
-                  <tr>
-                    <th class="px-3 py-1.5">字段</th>
-                    <th class="px-3 py-1.5">基线值</th>
-                    <th class="px-3 py-1.5">当前值</th>
-                    <th class="px-3 py-1.5">级别</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-border/60">
-                  <tr v-for="diff in comparison.fieldDiffs" :key="`${diff.path}-${diff.diffType}`">
-                    <td class="px-3 py-1.5 font-medium text-fg">
-                      <div>{{ diff.label || diff.path }}</div>
-                      <div class="font-mono text-xs text-fg-subtle">{{ diff.path }}</div>
-                    </td>
-                    <td class="px-3 py-1.5 font-mono text-fg-muted break-all">{{ diff.leftValuePreview ?? '--' }}</td>
-                    <td class="px-3 py-1.5 font-mono text-fg break-all">{{ diff.rightValuePreview ?? '--' }}</td>
-                    <td class="px-3 py-1.5 whitespace-nowrap">
-                      <span class="rounded border px-1.5 py-0.5 text-xs" :class="diffSeverityCls(diff)">
-                        {{ diff.diffType }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div v-else class="overflow-x-auto">
+                <table class="w-full border-collapse text-left text-xs">
+                  <thead class="border-b border-border bg-toolbar/30 text-fg-subtle">
+                    <tr>
+                      <th class="px-3 py-1.5">字段</th>
+                      <th class="px-3 py-1.5">基线值</th>
+                      <th class="px-3 py-1.5">当前值</th>
+                      <th class="px-3 py-1.5">级别</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-border/60">
+                    <tr v-for="diff in comparison.fieldDiffs" :key="`${diff.path}-${diff.diffType}`">
+                      <td class="px-3 py-1.5 font-medium text-fg">
+                        <div>{{ diff.label || diff.path }}</div>
+                        <div class="font-mono text-xs text-fg-subtle break-all">{{ diff.path }}</div>
+                      </td>
+                      <td class="px-3 py-1.5 font-mono text-fg-muted break-all">{{ diff.leftValuePreview ?? '--' }}</td>
+                      <td class="px-3 py-1.5 font-mono text-fg break-all">{{ diff.rightValuePreview ?? '--' }}</td>
+                      <td class="px-3 py-1.5 whitespace-nowrap">
+                        <span class="rounded border px-1.5 py-0.5 text-xs" :class="diffSeverityCls(diff)">
+                          {{ diff.diffType }}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <!-- 追溯差异表 -->
@@ -303,15 +305,17 @@ function handleManualCompare(): void {
               <div class="border-b border-border bg-toolbar/60 px-3 py-2 text-xs font-semibold text-fg">
                 追溯上下文差异（{{ comparison.traceabilityDiff.length }} 项）
               </div>
-              <table class="w-full border-collapse text-left text-xs">
-                <tbody class="divide-y divide-border/60">
-                  <tr v-for="diff in comparison.traceabilityDiff" :key="diff.path">
-                    <td class="px-3 py-1.5 font-medium text-fg w-40">{{ diff.label || diff.path }}</td>
-                    <td class="px-3 py-1.5 font-mono text-fg-muted break-all">{{ diff.leftValuePreview ?? '--' }}</td>
-                    <td class="px-3 py-1.5 font-mono text-fg break-all">{{ diff.rightValuePreview ?? '--' }}</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div class="overflow-x-auto">
+                <table class="w-full border-collapse text-left text-xs">
+                  <tbody class="divide-y divide-border/60">
+                    <tr v-for="diff in comparison.traceabilityDiff" :key="diff.path">
+                      <td class="px-3 py-1.5 font-medium text-fg w-40 break-all">{{ diff.label || diff.path }}</td>
+                      <td class="px-3 py-1.5 font-mono text-fg-muted break-all">{{ diff.leftValuePreview ?? '--' }}</td>
+                      <td class="px-3 py-1.5 font-mono text-fg break-all">{{ diff.rightValuePreview ?? '--' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </template>
 

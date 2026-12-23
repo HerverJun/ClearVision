@@ -66,9 +66,9 @@ function requestLogout(): void {
         data-testid="account-menu-trigger"
       >
         <User class="size-4 shrink-0 text-fg-muted" />
-        <span class="hidden 2xl:inline max-w-28 truncate font-medium">{{ displayLabel }}</span>
+        <span class="hidden min-[1600px]:inline max-w-28 truncate font-medium">{{ displayLabel }}</span>
         <span
-          class="hidden 2xl:inline-flex shrink-0 items-center rounded border px-1.5 py-0.25 text-xs font-medium leading-tight"
+          class="hidden min-[1720px]:inline-flex shrink-0 items-center rounded border px-1.5 py-0.25 text-xs font-medium leading-tight"
           :class="
             auth.isReadOnlyRole
               ? 'border-info/30 bg-info-soft text-info-soft-fg'

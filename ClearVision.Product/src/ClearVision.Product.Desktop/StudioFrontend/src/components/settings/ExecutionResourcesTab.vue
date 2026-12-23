@@ -164,22 +164,22 @@ onMounted(() => {
           class="rounded-md border border-border bg-bg p-3"
           :data-testid="`plc-profile-card-${pIdx}`"
         >
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-6">
-            <label class="flex flex-col gap-1 text-xs">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <label class="flex min-w-0 flex-col gap-1 text-xs">
               <span class="text-fg-muted">ProfileId</span>
               <input
                 v-model.trim="profile.id"
                 type="text"
-                class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @input="store.markChanged()"
               />
             </label>
-            <label class="flex flex-col gap-1 text-xs">
+            <label class="flex min-w-0 flex-col gap-1 text-xs">
               <span class="text-fg-muted">协议</span>
               <select
                 v-model="profile.protocol"
-                class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
+                class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @change="handleProtocolChange(profile)"
               >
@@ -188,84 +188,85 @@ onMounted(() => {
                 </option>
               </select>
             </label>
-            <label class="flex flex-col gap-1 text-xs">
+            <label class="flex min-w-0 flex-col gap-1 text-xs">
               <span class="text-fg-muted">主机 IP</span>
               <input
                 v-model.trim="profile.host"
                 type="text"
-                class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @input="store.markChanged()"
               />
             </label>
-            <label class="flex flex-col gap-1 text-xs">
+            <label class="flex min-w-0 flex-col gap-1 text-xs">
               <span class="text-fg-muted">端口</span>
               <input
                 v-model.number="profile.port"
                 type="number"
                 min="1"
                 max="65535"
-                class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @input="store.markChanged()"
               />
             </label>
-            <label v-if="profile.protocol === 'MODBUS_TCP'" class="flex flex-col gap-1 text-xs">
+            <label v-if="profile.protocol === 'MODBUS_TCP'" class="flex min-w-0 flex-col gap-1 text-xs">
               <span class="text-fg-muted">UnitId (从站号)</span>
               <input
                 v-model.number="profile.unitId"
                 type="number"
                 min="1"
                 max="255"
-                class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                 :disabled="!canEdit"
                 @input="store.markChanged()"
               />
             </label>
             <template v-if="profile.protocol === 'S7'">
-              <label class="flex flex-col gap-1 text-xs">
+              <label class="flex min-w-0 flex-col gap-1 text-xs">
                 <span class="text-fg-muted">CPU 型号</span>
                 <select
                   v-model="profile.cpuType"
-                  class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
+                  class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                   :disabled="!canEdit"
                   @change="store.markChanged()"
                 >
                   <option v-for="cpu in S7_CPU_TYPES" :key="cpu" :value="cpu">{{ cpu }}</option>
                 </select>
               </label>
-              <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-1 text-xs">
+              <div class="grid min-w-0 grid-cols-2 gap-2">
+                <label class="flex min-w-0 flex-col gap-1 text-xs">
                   <span class="text-fg-muted">Rack</span>
                   <input
                     v-model.number="profile.rack"
                     type="number"
                     min="0"
                     max="15"
-                    class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                    class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                     :disabled="!canEdit"
                     @input="store.markChanged()"
                   />
                 </label>
-                <label class="flex flex-col gap-1 text-xs">
+                <label class="flex min-w-0 flex-col gap-1 text-xs">
                   <span class="text-fg-muted">Slot</span>
                   <input
                     v-model.number="profile.slot"
                     type="number"
                     min="0"
                     max="15"
-                    class="rounded border border-border bg-surface px-2 py-1 text-fg"
+                    class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
                     :disabled="!canEdit"
                     @input="store.markChanged()"
                   />
                 </label>
               </div>
             </template>
-            <div class="flex items-end justify-between gap-2">
-              <label class="flex items-center gap-1.5 text-xs text-fg">
+            <div class="flex min-w-0 items-end justify-between gap-2">
+              <label class="flex items-center gap-1.5 text-xs text-fg whitespace-nowrap cursor-pointer">
                 <input
                   v-model="profile.enabled"
                   type="checkbox"
+                  class="accent-action cursor-pointer"
                   :disabled="!canEdit"
                   @change="store.markChanged()"
                 />
@@ -328,19 +329,21 @@ onMounted(() => {
                   :disabled="!canEdit"
                   @input="store.markChanged()"
                 />
-                <label class="flex items-center gap-1">
+                <label class="flex items-center gap-1 cursor-pointer">
                   <input
                     v-model="binding.canRead"
                     type="checkbox"
+                    class="accent-action cursor-pointer"
                     :disabled="!canEdit"
                     @change="store.markChanged()"
                   />
                   可读
                 </label>
-                <label class="flex items-center gap-1">
+                <label class="flex items-center gap-1 cursor-pointer">
                   <input
                     v-model="binding.canWrite"
                     type="checkbox"
+                    class="accent-action cursor-pointer"
                     :disabled="!canEdit"
                     @change="store.markChanged()"
                   />
@@ -353,10 +356,11 @@ onMounted(() => {
                   <label
                     v-for="fc in MODBUS_FUNCTION_CODES"
                     :key="fc"
-                    class="flex items-center gap-1 text-[11px] text-fg-muted"
+                    class="flex items-center gap-1 text-[11px] text-fg-muted cursor-pointer"
                   >
                     <input
                       type="checkbox"
+                      class="accent-action cursor-pointer"
                       :checked="binding.allowedFunctionCodes.includes(fc)"
                       :disabled="!canEdit"
                       @change="toggleModbusFunction(binding, fc)"
@@ -412,35 +416,35 @@ onMounted(() => {
         <article
           v-for="(serial, sIdx) in store.draft.serialProfiles"
           :key="sIdx"
-          class="grid grid-cols-2 gap-3 rounded-md border border-border bg-bg p-3 text-xs md:grid-cols-7"
+          class="grid grid-cols-1 gap-3 rounded-md border border-border bg-bg p-3 text-xs sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
           :data-testid="`serial-profile-card-${sIdx}`"
         >
-          <label class="flex flex-col gap-1">
+          <label class="flex min-w-0 flex-col gap-1">
             <span class="text-fg-muted">ProfileId</span>
             <input
               v-model.trim="serial.id"
               type="text"
-              class="rounded border border-border bg-surface px-2 py-1 text-fg"
+              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
           </label>
-          <label class="flex flex-col gap-1">
+          <label class="flex min-w-0 flex-col gap-1">
             <span class="text-fg-muted">串口号</span>
             <input
               v-model.trim="serial.portName"
               type="text"
               placeholder="COM1"
-              class="rounded border border-border bg-surface px-2 py-1 text-fg"
+              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
           </label>
-          <label class="flex flex-col gap-1">
+          <label class="flex min-w-0 flex-col gap-1">
             <span class="text-fg-muted">波特率</span>
             <select
               v-model.number="serial.baudRate"
-              class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
+              class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @change="store.markChanged()"
             >
@@ -449,23 +453,23 @@ onMounted(() => {
               </option>
             </select>
           </label>
-          <label class="flex flex-col gap-1">
+          <label class="flex min-w-0 flex-col gap-1">
             <span class="text-fg-muted">数据位</span>
             <input
               v-model.number="serial.dataBits"
               type="number"
               min="5"
               max="8"
-              class="rounded border border-border bg-surface px-2 py-1 text-fg"
+              class="h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @input="store.markChanged()"
             />
           </label>
-          <label class="flex flex-col gap-1">
+          <label class="flex min-w-0 flex-col gap-1">
             <span class="text-fg-muted">停止位</span>
             <select
               v-model="serial.stopBits"
-              class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
+              class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @change="store.markChanged()"
             >
@@ -474,11 +478,11 @@ onMounted(() => {
               </option>
             </select>
           </label>
-          <label class="flex flex-col gap-1">
+          <label class="flex min-w-0 flex-col gap-1">
             <span class="text-fg-muted">校验位</span>
             <select
               v-model="serial.parity"
-              class="cv-native-select rounded border border-border bg-surface px-2 py-1 text-fg focus:border-action focus:outline-none"
+              class="cv-native-select h-8.5 w-full min-w-0 rounded-md border border-border bg-surface px-2.5 text-fg focus:border-action focus:outline-none focus:ring-2 focus:ring-action/15"
               :disabled="!canEdit"
               @change="store.markChanged()"
             >
@@ -487,11 +491,12 @@ onMounted(() => {
               </option>
             </select>
           </label>
-          <div class="flex items-end justify-between gap-2">
-            <label class="flex items-center gap-1.5 text-fg">
+          <div class="flex min-w-0 items-end justify-between gap-2">
+            <label class="flex items-center gap-1.5 text-fg whitespace-nowrap cursor-pointer">
               <input
                 v-model="serial.enabled"
                 type="checkbox"
+                class="accent-action cursor-pointer"
                 :disabled="!canEdit"
                 @change="store.markChanged()"
               />

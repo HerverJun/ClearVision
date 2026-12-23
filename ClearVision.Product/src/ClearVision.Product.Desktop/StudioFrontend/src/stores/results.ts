@@ -193,6 +193,7 @@ export const useResultsStore = defineStore('results', () => {
   const detailImageUrl = ref<string | null>(null);
   const loadingImage = ref(false), imageError = ref('');
   let imageRequestSeq = 0;
+  let detailSessionSeq = 0;
 
   const evidenceManifest = ref<EvidenceManifestResponse | null>(null);
   const lastEvidenceExport = ref<EvidenceExportResult | null>(null);
@@ -349,15 +350,22 @@ export const useResultsStore = defineStore('results', () => {
     });
 
   function closeDetail(): void {
+    detailSessionSeq += 1;
     detailOpen.value = false; activeRow.value = null; detail.value = null; detailError.value = '';
     evidenceManifest.value = null; lastEvidenceExport.value = null; evidenceError.value = ''; clearDetailImage();
   }
 
   async function openRowDetail(row: ResultListRow): Promise<void> {
-    closeDetail(); activeRow.value = row; detailOpen.value = true;
+    closeDetail();
+    const sessionSeq = ++detailSessionSeq;
+    activeRow.value = row; detailOpen.value = true;
     if (row.source !== 'project' || !row.projectId) return;
     try {
       const loaded = await loadDetail(row.projectId, row.id);
+      if (sessionSeq !== detailSessionSeq || !detailOpen.value) {
+        if (!detailOpen.value) detail.value = null;
+        return;
+      }
       if (loaded.hasImage && !loaded.imageMissing) void loadDetailImage(row.projectId, row.id, loaded.imageReference).catch(() => {});
       if (loaded.hasEvidenceManifest) void loadEvidenceManifest(row.projectId, row.id).catch(() => {});
     } catch { /* detailError already populated */ }

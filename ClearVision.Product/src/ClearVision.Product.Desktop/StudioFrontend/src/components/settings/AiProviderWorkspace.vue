@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
 import {
   AlertTriangle,
   ChevronDown,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-vue-next';
 import AiProviderModelsSection from '@/components/settings/AiProviderModelsSection.vue';
 import UiButton from '@/components/ui/UiButton.vue';
+import UiConfirmDialog from '@/components/ui/UiConfirmDialog.vue';
 import { validateApiKeyInput, validateBaseUrlInput } from '@/lib/aiSettingsModel';
 import type {
   AiBatchAddModelItem,
@@ -324,22 +324,15 @@ function handleDiscover(): void {
       @test-model="emit('test-model', $event)"
     />
 
-    <DialogRoot v-model:open="deleteDialogOpen">
-      <DialogPortal>
-        <DialogOverlay class="fixed inset-0 z-50 bg-black/45" />
-        <DialogContent class="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-surface p-4 shadow-xl" data-testid="ai-delete-provider-dialog">
-          <DialogTitle class="text-sm font-semibold text-fg">删除服务商「{{ provider.name }}」？</DialogTitle>
-          <DialogDescription class="mt-2 text-xs text-fg-muted">
-            将同时删除该服务商下的 {{ models.length }} 个模型配置及其已保存的 API Key，操作不可撤销。
-          </DialogDescription>
-          <div class="mt-4 flex justify-end gap-2">
-            <UiButton variant="secondary" size="sm" @click="deleteDialogOpen = false">取消</UiButton>
-            <UiButton variant="danger" size="sm" data-testid="btn-confirm-delete-provider" @click="deleteDialogOpen = false; emit('delete-provider')">
-              确认删除
-            </UiButton>
-          </div>
-        </DialogContent>
-      </DialogPortal>
-    </DialogRoot>
+    <UiConfirmDialog
+      v-model:open="deleteDialogOpen"
+      :title="`删除服务商「${provider.name}」？`"
+      :message="`将同时删除该服务商下的 ${models.length} 个模型配置及其已保存的 API Key，操作不可撤销。`"
+      tone="danger"
+      confirm-label="确认删除"
+      test-id="ai-delete-provider-dialog"
+      confirm-test-id="btn-confirm-delete-provider"
+      @confirm="deleteDialogOpen = false; emit('delete-provider')"
+    />
   </section>
 </template>
