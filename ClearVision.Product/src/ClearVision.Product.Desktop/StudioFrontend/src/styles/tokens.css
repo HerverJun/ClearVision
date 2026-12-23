@@ -47,6 +47,14 @@
   --cv-shadow-card: 0 1px 2px rgba(16, 18, 22, 0.06);
   --cv-shadow-float: 0 10px 28px rgba(16, 18, 22, 0.12), 0 1px 3px rgba(16, 18, 22, 0.06);
 
+  /* Quiet Precision motion tokens (snappy, zero bounce, GPU-composited) */
+  --cv-dur-instant: 90ms;
+  --cv-dur-fast: 130ms;
+  --cv-dur-base: 170ms;
+  --cv-dur-panel: 220ms;
+  --cv-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --cv-ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+
   /* Optical darkroom stage tokens (theme-invariant for industrial image contrast) */
   --cv-stage-bg: #0b0e14;
   --cv-stage-canvas: #090b0f;

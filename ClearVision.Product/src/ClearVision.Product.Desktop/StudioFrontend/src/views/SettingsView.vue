@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { m } from 'motion-v';
+import { SPRING_SNAPPY } from '@/lib/motion';
 import {
   Bot,
   Cable,
@@ -157,18 +159,26 @@ function selectTab(tab: SettingsTabId): void {
           v-for="item in SETTINGS_TABS"
           :key="item.id"
           type="button"
-          class="flex w-full items-start gap-3 rounded-md border px-3 py-2.5 text-left transition-colors duration-100 cursor-pointer"
+          class="relative flex w-full items-start gap-3 rounded-md border border-transparent px-3 py-2.5 text-left transition-colors duration-100 cursor-pointer"
           :class="
             activeTab === item.id
-              ? 'border-action/65 bg-action-soft text-action-soft-fg'
-              : 'border-transparent text-fg-muted hover:bg-surface-2 hover:text-fg'
+              ? 'text-action-soft-fg'
+              : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
           "
           :aria-current="activeTab === item.id ? 'page' : undefined"
           :data-testid="`settings-tab-${item.id}`"
           @click="selectTab(item.id)"
         >
-          <component :is="item.icon" class="mt-0.5 size-4.5 shrink-0" />
-          <span class="min-w-0">
+          <m.span
+            v-if="activeTab === item.id"
+            layout-id="settings-tab-pill"
+            :transition="SPRING_SNAPPY"
+            aria-hidden="true"
+            data-testid="settings-active-pill"
+            class="pointer-events-none absolute -inset-px rounded-md border border-action/65 bg-action-soft"
+          />
+          <component :is="item.icon" class="relative z-10 mt-0.5 size-4.5 shrink-0" />
+          <span class="relative z-10 min-w-0">
             <span
               class="block text-[13.5px]"
               :class="activeTab === item.id ? 'font-semibold' : 'font-medium text-fg'"
@@ -192,23 +202,25 @@ function selectTab(tab: SettingsTabId): void {
 
     <!-- Right Content Pane -->
     <section class="min-w-0 flex-1 overflow-hidden bg-bg">
-      <GeneralSettingsTab v-if="activeTab === 'general'" />
-      <CameraSettingsTab v-else-if="activeTab === 'camera'" />
-      <div v-else-if="activeTab === 'plc'" class="h-full overflow-y-auto p-4">
-        <PlcSettingsTab />
+      <div :key="activeTab" class="cv-view-enter h-full min-h-0 overflow-hidden">
+        <GeneralSettingsTab v-if="activeTab === 'general'" />
+        <CameraSettingsTab v-else-if="activeTab === 'camera'" />
+        <div v-else-if="activeTab === 'plc'" class="h-full overflow-y-auto p-4">
+          <PlcSettingsTab />
+        </div>
+        <TcpSettingsTab v-else-if="activeTab === 'tcp'" />
+        <div v-else-if="activeTab === 'resources'" class="h-full overflow-y-auto p-4">
+          <ExecutionResourcesTab />
+        </div>
+        <StationCommunicationTab v-else-if="activeTab === 'station'" />
+        <div v-else-if="activeTab === 'runtime'" class="h-full overflow-y-auto p-4">
+          <RuntimeSettingsTab />
+        </div>
+        <StorageSettingsTab v-else-if="activeTab === 'storage'" />
+        <AiSettingsTab v-else-if="activeTab === 'ai'" />
+        <UserManagementTab v-else-if="activeTab === 'users'" />
+        <DatabaseMaintenanceTab v-else-if="activeTab === 'database'" />
       </div>
-      <TcpSettingsTab v-else-if="activeTab === 'tcp'" />
-      <div v-else-if="activeTab === 'resources'" class="h-full overflow-y-auto p-4">
-        <ExecutionResourcesTab />
-      </div>
-      <StationCommunicationTab v-else-if="activeTab === 'station'" />
-      <div v-else-if="activeTab === 'runtime'" class="h-full overflow-y-auto p-4">
-        <RuntimeSettingsTab />
-      </div>
-      <StorageSettingsTab v-else-if="activeTab === 'storage'" />
-      <AiSettingsTab v-else-if="activeTab === 'ai'" />
-      <UserManagementTab v-else-if="activeTab === 'users'" />
-      <DatabaseMaintenanceTab v-else-if="activeTab === 'database'" />
     </section>
   </div>
 </template>

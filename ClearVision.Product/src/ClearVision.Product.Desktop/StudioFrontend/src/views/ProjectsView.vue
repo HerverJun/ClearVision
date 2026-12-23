@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { m } from 'motion-v';
+import { SPRING_SNAPPY } from '@/lib/motion';
 import {
   Search, RefreshCw, FolderOpen, Clock, LayoutGrid, List,
   FolderPlus, LayoutTemplate, Upload, BookOpen, ArrowUpDown,
@@ -296,11 +298,18 @@ onMounted(() => {
                 type="button"
                 aria-label="卡片视图"
                 data-testid="btn-view-grid"
-                class="inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
-                :class="viewMode === 'grid' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-subtle hover:text-fg'"
+                class="relative inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
+                :class="viewMode === 'grid' ? 'text-action' : 'text-fg-subtle hover:text-fg'"
                 @click="viewMode = 'grid'"
               >
-                <LayoutGrid class="size-4" />
+                <m.span
+                  v-if="viewMode === 'grid'"
+                  layout-id="projects-view-pill"
+                  :transition="SPRING_SNAPPY"
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+                />
+                <LayoutGrid class="relative z-10 size-4" />
               </button>
             </UiTooltip>
             <UiTooltip content="列表视图">
@@ -308,11 +317,18 @@ onMounted(() => {
                 type="button"
                 aria-label="列表视图"
                 data-testid="btn-view-list"
-                class="inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
-                :class="viewMode === 'list' ? 'bg-surface text-action cv-shadow-card' : 'text-fg-subtle hover:text-fg'"
+                class="relative inline-flex h-7 w-7.5 items-center justify-center rounded transition-colors cursor-pointer"
+                :class="viewMode === 'list' ? 'text-action' : 'text-fg-subtle hover:text-fg'"
                 @click="viewMode = 'list'"
               >
-                <List class="size-4" />
+                <m.span
+                  v-if="viewMode === 'list'"
+                  layout-id="projects-view-pill"
+                  :transition="SPRING_SNAPPY"
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-0 rounded bg-surface cv-shadow-card"
+                />
+                <List class="relative z-10 size-4" />
               </button>
             </UiTooltip>
           </div>
@@ -389,14 +405,16 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- Card Grid View (4 columns on 1080P full-screen) -->
+        <!-- Card Grid View (4 columns on 1080P full-screen; bounded FLIP <= 60 items) -->
         <div
           v-else-if="viewMode === 'grid'"
-          class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+          class="cv-view-enter grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
         >
-          <article
+          <m.article
             v-for="project in filteredProjects"
             :key="project.id"
+            :layout="filteredProjects.length <= 60 ? 'position' : false"
+            :transition="SPRING_SNAPPY"
             :data-project-id="project.id"
             class="group flex flex-col justify-between rounded-lg border bg-surface p-4 cv-shadow-card transition-colors duration-100 hover:border-border-strong"
             :class="
@@ -456,7 +474,7 @@ onMounted(() => {
                 @open="handleOpen"
               />
             </div>
-          </article>
+          </m.article>
         </div>
 
         <!-- Compact Table View (TanStack Table v9) -->

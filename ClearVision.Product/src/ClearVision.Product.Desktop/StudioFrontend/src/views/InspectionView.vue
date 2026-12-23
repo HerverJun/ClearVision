@@ -334,6 +334,7 @@ onBeforeUnmount(() => {
             :error="inspectionStore.resultImageError"
             :outcome-label="inspectionStore.latestResult?.outcomeLabel ?? null"
             :outcome-tone="inspectionStore.latestResult?.outcomeTone ?? null"
+            :result-key="inspectionStore.latestResult ? `${inspectionStore.latestResult.id}:${inspectionStore.latestResult.timestamp}` : null"
           />
         </SplitterPanel>
 

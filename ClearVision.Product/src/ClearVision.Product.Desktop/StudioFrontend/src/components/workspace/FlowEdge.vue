@@ -31,6 +31,15 @@ const labelY = computed(() => pathData.value[2]);
 
 const isIncompatible = computed(() => props.data?.isCompatible === false);
 const isReadOnly = computed(() => Boolean(overlay?.readOnly.value));
+const isFlowing = computed(() => {
+  if (isIncompatible.value) return false;
+  const statuses = overlay?.nodeRuntimeStatuses.value;
+  if (!statuses) return false;
+  return (
+    statuses.get(props.source)?.state === 'running' ||
+    statuses.get(props.target)?.state === 'running'
+  );
+});
 const isActive = computed(() => Boolean(props.selected) || hovered.value);
 const activeHoveredNodeId = computed(() =>
   overlay?.activeConnection.value ? null : (overlay?.hoveredNodeId.value ?? null)
@@ -96,6 +105,17 @@ function handleDeleteEdge(): void {
       :id="id"
       :path="edgePath"
       :style="computedEdgeStyle"
+    />
+
+    <path
+      v-if="isFlowing"
+      :d="edgePath"
+      fill="none"
+      stroke="var(--cv-info)"
+      stroke-width="2.6"
+      stroke-linecap="round"
+      class="cv-edge-flow-overlay"
+      data-testid="flow-edge-active-stream"
     />
   </g>
 

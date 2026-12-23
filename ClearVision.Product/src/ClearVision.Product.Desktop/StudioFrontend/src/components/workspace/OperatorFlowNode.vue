@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { Handle, Position, type NodeProps } from '@vue-flow/core';
 import {
   AlertCircle,
@@ -144,6 +144,34 @@ function formatDurationBadge(ms?: number | null): string {
   return `${Math.round(ms)}ms`;
 }
 
+const flashTone = ref<'ok' | 'ng' | null>(null);
+let flashTimer: number | null = null;
+
+function clearFlashTimer(): void {
+  if (flashTimer !== null) {
+    window.clearTimeout(flashTimer);
+    flashTimer = null;
+  }
+}
+
+watch(
+  () => runtimeStatus.value?.state,
+  (next, prev) => {
+    clearFlashTimer();
+    if (prev === 'running' && (next === 'success' || next === 'error')) {
+      flashTone.value = next === 'success' ? 'ok' : 'ng';
+      flashTimer = window.setTimeout(() => {
+        flashTone.value = null;
+        flashTimer = null;
+      }, 420);
+      return;
+    }
+    flashTone.value = null;
+  }
+);
+
+onBeforeUnmount(clearFlashTimer);
+
 const cardStateClass = computed(() => {
   if (props.selected) {
     return 'border-action ring-2 ring-action/25 cv-shadow-float';
@@ -161,10 +189,17 @@ const cardStateClass = computed(() => {
 <template>
   <div
     class="cv-vf-node group relative w-[212px] rounded-[10px] border bg-surface text-fg transition-[border-color,box-shadow,opacity] duration-150 select-none"
-    :class="[cardStateClass, data.disabled && 'opacity-60 border-dashed']"
+    :class="[
+      cardStateClass,
+      data.disabled && 'opacity-60 border-dashed',
+      runtimeStatus?.state === 'running' && 'cv-node-running',
+      flashTone === 'ok' && 'cv-node-flash-ok',
+      flashTone === 'ng' && 'cv-node-flash-ng',
+    ]"
     :data-testid="`flow-node-${id}`"
     :data-operator-type="data.operatorType"
     :data-expanded="isExpanded ? 'true' : 'false'"
+    :data-runtime-state="runtimeStatus?.state ?? 'idle'"
     @dblclick.stop="overlay?.onRunNode(id)"
   >
     <!-- n8n 风格悬停/选中快捷操作浮条（底部留透明热区，防鼠标移动闪烁） -->
