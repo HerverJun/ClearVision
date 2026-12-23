@@ -109,7 +109,7 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-6 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] max-h-[88vh] w-[min(440px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[10px] border border-border bg-surface p-6 cv-shadow-float focus:outline-none"
         data-testid="change-password-dialog"
       >
         <div class="flex items-start justify-between gap-3">

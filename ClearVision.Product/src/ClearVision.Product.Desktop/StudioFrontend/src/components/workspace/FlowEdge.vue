@@ -62,9 +62,9 @@ const edgeTraceState = computed<'direct' | 'dimmed' | 'normal'>(() =>
 
 const computedEdgeStyle = computed(() => {
   const base = (props.style ?? {}) as Record<string, unknown>;
-  const baseStroke = typeof base.stroke === 'string' ? base.stroke : '#748294';
+  const baseStroke = typeof base.stroke === 'string' ? base.stroke : 'var(--cv-port-neutral, #748294)';
   const stroke = isIncompatible.value
-    ? '#d12f3f'
+    ? 'var(--cv-ng)'
     : isActive.value
       ? 'var(--cv-action)'
       : baseStroke;

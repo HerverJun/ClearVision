@@ -16,7 +16,10 @@ declare module '@/engine/shared/operatorVisuals.js' {
 }
 
 declare module '@/engine/shared/operatorDisplayNames.js' {
-  export function getOperatorTypeDisplayName(type: string, fallback?: string): string;
+  export function getOperatorTypeDisplayName(
+    type: string,
+    options?: string | { fallback?: string; includeType?: boolean }
+  ): string;
 }
 
 declare module '@/engine/shared/operatorSearch.js' {

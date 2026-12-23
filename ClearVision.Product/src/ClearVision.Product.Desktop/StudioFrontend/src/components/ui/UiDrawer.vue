@@ -75,6 +75,7 @@ const widthClass = computed(() => {
               <DialogDescription v-if="description" class="mt-0.5 text-xs text-fg-muted">
                 {{ description }}
               </DialogDescription>
+              <DialogDescription v-else class="sr-only">{{ title }}</DialogDescription>
             </slot>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">

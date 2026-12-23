@@ -446,6 +446,7 @@ onUnmounted(() => {
       @open-final-decision="openSnapshotDialog('finalDecision')"
       @fit-canvas="canvasHostRef?.fitToView()" @export-json="handleExportCurrent"
       @open-runtime-package-export="runtimePackageDialogOpen = true"
+      @go-inspection="activeProjectId && router.push({ name: 'inspection', query: { projectId: activeProjectId } })"
       @toggle-inspector="toggleInspectorPanel" @toggle-preview="togglePreviewPanel"
       @toggle-focus-mode="toggleFocusMode"
       @reload="requestReloadProject" @preview="handlePreviewNode()" @save="handleSave"

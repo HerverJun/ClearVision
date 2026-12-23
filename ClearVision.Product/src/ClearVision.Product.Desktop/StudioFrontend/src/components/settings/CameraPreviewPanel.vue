@@ -132,7 +132,7 @@ const frameMetaText = computed(() => {
       </div>
 
       <div
-        class="relative flex min-h-[280px] flex-1 items-center justify-center overflow-hidden rounded-md border border-border bg-bg"
+        class="relative flex min-h-[280px] flex-1 items-center justify-center overflow-hidden rounded-md border border-border bg-stage-canvas"
       >
         <img
           v-if="activeFrameForBinding"

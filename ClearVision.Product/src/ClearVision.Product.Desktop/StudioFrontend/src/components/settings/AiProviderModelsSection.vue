@@ -256,6 +256,7 @@ function handleSaveModelOptions(model: AiModelItem): void {
               <span class="flex items-center gap-2 min-w-0">
                 <input
                   type="checkbox"
+                  class="accent-action cursor-pointer"
                   :checked="existingModelIds.has(item.id.toLowerCase()) || selectedDiscovered.includes(item.id)"
                   :disabled="existingModelIds.has(item.id.toLowerCase())"
                   :data-testid="`ai-discover-check-${item.id}`"
@@ -312,6 +313,7 @@ function handleSaveModelOptions(model: AiModelItem): void {
           <div class="flex items-center gap-2 min-w-0">
             <input
               type="checkbox"
+              class="accent-action cursor-pointer"
               :checked="m.isEnabled !== false"
               :disabled="!canUpdate || mutating"
               :aria-label="`启用 ${m.model}`"
@@ -330,7 +332,7 @@ function handleSaveModelOptions(model: AiModelItem): void {
               </div>
               <div
                 v-if="lastTestResultById[m.id]"
-                class="mt-0.5 text-[11px]"
+                class="mt-0.5 text-[11px] break-words"
                 :class="lastTestResultById[m.id].connectionOk ? 'text-ok-soft-fg' : 'text-ng-soft-fg'"
                 :data-testid="`ai-model-test-result-${m.id}`"
               >

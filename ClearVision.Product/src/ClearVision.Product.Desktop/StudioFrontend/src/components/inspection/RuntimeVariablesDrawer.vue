@@ -425,11 +425,11 @@ async function handleResetAll(): Promise<void> {
       </div>
 
       <!-- Current vs Initial Comparison -->
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-toolbar/55 px-2.5 py-1.5 text-xs">
-        <div class="text-fg-muted">
+      <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md bg-toolbar/55 px-2.5 py-1.5 text-xs">
+        <div class="min-w-0 break-all text-fg-muted">
           当前值：<strong class="font-mono text-fg tabular-nums">{{ formatGlobalVariableValue(item.value) }}</strong>
         </div>
-        <div v-if="getInitialValueDisplay(item).hasInitial" class="text-[11px] text-fg-subtle">
+        <div v-if="getInitialValueDisplay(item).hasInitial" class="min-w-0 break-all text-[11px] text-fg-subtle">
           <template v-if="getInitialValueDisplay(item).differs">
             初值：<span class="font-mono text-fg-muted tabular-nums">{{ getInitialValueDisplay(item).text }}</span>
           </template>

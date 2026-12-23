@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { Activity, AlertTriangle, Radio, RefreshCw, Search, Server, Timer } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useStationsStore } from '@/stores/stations';
@@ -17,6 +18,7 @@ import type {
   StationFleetFilter,
 } from '@/types/stations';
 
+const router = useRouter();
 const auth = useAuthStore();
 const stationsStore = useStationsStore();
 
@@ -360,6 +362,7 @@ onBeforeUnmount(() => {
       :can-create-test-packages="canCreateTestPackages"
       @update:open="handleDrawerOpenChange"
       @refresh="stationsStore.selectedStationId && handleSelectStation(stationsStore.selectedStationId)"
+      @open-results="(stationId) => { drawerOpen = false; void router.push({ name: 'results', query: { stationId } }); }"
       @refresh-packages="handleRefreshPackages"
       @send-command="handleSendDirectCommand"
       @request-confirm="handleRequestConfirm"

@@ -163,11 +163,11 @@ const defectOptions = computed<UiSelectOption[]>(() =>
     <!-- 条件筛选行 -->
     <div class="mt-2.5 flex flex-wrap items-end gap-2.5">
       <!-- 工程 / 工站选择器 -->
-      <label v-if="filters.source === 'project'" class="flex flex-col gap-1 min-w-[210px]">
+      <label v-if="filters.source === 'project'" class="flex min-w-[210px] max-w-[300px] flex-col gap-1">
         <span class="text-xs font-medium text-fg-muted">目标工程</span>
         <select
           :value="filters.projectId"
-          :class="nativeSelectCls"
+          :class="[nativeSelectCls, 'w-full min-w-0']"
           data-testid="filter-project-select"
           @change="emit('update:projectId', ($event.target as HTMLSelectElement).value)"
         >

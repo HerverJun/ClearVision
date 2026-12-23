@@ -272,7 +272,7 @@ async function handleApply(): Promise<void> {
         data-testid="final-decision-dialog"
         :data-project-id="projectId"
       >
-        <div class="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div class="flex items-center gap-2.5">
             <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
               <ShieldCheck class="size-4" />
@@ -298,7 +298,7 @@ async function handleApply(): Promise<void> {
           </button>
         </div>
 
-        <div class="grid gap-3.5 overflow-y-auto px-5 py-4">
+        <div class="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto px-5 py-4">
           <div v-if="requestError" class="flex items-start gap-2 rounded-md border border-ng/30 bg-ng-soft px-3 py-2 text-xs text-ng-soft-fg" role="alert" data-testid="decision-request-error">
             <AlertCircle class="mt-0.5 size-3.5 shrink-0 text-ng" />
             <span>{{ requestError }}</span>
@@ -326,7 +326,7 @@ async function handleApply(): Promise<void> {
             </ul>
           </div>
 
-          <div class="grid gap-1.5">
+          <div class="grid min-w-0 grid-cols-1 gap-1.5">
             <div class="flex items-center justify-between gap-2">
               <label for="decision-source-select" class="text-xs font-medium text-fg-muted">最终判定来源绑定</label>
               <UiButton type="button" variant="ghost" size="xs" :disabled="readOnly || validating || !bindingDraft" data-testid="decision-clear-btn" @click="handleClearBinding">
@@ -335,7 +335,7 @@ async function handleApply(): Promise<void> {
             </div>
             <select
               id="decision-source-select" :value="selectedCandidateKey" :disabled="readOnly || validating"
-              data-testid="decision-source-select" :class="SELECT_LG_CLASS"
+              data-testid="decision-source-select" :class="[SELECT_LG_CLASS, 'w-full min-w-0 max-w-full']"
               @change="handleSourceChange(($event.target as HTMLSelectElement).value)"
             >
               <option value="">不绑定 / 请选择算子输出端口</option>
@@ -427,7 +427,7 @@ async function handleApply(): Promise<void> {
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-2 border-t border-border px-5 py-3.5">
+        <div class="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-5 py-3.5">
           <UiButton type="button" variant="secondary" size="sm" :disabled="validating" data-testid="decision-validate-btn" @click="handleValidateOnly">
             <Loader2 v-if="validating" class="size-3.5 animate-spin" /><span>{{ validating ? '校验中...' : '校验配置' }}</span>
           </UiButton>

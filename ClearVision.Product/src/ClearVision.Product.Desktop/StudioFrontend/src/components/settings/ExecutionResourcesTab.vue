@@ -85,8 +85,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-5xl flex-col gap-5" data-testid="execution-resources-tab">
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+  <div class="flex flex-col gap-4" data-testid="execution-resources-tab">
+    <header class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-4 cv-shadow-card">
       <div>
         <h2 class="text-base font-semibold text-fg">设备资源 Profile</h2>
         <p class="mt-0.5 text-xs text-fg-muted">

@@ -93,10 +93,10 @@ export interface GlobalVariableTypeMeta {
 }
 
 export const GLOBAL_VARIABLE_TYPE_META: Readonly<Record<GlobalVariableValueType, GlobalVariableTypeMeta>> = {
-  String: { valueType: 'String', label: '文本', shortLabel: 'Str', color: '#64748b' },
-  Int64: { valueType: 'Int64', label: '整数', shortLabel: 'Int', color: '#3e7ca3' },
-  Double: { valueType: 'Double', label: '小数', shortLabel: 'Dbl', color: '#c27b2b' },
-  Boolean: { valueType: 'Boolean', label: '布尔', shortLabel: 'Bool', color: '#b6453c' },
+  String: { valueType: 'String', label: '文本', shortLabel: 'Str', color: 'var(--cv-port-neutral, #64748b)' },
+  Int64: { valueType: 'Int64', label: '整数', shortLabel: 'Int', color: 'var(--cv-port-geom, #3e7ca3)' },
+  Double: { valueType: 'Double', label: '小数', shortLabel: 'Dbl', color: 'var(--cv-port-detect, #c27b2b)' },
+  Boolean: { valueType: 'Boolean', label: '布尔', shortLabel: 'Bool', color: 'var(--cv-port-bool, #b6453c)' },
 };
 
 export const GLOBAL_VARIABLE_CONVERSION_LABELS: Readonly<Record<GlobalVariableConversionMode, string>> = {

@@ -4,6 +4,7 @@ import { DialogDescription, DialogTitle } from 'reka-ui';
 import {
   FileText,
   FlaskConical,
+  History,
   PackageCheck,
   Play,
   Radio,
@@ -79,6 +80,7 @@ const testPackageOptions = computed<UiSelectOption[]>(() =>
 const emit = defineEmits<{
   'update:open': [value: boolean];
   refresh: [];
+  'open-results': [stationId: string];
   'refresh-packages': [];
   'send-command': [payload: { commandType: StationCommandType; payloadJson?: string }];
   'request-confirm': [request: StationConfirmActionRequest];
@@ -180,6 +182,16 @@ function triggerHighRisk(
     </template>
 
     <template #header-actions>
+      <UiButton
+        v-if="station?.stationId"
+        variant="ghost"
+        size="xs"
+        data-testid="btn-station-open-results"
+        @click="emit('open-results', station.stationId)"
+      >
+        <History class="size-3" />
+        <span>历史追溯</span>
+      </UiButton>
       <UiButton variant="secondary" size="xs" :disabled="loadingDetail" @click="emit('refresh')">
         <RefreshCw class="size-3" :class="loadingDetail && 'animate-spin'" />
         <span>刷新</span>

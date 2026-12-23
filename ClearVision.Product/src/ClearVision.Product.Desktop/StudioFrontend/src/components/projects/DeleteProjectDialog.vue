@@ -113,16 +113,16 @@ async function handleConfirmDelete(): Promise<void> {
         </div>
 
         <div v-if="project" class="mt-4 grid gap-3">
-          <dl class="grid gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">工程名称</dt>
-              <dd class="truncate font-semibold text-fg" data-testid="delete-project-name">
+          <dl class="grid grid-cols-1 gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
+            <div class="flex min-w-0 items-center justify-between gap-2">
+              <dt class="shrink-0 text-fg-subtle">工程名称</dt>
+              <dd class="min-w-0 truncate font-semibold text-fg" :title="project.name" data-testid="delete-project-name">
                 {{ project.name }}
               </dd>
             </div>
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">工程 ID</dt>
-              <dd class="truncate font-mono text-xs text-fg-muted" data-testid="delete-project-id">
+            <div class="flex min-w-0 items-center justify-between gap-2">
+              <dt class="shrink-0 text-fg-subtle">工程 ID</dt>
+              <dd class="min-w-0 truncate font-mono text-xs text-fg-muted" :title="project.id" data-testid="delete-project-id">
                 {{ project.id }}
               </dd>
             </div>
