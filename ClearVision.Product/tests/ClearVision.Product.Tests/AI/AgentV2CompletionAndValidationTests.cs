@@ -421,7 +421,8 @@ public sealed class AgentV2CompletionAndValidationTests
             var doneEv = events.Last(e => e.Kind == "done");
             using var doneDoc = JsonDocument.Parse(JsonSerializer.Serialize(doneEv.Data));
             doneDoc.RootElement.GetProperty("completionStatus").GetString().Should().Be(AgentV2CompletionStatus.MaxIterationsReached);
-            doneDoc.RootElement.GetProperty("completionNotice").GetString().Should().Contain("上限");
+            doneDoc.RootElement.GetProperty("toolIterationsUsed").GetInt32().Should().Be(1);
+            doneDoc.RootElement.GetProperty("completionNotice").GetString().Should().Contain("1/1 步");
             doneDoc.RootElement.GetProperty("assistantText").GetString().Should().Contain("已完成收口总结");
 
             // 3. 验证切换模型会自动重置 AgentSession 并发出同步提示

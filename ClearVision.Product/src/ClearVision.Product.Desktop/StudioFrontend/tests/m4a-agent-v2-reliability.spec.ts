@@ -171,6 +171,12 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     expect(wrapper.get('[data-testid="agent-flow-action-bar"]').text()).toContain('生成于另一工程');
     wrapper.unmount();
 
+    const plainDone = mount(AgentMessageCard, {
+      props: { turn: { ...turn, steps: [], runs: [], parameterChanges: [], images: [], flow: null, completionStatus: 'completed', completionNotice: null, text: '纯文本回复' }, canEditProject: true, canUndo: false, applying: false, undoing: false, streaming: false, hasActiveProject: false },
+    });
+    expect(plainDone.text()).not.toContain('准备中');
+    plainDone.unmount();
+
     // 跨工程应用取消确认时不发起 PUT
     const workspace = useWorkspaceStore();
     workspace.currentProject = makeProject('proj-cur', 1, { operators: [], connections: [] });
@@ -220,10 +226,15 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     store.sessionId = 'sess-drop';
     let cancelCalls = 0;
     let streamCalls = 0;
+    let releaseSecondCancel = (): void => {};
     const enc = new TextEncoder();
     vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/cancel')) { cancelCalls += 1; return Promise.resolve(json({ cancelled: true })); }
+      if (url.endsWith('/cancel')) {
+        cancelCalls += 1;
+        if (cancelCalls === 2) return new Promise<Response>((resolve) => { releaseSecondCancel = () => resolve(json({ cancelled: true })); });
+        return Promise.resolve(json({ cancelled: true }));
+      }
       if (url.endsWith('/chat/stream')) {
         streamCalls += 1;
         if (streamCalls === 1) {
@@ -238,7 +249,11 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     await flushPromises();
     expect([t?.status, t?.errorMessage.includes('流式响应意外中断'), t?.errorMessage.includes('无法连接本地服务'), cancelCalls]).toEqual(['error', true, false, 1]);
     t!.errorMessage = '当前会话正在运行中，请等待完成或先点击停止。';
-    const retried = await store.retryTurn(t!.id);
-    expect([cancelCalls, retried?.status, retried?.text]).toEqual([2, 'done', '重试成功']);
+    const firstRetry = store.retryTurn(t!.id);
+    const secondRetry = store.retryTurn(t!.id);
+    expect(store.streaming).toBe(true);
+    releaseSecondCancel();
+    const [retried, ignored] = await Promise.all([firstRetry, secondRetry]);
+    expect([cancelCalls, streamCalls, ignored, retried?.status, retried?.text]).toEqual([2, 2, null, 'done', '重试成功']);
   });
 });

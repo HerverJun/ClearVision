@@ -33,7 +33,11 @@ public sealed class AgentV2TurnExecutionTracker
     internal void BeginModelCall(bool hasTools)
     {
         ModelCallCount++;
-        // 若进入新一次模型调用，说明上一轮工具调用已经执行完毕
+        // 若进入新一次模型调用且上一轮发出了工具调用，说明上一轮工具调用已真实执行完毕
+        if (HasUnexecutedFunctionCalls)
+        {
+            ToolRoundCount++;
+        }
         HasUnexecutedFunctionCalls = false;
         LastFinishReason = null;
         LastPassText = string.Empty;
@@ -49,7 +53,6 @@ public sealed class AgentV2TurnExecutionTracker
         LastPassText = passText;
         if (emittedFunctionCalls)
         {
-            ToolRoundCount++;
             HasUnexecutedFunctionCalls = true;
         }
     }
