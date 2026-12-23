@@ -15,7 +15,9 @@ import {
 } from 'lucide-vue-next';
 import AgentExecutionTimeline from '@/components/ai/AgentExecutionTimeline.vue';
 import UiButton from '@/components/ui/UiButton.vue';
-import { renderSafeMarkdown, roleLabel } from '@/lib/agentV2Format';
+import { roleLabel } from '@/lib/agentV2Format';
+import { handleMarkdownCopyClick, renderSafeMarkdown } from '@/lib/agentV2Markdown';
+import '@/styles/ai-markdown.css';
 import { resolveTurnPresentation } from '@/lib/agentV2Timeline';
 import type { AgentV2LightboxImage, AgentV2Turn, AgentV2TurnImage } from '@/types/agentV2';
 
@@ -254,6 +256,7 @@ function openUserAttachment(): void {
       <div
         class="cv-aiv2-markdown min-w-0 max-w-full break-words text-[13px] leading-relaxed text-fg"
         data-testid="agent-markdown-body"
+        @click="handleMarkdownCopyClick"
         v-html="renderedFinalMarkdown"
       />
     </div>
@@ -488,56 +491,3 @@ function openUserAttachment(): void {
     </div>
   </article>
 </template>
-
-<style scoped>
-.cv-aiv2-markdown {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-md-p) {
-  margin: 0 0 0.45rem;
-  overflow-wrap: anywhere;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-md-p:last-child) {
-  margin-bottom: 0;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-md-heading) {
-  margin: 0.6rem 0 0.3rem;
-  font-weight: 600;
-  color: var(--cv-fg);
-  overflow-wrap: anywhere;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-md-list) {
-  margin: 0.25rem 0 0.5rem;
-  padding-left: 1.25rem;
-  overflow-wrap: anywhere;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-inline-code) {
-  border-radius: 4px;
-  background: var(--cv-surface-2);
-  padding: 0.08rem 0.35rem;
-  font-family: var(--cv-font-mono);
-  font-size: 0.9em;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-code-block) {
-  margin: 0.45rem 0;
-  max-width: 100%;
-  overflow-x: auto;
-  border-radius: 6px;
-  border: 1px solid var(--cv-border);
-  background: var(--cv-toolbar);
-  padding: 0.7rem 0.9rem;
-  font-family: var(--cv-font-mono);
-  font-size: 13px;
-  line-height: 1.55;
-}
-.cv-aiv2-markdown :deep(.cv-aiv2-code-lang) {
-  display: block;
-  margin-bottom: 0.3rem;
-  font-size: 12px;
-  color: var(--cv-fg-subtle);
-  text-transform: uppercase;
-}
-</style>

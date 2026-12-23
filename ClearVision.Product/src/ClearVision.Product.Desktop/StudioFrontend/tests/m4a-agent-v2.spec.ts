@@ -4,7 +4,8 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { flushPromises, mount } from '@vue/test-utils';
 import { fetchAgentV2ImageBlobUrl } from '@/lib/agentV2Client';
 import { ApiError, syncApiSessionBinding } from '@/lib/apiClient';
-import { computeCanvasFlowHash, renderSafeMarkdown } from '@/lib/agentV2Format';
+import { computeCanvasFlowHash } from '@/lib/agentV2Format';
+import { closeUnbalancedFences, handleMarkdownCopyClick, renderSafeMarkdown } from '@/lib/agentV2Markdown';
 import { Capabilities } from '@/lib/permissions';
 import { useAiAgentStore } from '@/stores/aiAgent';
 import { useAuthStore } from '@/stores/auth';
@@ -191,5 +192,39 @@ describe('M4A-2 AI Agent V2 contracts', () => {
     expect([applied.appliedRevision, projectsStore.projects[0]?.persistenceRevision, store.canUndoTurn('a-1'), putBodies[1]?.expectedPersistenceRevision]).toEqual([6, 6, true, 5]);
     expect(await store.undoAppliedTurn('a-1')).toBe(true);
     expect([putBodies[2]?.expectedPersistenceRevision, (workspace.currentProject?.flow?.operators[0] as Record<string, unknown>)?.id]).toEqual([6, 'op-before']);
+  });
+
+  it('renders GFM tables/quotes safely, stabilizes unbalanced streaming fences, disables external links/images, and copies code blocks', async () => {
+    const unbalanced = closeUnbalancedFences('步骤说明：\n```json\n{"threshold": 120}');
+    expect(unbalanced.endsWith('\n```')).toBe(true);
+
+    const html = renderSafeMarkdown([
+      '| 参数 | 调整前 | 调整后 |',
+      '| --- | --- | --- |',
+      '| Threshold | 100 | 128 |',
+      '',
+      '> 建议保持背景对比度稳定',
+      '',
+      '[外部链接](https://evil.example) ![外图](https://evil.example/a.png)',
+      '',
+      '```json',
+      '{"minArea": 250}',
+    ].join('\n'));
+
+    expect(html).toContain('cv-aiv2-md-table-wrap');
+    expect(html).toContain('cv-aiv2-md-quote');
+    expect(html).not.toContain('<a ');
+    expect(html).not.toContain('<img ');
+    expect(html).toContain('data-cv-copy-code="1"');
+    expect(html).toContain('{&quot;minArea&quot;: 250}');
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const copyBtn = host.querySelector('[data-cv-copy-code]') as HTMLButtonElement;
+    await handleMarkdownCopyClick({ target: copyBtn } as unknown as MouseEvent);
+    expect(writeText).toHaveBeenCalledWith('{"minArea": 250}');
+    expect(copyBtn.dataset.copied).toBe('true');
   });
 });

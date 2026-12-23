@@ -10,7 +10,9 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-vue-next';
-import { formatOutputsSummary, renderSafeMarkdown, roleLabel } from '@/lib/agentV2Format';
+import { formatOutputsSummary, roleLabel } from '@/lib/agentV2Format';
+import { handleMarkdownCopyClick, renderSafeMarkdown } from '@/lib/agentV2Markdown';
+import '@/styles/ai-markdown.css';
 import type {
   AgentV2SandboxRun,
   AgentV2TimelineItem,
@@ -134,6 +136,7 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
               <div v-else-if="item.kind === 'text'" class="min-w-0" data-testid="timeline-narrative">
                 <div
                   class="cv-aiv2-markdown cv-aiv2-markdown-compact min-w-0 max-w-full break-words text-xs leading-relaxed text-fg-muted"
+                  @click="handleMarkdownCopyClick"
                   v-html="renderSafeMarkdown(item.text)"
                 />
               </div>
@@ -305,27 +308,3 @@ function isErrorNode(item: AgentV2TimelineItem): boolean {
     </div>
   </section>
 </template>
-
-<style scoped>
-.cv-aiv2-markdown-compact {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-.cv-aiv2-markdown-compact :deep(.cv-aiv2-md-p) {
-  margin: 0 0 0.3rem;
-}
-.cv-aiv2-markdown-compact :deep(.cv-aiv2-md-p:last-child) {
-  margin-bottom: 0;
-}
-.cv-aiv2-markdown-compact :deep(.cv-aiv2-md-list) {
-  margin: 0.2rem 0 0.3rem;
-  padding-left: 1.1rem;
-}
-.cv-aiv2-markdown-compact :deep(.cv-aiv2-inline-code) {
-  border-radius: 3px;
-  background: var(--cv-surface-2);
-  padding: 0.05rem 0.28rem;
-  font-family: var(--cv-font-mono);
-  font-size: 0.9em;
-}
-</style>
