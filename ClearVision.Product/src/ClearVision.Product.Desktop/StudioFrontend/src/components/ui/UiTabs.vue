@@ -60,19 +60,23 @@ const emit = defineEmits<{
         :data-testid="item.testId"
         :class="
           cn(
-            'inline-flex items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25 disabled:opacity-45 disabled:cursor-not-allowed',
-            fullWidth && 'flex-1',
+            'inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action/25 disabled:opacity-45 disabled:cursor-not-allowed',
+            fullWidth && 'min-w-0 flex-1',
             variant === 'segmented'
-              ? 'h-full rounded px-3 text-fg-muted hover:text-fg data-[state=active]:bg-surface data-[state=active]:text-action data-[state=active]:cv-shadow-card'
-              : 'h-9.5 border-b-2 border-transparent px-3 text-fg-muted hover:text-fg data-[state=active]:border-action data-[state=active]:bg-surface data-[state=active]:text-action-soft-fg',
+              ? fullWidth
+                ? 'h-full rounded px-2 text-fg-muted hover:text-fg data-[state=active]:bg-surface data-[state=active]:text-action data-[state=active]:cv-shadow-card'
+                : 'h-full rounded px-3 text-fg-muted hover:text-fg data-[state=active]:bg-surface data-[state=active]:text-action data-[state=active]:cv-shadow-card'
+              : fullWidth
+                ? 'h-9.5 border-b-2 border-transparent px-1.5 text-xs text-fg-muted hover:text-fg data-[state=active]:border-action data-[state=active]:bg-surface data-[state=active]:text-action-soft-fg'
+                : 'h-9.5 border-b-2 border-transparent px-3 text-fg-muted hover:text-fg data-[state=active]:border-action data-[state=active]:bg-surface data-[state=active]:text-action-soft-fg',
             item.activeClass
           )
         "
         @click="!item.disabled && item.value !== modelValue && emit('update:modelValue', item.value)"
       >
         <component :is="item.icon" v-if="item.icon" class="size-3.5 shrink-0" />
-        <span>{{ item.label }}</span>
-        <span v-if="item.count !== undefined" class="tabular-nums opacity-80">({{ item.count }})</span>
+        <span class="truncate">{{ item.label }}</span>
+        <span v-if="item.count !== undefined" class="shrink-0 text-[11px] tabular-nums opacity-80">({{ item.count }})</span>
       </TabsTrigger>
     </TabsList>
   </TabsRoot>

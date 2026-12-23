@@ -100,22 +100,22 @@ function formatConfidence(score: number | null | undefined): string {
     data-testid="analysis-cards-list"
   >
     <!-- Session Statistics Strip -->
-    <div class="grid shrink-0 grid-cols-4 gap-1.5 border-b border-border bg-toolbar/70 px-3.5 py-2.5 text-center tabular-nums">
-      <div class="rounded-md border border-border/70 bg-surface px-2 py-1.5">
-        <div class="text-xs text-fg-subtle">总数</div>
-        <div class="mt-0.5 font-mono text-base font-bold text-fg">{{ stats.total }}</div>
+    <div class="grid shrink-0 grid-cols-4 gap-1.5 border-b border-border bg-toolbar/70 px-3 py-2 text-center tabular-nums">
+      <div class="min-w-0 overflow-hidden rounded-md border border-border/70 bg-surface px-1 py-1.5" :title="`总数: ${stats.total}`">
+        <div class="truncate text-[11px] text-fg-subtle">总数</div>
+        <div class="mt-0.5 truncate font-mono text-sm font-bold leading-tight text-fg">{{ stats.total }}</div>
       </div>
-      <div class="rounded-md border border-border/70 bg-surface px-2 py-1.5">
-        <div class="text-xs text-fg-subtle">OK</div>
-        <div class="mt-0.5 font-mono text-base font-bold text-ok-soft-fg">{{ stats.ok }}</div>
+      <div class="min-w-0 overflow-hidden rounded-md border border-border/70 bg-surface px-1 py-1.5" :title="`OK: ${stats.ok}`">
+        <div class="truncate text-[11px] text-fg-subtle">OK</div>
+        <div class="mt-0.5 truncate font-mono text-sm font-bold leading-tight text-ok-soft-fg">{{ stats.ok }}</div>
       </div>
-      <div class="rounded-md border border-border/70 bg-surface px-2 py-1.5">
-        <div class="text-xs text-fg-subtle">NG</div>
-        <div class="mt-0.5 font-mono text-base font-bold text-ng-soft-fg">{{ stats.ng }}</div>
+      <div class="min-w-0 overflow-hidden rounded-md border border-border/70 bg-surface px-1 py-1.5" :title="`NG: ${stats.ng}`">
+        <div class="truncate text-[11px] text-fg-subtle">NG</div>
+        <div class="mt-0.5 truncate font-mono text-sm font-bold leading-tight text-ng-soft-fg">{{ stats.ng }}</div>
       </div>
-      <div class="rounded-md border border-border/70 bg-surface px-2 py-1.5">
-        <div class="text-xs text-fg-subtle">良率</div>
-        <div class="mt-0.5 font-mono text-base font-bold text-fg">{{ yieldPercentText }}</div>
+      <div class="min-w-0 overflow-hidden rounded-md border border-border/70 bg-surface px-1 py-1.5" :title="`良率: ${yieldPercentText}`">
+        <div class="truncate text-[11px] text-fg-subtle">良率</div>
+        <div class="mt-0.5 truncate font-mono text-sm font-bold leading-tight text-fg">{{ yieldPercentText }}</div>
       </div>
     </div>
 

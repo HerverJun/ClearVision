@@ -94,41 +94,46 @@ function focusNextIncompatibleEdge(): void {
 </script>
 
 <template>
-  <!-- 只读模式徽标 -->
+  <!-- 顶部提示层：只读徽标与不兼容连线告警互斥排版，窄画布下绝不互相遮挡 -->
   <div
-    v-if="readOnly"
-    class="pointer-events-none absolute top-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-info/35 bg-surface/95 px-2.5 py-1 text-xs font-medium text-info-soft-fg cv-shadow-card backdrop-blur-xs"
-    data-testid="canvas-readonly-badge"
+    v-if="readOnly || (activeDiagnostic && (incompatibleEdges?.length ?? 0) > 0)"
+    class="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2"
   >
-    <span class="size-1.5 rounded-full bg-info" />
-    <span>只读浏览模式</span>
-  </div>
-
-  <!-- 不兼容连线诊断提示条 -->
-  <div
-    v-if="activeDiagnostic && (incompatibleEdges?.length ?? 0) > 0"
-    class="absolute top-3 right-3 z-20 flex max-w-[min(540px,calc(100%-24px))] items-center gap-2 rounded-lg border border-ng/40 bg-surface/95 px-3 py-1.5 text-xs text-fg cv-shadow-card backdrop-blur-xs"
-    data-testid="canvas-incompatible-edges-banner"
-    role="alert"
-  >
-    <AlertTriangle class="size-3.5 shrink-0 text-ng" />
-    <span class="min-w-0 flex-1 truncate" :title="activeDiagnostic.message">
-      <strong class="font-semibold text-ng">不兼容连线 ({{ incompatibleEdges?.length }})：</strong>
-      <span>{{ activeDiagnostic.message }}</span>
-    </span>
-    <button
-      type="button"
-      data-testid="canvas-incompatible-edge-locate"
-      class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-ng hover:bg-ng-soft transition-colors cursor-pointer"
-      @click="focusNextIncompatibleEdge"
+    <div
+      v-if="readOnly"
+      class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-info/35 bg-surface/95 px-2.5 py-1 text-xs font-medium text-info-soft-fg cv-shadow-card backdrop-blur-xs"
+      data-testid="canvas-readonly-badge"
     >
-      {{ (incompatibleEdges?.length ?? 0) > 1 ? '定位下一条' : '定位连线' }}
-    </button>
+      <span class="size-1.5 rounded-full bg-info" />
+      <span>只读浏览模式</span>
+    </div>
+
+    <div
+      v-if="activeDiagnostic && (incompatibleEdges?.length ?? 0) > 0"
+      class="pointer-events-auto ml-auto flex min-w-0 max-w-[min(540px,100%)] items-center gap-2 rounded-lg border border-ng/40 bg-surface/95 px-3 py-1.5 text-xs text-fg cv-shadow-card backdrop-blur-xs"
+      data-testid="canvas-incompatible-edges-banner"
+      role="alert"
+    >
+      <AlertTriangle class="size-3.5 shrink-0 text-ng" />
+      <span class="min-w-0 flex-1 truncate" :title="activeDiagnostic.message">
+        <strong class="font-semibold text-ng">不兼容连线 ({{ incompatibleEdges?.length }})：</strong>
+        <span>{{ activeDiagnostic.message }}</span>
+      </span>
+      <button
+        type="button"
+        data-testid="canvas-incompatible-edge-locate"
+        class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-ng hover:bg-ng-soft transition-colors cursor-pointer"
+        @click="focusNextIncompatibleEdge"
+      >
+        {{ (incompatibleEdges?.length ?? 0) > 1 ? '定位下一条' : '定位连线' }}
+      </button>
+    </div>
   </div>
 
-  <!-- 底部悬浮工具条（撤销/重做 + 框选切换 + 缩放/适应 + 自动整理 + 小地图切换） -->
+  <!-- 底部悬浮工具条（层级 z-30 低于算子抽屉 z-[120]；开启小地图时预留右下空间防碰撞） -->
   <div
-    class="absolute left-3.5 bottom-3.5 z-[110] inline-flex items-center gap-0.5 rounded-xl border border-border bg-surface/95 p-1 backdrop-blur-sm cv-shadow-float"
+    class="absolute left-3.5 bottom-3.5 z-30 inline-flex items-center gap-0.5 rounded-xl border border-border bg-surface/95 p-1 backdrop-blur-sm cv-shadow-float overflow-x-auto [scrollbar-width:none]"
+    :class="showMinimap ? 'max-w-[calc(100%-214px)]' : 'max-w-[calc(100%-28px)]'"
     data-testid="canvas-zoom-controls"
   >
     <template v-if="!readOnly">

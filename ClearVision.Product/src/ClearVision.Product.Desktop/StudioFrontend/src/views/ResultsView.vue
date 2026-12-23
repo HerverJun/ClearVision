@@ -62,7 +62,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  resultsStore.clearDetailImage();
+  resultsStore.closeDetail();
+  resultsStore.closeCompareDialog();
 });
 
 async function handleSourceChange(source: ResultsDataSource): Promise<void> {
@@ -174,10 +175,12 @@ async function handleFindPreviousSuccess(target: ResultListRow): Promise<void> {
   if (target.source !== 'project' || !target.projectId) return;
   try {
     const refRes = await resultsStore.findPreviousSuccess(target.projectId, target.id);
+    if (!resultsStore.compareOpen || resultsStore.compareTarget?.key !== target.key) return;
     if (refRes.found && refRes.referenceSummary?.resultId) {
       await resultsStore.compareResults(target.projectId, refRes.referenceSummary.resultId, target.id);
     }
   } catch (err) {
+    if (!resultsStore.compareOpen || resultsStore.compareTarget?.key !== target.key) return;
     if (!isStaleSessionError(err)) pushToast(resultsStore.compareError || '基线对比失败', 'error');
   }
 }

@@ -96,11 +96,11 @@ function handleToggleTheme(): void {
     <header
       class="flex h-14 shrink-0 items-center justify-between gap-2.5 border-b border-border bg-surface px-4"
     >
-      <div class="flex items-center gap-3 min-w-0 shrink-0">
+      <div class="flex items-center gap-2 2xl:gap-3 min-w-0 flex-1">
         <!-- Brand -->
         <div class="flex items-center gap-2 select-none shrink-0">
-          <span class="max-w-36 2xl:max-w-52 truncate text-base font-bold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
-          <UiBadge tone="action" class="hidden 2xl:inline-flex font-semibold">Studio</UiBadge>
+          <span class="max-w-28 2xl:max-w-44 truncate text-base font-bold tracking-tight text-fg" data-testid="shell-brand-title">{{ brandTitle }}</span>
+          <UiBadge tone="action" class="hidden min-[1720px]:inline-flex font-semibold">Studio</UiBadge>
         </div>
 
         <!-- Primary Nav (Cinnabar outlined active sliding pill, zero dead routes) -->
@@ -167,7 +167,7 @@ function handleToggleTheme(): void {
 
         <div
           v-if="isWorkspaceActive && workspace.currentProject"
-          class="hidden xl:flex items-center gap-2 min-w-0 max-w-[200px] 2xl:max-w-[260px] border-l border-border pl-3"
+          class="hidden min-[1440px]:flex items-center gap-2 min-w-0 max-w-[160px] min-[1680px]:max-w-[220px] border-l border-border pl-3"
           data-testid="topbar-project-context"
         >
           <span
@@ -203,8 +203,8 @@ function handleToggleTheme(): void {
             @click="commandPaletteOpen = true"
           >
             <Search class="size-3.5 shrink-0" />
-            <span class="hidden 2xl:inline">快速跳转</span>
-            <kbd class="hidden 2xl:inline rounded border border-border bg-surface px-1 py-0.25 font-mono text-xs text-fg-subtle">Ctrl+K</kbd>
+            <span class="hidden min-[1680px]:inline">快速跳转</span>
+            <kbd class="hidden min-[1760px]:inline rounded border border-border bg-surface px-1 py-0.25 font-mono text-xs text-fg-subtle">Ctrl+K</kbd>
           </button>
         </UiTooltip>
 

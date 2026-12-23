@@ -167,11 +167,27 @@ export function buildCurrentPageJson(
   }, null, 2);
 }
 
-async function runTracked<T>(loading: Ref<boolean>, errorRef: Ref<string>, fallback: string, fn: () => Promise<T>): Promise<T> {
-  loading.value = true; errorRef.value = '';
-  try { return await fn(); }
-  catch (err) { if (!isStaleSessionError(err)) errorRef.value = describeResultsError(err, fallback); throw err; }
-  finally { loading.value = false; }
+async function runTracked<T>(
+  loading: Ref<boolean>,
+  errorRef: Ref<string>,
+  fallback: string,
+  fn: () => Promise<T>,
+  isCurrent: () => boolean = () => true
+): Promise<T> {
+  loading.value = true;
+  errorRef.value = '';
+  try {
+    return await fn();
+  } catch (err) {
+    if (isCurrent() && !isStaleSessionError(err)) {
+      errorRef.value = describeResultsError(err, fallback);
+    }
+    throw err;
+  } finally {
+    if (isCurrent()) {
+      loading.value = false;
+    }
+  }
 }
 
 export const useResultsStore = defineStore('results', () => {
@@ -193,6 +209,11 @@ export const useResultsStore = defineStore('results', () => {
   const detailImageUrl = ref<string | null>(null);
   const loadingImage = ref(false), imageError = ref('');
   let imageRequestSeq = 0;
+  let detailSessionSeq = 0;
+  let detailRequestSeq = 0;
+  let evidenceRequestSeq = 0;
+  let prevSuccessRequestSeq = 0;
+  let compareRequestSeq = 0;
 
   const evidenceManifest = ref<EvidenceManifestResponse | null>(null);
   const lastEvidenceExport = ref<EvidenceExportResult | null>(null);
@@ -310,10 +331,15 @@ export const useResultsStore = defineStore('results', () => {
 
   const historyPath = (projectId: string, suffix = '') => `/inspection/history/${encodeURIComponent(projectId)}${suffix}`;
 
-  const loadDetail = (projectId: string, resultId: string) =>
-    runTracked(loadingDetail, detailError, '加载检测详情失败', async () =>
-      (detail.value = await apiClient.get<InspectionHistoryDetail>(historyPath(projectId, `/${encodeURIComponent(resultId)}`)))
-    );
+  const loadDetail = (projectId: string, resultId: string) => {
+    const seq = ++detailRequestSeq;
+    const isCurrent = () => seq === detailRequestSeq;
+    return runTracked(loadingDetail, detailError, '加载检测详情失败', async () => {
+      const loaded = await apiClient.get<InspectionHistoryDetail>(historyPath(projectId, `/${encodeURIComponent(resultId)}`));
+      if (isCurrent()) detail.value = loaded;
+      return loaded;
+    }, isCurrent);
+  };
 
   async function loadDetailImage(projectId: string, resultId: string, imageReference?: string | null): Promise<string | null> {
     const seq = ++imageRequestSeq;
@@ -332,10 +358,15 @@ export const useResultsStore = defineStore('results', () => {
     } finally { if (seq === imageRequestSeq) loadingImage.value = false; }
   }
 
-  const loadEvidenceManifest = (projectId: string, resultId: string) =>
-    runTracked(loadingEvidence, evidenceError, '加载证据清单失败', async () =>
-      (evidenceManifest.value = await apiClient.get<EvidenceManifestResponse>(historyPath(projectId, `/${encodeURIComponent(resultId)}/evidence/manifest`)))
-    );
+  const loadEvidenceManifest = (projectId: string, resultId: string) => {
+    const seq = ++evidenceRequestSeq;
+    const isCurrent = () => seq === evidenceRequestSeq;
+    return runTracked(loadingEvidence, evidenceError, '加载证据清单失败', async () => {
+      const manifest = await apiClient.get<EvidenceManifestResponse>(historyPath(projectId, `/${encodeURIComponent(resultId)}/evidence/manifest`));
+      if (isCurrent()) evidenceManifest.value = manifest;
+      return manifest;
+    }, isCurrent);
+  };
 
   const downloadEvidenceZip = (projectId: string, resultId: string) =>
     runTracked(exportingEvidence, evidenceError, '导出证据包失败', async () => {
@@ -349,34 +380,51 @@ export const useResultsStore = defineStore('results', () => {
     });
 
   function closeDetail(): void {
-    detailOpen.value = false; activeRow.value = null; detail.value = null; detailError.value = '';
-    evidenceManifest.value = null; lastEvidenceExport.value = null; evidenceError.value = ''; clearDetailImage();
+    detailSessionSeq += 1; detailRequestSeq += 1; evidenceRequestSeq += 1;
+    detailOpen.value = false; activeRow.value = null; detail.value = null; loadingDetail.value = false; detailError.value = '';
+    evidenceManifest.value = null; lastEvidenceExport.value = null; loadingEvidence.value = false; evidenceError.value = '';
+    clearDetailImage();
   }
 
   async function openRowDetail(row: ResultListRow): Promise<void> {
-    closeDetail(); activeRow.value = row; detailOpen.value = true;
+    closeDetail();
+    const sessionSeq = ++detailSessionSeq;
+    activeRow.value = row; detailOpen.value = true;
     if (row.source !== 'project' || !row.projectId) return;
     try {
       const loaded = await loadDetail(row.projectId, row.id);
+      if (sessionSeq !== detailSessionSeq || !detailOpen.value || activeRow.value?.key !== row.key) return;
       if (loaded.hasImage && !loaded.imageMissing) void loadDetailImage(row.projectId, row.id, loaded.imageReference).catch(() => {});
       if (loaded.hasEvidenceManifest) void loadEvidenceManifest(row.projectId, row.id).catch(() => {});
-    } catch { /* detailError already populated */ }
+    } catch { /* detailError already populated when current */ }
   }
 
-  const findPreviousSuccess = (projectId: string, resultId: string, limit = 50) =>
-    runTracked(loadingPreviousSuccess, compareError, '查找上一条成功基线失败', async () =>
-      (previousSuccess.value = await apiClient.get<PreviousSuccessResult>(
+  const findPreviousSuccess = (projectId: string, resultId: string, limit = 50) => {
+    const seq = ++prevSuccessRequestSeq;
+    const isCurrent = () => seq === prevSuccessRequestSeq;
+    return runTracked(loadingPreviousSuccess, compareError, '查找上一条成功基线失败', async () => {
+      const res = await apiClient.get<PreviousSuccessResult>(
         historyPath(projectId, `/${encodeURIComponent(resultId)}/previous-success?limit=${Math.max(1, limit)}`)
-      ))
-    );
+      );
+      if (isCurrent()) previousSuccess.value = res;
+      return res;
+    }, isCurrent);
+  };
 
-  const compareResults = (projectId: string, leftId: string, rightId: string) =>
-    runTracked(loadingComparison, compareError, '加载结果对比失败', async () =>
-      (comparison.value = await apiClient.get<ResultComparisonResult>(historyPath(projectId, `/compare?${buildQuery({ leftId, rightId })}`)))
-    );
+  const compareResults = (projectId: string, leftId: string, rightId: string) => {
+    const seq = ++compareRequestSeq;
+    const isCurrent = () => seq === compareRequestSeq;
+    return runTracked(loadingComparison, compareError, '加载结果对比失败', async () => {
+      const res = await apiClient.get<ResultComparisonResult>(historyPath(projectId, `/compare?${buildQuery({ leftId, rightId })}`));
+      if (isCurrent()) comparison.value = res;
+      return res;
+    }, isCurrent);
+  };
 
   function closeCompareDialog(): void {
-    compareOpen.value = false; compareTarget.value = null; previousSuccess.value = null; comparison.value = null; compareError.value = '';
+    prevSuccessRequestSeq += 1; compareRequestSeq += 1;
+    compareOpen.value = false; compareTarget.value = null; previousSuccess.value = null; comparison.value = null;
+    loadingPreviousSuccess.value = false; loadingComparison.value = false; compareError.value = '';
   }
 
   const openCompareDialog = (row: ResultListRow): void => { closeCompareDialog(); compareTarget.value = row; compareOpen.value = true; };
