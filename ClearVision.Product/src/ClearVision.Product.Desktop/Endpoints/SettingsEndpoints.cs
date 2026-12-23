@@ -1553,8 +1553,9 @@ public static class SettingsEndpoints
             timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs));
             var options = model.ToGenerationOptions();
             options.MaxRetries = 0;
-            options.MaxTokens = 32;
+            options.MaxTokens = 128;
             options.Temperature = 0;
+            options.AllowReasoningJsonFallback = false;
 
             var response = await apiClient.StreamCompleteAsync(
                 "You are a connection health-check assistant. Respond only with valid JSON.",

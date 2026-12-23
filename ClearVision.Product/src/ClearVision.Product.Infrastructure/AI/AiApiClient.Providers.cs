@@ -32,15 +32,10 @@ public partial class AiApiClient
         ApplyExtraHeaders(request, options.ExtraHeaders);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+        cts.CancelAfter(TimeSpan.FromSeconds(Math.Max(options.TimeoutSeconds, 1)));
 
         using var response = await _httpClient.SendAsync(request, cts.Token);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new HttpRequestException($"AI API 调用失败 ({response.StatusCode}): {errorContent}");
-        }
+        await EnsureSuccessStatusCodeWithDetailsAsync(response, cts.Token);
 
         var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(responseJson);
@@ -100,7 +95,7 @@ public partial class AiApiClient
         ApplyExtraHeaders(request, options.ExtraHeaders);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+        cts.CancelAfter(TimeSpan.FromSeconds(Math.Max(options.TimeoutSeconds, 1)));
 
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
         await EnsureSuccessStatusCodeWithDetailsAsync(response, cts.Token);
@@ -115,10 +110,9 @@ public partial class AiApiClient
         while (!reader.EndOfStream && !cts.Token.IsCancellationRequested)
         {
             var line = await reader.ReadLineAsync(cts.Token);
-            if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data: "))
+            if (string.IsNullOrWhiteSpace(line) || !TryExtractSseData(line, out var dataStr))
                 continue;
 
-            var dataStr = line["data: ".Length..].Trim();
             if (dataStr == "[DONE]")
                 break;
 
@@ -126,6 +120,11 @@ public partial class AiApiClient
             {
                 using var doc = JsonDocument.Parse(dataStr);
                 var root = doc.RootElement;
+                if (TryExtractStreamErrorMessage(root, out var streamError))
+                {
+                    throw new InvalidOperationException($"AI 流式响应返回错误: {streamError}");
+                }
+
                 if (!root.TryGetProperty("type", out var typeEl))
                     continue;
 
@@ -182,7 +181,7 @@ public partial class AiApiClient
         ApplyExtraHeaders(request, options.ExtraHeaders);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+        cts.CancelAfter(TimeSpan.FromSeconds(Math.Max(options.TimeoutSeconds, 1)));
 
         using var response = await _httpClient.SendAsync(request, cts.Token);
         await EnsureSuccessStatusCodeWithDetailsAsync(response, cts.Token);
@@ -211,7 +210,7 @@ public partial class AiApiClient
         ApplyExtraHeaders(request, options.ExtraHeaders);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+        cts.CancelAfter(TimeSpan.FromSeconds(Math.Max(options.TimeoutSeconds, 1)));
 
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
         await EnsureSuccessStatusCodeWithDetailsAsync(response, cts.Token);

@@ -150,11 +150,11 @@ export async function deleteAgentV2Attachment(
   );
 }
 
-export async function cancelAgentV2Turn(sessionId: string): Promise<{ cancelled: boolean }> {
+export async function cancelAgentV2Turn(sessionId: string, clientTurnId?: string | null): Promise<{ cancelled: boolean }> {
   if (!sessionId) return { cancelled: false };
   return await apiClient.post<{ cancelled: boolean }>(
     `/ai-v2/sessions/${encodeURIComponent(sessionId)}/cancel`,
-    {}
+    clientTurnId ? { clientTurnId } : {}
   );
 }
 

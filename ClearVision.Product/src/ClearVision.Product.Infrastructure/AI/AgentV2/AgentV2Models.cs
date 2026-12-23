@@ -432,6 +432,39 @@ public sealed class AgentV2SessionState
         }
     }
 
+    public void ClearRunHistoryForCanvasSync()
+    {
+        lock (_sync)
+        {
+            RunHistory.Clear();
+            Interlocked.Exchange(ref _lastSandboxRunMutationRevision, FlowMutationRevision);
+        }
+    }
+
+    public void ResetProjectScopedArtifacts(bool clearSamples)
+    {
+        lock (_sync)
+        {
+            RunHistory.Clear();
+            ParameterChanges.Clear();
+            Interlocked.Exchange(ref _draftBuildRevision, 0);
+            Interlocked.Exchange(ref _flowMutationRevision, 0);
+            Interlocked.Exchange(ref _lastSandboxRunMutationRevision, 0);
+            _retainedTurnObservations.Clear();
+            while (PendingVisualObservations.TryDequeue(out _))
+            {
+            }
+
+            if (clearSamples)
+            {
+                SessionSampleImages.Clear();
+                _sampleImageOrder.Clear();
+                DefaultSampleImageId = null;
+                DefaultSampleImagePath = null;
+            }
+        }
+    }
+
     public void RegisterSampleImage(AgentV2ImageArtifact artifact)
     {
         lock (_sync)

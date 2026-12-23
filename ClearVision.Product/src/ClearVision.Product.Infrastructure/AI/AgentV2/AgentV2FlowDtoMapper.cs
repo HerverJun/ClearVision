@@ -301,15 +301,19 @@ public static class AgentV2FlowDtoMapper
         foreach (var item in ops.EnumerateArray())
         {
             index++;
-            var typeStr = GetString(item, "type", "Type");
-            if (string.IsNullOrWhiteSpace(typeStr) ||
-                !TryParseOperatorType(typeStr.Trim(), out var opType) ||
+            OperatorType opType;
+            if (!TryReadOperatorType(item, out opType) ||
                 operatorFactory.GetMetadata(opType) == null)
             {
                 continue;
             }
 
             var originalId = TryGetGuid(item, "id", "Id") ?? Guid.NewGuid();
+            if (originalId == Guid.Empty || idToOp.ContainsKey(originalId))
+            {
+                // 防止畸形画布 JSON 中重复算子 ID 触发 flow.AddOperator 抛出未捕获 InvalidOperationException
+                originalId = Guid.NewGuid();
+            }
             var name = GetString(item, "name", "Name", "title") ?? opType.ToString();
             var x = GetDouble(item, "x", "X") ?? (100 + (index - 1) * 240);
             var y = GetDouble(item, "y", "Y") ?? 160;
@@ -444,6 +448,33 @@ public static class AgentV2FlowDtoMapper
 
         sessionState.CurrentFlow = flow;
         return true;
+    }
+
+    private static bool TryReadOperatorType(JsonElement item, out OperatorType opType)
+    {
+        opType = default;
+        if (TryGetProperty(item, out var typeEl, "type", "Type"))
+        {
+            if (typeEl.ValueKind == JsonValueKind.String)
+            {
+                var raw = typeEl.GetString();
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    return TryParseOperatorType(raw.Trim(), out opType);
+                }
+            }
+            else if (typeEl.ValueKind == JsonValueKind.Number && typeEl.TryGetInt32(out var intVal))
+            {
+                var candidate = (OperatorType)intVal;
+                if (Enum.IsDefined(typeof(OperatorType), candidate))
+                {
+                    opType = OperatorTypeAliasResolver.Resolve(candidate);
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static bool TryParseOperatorType(string rawType, out OperatorType opType)

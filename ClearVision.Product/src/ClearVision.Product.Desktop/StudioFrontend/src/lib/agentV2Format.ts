@@ -207,10 +207,18 @@ function isUnboundFileAcquisition(op: LooseRecord): boolean {
   return !fileParam || !getParamValue(fileParam);
 }
 
-/** 判断流程是否包含采用 File 模式但未配置 FilePath 的图像采集算子。 */
+function readFlowOperators(flow: LooseRecord | null | undefined): LooseRecord[] | null {
+  if (!flow || typeof flow !== 'object') return null;
+  if (Array.isArray(flow.operators)) return flow.operators as LooseRecord[];
+  if (Array.isArray(flow.Operators)) return flow.Operators as LooseRecord[];
+  return null;
+}
+
+/** 判断流程是否包含采用 File 模式但未配置 FilePath 的图像采集算子（兼容 camelCase/PascalCase）。 */
 export function needsSampleImageBinding(flow: ProjectFlowData | null | undefined): boolean {
-  if (!flow || !Array.isArray(flow.operators)) return false;
-  return flow.operators.some((op) => isUnboundFileAcquisition(op as LooseRecord));
+  const operators = readFlowOperators(flow as LooseRecord | null | undefined);
+  if (!operators) return false;
+  return operators.some((op) => isUnboundFileAcquisition(op));
 }
 
 /** 仅向 File 模式且 FilePath 为空的 ImageAcquisition 节点回填样本路径，绝不覆盖 Camera 或已有路径。 */
@@ -220,13 +228,13 @@ export function injectSampleImagePathIntoFlow(
 ): { flow: ProjectFlowData; updated: boolean } {
   const cloned = cloneAgentFlowData(flow);
   const trimmedPath = String(filePath ?? '').trim();
-  if (!trimmedPath || !Array.isArray(cloned.operators)) {
+  const operators = readFlowOperators(cloned as unknown as LooseRecord);
+  if (!trimmedPath || !operators) {
     return { flow: cloned, updated: false };
   }
 
   let updated = false;
-  for (const rawOp of cloned.operators) {
-    const op = rawOp as LooseRecord;
+  for (const op of operators) {
     if (!isUnboundFileAcquisition(op)) continue;
 
     const paramsKey = Array.isArray(op.Parameters) && !Array.isArray(op.parameters) ? 'Parameters' : 'parameters';

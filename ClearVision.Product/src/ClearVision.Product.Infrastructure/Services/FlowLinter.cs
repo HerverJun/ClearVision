@@ -176,6 +176,36 @@ public class FlowLinter
                     Suggestion = "请删除无效连接或重新配置。"
                 };
             }
+
+            if (sourceOp != null &&
+                sourceOp.OutputPorts.Count > 0 &&
+                !sourceOp.OutputPorts.Any(p => p.Id == conn.SourcePortId))
+            {
+                yield return new LintIssue
+                {
+                    Code = "STRUCT_002",
+                    Severity = LintSeverity.Error,
+                    OperatorId = sourceOp.Id,
+                    OperatorName = sourceOp.Name,
+                    Message = $"连接引用了源算子 [{sourceOp.Name}] 上不存在的输出端口: {conn.SourcePortId}",
+                    Suggestion = "请检查连线源端口 ID 并重新连接。"
+                };
+            }
+
+            if (targetOp != null &&
+                targetOp.InputPorts.Count > 0 &&
+                !targetOp.InputPorts.Any(p => p.Id == conn.TargetPortId))
+            {
+                yield return new LintIssue
+                {
+                    Code = "STRUCT_002",
+                    Severity = LintSeverity.Error,
+                    OperatorId = targetOp.Id,
+                    OperatorName = targetOp.Name,
+                    Message = $"连接引用了目标算子 [{targetOp.Name}] 上不存在的输入端口: {conn.TargetPortId}",
+                    Suggestion = "请检查连线目标端口 ID 并重新连接。"
+                };
+            }
         }
 
         // STRUCT_003: DAG 无环检查
@@ -613,18 +643,38 @@ public class FlowLinter
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var root = doc.RootElement;
 
-            var resultFlow = new OperatorFlow(
-                root.TryGetProperty("Name", out var nameProp) ? nameProp.GetString() ?? "SubGraph" : "SubGraph");
+            var flowName = (root.TryGetProperty("Name", out var nameProp) || root.TryGetProperty("name", out nameProp))
+                ? nameProp.GetString() ?? "SubGraph"
+                : "SubGraph";
+            var resultFlow = new OperatorFlow(flowName);
 
-            if (root.TryGetProperty("Operators", out var opArray) && opArray.ValueKind == System.Text.Json.JsonValueKind.Array)
+            if ((root.TryGetProperty("Operators", out var opArray) || root.TryGetProperty("operators", out opArray)) &&
+                opArray.ValueKind == System.Text.Json.JsonValueKind.Array)
             {
                 foreach (var opEl in opArray.EnumerateArray())
                 {
-                    var opName = opEl.TryGetProperty("Name", out var np) ? np.GetString() ?? "Op" : "Op";
-                    var opTypeInt = opEl.TryGetProperty("Type", out var tp) ? tp.GetInt32() : 0;
-                    var opId = opEl.TryGetProperty("Id", out var idp) && idp.TryGetGuid(out var parsedId) ? parsedId : Guid.NewGuid();
+                    var opName = (opEl.TryGetProperty("Name", out var np) || opEl.TryGetProperty("name", out np))
+                        ? np.GetString() ?? "Op"
+                        : "Op";
+                    OperatorType opType = default;
+                    if (opEl.TryGetProperty("Type", out var tp) || opEl.TryGetProperty("type", out tp))
+                    {
+                        if (tp.ValueKind == System.Text.Json.JsonValueKind.Number && tp.TryGetInt32(out var typeInt))
+                        {
+                            opType = OperatorTypeAliasResolver.Resolve((OperatorType)typeInt);
+                        }
+                        else if (tp.ValueKind == System.Text.Json.JsonValueKind.String &&
+                                 Enum.TryParse<OperatorType>(tp.GetString(), ignoreCase: true, out var parsedType))
+                        {
+                            opType = OperatorTypeAliasResolver.Resolve(parsedType);
+                        }
+                    }
 
-                    var workOp = new Operator(opId, opName, (OperatorType)opTypeInt, 0, 0);
+                    var opId = (opEl.TryGetProperty("Id", out var idp) || opEl.TryGetProperty("id", out idp)) && idp.TryGetGuid(out var parsedId)
+                        ? parsedId
+                        : Guid.NewGuid();
+
+                    var workOp = new Operator(opId, opName, opType, 0, 0);
                     resultFlow.AddOperator(workOp);
                 }
             }

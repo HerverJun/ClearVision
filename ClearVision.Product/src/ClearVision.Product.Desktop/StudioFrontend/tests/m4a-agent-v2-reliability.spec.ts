@@ -261,4 +261,41 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     const [retried, ignored] = await Promise.all([firstRetry, secondRetry]);
     expect([cancelCalls, streamCalls, ignored, retried?.status, retried?.text]).toEqual([2, 2, null, 'done', '重试成功']);
   });
+
+  it('sends matching clientTurnId on /chat/stream and /cancel and supports PascalCase Operators in sample binding', async () => {
+    const pascalFlow = {
+      Operators: [{ Id: 'n1', Type: 'ImageAcquisition', Parameters: [{ Name: 'SourceType', Value: 'File' }, { Name: 'FilePath', Value: '' }] }],
+      Connections: [],
+    } as unknown as ProjectFlowData;
+    expect(needsSampleImageBinding(pascalFlow)).toBe(true);
+    const injected = injectSampleImagePathIntoFlow(pascalFlow, 'D:/wafer/die.png');
+    expect(injected.updated).toBe(true);
+    const injectedOps = (injected.flow as unknown as { Operators: Array<{ Parameters: Array<{ Name: string; Value: string }> }> }).Operators;
+    expect(injectedOps[0]?.Parameters.find((p) => p.Name === 'FilePath')?.Value).toBe('D:/wafer/die.png');
+
+    const store = useAiAgentStore();
+    store.models = [{ id: 'm1', name: 'M1', model: 'm1', protocol: 'openai_compatible', wireApi: 'chat_completions', isActive: true, supportedByV2: true }];
+    store.selectedModelId = 'm1';
+    store.sessionId = 'sess-ctid';
+    let streamClientTurnId: string | null = null;
+    let cancelClientTurnId: string | null = null;
+    const enc = new TextEncoder();
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const parsed = init?.body ? JSON.parse(String(init.body)) as { clientTurnId?: string } : {};
+      if (url.endsWith('/chat/stream')) {
+        streamClientTurnId = parsed.clientTurnId ?? null;
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(': open\n\n')); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      if (url.endsWith('/cancel')) {
+        cancelClientTurnId = parsed.clientTurnId ?? null;
+        return Promise.resolve(json({ cancelled: true }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+
+    await store.sendMessage('测试 clientTurnId 透传');
+    expect(streamClientTurnId).toBeTruthy();
+    expect(cancelClientTurnId).toBe(streamClientTurnId);
+  });
 });

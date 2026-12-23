@@ -1093,6 +1093,157 @@ public class AiApiClientMultimodalTests : IDisposable
         document.RootElement.GetProperty("reasoning_effort").GetString().Should().Be("medium");
     }
 
+    [Fact(DisplayName = "AiApiClient Wave 2 should protect core fields, keep unknown ExtraBody thinking, parse compact SSE, fail on stream error, and preserve HTTP status")]
+    public async Task Wave2_ProtocolConsistency_SseTolerance_ErrorPropagation_AndTimeoutFloor()
+    {
+        // 1. ExtraBody 不得覆盖 model/stream/messages/input/instructions，且未知模型 Auto 时保留 ExtraBody.thinking
+        string? capturedChatJson = null;
+        var handler1 = new CaptureHandler(async (req, ct) =>
+        {
+            capturedChatJson = await req.Content!.ReadAsStringAsync(ct);
+            // 顺带验证无空格 RFC SSE 帧解析（data:{...} 与 data:[DONE]）
+            var compactSse = "data:{\"choices\":[{\"delta\":{\"content\":\"{\\\"ok\\\":true}\"}}]}\n\ndata:[DONE]\n\n";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(compactSse, Encoding.UTF8, "text/event-stream")
+            };
+        });
+        using (var http = new HttpClient(handler1))
+        {
+            var client = CreateApiClient(http);
+            var res = await client.StreamCompleteAsync(
+                "sys",
+                [new ChatMessage("user", "hi")],
+                _ => { },
+                new AiGenerationOptions
+                {
+                    Provider = "OpenAI Compatible",
+                    ApiKey = "k",
+                    Model = "qwen3-32b",
+                    BaseUrl = "https://proxy.example.com/v1",
+                    TimeoutSeconds = 0, // 0 秒应自动下限为 1 秒，不立即超时
+                    ExtraBody = new Dictionary<string, JsonElement>
+                    {
+                        ["model"] = JsonDocument.Parse("\"evil\"").RootElement.Clone(),
+                        ["stream"] = JsonDocument.Parse("false").RootElement.Clone(),
+                        ["messages"] = JsonDocument.Parse("[]").RootElement.Clone(),
+                        ["thinking"] = JsonDocument.Parse("{\"type\":\"enabled\"}").RootElement.Clone()
+                    }
+                });
+            res.Content.Should().Be("{\"ok\":true}");
+            using var doc = JsonDocument.Parse(capturedChatJson!);
+            doc.RootElement.GetProperty("model").GetString().Should().Be("qwen3-32b");
+            doc.RootElement.GetProperty("stream").GetBoolean().Should().BeTrue();
+            doc.RootElement.GetProperty("messages").GetArrayLength().Should().Be(2);
+            doc.RootElement.GetProperty("thinking").GetProperty("type").GetString().Should().Be("enabled");
+        }
+
+        // 2. 200 SSE 流内显式 error / response.failed 必须直接抛错且不触发二次非流式回退
+        var errorCalls = 0;
+        var handler2 = new CaptureHandler((_, _) =>
+        {
+            errorCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data:{\"error\":{\"code\":\"rate_limit\",\"message\":\"quota exceeded\"}}\n\ndata:[DONE]\n\n", Encoding.UTF8, "text/event-stream")
+            });
+        });
+        using (var http = new HttpClient(handler2))
+        {
+            var client = CreateApiClient(http);
+            var act = () => client.StreamCompleteAsync("sys", [new ChatMessage("user", "hi")], _ => { }, new AiGenerationOptions
+            {
+                Provider = "OpenAI",
+                ApiKey = "k",
+                Model = "gpt-4o-mini",
+                TimeoutSeconds = 10
+            });
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*quota exceeded*");
+            errorCalls.Should().Be(1);
+        }
+
+        // 3. 流式空正文回退非流式遇到 HTTP 500 时，必须抛出保留 StatusCode 的 HttpRequestException
+        var fallbackCalls = 0;
+        var handler3 = new CaptureHandler((_, _) =>
+        {
+            fallbackCalls++;
+            if (fallbackCalls == 1)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("data: {\"choices\":[{\"delta\":{}}]}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent("{\"error\":\"upstream crash\"}", Encoding.UTF8, "application/json")
+            });
+        });
+        using (var http = new HttpClient(handler3))
+        {
+            var client = CreateApiClient(http);
+            var act = () => client.StreamCompleteAsync("sys", [new ChatMessage("user", "hi")], _ => { }, new AiGenerationOptions
+            {
+                Provider = "OpenAI",
+                ApiKey = "k",
+                Model = "gpt-4o-mini",
+                TimeoutSeconds = 10
+            });
+            var ex = await act.Should().ThrowAsync<HttpRequestException>();
+            ex.Which.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        }
+
+        // 4. CallAnthropicAsync 401 必须保留 HttpRequestException.StatusCode
+        var handler4 = new CaptureHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent("{\"error\":{\"message\":\"invalid x-api-key\"}}", Encoding.UTF8, "application/json")
+        }));
+        using (var http = new HttpClient(handler4))
+        {
+            var client = CreateApiClient(http);
+            var act = () => client.CompleteAsync("sys", [new ChatMessage("user", "hi")], new AiGenerationOptions
+            {
+                Provider = "Anthropic",
+                Protocol = AiModelConfig.ProtocolAnthropic,
+                ApiKey = "bad-key",
+                Model = "claude-sonnet-4-5",
+                TimeoutSeconds = 10
+            });
+            var ex = await act.Should().ThrowAsync<HttpRequestException>();
+            ex.Which.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        // 5. AllowReasoningJsonFallback = false 时，草稿中复述 {"ok":true} 不得误判为有正文输出
+        var handler5 = new CaptureHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"User wants {\\\"ok\\\":true}\"}}]}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+        }));
+        using (var http = new HttpClient(handler5))
+        {
+            var client = CreateApiClient(http);
+            var res = await client.StreamCompleteAsync("sys", [new ChatMessage("user", "hi")], _ => { }, new AiGenerationOptions
+            {
+                Provider = "OpenAI",
+                ApiKey = "k",
+                Model = "gpt-4o-mini",
+                TimeoutSeconds = 10,
+                AllowReasoningJsonFallback = false
+            });
+            res.Content.Should().BeEmpty();
+        }
+
+        // 6. TimeoutMs=500 不归零；o3-mini 识别为 OpenAI 推理模型族且禁用 temperature；deepseek-reasoner 始终禁用 temperature
+        new AiModelConfig { TimeoutMs = 500 }.ToGenerationOptions().TimeoutSeconds.Should().Be(1);
+        var o3Support = AiReasoningModelFamilyCatalog.Resolve("OpenAI", "o3-mini", "https://api.openai.com/v1");
+        o3Support.FamilyId.Should().Be(AiReasoningModelFamilyCatalog.FamilyOpenAiGpt5);
+        o3Support.AllowsTemperature(AiReasoningModes.On).Should().BeFalse();
+        var dsReasoner = AiReasoningModelFamilyCatalog.Resolve("DeepSeek", "deepseek-reasoner", "https://api.deepseek.com/v1");
+        dsReasoner.AllowsTemperature(AiReasoningModes.Auto).Should().BeFalse();
+        dsReasoner.AllowsTemperature(AiReasoningModes.Off).Should().BeFalse();
+        dsReasoner.AllowsTemperature(AiReasoningModes.On).Should().BeFalse();
+    }
+
     private AiApiClient CreateApiClient(HttpClient httpClient)
     {
         var configStore = CreateIsolatedConfigStore();

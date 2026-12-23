@@ -182,6 +182,33 @@ public class Sprint4_FlowLinterTests
         forEachOp.UpdateParameter("IoMode", "Sequential");
         var result2 = _linter.Lint(flow);
         Assert.DoesNotContain(result2.Issues, i => i.Code == "SAFETY_002");
+
+        // 3. camelCase + 字符串枚举 Type 的 SubGraph 同样必须被识别并报 SAFETY_002
+        forEachOp.UpdateParameter("IoMode", "Parallel");
+        forEachOp.UpdateParameter("SubGraph", "{\"operators\":[{\"name\":\"Comm\",\"type\":\"ModbusCommunication\"}]}");
+        var result3 = _linter.Lint(flow);
+        Assert.Contains(result3.Issues, i => i.Code == "SAFETY_002");
+    }
+
+    [Fact]
+    public void FlowLinter_STRUCT_002_InvalidOrMismatchedPortId_ReturnsError()
+    {
+        var flow = new OperatorFlow("PortOwnershipFlow");
+        var op1 = new Operator(Guid.NewGuid(), "Acq", OperatorType.ImageAcquisition, 0, 0);
+        op1.LoadOutputPort(Guid.NewGuid(), "Image", PortDataType.Image);
+        var op2 = new Operator(Guid.NewGuid(), "Thresh", OperatorType.Thresholding, 100, 0);
+        op2.LoadInputPort(Guid.NewGuid(), "Image", PortDataType.Image, true);
+        op2.LoadOutputPort(Guid.NewGuid(), "Image", PortDataType.Image);
+        flow.AddOperator(op1);
+        flow.AddOperator(op2);
+
+        // 模拟反序列化绕过 AddConnection：源端口 ID 实际归属 op2 而非 op1，且目标端口 ID 为伪造 Guid
+        flow.Connections.Add(new OperatorConnection(op1.Id, op2.OutputPorts[0].Id, op2.Id, Guid.NewGuid()));
+
+        var result = _linter.Lint(flow);
+
+        Assert.True(result.HasErrors);
+        Assert.Contains(result.Issues, i => i.Code == "STRUCT_002");
     }
 
     [Fact]

@@ -42,6 +42,7 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   const turns = ref<AgentV2Turn[]>([]);
   const streaming = ref(false);
   const activeAbortController = shallowRef<AbortController | null>(null);
+  let activeClientTurnId: string | null = null;
   const lastApplied = ref<AppliedAiTurnRecord | null>(null);
   const applyingTurnId = ref<string | null>(null);
   const undoingTurnId = ref<string | null>(null);
@@ -318,12 +319,14 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       return;
     }
     const controller = new AbortController();
+    const clientTurnId = `${turn.id}_${Date.now()}`;
     activeAbortController.value = controller;
+    activeClientTurnId = clientTurnId;
     streaming.value = true;
     try {
       await streamAgentV2Chat(
         await ensureSession(),
-        { message: turn.promptText ?? '', imageId: turn.imageId ?? null, ...getFlowContext(), modelId: explicitModelId },
+        { message: turn.promptText ?? '', imageId: turn.imageId ?? null, ...getFlowContext(), modelId: explicitModelId, clientTurnId },
         { signal: controller.signal, onEvent: (ev) => handleSseEvent(turn, ev) }
       );
     } catch (error) {
@@ -341,14 +344,14 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (turn.status === 'streaming') { turn.status = 'cancelled'; turn.retryable = true; appendStep(turn, 'cancelled', '已主动停止当前生成。'); }
       } else {
-        // 读流中途异常退出时先等待后端中止残留轮次再释放 streaming，避免延迟 /cancel 误杀紧随其后的重试
+        // 读流中途异常退出时先等待后端中止当前轮次再释放 streaming，附带 clientTurnId 防止延迟 /cancel 误杀紧随其后的重试
         if (turn.status === 'streaming' && sessionId.value) {
-          await cancelAgentV2Turn(sessionId.value).catch(() => {});
+          await cancelAgentV2Turn(sessionId.value, clientTurnId).catch(() => {});
         }
         markTurnError(turn, describeApiError(error, '流式生成中断'));
       }
     } finally {
-      if (activeAbortController.value === controller) { activeAbortController.value = null; streaming.value = false; }
+      if (activeAbortController.value === controller) { activeAbortController.value = null; activeClientTurnId = null; streaming.value = false; }
     }
   }
 
@@ -417,8 +420,9 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   async function cancelStream(): Promise<void> {
+    const turnIdToCancel = activeClientTurnId;
     if (activeAbortController.value && !activeAbortController.value.signal.aborted) activeAbortController.value.abort();
-    if (sessionId.value) await cancelAgentV2Turn(sessionId.value).catch(() => {});
+    if (sessionId.value) await cancelAgentV2Turn(sessionId.value, turnIdToCancel).catch(() => {});
   }
 
   async function putProjectFlowAndSync(baseProject: ProjectDetail, flow: ProjectFlowData, expectedRevision: number | null): Promise<number | null> {
@@ -568,19 +572,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   function clearConversationState(nextProjectId: string | null): void {
-    sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId;
-    latestTurnSequence.value = 0;
-    attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null;
-    revokeAllObjectUrls();
+    sessionId.value = null; sessionPromise = null; boundProjectId.value = nextProjectId; latestTurnSequence.value = 0;
+    attachments.value = []; activeAttachmentId.value = null; turns.value = []; lastApplied.value = null; revokeAllObjectUrls();
   }
-
   async function startNewSession(): Promise<void> {
     if (streaming.value) await cancelStream();
     clearConversationState(useWorkspaceStore().currentProject?.id ?? null);
   }
-
   function reset(): void {
-    activeAbortController.value?.abort(); activeAbortController.value = null; streaming.value = false;
+    activeAbortController.value?.abort(); activeAbortController.value = null; activeClientTurnId = null; streaming.value = false;
     models.value = []; modelsLoaded.value = false; modelsLoading.value = false; modelsError.value = null;
     selectedModelId.value = ''; modelInvalidatedNotice.value = ''; applyingTurnId.value = null; undoingTurnId.value = null;
     clearConversationState(null);

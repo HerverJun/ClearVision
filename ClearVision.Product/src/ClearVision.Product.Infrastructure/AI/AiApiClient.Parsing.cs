@@ -11,6 +11,94 @@ namespace ClearVision.Product.Infrastructure.AI;
 
 public partial class AiApiClient
 {
+    private static bool TryExtractSseData(string line, out string data)
+    {
+        if (!line.StartsWith("data:", StringComparison.Ordinal))
+        {
+            data = string.Empty;
+            return false;
+        }
+
+        var payload = line["data:".Length..];
+        if (payload.StartsWith(' '))
+        {
+            payload = payload[1..];
+        }
+
+        data = payload.Trim();
+        return true;
+    }
+
+    private static bool TryExtractStreamErrorMessage(JsonElement root, out string errorMessage)
+    {
+        errorMessage = string.Empty;
+        if (root.ValueKind != JsonValueKind.Object)
+            return false;
+
+        if (root.TryGetProperty("error", out var errorEl) && errorEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        {
+            errorMessage = ExtractErrorText(errorEl);
+            if (!string.IsNullOrWhiteSpace(errorMessage))
+                return true;
+        }
+
+        if (root.TryGetProperty("type", out var typeEl) && typeEl.ValueKind == JsonValueKind.String)
+        {
+            var eventType = typeEl.GetString() ?? string.Empty;
+            if (eventType.Equals("response.failed", StringComparison.OrdinalIgnoreCase) ||
+                eventType.Equals("error", StringComparison.OrdinalIgnoreCase))
+            {
+                if (root.TryGetProperty("response", out var respEl) &&
+                    respEl.ValueKind == JsonValueKind.Object &&
+                    respEl.TryGetProperty("error", out var respErr) &&
+                    respErr.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                {
+                    errorMessage = ExtractErrorText(respErr);
+                }
+                else if (root.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String)
+                {
+                    errorMessage = msgEl.GetString() ?? string.Empty;
+                }
+
+                if (string.IsNullOrWhiteSpace(errorMessage))
+                {
+                    errorMessage = $"上游流式事件返回失败状态 ({eventType})";
+                }
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string ExtractErrorText(JsonElement errorEl)
+    {
+        if (errorEl.ValueKind == JsonValueKind.String)
+            return errorEl.GetString()?.Trim() ?? string.Empty;
+
+        if (errorEl.ValueKind == JsonValueKind.Object)
+        {
+            var message = errorEl.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String
+                ? msgEl.GetString()?.Trim()
+                : null;
+            var code = errorEl.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String
+                ? codeEl.GetString()?.Trim()
+                : errorEl.TryGetProperty("type", out var typeEl) && typeEl.ValueKind == JsonValueKind.String
+                    ? typeEl.GetString()?.Trim()
+                    : null;
+
+            if (!string.IsNullOrWhiteSpace(message) && !string.IsNullOrWhiteSpace(code))
+                return $"{code}: {message}";
+            if (!string.IsNullOrWhiteSpace(message))
+                return message;
+            if (!string.IsNullOrWhiteSpace(code))
+                return code;
+        }
+
+        return errorEl.GetRawText();
+    }
+
     private static string? ExtractOpenAiMessageContent(JsonElement message)
     {
         if (!message.TryGetProperty("content", out var contentElement))
