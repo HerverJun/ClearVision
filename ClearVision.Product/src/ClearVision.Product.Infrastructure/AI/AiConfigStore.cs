@@ -617,19 +617,59 @@ public partial class AiConfigStore
         var merged = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in incoming)
         {
-            if (value.ValueKind == JsonValueKind.String &&
-                string.Equals(value.GetString()?.Trim(), "<redacted>", StringComparison.OrdinalIgnoreCase) &&
-                existing != null && existing.TryGetValue(key, out var stored))
-            {
-                merged[key] = stored.Clone();
-            }
-            else
-            {
-                merged[key] = value.Clone();
-            }
+            JsonElement stored = default;
+            var hasExisting = existing != null && existing.TryGetValue(key, out stored);
+            merged[key] = MergeRedactedJsonElement(value, hasExisting ? stored : null);
         }
 
         return merged;
+    }
+
+    private static JsonElement MergeRedactedJsonElement(JsonElement incoming, JsonElement? existing)
+    {
+        if (incoming.ValueKind == JsonValueKind.String &&
+            string.Equals(incoming.GetString()?.Trim(), "<redacted>", StringComparison.OrdinalIgnoreCase) &&
+            existing.HasValue)
+        {
+            return existing.Value.Clone();
+        }
+
+        if (incoming.ValueKind == JsonValueKind.Object &&
+            existing is { ValueKind: JsonValueKind.Object } existingObj)
+        {
+            var existingProps = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in existingObj.EnumerateObject())
+            {
+                existingProps[prop.Name] = prop.Value;
+            }
+
+            var mergedObj = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var prop in incoming.EnumerateObject())
+            {
+                var hasExisting = existingProps.TryGetValue(prop.Name, out var storedProp);
+                mergedObj[prop.Name] = MergeRedactedJsonElement(prop.Value, hasExisting ? storedProp : null);
+            }
+
+            return JsonSerializer.SerializeToElement(mergedObj);
+        }
+
+        if (incoming.ValueKind == JsonValueKind.Array &&
+            existing is { ValueKind: JsonValueKind.Array } existingArr)
+        {
+            var existingItems = existingArr.EnumerateArray().ToList();
+            var mergedItems = new List<JsonElement>();
+            var index = 0;
+            foreach (var item in incoming.EnumerateArray())
+            {
+                JsonElement? storedItem = index < existingItems.Count ? existingItems[index] : null;
+                mergedItems.Add(MergeRedactedJsonElement(item, storedItem));
+                index++;
+            }
+
+            return JsonSerializer.SerializeToElement(mergedItems);
+        }
+
+        return incoming.Clone();
     }
 
     private static bool IsUnchangedRedactedBaseUrl(string? incomingBaseUrl, string? storedBaseUrl)

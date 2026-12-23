@@ -1329,14 +1329,15 @@ public class AiApiClientMultimodalTests : IDisposable
         }, AiApiKeyUpdateMode.Keep);
         store.GetById(inheritedModel.Id)!.ExtraBody.Should().BeNull();
 
-        // 单模型显式覆写与 <redacted> 保留，且与后续服务商默认 ExtraBody 合并生效
+        // 单模型显式覆写与顶层/嵌套 <redacted> 保留，且与后续服务商默认 ExtraBody 合并生效
         var updated1 = store.Update(inheritedModel.Id, new AiModelConfig
         {
             WireApi = AiModelConfig.WireApiResponses,
             ExtraBody = new Dictionary<string, JsonElement>
             {
                 ["custom_flag"] = JsonDocument.Parse("true").RootElement.Clone(),
-                ["api_secret"] = JsonDocument.Parse("\"real-secret\"").RootElement.Clone()
+                ["api_secret"] = JsonDocument.Parse("\"real-secret\"").RootElement.Clone(),
+                ["metadata"] = JsonDocument.Parse("""{"token":"nested-secret","env":"fab"}""").RootElement.Clone()
             }
         }, updateIsEnabled: false, updateExtraBody: true);
         updated1!.WireApi.Should().Be(AiModelConfig.WireApiResponses);
@@ -1360,11 +1361,14 @@ public class AiApiClientMultimodalTests : IDisposable
             ExtraBody = new Dictionary<string, JsonElement>
             {
                 ["custom_flag"] = JsonDocument.Parse("false").RootElement.Clone(),
-                ["api_secret"] = JsonDocument.Parse("\"<redacted>\"").RootElement.Clone()
+                ["api_secret"] = JsonDocument.Parse("\"<redacted>\"").RootElement.Clone(),
+                ["metadata"] = JsonDocument.Parse("""{"token":"<redacted>","env":"fab-2"}""").RootElement.Clone()
             }
         }, updateIsEnabled: false, updateExtraBody: true);
         updated2!.ModelExtraBody!["custom_flag"].GetBoolean().Should().BeFalse();
         updated2.ModelExtraBody["api_secret"].GetString().Should().Be("real-secret");
+        updated2.ModelExtraBody["metadata"].GetProperty("token").GetString().Should().Be("nested-secret");
+        updated2.ModelExtraBody["metadata"].GetProperty("env").GetString().Should().Be("fab-2");
         updated2.ExtraBody!["top_p"].GetDouble().Should().Be(0.7);
     }
 

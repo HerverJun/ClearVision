@@ -699,7 +699,65 @@ public class FlowLinter
                 return element.GetString();
             return element.GetRawText();
         }
+        if (param.Value is IFormattable formattable)
+            return formattable.ToString(null, CultureInfo.InvariantCulture);
         return param.Value.ToString();
+    }
+
+    private static bool TryConvertToDouble(object? raw, out double value)
+    {
+        switch (raw)
+        {
+            case null:
+                value = 0;
+                return false;
+            case double d:
+                value = d;
+                return !double.IsNaN(d) && !double.IsInfinity(d);
+            case float f:
+                value = f;
+                return !float.IsNaN(f) && !float.IsInfinity(f);
+            case decimal m:
+                value = (double)m;
+                return true;
+            case int i:
+                value = i;
+                return true;
+            case long l:
+                value = l;
+                return true;
+            case short s:
+                value = s;
+                return true;
+            case byte b:
+                value = b;
+                return true;
+            case sbyte sb:
+                value = sb;
+                return true;
+            case uint ui:
+                value = ui;
+                return true;
+            case ulong ul:
+                value = ul;
+                return true;
+            case ushort us:
+                value = us;
+                return true;
+            case System.Text.Json.JsonElement elem:
+                if (elem.ValueKind == System.Text.Json.JsonValueKind.Number && elem.TryGetDouble(out value))
+                    return !double.IsNaN(value) && !double.IsInfinity(value);
+                if (elem.ValueKind == System.Text.Json.JsonValueKind.String)
+                    return double.TryParse(elem.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+                value = 0;
+                return false;
+            case string str:
+                return double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            case IFormattable formattable:
+                return double.TryParse(formattable.ToString(null, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            default:
+                return double.TryParse(raw.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
     }
 
     private static bool RequiresAcceptedCalibrationBundle(OperatorType type)
@@ -820,7 +878,7 @@ public class FlowLinter
                 }
 
                 if (IsNumericParameter(param) &&
-                    double.TryParse(GetParamStringValue(param), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                    TryConvertToDouble(param.Value, out var value))
                 {
                     var minValue = GetMinValue(param);
                     var maxValue = GetMaxValue(param);
@@ -860,7 +918,7 @@ public class FlowLinter
                     p.Name.Equals("Confidence", StringComparison.OrdinalIgnoreCase));
 
                 if (confidenceParam != null &&
-                    float.TryParse(GetParamStringValue(confidenceParam), NumberStyles.Float, CultureInfo.InvariantCulture, out var confidence))
+                    TryConvertToDouble(confidenceParam.Value, out var confidence))
                 {
                     if (confidence <= 0 || confidence > 1)
                     {
@@ -939,9 +997,7 @@ public class FlowLinter
     /// </summary>
     private double? GetMinValue(Parameter param)
     {
-        if (param.MinValue != null && double.TryParse(param.MinValue.ToString(), out var min))
-            return min;
-        return null;
+        return TryConvertToDouble(param.MinValue, out var min) ? min : null;
     }
 
     /// <summary>
@@ -949,9 +1005,7 @@ public class FlowLinter
     /// </summary>
     private double? GetMaxValue(Parameter param)
     {
-        if (param.MaxValue != null && double.TryParse(param.MaxValue.ToString(), out var max))
-            return max;
-        return null;
+        return TryConvertToDouble(param.MaxValue, out var max) ? max : null;
     }
 
     #endregion
