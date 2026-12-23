@@ -17,6 +17,16 @@ public enum AgentV2ImageRole
 }
 
 /// <summary>
+/// 单轮 Agent 执行结束时的诚实状态标识。
+/// </summary>
+public static class AgentV2CompletionStatus
+{
+    public const string Completed = "completed";
+    public const string MaxIterationsReached = "max_iterations_reached";
+    public const string IncompleteUnverified = "incomplete_unverified";
+}
+
+/// <summary>
 /// 沙盒执行产生的一张可持久化与可回传视觉模型的图像制品。
 /// </summary>
 public sealed record AgentV2ImageArtifact(
@@ -31,7 +41,8 @@ public sealed record AgentV2ImageArtifact(
     string FilePath,
     int Width,
     int Height,
-    string Note);
+    string Note,
+    string? OriginalSourcePath = null);
 
 /// <summary>
 /// 记录一次参数修改前后的精确变化，便于追踪与验收展示。
@@ -44,7 +55,8 @@ public sealed record AgentV2ParameterChange(
     string ParameterName,
     string? OldValue,
     string? NewValue,
-    DateTimeOffset TimestampUtc);
+    DateTimeOffset TimestampUtc,
+    int DraftRevision = 0);
 
 /// <summary>
 /// 记录一次沙盒试跑的关键结果摘要。
@@ -90,6 +102,9 @@ public sealed class AgentV2SessionState
     private int _runCounter;
     private int _paramStepCounter;
     private int _draftBuildRevision;
+    private int _flowMutationRevision;
+    private int _lastSandboxRunMutationRevision;
+    private bool _hasUnappliedDraft;
 
     public string SessionId { get; } = Guid.NewGuid().ToString("N");
 
@@ -132,6 +147,33 @@ public sealed class AgentV2SessionState
     /// 当前会话已通过 set_flow_draft 构建草稿的版本号。
     /// </summary>
     public int DraftBuildRevision => Volatile.Read(ref _draftBuildRevision);
+
+    /// <summary>
+    /// 流程草稿发生任何变更（新建、重建、改参）时的单调递增版本号。
+    /// </summary>
+    public int FlowMutationRevision => Volatile.Read(ref _flowMutationRevision);
+
+    /// <summary>
+    /// 最近一次沙盒试跑时对应的流程变更版本号。
+    /// </summary>
+    public int LastSandboxRunMutationRevision => Volatile.Read(ref _lastSandboxRunMutationRevision);
+
+    /// <summary>
+    /// 当前草稿自上次试跑后是否存在尚未试跑验证的改动。
+    /// </summary>
+    public bool HasUnverifiedDraftChanges =>
+        CurrentFlow != null &&
+        FlowMutationRevision > 0 &&
+        FlowMutationRevision > LastSandboxRunMutationRevision;
+
+    /// <summary>
+    /// 是否存在尚未应用到工程的有效草稿。
+    /// </summary>
+    public bool HasUnappliedDraft
+    {
+        get { lock (_sync) return _hasUnappliedDraft; }
+        set { lock (_sync) _hasUnappliedDraft = value; }
+    }
 
     /// <summary>
     /// 记录自上次载入画布以来被 patch_node_parameters 修改过的节点参数键（nodeId:paramName）。
@@ -220,6 +262,97 @@ public sealed class AgentV2SessionState
 
     public int IncrementDraftBuildRevision() => Interlocked.Increment(ref _draftBuildRevision);
 
+    public int IncrementFlowMutationRevision()
+    {
+        lock (_sync)
+        {
+            _hasUnappliedDraft = true;
+            return Interlocked.Increment(ref _flowMutationRevision);
+        }
+    }
+
+    public void MarkSandboxRunVerified()
+    {
+        Interlocked.Exchange(ref _lastSandboxRunMutationRevision, FlowMutationRevision);
+    }
+
+    public void MarkFlowApplied(string? projectId, string? canvasFlowHash)
+    {
+        lock (_sync)
+        {
+            if (!string.IsNullOrWhiteSpace(projectId))
+            {
+                BoundProjectId = projectId.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(canvasFlowHash))
+            {
+                LastSyncedCanvasFlowHash = canvasFlowHash.Trim();
+            }
+
+            _hasUnappliedDraft = false;
+        }
+    }
+
+    public AgentV2FlowRollbackSnapshot CaptureFlowRollbackSnapshot()
+    {
+        lock (_sync)
+        {
+            return new AgentV2FlowRollbackSnapshot(
+                CurrentFlow != null ? ClearVision.Product.Core.Services.ExecutionFlowIdentity.CloneFlow(CurrentFlow) : null,
+                new Dictionary<string, Guid>(AliasToNodeId, StringComparer.OrdinalIgnoreCase),
+                new Dictionary<Guid, string>(NodeIdToAlias),
+                OriginalCanvasFlowJson?.Clone(),
+                OriginalFlowId,
+                new Dictionary<string, Guid>(OriginalConnectionIds, StringComparer.OrdinalIgnoreCase),
+                new HashSet<string>(PatchedNodeParameters, StringComparer.OrdinalIgnoreCase),
+                HasStructuralDraftRebuild,
+                DraftBuildRevision,
+                FlowMutationRevision,
+                LastSandboxRunMutationRevision,
+                _hasUnappliedDraft,
+                ParameterChanges.Count,
+                RunHistory.Count);
+        }
+    }
+
+    public void RestoreFlowRollbackSnapshot(AgentV2FlowRollbackSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_sync)
+        {
+            CurrentFlow = snapshot.Flow != null
+                ? ClearVision.Product.Core.Services.ExecutionFlowIdentity.CloneFlow(snapshot.Flow)
+                : null;
+            AliasToNodeId.Clear();
+            foreach (var kv in snapshot.AliasToNodeId) AliasToNodeId[kv.Key] = kv.Value;
+            NodeIdToAlias.Clear();
+            foreach (var kv in snapshot.NodeIdToAlias) NodeIdToAlias[kv.Key] = kv.Value;
+            OriginalCanvasFlowJson = snapshot.OriginalCanvasFlowJson?.Clone();
+            OriginalFlowId = snapshot.OriginalFlowId;
+            OriginalConnectionIds.Clear();
+            foreach (var kv in snapshot.OriginalConnectionIds) OriginalConnectionIds[kv.Key] = kv.Value;
+            PatchedNodeParameters.Clear();
+            foreach (var key in snapshot.PatchedNodeParameters) PatchedNodeParameters.Add(key);
+            HasStructuralDraftRebuild = snapshot.HasStructuralDraftRebuild;
+            Interlocked.Exchange(ref _draftBuildRevision, snapshot.DraftBuildRevision);
+            Interlocked.Exchange(ref _flowMutationRevision, snapshot.FlowMutationRevision);
+            Interlocked.Exchange(ref _lastSandboxRunMutationRevision, snapshot.LastSandboxRunMutationRevision);
+            _hasUnappliedDraft = snapshot.HasUnappliedDraft;
+            if (ParameterChanges.Count > snapshot.ParameterChangesCount)
+            {
+                ParameterChanges.RemoveRange(snapshot.ParameterChangesCount, ParameterChanges.Count - snapshot.ParameterChangesCount);
+            }
+            if (RunHistory.Count > snapshot.RunHistoryCount)
+            {
+                RunHistory.RemoveRange(snapshot.RunHistoryCount, RunHistory.Count - snapshot.RunHistoryCount);
+            }
+            while (PendingVisualObservations.TryDequeue(out _))
+            {
+            }
+        }
+    }
+
     public static string BuildConnectionLookupKey(Guid srcOp, Guid srcPort, Guid tgtOp, Guid tgtPort)
         => $"{srcOp:N}|{srcPort:N}|{tgtOp:N}|{tgtPort:N}";
 
@@ -254,6 +387,9 @@ public sealed class AgentV2SessionState
             OriginalConnectionIds.Clear();
             PatchedNodeParameters.Clear();
             HasStructuralDraftRebuild = false;
+            _hasUnappliedDraft = false;
+            Interlocked.Exchange(ref _flowMutationRevision, 0);
+            Interlocked.Exchange(ref _lastSandboxRunMutationRevision, 0);
         }
     }
 
@@ -343,7 +479,8 @@ public sealed class AgentV2SessionState
             safeFile,
             mat.Width,
             mat.Height,
-            "本会话已选样本原图");
+            "本会话已选样本原图",
+            OriginalSourcePath: fullPath);
 
         RegisterSampleImage(artifact);
         return artifact;
@@ -483,3 +620,19 @@ public sealed class AgentV2SessionState
             : nodeId.ToString("N")[..8];
     }
 }
+
+public sealed record AgentV2FlowRollbackSnapshot(
+    OperatorFlow? Flow,
+    Dictionary<string, Guid> AliasToNodeId,
+    Dictionary<Guid, string> NodeIdToAlias,
+    JsonElement? OriginalCanvasFlowJson,
+    Guid? OriginalFlowId,
+    Dictionary<string, Guid> OriginalConnectionIds,
+    HashSet<string> PatchedNodeParameters,
+    bool HasStructuralDraftRebuild,
+    int DraftBuildRevision,
+    int FlowMutationRevision,
+    int LastSandboxRunMutationRevision,
+    bool HasUnappliedDraft,
+    int ParameterChangesCount,
+    int RunHistoryCount);

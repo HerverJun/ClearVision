@@ -72,13 +72,25 @@ const canSend = computed(
   () => Boolean(inputText.value.trim()) && !aiStore.streaming && !attachmentBusy.value && Boolean(aiStore.selectedModelId)
 );
 
-function scrollToBottom(): void {
+function scrollToBottom(force = false): void {
   void nextTick(() => {
-    if (messagesContainerRef.value) messagesContainerRef.value.scrollTop = messagesContainerRef.value.scrollHeight;
+    const el = messagesContainerRef.value;
+    if (!el) return;
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (force || distanceToBottom <= 140) {
+      el.scrollTop = el.scrollHeight;
+    }
   });
 }
 
-watch(() => aiStore.turns.length, scrollToBottom);
+watch(() => aiStore.turns.length, () => scrollToBottom(true));
+watch(
+  () => {
+    const last = aiStore.turns.at(-1);
+    return last ? `${last.id}:${last.text.length}:${last.steps.length}:${last.runs.length}:${last.images.length}:${last.status}` : '';
+  },
+  () => scrollToBottom(false)
+);
 
 onMounted(() => {
   void aiStore.loadModels();
@@ -185,6 +197,12 @@ async function handleRetryTurn(turnId: string): Promise<void> {
   await aiStore.retryTurn(turnId);
 }
 
+async function handleContinueTurn(turnId: string): Promise<void> {
+  if (aiStore.streaming || attachmentBusy.value) return;
+  await aiStore.continueTurn(turnId);
+  scrollToBottom(true);
+}
+
 async function handleSend(): Promise<void> {
   if (!canSend.value) return;
   const text = inputText.value.trim();
@@ -224,11 +242,20 @@ function confirmOverwriteUnsavedWorkspace(actionLabel: string): boolean {
 }
 
 async function handleApplyFlow(turnId: string): Promise<void> {
+  const turn = aiStore.turns.find((item) => item.id === turnId);
+  const currentProject = workspaceStore.currentProject;
+  if (turn?.sourceProjectId && currentProject && turn.sourceProjectId !== currentProject.id) {
+    const confirmed = window.confirm(
+      `该 AI 草稿生成于另一工程，继续应用将覆盖当前打开的工程「${currentProject.name}」的流程，是否继续？`
+    );
+    if (!confirmed) return;
+  }
   if (!confirmOverwriteUnsavedWorkspace('应用 AI 流程')) return;
   try {
     const rec = await aiStore.applyTurnFlow(turnId);
     const revText = rec.appliedRevision !== null ? `（Rev ${rec.appliedRevision}）` : '';
-    pushToast(`流程已应用到工程${revText}，支持一次撤销`, 'success');
+    const sampleHint = rec.boundSamplePath ? '，已自动绑定参考样本图' : '';
+    pushToast(`流程已应用到工程${revText}${sampleHint}，支持一次撤销`, 'success');
   } catch (error) {
     const msg = describeApiError(error, '应用流程失败');
     pushToast(isPersistenceConflictError(error) ? `${msg}，草稿已保留` : msg, isPersistenceConflictError(error) ? 'warning' : 'error');
@@ -378,7 +405,9 @@ async function handleUndoFlow(turnId: string): Promise<void> {
           :attachment-busy="attachmentBusy"
           :selected-model-id="aiStore.selectedModelId"
           :has-active-project="Boolean(workspaceStore.currentProject)"
+          :current-project-id="workspaceStore.currentProject?.id ?? null"
           @retry="handleRetryTurn"
+          @continue="handleContinueTurn"
           @apply="handleApplyFlow"
           @undo="handleUndoFlow"
           @goto-canvas="gotoCanvas"

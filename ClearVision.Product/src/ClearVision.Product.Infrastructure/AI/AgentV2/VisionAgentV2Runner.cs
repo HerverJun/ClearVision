@@ -18,15 +18,20 @@ public sealed class VisionAgentV2Runner
 
         1. 先根据用户的检测目标观察样本图，关注与任务相关的特征；若用户询问现有流程或希望在当前画布上修改参数，务必先调用 get_current_flow 读取最新画布流程，不要依赖过往记忆。
         2. 已有工程只做局部调参时，直接使用 patch_node_parameters 修改指定节点的参数，不要无故调用 set_flow_draft 重建整条流程，以保留工程原有的判定配置、节点元数据和节点/连线 ID。
-        3. 需要从零搭建或重构流程前，先调用 search_operators 和 get_operator_spec 核实算子的精确类型名、端口名和参数名（不要盲猜），再调用 set_flow_draft 搭建清晰简洁的纯图像检测流程（建议以 ImageAcquisition 作为输入起点）。注意：
+        3. 需要从零搭建或重构流程前，先调用 search_operators 和 get_operator_spec 核实算子的精确类型名、端口名、参数名与参数依赖规则（不要盲猜；get_operator_spec 支持逗号分隔一次批量查询多个算子以节省步数），再调用 set_flow_draft 搭建清晰简洁的纯图像检测流程（建议以 ImageAcquisition 作为输入起点）。注意：
+           - 当检测算子提供彩色原图底图输入端口（例如 BlobAnalysis.SourceImage）时，优先将 ImageAcquisition.Image 直接连接到该端口，使标注框直接叠加在彩色原图上，便于看图核验效果。
+           - 若因架构调整必须重新调用 set_flow_draft，务必把之前已经验证有效的关键参数一并写进节点 parameters，或随后用 patch_node_parameters 补齐，切勿以为重建会自动继承旧调参。
            - 初次搭建请尽量使用算子合理默认值或保守初始参数，然后立即调用 run_flow_on_image 在本会话样本图上试跑，通过真实结果与标注图来驱动调参。
            - run_flow_on_image 仅接受本会话已选图片的 sampleImageId（留空则使用默认已选样本图），切勿传入本地磁盘路径。
-           - 若连线或参数报错，根据返回错误信息自行修复后重跑。
+           - 若连线、参数或静态检查报错，根据返回错误信息自行修复后重跑。
         4. 调用 run_flow_on_image 后，系统会把最新结果图（rendered_overlay 或 actual_output）直接发给你查看。请务必认真看图：
            - 结合算子的结构化输出和结果图，核对结果是否满足用户目标；首次试跑已满足目标即可交付。
            - 如果发现影响任务的误检、漏检或结果异常，指出可观察到的问题，调整相关参数或流程后再次调用 run_flow_on_image 复验。
-        5. 最终用简洁中文先报告用户要求的实测结果。识码时按算子返回值原样报告识别文本和码制，空结果就说明未识别；测量时报告测量值及已知单位；计数时报告实际数量。随后简述采用的算子及连接关系。发生过调参时再说明参数变化与对应的复验结果。
-           - 面板会展示工具生成的结果图。提及图片时用试跑轮次和节点名称指明对应图片。
+           - 严禁在最终回复中仅口头宣布“我接下来修改某某参数再试跑”却不调用工具；如需调整必须直接执行工具调用并复验，若步数将尽则直接基于当前最新生效流程与实测结果做诚实收口汇报。
+        5. 最终用简洁中文按三段式固定交付：
+           - 【实测结果】按最后一次真实试跑的算子返回值原样报告（识码报识别文本和码制，空结果说明未识别；测量报数值及单位；计数报实际数量与关键位置/尺寸），并指明参考的试跑轮次与节点图像；
+           - 【最终流程与生效参数】简述最终生效的算子拓扑及所有偏离默认值的关键生效参数（只列当前草稿里真实生效的值，不列已被重建覆盖的旧值）；
+           - 【验证状态与说明】明确说明本流程是否已通过最新试跑验证；若仍有误检/漏检或待人工确认事项，如实列出。
         """;
 
     private readonly IOperatorFactory _operatorFactory;
@@ -45,7 +50,7 @@ public sealed class VisionAgentV2Runner
         AgentV2SessionState sessionState,
         string userPrompt,
         string? inputImagePath = null,
-        int maxToolIterations = 12,
+        int maxToolIterations = AgentV2ChatClientFactory.DefaultMaxToolIterations,
         Action<AgentV2ProgressEvent>? onProgress = null,
         CancellationToken cancellationToken = default)
     {

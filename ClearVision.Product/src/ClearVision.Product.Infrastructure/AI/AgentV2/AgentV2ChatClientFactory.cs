@@ -3,6 +3,9 @@
 
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Responses;
@@ -11,15 +14,20 @@ namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
 /// <summary>
 /// 基于现成官方 OpenAI SDK + Microsoft.Extensions.AI.OpenAI 构造 IChatClient，
-/// 直接复用现有 AiModelConfig / AiConfigStore 配置，不重写底层 HTTP/SSE 协议。
+/// 直接复用现有 AiModelConfig / AiConfigStore 配置（含自定义认证头、ExtraHeaders/ExtraQuery/ExtraBody 与 Reasoning 设定）。
 /// </summary>
 public static class AgentV2ChatClientFactory
 {
+    public const int DefaultMaxToolIterations = 24;
+    public const int MaxAllowedToolIterations = 32;
+
     public static IChatClient CreateChatClient(
         AiModelConfig config,
         AgentV2SessionState sessionState,
-        int maxToolIterations = 12,
-        Action<AgentV2ProgressEvent>? onProgress = null)
+        int maxToolIterations = DefaultMaxToolIterations,
+        Action<AgentV2ProgressEvent>? onProgress = null,
+        AgentV2TurnExecutionTracker? tracker = null,
+        bool enableFunctionInvocation = true)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(sessionState);
@@ -28,43 +36,52 @@ public static class AgentV2ChatClientFactory
         if (!string.Equals(protocol, AiModelConfig.ProtocolOpenAiCompatible, StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException(
-                $"阶段 1 原型当前仅启用 openai_compatible 协议（支持 responses 与 chat_completions），当前模型协议为 '{protocol}'。");
+                $"Agent V2 当前仅启用 openai_compatible 协议（支持 responses 与 chat_completions），当前模型协议为 '{protocol}'。");
         }
 
         var apiKey = string.IsNullOrWhiteSpace(config.ApiKey) ? "no-key" : config.ApiKey.Trim();
         var endpoint = NormalizeOpenAiBaseEndpoint(config.BaseUrl);
+        var wireApi = AiModelConfig.NormalizeWireApi(config.WireApi);
         var clientOptions = new OpenAIClientOptions
         {
             Endpoint = endpoint,
-            NetworkTimeout = TimeSpan.FromMilliseconds(Math.Clamp(config.TimeoutMs, 15_000, 300_000)),
+            NetworkTimeout = TimeSpan.FromMilliseconds(Math.Clamp(config.TimeoutMs, 15_000, 600_000)),
             RetryPolicy = new ClientRetryPolicy(maxRetries: 1)
         };
 
-        if (config.ExtraHeaders is { Count: > 0 } ||
+        var needsPipelinePolicy =
+            config.ExtraHeaders is { Count: > 0 } ||
             config.ExtraQuery is { Count: > 0 } ||
-            string.Equals(config.AuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase))
+            config.ExtraBody is { Count: > 0 } ||
+            string.Equals(config.AuthMode, AiModelConfig.AuthModeHeaderKey, StringComparison.OrdinalIgnoreCase) ||
+            HasExplicitReasoningOverride(config);
+
+        if (needsPipelinePolicy)
         {
-            clientOptions.AddPolicy(new ModelConfigPipelinePolicy(config), PipelinePosition.PerCall);
+            clientOptions.AddPolicy(new ModelConfigPipelinePolicy(config, wireApi), PipelinePosition.PerCall);
         }
 
         var openAiClient = new OpenAIClient(new ApiKeyCredential(apiKey), clientOptions);
-        var wireApi = AiModelConfig.NormalizeWireApi(config.WireApi);
 
         IChatClient rawClient = string.Equals(wireApi, AiModelConfig.WireApiResponses, StringComparison.OrdinalIgnoreCase)
             ? openAiClient.GetResponsesClient().AsIChatClientWithStoredOutputDisabled(config.Model)
             : openAiClient.GetChatClient(config.Model).AsIChatClient();
 
-        // ChatClientBuilder 按添加顺序从外到内包装：
-        // 外层 UseFunctionInvocation (自动多轮工具调用) -> 内层 ToolImageObservationDelegatingChatClient (每次调用模型前注入工具结果图) -> 官方 SDK
-        return rawClient
-            .AsBuilder()
-            .UseFunctionInvocation(configure: client =>
+        var builder = rawClient.AsBuilder();
+        if (enableFunctionInvocation)
+        {
+            builder.UseFunctionInvocation(configure: client =>
             {
-                client.MaximumIterationsPerRequest = Math.Clamp(maxToolIterations, 1, 20);
+                client.MaximumIterationsPerRequest = Math.Clamp(maxToolIterations, 1, MaxAllowedToolIterations);
                 client.AllowConcurrentInvocation = false;
                 client.IncludeDetailedErrors = true;
-            })
-            .Use(inner => new ToolImageObservationDelegatingChatClient(inner, sessionState, onProgress))
+            });
+        }
+
+        // ChatClientBuilder 按添加顺序从外到内包装：
+        // 外层 UseFunctionInvocation (自动多轮工具调用) -> 内层 ToolImageObservationDelegatingChatClient (注入结果图与追踪终态) -> 官方 SDK
+        return builder
+            .Use(inner => new ToolImageObservationDelegatingChatClient(inner, sessionState, onProgress, tracker))
             .Build();
     }
 
@@ -73,16 +90,30 @@ public static class AgentV2ChatClientFactory
         return new Uri(AiEndpointResolver.ResolveOpenAiBaseUrl(baseUrl));
     }
 
+    private static bool HasExplicitReasoningOverride(AiModelConfig config)
+    {
+        var requestedMode = AiReasoningModes.Normalize(config.Reasoning?.Mode);
+        if (requestedMode == AiReasoningModes.Auto)
+        {
+            return false;
+        }
+
+        var support = AiReasoningModelFamilyCatalog.Resolve(config);
+        return support.AllowsMode(requestedMode);
+    }
+
     /// <summary>
-    /// 透传 AiModelConfig 中的自定义 Header / Query / 非标准认证头，避免重写官方 SDK。
+    /// 透传 AiModelConfig 中的自定义 Header / Query / 非标准认证头 / ExtraBody 与显式 Reasoning 设定。
     /// </summary>
     private sealed class ModelConfigPipelinePolicy : PipelinePolicy
     {
         private readonly AiModelConfig _config;
+        private readonly string _wireApi;
 
-        public ModelConfigPipelinePolicy(AiModelConfig config)
+        public ModelConfigPipelinePolicy(AiModelConfig config, string wireApi)
         {
             _config = config;
+            _wireApi = wireApi;
         }
 
         public override void Process(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex)
@@ -130,6 +161,115 @@ public static class AgentV2ChatClientFactory
                 var joined = string.Join("&", additions);
                 builder.Query = string.IsNullOrEmpty(existing) ? joined : $"{existing}&{joined}";
                 request.Uri = builder.Uri;
+            }
+
+            ApplyJsonBodyOverrides(request);
+        }
+
+        private void ApplyJsonBodyOverrides(PipelineRequest request)
+        {
+            var hasExtraBody = _config.ExtraBody is { Count: > 0 };
+            var hasReasoning = HasExplicitReasoningOverride(_config);
+            if ((!hasExtraBody && !hasReasoning) ||
+                request.Content == null ||
+                !string.Equals(request.Method, "POST", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            using var buffer = new MemoryStream();
+            request.Content.WriteTo(buffer, CancellationToken.None);
+            if (buffer.Length == 0)
+            {
+                return;
+            }
+
+            JsonObject? root;
+            try
+            {
+                root = JsonNode.Parse(Encoding.UTF8.GetString(buffer.ToArray())) as JsonObject;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (root == null)
+            {
+                return;
+            }
+
+            var modified = false;
+
+            if (hasExtraBody && _config.ExtraBody != null)
+            {
+                foreach (var (key, value) in _config.ExtraBody)
+                {
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        continue;
+                    }
+
+                    root[key.Trim()] = JsonNode.Parse(value.GetRawText());
+                    modified = true;
+                }
+            }
+
+            if (hasReasoning)
+            {
+                modified |= ApplyReasoningFields(root);
+            }
+
+            if (modified)
+            {
+                var bytes = Encoding.UTF8.GetBytes(root.ToJsonString());
+                request.Content = BinaryContent.Create(BinaryData.FromBytes(bytes));
+            }
+        }
+
+        private bool ApplyReasoningFields(JsonObject root)
+        {
+            var support = AiReasoningModelFamilyCatalog.Resolve(_config);
+            var requestedMode = AiReasoningModes.Normalize(_config.Reasoning?.Mode);
+            if (requestedMode == AiReasoningModes.Auto || !support.AllowsMode(requestedMode))
+            {
+                return false;
+            }
+
+            var effort = support.NormalizeEffort(_config.Reasoning?.Effort);
+            var effectiveMode = support.GetEffectiveMode(requestedMode);
+
+            if (!support.AllowsTemperature(requestedMode))
+            {
+                root.Remove("temperature");
+            }
+
+            switch (support.FamilyId)
+            {
+                case AiReasoningModelFamilyCatalog.FamilyOpenAiGpt5:
+                {
+                    var wireEffort = effectiveMode == AiReasoningModes.Off ? "none" : effort;
+                    if (string.Equals(_wireApi, AiModelConfig.WireApiResponses, StringComparison.OrdinalIgnoreCase))
+                    {
+                        root["reasoning"] = new JsonObject { ["effort"] = wireEffort };
+                    }
+                    else
+                    {
+                        root["reasoning_effort"] = wireEffort;
+                    }
+                    return true;
+                }
+
+                case AiReasoningModelFamilyCatalog.FamilyDeepSeekChat:
+                case AiReasoningModelFamilyCatalog.FamilyGlmToggle:
+                    root["thinking"] = new JsonObject
+                    {
+                        ["type"] = requestedMode == AiReasoningModes.On ? "enabled" : "disabled"
+                    };
+                    return true;
+
+                default:
+                    return false;
             }
         }
     }

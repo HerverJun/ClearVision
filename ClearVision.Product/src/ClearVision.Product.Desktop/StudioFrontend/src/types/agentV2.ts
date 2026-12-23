@@ -34,6 +34,26 @@ export interface DeleteAgentV2AttachmentResponse {
   availableSampleImageIds: string[];
 }
 
+export interface BindAgentV2SampleImageResponse {
+  bound: boolean;
+  filePath: string | null;
+  source: string;
+  imageId?: string | null;
+  fileName?: string | null;
+  error?: string | null;
+}
+
+export type AgentV2CompletionStatus = 'completed' | 'max_iterations_reached' | 'incomplete_unverified';
+
+export interface AgentV2EffectiveParameterItem {
+  nodeAlias: string;
+  nodeName: string;
+  operatorType: string;
+  parameterName: string;
+  value: string | null;
+  defaultValue: string | null;
+}
+
 export type AgentV2ImageRole = 'Input' | 'ActualOutput' | 'RenderedOverlay' | (string & {});
 
 export interface AgentV2ImageArtifact {
@@ -86,6 +106,7 @@ export interface AgentV2ParameterChange {
   oldValue: string | null;
   newValue: string | null;
   timestampUtc?: string;
+  draftRevision?: number;
 }
 
 export interface AgentV2DonePayload {
@@ -94,9 +115,16 @@ export interface AgentV2DonePayload {
   model: string;
   commitId: string | null;
   flow: ProjectFlowData | null;
+  draftRevision?: number;
   parameterChanges: AgentV2ParameterChange[];
+  effectiveParameters?: AgentV2EffectiveParameterItem[];
+  lintWarnings?: string[];
   runCount: number;
   assistantText: string;
+  completionStatus?: AgentV2CompletionStatus;
+  completionNotice?: string | null;
+  toolIterationsUsed?: number;
+  maxToolIterations?: number;
 }
 
 export type AgentV2SseEventKind =
@@ -152,6 +180,14 @@ export interface AgentV2Turn {
   commitId: string | null;
   flow: ProjectFlowData | null;
   appliedProjectId: string | null;
+  draftRevision?: number;
+  effectiveParameters?: AgentV2EffectiveParameterItem[];
+  lintWarnings?: string[];
+  completionStatus?: AgentV2CompletionStatus;
+  completionNotice?: string | null;
+  toolIterationsUsed?: number;
+  maxToolIterations?: number;
+  sourceProjectId?: string | null;
 }
 
 export interface AppliedAiTurnRecord {
@@ -159,6 +195,7 @@ export interface AppliedAiTurnRecord {
   projectId: string;
   previousFlow: ProjectFlowData;
   appliedRevision: number | null;
+  boundSamplePath?: string | null;
 }
 
 export interface CreateAgentV2SessionPayload {

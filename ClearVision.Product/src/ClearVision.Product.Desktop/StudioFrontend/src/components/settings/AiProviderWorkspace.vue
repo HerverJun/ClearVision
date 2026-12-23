@@ -197,8 +197,9 @@ function handleDiscover(): void {
           <span
             class="rounded-full border px-2 py-0.5 text-[11px]"
             :class="provider.supportsAgentV2 ? 'border-ok/30 bg-ok-soft text-ok-soft-fg' : 'border-border bg-toolbar text-fg-muted'"
+            :title="provider.supportsAgentV2 ? '可用于 AI 视觉助手' : '当前协议仅支持连通测试，AI 助手需要 OpenAI 兼容协议'"
           >
-            {{ provider.supportsAgentV2 ? '支持 AI 助手' : '流程生成可用' }}
+            {{ provider.supportsAgentV2 ? '支持 AI 助手' : '暂不支持 AI 助手' }}
           </span>
           <span v-if="isLegacyAzure" class="rounded border border-warn/30 bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn-soft-fg">
             Azure OpenAI（兼容模式）

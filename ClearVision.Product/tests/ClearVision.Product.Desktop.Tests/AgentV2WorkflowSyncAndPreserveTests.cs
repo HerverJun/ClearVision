@@ -658,6 +658,60 @@ public sealed class AgentV2WorkflowSyncAndPreserveTests
         notFound.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task BindSampleImageAndMarkAppliedEndpoints_ShouldPersistSampleAndSyncSession()
+    {
+        await using var host = await VisionAgentV2EndpointTestHost.CreateAsync();
+        string? persistedPathToClean = null;
+        try
+        {
+            using var createResp = await host.Client.PostAsync("/api/ai-v2/sessions", JsonContent(new { }));
+            createResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var createDoc = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync());
+            var sessionId = createDoc.RootElement.GetProperty("sessionId").GetString()!;
+
+            var pngBytes = await File.ReadAllBytesAsync(CreateSyntheticPng(host.TempDir, "upload_sample.png"));
+            using var uploadResp = await host.Client.PostAsync(
+                $"/api/ai-v2/sessions/{sessionId}/attachments",
+                JsonContent(new { fileName = "upload_sample.png", dataBase64 = Convert.ToBase64String(pngBytes) }));
+            uploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var uploadDoc = JsonDocument.Parse(await uploadResp.Content.ReadAsStringAsync());
+            var imageId = uploadDoc.RootElement.GetProperty("imageId").GetString()!;
+
+            using var bindResp = await host.Client.PostAsync(
+                $"/api/ai-v2/sessions/{sessionId}/bind-sample-image",
+                JsonContent(new { projectId = "proj-created-1", imageId }));
+            bindResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var bindDoc = JsonDocument.Parse(await bindResp.Content.ReadAsStringAsync());
+            bindDoc.RootElement.GetProperty("bound").GetBoolean().Should().BeTrue();
+            bindDoc.RootElement.GetProperty("source").GetString().Should().Be("persisted_upload");
+            var boundPath = bindDoc.RootElement.GetProperty("filePath").GetString()!;
+            File.Exists(boundPath).Should().BeTrue();
+            persistedPathToClean = boundPath;
+
+            using var appliedResp = await host.Client.PostAsync(
+                $"/api/ai-v2/sessions/{sessionId}/applied",
+                JsonContent(new { projectId = "proj-created-1", canvasFlowHash = "hash-synced-1" }));
+            appliedResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var appliedDoc = JsonDocument.Parse(await appliedResp.Content.ReadAsStringAsync());
+            appliedDoc.RootElement.GetProperty("ok").GetBoolean().Should().BeTrue();
+            appliedDoc.RootElement.GetProperty("projectId").GetString().Should().Be("proj-created-1");
+            appliedDoc.RootElement.GetProperty("hasUnappliedDraft").GetBoolean().Should().BeFalse();
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(persistedPathToClean) && File.Exists(persistedPathToClean))
+            {
+                File.Delete(persistedPathToClean);
+                var parent = Path.GetDirectoryName(persistedPathToClean);
+                if (!string.IsNullOrEmpty(parent) && Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any())
+                {
+                    Directory.Delete(parent);
+                }
+            }
+        }
+    }
+
     private static StringContent JsonContent(object payload) =>
         new(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
 

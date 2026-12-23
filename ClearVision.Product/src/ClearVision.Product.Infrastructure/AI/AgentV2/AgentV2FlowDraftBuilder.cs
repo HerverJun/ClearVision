@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
+using ClearVision.Product.Core.Operators;
 using ClearVision.Product.Core.Services;
 using ClearVision.Product.Core.ValueObjects;
+using ClearVision.Product.Infrastructure.Services;
 
 namespace ClearVision.Product.Infrastructure.AI.AgentV2;
 
@@ -25,17 +27,35 @@ public sealed record DraftBuildResult(
     IReadOnlyList<string> Errors,
     IReadOnlyList<string> Warnings);
 
+public sealed record AgentV2EffectiveParameterItem(
+    string NodeAlias,
+    string NodeName,
+    string OperatorType,
+    string ParameterName,
+    string? Value,
+    string? DefaultValue);
+
 /// <summary>
-/// 精简草稿建图器：直接复用 IOperatorFactory.CreateOperator 与 OperatorFlow.AddConnection，
-/// 不另起覆盖全仓的重型审批或校验系统，遇到具体错误原样返回给模型自纠错。
+/// 精简草稿建图器：复用 IOperatorFactory、OperatorFlow.AddConnection、IOperatorExecutor.ValidateParameters、
+/// OperatorParameterConstraintEvaluator 与 FlowLinter，遇错立即返回精确原因供模型自纠错。
 /// </summary>
 public sealed class AgentV2FlowDraftBuilder
 {
     private readonly IOperatorFactory _operatorFactory;
+    private readonly IReadOnlyDictionary<OperatorType, IOperatorExecutor> _executors;
+    private readonly FlowLinter _flowLinter;
 
-    public AgentV2FlowDraftBuilder(IOperatorFactory operatorFactory)
+    public AgentV2FlowDraftBuilder(
+        IOperatorFactory operatorFactory,
+        IEnumerable<IOperatorExecutor>? executors = null,
+        FlowLinter? flowLinter = null)
     {
         _operatorFactory = operatorFactory;
+        _executors = executors?
+            .GroupBy(e => e.OperatorType)
+            .ToDictionary(g => g.Key, g => g.First())
+            ?? new Dictionary<OperatorType, IOperatorExecutor>();
+        _flowLinter = flowLinter ?? new FlowLinter();
     }
 
     public DraftBuildResult BuildDraft(
@@ -52,8 +72,10 @@ public sealed class AgentV2FlowDraftBuilder
             return new DraftBuildResult(false, null, ["nodes 不能为空，至少需要 1 个算子。"], warnings);
         }
 
+        var priorNonDefaultSnapshot = CapturePriorNonDefaultParams(sessionState);
         var flow = new OperatorFlow(flowName);
         var aliasToOp = new Dictionary<string, Operator>(StringComparer.OrdinalIgnoreCase);
+        var explicitParamsByOpId = new Dictionary<Guid, HashSet<string>>();
 
         for (var i = 0; i < nodes.Count; i++)
         {
@@ -88,13 +110,23 @@ public sealed class AgentV2FlowDraftBuilder
             var displayName = string.IsNullOrWhiteSpace(node.Name) ? metadata.DisplayName : node.Name.Trim();
             var op = _operatorFactory.CreateOperator(opType, displayName, 120 + i * 260, 180);
 
+            var explicitNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (node.Parameters != null)
             {
-                ApplyParameters(op, alias, node.Parameters, errors, warnings, sessionState: null);
+                var validated = ValidateAndConvertParameters(op, alias, node.Parameters, errors);
+                foreach (var (param, converted) in validated)
+                {
+                    op.UpdateParameter(param.Name, converted);
+                    explicitNames.Add(param.Name);
+                }
             }
+
+            ValidateExecutorParameters(op, alias, errors);
+            CollectConstraintWarnings(op, alias, metadata, explicitNames, warnings);
 
             flow.AddOperator(op);
             aliasToOp[alias] = op;
+            explicitParamsByOpId[op.Id] = explicitNames;
         }
 
         if (errors.Count > 0)
@@ -138,7 +170,6 @@ public sealed class AgentV2FlowDraftBuilder
 
                 try
                 {
-                    // 直接走现有 OperatorFlow.AddConnection() 复用端口类型兼容、重复占用与环路保护
                     flow.AddConnection(new OperatorConnection(sourceOp.Id, sourcePort.Id, targetOp.Id, targetPort.Id));
                 }
                 catch (Exception ex)
@@ -153,13 +184,22 @@ public sealed class AgentV2FlowDraftBuilder
             return new DraftBuildResult(false, null, errors, warnings);
         }
 
+        var aliasByNodeId = aliasToOp.ToDictionary(kv => kv.Value.Id, kv => kv.Key);
+        RunFlowLint(flow, aliasByNodeId, errors, warnings, blockOnStructuralErrors: true);
+        if (errors.Count > 0)
+        {
+            return new DraftBuildResult(false, null, errors, warnings);
+        }
+
         AutoLayoutFlow(flow);
+        AppendResetParameterWarnings(priorNonDefaultSnapshot, aliasToOp, warnings);
 
         sessionState.CurrentFlow = flow;
         sessionState.HasStructuralDraftRebuild = true;
         sessionState.OriginalCanvasFlowJson = null;
         sessionState.PatchedNodeParameters.Clear();
         sessionState.IncrementDraftBuildRevision();
+        sessionState.IncrementFlowMutationRevision();
         sessionState.AliasToNodeId.Clear();
         sessionState.NodeIdToAlias.Clear();
         foreach (var (alias, op) in aliasToOp)
@@ -195,21 +235,125 @@ public sealed class AgentV2FlowDraftBuilder
 
         var op = sessionState.CurrentFlow.Operators.First(o => o.Id == nodeId);
         var alias = sessionState.GetNodeAlias(nodeId);
-        ApplyParameters(op, alias, parameters, errors, warnings, sessionState, changes);
 
-        return (errors.Count == 0, changes, errors, warnings);
+        // 原子校验阶段 1：先完整校验所有待改参数的名称、类型、枚举与上下限，任何失败都不落盘
+        var validated = ValidateAndConvertParameters(op, alias, parameters, errors);
+        if (errors.Count > 0)
+        {
+            return (false, changes, errors, warnings);
+        }
+
+        // 原子校验阶段 2：在临时副本上调用算子级 ValidateParameters，防止组合参数冲突导致半成功
+        if (_executors.ContainsKey(op.Type) && !ShouldExemptImageAcquisitionValidation(op, validated))
+        {
+            var cloneOp = CloneOperatorWithOverrides(op, validated);
+            ValidateExecutorParameters(cloneOp, alias, errors);
+            if (errors.Count > 0)
+            {
+                return (false, changes, errors, warnings);
+            }
+        }
+
+        // 校验全部通过后原子提交
+        var draftRevision = sessionState.DraftBuildRevision;
+        var explicitNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (param, converted) in validated)
+        {
+            explicitNames.Add(param.Name);
+            var oldValue = FormatValue(param.GetValue());
+            op.UpdateParameter(param.Name, converted);
+            var newValue = FormatValue(param.GetValue());
+
+            if (!string.Equals(oldValue, newValue, StringComparison.Ordinal))
+            {
+                sessionState.MarkParameterPatched(op.Id, param.Name);
+                var change = new AgentV2ParameterChange(
+                    sessionState.NextParamStepIndex(),
+                    alias,
+                    op.Id,
+                    op.Name,
+                    param.Name,
+                    oldValue,
+                    newValue,
+                    DateTimeOffset.UtcNow,
+                    draftRevision);
+                sessionState.RecordParameterChange(change);
+                changes.Add(change);
+            }
+        }
+
+        if (changes.Count > 0)
+        {
+            sessionState.IncrementFlowMutationRevision();
+        }
+
+        var metadata = _operatorFactory.GetMetadata(op.Type);
+        if (metadata != null)
+        {
+            CollectConstraintWarnings(op, alias, metadata, explicitNames, warnings);
+        }
+
+        RunFlowLint(sessionState.CurrentFlow, sessionState.NodeIdToAlias, errors, warnings, blockOnStructuralErrors: false);
+
+        return (true, changes, errors, warnings);
     }
 
-    private void ApplyParameters(
+    public static List<AgentV2EffectiveParameterItem> BuildEffectiveNonDefaultParameters(
+        OperatorFlow? flow,
+        AgentV2SessionState? sessionState = null)
+    {
+        var result = new List<AgentV2EffectiveParameterItem>();
+        if (flow == null)
+        {
+            return result;
+        }
+
+        foreach (var op in flow.GetExecutionOrder())
+        {
+            var alias = sessionState?.GetNodeAlias(op.Id) ?? op.Id.ToString("N")[..8];
+            foreach (var param in op.Parameters)
+            {
+                var currentStr = FormatValue(param.GetValue());
+                var defaultStr = FormatValue(param.DefaultValue);
+                var isChanged = !string.Equals(currentStr, defaultStr, StringComparison.Ordinal);
+                var isExplicitlyPatched = sessionState?.IsParameterPatched(op.Id, param.Name) == true;
+                if (isChanged || isExplicitlyPatched)
+                {
+                    result.Add(new AgentV2EffectiveParameterItem(
+                        alias,
+                        op.Name,
+                        op.Type.ToString(),
+                        param.Name,
+                        currentStr,
+                        defaultStr));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    public IReadOnlyList<string> CollectFlowLintWarnings(OperatorFlow? flow, IReadOnlyDictionary<Guid, string>? nodeIdToAlias = null)
+    {
+        if (flow == null)
+        {
+            return [];
+        }
+
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        RunFlowLint(flow, nodeIdToAlias ?? new Dictionary<Guid, string>(), errors, warnings, blockOnStructuralErrors: false);
+        return warnings;
+    }
+
+    private List<(Parameter Param, object ConvertedValue)> ValidateAndConvertParameters(
         Operator op,
         string alias,
         Dictionary<string, JsonElement> parameters,
-        List<string> errors,
-        List<string> warnings,
-        AgentV2SessionState? sessionState,
-        List<AgentV2ParameterChange>? appliedChanges = null)
+        List<string> errors)
     {
         var metadata = _operatorFactory.GetMetadata(op.Type);
+        var validated = new List<(Parameter, object)>();
 
         foreach (var (paramName, rawValue) in parameters)
         {
@@ -244,25 +388,304 @@ public sealed class AgentV2FlowDraftBuilder
                 converted = matched.Value;
             }
 
-            var oldValue = FormatValue(param.GetValue());
-            op.UpdateParameter(param.Name, converted!);
-            var newValue = FormatValue(param.GetValue());
-
-            if (sessionState != null && !string.Equals(oldValue, newValue, StringComparison.Ordinal))
+            if (converted != null && !ValidateNumericRange(alias, param, metaParam, converted, out var rangeError))
             {
-                sessionState.MarkParameterPatched(op.Id, param.Name);
-                var change = new AgentV2ParameterChange(
-                    sessionState.NextParamStepIndex(),
-                    alias,
-                    op.Id,
-                    op.Name,
-                    param.Name,
-                    oldValue,
-                    newValue,
-                    DateTimeOffset.UtcNow);
-                sessionState.RecordParameterChange(change);
-                appliedChanges?.Add(change);
+                errors.Add(rangeError!);
+                continue;
             }
+
+            validated.Add((param, converted!));
+        }
+
+        return validated;
+    }
+
+    private static bool ValidateNumericRange(
+        string alias,
+        Parameter param,
+        ParameterDefinition? metaParam,
+        object converted,
+        out string? error)
+    {
+        error = null;
+        if (!TryToDouble(converted, out var actual))
+        {
+            return true;
+        }
+
+        var minObj = metaParam?.MinValue ?? param.MinValue;
+        var maxObj = metaParam?.MaxValue ?? param.MaxValue;
+
+        if (minObj != null && TryToDouble(minObj, out var min) && actual < min)
+        {
+            error = $"节点 '{alias}' 参数 '{param.Name}' 的值 {FormatValue(converted)} 小于允许最小值 {FormatValue(minObj)}。";
+            return false;
+        }
+
+        if (maxObj != null && TryToDouble(maxObj, out var max) && actual > max)
+        {
+            error = $"节点 '{alias}' 参数 '{param.Name}' 的值 {FormatValue(converted)} 大于允许最大值 {FormatValue(maxObj)}。";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryToDouble(object value, out double result)
+    {
+        switch (value)
+        {
+            case int i:
+                result = i;
+                return true;
+            case long l:
+                result = l;
+                return true;
+            case float f:
+                result = f;
+                return true;
+            case double d:
+                result = d;
+                return true;
+            case decimal m:
+                result = (double)m;
+                return true;
+            default:
+                return double.TryParse(value.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out result);
+        }
+    }
+
+    private void ValidateExecutorParameters(Operator op, string alias, List<string> errors)
+    {
+        if (!_executors.TryGetValue(op.Type, out var executor))
+        {
+            return;
+        }
+
+        if (IsImageAcquisitionWithEmptyFilePath(op))
+        {
+            return;
+        }
+
+        try
+        {
+            var validation = executor.ValidateParameters(op);
+            if (!validation.IsValid && validation.Errors.Count > 0)
+            {
+                foreach (var err in validation.Errors)
+                {
+                    if (!string.IsNullOrWhiteSpace(err))
+                    {
+                        errors.Add($"节点 '{alias}' ({op.Type}) 参数校验失败: {err}");
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errors.Add($"节点 '{alias}' ({op.Type}) 参数校验异常: {ex.Message}");
+        }
+    }
+
+    private static bool IsImageAcquisitionWithEmptyFilePath(Operator op)
+    {
+        if (op.Type != OperatorType.ImageAcquisition)
+        {
+            return false;
+        }
+
+        var sourceType = op.Parameters
+            .FirstOrDefault(p => string.Equals(p.Name, "SourceType", StringComparison.OrdinalIgnoreCase))
+            ?.GetValue()?.ToString();
+        var filePath = op.Parameters
+            .FirstOrDefault(p => string.Equals(p.Name, "FilePath", StringComparison.OrdinalIgnoreCase))
+            ?.GetValue()?.ToString();
+
+        var isFileMode = string.IsNullOrWhiteSpace(sourceType) ||
+                         string.Equals(sourceType, "File", StringComparison.OrdinalIgnoreCase);
+        return isFileMode && string.IsNullOrWhiteSpace(filePath);
+    }
+
+    private static bool ShouldExemptImageAcquisitionValidation(
+        Operator op,
+        List<(Parameter Param, object ConvertedValue)> overrides)
+    {
+        if (op.Type != OperatorType.ImageAcquisition)
+        {
+            return false;
+        }
+
+        var clone = CloneOperatorWithOverrides(op, overrides);
+        return IsImageAcquisitionWithEmptyFilePath(clone);
+    }
+
+    private static Operator CloneOperatorWithOverrides(
+        Operator source,
+        List<(Parameter Param, object ConvertedValue)> overrides)
+    {
+        var clone = new Operator(source.Id, source.Name, source.Type, source.Position.X, source.Position.Y);
+        var overrideMap = overrides.ToDictionary(x => x.Param.Name, x => x.ConvertedValue, StringComparer.OrdinalIgnoreCase);
+        foreach (var p in source.Parameters)
+        {
+            var clonedParam = new Parameter(
+                p.Id, p.Name, p.DisplayName, p.Description, p.DataType,
+                p.DefaultValue, p.MinValue, p.MaxValue, p.IsRequired, p.Options);
+            clonedParam.SetValue(overrideMap.TryGetValue(p.Name, out var ov) ? ov : p.GetValue());
+            clone.AddParameter(clonedParam);
+        }
+        return clone;
+    }
+
+    private static void CollectConstraintWarnings(
+        Operator op,
+        string alias,
+        OperatorMetadata metadata,
+        HashSet<string> explicitParameterNames,
+        List<string> warnings)
+    {
+        if (explicitParameterNames.Count == 0 || metadata.ParameterConstraints.Count == 0)
+        {
+            return;
+        }
+
+        var values = op.Parameters.ToDictionary(p => p.Name, p => p.GetValue(), StringComparer.OrdinalIgnoreCase);
+        var states = OperatorParameterConstraintEvaluator.ResolveStates(metadata, values, explicitParameterNames);
+        foreach (var state in states)
+        {
+            if (!explicitParameterNames.Contains(state.Constraint.Parameter))
+            {
+                continue;
+            }
+
+            if (state.EffectiveIgnored || state.EffectiveDisabled)
+            {
+                warnings.Add(
+                    $"节点 '{alias}' ({op.Type}) 显式设置了参数 '{state.Constraint.Parameter}'，但在当前参数组合下该参数未生效/被忽略 ({state.Constraint.ReasonCode})。");
+            }
+            else if (state.Constraint.Deprecated)
+            {
+                var hint = !string.IsNullOrWhiteSpace(state.Constraint.AliasFor)
+                    ? $"，建议改用 '{state.Constraint.AliasFor}'"
+                    : string.Empty;
+                warnings.Add($"节点 '{alias}' ({op.Type}) 使用了已弃用参数 '{state.Constraint.Parameter}'{hint}。");
+            }
+        }
+    }
+
+    private void RunFlowLint(
+        OperatorFlow flow,
+        IReadOnlyDictionary<Guid, string> nodeIdToAlias,
+        List<string> errors,
+        List<string> warnings,
+        bool blockOnStructuralErrors)
+    {
+        try
+        {
+            var lint = _flowLinter.Lint(flow);
+            foreach (var issue in lint.Issues)
+            {
+                if (issue.Severity == LintSeverity.Information)
+                {
+                    continue;
+                }
+
+                var nodePrefix = issue.OperatorId != Guid.Empty && nodeIdToAlias.TryGetValue(issue.OperatorId, out var alias)
+                    ? $"[{alias}] "
+                    : string.Empty;
+                var suggestion = string.IsNullOrWhiteSpace(issue.Suggestion) ? string.Empty : $"（建议：{issue.Suggestion}）";
+                var formatted = $"[{issue.Code}] {nodePrefix}{issue.Message}{suggestion}";
+
+                if (blockOnStructuralErrors &&
+                    issue.Severity == LintSeverity.Error &&
+                    issue.Code.StartsWith("STRUCT_", StringComparison.OrdinalIgnoreCase))
+                {
+                    errors.Add(formatted);
+                }
+                else if (!warnings.Contains(formatted, StringComparer.Ordinal))
+                {
+                    warnings.Add(formatted);
+                }
+            }
+        }
+        catch
+        {
+            // Lint 异常不阻塞主流程构建
+        }
+    }
+
+    private static Dictionary<string, (OperatorType Type, Dictionary<string, string?> NonDefaults)> CapturePriorNonDefaultParams(
+        AgentV2SessionState sessionState)
+    {
+        var snapshot = new Dictionary<string, (OperatorType, Dictionary<string, string?>)>(StringComparer.OrdinalIgnoreCase);
+        if (sessionState.CurrentFlow == null)
+        {
+            return snapshot;
+        }
+
+        foreach (var op in sessionState.CurrentFlow.Operators)
+        {
+            var alias = sessionState.GetNodeAlias(op.Id);
+            var nonDefaults = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in op.Parameters)
+            {
+                var cur = FormatValue(p.GetValue());
+                var def = FormatValue(p.DefaultValue);
+                if (!string.Equals(cur, def, StringComparison.Ordinal))
+                {
+                    nonDefaults[p.Name] = cur;
+                }
+            }
+
+            if (nonDefaults.Count > 0)
+            {
+                snapshot[alias] = (op.Type, nonDefaults);
+            }
+        }
+
+        return snapshot;
+    }
+
+    private static void AppendResetParameterWarnings(
+        Dictionary<string, (OperatorType Type, Dictionary<string, string?> NonDefaults)> priorSnapshot,
+        Dictionary<string, Operator> newAliasToOp,
+        List<string> warnings)
+    {
+        if (priorSnapshot.Count == 0)
+        {
+            return;
+        }
+
+        var resetItems = new List<string>();
+        foreach (var (newAlias, newOp) in newAliasToOp)
+        {
+            if (!priorSnapshot.TryGetValue(newAlias, out var prior) || prior.Type != newOp.Type)
+            {
+                continue;
+            }
+
+            foreach (var (paramName, priorValue) in prior.NonDefaults)
+            {
+                var newParam = newOp.Parameters.FirstOrDefault(
+                    p => string.Equals(p.Name, paramName, StringComparison.OrdinalIgnoreCase));
+                if (newParam == null)
+                {
+                    continue;
+                }
+
+                var currentVal = FormatValue(newParam.GetValue());
+                var defaultVal = FormatValue(newParam.DefaultValue);
+                if (string.Equals(currentVal, defaultVal, StringComparison.Ordinal) &&
+                    !string.Equals(priorValue, defaultVal, StringComparison.Ordinal))
+                {
+                    resetItems.Add($"{newAlias}.{paramName}(原 {priorValue} -> 默认 {defaultVal})");
+                }
+            }
+        }
+
+        if (resetItems.Count > 0)
+        {
+            warnings.Add(
+                $"注意：本次 set_flow_draft 重建流程，以下先前已调整的参数已恢复为默认值：[{string.Join(", ", resetItems)}]。如需保留请通过 patch_node_parameters 重新设置。");
         }
     }
 

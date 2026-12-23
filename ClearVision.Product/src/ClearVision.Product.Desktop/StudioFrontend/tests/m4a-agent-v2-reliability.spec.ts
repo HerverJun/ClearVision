@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { flushPromises, mount } from '@vue/test-utils';
+import AgentMessageCard from '@/components/ai/AgentMessageCard.vue';
+import AiProviderCatalogPicker from '@/components/settings/AiProviderCatalogPicker.vue';
+import AiProviderWorkspace from '@/components/settings/AiProviderWorkspace.vue';
+import { syncApiSessionBinding } from '@/lib/apiClient';
+import { injectSampleImagePathIntoFlow, needsSampleImageBinding } from '@/lib/agentV2Format';
+import { Capabilities } from '@/lib/permissions';
+import { useAiAgentStore } from '@/stores/aiAgent';
+import { useAuthStore } from '@/stores/auth';
+import { useWorkspaceStore } from '@/stores/workspace';
+import AiAssistantView from '@/views/AiAssistantView.vue';
+import type { AgentV2Turn } from '@/types/agentV2';
+import type { ProjectDetail, ProjectFlowData } from '@/types/studio';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const makeProject = (id: string, rev: number, flow: ProjectFlowData): ProjectDetail => ({
+  id, name: `工程-${id}`, description: '', version: '1.0.0',
+  createdAt: '2026-12-01T00:00:00Z', modifiedAt: '2026-12-01T00:00:00Z', persistenceRevision: rev, flow,
+});
+
+describe('Agent V2 reliability, sample binding, UI overflow & superseded params', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    window.sessionStorage.setItem('cv_auth_token', 'tok-rel');
+    syncApiSessionBinding('tok-rel');
+    (window as unknown as { __API_BASE_URL__?: string }).__API_BASE_URL__ = 'http://localhost:5000/api';
+    const auth = useAuthStore();
+    auth.token = 'tok-rel';
+    auth.user = { username: 'eng', role: 'Engineer', capabilities: [Capabilities.PROJECT_EDIT] };
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('injects sample path only into empty File-mode ImageAcquisition without overwriting Camera or existing paths', () => {
+    const emptyFileFlow: ProjectFlowData = {
+      operators: [{ id: 'n1', type: 'ImageAcquisition', parameters: [{ name: 'SourceType', value: 'File' }, { name: 'FilePath', value: '' }] }],
+      connections: [],
+    };
+    const cameraFlow: ProjectFlowData = {
+      operators: [{ id: 'n2', type: 'ImageAcquisition', parameters: [{ name: 'SourceType', value: 'Camera' }, { name: 'FilePath', value: '' }] }],
+      connections: [],
+    };
+    const existingPathFlow: ProjectFlowData = {
+      operators: [{ id: 'n3', type: 'ImageAcquisition', parameters: [{ name: 'SourceType', value: 'File' }, { name: 'FilePath', value: 'D:/keep.png' }] }],
+      connections: [],
+    };
+
+    expect([needsSampleImageBinding(emptyFileFlow), needsSampleImageBinding(cameraFlow), needsSampleImageBinding(existingPathFlow)]).toEqual([true, false, false]);
+    const injected = injectSampleImagePathIntoFlow(emptyFileFlow, 'D:/samples/holes.png');
+    expect(injected.updated).toBe(true);
+    const params = (injected.flow.operators[0] as { parameters: Array<{ name: string; value: string }> }).parameters;
+    expect(params.find((p) => p.name === 'FilePath')?.value).toBe('D:/samples/holes.png');
+    expect(injectSampleImagePathIntoFlow(cameraFlow, 'D:/samples/holes.png').updated).toBe(false);
+    expect(injectSampleImagePathIntoFlow(existingPathFlow, 'D:/samples/holes.png').updated).toBe(false);
+  });
+
+  it('binds sample image before PUT flow and notifies /applied after saving', async () => {
+    const store = useAiAgentStore();
+    const workspace = useWorkspaceStore();
+    workspace.currentProject = makeProject('p-1', 3, { operators: [], connections: [] });
+    workspace.persistenceRevision = 3;
+    store.sessionId = 'sess-bind';
+
+    const calls: string[] = [];
+    let savedFilePath = '';
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push(`${method} ${url.replace('http://localhost:5000/api', '')}`);
+      if (url.endsWith('/bind-sample-image')) {
+        return Promise.resolve(json({ bound: true, filePath: 'C:/App_Data/ProjectSamples/p-1/u1.png', source: 'persisted_upload' }));
+      }
+      if (method === 'PUT' && url.endsWith('/projects/p-1/flow')) {
+        const body = JSON.parse(String(init?.body)) as { operators: Array<{ parameters: Array<{ name: string; value: string }> }> };
+        savedFilePath = body.operators[0]?.parameters.find((p) => p.name === 'FilePath')?.value ?? '';
+        return Promise.resolve(json({ projectId: 'p-1', persistenceRevision: 4, flow: { operators: body.operators, connections: [] } }));
+      }
+      if (url.endsWith('/applied')) return Promise.resolve(json({ ok: true, projectId: 'p-1', hasUnappliedDraft: false }));
+      return Promise.resolve(json({}, 404));
+    }));
+
+    store.turns = [{
+      id: 'a-bind', role: 'assistant', status: 'done', text: 'ok', imageId: 'img-1',
+      steps: [], parameterChanges: [], runs: [], images: [], errorMessage: '', retryable: false,
+      modelName: 'gpt-5', commitId: 'c-1', appliedProjectId: null,
+      flow: { operators: [{ id: 'acq', type: 'ImageAcquisition', parameters: [{ name: 'SourceType', value: 'File' }, { name: 'FilePath', value: '' }] }], connections: [] },
+    }];
+
+    const rec = await store.applyTurnFlow('a-bind');
+    await flushPromises();
+    expect(savedFilePath).toBe('C:/App_Data/ProjectSamples/p-1/u1.png');
+    expect(rec.boundSamplePath).toBe('C:/App_Data/ProjectSamples/p-1/u1.png');
+    expect(calls).toEqual([
+      'POST /ai-v2/sessions/sess-bind/bind-sample-image',
+      'PUT /projects/p-1/flow',
+      'POST /ai-v2/sessions/sess-bind/applied',
+    ]);
+  });
+
+  it('renders overflow-safe sandbox summary, incomplete continue button, superseded params and cross-project guard', async () => {
+    const turn: AgentV2Turn = {
+      id: 't-ui', role: 'assistant', status: 'done', text: '已总结',
+      steps: [], images: [], errorMessage: '', retryable: false,
+      modelName: 'gpt-5', commitId: 'c1', appliedProjectId: null,
+      draftRevision: 2, sourceProjectId: 'proj-other',
+      completionStatus: 'max_iterations_reached',
+      completionNotice: '已达本轮工具调试步数上限（24/24 步）',
+      effectiveParameters: [{ nodeAlias: 'morph', nodeName: '形态学', operatorType: 'MorphologicalOperation', parameterName: 'Operation', value: 'Open', defaultValue: 'Close' }],
+      lintWarnings: ['[PARAM_002] 提示检查面积上限'],
+      runs: [{ runIndex: 1, isSuccess: true, executionTimeMs: 42, errorMessage: null, skippedSideEffectNodes: [], images: [], nodes: [{ nodeAlias: 'blob', nodeName: 'Blob', operatorType: 'BlobAnalysis', isSuccess: true, executionTimeMs: 12, errorMessage: null, outputs: { BlobCount: 5, LongMetric: 'x'.repeat(200) } }] }],
+      parameterChanges: [
+        { stepIndex: 1, nodeAlias: 'blob', nodeName: 'Blob', parameterName: 'MinArea', oldValue: '100', newValue: '300', draftRevision: 1 },
+        { stepIndex: 2, nodeAlias: 'morph', nodeName: '形态学', parameterName: 'Operation', oldValue: 'Close', newValue: 'Open', draftRevision: 2 },
+      ],
+      flow: { operators: [{ id: 'op1', type: 'BlobAnalysis' }], connections: [] },
+    };
+
+    const wrapper = mount(AgentMessageCard, {
+      props: { turn, canEditProject: true, canUndo: false, applying: false, undoing: false, streaming: false, hasActiveProject: true, currentProjectId: 'proj-cur' },
+    });
+
+    const runGrid = wrapper.get('[data-testid="sandbox-run-summary"] .grid');
+    expect(runGrid.classes()).toContain('grid-cols-1');
+    const runRow = wrapper.get('[data-testid="sandbox-run-row-1"]');
+    expect(runRow.classes()).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full', 'overflow-hidden']));
+    expect(wrapper.get('[data-testid="agent-completion-notice"]').text()).toContain('24/24');
+    await wrapper.get('[data-testid="btn-continue-turn"]').trigger('click');
+    expect(wrapper.emitted('continue')?.[0]).toEqual(['t-ui']);
+    expect(wrapper.get('[data-testid="agent-superseded-param-changes"]').text()).toContain('已被流程重建覆盖的历史调参（1 项）');
+    expect(wrapper.get('[data-testid="agent-effective-params"]').text()).toContain('morph.Operation=Open');
+    expect(wrapper.get('[data-testid="agent-lint-warnings"]').text()).toContain('PARAM_002');
+    expect(wrapper.get('[data-testid="agent-flow-action-bar"]').text()).toContain('生成于另一工程');
+    wrapper.unmount();
+
+    // 跨工程应用取消确认时不发起 PUT
+    const workspace = useWorkspaceStore();
+    workspace.currentProject = makeProject('proj-cur', 1, { operators: [], connections: [] });
+    const store = useAiAgentStore();
+    store.turns = [turn];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const putSpy = vi.fn((_input: RequestInfo | URL) => Promise.resolve(json({ models: [] })));
+    vi.stubGlobal('fetch', putSpy);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/ai', component: AiAssistantView }] });
+    await router.push('/ai'); await router.isReady();
+    const view = mount(AiAssistantView, { global: { plugins: [router], stubs: { DialogPortal: { template: '<div><slot /></div>' } } } });
+    await flushPromises();
+    await view.get('[data-testid="btn-apply-flow"]').trigger('click');
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(putSpy.mock.calls.some((c) => String(c[0]).includes('/flow'))).toBe(false);
+    view.unmount();
+  });
+
+  it('replaces retired flow-generation copy in provider settings with honest Agent V2 support text', () => {
+    const picker = mount(AiProviderCatalogPicker, {
+      props: {
+        presets: [{ id: 'anthropic', name: 'Anthropic', category: 'cloud', provider: 'Anthropic', protocol: 'anthropic', defaultWireApi: 'chat_completions', defaultBaseUrl: 'https://api.anthropic.com', authMode: 'header_key', requiresApiKey: true, supportsModelDiscovery: false, supportsAgentV2: false, suggestedModels: [] }],
+        customProtocols: [], saving: false, canCreate: true,
+      },
+    });
+    expect(picker.text()).toContain('暂不支持 AI 助手');
+    expect(picker.text()).not.toContain('仅流程生成');
+    picker.unmount();
+
+    const ws = mount(AiProviderWorkspace, {
+      props: {
+        provider: { id: 'p-anth', presetId: 'anthropic', name: 'Anthropic', provider: 'Anthropic', protocol: 'anthropic', defaultWireApi: 'chat_completions', apiFormat: 'anthropic', baseUrl: 'https://api.anthropic.com', authMode: 'header_key', hasApiKey: true, apiKeyMasked: 'sk-***', supportsModelDiscovery: false, supportsAgentV2: false, modelCount: 0 },
+        preset: null, customProtocols: [], models: [], activeModelId: null,
+        canUpdate: true, canDelete: true, canTest: true, mutating: false, discovering: false, testingModelId: null, lastTestResultById: {},
+      },
+      global: { stubs: { DialogPortal: { template: '<div><slot /></div>' } } },
+    });
+    expect(ws.text()).toContain('暂不支持 AI 助手');
+    expect(ws.text()).not.toContain('流程生成可用');
+    ws.unmount();
+  });
+});
