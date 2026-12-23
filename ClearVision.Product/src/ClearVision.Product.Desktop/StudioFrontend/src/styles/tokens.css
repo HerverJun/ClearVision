@@ -63,6 +63,31 @@
   --cv-stage-ng: #ff8592;
   --cv-stage-warn: #f0c784;
 
+  /* Operator & port semantic palette (light mode, WCAG AA against light surface) */
+  --cv-op-acquisition: #1f8f73;
+  --cv-op-preprocess: #3d6f96;
+  --cv-op-color: #b86c36;
+  --cv-op-region: #2f7f8c;
+  --cv-op-locate: #b06d24;
+  --cv-op-measure: #4d6499;
+  --cv-op-detect: #b6453c;
+  --cv-op-ai: #8f4768;
+  --cv-op-calibration: #446d8c;
+  --cv-op-cloud3d: #5a6a7d;
+  --cv-op-logic: #6d5c94;
+  --cv-op-variable: #566494;
+  --cv-op-comm: #2e7d82;
+  --cv-op-judgment: #16866f;
+  --cv-op-script: #5d6775;
+  --cv-op-storage: #5d6775;
+  --cv-op-frequency: #3d7294;
+  --cv-op-generic: #5b6675;
+  --cv-port-image: #1f9d7a;
+  --cv-port-geom: #3e7ca3;
+  --cv-port-detect: #c27b2b;
+  --cv-port-bool: #b6453c;
+  --cv-port-neutral: #748294;
+
   /* 100% offline local typography stack (bundled Latin variable fonts + OS CJK fallback) */
   --cv-font-sans: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   --cv-font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
@@ -135,6 +160,31 @@
 
   --cv-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32);
   --cv-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.5);
+
+  /* Operator & port semantic palette (dark mode lifted for >= 4.5:1 contrast on #17181b) */
+  --cv-op-acquisition: #4ec2a3;
+  --cv-op-preprocess: #73add9;
+  --cv-op-color: #e39a64;
+  --cv-op-region: #60bccb;
+  --cv-op-locate: #dfa258;
+  --cv-op-measure: #8ba4e0;
+  --cv-op-detect: #e57a70;
+  --cv-op-ai: #d482a6;
+  --cv-op-calibration: #7aaad0;
+  --cv-op-cloud3d: #96a9bf;
+  --cv-op-logic: #aa96d6;
+  --cv-op-variable: #91a0d6;
+  --cv-op-comm: #5dc0c6;
+  --cv-op-judgment: #4eac94;
+  --cv-op-script: #9ba6b6;
+  --cv-op-storage: #9ba6b6;
+  --cv-op-frequency: #73b0d9;
+  --cv-op-generic: #9aa7b8;
+  --cv-port-image: #4ec2a3;
+  --cv-port-geom: #72b2dc;
+  --cv-port-detect: #e3a355;
+  --cv-port-bool: #e57a70;
+  --cv-port-neutral: #98a6b8;
 
   --flow-canvas-background: #111318;
   --flow-canvas-border: #2a2d33;

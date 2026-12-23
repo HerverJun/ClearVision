@@ -196,7 +196,7 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
 
             <div
               v-else-if="imageUrl"
-              class="overflow-auto rounded border border-border bg-bg p-2 text-center"
+              class="overflow-auto rounded border border-border bg-stage-canvas p-2 text-center"
               :class="imageExpanded ? 'max-h-[460px]' : 'max-h-64'"
             >
               <img
@@ -347,10 +347,10 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
                 <div
                   v-for="(val, key) in stationRaw.primaryOutputsPreview"
                   :key="key"
-                  class="flex items-center justify-between gap-2 rounded bg-toolbar px-2.5 py-1.5 text-xs"
+                  class="flex min-w-0 items-start justify-between gap-2 rounded bg-toolbar px-2.5 py-1.5 text-xs"
                 >
-                  <span class="font-mono text-fg-muted">{{ key }}</span>
-                  <span class="font-mono text-fg">{{ val ?? '--' }}</span>
+                  <span class="shrink-0 font-mono text-fg-muted">{{ key }}</span>
+                  <span class="min-w-0 break-all text-right font-mono text-fg">{{ val ?? '--' }}</span>
                 </div>
               </div>
               <p v-else class="text-xs text-fg-subtle">
@@ -409,9 +409,9 @@ const evidenceItems = computed(() => props.evidenceManifest?.manifest?.items ?? 
               class="mb-2 rounded border border-ok/35 bg-ok-soft px-2.5 py-2 text-xs text-ok-soft-fg"
               data-testid="evidence-export-sha256"
             >
-              <div class="flex items-center gap-1.5 font-semibold">
+              <div class="flex min-w-0 items-center gap-1.5 font-semibold">
                 <ShieldCheck class="size-3.5 shrink-0" />
-                <span>已触发下载：{{ lastEvidenceExport.fileName }}（{{ formatBytes(lastEvidenceExport.sizeBytes) }}）</span>
+                <span class="min-w-0 break-all">已触发下载：{{ lastEvidenceExport.fileName }}（{{ formatBytes(lastEvidenceExport.sizeBytes) }}）</span>
               </div>
               <div class="mt-1 break-all font-mono text-xs">
                 SHA-256: {{ lastEvidenceExport.sha256 || '响应头未提供' }}

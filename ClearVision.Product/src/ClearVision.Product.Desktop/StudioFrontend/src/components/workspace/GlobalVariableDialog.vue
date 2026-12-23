@@ -364,7 +364,7 @@ function handleApply(): void {
             </div>
 
             <!-- Split Body -->
-            <div class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[288px_1fr]">
+            <div class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)]">
               <!-- Left Directory -->
               <aside class="flex min-h-0 flex-col border-b border-border bg-toolbar/40 md:border-r md:border-b-0">
                 <div class="grid shrink-0 gap-2 border-b border-border p-3">
@@ -407,10 +407,10 @@ function handleApply(): void {
                   <div v-if="filteredVariables.length === 0" class="px-3 py-8 text-center text-xs text-fg-subtle">
                     {{ draftVariables.length === 0 ? '暂无全局变量，点击上方“新增”创建' : filterMode === 'issues' ? '当前没有异常变量' : '没有匹配的全局变量' }}
                   </div>
-                  <div v-else class="grid gap-1">
+                  <div v-else class="grid grid-cols-1 gap-1">
                     <div
                       v-for="(item, idx) in filteredVariables" :key="item.id" :data-testid="`gvar-item-${item.id}`"
-                      class="group flex items-center gap-1.5 rounded-md border px-2.5 py-2 transition-colors"
+                      class="group flex min-w-0 items-center gap-1.5 rounded-md border px-2.5 py-2 transition-colors"
                       :class="sameId(item.id, selectedId) ? 'border-action/55 bg-action-soft/65 text-fg' : 'border-transparent hover:border-border hover:bg-surface'"
                     >
                       <button type="button" class="min-w-0 flex-1 text-left cursor-pointer" @click="selectedId = item.id">
@@ -475,7 +475,7 @@ function handleApply(): void {
               </aside>
 
               <!-- Right Detail Editor -->
-              <section class="min-h-0 overflow-y-auto bg-bg/35 p-4">
+              <section class="min-h-0 min-w-0 overflow-y-auto bg-bg/35 p-4">
                 <div v-if="!selectedDraft" class="flex h-full flex-col items-center justify-center gap-2 text-center">
                   <div class="grid size-10 place-items-center rounded-lg border border-border bg-surface text-fg-subtle">
                     <Variable class="size-5" />
@@ -483,7 +483,7 @@ function handleApply(): void {
                   <div class="text-sm font-medium text-fg">未选择全局变量</div>
                   <p class="text-xs text-fg-subtle">请从左侧选择一个变量，或点击“新增”创建工程级变量。</p>
                 </div>
-                <div v-else class="grid gap-3.5">
+                <div v-else class="grid min-w-0 grid-cols-1 gap-3.5">
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
                       <span

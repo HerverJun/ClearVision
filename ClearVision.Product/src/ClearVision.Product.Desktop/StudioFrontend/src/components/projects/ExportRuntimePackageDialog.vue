@@ -120,13 +120,13 @@ async function handleSubmit(): Promise<void> {
         data-testid="export-runtime-package-dialog"
       >
         <div class="flex items-start justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <div class="grid size-8 shrink-0 place-items-center rounded-md border border-action/25 bg-action-soft text-action">
               <Package class="size-4" />
             </div>
-            <div>
+            <div class="min-w-0">
               <DialogTitle class="text-sm font-semibold text-fg">导出工站运行包</DialogTitle>
-              <DialogDescription class="text-xs text-fg-subtle">
+              <DialogDescription class="truncate text-xs text-fg-subtle" :title="projectName || undefined">
                 {{ projectName ? `目标工程：${projectName}` : '打包可执行流程与资源，供工站端部署运行' }}
               </DialogDescription>
             </div>
@@ -135,7 +135,7 @@ async function handleSubmit(): Promise<void> {
             type="button"
             aria-label="关闭"
             :disabled="submitting"
-            class="grid size-7 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
+            class="grid size-7 shrink-0 place-items-center rounded-md text-fg-subtle hover:bg-toolbar hover:text-fg transition-colors cursor-pointer disabled:opacity-40"
             @click="handleOpenChange(false)"
           >
             <X class="size-4" />
@@ -148,7 +148,7 @@ async function handleSubmit(): Promise<void> {
             <CheckCircle2 class="size-4 shrink-0 text-ok" />
             <div class="min-w-0">
               <div class="font-semibold">运行包导出成功</div>
-              <div class="font-mono text-xs opacity-90">
+              <div class="break-all font-mono text-xs opacity-90">
                 {{ exportResult.packageName }} · {{ exportResult.packageId }}
               </div>
             </div>
@@ -179,7 +179,7 @@ async function handleSubmit(): Promise<void> {
             </div>
 
             <div class="grid gap-2 sm:grid-cols-2">
-              <div class="grid gap-0.5">
+              <div class="grid min-w-0 gap-0.5">
                 <span class="text-xs text-fg-subtle">流程哈希（flowHash）</span>
                 <code
                   class="truncate rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
@@ -189,10 +189,10 @@ async function handleSubmit(): Promise<void> {
                   {{ exportResult.flowHash }}
                 </code>
               </div>
-              <div class="grid gap-0.5">
+              <div class="grid min-w-0 gap-0.5">
                 <span class="text-xs text-fg-subtle">工站部署注册</span>
                 <div
-                  class="rounded border border-border bg-surface px-2 py-1 text-xs text-fg"
+                  class="min-w-0 truncate rounded border border-border bg-surface px-2 py-1 text-xs text-fg"
                   data-testid="runtime-export-station-status"
                 >
                   <template v-if="exportResult.registeredForStationDeployment">

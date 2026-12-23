@@ -306,16 +306,16 @@ watch(
         <SelectTrigger
           :disabled="isControlDisabled"
           :data-testid="`param-select-${param.name}`"
-          class="flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-3 text-[13px] text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
+          class="group flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-border bg-toolbar px-3 text-[13px] text-fg hover:border-border-strong disabled:opacity-60 disabled:cursor-not-allowed focus:border-action focus:bg-surface focus:outline-none focus:ring-2 focus:ring-action/15 cursor-pointer transition-colors"
         >
           <SelectValue :placeholder="selectPlaceholder" class="truncate">
             <template v-if="selectedOptionLabel">{{ selectedOptionLabel }}</template>
           </SelectValue>
           <Loader2 v-if="isCameraBinding && cameraLoading" class="size-4 shrink-0 animate-spin text-fg-subtle" />
-          <ChevronDown v-else class="size-4 shrink-0 text-fg-subtle" />
+          <ChevronDown v-else class="size-4 shrink-0 text-fg-subtle transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
         </SelectTrigger>
         <SelectPortal>
-          <SelectContent position="popper" :side-offset="4" class="cv-popover-anim z-50 max-h-64 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
+          <SelectContent position="popper" :side-offset="4" class="cv-popover-anim z-[180] max-h-64 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-surface cv-shadow-float">
             <SelectViewport class="p-1">
               <div v-if="selectOptions.length === 0" class="px-2.5 py-2 text-xs text-fg-subtle">
                 {{ isCameraBinding ? (cameraLoading ? '正在加载相机绑定...' : '暂无可用相机绑定') : '暂无可选项' }}

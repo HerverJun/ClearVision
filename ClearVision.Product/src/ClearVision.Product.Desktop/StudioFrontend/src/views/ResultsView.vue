@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { ShieldAlert, AlertTriangle, RotateCcw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { useProjectsStore } from '@/stores/projects';
@@ -16,10 +17,17 @@ import ResultDetailDrawer from '@/components/results/ResultDetailDrawer.vue';
 import ResultCompareDialog from '@/components/results/ResultCompareDialog.vue';
 import type { ResultListRow, ResultsDataSource, ResultsTimePreset } from '@/types/results';
 
+const route = useRoute();
 const auth = useAuthStore();
 const projectsStore = useProjectsStore();
 const workspaceStore = useWorkspaceStore();
 const resultsStore = useResultsStore();
+
+function readQueryString(key: string): string {
+  const raw = route.query[key];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' ? value.trim() : '';
+}
 
 const canReadResults = computed(
   () => !auth.isAuthenticated || auth.hasCapability(Capabilities.INSPECTION_RESULTS_READ)
@@ -41,9 +49,20 @@ async function initializeData(): Promise<void> {
     if (projectsStore.projects.length === 0) {
       await projectsStore.fetchProjects();
     }
-    if (!resultsStore.filters.projectId) {
+    const queryStationId = readQueryString('stationId');
+    const queryProjectId = readQueryString('projectId');
+    if (queryStationId) {
+      resultsStore.setSource('station');
+      resultsStore.filters.stationId = queryStationId;
+    } else if (queryProjectId) {
+      resultsStore.setSource('project');
+      resultsStore.filters.projectId = queryProjectId;
+    }
+    const validIds = new Set(projectsStore.projects.map((p) => p.id));
+    if (!resultsStore.filters.projectId || !validIds.has(resultsStore.filters.projectId)) {
+      const currentId = workspaceStore.currentProject?.id;
       resultsStore.filters.projectId =
-        workspaceStore.currentProject?.id ?? projectsStore.projects[0]?.id ?? '';
+        (currentId && validIds.has(currentId) ? currentId : '') || projectsStore.projects[0]?.id || '';
     }
     void resultsStore.loadStations().catch(() => {});
     if (resultsStore.filters.source === 'station' || resultsStore.filters.projectId) {

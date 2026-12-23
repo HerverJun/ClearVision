@@ -234,7 +234,7 @@ async function handleSubmit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="cv-overlay-anim fixed inset-0 z-[150] bg-black/45 backdrop-blur-[1px]" />
       <DialogContent
-        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] w-[min(450px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
+        class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] max-h-[88vh] w-[min(450px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[10px] border border-border bg-surface p-5 cv-shadow-float focus:outline-none"
         data-testid="user-editor-dialog"
       >
         <div class="flex items-start justify-between gap-3">
@@ -321,10 +321,10 @@ async function handleSubmit(): Promise<void> {
           </template>
 
           <template v-else-if="mode === 'reset-password' && user">
-            <dl class="grid gap-1 rounded-md border border-border bg-toolbar px-3 py-2 text-xs">
-              <div class="flex items-center justify-between gap-2">
-                <dt class="text-fg-subtle">目标账号</dt>
-                <dd class="font-semibold text-fg">{{ user.username }}（{{ user.displayName }}）</dd>
+            <dl class="grid grid-cols-1 gap-1 rounded-md border border-border bg-toolbar px-3 py-2 text-xs">
+              <div class="flex min-w-0 items-center justify-between gap-2">
+                <dt class="shrink-0 text-fg-subtle">目标账号</dt>
+                <dd class="min-w-0 truncate font-semibold text-fg" :title="`${user.username}（${user.displayName}）`">{{ user.username }}（{{ user.displayName }}）</dd>
               </div>
             </dl>
 
@@ -360,18 +360,18 @@ async function handleSubmit(): Promise<void> {
             </div>
           </template>
 
-          <dl v-else-if="mode === 'delete' && user" class="grid gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">用户名</dt>
-              <dd class="font-semibold text-fg" data-testid="user-dialog-target-username">{{ user.username }}</dd>
+          <dl v-else-if="mode === 'delete' && user" class="grid grid-cols-1 gap-1.5 rounded-md border border-border bg-toolbar px-3 py-2.5 text-xs">
+            <div class="flex min-w-0 items-center justify-between gap-2">
+              <dt class="shrink-0 text-fg-subtle">用户名</dt>
+              <dd class="min-w-0 truncate font-semibold text-fg" :title="user.username" data-testid="user-dialog-target-username">{{ user.username }}</dd>
             </div>
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">显示名称</dt>
-              <dd class="text-fg">{{ user.displayName }}</dd>
+            <div class="flex min-w-0 items-center justify-between gap-2">
+              <dt class="shrink-0 text-fg-subtle">显示名称</dt>
+              <dd class="min-w-0 truncate text-fg" :title="user.displayName">{{ user.displayName }}</dd>
             </div>
-            <div class="flex items-center justify-between gap-2">
-              <dt class="text-fg-subtle">当前角色 / 状态</dt>
-              <dd class="text-fg">{{ USER_ROLE_LABELS[user.role] }} · {{ user.isActive ? '已启用' : '已停用' }}</dd>
+            <div class="flex min-w-0 items-center justify-between gap-2">
+              <dt class="shrink-0 text-fg-subtle">当前角色 / 状态</dt>
+              <dd class="min-w-0 truncate text-fg">{{ USER_ROLE_LABELS[user.role] }} · {{ user.isActive ? '已启用' : '已停用' }}</dd>
             </div>
           </dl>
 

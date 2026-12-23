@@ -38,25 +38,32 @@ export interface NodeVisualPreset {
   groupLabel: string;
 }
 
+const makeGroup = (token: string, icon: Component, groupLabel: string): NodeVisualPreset => ({
+  accent: `var(--cv-op-${token})`,
+  softBg: `color-mix(in srgb, var(--cv-op-${token}) 14%, transparent)`,
+  icon,
+  groupLabel,
+});
+
 const VISUAL_GROUPS = {
-  acquisition: { accent: '#1f8f73', softBg: 'rgba(31, 143, 115, 0.12)', icon: Camera, groupLabel: '采集' },
-  preprocess: { accent: '#3d6f96', softBg: 'rgba(61, 111, 150, 0.12)', icon: SlidersHorizontal, groupLabel: '预处理' },
-  color: { accent: '#b86c36', softBg: 'rgba(184, 108, 54, 0.12)', icon: Palette, groupLabel: '颜色' },
-  region: { accent: '#2f7f8c', softBg: 'rgba(47, 127, 140, 0.12)', icon: Layers, groupLabel: '区域' },
-  locate: { accent: '#b06d24', softBg: 'rgba(176, 109, 36, 0.12)', icon: Crosshair, groupLabel: '定位' },
-  measure: { accent: '#4d6499', softBg: 'rgba(77, 100, 153, 0.12)', icon: Ruler, groupLabel: '测量' },
-  detect: { accent: '#b6453c', softBg: 'rgba(182, 69, 60, 0.12)', icon: ScanSearch, groupLabel: '检测' },
-  ai: { accent: '#8f4768', softBg: 'rgba(143, 71, 104, 0.12)', icon: Sparkles, groupLabel: 'AI 推理' },
-  calibration: { accent: '#446d8c', softBg: 'rgba(68, 109, 140, 0.12)', icon: Focus, groupLabel: '标定' },
-  cloud3d: { accent: '#5a6a7d', softBg: 'rgba(90, 106, 125, 0.13)', icon: Box, groupLabel: '3D 点云' },
-  logic: { accent: '#6d5c94', softBg: 'rgba(109, 92, 148, 0.12)', icon: GitBranch, groupLabel: '流程控制' },
-  variable: { accent: '#566494', softBg: 'rgba(86, 100, 148, 0.12)', icon: Variable, groupLabel: '变量' },
-  comm: { accent: '#2e7d82', softBg: 'rgba(46, 125, 130, 0.12)', icon: Send, groupLabel: '通信' },
-  judgment: { accent: '#16866f', softBg: 'rgba(22, 134, 111, 0.12)', icon: CheckCircle2, groupLabel: '判定输出' },
-  script: { accent: '#5d6775', softBg: 'rgba(93, 103, 117, 0.13)', icon: Code2, groupLabel: '脚本' },
-  storage: { accent: '#5d6775', softBg: 'rgba(93, 103, 117, 0.13)', icon: Database, groupLabel: '存储' },
-  frequency: { accent: '#3d7294', softBg: 'rgba(61, 114, 148, 0.12)', icon: Activity, groupLabel: '频域' },
-  generic: { accent: '#5b6675', softBg: 'rgba(91, 102, 117, 0.12)', icon: Wrench, groupLabel: '算子' },
+  acquisition: makeGroup('acquisition', Camera, '采集'),
+  preprocess: makeGroup('preprocess', SlidersHorizontal, '预处理'),
+  color: makeGroup('color', Palette, '颜色'),
+  region: makeGroup('region', Layers, '区域'),
+  locate: makeGroup('locate', Crosshair, '定位'),
+  measure: makeGroup('measure', Ruler, '测量'),
+  detect: makeGroup('detect', ScanSearch, '检测'),
+  ai: makeGroup('ai', Sparkles, 'AI 推理'),
+  calibration: makeGroup('calibration', Focus, '标定'),
+  cloud3d: makeGroup('cloud3d', Box, '3D 点云'),
+  logic: makeGroup('logic', GitBranch, '流程控制'),
+  variable: makeGroup('variable', Variable, '变量'),
+  comm: makeGroup('comm', Send, '通信'),
+  judgment: makeGroup('judgment', CheckCircle2, '判定输出'),
+  script: makeGroup('script', Code2, '脚本'),
+  storage: makeGroup('storage', Database, '存储'),
+  frequency: makeGroup('frequency', Activity, '频域'),
+  generic: makeGroup('generic', Wrench, '算子'),
 } as const satisfies Record<string, NodeVisualPreset>;
 
 export function resolveCategoryVisualPreset(category?: string | null): NodeVisualPreset {
@@ -126,7 +133,7 @@ export function resolveNodeVisualPreset(
  */
 export function getRefinedPortColor(portType: unknown): string {
   const name = resolvePortTypeName(portType);
-  if (name === 'Image') return '#1f9d7a';
+  if (name === 'Image') return 'var(--cv-port-image, #1f9d7a)';
   if (
     name === 'Region' ||
     name === 'Contour' ||
@@ -136,7 +143,7 @@ export function getRefinedPortColor(portType: unknown): string {
     name === 'CircleData' ||
     name === 'LineData'
   ) {
-    return '#3e7ca3';
+    return 'var(--cv-port-geom, #3e7ca3)';
   }
   if (
     name === 'DetectionList' ||
@@ -144,10 +151,10 @@ export function getRefinedPortColor(portType: unknown): string {
     name === 'BlobList' ||
     name === 'BlobFeatureList'
   ) {
-    return '#c27b2b';
+    return 'var(--cv-port-detect, #c27b2b)';
   }
-  if (name === 'Boolean') return '#b6453c';
-  return '#748294';
+  if (name === 'Boolean') return 'var(--cv-port-bool, #b6453c)';
+  return 'var(--cv-port-neutral, #748294)';
 }
 
 function findParamValue(

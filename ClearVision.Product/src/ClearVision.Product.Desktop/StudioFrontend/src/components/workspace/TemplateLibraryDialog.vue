@@ -434,7 +434,7 @@ async function handleSaveTemplate(): Promise<void> {
             </div>
           </div>
 
-          <div class="min-h-[190px] flex-1 overflow-y-auto px-5 py-3.5">
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
             <div v-if="loading && templates.length === 0" class="flex items-center justify-center gap-2 py-16 text-xs text-fg-subtle">
               <Loader2 class="size-4 animate-spin text-action" />
               <span>正在加载流程模板...</span>
@@ -449,13 +449,13 @@ async function handleSaveTemplate(): Promise<void> {
                 :key="tpl.id"
                 type="button"
                 :data-testid="`template-card-${tpl.id}`"
-                class="flex flex-col justify-between rounded-lg border p-3 text-left transition-colors cursor-pointer"
+                class="flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border p-3 text-left transition-colors cursor-pointer"
                 :class="selectedTemplateId === tpl.id ? 'border-action/70 bg-action-soft/45 ring-2 ring-action/15' : 'border-border bg-surface hover:border-border-strong'"
                 @click="selectTemplate(tpl)"
               >
-                <div>
-                  <div class="flex items-start justify-between gap-2">
-                    <span class="text-xs font-semibold text-fg">{{ tpl.name }}</span>
+                <div class="min-w-0">
+                  <div class="flex min-w-0 items-start justify-between gap-2">
+                    <span class="min-w-0 truncate text-xs font-semibold text-fg" :title="tpl.name">{{ tpl.name }}</span>
                     <div class="flex shrink-0 items-center gap-1">
                       <span v-if="isCustomTemplate(tpl)" class="rounded border border-action/30 bg-action-soft px-1.5 py-0.25 text-xs text-action-soft-fg">自定义</span>
                       <span class="rounded border border-border bg-toolbar px-1.5 py-0.25 text-xs text-fg-muted">{{ tpl.industry || '通用' }}</span>

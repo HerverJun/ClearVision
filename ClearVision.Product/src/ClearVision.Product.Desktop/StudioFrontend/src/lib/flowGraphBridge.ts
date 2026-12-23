@@ -262,7 +262,7 @@ export function deserializeFlowToGraph(
       : getPortTypeMismatchMessage(sourceType, targetType);
     const stroke = isCompatible
       ? getRefinedPortColor(sourceType)
-      : '#d12f3f';
+      : 'var(--cv-ng)';
     edges.push({
       id,
       source: sourceId,

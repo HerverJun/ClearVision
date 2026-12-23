@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-stage-bg"
+    class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-stage-bg"
     data-testid="inspection-canvas-panel"
   >
     <!-- Top Canvas Toolbar -->

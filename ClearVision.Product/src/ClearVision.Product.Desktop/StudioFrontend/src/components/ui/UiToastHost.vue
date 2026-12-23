@@ -9,7 +9,7 @@ const { items, dismissToast } = useToasts();
   <TransitionGroup
     tag="div"
     name="cv-toast"
-    class="pointer-events-none fixed bottom-5 right-4 z-[200] flex flex-col-reverse gap-2 max-w-md"
+    class="pointer-events-none fixed bottom-5 right-4 z-[200] flex max-w-[min(28rem,calc(100vw-32px))] flex-col-reverse gap-2"
     aria-live="polite"
   >
     <div
@@ -27,7 +27,7 @@ const { items, dismissToast } = useToasts();
       <AlertTriangle v-else-if="item.tone === 'warning'" class="size-4 shrink-0 text-warn mt-0.5" />
       <XCircle v-else-if="item.tone === 'error'" class="size-4 shrink-0 text-ng mt-0.5" />
       <Info v-else class="size-4 shrink-0 text-action mt-0.5" />
-      <span class="flex-1 leading-relaxed break-words">{{ item.message }}</span>
+      <span class="min-w-0 flex-1 leading-relaxed break-words">{{ item.message }}</span>
       <button
         type="button"
         class="text-fg-subtle hover:text-fg p-0.5 cursor-pointer"

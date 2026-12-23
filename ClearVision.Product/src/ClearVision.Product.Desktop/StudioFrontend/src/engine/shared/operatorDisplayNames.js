@@ -137,17 +137,18 @@ export const STATUS_DISPLAY_NAMES = Object.freeze({
 });
 
 export function getOperatorTypeDisplayName(operatorType, options = {}) {
+    const normalizedOptions = typeof options === 'string' ? { fallback: options } : (options || {});
     const rawType = String(operatorType || '').trim();
     if (!rawType) {
-        return options.fallback || '';
+        return normalizedOptions.fallback || '';
     }
 
     const displayName = OPERATOR_DISPLAY_NAMES[rawType] || '';
     if (!displayName) {
-        return rawType;
+        return normalizedOptions.fallback || rawType;
     }
 
-    return options.includeType === true ? `${displayName}（${rawType}）` : displayName;
+    return normalizedOptions.includeType === true ? `${displayName}（${rawType}）` : displayName;
 }
 
 export function getParameterDisplayName(parameterName, options = {}) {

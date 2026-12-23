@@ -229,8 +229,8 @@ async function handleSubmit(): Promise<void> {
           </button>
         </div>
 
-        <form class="mt-4 grid gap-3.5" novalidate data-testid="rename-project-form" @submit.prevent="handleSubmit">
-          <div class="rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-muted">
+        <form class="mt-4 grid grid-cols-1 gap-3.5" novalidate data-testid="rename-project-form" @submit.prevent="handleSubmit">
+          <div class="min-w-0 break-all rounded-md border border-border bg-toolbar px-3 py-2 text-xs text-fg-muted">
             服务端当前名称：<span class="font-medium text-fg" data-testid="rename-server-name">{{ serverName || '--' }}</span>
           </div>
 

@@ -294,11 +294,11 @@ function handlePickTarget(key: string | null): void {
         </div>
       </div>
 
-      <div v-if="sourceBinding && (hasNestedResultPath || sourceBinding.expression)" class="flex flex-wrap gap-2 text-[11px] text-fg-subtle">
-        <span v-if="hasNestedResultPath" class="rounded border border-border bg-surface px-1.5 py-0.5">
+      <div v-if="sourceBinding && (hasNestedResultPath || sourceBinding.expression)" class="flex min-w-0 flex-wrap gap-2 text-[11px] text-fg-subtle">
+        <span v-if="hasNestedResultPath" class="max-w-full break-all rounded border border-border bg-surface px-1.5 py-0.5">
           嵌套路径：<code class="font-mono text-fg">{{ sourceBinding.resultPath }}</code>
         </span>
-        <span v-if="sourceBinding.expression" class="rounded border border-border bg-surface px-1.5 py-0.5">
+        <span v-if="sourceBinding.expression" class="max-w-full break-all rounded border border-border bg-surface px-1.5 py-0.5">
           表达式：<code class="font-mono text-fg">{{ sourceBinding.expression }}</code>
         </span>
       </div>
@@ -407,16 +407,16 @@ function handlePickTarget(key: string | null): void {
         画布中暂无 Scope=Project 的变量读/写/自增算子引用此变量
       </div>
 
-      <div v-else class="flex flex-wrap gap-1.5">
+      <div v-else class="flex min-w-0 flex-wrap gap-1.5">
         <span
           v-for="refItem in operatorRefs"
           :key="`${refItem.operatorId}-${refItem.operatorType}`"
-          class="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium"
           :class="OP_REF_META[refItem.operatorType].cls"
         >
-          <span>{{ OP_REF_META[refItem.operatorType].label }}</span>
-          <span class="font-normal text-fg">{{ refItem.operatorName }}</span>
-          <span v-if="refItem.isNestedSubGraph" class="rounded bg-surface/80 px-1 text-[10px] text-fg-muted">
+          <span class="shrink-0">{{ OP_REF_META[refItem.operatorType].label }}</span>
+          <span class="min-w-0 truncate font-normal text-fg" :title="refItem.operatorName">{{ refItem.operatorName }}</span>
+          <span v-if="refItem.isNestedSubGraph" class="shrink-0 rounded bg-surface/80 px-1 text-[10px] text-fg-muted">
             ForEach 子图{{ refItem.operatorType !== 'VariableRead' ? '（禁写 GV042）' : '' }}
           </span>
         </span>

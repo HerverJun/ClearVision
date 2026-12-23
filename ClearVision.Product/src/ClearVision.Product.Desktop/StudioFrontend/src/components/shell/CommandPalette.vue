@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   DialogContent,
@@ -11,6 +11,7 @@ import {
 } from 'reka-ui';
 import {
   Bot,
+  Cable,
   Camera,
   CornerDownLeft,
   Cpu,
@@ -71,6 +72,20 @@ const workspace = useWorkspaceStore();
 const query = ref('');
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
+const currentTheme = ref<'dark' | 'light'>(getCurrentTheme());
+
+function syncTheme(): void {
+  currentTheme.value = getCurrentTheme();
+}
+
+onMounted(() => {
+  syncTheme();
+  window.addEventListener('cv:theme-changed', syncTheme);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('cv:theme-changed', syncTheme);
+});
 
 const isWorkspaceRoute = computed(() => route.name === 'workspace');
 const canAddOperators = computed(
@@ -127,8 +142,10 @@ const baseEntries = computed<CommandEntry[]>(() => {
             subtitle: '返回当前打开工程的流程图与参数编辑',
             keywords: 'workspace flow liucheng 流程',
             icon: Workflow,
-            run: () =>
-              void router.push({ name: 'workspace', params: { id: workspace.currentProject!.id } }),
+            run: () => {
+              const targetId = workspace.currentProject?.id;
+              if (targetId) void router.push({ name: 'workspace', params: { id: targetId } });
+            },
           },
         ]
       : []),
@@ -175,6 +192,7 @@ const baseEntries = computed<CommandEntry[]>(() => {
     { id: 'camera', label: '设置 · 相机管理', sub: '设备发现、绑定、参数与标定', icon: Camera, kw: 'camera xiangji 相机' },
     { id: 'plc', label: '设置 · PLC 通讯', sub: 'Modbus/S7/MC/FINS 协议与地址映射', icon: Cpu, kw: 'plc modbus s7 fins' },
     { id: 'tcp', label: '设置 · TCP 通讯', sub: '客户端/服务端配置与收发调试', icon: Network, kw: 'tcp socket' },
+    { id: 'resources', label: '设置 · 设备资源 Profile', sub: 'Modbus / 通用 PLC 白名单与串口 Profile', icon: Cable, kw: 'resources profile modbus serial 串口 白名单 资源' },
     { id: 'station', label: '设置 · 工站通讯', sub: '监听入口、本机同步与 Token', icon: Radio, kw: 'station token' },
     { id: 'runtime', label: '设置 · 生产运行保护', sub: '连续 NG 停机与缺料超时保护', icon: ShieldCheck, kw: 'runtime ng baohu' },
     { id: 'storage', label: '设置 · 文件存储', sub: '图像保存目录与磁盘空间检测', icon: HardDrive, kw: 'storage disk cunchu' },
@@ -207,14 +225,13 @@ const baseEntries = computed<CommandEntry[]>(() => {
     });
   }
 
-  const currentTheme = getCurrentTheme();
   list.push({
     id: 'action-theme',
     group: '外观与偏好',
-    label: currentTheme === 'dark' ? '切换为浅色主题' : '切换为深色主题',
+    label: currentTheme.value === 'dark' ? '切换为浅色主题' : '切换为深色主题',
     subtitle: '实时切换 ClearVision 明暗主题',
     keywords: 'theme dark light zhuti 主题 深色 浅色',
-    icon: currentTheme === 'dark' ? Sun : Moon,
+    icon: currentTheme.value === 'dark' ? Sun : Moon,
     run: () => emit('toggle-theme'),
   });
 
@@ -273,6 +290,7 @@ watch(
   () => props.open,
   async (opened) => {
     if (!opened) return;
+    syncTheme();
     query.value = '';
     activeIndex.value = 0;
     if (projectsStore.projects.length === 0) {

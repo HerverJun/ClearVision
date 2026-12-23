@@ -157,19 +157,22 @@ onMounted(() => {
     <!-- 顶部栏：默认模型 -->
     <section class="rounded-lg border border-border bg-surface p-4 cv-shadow-card">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <Bot class="size-4 text-action" />
-          <h2 class="text-sm font-semibold text-fg">AI 模型服务</h2>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <Bot class="size-4 shrink-0 text-action" />
+            <h2 class="text-base font-semibold text-fg">AI 模型服务</h2>
+          </div>
+          <p class="mt-0.5 text-xs text-fg-muted">管理服务商连接、模型发现、连通性测试与默认路由</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <label class="flex items-center gap-2 text-xs text-fg-muted">
-            <span>默认模型</span>
+          <label class="flex min-w-0 items-center gap-2 text-xs text-fg-muted">
+            <span class="shrink-0">默认模型</span>
             <select
               :value="store.routing.activeModelId ?? ''"
               :disabled="!isAdmin || !canSetDefault || store.mutating || store.enabledModels.length === 0"
               data-testid="ai-default-model-select"
-              :class="SELECT_CLS"
+              :class="[SELECT_CLS, 'max-w-[260px]']"
               @change="handleSetDefault(($event.target as HTMLSelectElement).value)"
             >
               <option v-if="store.enabledModels.length === 0" value="">暂无可用模型</option>
@@ -201,16 +204,16 @@ onMounted(() => {
           :key="m.id"
           class="rounded-lg border border-border bg-surface p-3.5 cv-shadow-card space-y-1.5"
         >
-          <div class="flex items-center justify-between gap-2">
-            <span class="truncate text-sm font-medium text-fg">{{ getAiModelDisplayLabel(m) }}</span>
+          <div class="flex min-w-0 items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-sm font-medium text-fg">{{ getAiModelDisplayLabel(m) }}</span>
             <span
-              class="rounded-full border px-2 py-0.5 text-[11px]"
+              class="shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px]"
               :class="m.isEnabled ? 'border-ok/30 bg-ok-soft text-ok-soft-fg' : 'border-border bg-toolbar text-fg-muted'"
             >
               {{ m.isActive ? '默认 · 已启用' : m.isEnabled ? '已启用' : '已停用' }}
             </span>
           </div>
-          <div class="font-mono text-xs text-fg-muted">{{ m.model || '--' }}</div>
+          <div class="break-all font-mono text-xs text-fg-muted">{{ m.model || '--' }}</div>
           <div class="text-xs text-fg-subtle">{{ m.provider || '--' }}</div>
         </article>
         <p v-if="!store.loading && store.models.length === 0" class="col-span-full py-6 text-center text-xs text-fg-subtle">

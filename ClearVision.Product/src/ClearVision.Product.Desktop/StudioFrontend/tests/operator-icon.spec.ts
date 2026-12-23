@@ -15,7 +15,7 @@ describe('OperatorIcon unified visual preset authority', () => {
 
     expect(new Set([acq.icon, thr.icon, match.icon, ai.icon]).size).toBe(4);
     expect(new Set([acq.accent, thr.accent, match.accent, ai.accent]).size).toBe(4);
-    expect(acq.accent).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(acq.accent).toMatch(/^var\(--cv-op-[a-z0-9-]+\)$/);
 
     const catAcq = resolveCategoryVisualPreset('采集');
     const catMeasure = resolveCategoryVisualPreset('测量');

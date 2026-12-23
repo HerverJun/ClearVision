@@ -267,7 +267,7 @@ async function runFormalSave(): Promise<void> {
         class="cv-dialog-anim fixed top-1/2 left-1/2 z-[160] flex max-h-[90vh] w-[min(920px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[10px] border border-border bg-surface cv-shadow-float focus:outline-none"
         data-testid="planar-calibration-dialog"
       >
-        <div class="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
+        <div class="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-3.5">
           <div class="flex items-center gap-2.5">
             <div class="grid size-8 place-items-center rounded-md border border-action/25 bg-action-soft text-action"><Crosshair class="size-4" /></div>
             <div>
@@ -284,7 +284,7 @@ async function runFormalSave(): Promise<void> {
           ><X class="size-4" /></button>
         </div>
 
-        <div class="flex flex-col gap-3 overflow-y-auto px-5 py-4">
+        <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
           <div
             v-if="!hostAvailable" role="status" data-testid="planar-host-unavailable-banner"
             class="flex items-start gap-2 rounded-md border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn-soft-fg"
@@ -314,7 +314,7 @@ async function runFormalSave(): Promise<void> {
                   <span>{{ capturing ? '取图中...' : '软触发取图' }}</span>
                 </UiButton>
               </div>
-              <div class="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-md border border-border bg-bg p-2">
+              <div class="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-md border border-border bg-stage-canvas p-2">
                 <div v-if="activeFrame" class="relative inline-block max-w-full">
                   <img :src="activeFrame.imageUrl" alt="标定预览帧" class="block max-h-[300px] max-w-full cursor-crosshair select-none" data-testid="planar-preview-image" @click="handleImageClick" />
                   <span v-if="pendingMarker" class="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-action bg-action/30" :style="{ left: `${pendingMarker.xPct}%`, top: `${pendingMarker.yPct}%` }" />
@@ -420,7 +420,7 @@ async function runFormalSave(): Promise<void> {
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-2 border-t border-border px-5 py-3">
+        <div class="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-toolbar/40 px-5 py-3">
           <UiButton variant="secondary" size="sm" :disabled="step === 1 || solving || saving" data-testid="planar-btn-prev" @click="step = (step - 1) as WizardStep">上一步</UiButton>
           <div class="flex items-center gap-2">
             <UiButton variant="ghost" size="sm" :disabled="solving || saving" @click="handleOpenChange(false)">关闭</UiButton>
