@@ -200,8 +200,16 @@ describe('StudioFrontend UI Upgrade (Phase 1-3 contracts)', () => {
     const yAxisData = (defectOpt.yAxis as { data?: string[] }).data ?? [];
     expect(yAxisData).toHaveLength(8);
     expect(yAxisData[7]).toBe('<img onerror=1>');
+    const trendFormatter = (option.tooltip as { formatter?: (p: unknown) => string }).formatter;
+    const trendHtml = trendFormatter?.([{ dataIndex: 1 }]) ?? '';
+    expect(trendHtml).not.toContain('style="font-family:"');
+    expect(trendHtml).toContain('&quot;JetBrains Mono Variable&quot;');
+    expect(trendHtml).toContain(`color:${DEFAULT_LIGHT_CHART_PALETTE.ok}`);
+
     const defectFormatter = (defectOpt.tooltip as { formatter?: (p: unknown) => string }).formatter;
-    expect(defectFormatter?.([{ dataIndex: 7 }])).toContain('&lt;img onerror=1&gt;');
+    const defectHtml = defectFormatter?.([{ dataIndex: 7 }]) ?? '';
+    expect(defectHtml).toContain('&lt;img onerror=1&gt;');
+    expect(defectHtml).not.toContain('style="font-family:"');
 
     document.documentElement.dataset.theme = 'light';
     const wrapper = mount(ResultsTrendCharts, {

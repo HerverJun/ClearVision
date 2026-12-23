@@ -217,13 +217,14 @@ export function buildTrendChartOption(
             : pt.yieldRate >= 0.8
               ? palette.warn
               : palette.ng;
+        const monoFontAttr = escapeChartHtml(palette.fontMono);
         return [
           `<div style="min-width:176px;font-variant-numeric:tabular-nums">`,
           `<div style="font-weight:600;margin-bottom:5px;color:${palette.fg}">${escapeChartHtml(formatChartShortTime(pt.timestamp))}</div>`,
-          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">总检测数</span><span style="font-family:${palette.fontMono};font-weight:600">${pt.totalCount}</span></div>`,
-          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">有效良率</span><span style="font-family:${palette.fontMono};font-weight:600;color:${rateColor}">${rateText}</span></div>`,
-          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">OK / NG</span><span style="font-family:${palette.fontMono}"><span style="color:${palette.ok}">${pt.okCount}</span> / <span style="color:${palette.ng}">${pt.ngCount}</span></span></div>`,
-          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">失败 / 缺陷</span><span style="font-family:${palette.fontMono}">${pt.failureCount} / ${pt.defectCount}</span></div>`,
+          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">总检测数</span><span style="font-family:${monoFontAttr};font-weight:600">${pt.totalCount}</span></div>`,
+          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">有效良率</span><span style="font-family:${monoFontAttr};font-weight:600;color:${rateColor}">${rateText}</span></div>`,
+          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">OK / NG</span><span style="font-family:${monoFontAttr}"><span style="color:${palette.ok}">${pt.okCount}</span> / <span style="color:${palette.ng}">${pt.ngCount}</span></span></div>`,
+          `<div style="display:flex;justify-content:space-between;gap:12px;line-height:1.6"><span style="color:${palette.fgMuted}">失败 / 缺陷</span><span style="font-family:${monoFontAttr}">${pt.failureCount} / ${pt.defectCount}</span></div>`,
           `</div>`,
         ].join('');
       },
@@ -385,10 +386,11 @@ export function buildDefectChartOption(
         const idx = typeof first?.dataIndex === 'number' ? first.dataIndex : -1;
         const item = ordered[idx];
         if (!item) return '';
+        const monoFontAttr = escapeChartHtml(palette.fontMono);
         return [
           `<div style="font-variant-numeric:tabular-nums">`,
           `<div style="font-weight:600;margin-bottom:3px;color:${palette.fg}">${escapeChartHtml(item.label)}</div>`,
-          `<div style="color:${palette.fgMuted}">${titleLabel}数量：<strong style="font-family:${palette.fontMono};color:${palette.fg}">${item.count}</strong>（${item.percentage.toFixed(1)}%）</div>`,
+          `<div style="color:${palette.fgMuted}">${titleLabel}数量：<strong style="font-family:${monoFontAttr};color:${palette.fg}">${item.count}</strong>（${item.percentage.toFixed(1)}%）</div>`,
           `</div>`,
         ].join('');
       },
