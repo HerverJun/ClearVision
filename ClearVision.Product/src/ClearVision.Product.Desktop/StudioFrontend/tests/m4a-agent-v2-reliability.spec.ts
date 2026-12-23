@@ -212,4 +212,33 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     expect(ws.text()).not.toContain('流程生成可用');
     ws.unmount();
   });
+
+  it('preserves stream interruption reason (not offline error) and sends /cancel fallback to avoid busy deadlock', async () => {
+    const store = useAiAgentStore();
+    store.models = [{ id: 'm1', name: 'M1', model: 'm1', protocol: 'openai_compatible', wireApi: 'chat_completions', isActive: true, supportedByV2: true }];
+    store.selectedModelId = 'm1';
+    store.sessionId = 'sess-drop';
+    let cancelCalls = 0;
+    let streamCalls = 0;
+    const enc = new TextEncoder();
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/cancel')) { cancelCalls += 1; return Promise.resolve(json({ cancelled: true })); }
+      if (url.endsWith('/chat/stream')) {
+        streamCalls += 1;
+        if (streamCalls === 1) {
+          return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(': stream-open\n\n')); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+        }
+        return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(enc.encode(`event: done\ndata: ${JSON.stringify({ kind: 'done', message: '完成', data: { sessionId: 'sess-drop', projectId: null, model: 'm1', commitId: null, flow: null, parameterChanges: [], runCount: 0, assistantText: '重试成功' } })}\n\n`)); c.close(); } }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+
+    const t = await store.sendMessage('测试断流');
+    await flushPromises();
+    expect([t?.status, t?.errorMessage.includes('流式响应意外中断'), t?.errorMessage.includes('无法连接本地服务'), cancelCalls]).toEqual(['error', true, false, 1]);
+    t!.errorMessage = '当前会话正在运行中，请等待完成或先点击停止。';
+    const retried = await store.retryTurn(t!.id);
+    expect([cancelCalls, retried?.status, retried?.text]).toEqual([2, 'done', '重试成功']);
+  });
 });

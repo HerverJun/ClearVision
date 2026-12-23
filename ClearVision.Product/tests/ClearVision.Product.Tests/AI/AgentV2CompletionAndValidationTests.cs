@@ -542,6 +542,92 @@ public sealed class AgentV2CompletionAndValidationTests
         }
     }
 
+    [Fact]
+    public async Task StreamTurnAsync_ShouldCancelAndReleaseLock_WhenConsumerAbortsEarlyOrDiScopeThrows()
+    {
+        var tempDir = CreateTempDir();
+        await using var fakeUpstream = FakeOpenAiServer.Start();
+        try
+        {
+            await using var provider = CreateCoreProvider();
+            var factory = provider.GetRequiredService<IOperatorFactory>();
+            var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+            var configStore = new AiConfigStore(Options.Create(new AiGenerationOptions()), NullLogger<AiConfigStore>.Instance, tempDir);
+            var model = configStore.Add(new AiModelConfig
+            {
+                Id = "m-lock-test",
+                Name = "Lock Test",
+                Provider = "OpenAI Compatible",
+                Protocol = AiModelConfig.ProtocolOpenAiCompatible,
+                WireApi = AiModelConfig.WireApiChatCompletions,
+                Model = "gpt-4o-mini",
+                BaseUrl = $"{fakeUpstream.BaseUrl}/v1",
+                ApiKey = "",
+                IsEnabled = true,
+                IsActive = true
+            });
+
+            // 场景 1：消费端提前 break 模拟下游序列化/连接异常退出，必须主动取消后台任务并释放 TurnLock，且后续轮次不报“正在运行中”
+            var manager = new AgentV2SessionManager(scopeFactory, factory, configStore);
+            var managed = manager.CreateSession(projectId: "proj-lock");
+            fakeUpstream.EnqueueDelayedSseText("慢响应内容", delayMs: 8000);
+            fakeUpstream.EnqueueSseText("第二轮正常完成");
+
+            using (var abortCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(350)))
+            {
+                try
+                {
+                    await foreach (var _ in manager.StreamTurnAsync(
+                        managed,
+                        "第一轮慢请求",
+                        projectId: "proj-lock",
+                        modelId: model.Id,
+                        requestAborted: abortCts.Token))
+                    {
+                        break;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            managed.TurnLock.CurrentCount.Should().Be(1, "消费端退出后必须取消后台任务并释放 TurnLock");
+
+            var secondTurnEvents = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(
+                managed,
+                "第二轮紧接着发",
+                projectId: "proj-lock",
+                modelId: model.Id))
+            {
+                secondTurnEvents.Add(ev);
+            }
+
+            secondTurnEvents.Should().Contain(e => e.Kind == "done");
+            secondTurnEvents.Should().NotContain(e => e.Kind == "error" && e.Message.Contains("正在运行中"));
+
+            // 场景 2：DI Scope 解析阶段直接抛异常时，TurnLock 也必须被 finally 释放且不永久卡死
+            var brokenScopeFactory = Substitute.For<IServiceScopeFactory>();
+            brokenScopeFactory.CreateScope().Returns(_ => throw new InvalidOperationException("DI boom"));
+            var brokenManager = new AgentV2SessionManager(brokenScopeFactory, factory, configStore);
+            var brokenSession = brokenManager.CreateSession(projectId: "proj-di-fail");
+
+            var failEvents = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in brokenManager.StreamTurnAsync(brokenSession, "触发DI失败", modelId: model.Id))
+            {
+                failEvents.Add(ev);
+            }
+
+            failEvents.Should().Contain(e => e.Kind == "error" && e.Message.Contains("DI boom"));
+            brokenSession.TurnLock.CurrentCount.Should().Be(1);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private sealed class FakeChatClient : IChatClient
     {
         private readonly Func<IEnumerable<AiChatMessage>, ChatResponse> _handler;
@@ -570,7 +656,7 @@ public sealed class AgentV2CompletionAndValidationTests
         private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loopTask;
-        private readonly ConcurrentQueue<string> _responses = new();
+        private readonly ConcurrentQueue<(string Payload, int DelayMs)> _responses = new();
         public List<string> CapturedBodies { get; } = new();
         public string BaseUrl { get; }
 
@@ -634,10 +720,12 @@ public sealed class AgentV2CompletionAndValidationTests
                 model = "gpt-test",
                 choices = new[] { new { index = 0, delta = new { }, finish_reason = "tool_calls" } }
             });
-            _responses.Enqueue($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n");
+            _responses.Enqueue(($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", 0));
         }
 
-        public void EnqueueSseText(string text)
+        public void EnqueueSseText(string text) => EnqueueDelayedSseText(text, 0);
+
+        public void EnqueueDelayedSseText(string text, int delayMs)
         {
             var chunk1 = JsonSerializer.Serialize(new
             {
@@ -655,7 +743,7 @@ public sealed class AgentV2CompletionAndValidationTests
                 model = "gpt-test",
                 choices = new[] { new { index = 0, delta = new { }, finish_reason = "stop" } }
             });
-            _responses.Enqueue($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n");
+            _responses.Enqueue(($"data: {chunk1}\n\ndata: {chunk2}\n\ndata: [DONE]\n\n", delayMs));
         }
 
         private async Task ListenLoopAsync()
@@ -672,21 +760,36 @@ public sealed class AgentV2CompletionAndValidationTests
                     break;
                 }
 
-                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-                var body = await reader.ReadToEndAsync();
-                lock (CapturedBodies)
+                _ = Task.Run(async () =>
                 {
-                    CapturedBodies.Add(body);
-                }
+                    try
+                    {
+                        using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                        var body = await reader.ReadToEndAsync();
+                        lock (CapturedBodies)
+                        {
+                            CapturedBodies.Add(body);
+                        }
 
-                var payload = _responses.TryDequeue(out var next)
-                    ? next
-                    : "data: {\"id\":\"chatcmpl-fallback\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
-                var bytes = Encoding.UTF8.GetBytes(payload);
-                ctx.Response.StatusCode = 200;
-                ctx.Response.ContentType = "text/event-stream; charset=utf-8";
-                await ctx.Response.OutputStream.WriteAsync(bytes);
-                ctx.Response.Close();
+                        var (payload, delayMs) = _responses.TryDequeue(out var next)
+                            ? next
+                            : ("data: {\"id\":\"chatcmpl-fallback\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"gpt-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", 0);
+                        if (delayMs > 0)
+                        {
+                            await Task.Delay(delayMs, _cts.Token);
+                        }
+
+                        var bytes = Encoding.UTF8.GetBytes(payload);
+                        ctx.Response.StatusCode = 200;
+                        ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                        await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token);
+                        ctx.Response.Close();
+                    }
+                    catch
+                    {
+                        try { ctx.Response.Abort(); } catch { }
+                    }
+                });
             }
         }
 

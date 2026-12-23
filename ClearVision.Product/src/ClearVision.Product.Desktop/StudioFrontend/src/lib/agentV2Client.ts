@@ -275,14 +275,23 @@ export async function streamAgentV2Chat(
     }
     const tail = buffer + decoder.decode();
     if (tail.trim()) emitBlock(tail);
-    if (!receivedTerminal) throw new ApiError('流式响应意外中断，未收到完成事件。');
+    if (!receivedTerminal) {
+      throw new ApiError('流式响应意外中断，未收到完成事件。请点击重试或查看服务端日志。', {
+        status: 502,
+        code: 'AI_V2_STREAM_INTERRUPTED',
+      });
+    }
   } catch (err) {
     if (err instanceof StaleSessionError || err instanceof ApiError) throw err;
     if (sessionSignal.aborted) throw new StaleSessionError();
     if (options.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       throw new DOMException('已取消当前流式请求', 'AbortError');
     }
-    throw new ApiError(err instanceof Error ? err.message : '流式响应读取中断');
+    const detail = err instanceof Error && err.message ? `：${err.message}` : '';
+    throw new ApiError(`流式响应读取中断${detail}`, {
+      status: 502,
+      code: 'AI_V2_STREAM_READ_ERROR',
+    });
   } finally {
     cleanup();
     try {

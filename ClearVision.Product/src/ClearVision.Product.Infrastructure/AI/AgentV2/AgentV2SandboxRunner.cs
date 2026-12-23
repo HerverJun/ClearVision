@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using ClearVision.Product.Core.Entities;
 using ClearVision.Product.Core.Enums;
 using ClearVision.Product.Core.Operators;
@@ -417,6 +418,10 @@ public sealed class AgentV2SandboxRunner
         {
             case string s:
                 return s.Length > 300 ? s[..300] + "..." : s;
+            case float f when float.IsNaN(f) || float.IsInfinity(f):
+                return f.ToString(CultureInfo.InvariantCulture);
+            case double d when double.IsNaN(d) || double.IsInfinity(d):
+                return d.ToString(CultureInfo.InvariantCulture);
             case bool or int or long or float or double or decimal:
                 return value;
             case byte[] or ImageWrapper or Mat:
