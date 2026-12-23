@@ -117,6 +117,85 @@ public class TimerStatisticsOperatorTests : IDisposable
         Assert.False(validation.IsValid);
     }
 
+    [Fact]
+    public async Task ExecuteAsync_LowercaseTriggerWithFrameworkKey_NormalizesAndPassesThrough()
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "Mode", "SingleShot" } });
+        var inputs = new Dictionary<string, object>
+        {
+            ["trigger"] = "pulse",
+            ["__ExecutionStateKey"] = "framework-timer"
+        };
+
+        var result = await _operator.ExecuteAsync(op, inputs);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("pulse", result.OutputData!["Trigger"]);
+        Assert.Equal("framework-timer", inputs["__ExecutionStateKey"]);
+        Assert.True(inputs.ContainsKey("Trigger"));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DuplicateCaseTriggerKeys_Fails()
+    {
+        var op = CreateOperator();
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Trigger"] = 1,
+            ["trigger"] = 2
+        });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OutOfRangeStateTtlMinutes_FailsWithoutClamping()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            ["StateTtlMinutes"] = 10_081
+        });
+
+        var result = await _operator.ExecuteAsync(op, null);
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NonFiniteTrigger_Fails()
+    {
+        var op = CreateOperator();
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object>
+        {
+            ["Trigger"] = double.NaN
+        });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DifferentExecutionScopes_IsolateState()
+    {
+        var sharedOperatorId = Guid.NewGuid();
+        var op = CreateOperator(sharedOperatorId, new Dictionary<string, object> { { "Mode", "Cumulative" } });
+
+        using (TestExecutionAuthorityScope.Enter())
+        {
+            var r1 = await _operator.ExecuteAsync(op, null);
+            var r2 = await _operator.ExecuteAsync(op, null);
+            Assert.True(r1.IsSuccess);
+            Assert.True(r2.IsSuccess);
+            Assert.Equal(2, (int)r2.OutputData!["Count"]);
+        }
+
+        using (TestExecutionAuthorityScope.Enter())
+        {
+            var rOther = await _operator.ExecuteAsync(op, null);
+            Assert.True(rOther.IsSuccess);
+            Assert.Equal(1, (int)rOther.OutputData!["Count"]);
+        }
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         return CreateOperator(Guid.NewGuid(), parameters);

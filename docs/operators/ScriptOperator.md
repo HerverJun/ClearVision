@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.1` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -25,11 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于运行用户自定义 C# 表达式。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `受限沙箱多语句赋值与 DataTable.Compute 算术逻辑表达式求值` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `受限沙箱多语句赋值与纯托管递归下降表达式求值` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将 Input1~Input4 注入忽略大小写的变量上下文（未提供时默认 0），按换行或分号拆分多条语句，解析可选的中间变量或 Output1/Output2 赋值目标，拦截任意函数调用与未定义变量后执行字面量替换与算术/布尔表达式求值。
+- 核心实现策略：仅对声明端口 Input1~Input4 执行原位大小写不敏感归一化与重键冲突拦截（保留未识别扩展键但隔离于脚本上下文外）；按换行或分号切分多条语句，严格解析 Timeout（无静默夹紧）与 CSharpExpression 语言模式；通过纯托管递归下降求值器执行算术/比较/逻辑运算，使用 NumberStyles.Float + InvariantCulture 拒绝欧式逗号与非有限数值，拦截 bool 算术、除零/模零、溢出与深层递归栈溢出，并在每步响应取消令牌与超时。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Input1`、`Input2`、`Input3`、`Input4`。
 - 参数解析覆盖 3 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -38,8 +38,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `语句分号/换行切分 + 标识符白名单静态校验 + System.Data.DataTable.Compute`
-- `OperatorBase.Get*Param(...)`
+- `ScriptOperatorCore（词法分析 + 深度受限递归下降求值 + 严格数值/端口归一化校验）`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -77,8 +76,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`C14226653146E956DA83A23FB7C4DF4C26140EADD5790724B7AE0D32A27B6410`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`B48437F8873D1A55FFCA171435C46E68AFB13570C789FADE7EE6F8E9A7CC22D6`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.ScriptOperatorCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -86,15 +86,15 @@
 ## 性能特征 / Performance
 | 指标 (Metric) | 值 (Value) |
 |------|------|
-| 时间复杂度 (Time Complexity) | O(S * V)，S 为语句条数，V 为上下文变量数 |
+| 时间复杂度 (Time Complexity) | O(S * T)，S 为语句条数，T 为单条表达式词法单元数 |
 | 典型耗时 (Typical Latency) | < 0.5 ms |
-| 内存特征 (Memory Profile) | O(S + V) |
+| 内存特征 (Memory Profile) | O(S + T + D)，D 为最大嵌套深度（上限 64） |
 
 ## 证据与失败契约 / Evidence & Failure Contracts
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：多路测量数值的线性组合、公差换算公式及布尔条件组合求值。
@@ -104,11 +104,10 @@
 
 ## 已知限制 / Known Limitations
 1. 严格仅支持 CSharpExpression 模式，显式禁止任何带括号的函数调用（触发 SCRIPT_FUNCTION_UNSUPPORTED）。
-2. 参与复合算术表达式的变量需可转换为双精度浮点数；字符串字面量仅支持整句直接赋值或透传。
+2. 参与算术与关系比较的操作数必须为有限数值（禁止 bool 隐式转数值、千分位/欧式逗号数字及 NaN/Infinity）；最大嵌套深度 64。
 3. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-4. 源码包含状态缓存或实例级状态，长流程运行时需要关注状态清理、并发调用和实例复用边界。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.1 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

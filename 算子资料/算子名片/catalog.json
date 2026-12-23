@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-23T13:03:06.7737258+00:00",
-  "generationFingerprint": "741D7BF89654A4D6682112D3855F6EE00D8B2200B7D33D02B6DBB2068EFF26FF",
+  "generatedAt": "2026-12-23T20:47:32.9080887+08:00",
+  "generationFingerprint": "A159F1AC6274B67EE5AC4E05DDAE265EBAFBF470E064322310D3EC59CB7DF31A",
   "totalCount": 157,
   "population": {
     "enumTotal": 162,
@@ -19039,7 +19039,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.0.1",
       "keywords": [
         "caliper",
         "rectangle",
@@ -19118,10 +19118,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.FlowUtilityCore"
-      ],
-      "generationFingerprint": "3BA8D44148BD34D61E585C5D0524EF145B5229D38958FCDCF5A8B00240BB99BB",
+      "generationDependencies": [],
+      "generationFingerprint": "2AC14433D6B93BA6AECCBADD166C095D4AAEBBC54F2E844FC98F67A709A3AB8D",
       "docPath": "算子资料/算子名片/RectangleRegion.md"
     },
     {
@@ -61892,7 +61890,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "Aggregate",
         "Average",
@@ -62019,8 +62017,12 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "93D473F0C11C26A740C566D733325C6FCF0784A79FD18889AE8562EC7EFAD416",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.AggregatorCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.StatisticsCore"
+      ],
+      "generationFingerprint": "116DEA05047D77B794E48429DF2512D6869A1ED6F9025A0DDA1C39FF6B5ECD4F",
       "docPath": "算子资料/算子名片/Aggregator.md"
     },
     {
@@ -62048,7 +62050,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "数组索引"
       ],
@@ -62159,8 +62161,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "50981B25010B719D88D21AC4A8932E6416EBB2879C0D820BB27720773BA65F9F",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ArrayIndexerCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "283E78732DC2B3982211E8694B6296AD9A8834C5CF51A96F7207A6253BB7E3EE",
       "docPath": "算子资料/算子名片/ArrayIndexer.md"
     },
     {
@@ -63274,7 +63279,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "Compare",
         "GreaterThan",
@@ -63306,7 +63311,7 @@
           "displayName": "数值 A",
           "dataType": "Float",
           "isRequired": true,
-          "description": "参与比较的主数值输入（被减数），支持浮点、整数、十进制或可解析为数值的字符串。"
+          "description": "参与比较的主数值输入（被减数），支持浮点、整数、十进制或可解析为有限数值的 Invariant 字符串。"
         },
         {
           "name": "ValueB",
@@ -63388,7 +63393,7 @@
           "name": "Tolerance",
           "displayName": "容差",
           "dataType": "double",
-          "description": "等于/不等于判断的容差",
+          "description": "等于/不等于判断的非负容差",
           "defaultValue": "0.0001",
           "min": "0",
           "max": null,
@@ -63422,8 +63427,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "B0C365A9B348B71EE11A72DC7BC7A2568711844777399B454E9C358D085E5FED",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.ComparatorCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "3FC2A6979272FA0298D882BEFC568A9B09E479293749DE6EE9EA54ABFE2BFC12",
       "docPath": "算子资料/算子名片/Comparator.md"
     },
     {
@@ -63451,7 +63459,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "JSON提取"
       ],
@@ -63465,7 +63473,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于 JsonNode 的轻量级路径寻址与类型转换提取",
+      "algorithm": "基于 JsonNode 的轻量级路径寻址与严格类型转换提取",
       "inputPorts": [
         {
           "name": "Json",
@@ -63496,7 +63504,7 @@
           "name": "JsonPath",
           "displayName": "JSON路径",
           "dataType": "string",
-          "description": "目标字段提取路径，支持 $ 根节点、点号属性层级与单层数组索引（如 $.data.items[0].score）。",
+          "description": "目标字段提取路径，支持 $ 根节点、点号属性层级、引号属性名（$['a.b']）与非负整数数组索引（如 $.data.items[0].score）。",
           "defaultValue": "$.data",
           "min": null,
           "max": null,
@@ -63541,8 +63549,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "6CF6EA3070E8368653BFE136044428BF69F9A503D62A9C1AA67D7392A4524CDA",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.JsonExtractorCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "3692A5E14F6D3AB7306F81C8D9E362A509D640AFD9FAB480F91255BC2D959947",
       "docPath": "算子资料/算子名片/JsonExtractor.md"
     },
     {
@@ -63570,7 +63581,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -63589,7 +63600,7 @@
           "displayName": "输入 A",
           "dataType": "Boolean",
           "isRequired": true,
-          "description": "第一路必填逻辑输入，支持布尔、数值（非0为true）及 true/false/yes/no/on/off/1/0 文本。"
+          "description": "第一路必填逻辑输入，支持布尔、有限数值（非0为true）及 true/false/yes/no/on/off/1/0 文本。"
         },
         {
           "name": "InputB",
@@ -63650,8 +63661,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "8D44B86D17DCA47F32E2D21B533DEBCBA153F3F0B8278BBF6DCE16FE3F85A2FE",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.LogicGateCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "298EB27FE6079C52F78474EE023B4231A80E26C216E6278B271514AA9FBCFABC",
       "docPath": "算子资料/算子名片/LogicGate.md"
     },
     {
@@ -63679,7 +63693,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "Add",
         "Calculate",
@@ -63800,8 +63814,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "18C04D87B47CC943B730CE562C5187D97476621FB1068849EC133BE58B6A7809",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.MathOperationCore",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper"
+      ],
+      "generationFingerprint": "9A62E657440C01F276BE5220620CC5D1C97517C67C402648098C3578A38A6E5F",
       "docPath": "算子资料/算子名片/MathOperation.md"
     },
     {
@@ -64251,7 +64268,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [
         "code",
         "custom",
@@ -64270,7 +64287,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "受限沙箱多语句赋值与 DataTable.Compute 算术逻辑表达式求值",
+      "algorithm": "受限沙箱多语句赋值与纯托管递归下降表达式求值",
       "inputPorts": [
         {
           "name": "Input1",
@@ -64361,8 +64378,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "C14226653146E956DA83A23FB7C4DF4C26140EADD5790724B7AE0D32A27B6410",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.ScriptOperatorCore"
+      ],
+      "generationFingerprint": "B48437F8873D1A55FFCA171435C46E68AFB13570C789FADE7EE6F8E9A7CC22D6",
       "docPath": "算子资料/算子名片/ScriptOperator.md"
     },
     {
@@ -64390,7 +64410,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -64402,7 +64422,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于单调双端队列与增量平方和的滚动窗口 SPC 过程能力统计",
+      "algorithm": "基于平移双遍 Neumaier 补偿求和的滚动窗口 SPC 过程能力统计",
       "inputPorts": [
         {
           "name": "Value",
@@ -64524,8 +64544,12 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "3702AC54EC6909174F9948D99C943AFFA936CCF64FCD75F6166BDDE629385EE8",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.StatisticsCore"
+      ],
+      "generationFingerprint": "17D18CE543DB7DEB034242541D251A315F6073F6E02E6C8FDB1AFF4492F43782",
       "docPath": "算子资料/算子名片/Statistics.md"
     },
     {
@@ -64553,7 +64577,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -64656,7 +64680,7 @@
           "name": "DateFormat",
           "displayName": "日期格式",
           "dataType": "string",
-          "description": "日期时间（Date）模式下的 .NET 标准或自定义日期时间格式串（基于本机当前时间 DateTime.Now）。",
+          "description": "日期时间（Date）模式下的 .NET 标准或自定义日期时间格式串（基于本机当前时间 DateTime.Now，按不变文化格式化）。",
           "defaultValue": "yyyy-MM-dd HH:mm:ss",
           "min": null,
           "max": null,
@@ -64801,8 +64825,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "083C9A32577DBD88448CC3769D76AFCD0CAFF119C1DA23566748F8D83E0995AA",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.StringFormatCore"
+      ],
+      "generationFingerprint": "C08AF68BE7A80DCE8F5FD605A2446F9D0E3C84EB0681874A8032AD9798A42BE3",
       "docPath": "算子资料/算子名片/StringFormat.md"
     },
     {
@@ -64830,7 +64857,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.1.0",
       "keywords": [
         "ct",
         "cycle time",
@@ -64848,7 +64875,7 @@
         "生命周期:Stable",
         "算法类型:自研"
       ],
-      "algorithm": "基于 Stopwatch 与实例状态隔离的触发周期计时统计",
+      "algorithm": "基于 Stopwatch、Neumaier 补偿累加与实例状态隔离的触发周期计时统计",
       "inputPorts": [
         {
           "name": "Trigger",
@@ -64947,8 +64974,13 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "FD78C55D24FACFBD677B9208C9185C08E7F728D2D31E1073AA04C15BE9BEE5B4",
+      "generationDependencies": [
+        "source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.StatisticsCore",
+        "type:ClearVision.Product.Infrastructure.Operators.TimerStatisticsCore"
+      ],
+      "generationFingerprint": "F7AED71408E1EC96C8987082FD3FC7AE24563829F6FB265A423BEB24E2A8CB36",
       "docPath": "算子资料/算子名片/TimerStatistics.md"
     },
     {
@@ -64976,7 +65008,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -65011,21 +65043,21 @@
           "displayName": "字符串值",
           "dataType": "String",
           "isRequired": false,
-          "description": "输入值转换后的字符串结果；配置了有效 Format 且输入实现 IFormattable 时按不变文化格式化。"
+          "description": "输入值转换后的字符串结果；配置了有效 Format 且输入实现 IFormattable 时按不变文化格式化，非法格式串返回失败。"
         },
         {
           "name": "AsFloat",
           "displayName": "浮点数值",
           "dataType": "Float",
           "isRequired": false,
-          "description": "输入值转换后的单精度浮点数（true 转 1，false 或无法解析的文本回退为 0）。"
+          "description": "输入值转换后的单精度浮点数（true 转 1，false 或无法解析的普通文本回退为 0；非有限数或溢出返回失败）。"
         },
         {
           "name": "AsInteger",
           "displayName": "整数值",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "输入值截断或解析后的 32 位整数（浮点数向零截断，无法解析的文本回退为 0）。"
+          "description": "输入值截断或解析后的 32 位整数（浮点数向零截断，无法解析的普通文本回退为 0；非有限数或溢出返回失败）。"
         },
         {
           "name": "AsBoolean",
@@ -65075,7 +65107,7 @@
           "name": "Format",
           "displayName": "格式",
           "dataType": "string",
-          "description": "转换为字符串时可选的 .NET 格式说明符（如 F2、0000、X4）；格式无效或留空时回退默认 ToString。",
+          "description": "转换为字符串时可选的 .NET 格式说明符（如 F2、0000、X4）；格式无效时返回失败。",
           "defaultValue": "",
           "min": null,
           "max": null,
@@ -65087,8 +65119,12 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "34B142AFFFCF327E866859A8B495F83EB050284FC53C29743F6076CAAA60B056",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorValueConverter",
+        "type:ClearVision.Product.Infrastructure.Operators.TypeConvertCore"
+      ],
+      "generationFingerprint": "F275682DCB726FF0F98054F31B3DEACEA2AC1E2005050784B80F2C6F3BC364A3",
       "docPath": "算子资料/算子名片/TypeConvert.md"
     },
     {
@@ -65116,7 +65152,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "inch",
         "mm",
@@ -65141,7 +65177,7 @@
           "displayName": "输入数值",
           "dataType": "Float",
           "isRequired": true,
-          "description": "待换算的一维有限长度测量数值（量纲对应 FromUnit）。"
+          "description": "待换算的一维有限长度测量数值（量纲对应 FromUnit，拒绝布尔值与非有限数）。"
         },
         {
           "name": "PixelSize",
@@ -65251,8 +65287,11 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [],
-      "generationFingerprint": "991F704D5A0C67FE6A6BC190D2E508D89A42610FA33E49F0BD7E608B1948190F",
+      "generationDependencies": [
+        "type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper",
+        "type:ClearVision.Product.Infrastructure.Operators.UnitConvertCore"
+      ],
+      "generationFingerprint": "3D9B2C45810DEB684DA5479F19BCF73A23D360AE2A90330D5263305C9ED82E04",
       "docPath": "算子资料/算子名片/UnitConvert.md"
     },
     {
@@ -65280,7 +65319,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.0.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -65440,10 +65479,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.VariableOperatorCore"
-      ],
-      "generationFingerprint": "FA337759806151A050F3977B594A3AE2AE9E6AF22863D6DD0E153F4FBCCA2D87",
+      "generationDependencies": [],
+      "generationFingerprint": "97637997E945D2F48099312500A514A2339558250B064C7ADE42E67C31CE319E",
       "docPath": "算子资料/算子名片/VariableIncrement.md"
     },
     {
@@ -65471,7 +65508,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.0.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -65738,10 +65775,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.VariableOperatorCore"
-      ],
-      "generationFingerprint": "859F38BBE712274B7B9B9692949432A0C744F2C894AEF37EE948D8708D9FC9F9",
+      "generationDependencies": [],
+      "generationFingerprint": "B6A89415E5DAE86473684F495AB72052B7F6732A070771A8ACA99DCFDF5192C3",
       "docPath": "算子资料/算子名片/VariableRead.md"
     },
     {
@@ -65769,7 +65804,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.0.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -66059,10 +66094,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.VariableOperatorCore"
-      ],
-      "generationFingerprint": "9B131F36DE7A3DE363E086FBEE8081438DA42D9E6CAD64B08E641A6F29DA1F1D",
+      "generationDependencies": [],
+      "generationFingerprint": "E3804CA04D98AF7F979A86C4B7C0C5B93B2B83882B2D88EDD8C57C77F6184F61",
       "docPath": "算子资料/算子名片/VariableWrite.md"
     },
     {
@@ -66090,7 +66123,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.1.0",
+      "version": "1.0.0",
       "keywords": [
         "Branch",
         "Condition",
@@ -66381,10 +66414,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.ConditionalBranchCore"
-      ],
-      "generationFingerprint": "B0BF6328C50BABD42BB06E46B9B932843F077ED5183AEE13D4FA9568A57FFCF8",
+      "generationDependencies": [],
+      "generationFingerprint": "DA68D34B50CD2737BFB20612D265537212759DE5D3265EB4829959100BFC38F6",
       "docPath": "算子资料/算子名片/ConditionalBranch.md"
     },
     {
@@ -66412,7 +66443,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.0.0",
       "keywords": [],
       "tags": [
         "AlgorithmQuality:Unknown",
@@ -66504,10 +66535,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.FlowTimingCore"
-      ],
-      "generationFingerprint": "2B862AEFF82CD22D6E88833198FD7E0DD200B2F41AC9E583A392FEC278840D8D",
+      "generationDependencies": [],
+      "generationFingerprint": "9439500806170B6E3DA5710C5CFF64ED73005A2A22DB0CBC8C22D618037B2106",
       "docPath": "算子资料/算子名片/CycleCounter.md"
     },
     {
@@ -66535,7 +66564,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.0.0",
       "keywords": [
         "Delay",
         "Sleep",
@@ -66580,7 +66609,7 @@
           "displayName": "实际耗时(ms)",
           "dataType": "Integer",
           "isRequired": false,
-          "description": "本次异步等待从开始到唤醒的实际单调耗时（毫秒）。"
+          "description": "本次异步等待从开始到唤醒的实际墙钟耗时（毫秒）。"
         }
       ],
       "parameters": [
@@ -66600,10 +66629,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.FlowTimingCore"
-      ],
-      "generationFingerprint": "88632A7FE381BEB4D4A58407FF3B485FF92FBC108F8C0F9461628ED78EDF2DEE",
+      "generationDependencies": [],
+      "generationFingerprint": "0E94EC02F79673CCC04BC3C21E706A16387FDAEC4D03BE26768C5E8AB3CA5403",
       "docPath": "算子资料/算子名片/Delay.md"
     },
     {
@@ -66631,7 +66658,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.0.1",
       "keywords": [
         "循环处理"
       ],
@@ -66723,10 +66750,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.ForEachCore"
-      ],
-      "generationFingerprint": "6B3EECC3068B37D88F1F849D3DBD56F8F9C34A76EE4DF6054B22B6C7721F2BB0",
+      "generationDependencies": [],
+      "generationFingerprint": "C8D20EA72F9C2CEA02AA90302C788360D06D349428B8D18D12CE55AEADA4D930",
       "docPath": "算子资料/算子名片/ForEach.md"
     },
     {
@@ -68279,7 +68304,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.0.1",
       "keywords": [
         "external signal",
         "start",
@@ -68381,10 +68406,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.FlowTimingCore"
-      ],
-      "generationFingerprint": "BFA035D3A0F3A6CEA590BEB29A9A6D98E6EF05A4E7FFFEB55CFB0184F4496FD3",
+      "generationDependencies": [],
+      "generationFingerprint": "48D6E0D65672908DB67DB4F462C6CC4ADD960FD8BF8255D90E9025D39C67D37A",
       "docPath": "算子资料/算子名片/TriggerModule.md"
     },
     {
@@ -68412,7 +68435,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.1",
+      "version": "1.0.0",
       "keywords": [
         "branch",
         "Catch",
@@ -68510,10 +68533,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.FlowUtilityCore"
-      ],
-      "generationFingerprint": "EF4D533B11D3B87E474CB111A708062AF22079276CE790710A6D5A6248F2570D",
+      "generationDependencies": [],
+      "generationFingerprint": "C97DE9D9029E4DC9699A8A55EAA05A5F878FAC52EADCA9664A595F8E9FEBF4F8",
       "docPath": "算子资料/算子名片/TryCatch.md"
     },
     {
@@ -72795,7 +72816,7 @@
         "evidenceIdentity": "clearvision-operator-quality-phase5-evidence@1.0.0:b937c489f0c3cd36387b35663e7490b52aa32d9708e6ab3e92f3722ff2f95210",
         "modeEvidence": []
       },
-      "version": "1.0.2",
+      "version": "1.0.1",
       "keywords": [
         "Annotation",
         "Comment",
@@ -72859,10 +72880,8 @@
       "outputConditions": [],
       "imageInputContracts": [],
       "resourceRequirements": [],
-      "generationDependencies": [
-        "type:ClearVision.Product.Infrastructure.Operators.FlowUtilityCore"
-      ],
-      "generationFingerprint": "F7241606956BAF1B3E2D994F16B125E92675F0D3EE5069370854F84D257215C3",
+      "generationDependencies": [],
+      "generationFingerprint": "DC1A87C96CAC7DA991DD22534E670BD5F5697F2E88FE16ABBEDDCDE6D6808FF5",
       "docPath": "算子资料/算子名片/Comment.md"
     },
     {

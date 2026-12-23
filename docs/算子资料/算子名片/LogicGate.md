@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,7 +29,7 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：将布尔值、非零整数/浮点数以及 true/false/yes/no/on/off 字符串归一化转换为布尔标量，对 NOT 单目运算忽略 InputB，其余二元门校验两路输入后执行真值表求值。
+- 核心实现策略：原位大小写不敏感归一化 InputA/InputB 并拦截重键冲突，将布尔值、有限数值（非零为 true）以及 true/false/yes/no/on/off/整数文本归一化为布尔标量，拒绝 NaN/Infinity 及非法文本；对 NOT 单目运算忽略 InputB，其余二元门校验两路输入后执行真值表求值。
 - 先校验必填输入：`InputA`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`InputB`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,8 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `TryConvertToBool 宽容布尔归一化 + C# 布尔逻辑运算符 (&&, ||, !, ^)`
-- `OperatorBase.Get*Param(...)`
+- `LogicGateCore (TryNormalizeInputPorts/TryParseParameters/TryConvertToBool/Evaluate)`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -51,7 +50,7 @@
 ### 输入 / Inputs
 | 名称 (Name) | 显示名 (DisplayName) | 数据类型 (DataType) | 必填 (Required) | 说明 (Description) |
 |------|------|------|------|------|
-| `InputA` | 输入 A | `Boolean` | Yes | 第一路必填逻辑输入，支持布尔、数值（非0为true）及 true/false/yes/no/on/off/1/0 文本。 |
+| `InputA` | 输入 A | `Boolean` | Yes | 第一路必填逻辑输入，支持布尔、有限数值（非0为true）及 true/false/yes/no/on/off/1/0 文本。 |
 | `InputB` | 输入 B | `Boolean` | No | 第二路逻辑输入；NOT 模式下忽略，AND/OR/XOR/NAND/NOR 二元运算模式下必须提供有效值。 |
 
 ### 输出 / Outputs
@@ -71,8 +70,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`8D44B86D17DCA47F32E2D21B533DEBCBA153F3F0B8278BBF6DCE16FE3F85A2FE`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`298EB27FE6079C52F78474EE023B4231A80E26C216E6278B271514AA9FBCFABC`
+- `type:ClearVision.Product.Infrastructure.Operators.LogicGateCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 - 未在源码中发现除声明输出端口外的稳定附加输出字段；下游连线以输出端口表为准。
@@ -88,7 +88,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 5 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：组合多路 OK/NG 判定输出以形成工位综合放行或报警信号。
@@ -98,11 +98,11 @@
 
 ## 已知限制 / Known Limitations
 1. 除 NOT 运算外，其余五种二元逻辑操作均强制要求提供可转换为布尔值的 InputB，缺失时直接返回失败。
-2. 普通非布尔语义字符串（如任意业务文本）无法隐式按非空转 true，将触发类型校验失败。
+2. 非有限浮点数（NaN/Infinity）及普通非布尔语义字符串将触发类型校验失败。
 3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
 4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

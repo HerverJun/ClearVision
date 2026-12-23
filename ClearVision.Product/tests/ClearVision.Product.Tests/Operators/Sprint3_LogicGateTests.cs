@@ -138,6 +138,89 @@ public class Sprint3_LogicGateTests
         Assert.Contains("InputB", result.ErrorMessage ?? string.Empty);
     }
 
+    [Fact]
+    public async Task LogicGate_CaseInsensitivePortsAndExtraKey_Succeeds()
+    {
+        var oper = CreateOperator(new Dictionary<string, object> { { "Operation", "AND" } });
+        var inputs = new Dictionary<string, object>
+        {
+            { "inputa", true },
+            { "INPUTB", true },
+            { "InjectedKey", "keep" }
+        };
+
+        var result = await _operator.ExecuteAsync(oper, inputs);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(true, result.OutputData!["Result"]);
+        Assert.True(inputs.ContainsKey("InjectedKey"));
+    }
+
+    [Fact]
+    public async Task LogicGate_NOT_IgnoresMissingOrNullInputB_AndRejectsDuplicateInputBKeys()
+    {
+        var oper = CreateOperator(new Dictionary<string, object> { { "Operation", "NOT" } });
+
+        var missingBResult = await _operator.ExecuteAsync(oper, new Dictionary<string, object>
+        {
+            { "InputA", true }
+        });
+        Assert.True(missingBResult.IsSuccess, missingBResult.ErrorMessage);
+        Assert.Equal(false, missingBResult.OutputData!["Result"]);
+
+        var nullBResult = await _operator.ExecuteAsync(oper, new Dictionary<string, object>
+        {
+            { "InputA", false },
+            { "InputB", null! }
+        });
+        Assert.True(nullBResult.IsSuccess, nullBResult.ErrorMessage);
+        Assert.Equal(true, nullBResult.OutputData!["Result"]);
+
+        var conflictResult = await _operator.ExecuteAsync(oper, new Dictionary<string, object>
+        {
+            { "InputA", true },
+            { "InputB", true },
+            { "inputb", false }
+        });
+        Assert.False(conflictResult.IsSuccess);
+        Assert.Contains("InputB", conflictResult.ErrorMessage ?? string.Empty);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData("NaN")]
+    [InlineData("abc")]
+    [InlineData("")]
+    public async Task LogicGate_NonFiniteOrInvalidInputA_ReturnsFailure(object badInput)
+    {
+        var oper = CreateOperator(new Dictionary<string, object> { { "Operation", "NOT" } });
+        var result = await _operator.ExecuteAsync(oper, new Dictionary<string, object>
+        {
+            { "InputA", badInput }
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("InputA", result.ErrorMessage ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task LogicGate_InvalidOperation_ExecuteMatchesValidateParameters()
+    {
+        var oper = CreateOperator(new Dictionary<string, object> { { "Operation", "BAD_OP" } });
+        var validation = _operator.ValidateParameters(oper);
+        var result = await _operator.ExecuteAsync(oper, new Dictionary<string, object>
+        {
+            { "InputA", true },
+            { "InputB", false }
+        });
+
+        Assert.False(validation.IsValid);
+        Assert.False(result.IsSuccess);
+        Assert.Contains("Operation", result.ErrorMessage ?? string.Empty);
+    }
+
     private Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator(Guid.NewGuid(), "TestLogicGate", OperatorType.LogicGate, 0, 0);

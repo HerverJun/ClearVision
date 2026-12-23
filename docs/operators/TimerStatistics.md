@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.2` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -25,11 +25,11 @@
 
 ## 算法原理 / Algorithm Principle
 该算子用于统计耗时和周期时间。运行时从声明输入端口读取数据，按参数表解析配置，并把处理结果写入输出字典。
-算法类型以 `基于 Stopwatch 与实例状态隔离的触发周期计时统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
+算法类型以 `基于 Stopwatch、Neumaier 补偿累加与实例状态隔离的触发周期计时统计` 为主；元数据未声明更多细分时，以当前源码实现为准。
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：按算子实例 ID 维护独立 Stopwatch 状态机：首次触发启动计时器并输出 0ms，后续每次触发读取距上次触发的间隔毫秒数并重启秒表；在 Cumulative 模式下累加总耗时与平均节拍（CT），支持按定长次数自动归零或手动重置。
+- 核心实现策略：前置严格执行 Trigger 端口原位大小写归一化与重键冲突拦截，拒绝非有限浮点 Trigger 与非法/越界参数（零静默夹紧）；按 ExecutionStateKey 隔离维护独立 Stopwatch 状态机，Cumulative 模式使用 Neumaier 补偿求和累加总耗时与平均节拍（CT）并校验输出有限性，TTL 清理采用无锁原子时间戳快照 + 单条目锁双检 + 条件 TryRemove。
 - 输入端口均为可选或该算子不依赖外部输入，执行时会优先读取可用输入并使用参数默认值兜底。
 - 可选输入用于覆盖或补充参数配置：`Trigger`。
 - 参数解析覆盖 4 个当前元数据字段，默认值、范围和枚举项以参数表为准。
@@ -37,8 +37,7 @@
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `System.Diagnostics.Stopwatch + ExecutionStateKey 内存状态表 + TTL 过期清理`
-- `OperatorBase.Get*Param(...)`
+- `TimerStatisticsCore / TimerStatisticsStore / System.Diagnostics.Stopwatch / ExecutionStateKey`
 - `ImageWrapper`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
@@ -77,8 +76,11 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`FD78C55D24FACFBD677B9208C9185C08E7F728D2D31E1073AA04C15BE9BEE5B4`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`F7AED71408E1EC96C8987082FD3FC7AE24563829F6FB265A423BEB24E2A8CB36`
+- `source:ClearVision.Product/src/ClearVision.Product.Core/Services/ExecutionAuthorityContext.cs`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
+- `type:ClearVision.Product.Infrastructure.Operators.StatisticsCore`
+- `type:ClearVision.Product.Infrastructure.Operators.TimerStatisticsCore`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -99,7 +101,7 @@
 - 单元/契约测试：已在 `ClearVision.Product/tests/ClearVision.Product.Tests/Operators` 中发现对应测试入口。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 3 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：在线测量工作流相邻两次循环触发之间的产线节拍时间（Cycle Time）与平均吞吐耗时。
@@ -117,4 +119,4 @@
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.2 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

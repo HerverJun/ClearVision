@@ -10,7 +10,7 @@
 | 分类 ID (CategoryId) | `DataProcessing` |
 | 分类 (Category) | 数据处理 |
 | 分类顺序 (CategoryOrder) | 11 |
-| 版本 (Version) | `1.0.0` |
+| 版本 (Version) | `1.1.0` |
 | 生命周期 (Lifecycle) | 稳定 `Stable` |
 | 生命周期说明 (Lifecycle Note) | - |
 | 默认隐藏 (Default Hidden) | No |
@@ -29,17 +29,15 @@
 处理过程遵循统一算子框架：输入检查、参数解析、核心计算、输出封装和可选参数校验分层完成。
 
 ## 实现策略 / Implementation Strategy
-- 核心实现策略：按不变区域文化将输入端口解析为有限双精度浮点数，根据单目（Abs/Sqrt/Round）或双目运算分派计算，拦截除零、负数开方及无穷/NaN 溢出并同步输出符号标志。
+- 核心实现策略：原位大小写不敏感归一化 ValueA/ValueB 并拦截重键冲突，严格按不变区域文化解析有限双精度浮点数（禁用千分位逗号、禁止布尔值隐式转数值），根据单目（Abs/Sqrt/Round）或双目运算分派计算，拦截除零、负数开方及无穷/NaN 溢出并同步输出符号标志。
 - 先校验必填输入：`ValueA`；缺失时通常返回失败结果。
 - 可选输入用于覆盖或补充参数配置：`ValueB`。
 - 参数解析覆盖 1 个当前元数据字段，默认值、范围和枚举项以参数表为准。
 - `ValidateParameters` 已提供参数合法性检查，部分越界或非法组合会在运行前被拦截。
-- 源码包含异常捕获路径，外部依赖或运行时异常会被转为失败输出或诊断信息。
 - 非图像输出直接以 `Dictionary<string, object>` 返回，字段名称以输出端口和运行时附加输出表为准。
 
 ## 核心 API 调用链 / Core API Call Chain
-- `System.Math (Abs/Min/Max/Pow/Sqrt/Round) + double 四则与取余运算 + double.IsFinite 校验`
-- `OperatorBase.Get*Param(...)`
+- `MathOperationCore (TryNormalizeInputPorts/TryParseParameters/TryConvertToFiniteDouble/TryCompute) + System.Math`
 - `OperatorExecutionOutput.Success(...)`
 - `OperatorExecutionOutput.Failure(...)`
 
@@ -73,8 +71,9 @@
 | - | - | - |
 
 ## 生成依赖 / Generation Dependencies
-- 组合指纹 (Generation Fingerprint)：`18C04D87B47CC943B730CE562C5187D97476621FB1068849EC133BE58B6A7809`
-- 显式共享依赖：无；指纹由最终运行时元数据与算子源码组成。
+- 组合指纹 (Generation Fingerprint)：`9A62E657440C01F276BE5220620CC5D1C97517C67C402648098C3578A38A6E5F`
+- `type:ClearVision.Product.Infrastructure.Operators.MathOperationCore`
+- `type:ClearVision.Product.Infrastructure.Operators.OperatorScalarInputHelper`
 
 ### 运行时附加输出 / Runtime Additional Outputs
 | 名称 (Name) | 推断类型 (Inferred Type) | 说明 (Description) |
@@ -97,7 +96,7 @@
 - 单元/契约测试：未发现同名算子测试入口，建议补充关键路径和边界输入验证。
 - Golden/回放证据：质量报告中存在通过的 baseline 证据。
 - 参数失败契约：源码包含 `ValidateParameters`，非法参数会被明确拦截或返回错误说明。
-- 执行失败契约：源码中发现 4 条 `OperatorExecutionOutput.Failure(...)` 路径。
+- 执行失败契约：源码中发现 6 条 `OperatorExecutionOutput.Failure(...)` 路径。
 
 ## 适用场景 / Use Cases
 - 适合 (Suitable)：对上游几何测量值执行补偿偏移、比例缩放、差值绝对值或平方根换算。
@@ -108,11 +107,12 @@
 ## 已知限制 / Known Limitations
 1. 二元运算（加减乘除、取大取小、幂运算、取余）强制要求连接并提供有限数值 ValueB。
 2. Round 采用 .NET 默认银行家舍入（MidpointRounding.ToEven）取整为浮点数。
-3. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
-4. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
-5. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
+3. 输出派生字段 ResultFloat 与 ResultInt 在超出目标类型范围时会按上下界饱和钳位，而主输出 Result 始终保留有限双精度值。
+4. 必填输入必须由上游节点提供；缺失输入时无法依靠默认参数自动补齐业务数据。
+5. 参数范围和枚举项来自当前元数据；旧流程若保存了过期参数值，加载后需要重新校验。
+6. 运行时附加输出字段来自源码输出字典，部分字段未声明为可连线端口，下游稳定连线应优先使用输出端口表。
 
 ## 变更记录 / Changelog
 | 版本 (Version) | 日期 (Date) | 变更内容 (Changes) |
 |------|------|----------|
-| 1.0.0 | 2026-12-13 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |
+| 1.1.0 | 2026-12-23 | 按当前最终运行时元数据、条件契约和显式依赖口径重生成 / Regenerated from effective runtime metadata and declared dependencies |

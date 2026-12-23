@@ -196,6 +196,85 @@ public class Sprint2_JsonExtractorTests
         Assert.False(result.IsValid);
     }
 
+    [Fact]
+    public async Task JsonExtractor_CaseInsensitiveJsonPort_Succeeds()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "JsonPath", "$.name" },
+            { "OutputType", "String" }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "json", """{"name":"Bob"}""" } });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Bob", result.OutputData!["Value"]);
+    }
+
+    [Fact]
+    public async Task JsonExtractor_QuotedDotKey_Succeeds()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "JsonPath", "$['user.name']" },
+            { "OutputType", "String" }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Json", """{"user.name":"Alice"}""" } });
+
+        Assert.True(result.IsSuccess);
+        Assert.True((bool)result.OutputData!["IsSuccess"]);
+        Assert.Equal("Alice", result.OutputData["Value"]);
+    }
+
+    [Theory]
+    [InlineData("$.items[0")]
+    [InlineData("$.a..b")]
+    [InlineData("$.items[abc]")]
+    [InlineData("$.items[-1]")]
+    public async Task JsonExtractor_MalformedPath_FailsValidationAndExecution(string badPath)
+    {
+        var op = CreateOperator(new Dictionary<string, object> { { "JsonPath", badPath } });
+
+        Assert.False(_operator.ValidateParameters(op).IsValid);
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Json", """{"items":[1]}""" } });
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task JsonExtractor_NullValueWithRequiredTrue_ReturnsFailure()
+    {
+        var op = CreateOperator(new Dictionary<string, object>
+        {
+            { "JsonPath", "$.data" },
+            { "Required", true }
+        });
+
+        var result = await _operator.ExecuteAsync(op, new Dictionary<string, object> { { "Json", """{"data":null}""" } });
+
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task JsonExtractor_ThousandsSeparatorAndBoolToNumber_ShouldFail()
+    {
+        var op1 = CreateOperator(new Dictionary<string, object>
+        {
+            { "JsonPath", "$.val" },
+            { "OutputType", "Double" }
+        });
+        var r1 = await _operator.ExecuteAsync(op1, new Dictionary<string, object> { { "Json", """{"val":"1,000"}""" } });
+        Assert.False(r1.IsSuccess);
+
+        var op2 = CreateOperator(new Dictionary<string, object>
+        {
+            { "JsonPath", "$.flag" },
+            { "OutputType", "Integer" }
+        });
+        var r2 = await _operator.ExecuteAsync(op2, new Dictionary<string, object> { { "Json", """{"flag":true}""" } });
+        Assert.False(r2.IsSuccess);
+    }
+
     private static Operator CreateOperator(Dictionary<string, object>? parameters = null)
     {
         var op = new Operator(Guid.NewGuid(), "TestJsonExtractor", OperatorType.JsonExtractor, 0, 0);
