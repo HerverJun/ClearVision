@@ -95,10 +95,15 @@ public sealed class AgentV2SessionManager
         return null;
     }
 
-    public AgentV2ImageArtifact RegisterImageFile(ManagedAgentSession managed, string localFilePath, string? displayFileName = null)
+    public AgentV2ImageArtifact RegisterImageFile(
+        ManagedAgentSession managed,
+        string localFilePath,
+        string? displayFileName = null,
+        string? projectId = null,
+        bool hasExplicitProject = false)
     {
         ValidateLocalImagePath(localFilePath);
-        var artifact = managed.State.RegisterSampleImageFromFile(localFilePath, displayFileName);
+        var artifact = managed.State.RegisterSampleImageFromFile(localFilePath, displayFileName, projectId, hasExplicitProject);
         managed.Touch();
         return artifact;
     }
@@ -334,7 +339,9 @@ public sealed class AgentV2SessionManager
         ManagedAgentSession managed,
         byte[] bytes,
         string fileName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? projectId = null,
+        bool hasExplicitProject = false)
     {
         if (bytes == null || bytes.Length == 0)
         {
@@ -365,7 +372,7 @@ public sealed class AgentV2SessionManager
             mat.Height,
             "用户上传的样本原图");
 
-        managed.State.RegisterSampleImage(artifact);
+        managed.State.RegisterSampleImage(artifact, projectId, hasExplicitProject);
         managed.Touch();
         return artifact;
     }
@@ -988,9 +995,12 @@ public sealed class AgentV2SessionManager
 
         if (projectChanged)
         {
-            // 跨工程切换：彻底清空上一工程对话记忆、试跑、调参、样本图与流程草稿，杜绝产线跨料号串数据
+            // 跨工程切换：清空上一工程对话记忆、试跑、调参、旧工程样本图与流程草稿，同时保留切工程后已为目标工程新上传的样本图
             managed.ResetConversationSession();
-            state.ResetProjectScopedArtifacts(clearSamples: true);
+            state.ResetProjectScopedArtifacts(
+                clearSamples: true,
+                preserveProjectId: incomingProjectId,
+                preserveIncomingProjectSamples: true);
             state.BoundProjectId = incomingProjectId;
 
             if (currentCanvasFlow.HasValue)

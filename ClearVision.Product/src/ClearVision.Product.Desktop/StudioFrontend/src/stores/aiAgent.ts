@@ -169,17 +169,24 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     activeAttachmentId.value = null;
   }
 
+  function syncProjectAttachmentScope(currentProjectId: string | null): void {
+    if (!sessionId.value || boundProjectId.value === currentProjectId) return;
+    for (const item of attachments.value) releaseUnreferencedLocalPreview(item.previewUrl);
+    attachments.value = []; activeAttachmentId.value = null; boundProjectId.value = currentProjectId;
+  }
   async function registerAttachment(
-    executor: (sid: string) => Promise<AgentV2Attachment>,
+    executor: (sid: string, projectId: string | null) => Promise<AgentV2Attachment>,
     localPreviewUrl?: string
   ): Promise<AgentV2Attachment> {
+    const projectId = useWorkspaceStore().currentProject?.id ?? null;
+    syncProjectAttachmentScope(projectId);
     let uploaded: AgentV2Attachment;
     try {
-      uploaded = await executor(await ensureSession());
+      uploaded = await executor(await ensureSession(), projectId);
     } catch (error) {
       if (!isNotFoundError(error)) throw error;
       invalidateExpiredSession();
-      uploaded = await executor(await ensureSession());
+      uploaded = await executor(await ensureSession(), projectId);
     }
     const previewUrl = localPreviewUrl || (uploaded.imageUrl ? await loadAuthenticatedImage(uploaded.imageUrl).catch(() => '') : '');
     const record: AgentV2Attachment = { ...uploaded, previewUrl };
@@ -187,21 +194,18 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     activeAttachmentId.value = record.imageId;
     return record;
   }
-
   async function uploadAttachmentFile(file: File): Promise<AgentV2Attachment> {
     const localUrl = URL.createObjectURL(file);
     localObjectUrls.add(localUrl);
     try {
-      return await registerAttachment((sid) => uploadAgentV2AttachmentFile(sid, file), localUrl);
+      return await registerAttachment((sid, projectId) => uploadAgentV2AttachmentFile(sid, file, { projectId }), localUrl);
     } catch (error) {
-      localObjectUrls.delete(localUrl);
-      safeRevoke(localUrl);
+      localObjectUrls.delete(localUrl); safeRevoke(localUrl);
       throw error;
     }
   }
-
   const attachFilePath = (filePath: string, fileName?: string | null) =>
-    registerAttachment((sid) => attachAgentV2FilePath(sid, filePath, fileName));
+    registerAttachment((sid, projectId) => attachAgentV2FilePath(sid, filePath, fileName, projectId));
 
   async function removeAttachment(imageId: string): Promise<void> {
     let serverDefaultId: string | null | undefined;
@@ -359,9 +363,10 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
     const trimmed = text.trim();
     const targetModelId = (options.modelId ?? selectedModelId.value).trim();
     if (!trimmed || streaming.value || !isSupportedModel(targetModelId)) return null;
+    const currentProjectId = useWorkspaceStore().currentProject?.id ?? null;
+    syncProjectAttachmentScope(currentProjectId);
     const attachment = options.imageId !== undefined ? attachments.value.find((a) => a.imageId === options.imageId) ?? null : activeAttachment.value;
     const effectiveImageId = options.imageId !== undefined ? options.imageId : attachment?.imageId ?? null;
-    const currentProjectId = useWorkspaceStore().currentProject?.id ?? null;
     turns.value.push(createAgentV2Turn('user', { text: trimmed, attachment: attachment ? { ...attachment } : null }));
     turns.value.push(createAgentV2Turn('assistant', {
       promptText: trimmed,
@@ -555,20 +560,15 @@ export const useAiAgentStore = defineStore('aiAgent', () => {
   }
 
   async function undoAppliedTurn(turnId: string): Promise<boolean> {
-    if (!canUndoTurn(turnId) || !lastApplied.value) return false;
-    const baseProject = useWorkspaceStore().currentProject;
-    if (!baseProject) return false;
-    const record = lastApplied.value;
-    undoingTurnId.value = turnId;
+    const baseProject = canUndoTurn(turnId) && lastApplied.value ? useWorkspaceStore().currentProject : null;
+    if (!baseProject || !lastApplied.value) return false;
+    const record = lastApplied.value; undoingTurnId.value = turnId;
     try {
       await putProjectFlowAndSync(baseProject, record.previousFlow, record.appliedRevision);
       lastApplied.value = null;
-      const turn = turns.value.find((item) => item.id === turnId);
-      if (turn) turn.appliedProjectId = null;
+      const turn = turns.value.find((item) => item.id === turnId); if (turn) turn.appliedProjectId = null;
       return true;
-    } finally {
-      if (undoingTurnId.value === turnId) undoingTurnId.value = null;
-    }
+    } finally { if (undoingTurnId.value === turnId) undoingTurnId.value = null; }
   }
 
   function clearConversationState(nextProjectId: string | null): void {

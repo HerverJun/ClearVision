@@ -995,18 +995,42 @@ public sealed class AgentV2CompletionAndValidationTests
             }
             server.CapturedBodies.Last().Should().Contain("请说明当前草稿");
 
-            // 3. 跨工程切换到 proj-B 时，必须清空 A 工程的样本图、调参/试跑与草稿修订号
+            // 3. 跨工程切换到 proj-B：切工程前已为 proj-B 上传的新样本图必须保留，同时 proj-A 的旧样本图、调参/试跑与草稿修订号必须清空
+            var samplePngB = Path.Combine(tempDir, "wafer-b.png");
+            await File.WriteAllBytesAsync(samplePngB, [137, 80, 78, 71]);
+            managed.State.RegisterSampleImage(new AgentV2ImageArtifact(
+                "img_b", 0, "user", Guid.Empty, "wafer-b.png",
+                OperatorType.ImageAcquisition, AgentV2ImageRole.Input, "Upload", samplePngB, 10, 10, "B"),
+                projectId: "proj-B",
+                hasExplicitProject: true);
             managed.State.ParameterChanges.Add(new AgentV2ParameterChange(1, "th", Guid.NewGuid(), "th", "Threshold", "128", "90", DateTimeOffset.UtcNow, 1));
-            server.EnqueueSseText("已切换到 B 工程");
-            await foreach (var _ in manager.StreamTurnAsync(
+            server.EnqueueSseText("已切换到 B 工程并使用新样本");
+            var switchEvents = new List<AgentV2ProgressEvent>();
+            await foreach (var ev in manager.StreamTurnAsync(
                 managed, "分析 B 工程", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
                 projectId: "proj-B", canvasFlowHash: null, modelId: "m-wave2", clientTurnId: "turn-4"))
             {
+                switchEvents.Add(ev);
             }
+            switchEvents.Should().Contain(e => e.Kind == "done");
             managed.State.BoundProjectId.Should().Be("proj-B");
-            managed.State.SessionSampleImages.Should().BeEmpty();
+            managed.State.SessionSampleImages.Keys.Should().Contain("img_b").And.NotContain("img_a");
+            managed.State.TryResolveSessionSampleImage("img_b", out var resolvedB, out _).Should().BeTrue();
+            resolvedB!.ImageId.Should().Be("img_b");
+            managed.State.TryResolveSessionSampleImage("img_a", out _, out _).Should().BeFalse();
+            managed.State.DefaultSampleImageId.Should().Be("img_b");
             managed.State.ParameterChanges.Should().BeEmpty();
             managed.State.DraftBuildRevision.Should().Be(0);
+
+            // 3b. 再次切到无新样本的 proj-D，proj-B 的样本图必须被彻底清空
+            server.EnqueueSseText("已切换到 D 工程");
+            await foreach (var _ in manager.StreamTurnAsync(
+                managed, "分析 D 工程", imageId: null, currentCanvasFlow: emptyCanvas.RootElement.Clone(),
+                projectId: "proj-D", canvasFlowHash: null, modelId: "m-wave2", clientTurnId: "turn-5"))
+            {
+            }
+            managed.State.BoundProjectId.Should().Be("proj-D");
+            managed.State.SessionSampleImages.Should().BeEmpty();
 
             // 4. 跨工程 /applied 必须清空工程级试跑/调参并重置会话防串料
             managed.State.ParameterChanges.Add(new AgentV2ParameterChange(1, "th", Guid.NewGuid(), "th", "Threshold", "90", "80", DateTimeOffset.UtcNow, 1));

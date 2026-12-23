@@ -136,7 +136,15 @@ public static class VisionAgentV2Endpoints
 
                     await using var ms = new MemoryStream();
                     await file.CopyToAsync(ms, ct);
-                    artifact = await manager.SaveUploadedImageBytesAsync(managed, ms.ToArray(), file.FileName, ct);
+                    var hasFormProjectId = form.ContainsKey("projectId");
+                    var formProjectId = hasFormProjectId ? form["projectId"].ToString() : null;
+                    artifact = await manager.SaveUploadedImageBytesAsync(
+                        managed,
+                        ms.ToArray(),
+                        file.FileName,
+                        ct,
+                        projectId: formProjectId,
+                        hasExplicitProject: hasFormProjectId);
                 }
                 else
                 {
@@ -146,9 +154,15 @@ public static class VisionAgentV2Endpoints
                         return Results.BadRequest(new { error = "请求体为空。" });
                     }
 
+                    var hasExplicitProject = body.ProjectId != null;
                     if (!string.IsNullOrWhiteSpace(body.FilePath))
                     {
-                        artifact = manager.RegisterImageFile(managed, body.FilePath, body.FileName);
+                        artifact = manager.RegisterImageFile(
+                            managed,
+                            body.FilePath,
+                            body.FileName,
+                            projectId: body.ProjectId,
+                            hasExplicitProject: hasExplicitProject);
                     }
                     else if (!string.IsNullOrWhiteSpace(body.DataBase64))
                     {
@@ -190,7 +204,9 @@ public static class VisionAgentV2Endpoints
                             managed,
                             bytes,
                             body.FileName ?? "paste.png",
-                            ct);
+                            ct,
+                            projectId: body.ProjectId,
+                            hasExplicitProject: hasExplicitProject);
                     }
                     else
                     {
@@ -557,6 +573,7 @@ public static class VisionAgentV2Endpoints
         public string? FilePath { get; set; }
         public string? FileName { get; set; }
         public string? DataBase64 { get; set; }
+        public string? ProjectId { get; set; }
     }
 
     public sealed class ChatTurnRequest

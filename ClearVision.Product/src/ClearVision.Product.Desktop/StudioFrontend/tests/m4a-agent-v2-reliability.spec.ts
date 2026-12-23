@@ -297,5 +297,23 @@ describe('Agent V2 reliability, sample binding, UI overflow & superseded params'
     await store.sendMessage('测试 clientTurnId 透传');
     expect(streamClientTurnId).toBeTruthy();
     expect(cancelClientTurnId).toBe(streamClientTurnId);
+
+    // 切工程后上传样本图携带目标 projectId 并清理旧工程前端附件，确保首条消息附带新样本成功
+    const workspace = useWorkspaceStore();
+    workspace.currentProject = makeProject('proj-B', 1, { operators: [], connections: [] });
+    store.boundProjectId = 'proj-A';
+    store.attachments = [{ imageId: 'img-a', fileName: 'a.png', filePath: 'D:/a.png', width: 10, height: 10, role: 'Input', imageUrl: '/img/a' }];
+    store.activeAttachmentId = 'img-a';
+    let attachedProjectId: string | undefined;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/attachments')) {
+        attachedProjectId = (JSON.parse(String(init?.body)) as { projectId?: string }).projectId;
+        return Promise.resolve(json({ imageId: 'img-b', fileName: 'b.png', width: 20, height: 20, imageUrl: '' }));
+      }
+      return Promise.resolve(json({}, 404));
+    }));
+    await store.attachFilePath('D:/wafer/b.png', 'b.png');
+    expect([attachedProjectId, store.attachments.map((a) => a.imageId), store.activeAttachmentId]).toEqual(['proj-B', ['img-b'], 'img-b']);
   });
 });
