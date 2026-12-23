@@ -65,8 +65,8 @@ public class VariableIncrementOperator : OperatorBase
                 out var variableIdText,
                 out var variableName,
                 out var delta,
-                out var resetCondition,
                 out _,
+                out var normalizedResetCondition,
                 out var resetThreshold,
                 out var resetValue,
                 out var validationError))
@@ -81,7 +81,7 @@ public class VariableIncrementOperator : OperatorBase
                 variableIdText,
                 variableName,
                 delta,
-                resetCondition,
+                normalizedResetCondition,
                 resetThreshold,
                 resetValue));
         }
@@ -90,7 +90,7 @@ public class VariableIncrementOperator : OperatorBase
         if (!TryApplyIncrement(
                 currentValue,
                 delta,
-                resetCondition,
+                normalizedResetCondition,
                 resetThreshold,
                 resetValue,
                 value => _variableContext.SetValue(variableName, value),
@@ -233,7 +233,7 @@ public class VariableIncrementOperator : OperatorBase
 
     private static bool ShouldReset(long currentValue, string resetCondition, long resetThreshold)
     {
-        return resetCondition.ToLowerInvariant() switch
+        return resetCondition.Trim().ToLowerInvariant() switch
         {
             "greaterthan" => currentValue > resetThreshold,
             "lessthan" => currentValue < resetThreshold,

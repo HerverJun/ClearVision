@@ -1,6 +1,6 @@
 # 算子版本变更记录 / Operator Version Changelog
 
-> 生成时间 / Generated At: `2026-12-23 20:47:32 +08:00`
+> 生成时间 / Generated At: `2026-12-23 21:31:42 +08:00`
 > 算子总数 / Total Operators: **157**
 
 ## 当前版本快照 / Current Snapshot
@@ -41,7 +41,7 @@
 | `OperatorType.DistanceTransform` | 距离变换 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
 | `OperatorType.MorphologicalOperation` | 形态学操作 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.0` |
 | `OperatorType.Morphology` | 形态学（旧版） | `SegmentationAndRegion` | 分割与区域 | `Legacy` | `1.0.0` |
-| `OperatorType.RectangleRegion` | 矩形框定义 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.1` |
+| `OperatorType.RectangleRegion` | 矩形框定义 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.0.2` |
 | `OperatorType.RegionClosing` | 区域闭运算 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
 | `OperatorType.RegionComplement` | 区域补集 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
 | `OperatorType.RegionDifference` | 区域差集 | `SegmentationAndRegion` | 分割与区域 | `Stable` | `1.1.0` |
@@ -140,17 +140,17 @@
 | `OperatorType.TimerStatistics` | 计时统计 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
 | `OperatorType.TypeConvert` | 类型转换 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
 | `OperatorType.UnitConvert` | 单位换算 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
-| `OperatorType.VariableIncrement` | 变量递增 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.VariableRead` | 变量读取 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.VariableWrite` | 变量写入 | `DataProcessing` | 数据处理 | `Stable` | `1.0.0` |
-| `OperatorType.ConditionalBranch` | 条件分支 | `FlowControl` | 流程控制 | `Stable` | `1.0.0` |
-| `OperatorType.CycleCounter` | 循环计数器 | `FlowControl` | 流程控制 | `Stable` | `1.0.0` |
-| `OperatorType.Delay` | 延时 | `FlowControl` | 流程控制 | `Stable` | `1.0.0` |
-| `OperatorType.ForEach` | ForEach 循环 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
+| `OperatorType.VariableIncrement` | 变量递增 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.VariableRead` | 变量读取 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.VariableWrite` | 变量写入 | `DataProcessing` | 数据处理 | `Stable` | `1.1.0` |
+| `OperatorType.ConditionalBranch` | 条件分支 | `FlowControl` | 流程控制 | `Stable` | `1.1.0` |
+| `OperatorType.CycleCounter` | 循环计数器 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
+| `OperatorType.Delay` | 延时 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
+| `OperatorType.ForEach` | ForEach 循环 | `FlowControl` | 流程控制 | `Stable` | `1.0.2` |
 | `OperatorType.FrameChangeTrigger` | 帧变化触发 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
 | `OperatorType.ResultJudgment` | 结果判定 | `FlowControl` | 流程控制 | `Stable` | `1.1.0` |
-| `OperatorType.TriggerModule` | 触发模块 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
-| `OperatorType.TryCatch` | Try分支透传 | `FlowControl` | 流程控制 | `Stable` | `1.0.0` |
+| `OperatorType.TriggerModule` | 触发模块 | `FlowControl` | 流程控制 | `Stable` | `1.0.2` |
+| `OperatorType.TryCatch` | Try分支透传 | `FlowControl` | 流程控制 | `Stable` | `1.0.1` |
 | `OperatorType.HttpRequest` | HTTP 请求 | `Communication` | 通信 | `Stable` | `1.0.1` |
 | `OperatorType.MitsubishiMcCommunication` | 三菱MC通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
 | `OperatorType.ModbusCommunication` | Modbus TCP通信 | `Communication` | 通信 | `Stable` | `1.1.1` |
@@ -158,7 +158,7 @@
 | `OperatorType.SerialCommunication` | 串口通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
 | `OperatorType.SiemensS7Communication` | 西门子S7通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
 | `OperatorType.TcpCommunication` | TCP通信 | `Communication` | 通信 | `Stable` | `1.1.0` |
-| `OperatorType.Comment` | 注释 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.0.1` |
+| `OperatorType.Comment` | 注释 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.0.2` |
 | `OperatorType.DatabaseWrite` | 数据库写入 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.1.0` |
 | `OperatorType.ImageSave` | 图像保存 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.1.0` |
 | `OperatorType.ResultOutput` | 结果输出 | `OutputAndAuxiliary` | 输出与辅助 | `Stable` | `1.1.0` |
@@ -697,6 +697,7 @@
 ### OperatorType.Comment / 注释
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-23T21:31:42.7935371+08:00` | `F7241606956B` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `DC1A87C96CAC` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-07-14T15:07:23.3198726+08:00` | `AB1512D96759` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-07-06T21:35:46.7699945+08:00` | `3DA69144335C` | `legacy-source-only` |
@@ -726,6 +727,7 @@
 ### OperatorType.ConditionalBranch / 条件分支
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T21:31:42.7935371+08:00` | `B0BF6328C50B` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `DA68D34B50CD` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `9902DD203551` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `ACE45EF2B768` | `operator-runtime-metadata-v2` |
@@ -852,6 +854,7 @@
 ### OperatorType.CycleCounter / 循环计数器
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-23T21:31:42.7935371+08:00` | `2B862AEFF82C` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `943950080617` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `A2754CE732F5` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-06T21:35:46.7699945+08:00` | `B94BB234DD64` | `legacy-source-only` |
@@ -933,6 +936,7 @@
 ### OperatorType.Delay / 延时
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-23T21:31:42.7935371+08:00` | `88632A7FE381` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `0E94EC02F796` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `9B032E25ABC8` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `58DF057665DD` | `operator-runtime-metadata-v2` |
@@ -1184,6 +1188,7 @@
 ### OperatorType.ForEach / ForEach 循环
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-23T21:31:42.7935371+08:00` | `6B3EECC3068B` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-22T23:45:50.8195927+08:00` | `C8D20EA72F9C` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `C009E200BB89` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T19:13:00.8983064+08:00` | `83A7A1106385` | `operator-runtime-metadata-v2` |
@@ -2616,6 +2621,7 @@
 ### OperatorType.RectangleRegion / 矩形框定义
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-23T21:31:42.7935371+08:00` | `3BA8D44148BD` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `2AC14433D6B9` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-07-14T15:07:23.3198726+08:00` | `B0C81EEEAFB8` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-07-13T15:25:22.2877465+08:00` | `97810B9DBD67` | `legacy-source-only` |
@@ -3375,6 +3381,7 @@
 ### OperatorType.TriggerModule / 触发模块
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.2` | `2026-12-23T21:31:42.7935371+08:00` | `BFA035D3A0F3` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-13T23:24:13.0645499+08:00` | `48D6E0D65672` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-12-07T22:02:09.7986765+08:00` | `71284CF71DBC` | `operator-runtime-metadata-v2` |
 | `1.0.1` | `2026-08-31T19:13:00.8983064+08:00` | `44C0E9BD54DE` | `operator-runtime-metadata-v2` |
@@ -3399,6 +3406,7 @@
 ### OperatorType.TryCatch / Try分支透传
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.0.1` | `2026-12-23T21:31:42.7935371+08:00` | `EF4D533B11D3` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `C97DE9D9029E` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `DFF8F58801CC` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-13T19:08:24.4997898+08:00` | `3004B982B8F0` | `legacy-source-only` |
@@ -3482,6 +3490,7 @@
 ### OperatorType.VariableIncrement / 变量递增
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T21:31:42.7935371+08:00` | `0E83AA5D37C8` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-22T23:45:50.8195927+08:00` | `97637997E945` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `621CCEC15EAC` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-07-14T15:07:23.3198726+08:00` | `E926ED16A6C9` | `operator-runtime-metadata-v2` |
@@ -3502,6 +3511,7 @@
 ### OperatorType.VariableRead / 变量读取
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T21:31:42.7935371+08:00` | `D69D665D01FA` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-22T23:45:50.8195927+08:00` | `B6A89415E5DA` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `E37633F19E97` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `4B8F42B4879D` | `operator-runtime-metadata-v2` |
@@ -3523,6 +3533,7 @@
 ### OperatorType.VariableWrite / 变量写入
 | 版本 (Version) | 记录时间 (Recorded At) | 组合指纹 (Generation Fingerprint) | 指纹方案 |
 |------|------|------|------|
+| `1.1.0` | `2026-12-23T21:31:42.7935371+08:00` | `0733C9836D28` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-22T23:45:50.8195927+08:00` | `E3804CA04D98` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-13T23:24:13.0645499+08:00` | `CAEFCF48864B` | `operator-runtime-metadata-v2` |
 | `1.0.0` | `2026-12-07T22:02:09.7986765+08:00` | `E4648E486784` | `operator-runtime-metadata-v2` |

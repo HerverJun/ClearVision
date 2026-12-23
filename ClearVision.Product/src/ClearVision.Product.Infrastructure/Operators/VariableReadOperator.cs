@@ -85,7 +85,7 @@ public class VariableReadOperator : OperatorBase
         }
 
         var defaultValue = GetStringParam(@operator, "DefaultValue", "0");
-        var dataType = GetStringParam(@operator, "DataType", "String");
+        var dataType = GetStringParam(@operator, "DataType", "String").Trim();
         var outputFieldName = GetStringParam(@operator, "OutputFieldName", "");
         var failOnMissingOutputField = GetBoolParam(@operator, "FailOnMissingOutputField", true);
         var expression = GetStringParam(@operator, "Expression", "");

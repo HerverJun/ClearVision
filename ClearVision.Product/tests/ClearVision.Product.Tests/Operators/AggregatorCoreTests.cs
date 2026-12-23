@@ -127,8 +127,12 @@ public class AggregatorCoreTests
         Assert.False(AggregatorCore.TryConvertToFiniteDouble(nullDoc.RootElement, out _, out var isNonFinite));
         Assert.False(isNonFinite);
 
+        Assert.True(AggregatorCore.TryConvertToFiniteDouble(JsonValue.Create(12345678901234567168UL)!, out var exactUlVal, out _));
+        Assert.Equal(12345678901234567168.0, exactUlVal);
+
+        // .NET 8 x64 without AVX-512 rounds ulong >= 2^63 to double via signed conversion + 2^64 (up to 1 ULP).
         Assert.True(AggregatorCore.TryConvertToFiniteDouble(JsonValue.Create(12345678901234567890UL)!, out var ulVal, out _));
-        Assert.Equal(12345678901234567890.0, ulVal);
+        Assert.InRange(ulVal, Math.BitDecrement(12345678901234567890.0), Math.BitIncrement(12345678901234567890.0));
     }
 
     [Fact]

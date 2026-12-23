@@ -378,4 +378,81 @@ public sealed class VariableOperatorsRemediationTests
         incResult.IsSuccess.Should().BeFalse();
         incResult.ErrorMessage.Should().Contain("GV042");
     }
+
+    [Fact]
+    public async Task VariableIncrement_WithWhitespacePaddedResetCondition_ShouldResetInRunAndProjectScope()
+    {
+        var runContext = new VariableContext();
+        runContext.SetValue("counter", 10L);
+        var runSut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, runContext);
+        var runOp = new Operator("inc-run", OperatorType.VariableIncrement, 0, 0);
+        runOp.AddParameter(TestHelpers.CreateParameter("VariableName", "counter", "string"));
+        runOp.AddParameter(TestHelpers.CreateParameter("Delta", 2L, "int"));
+        runOp.AddParameter(TestHelpers.CreateParameter("ResetCondition", " GreaterThan ", "enum"));
+        runOp.AddParameter(TestHelpers.CreateParameter("ResetThreshold", 5L, "int"));
+        runOp.AddParameter(TestHelpers.CreateParameter("ResetValue", 0L, "int"));
+
+        runSut.ValidateParameters(runOp).IsValid.Should().BeTrue();
+        var runResult = await runSut.ExecuteAsync(runOp);
+        runResult.IsSuccess.Should().BeTrue(runResult.ErrorMessage);
+        runResult.OutputData!["WasReset"].Should().Be(true);
+        runResult.OutputData["NewValue"].Should().Be(2L);
+        runContext.GetValue<long>("counter").Should().Be(2L);
+
+        var variableId = Guid.NewGuid();
+        var schema = new ProjectGlobalVariableSchema
+        {
+            Variables =
+            [
+                new ProjectGlobalVariableDefinition
+                {
+                    Id = variableId,
+                    Name = "stats.counter",
+                    DisplayName = "Counter",
+                    ValueType = ProjectGlobalVariableValueType.Int64,
+                    InitialValue = JsonSerializer.SerializeToElement(10L)
+                }
+            ]
+        };
+        using var session = new ProjectVariableSession(schema);
+        var accessor = new ProjectVariableExecutionContextAccessor();
+        using var scope = accessor.BeginScope(new ProjectVariableExecutionContext(
+            session,
+            ProjectVariableBindingIndex.Build(schema),
+            Guid.NewGuid(),
+            allowWrites: true));
+
+        var projSut = new VariableIncrementOperator(NullLogger<VariableIncrementOperator>.Instance, new VariableContext(), accessor);
+        var projOp = new Operator("inc-proj", OperatorType.VariableIncrement, 0, 0);
+        projOp.AddParameter(TestHelpers.CreateParameter("Scope", "Project", "enum"));
+        projOp.AddParameter(TestHelpers.CreateParameter("VariableId", variableId.ToString(), "string"));
+        projOp.AddParameter(TestHelpers.CreateParameter("VariableName", "stats.counter", "string"));
+        projOp.AddParameter(TestHelpers.CreateParameter("Delta", 2L, "int"));
+        projOp.AddParameter(TestHelpers.CreateParameter("ResetCondition", " GreaterThan ", "enum"));
+        projOp.AddParameter(TestHelpers.CreateParameter("ResetThreshold", 5L, "int"));
+        projOp.AddParameter(TestHelpers.CreateParameter("ResetValue", 0L, "int"));
+
+        projSut.ValidateParameters(projOp).IsValid.Should().BeTrue();
+        var projResult = await projSut.ExecuteAsync(projOp);
+        projResult.IsSuccess.Should().BeTrue(projResult.ErrorMessage);
+        projResult.OutputData!["WasReset"].Should().Be(true);
+        projResult.OutputData["NewValue"].Should().Be(2L);
+    }
+
+    [Fact]
+    public async Task VariableWrite_WithWhitespacePaddedDataType_ShouldConvertAsValidatedType()
+    {
+        var context = new VariableContext();
+        var sut = new VariableWriteOperator(NullLogger<VariableWriteOperator>.Instance, context);
+        var op = new Operator("write", OperatorType.VariableWrite, 0, 0);
+        op.AddParameter(TestHelpers.CreateParameter("VariableName", "count", "string"));
+        op.AddParameter(TestHelpers.CreateParameter("DataType", " Int ", "enum"));
+
+        sut.ValidateParameters(op).IsValid.Should().BeTrue();
+        var result = await sut.ExecuteAsync(op, new Dictionary<string, object> { ["Value"] = "42" });
+        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.OutputData!["Value"].Should().Be(42L);
+        result.OutputData["ValueType"].Should().Be("Int");
+        context.GetValue<long>("count").Should().Be(42L);
+    }
 }

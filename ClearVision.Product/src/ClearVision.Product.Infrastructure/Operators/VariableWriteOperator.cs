@@ -91,7 +91,7 @@ public class VariableWriteOperator : OperatorBase
             return Task.FromResult(OperatorExecutionOutput.Failure(portError));
         }
 
-        var dataType = GetStringParam(@operator, "DataType", "String");
+        var dataType = GetStringParam(@operator, "DataType", "String").Trim();
         var expression = GetStringParam(@operator, "Expression", "");
         var statusGate = EvaluateInputStatusGate(@operator, inputs);
         if (!statusGate.Allowed)
@@ -531,7 +531,7 @@ public class VariableWriteOperator : OperatorBase
         error = string.Empty;
         try
         {
-            converted = dataType.ToLowerInvariant() switch
+            converted = dataType.Trim().ToLowerInvariant() switch
             {
                 "int" or "integer" => TryConvertRunIntegerValue(value, conversionMode, out var integerValue, out var integerError)
                     ? integerValue
